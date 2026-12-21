@@ -269,6 +269,11 @@ fn items() -> Vec<Item> {
             checks::meshes,
         ),
         (
+            "3d.camera",
+            "Orbit and first-person cameras",
+            checks::cameras,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

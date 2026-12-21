@@ -478,6 +478,7 @@ pub fn scene_schedule_with(
     s.add_system("bounce", arcade::bounce);
     s.add_system("animate", noir_core::components::animate);
     s.add_system("particles", noir_core::particles::update);
+    s.add_system("cameras", noir_core::space::cameras);
     for (name, f) in late {
         s.add_system(name, *f);
     }

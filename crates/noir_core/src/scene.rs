@@ -348,7 +348,9 @@ impl Registry {
             .register::<crate::space::Transform>()
             .register::<crate::space::Mesh>()
             .register::<crate::space::Camera3d>()
-            .register::<crate::space::Sun>();
+            .register::<crate::space::Sun>()
+            .register::<crate::space::Orbit>()
+            .register::<crate::space::FirstPerson>();
         r
     }
 

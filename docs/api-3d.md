@@ -24,6 +24,15 @@ Mesh shape=cube color=#d06040
 
 The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine.
 
+## Moving the camera
+
+Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions. Bind the actions with `bind` lines as usual.
+
+- `Orbit follow=player distance=10 yaw=0 pitch=25 turn=90` circles a target: the entity named in `follow`, or the camera's own `tx`, `ty`, `tz`. `left` and `right` change `yaw`, `up` and `down` change `pitch`, at `turn` degrees a second. Each action field names the action to read, `left=left` by default; set one empty (`up=`) to ignore it.
+- `FirstPerson speed=5 turn=90` walks the camera on the ground plane. `forward`, `back`, `left` and `right` default to the actions up, down, left and right; `turn_left` and `turn_right` turn it. `yaw` 0 looks toward -Z, and `pitch` tilts the view up.
+
+A game can also set `Camera3d` fields itself every frame.
+
 ## glTF models
 
 `Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.

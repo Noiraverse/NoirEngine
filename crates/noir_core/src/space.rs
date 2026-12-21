@@ -59,3 +59,71 @@ impl SceneComponent for Mesh {
         ]
     }
 }
+
+crate::scene_component! {
+    /// Puts the entity's [`Camera3d`] on a sphere around a target: the
+    /// entity named `follow` (its [`Transform`]), or the camera's own
+    /// `tx`, `ty`, `tz`. `yaw` 0 sits on the +Z side; `pitch` is the angle
+    /// above the target. The four actions turn it at `turn` degrees a second.
+    pub struct Orbit { follow: String = "", distance: f32 = 10.0, yaw: f32 = 0.0, pitch: f32 = 25.0,
+                       turn: f32 = 90.0, left: String = "left", right: String = "right",
+                       up: String = "up", down: String = "down" }
+}
+
+crate::scene_component! {
+    /// Drives the entity's [`Camera3d`] like a first-person view: `forward`,
+    /// `back`, `left` and `right` walk at `speed` units a second on the
+    /// ground plane, `turn_left` and `turn_right` turn at `turn` degrees a
+    /// second. `yaw` 0 looks toward -Z; `pitch` looks up.
+    pub struct FirstPerson { yaw: f32 = 0.0, pitch: f32 = 0.0, speed: f32 = 5.0, turn: f32 = 90.0,
+                             forward: String = "up", back: String = "down", left: String = "left",
+                             right: String = "right", turn_left: String = "turn_left",
+                             turn_right: String = "turn_right" }
+}
+
+/// Built-in system: moves cameras that have an [`Orbit`] or [`FirstPerson`].
+pub fn cameras(world: &mut crate::World) {
+    let input = world
+        .resource::<crate::input::Input>()
+        .cloned()
+        .unwrap_or_default();
+    let axis = |neg: &str, pos: &str| {
+        let on = |a: &str| !a.is_empty() && input.held(a);
+        f32::from(on(pos)) - f32::from(on(neg))
+    };
+    let dt = crate::FIXED_DT;
+    for e in world.entities_with::<Orbit>() {
+        let mut o = world.get::<Orbit>(e).cloned().unwrap();
+        o.yaw += axis(&o.left, &o.right) * o.turn * dt;
+        o.pitch = (o.pitch + axis(&o.down, &o.up) * o.turn * dt).clamp(-89.0, 89.0);
+        let followed =
+            crate::scene::find(world, &o.follow).and_then(|f| world.get::<Transform>(f).copied());
+        let Some(cam) = world.get_mut::<Camera3d>(e) else {
+            continue;
+        };
+        if let Some(t) = followed {
+            (cam.tx, cam.ty, cam.tz) = (t.x, t.y, t.z);
+        }
+        let (yaw, pitch) = (o.yaw.to_radians(), o.pitch.to_radians());
+        cam.x = cam.tx + o.distance * pitch.cos() * yaw.sin();
+        cam.y = cam.ty + o.distance * pitch.sin();
+        cam.z = cam.tz + o.distance * pitch.cos() * yaw.cos();
+        world.insert(e, o);
+    }
+    for e in world.entities_with::<FirstPerson>() {
+        let mut f = world.get::<FirstPerson>(e).cloned().unwrap();
+        f.yaw += axis(&f.turn_right, &f.turn_left) * f.turn * dt;
+        let (yaw, pitch) = (f.yaw.to_radians(), f.pitch.to_radians());
+        let (ahead, side) = (axis(&f.back, &f.forward), axis(&f.left, &f.right));
+        let Some(cam) = world.get_mut::<Camera3d>(e) else {
+            continue;
+        };
+        // Forward is (-sin yaw, 0, -cos yaw); right is (cos yaw, 0, -sin yaw).
+        cam.x += (-yaw.sin() * ahead + yaw.cos() * side) * f.speed * dt;
+        cam.z += (-yaw.cos() * ahead - yaw.sin() * side) * f.speed * dt;
+        cam.tx = cam.x - yaw.sin() * pitch.cos();
+        cam.ty = cam.y + pitch.sin();
+        cam.tz = cam.z - yaw.cos() * pitch.cos();
+        world.insert(e, f);
+    }
+}

@@ -1316,6 +1316,77 @@ pub fn meshes(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Drives an orbit camera (following an entity) and a first-person camera
+/// with held actions, and checks where each ends up; then runs it again and
+/// compares state hashes.
+pub fn cameras(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::space::Camera3d;
+    let text = "noir-scene 1\n[ball]\nTransform x=3\n\
+                [orbit]\nCamera3d\nOrbit follow=ball distance=10 yaw=0 pitch=0 up= down=\n\
+                [walker]\nCamera3d x=0 y=1 z=0\nFirstPerson speed=5 turn=90 left= right=\n";
+    // (frame, actions sent that frame); a held action lasts until its ":up".
+    let script: &[(u64, &[&str])] = &[
+        (0, &["right", "up"]),
+        (30, &["right:up"]),
+        (60, &["up:up", "turn_left"]),
+        (120, &["turn_left:up", "up"]),
+        (180, &["up:up"]),
+    ];
+    let run = || -> Result<(Camera3d, Camera3d, u64), String> {
+        let mut s =
+            scene::load(text, &noir_core::scene::Registry::new(), 3).map_err(|e| e.to_string())?;
+        let schedule = noir_physics::scene_schedule();
+        for frame in 0..200 {
+            let actions = script
+                .iter()
+                .find(|(f, _)| *f == frame)
+                .map_or(&[][..], |(_, a)| *a);
+            s.world
+                .set_actions(actions.iter().map(|a| a.to_string()).collect());
+            schedule.run_frame(&mut s.world);
+        }
+        let cam = |id| {
+            *s.world
+                .get::<Camera3d>(scene::find(&s.world, id).unwrap())
+                .unwrap()
+        };
+        Ok((cam("orbit"), cam("walker"), s.world.state_hash()))
+    };
+    let (Ok((orbit, walker, a)), Ok((_, _, b))) = (run(), run()) else {
+        return fail("", "the camera scene did not load.");
+    };
+    let near =
+        |got: [f32; 3], want: [f32; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3);
+    let d = 10.0 * std::f32::consts::FRAC_1_SQRT_2;
+    let mut problems = Vec::new();
+    // 30 frames of "right" at 90 degrees a second: yaw 45, around the ball at x=3.
+    if !near([orbit.x, orbit.y, orbit.z], [3.0 + d, 0.0, d]) || orbit.tx != 3.0 {
+        problems.push(format!(
+            "orbit camera at ({}, {}, {}) looking at x={}",
+            orbit.x, orbit.y, orbit.z, orbit.tx
+        ));
+    }
+    // 5 units toward -Z, a 90 degree left turn, then 5 units toward -X.
+    if !near([walker.x, walker.y, walker.z], [-5.0, 1.0, -5.0])
+        || !near([walker.tx, walker.ty, walker.tz], [-6.0, 1.0, -5.0])
+    {
+        problems.push(format!(
+            "first-person camera at ({}, {}, {}) looking at ({}, {}, {})",
+            walker.x, walker.y, walker.z, walker.tx, walker.ty, walker.tz
+        ));
+    }
+    if a != b {
+        problems.push("two runs ended in different states".into());
+    }
+    if problems.is_empty() {
+        pass(
+            "orbit and first-person cameras end where the held actions put them, the same on every run",
+        )
+    } else {
+        fail("", problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

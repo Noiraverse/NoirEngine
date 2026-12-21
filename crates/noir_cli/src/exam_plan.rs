@@ -103,7 +103,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "3D box stack and ball pit pass like the 2D ones, deterministically",
         "3D physics (Rapier 3D)",
     ),
-    ("3d.camera", "Orbit and first-person cameras", "3D cameras"),
     // Physics
     (
         "physics.joints",
