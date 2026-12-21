@@ -270,10 +270,38 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             dir: [dir[0], dir[1], dir[2], inner],
         });
     });
+    // Frustum planes (Gribb-Hartmann; depth 0..1, so near is row 2 alone),
+    // normalized so a plane test gives a distance.
+    let view_proj = proj * look;
+    let r = |i| view_proj.row(i);
+    let planes = [
+        r(3) + r(0),
+        r(3) - r(0),
+        r(3) + r(1),
+        r(3) - r(1),
+        r(2),
+        r(3) - r(2),
+    ]
+    .map(|p| p / p.truncate().length());
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
     let mut instances = Vec::new();
     world.join::<Mesh, Transform>(|_, m, t| {
+        let t = t.copied().unwrap_or_default();
+        // Bounding sphere of each built-in shape at scale 1.
+        // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
+        let radius = match (m.file.is_empty(), m.shape.as_str()) {
+            (true, "cube") => Some(0.867),
+            (true, "sphere") => Some(0.5),
+            (true, "plane") => Some(0.708),
+            _ => None,
+        };
+        if let Some(radius) = radius {
+            let c = Vec3::new(t.x, t.y, t.z).extend(1.0);
+            if planes.iter().any(|p| p.dot(c) < -radius * t.scale.abs()) {
+                return;
+            }
+        }
         let key = (m.shape.as_str(), m.file.as_str());
         let mesh = match keys.iter().rposition(|k| *k == key) {
             Some(i) => i,
@@ -282,7 +310,6 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
                 keys.len() - 1
             }
         };
-        let t = t.copied().unwrap_or_default();
         instances.push(MeshInstance {
             mesh,
             at: [t.x, t.y, t.z, t.scale],
@@ -301,7 +328,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         })
         .collect();
     Some(Frame3d {
-        view_proj: (proj * look).to_cols_array_2d(),
+        view_proj: view_proj.to_cols_array_2d(),
         light: [toward.x, toward.y, toward.z, sun.ambient],
         lights,
         meshes,

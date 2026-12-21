@@ -35,7 +35,7 @@ Mesh shape=cube color=#d06040
 
 A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`). Lights don't cast shadows yet.
 
-The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine.
+The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
 
 ## Physics
 

@@ -111,7 +111,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `3d.shadows` | Shadow maps with cascades for the directional light | not built |
 | `3d.skybox` | Skybox and image-based lighting | not built |
 | `3d.instancing` | 100,000 instanced cubes at 60 fps | pass (100,160 cubes, each its own entity, 6 to 9 ms a frame) |
-| `3d.culling` | Frustum culling: off-screen objects cost no draw calls | not built |
+| `3d.culling` | Frustum culling: off-screen objects cost no draw calls | pass (of 10,000 cubes seen from the middle of their grid, 2,584 are drawn, and none of the 2,582 with a corner on screen is culled) |
 | `3d.lod` | Level-of-detail switching by distance | not built |
 | `3d.skinning` | A skinned glTF character plays its animations | not built |
 | `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | not built |

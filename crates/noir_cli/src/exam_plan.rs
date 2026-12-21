@@ -77,11 +77,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Skybox and image-based lighting",
         "environment lighting",
     ),
-    (
-        "3d.culling",
-        "Frustum culling: off-screen objects cost no draw calls",
-        "culling",
-    ),
     ("3d.lod", "Level-of-detail switching by distance", "LOD"),
     (
         "3d.skinning",

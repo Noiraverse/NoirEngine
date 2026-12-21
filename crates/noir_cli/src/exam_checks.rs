@@ -1523,6 +1523,90 @@ pub fn lights(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// 10,000 cubes on a 100x100 grid, seen from its middle. Checks that most
+/// are culled and that every cube with a corner on screen is still drawn.
+pub fn culling(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::space::{Camera3d, Mesh, Transform};
+    let mut w = noir_core::World::new(0);
+    let cam = w.spawn();
+    w.insert(
+        cam,
+        Camera3d {
+            x: 100.0,
+            y: 6.0,
+            z: 100.0,
+            tx: 140.0,
+            ty: 0.0,
+            tz: 100.0,
+            ..Camera3d::default()
+        },
+    );
+    for i in 0..10_000 {
+        let e = w.spawn();
+        let (x, z) = ((i % 100) as f32 * 2.0, (i / 100) as f32 * 2.0);
+        w.insert(
+            e,
+            Transform {
+                x,
+                y: 0.5,
+                z,
+                ..Transform::default()
+            },
+        );
+        w.insert(
+            e,
+            Mesh {
+                shape: "cube".into(),
+                file: String::new(),
+                color: [200, 200, 200, 255],
+            },
+        );
+    }
+    let frame = noir_render::scene_frame(&w, [320.0, 180.0], [0, 0, 0, 255]);
+    let Some(f3) = frame.scene3d else {
+        return fail("", "the scene drew no 3D frame.");
+    };
+    let drawn: std::collections::HashSet<(i32, i32)> = f3
+        .instances
+        .iter()
+        .map(|i| (i.at[0] as i32, i.at[2] as i32))
+        .collect();
+    let m = f3.view_proj;
+    let on_screen = |p: [f32; 3]| {
+        let c: Vec<f32> = (0..4)
+            .map(|r| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r])
+            .collect();
+        c[3] > 0.0 && c[0].abs() <= c[3] && c[1].abs() <= c[3] && (0.0..=c[3]).contains(&c[2])
+    };
+    let (mut visible, mut lost) = (0, 0);
+    for (_, t) in w.query::<Transform>() {
+        let corner = (0..8).any(|k| {
+            let d = |bit: i32| if k & bit == 0 { -0.5 } else { 0.5 };
+            on_screen([t.x + d(1), t.y + d(2), t.z + d(4)])
+        });
+        if corner {
+            visible += 1;
+            if !drawn.contains(&(t.x as i32, t.z as i32)) {
+                lost += 1;
+            }
+        }
+    }
+    let metric = format!(
+        "10,000 cubes: {} drawn, {visible} with a corner on screen, {lost} of those wrongly culled",
+        drawn.len()
+    );
+    if lost > 0 {
+        fail(metric, "culling removed cubes that are on screen.")
+    } else if drawn.len() > 5_000 {
+        fail(
+            metric,
+            "most of the grid is off screen and should not be drawn.",
+        )
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

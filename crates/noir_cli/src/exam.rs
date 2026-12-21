@@ -284,6 +284,11 @@ fn items() -> Vec<Item> {
             checks::lights,
         ),
         (
+            "3d.culling",
+            "Frustum culling: off-screen objects cost no draw calls",
+            checks::culling,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,
