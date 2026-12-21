@@ -402,6 +402,14 @@ impl SceneComponent for Collider {
     }
 }
 
+/// Systems a scene file runs, in order: scripted motion, then physics.
+pub fn scene_schedule() -> noir_core::Schedule {
+    let mut s = noir_core::Schedule::new();
+    s.add_system("motion", motion);
+    s.add_system("physics", step);
+    s
+}
+
 /// Builders for the exam's physics scenes, shared by `noir exam` and tests.
 pub mod bench {
     use super::*;
@@ -545,6 +553,15 @@ mod tests {
             w.state_hash()
         };
         assert_eq!(run(), run());
+    }
+
+    /// Pinned hash: x86_64 (Windows, Linux), wasm32 and aarch64 Android
+    /// must all land on it, or replays stop being portable.
+    #[test]
+    fn hash_is_the_same_on_every_platform() {
+        let (mut w, _) = bench::ball_pit(100);
+        bench::schedule().run_frames(&mut w, 600);
+        assert_eq!(format!("{:016x}", w.state_hash()), "9042a8078c204caa");
     }
 
     #[test]

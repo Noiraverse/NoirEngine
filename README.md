@@ -128,6 +128,31 @@ Or give a project its own `.mcp.json`:
 }
 ```
 
+## Web and Android
+
+`crates/noir_player` plays a game in a browser or on Android. It runs the same fixed 60 Hz loop as `noir run`, so a scene reaches the same state hashes as it does on the desktop.
+
+In the browser it draws with WebGPU, or with WebGL2 when WebGPU isn't available. To build it you need the wasm target and `wasm-bindgen-cli` at the version in `Cargo.lock`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130
+sh tools/build-web.sh
+```
+
+Then serve the `web` folder (for example `python -m http.server -d web`) and open it. Without parameters the page plays the built-in sample. `?scene=path/to/game.scene` plays a scene file served from the same place, and `?seed=7` changes the seed. The page logs a state hash to the console every 60 frames, so an agent can compare a browser run with a headless one.
+
+Keys R, S and D work as on the desktop. On a touch screen, tap the left, middle or right third of the screen for reverse, spawn and despawn.
+
+On Android the player opens as a native activity and plays the sample. Building an APK needs the Android SDK and NDK; the package settings are in `crates/noir_player/Cargo.toml` for `cargo apk build -p noir_player`.
+
+The physics tests pin one ball-pit hash, which every platform must reproduce. To check it under WebAssembly, run the tests through Node's WASI support:
+
+```sh
+rustup target add wasm32-wasip1
+CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/tools/wasi-run.mjs" cargo test -p noir_physics --target wasm32-wasip1
+```
+
 ## The exam
 
 `noir exam` checks the engine against a fixed list of items and prints a scorecard. It also writes `exam-result.json` with a status, metric and reason for each item. Run it as a release build so the speed items mean something:
@@ -141,7 +166,7 @@ cargo run --release -p noir_cli -- exam
 | Core | determinism, replay, control channel, screenshots | 4/4 pass |
 | Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 to 128,000 on an RTX 4070 Ti SUPER, depending on the run |
 | Text | a score line drawn in the built-in font must light exactly the pixels the font defines | pass |
-| Physics | box stack, pyramid, ball pit, determinism | 4/4 pass; the ball pit gives the same state hash on Windows and Linux |
+| Physics | box stack, pyramid, ball pit, determinism | 4/4 pass; the ball pit gives the same state hash on Windows, Linux and WebAssembly |
 | Games | Pong, Flappy-style, Breakout, runner, Space Invaders-style, Frogger-style, Asteroids-style, platformer | 0/8, no game projects yet |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. `--only physics` runs just one area. The exit code is 0 only when every item passes.
@@ -152,6 +177,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `crates/noir_physics`: 2D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
+- `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.
 

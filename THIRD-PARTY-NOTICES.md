@@ -12,7 +12,11 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
 | rapier2d | 0.36.1 | Apache-2.0 | 2D physics, with its enhanced-determinism feature |
 | wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL) |
-| winit | 0.30.13 | Apache-2.0 | Windows and keyboard input |
+| wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | Calling the browser player from JavaScript |
+| wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 | Waiting on GPU setup in the browser |
+| web-sys | 0.3.107 | MIT OR Apache-2.0 | Logging to the browser console |
+| web-time | 1.1.0 | MIT OR Apache-2.0 | A clock that works in the browser |
+| winit | 0.30.13 | Apache-2.0 | Windows, keyboard and touch input |
 
 ## Every crate in the build
 
@@ -266,6 +270,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | wgpu-core-deps-apple | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-core-deps-emscripten | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-core-deps-linux-android-bsd | 31.0.1 | MIT OR Apache-2.0 |
+| wgpu-core-deps-wasm | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-core-deps-windows | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-hal | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-naga-bridge | 31.0.1 | MIT OR Apache-2.0 |

@@ -68,12 +68,7 @@ impl Content {
     pub fn schedule(&self) -> Schedule {
         match self {
             Content::Sample => sample::schedule(),
-            Content::Scene { .. } => {
-                let mut s = Schedule::new();
-                s.add_system("motion", noir_physics::motion);
-                s.add_system("physics", noir_physics::step);
-                s
-            }
+            Content::Scene { .. } => noir_physics::scene_schedule(),
         }
     }
 

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoirEngine</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05050a; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
+</style>
+</head>
+<body>
+<script type="module">
+  // ?scene=games/pong.scene plays a scene file served next to this page;
+  // ?seed=7 changes the seed. Without them it plays the built-in sample.
+  import init, { play } from "./pkg/noir_player.js";
+  await init();
+  const params = new URLSearchParams(location.search);
+  const path = params.get("scene");
+  const scene = path ? await (await fetch(path)).text() : undefined;
+  play(scene, BigInt(params.get("seed") ?? 42));
+  // Keys go to the canvas, so focus it.
+  document.querySelector("canvas")?.focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+[package]
+name = "noir_player"
+description = "Plays NoirEngine games in a browser (WebGPU or WebGL2) and on Android."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+noir_core = { path = "../noir_core" }
+noir_physics = { path = "../noir_physics" }
+noir_render = { path = "../noir_render" }
+web-time = "1.1"
+winit = "0.30"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["console"] }
+# WebGL2 is the fallback for browsers without WebGPU.
+wgpu = { version = "31.0", features = ["webgl"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
+
+[package.metadata.android]
+package = "com.kynthesis.noirengine"
+apk_name = "noirengine"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 36
+
+[package.metadata.android.application]
+label = "NoirEngine"
+
+[package.metadata.android.application.activity]
+config_changes = "orientation|screenSize|keyboardHidden"

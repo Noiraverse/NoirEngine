@@ -205,41 +205,47 @@ impl Gpu {
         instance: wgpu::Instance,
         surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self, RenderError> {
-        pollster::block_on(async {
-            let mut options = wgpu::RequestAdapterOptions {
-                compatible_surface: surface,
+        pollster::block_on(Self::request(instance, surface))
+    }
+
+    /// [`Gpu::new`] without blocking, for the browser, where nothing may block.
+    pub async fn request(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Self, RenderError> {
+        let mut options = wgpu::RequestAdapterOptions {
+            compatible_surface: surface,
+            ..Default::default()
+        };
+        let adapter = match instance.request_adapter(&options).await {
+            Ok(a) => a,
+            Err(_) => {
+                options.force_fallback_adapter = true;
+                instance
+                    .request_adapter(&options)
+                    .await
+                    .map_err(|e| RenderError(format!("{NO_ADAPTER_HELP} ({e})")))?
+            }
+        };
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("noir"),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter.limits()),
                 ..Default::default()
-            };
-            let adapter = match instance.request_adapter(&options).await {
-                Ok(a) => a,
-                Err(_) => {
-                    options.force_fallback_adapter = true;
-                    instance
-                        .request_adapter(&options)
-                        .await
-                        .map_err(|e| RenderError(format!("{NO_ADAPTER_HELP} ({e})")))?
-                }
-            };
-            let (device, queue) = adapter
-                .request_device(&wgpu::DeviceDescriptor {
-                    label: Some("noir"),
-                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                        .using_resolution(adapter.limits()),
-                    ..Default::default()
-                })
-                .await
-                .map_err(|e| {
-                    RenderError(format!(
-                        "the GPU adapter refused to open a device: {e}. \
-                         Update the graphics driver, or set WGPU_BACKEND to another backend."
-                    ))
-                })?;
-            Ok(Gpu {
-                instance,
-                adapter,
-                device,
-                queue,
             })
+            .await
+            .map_err(|e| {
+                RenderError(format!(
+                    "the GPU adapter refused to open a device: {e}. \
+                         Update the graphics driver, or set WGPU_BACKEND to another backend."
+                ))
+            })?;
+        Ok(Gpu {
+            instance,
+            adapter,
+            device,
+            queue,
         })
     }
 
