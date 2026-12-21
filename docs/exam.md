@@ -201,7 +201,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `games.invaders` | Space Invaders-style: clear the first wave | pass |
 | `games.frogger` | Frogger-style: get a frog home | pass |
 | `games.asteroids` | Asteroids-style: clear the first field | pass |
-| `games.platformer` | Platformer: reach the goal flag | fail |
+| `games.platformer` | Platformer: reach the goal flag | pass |
 | `games.platformer_3d` | 3D platformer: reach the goal | not built |
 | `games.kart` | Kart racer: finish 3 laps | not built |
 | `games.arena` | FPS arena: clear a wave of bots | not built |

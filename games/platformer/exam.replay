@@ -1,0 +1,27 @@
+noir-replay 1
+seed 42
+frames 296
+checkpoint_every 60
+input 1 right
+input 49 jump
+input 73 right:up
+input 74 jump:up
+input 87 left
+input 98 jump
+input 123 jump:up
+input 131 left:up
+input 136 right
+input 150 jump
+input 175 jump:up
+input 186 right:up
+input 188 right
+input 202 jump
+input 227 jump:up
+input 235 right:up
+input 236 right
+input 249 jump
+input 274 jump:up
+checkpoint 60 81924187136510cf
+checkpoint 120 6b51ceb912eec8aa
+checkpoint 180 f84d9adcdd013f23
+checkpoint 240 b64e1fe66ab2aeca

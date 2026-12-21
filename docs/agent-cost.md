@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196 |
+| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 
@@ -26,6 +26,7 @@ estimates of what the agent read and wrote, not measured numbers.
 | Swarm (invaders) | v0.0.35 | 193 (224 before the shared helpers) | 39 | 3 builds, 2 bot runs (one clippy error) | about 3 s | about 2.6 s | about 4 minutes | about 25,000 |
 | Crossing (frogger) | v0.0.36 | 146 | 62 | 2 builds, 2 bot runs (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
 | Drift (asteroids) | v0.0.37 | 196 (203 before `arcade::stop`) | 28 | 3 builds, 1 bot run (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
+| Climb (platformer) | v0.0.38 | 111 | 84 | 3 builds, 4 bot runs (no compile errors) | about 3 s | about 2.4 s | about 2 minutes | about 20,000 |
 
 Breakout cost about half of Pong. The arcade pieces covered the ball, paddle, bricks, score, lives and game over, so its code is only no gravity and the brick wall. Its bot used the new `watch` field on `step`, one request per frame, and cleared the wall in 2 seconds. Pong's bot, at three requests per frame, took minutes.
 
@@ -39,6 +40,8 @@ Crossing kept its lanes in the scene file: each `Lane` entity says how fast its 
 
 Drift came in at 203 lines, just over the bar. Four games ended the same way, stopping everything and showing a banner, so that became `arcade::stop`. Drift is the closest to the limit because sprites can't rotate yet: the ship's heading is a separate dot, and turning, thrust and wrapping are all game code. Rotated sprites and a wrap-around component would save the most here.
 
+Climb's level is all scene data: each platform, spike strip and the flag is a box tagged `Solid`, `Spike` or `Goal`, so changing the level needs no rebuild. The game code is the player's run, jump and box collision, including coyote time and a jump buffer. The bot took four runs, all spent on its route, not the game. The one game bug it found was a float rounding error that let the player snag on a platform it was resting under, fixed with a 0.01 margin.
+
 Comparing Flappy with Breakout is rough at best, since they are different games. Flappy cost a little less, but that comes from a small game and a session that had already read the API guide, not from the tool.
 
 ## Token tools
@@ -47,7 +50,7 @@ Each tool gets one game, and stays only if it helps.
 
 | Tool | Game | What it did |
 |---|---|---|
-| TokenEconomizer | Flappy, Runner, Swarm, Crossing, Drift | Nothing measurable yet. It records a tool catalog and learns facts from finished sessions, and it needs about three before it changes anything, so the first session runs as if it weren't there. Its first `toolprune refresh-catalog` also failed until the Claude CLI's folder was put on PATH. |
+| TokenEconomizer | Flappy, Runner, Swarm, Crossing, Drift, Climb | Nothing measurable yet. It records a tool catalog and learns facts from finished sessions, and it needs about three before it changes anything, so the first session runs as if it weren't there. Its first `toolprune refresh-catalog` also failed until the Claude CLI's folder was put on PATH. |
 
 Where Pong's cost went:
 

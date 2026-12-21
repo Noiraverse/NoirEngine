@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 39/97** (v0.0.37, release build). See [The exam](#the-exam).
+**Exam score: 40/97** (v0.0.38, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -188,7 +188,7 @@ cargo run --release -p noir_cli -- exam
 | agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
-| games | 7/11 | Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style) and Drift (Asteroids-style) pass. Still to come: a platformer 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
+| games | 8/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). Still to come: the three 3D games 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
 | prod | 0/4 | stability policy, changelog, examples, docs site |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
