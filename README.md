@@ -1,6 +1,6 @@
 # NoirEngine
 
-An AI-first 2D and 3D game engine. No editor: games are built entirely by AI through code, text scenes and a command-line toolchain.
+An open-source, AI-first game engine for 2D and 3D. No editor: games are written entirely by AI.
 
 **Status:** early development. The core is pre-release and its API will change.
 
