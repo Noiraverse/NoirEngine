@@ -1,3 +1,7 @@
+## Writing
+
+Run all reader-facing text (READMEs, docs, commit messages, release notes, replies to Khoa) through the humanizer skill (`humanizer:humanizer`) before it ships.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
