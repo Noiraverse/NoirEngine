@@ -128,7 +128,7 @@ fn unknown_action_is_rejected_with_the_valid_list() {
     let out = noir(&dir, &["run", "--headless", "--replay", "s.txt"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(result(&dir).contains(
-        "unknown action `jump` on frame 3. The sample understands: reverse, spawn, despawn."
+        "unknown action `jump` on frame 3. This game understands: reverse, spawn, despawn."
     ));
 }
 
@@ -365,4 +365,37 @@ mod control {
         assert!(mcp.wait().unwrap().success());
         assert!(result(&dir).contains("\"status\":\"pass\""));
     }
+}
+
+#[test]
+fn new_makes_a_scene_that_runs_headless() {
+    let dir = temp_dir("new");
+    assert_eq!(noir(&dir, &["new", "demo"]).status.code(), Some(0));
+    assert_eq!(
+        noir(&dir, &["new", "demo"]).status.code(),
+        Some(2),
+        "never overwrites"
+    );
+    let a = noir(
+        &dir,
+        &["run", "--headless", "--scene", "demo", "--frames", "60"],
+    );
+    let b = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--scene",
+            "demo/main.scene",
+            "--frames",
+            "60",
+        ],
+    );
+    assert_eq!(a.status.code(), Some(0));
+    assert_eq!(a.stdout, b.stdout, "a folder means its main.scene");
+
+    fs::write(dir.join("bad.scene"), "noir-scene 1\n[ball]\nPositon x=1\n").unwrap();
+    let out = noir(&dir, &["run", "--headless", "--scene", "bad.scene"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(result(&dir).contains("line 3: unknown component `Positon`"));
 }

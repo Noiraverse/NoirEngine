@@ -178,6 +178,7 @@ impl Mcp {
         }
         for (key, flag) in [
             ("seed", "--seed"),
+            ("scene", "--scene"),
             ("replay", "--replay"),
             ("record", "--record"),
             ("result", "--result"),
@@ -283,6 +284,7 @@ fn tools() -> Vec<Value> {
                 "properties": {
                     "headless": { "type": "boolean", "description": "Run without a window (default true)." },
                     "seed": { "type": "integer", "minimum": 0 },
+                    "scene": { "type": "string", "description": "Scene file, or a folder with main.scene, to play instead of the sample." },
                     "replay": { "type": "string", "description": "Replay file whose inputs to feed and checkpoints to check." },
                     "record": { "type": "string", "description": "Save a replay of the session here when it ends." },
                     "result": { "type": "string", "description": "Where the game writes its result JSON." }

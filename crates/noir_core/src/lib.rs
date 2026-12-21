@@ -6,6 +6,7 @@
 //! - [`World::defer`] queues spawns and despawns; the schedule applies them
 //!   after each system.
 //! - [`replay`] feeds per-frame input from text and checks state-hash checkpoints.
+//! - [`scene`] loads and saves plain-text scene files with stable entity ids.
 //! - [`World::dump`] and [`World::state_hash`] give a stable text view and hash
 //!   of the whole state, for tests, diffs and headless runs.
 //!
@@ -32,9 +33,11 @@
 //! assert_eq!(world.get::<Counter>(e).unwrap().0, 3);
 //! ```
 
+pub mod components;
 pub mod replay;
 mod rng;
 pub mod sample;
+pub mod scene;
 mod schedule;
 mod world;
 

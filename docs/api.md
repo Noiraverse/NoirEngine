@@ -1,0 +1,66 @@
+# NoirEngine API guide for agents
+
+This is the short version. Everything here is checked by tests in the repository.
+
+## Running
+
+| Command | What it does |
+|---|---|
+| `noir new NAME` | Creates folder `NAME` with a starter `main.scene`. It never overwrites anything. |
+| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. |
+| `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
+| `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
+| `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See the README. |
+| `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
+| `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
+| `noir exam` | Prints the scorecard. |
+
+Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
+
+## Scene files
+
+```text
+noir-scene 1
+view 320 180          # visible area in world units (default 320 180)
+clear #101018         # background color
+
+[paddle_left]         # entity id: a-z, 0-9 and _, unique in the file
+Position x=12 y=90
+Sprite w=4 h=28 color=#ffffff
+```
+
+- Settings (`view`, `clear`) come before the first `[id]`.
+- Each line under an id is one component: its name, then `key=value` fields. Fields you leave out take their default. Unknown components or fields are errors.
+- Entities spawn in file order, so the same file always gives the same state hash.
+- World y grows downward, and (0,0) is the top-left of the view.
+- Lines starting with `#` are comments.
+
+## Built-in components
+
+| Component | Fields | Default |
+|---|---|---|
+| `Position` | `x`, `y`: center, in world units | 0 |
+| `Velocity` | `x`, `y`: units per second | 0 |
+| `Sprite` | `w`, `h`: size; `color`: `#rrggbb` or `#rrggbbaa` (sRGB) | `w` and `h` are required; `color` is white |
+
+Each entity also gets a `Name` with its id. The `motion` system moves every entity with a `Velocity` each frame. A scene runs no other systems yet.
+
+## Rust API (`noir_core`)
+
+```rust
+use noir_core::scene::{self, Registry, SceneComponent};
+
+let reg = Registry::new();                  // built-ins; reg.register::<MyComp>() adds yours
+let mut s = scene::load(&text, &reg, seed)?; // errors look like "line 3: unknown component ..."
+let ball = scene::find(&s.world, "ball").unwrap();
+let mut schedule = noir_core::Schedule::new();
+schedule.add_system("motion", scene::motion);
+schedule.run_frames(&mut s.world, 60);
+let text_again = scene::save(&s, &reg);     // loads back to the same world
+```
+
+A custom component implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`). See `crates/noir_core/src/components.rs` for examples.
+
+## Not yet
+
+These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), physics, text, audio.

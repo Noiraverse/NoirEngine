@@ -73,6 +73,18 @@ impl App<'_> {
         let now = Instant::now();
         let elapsed = now - self.last;
         self.last = now;
+        match self.game.reload_if_changed() {
+            Some(Ok(path)) => eprintln!(
+                "{{\"event\":\"reloaded\",\"file\":{}}}",
+                serde_json::json!(path)
+            ),
+            // A half-saved or broken file keeps the old scene running.
+            Some(Err(e)) => eprintln!(
+                "{{\"event\":\"reload_failed\",\"reason\":{}}}",
+                serde_json::json!(e)
+            ),
+            None => {}
+        }
         if self.game.paused {
             self.behind = Duration::ZERO;
             return;
@@ -98,7 +110,7 @@ impl App<'_> {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
-        let frame = noir_render::sample_frame(&self.game.world);
+        let frame = self.game.content.frame(&self.game.world);
         gfx.renderer
             .draw(&gfx.gpu.device, &gfx.gpu.queue, &mut encoder, &view, &frame);
         gfx.gpu.queue.submit([encoder.finish()]);

@@ -280,7 +280,15 @@ fn replay_check(_: &Ctx, _: &str) -> Outcome {
 }
 
 fn control_check(_: &Ctx, _: &str) -> Outcome {
-    let mut g = Game::new(42, None, &[], 60, &[], true);
+    let mut g = Game::new(
+        crate::game::Content::Sample,
+        sample::world(42),
+        None,
+        &[],
+        60,
+        &[],
+        true,
+    );
     for req in [
         r#"{"cmd":"step","frames":100}"#,
         r#"{"cmd":"press","key":"R"}"#,

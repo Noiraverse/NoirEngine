@@ -16,21 +16,25 @@ mod game;
 mod mcp;
 mod window;
 
-use game::{Game, SHOT_SIZE, Shot, take_shot};
+use game::{Content, Game, SHOT_SIZE, Shot, take_shot};
+use noir_core::World;
 use noir_core::replay::{self, Divergence, Replay};
-use noir_core::{World, sample};
 
 const USAGE: &str = "\
-Usage: noir run [--headless] [options]
+Usage: noir run [--headless] [--scene FILE] [options]
+       noir new NAME
        noir mcp
        noir exam [--only PREFIX]
 
 Commands:
-  run    Run the built-in bouncing-boxes sample
+  run    Run a scene file, or the built-in bouncing-boxes sample
+  new    Create a game folder NAME with a starter main.scene
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
 Options for run:
+  --scene FILE            Play a text scene (a folder means FILE/main.scene).
+                          In a window, saving the file reloads it.
   --headless              Run without a window. Without it, a window opens:
                           R reverses, S spawns, D despawns, Esc quits.
   --frames N              Fixed 60 Hz steps to simulate (headless default 600;
@@ -70,6 +74,7 @@ struct RunArgs {
     result: Option<PathBuf>,
     screenshots: Vec<(u64, PathBuf)>,
     control: Option<SocketAddr>,
+    scene: Option<PathBuf>,
 }
 
 /// Why a run failed, with the exit code to use.
@@ -175,6 +180,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("mcp") => return mcp::serve(),
         Some("exam") => return exam::main(&args[1..]),
+        Some("new") => return new_game(&args[1..]),
         _ => {}
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -260,16 +266,21 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             checkpoints: Vec::new(),
         },
     };
+    let (content, world) = match &opts.scene {
+        Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
+        None => (Content::Sample, noir_core::sample::world(rec.seed)),
+    };
+    let actions = content.actions();
     if let Some((f, a)) = rec
         .inputs
         .iter()
-        .find(|(_, a)| !sample::ACTIONS.contains(&a.as_str()))
+        .find(|(_, a)| !actions.contains(&a.as_str()))
     {
         return Err(fail(
             2,
             format!(
-                "unknown action `{a}` on frame {f}. The sample understands: {}.",
-                sample::ACTIONS.join(", ")
+                "unknown action `{a}` on frame {f}. This game understands: {}.",
+                game::list(actions)
             ),
         ));
     }
@@ -307,7 +318,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
 
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
         report.frames = Some(rec.frames);
-        let (world, checkpoints) = headless(&rec, &opts.screenshots, log, report)?;
+        let (world, checkpoints) = headless(&content, world, &rec, &opts.screenshots, log, report)?;
         (world, checkpoints, rec.inputs.clone())
     } else {
         let listener = match opts.control {
@@ -327,7 +338,8 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             opts.frames
         };
         let game = Game::new(
-            rec.seed,
+            content,
+            world,
             limit,
             &rec.inputs,
             rec.checkpoint_every,
@@ -405,12 +417,13 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
 
 /// Runs without a window, saving any screenshots along the way.
 fn headless(
+    content: &Content,
+    mut world: World,
     rec: &Replay,
     shots: &[(u64, PathBuf)],
     log: &mut Log,
     report: &mut Report,
 ) -> Result<(World, Vec<(u64, u64)>), Failure> {
-    let mut world = sample::world(rec.seed);
     // The GPU opens on the first screenshot, so plain runs never need one.
     let mut offscreen = None;
     let mut error = None;
@@ -420,7 +433,7 @@ fn headless(
                 return;
             }
             let first = offscreen.is_none();
-            match take_shot(&mut offscreen, world, path) {
+            match take_shot(&mut offscreen, content, world, path) {
                 Ok(shot) => {
                     if first && let Some(o) = &offscreen {
                         log.event("gpu", &[("adapter", json_str(&o.gpu.adapter_name()))]);
@@ -442,7 +455,7 @@ fn headless(
     shoot(&world);
     let outcome = replay::run_observed(
         &mut world,
-        &sample::schedule(),
+        &content.schedule(),
         rec.frames,
         &rec.inputs,
         rec.checkpoint_every,
@@ -459,6 +472,48 @@ fn headless(
             Err(diverged(&d))
         }
     }
+}
+
+const STARTER_SCENE: &str = "noir-scene 1
+# Edit this file while `noir run --scene .` is open: saving reloads it.
+# Format and components: docs/api.md in the NoirEngine repository.
+view 320 180
+clear #101018
+
+[ball]
+Position x=160 y=90
+Velocity x=70 y=45
+Sprite w=6 h=6 color=#f2d16b
+
+[floor]
+Position x=160 y=176
+Sprite w=320 h=8 color=#3c4a6b
+";
+
+/// `noir new NAME`: a folder with a starter scene. Never overwrites.
+fn new_game(args: &[String]) -> ExitCode {
+    let [name] = args else {
+        eprintln!("error: `noir new` takes one folder name, e.g. `noir new pong`.\n\n{USAGE}");
+        return ExitCode::from(2);
+    };
+    let dir = PathBuf::from(name);
+    if dir.exists() {
+        eprintln!(
+            "error: `{name}` already exists. Pick a new name; noir new never overwrites files."
+        );
+        return ExitCode::from(2);
+    }
+    let made =
+        fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE));
+    if let Err(e) = made {
+        eprintln!("error: cannot create `{name}`: {e}. Check the parent folder is writable.");
+        return ExitCode::from(2);
+    }
+    println!(
+        "created {}\nrun it:   noir run --scene {name}",
+        dir.join("main.scene").display()
+    );
+    ExitCode::SUCCESS
 }
 
 /// Runs a headless game that only moves when a control client says so.
@@ -527,6 +582,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "--log" => out.log = Some(value()?.into()),
             "--result" => out.result = Some(value()?.into()),
             "--control" => out.control = Some(control::parse_addr(value()?)?),
+            "--scene" => out.scene = Some(value()?.into()),
             "--screenshot" => {
                 let v = value()?;
                 // Split at the first colon so Windows paths like C:\shots\a.png work.

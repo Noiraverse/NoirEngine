@@ -5,16 +5,87 @@
 //! recorded like any other input.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use noir_core::replay::{Divergence, Runner};
 use noir_core::sample::{self, Position, Velocity};
+use noir_core::scene::{self, Registry};
 use noir_core::{Schedule, World};
-use noir_render::{Offscreen, pixel_hash, write_png};
+use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame, write_png};
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
 /// Size of screenshots: the sample's 320x180 world at 2x.
 pub const SHOT_SIZE: (u32, u32) = (640, 360);
+
+/// What a run plays: the built-in sample or a scene file.
+pub enum Content {
+    Sample,
+    Scene {
+        path: PathBuf,
+        view: [f32; 2],
+        clear: [u8; 4],
+        modified: Option<SystemTime>,
+    },
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Reads a scene file. A directory means its `main.scene`.
+pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
+    let path = if path.is_dir() {
+        path.join("main.scene")
+    } else {
+        path.to_path_buf()
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "cannot read scene `{}`: {e}. Check the path.",
+            path.display()
+        )
+    })?;
+    let s = scene::load(&text, &Registry::new(), seed)
+        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    let content = Content::Scene {
+        modified: modified(&path),
+        path,
+        view: s.view,
+        clear: s.clear,
+    };
+    Ok((content, s.world))
+}
+
+impl Content {
+    pub fn schedule(&self) -> Schedule {
+        match self {
+            Content::Sample => sample::schedule(),
+            Content::Scene { .. } => {
+                let mut s = Schedule::new();
+                s.add_system("motion", scene::motion);
+                s
+            }
+        }
+    }
+
+    /// What to draw for `world`.
+    pub fn frame(&self, world: &World) -> Frame {
+        match self {
+            Content::Sample => sample_frame(world),
+            Content::Scene { view, clear, .. } => scene_frame(world, *view, *clear),
+        }
+    }
+
+    /// Actions inputs may name.
+    pub fn actions(&self) -> &'static [&'static str] {
+        match self {
+            Content::Sample => &sample::ACTIONS,
+            // shortcut: scenes have no actions until games can register them (Pong needs this).
+            Content::Scene { .. } => &[],
+        }
+    }
+}
 
 /// A screenshot written during the run.
 pub struct Shot {
@@ -27,6 +98,7 @@ pub struct Shot {
 /// use. Errors carry the exit code to use: 3 for GPU trouble, 2 for files.
 pub fn take_shot(
     offscreen: &mut Option<Offscreen>,
+    content: &Content,
     world: &World,
     path: &Path,
 ) -> Result<Shot, (u8, String)> {
@@ -35,7 +107,7 @@ pub fn take_shot(
         *offscreen = Some(Offscreen::new(SHOT_SIZE.0, SHOT_SIZE.1).map_err(gpu)?);
     }
     let o = offscreen.as_mut().expect("opened above");
-    let px = o.render(&noir_render::sample_frame(world)).map_err(gpu)?;
+    let px = o.render(&content.frame(world)).map_err(gpu)?;
     write_png(path, SHOT_SIZE.0, SHOT_SIZE.1, &px).map_err(|e| (2, e.0))?;
     Ok(Shot {
         frame: world.frame(),
@@ -86,6 +158,7 @@ pub struct Session {
 }
 
 pub struct Game<'a> {
+    pub content: Content,
     pub world: World,
     schedule: Schedule,
     runner: Runner<'a>,
@@ -101,7 +174,8 @@ pub struct Game<'a> {
 
 impl<'a> Game<'a> {
     pub fn new(
-        seed: u64,
+        content: Content,
+        world: World,
         limit: Option<u64>,
         inputs: &'a [(u64, String)],
         checkpoint_every: u64,
@@ -109,8 +183,9 @@ impl<'a> Game<'a> {
         paused: bool,
     ) -> Self {
         Game {
-            world: sample::world(seed),
-            schedule: sample::schedule(),
+            schedule: content.schedule(),
+            content,
+            world,
             runner: Runner::new(inputs, checkpoint_every, expected),
             pending: Vec::new(),
             live_inputs: Vec::new(),
@@ -142,6 +217,35 @@ impl<'a> Game<'a> {
         if let Err(d) = self.runner.step(&mut self.world, &self.schedule, live) {
             self.divergence = Some(d);
         }
+    }
+
+    /// Reloads a scene file that changed on disk, keeping the frame count
+    /// at zero again. Returns what happened, for the log; `None` when
+    /// nothing changed.
+    pub fn reload_if_changed(&mut self) -> Option<Result<String, String>> {
+        let Content::Scene {
+            path,
+            modified: seen,
+            ..
+        } = &self.content
+        else {
+            return None;
+        };
+        let now = modified(path);
+        if now == *seen {
+            return None;
+        }
+        let path = path.clone();
+        if let Content::Scene { modified, .. } = &mut self.content {
+            *modified = now;
+        }
+        Some(
+            read_scene(&path, self.world.seed()).map(|(content, world)| {
+                self.content = content;
+                self.world = world;
+                path.display().to_string()
+            }),
+        )
     }
 
     /// Applies a key press; returns the action it queued, if any.
@@ -258,8 +362,13 @@ impl<'a> Game<'a> {
                     .as_str()
                     .filter(|p| p.to_ascii_lowercase().ends_with(".png"))
                     .ok_or("`screenshot` needs a `path` ending in `.png`.")?;
-                let shot = take_shot(&mut self.offscreen, &self.world, Path::new(path))
-                    .map_err(|(_, e)| e)?;
+                let shot = take_shot(
+                    &mut self.offscreen,
+                    &self.content,
+                    &self.world,
+                    Path::new(path),
+                )
+                .map_err(|(_, e)| e)?;
                 let reply = json!({
                     "frame": shot.frame,
                     "path": path,
@@ -297,15 +406,13 @@ impl<'a> Game<'a> {
     }
 
     fn queue(&mut self, action: &str) -> Result<KeyEffect, String> {
-        let known = sample::ACTIONS
-            .iter()
-            .find(|a| **a == action)
-            .ok_or_else(|| {
-                format!(
-                    "unknown action `{action}`. The sample understands: {}.",
-                    sample::ACTIONS.join(", ")
-                )
-            })?;
+        let actions = self.content.actions();
+        let known = actions.iter().find(|a| **a == action).ok_or_else(|| {
+            format!(
+                "unknown action `{action}`. This game understands: {}.",
+                list(actions)
+            )
+        })?;
         self.pending.push((*known).to_string());
         Ok(KeyEffect::Action(known))
     }
@@ -324,12 +431,20 @@ impl<'a> Game<'a> {
     }
 }
 
+pub fn list(actions: &[&str]) -> String {
+    if actions.is_empty() {
+        "nothing yet".into()
+    } else {
+        actions.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn game() -> Game<'static> {
-        Game::new(42, None, &[], 60, &[], true)
+        Game::new(Content::Sample, sample::world(42), None, &[], 60, &[], true)
     }
 
     #[test]

@@ -26,6 +26,25 @@ This runs 600 steps, prints the final world state as sorted text, and prints its
 
 Every run is built for scripts and AI agents. `noir` never asks questions. It logs JSON lines to stderr (or to `--log FILE`) and writes `noir-result.json` (or `--result FILE`) with the status, exit code, reason, seed, frame count, final hash and a state hash every 60 frames. Exit codes are 0 for pass, 1 when a replay diverges, 2 for bad usage or a bad input file, and 3 when no window or GPU is available.
 
+## Scenes and game folders
+
+A scene is a plain text file that you, or an agent, can read, write and diff:
+
+```text
+noir-scene 1
+view 320 180
+clear #101018
+
+[ball]
+Position x=160 y=90
+Velocity x=70 y=45
+Sprite w=6 h=6 color=#f2d16b
+```
+
+`noir new pong` creates a `pong` folder with a starter `main.scene`. `noir run --scene pong` plays it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
+
+[docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API.
+
 ## Screenshots
 
 Headless runs can save PNGs without opening a window, so an agent can look at what it built:
@@ -124,7 +143,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 
 ## Layout
 
-- `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash). Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
+- `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components and the `scene` text format. Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
 

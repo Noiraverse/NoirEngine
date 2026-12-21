@@ -1,0 +1,463 @@
+//! Text scenes: plain files that people and agents read, write and diff.
+//!
+//! ```text
+//! noir-scene 1
+//! # Settings come before the first entity.
+//! view 320 180
+//! clear #101018
+//!
+//! [ball]
+//! Position x=160 y=90
+//! Velocity x=60 y=-40
+//! Sprite w=4 h=4 color=#ffffff
+//! ```
+//!
+//! - `[id]` starts an entity. Ids are unique and use `a-z`, `0-9` and `_`,
+//!   so they stay stable as the file changes; the id becomes a [`Name`].
+//! - Each following line is one component: its name, then `key=value`
+//!   fields. Numbers are decimal; colors are `#rrggbb` or `#rrggbbaa` (sRGB).
+//! - Entities spawn in file order, so the same file always gives the same
+//!   world and the same state hash.
+//! - Blank lines and lines starting with `#` are ignored.
+//!
+//! A [`Registry`] lists the components a file may use. It starts with the
+//! built-ins (`Position`, `Velocity`, `Sprite`); games register their own.
+
+use std::fmt;
+
+use crate::components::{Name, Position, Sprite, Velocity};
+use crate::{Component, Entity, FIXED_DT, World};
+
+pub const HEADER: &str = "noir-scene 1";
+
+/// A scene error, with the 1-based line it was found on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for SceneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SceneError {}
+
+/// The `key=value` fields of one component line.
+pub struct Fields {
+    pairs: Vec<(String, String)>,
+    used: Vec<bool>,
+}
+
+impl Fields {
+    fn take(&mut self, key: &str) -> Option<&str> {
+        let i = self.pairs.iter().position(|(k, _)| k == key)?;
+        self.used[i] = true;
+        Some(&self.pairs[i].1)
+    }
+
+    /// A number; `default` of `None` makes the field required.
+    pub fn f32(&mut self, key: &str, default: Option<f32>) -> Result<f32, String> {
+        match self.take(key) {
+            Some(v) => v
+                .parse::<f32>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| format!("`{key}` must be a number, got `{v}`.")),
+            None => default.ok_or_else(|| format!("missing `{key}=`.")),
+        }
+    }
+
+    /// An sRGB color, `#rrggbb` or `#rrggbbaa`.
+    pub fn color(&mut self, key: &str, default: Option<[u8; 4]>) -> Result<[u8; 4], String> {
+        let Some(v) = self.take(key) else {
+            return default.ok_or_else(|| format!("missing `{key}=`."));
+        };
+        let bad = || format!("`{key}` must be a color like #ff8800 or #ff880080, got `{v}`.");
+        let hex = v.strip_prefix('#').ok_or_else(bad)?;
+        if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad());
+        }
+        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
+        Ok([
+            byte(0)?,
+            byte(2)?,
+            byte(4)?,
+            if hex.len() == 8 { byte(6)? } else { 255 },
+        ])
+    }
+
+    fn finish(self, component: &str) -> Result<(), String> {
+        match self.pairs.iter().zip(&self.used).find(|(_, used)| !**used) {
+            Some(((k, _), _)) => Err(format!("`{component}` has no field `{k}`.")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Formats a color as the scene format writes it.
+pub fn color_text(c: [u8; 4]) -> String {
+    let rgb = format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    if c[3] == 255 {
+        rgb
+    } else {
+        format!("{rgb}{:02x}", c[3])
+    }
+}
+
+/// A component that can be read from and written to a scene file.
+pub trait SceneComponent: Component + Sized {
+    fn from_fields(f: &mut Fields) -> Result<Self, String>;
+    /// Fields in the order they should be written.
+    fn to_fields(&self) -> Vec<(&'static str, String)>;
+}
+
+impl SceneComponent for Position {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Position {
+            x: f.f32("x", Some(0.0))?,
+            y: f.f32("y", Some(0.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![("x", self.x.to_string()), ("y", self.y.to_string())]
+    }
+}
+
+impl SceneComponent for Velocity {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Velocity {
+            x: f.f32("x", Some(0.0))?,
+            y: f.f32("y", Some(0.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![("x", self.x.to_string()), ("y", self.y.to_string())]
+    }
+}
+
+impl SceneComponent for Sprite {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Sprite {
+            w: f.f32("w", None)?,
+            h: f.f32("h", None)?,
+            color: f.color("color", Some([255; 4]))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("w", self.w.to_string()),
+            ("h", self.h.to_string()),
+            ("color", color_text(self.color)),
+        ]
+    }
+}
+
+type Loader = fn(&mut World, Entity, &mut Fields) -> Result<(), String>;
+type Writer = fn(&World, Entity) -> Option<Vec<(&'static str, String)>>;
+
+struct Entry {
+    name: &'static str,
+    load: Loader,
+    write: Writer,
+}
+
+fn load_one<T: SceneComponent>(w: &mut World, e: Entity, f: &mut Fields) -> Result<(), String> {
+    let c = T::from_fields(f)?;
+    w.insert(e, c);
+    Ok(())
+}
+
+fn write_one<T: SceneComponent>(w: &World, e: Entity) -> Option<Vec<(&'static str, String)>> {
+    w.get::<T>(e).map(T::to_fields)
+}
+
+/// The components a scene file may use, in the order files write them.
+pub struct Registry {
+    entries: Vec<Entry>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Registry {
+    /// A registry with the built-in components.
+    pub fn new() -> Self {
+        let mut r = Registry {
+            entries: Vec::new(),
+        };
+        r.register::<Position>()
+            .register::<Velocity>()
+            .register::<Sprite>();
+        r
+    }
+
+    /// Adds a component type. Registering a name twice replaces it.
+    pub fn register<T: SceneComponent>(&mut self) -> &mut Self {
+        self.entries.retain(|e| e.name != T::NAME);
+        self.entries.push(Entry {
+            name: T::NAME,
+            load: load_one::<T>,
+            write: write_one::<T>,
+        });
+        self
+    }
+
+    pub fn names(&self) -> Vec<&'static str> {
+        self.entries.iter().map(|e| e.name).collect()
+    }
+}
+
+/// A loaded scene: its world plus the settings that came before the first
+/// entity.
+pub struct Scene {
+    pub world: World,
+    /// Width and height of the visible area, in world units.
+    pub view: [f32; 2],
+    /// Background color, sRGB.
+    pub clear: [u8; 4],
+}
+
+pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
+pub const DEFAULT_CLEAR: [u8; 4] = [16, 16, 24, 255];
+
+/// Parses `text` into a fresh world seeded with `seed`.
+pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneError> {
+    let mut scene = Scene {
+        world: World::new(seed),
+        view: DEFAULT_VIEW,
+        clear: DEFAULT_CLEAR,
+    };
+    let mut current: Option<(Entity, Vec<&str>)> = None;
+    let mut ids: Vec<String> = Vec::new();
+    let mut header = false;
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        let err = |message: String| SceneError {
+            line: i + 1,
+            message,
+        };
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if !header {
+            if line != HEADER {
+                return Err(err(format!("the first line must be `{HEADER}`.")));
+            }
+            header = true;
+            continue;
+        }
+        if let Some(id) = line.strip_prefix('[') {
+            let id = id
+                .strip_suffix(']')
+                .ok_or_else(|| err(format!("`{line}` needs a closing `]`.")))?;
+            if id.is_empty()
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(err(format!("id `{id}` may only use a-z, 0-9 and _.")));
+            }
+            if ids.iter().any(|x| x == id) {
+                return Err(err(format!("id `{id}` is used twice; ids must be unique.")));
+            }
+            ids.push(id.to_string());
+            let e = scene.world.spawn();
+            scene.world.insert(e, Name(id.to_string()));
+            current = Some((e, Vec::new()));
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let word = words.next().expect("line is not empty");
+        let rest: Vec<&str> = words.collect();
+        let Some((e, seen)) = &mut current else {
+            match (word, rest.as_slice()) {
+                ("view", [w, h]) => {
+                    let n = |s: &str| s.parse::<f32>().ok().filter(|n| *n > 0.0);
+                    scene.view = [
+                        n(w).ok_or_else(|| {
+                            err(format!("view width must be a positive number, got `{w}`."))
+                        })?,
+                        n(h).ok_or_else(|| {
+                            err(format!("view height must be a positive number, got `{h}`."))
+                        })?,
+                    ];
+                }
+                ("clear", [c]) => {
+                    let mut f = Fields {
+                        pairs: vec![("clear".into(), (*c).into())],
+                        used: vec![false],
+                    };
+                    scene.clear = f.color("clear", None).map_err(err)?;
+                }
+                _ => {
+                    return Err(err(format!(
+                        "`{line}` is not a setting. Before the first `[id]`, use `view W H` or `clear #rrggbb`."
+                    )));
+                }
+            }
+            continue;
+        };
+        let entry = registry
+            .entries
+            .iter()
+            .find(|en| en.name == word)
+            .ok_or_else(|| {
+                err(format!(
+                    "unknown component `{word}`. Known: {}.",
+                    registry.names().join(", ")
+                ))
+            })?;
+        if seen.contains(&word) {
+            return Err(err(format!("`{word}` appears twice on this entity.")));
+        }
+        seen.push(word);
+        let mut pairs = Vec::new();
+        for kv in rest {
+            let (k, v) = kv
+                .split_once('=')
+                .ok_or_else(|| err(format!("`{kv}` should be key=value.")))?;
+            if pairs.iter().any(|(pk, _): &(String, String)| pk == k) {
+                return Err(err(format!("field `{k}` is given twice.")));
+            }
+            pairs.push((k.to_string(), v.to_string()));
+        }
+        let used = vec![false; pairs.len()];
+        let mut fields = Fields { pairs, used };
+        (entry.load)(&mut scene.world, *e, &mut fields).map_err(|m| err(format!("{word}: {m}")))?;
+        fields.finish(word).map_err(err)?;
+    }
+    if !header {
+        return Err(SceneError {
+            line: 1,
+            message: format!("empty file; it must start with `{HEADER}`."),
+        });
+    }
+    Ok(scene)
+}
+
+/// Writes every named entity back as scene text, in entity order. Loading
+/// the result gives the same world.
+pub fn save(scene: &Scene, registry: &Registry) -> String {
+    let mut out = format!(
+        "{HEADER}\nview {} {}\nclear {}\n",
+        scene.view[0],
+        scene.view[1],
+        color_text(scene.clear)
+    );
+    for e in scene.world.entities() {
+        let Some(Name(id)) = scene.world.get::<Name>(e) else {
+            continue;
+        };
+        out += &format!("\n[{id}]\n");
+        for entry in &registry.entries {
+            if let Some(fields) = (entry.write)(&scene.world, e) {
+                let kv: Vec<String> = fields
+                    .into_iter()
+                    .map(|(k, v)| format!("{k}={v}"))
+                    .collect();
+                out += &format!("{} {}\n", entry.name, kv.join(" ")).replace(" \n", "\n");
+            }
+        }
+    }
+    out
+}
+
+/// The entity whose scene id is `id`.
+pub fn find(world: &World, id: &str) -> Option<Entity> {
+    world
+        .query::<Name>()
+        .into_iter()
+        .find(|(_, n)| n.0 == id)
+        .map(|(e, _)| e)
+}
+
+/// Built-in system: moves every entity by its velocity each frame.
+pub fn motion(world: &mut World) {
+    for e in world.entities_with::<Velocity>() {
+        let v = *world.get::<Velocity>(e).expect("listed by entities_with");
+        if let Some(p) = world.get_mut::<Position>(e) {
+            p.x += v.x * FIXED_DT;
+            p.y += v.y * FIXED_DT;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = "noir-scene 1
+# a comment
+view 160 90
+clear #102030
+
+[ball]
+Position x=80 y=45
+Velocity x=30 y=-12.5
+Sprite w=4 h=4 color=#ff880080
+
+[wall_top]
+Position x=80
+Sprite w=160 h=2
+";
+
+    #[test]
+    fn loads_in_file_order_and_round_trips() {
+        let reg = Registry::new();
+        let scene = load(TEXT, &reg, 7).unwrap();
+        assert_eq!(scene.view, [160.0, 90.0]);
+        assert_eq!(scene.clear, [0x10, 0x20, 0x30, 255]);
+        let ball = find(&scene.world, "ball").unwrap();
+        assert_eq!(ball.index(), 0);
+        assert_eq!(
+            scene.world.get::<Velocity>(ball),
+            Some(&Velocity { x: 30.0, y: -12.5 })
+        );
+        let wall = find(&scene.world, "wall_top").unwrap();
+        assert_eq!(scene.world.get::<Sprite>(wall).unwrap().color, [255; 4]);
+
+        let text = save(&scene, &reg);
+        let again = load(&text, &reg, 7).unwrap();
+        assert_eq!(again.world.dump(), scene.world.dump());
+        assert_eq!(save(&again, &reg), text);
+    }
+
+    #[test]
+    fn errors_name_the_line_and_the_fix() {
+        let reg = Registry::new();
+        let e = |t: &str| load(t, &reg, 0).err().unwrap().to_string();
+        assert_eq!(e("hello"), "line 1: the first line must be `noir-scene 1`.");
+        assert!(
+            e("noir-scene 1\n[a]\nPositon x=1")
+                .starts_with("line 3: unknown component `Positon`. Known: Position")
+        );
+        assert!(e("noir-scene 1\n[a]\n[a]").contains("line 3: id `a` is used twice"));
+        assert!(e("noir-scene 1\n[Big]").contains("a-z, 0-9"));
+        assert!(e("noir-scene 1\n[a]\nSprite w=1").contains("line 3: Sprite: missing `h=`"));
+        assert!(e("noir-scene 1\n[a]\nPosition x=1 z=2").contains("no field `z`"));
+        assert!(e("noir-scene 1\n[a]\nPosition x=abc").contains("must be a number"));
+        assert!(e("noir-scene 1\n[a]\nSprite w=1 h=1 color=red").contains("#ff8800"));
+        assert!(e("noir-scene 1\nPosition x=1").contains("not a setting"));
+        assert!(e("noir-scene 1\n[a]\nPosition\nPosition").contains("appears twice"));
+    }
+
+    #[test]
+    fn motion_moves_by_velocity() {
+        let mut scene = load(TEXT, &Registry::new(), 0).unwrap();
+        for _ in 0..60 {
+            motion(&mut scene.world);
+        }
+        let ball = find(&scene.world, "ball").unwrap();
+        let p = scene.world.get::<Position>(ball).unwrap();
+        assert!(
+            (p.x - 110.0).abs() < 1e-3 && (p.y - 32.5).abs() < 1e-3,
+            "{p:?}"
+        );
+    }
+}

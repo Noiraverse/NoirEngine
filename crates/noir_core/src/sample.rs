@@ -2,7 +2,7 @@
 //!
 //! Used by `noir run --headless` and by the determinism tests.
 
-use crate::{Component, FIXED_DT, Schedule, World};
+use crate::{FIXED_DT, Schedule, World};
 
 /// Width and height of the play area, in world units.
 pub const BOUNDS: (f32, f32) = (320.0, 180.0);
@@ -14,23 +14,7 @@ pub const ENTITY_COUNT: usize = 8;
 /// - `despawn`: removes the box with the lowest entity index.
 pub const ACTIONS: [&str; 3] = ["reverse", "spawn", "despawn"];
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Position {
-    pub x: f32,
-    pub y: f32,
-}
-impl Component for Position {
-    const NAME: &'static str = "Position";
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Velocity {
-    pub x: f32,
-    pub y: f32,
-}
-impl Component for Velocity {
-    const NAME: &'static str = "Velocity";
-}
+pub use crate::components::{Position, Velocity};
 
 /// Builds the sample world: `ENTITY_COUNT` entities at random positions and
 /// velocities, all drawn from the world's seeded RNG.
