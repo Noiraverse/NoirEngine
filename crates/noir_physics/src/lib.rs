@@ -336,7 +336,8 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<Collider>()
         .register::<HitSound>()
         .register::<space3d::Collider3d>()
-        .register::<joints::Joint>();
+        .register::<joints::Joint>()
+        .register_state("physics", save_state, load_state);
     arcade::register(r)
 }
 
@@ -708,4 +709,76 @@ mod tests {
             .to_string();
         assert!(err.contains("dynamic, fixed or kinematic"), "{err}");
     }
+}
+
+/// The solver's state for a save game: Rapier's world (bodies, contacts
+/// and their warm-start impulses), plus which entity owns each body and
+/// joint, by entity index.
+#[derive(serde::Deserialize)]
+struct Snapshot {
+    world: PhysicsWorld,
+    tracked: Vec<(u32, RigidBodyHandle, [f32; 4])>,
+    joints: Vec<(u32, ImpulseJointHandle)>,
+}
+
+/// [`Snapshot`] by reference, so saving needn't copy the solver.
+#[derive(serde::Serialize)]
+struct SnapshotRef<'a> {
+    world: &'a PhysicsWorld,
+    tracked: Vec<(u32, RigidBodyHandle, [f32; 4])>,
+    joints: Vec<(u32, ImpulseJointHandle)>,
+}
+
+fn save_state(world: &World) -> Option<String> {
+    let p = world.resource::<Physics>()?;
+    let snap = SnapshotRef {
+        world: &p.world,
+        tracked: p
+            .tracked
+            .iter()
+            .map(|(e, t)| (e.index(), t.body, [t.pos.x, t.pos.y, t.vel.x, t.vel.y]))
+            .collect(),
+        joints: p.joints.iter().map(|(e, h)| (e.index(), *h)).collect(),
+    };
+    let bytes = bincode::serialize(&snap).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn load_state(world: &mut World, data: &str) -> Result<(), String> {
+    let bytes = (0..data.len())
+        .step_by(2)
+        .map(|i| {
+            data.get(i..i + 2)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        })
+        .collect::<Option<Vec<u8>>>()
+        .ok_or("the data must be hex digits.")?;
+    let snap: Snapshot =
+        bincode::deserialize(&bytes).map_err(|e| format!("the data doesn't decode ({e})."))?;
+    let live = world.entities();
+    let entity = |i: u32| {
+        live.iter()
+            .copied()
+            .find(|e| e.index() == i)
+            .ok_or(format!("no entity {i} for a saved body."))
+    };
+    let mut tracked = BTreeMap::new();
+    for (i, body, [x, y, vx, vy]) in snap.tracked {
+        let t = Tracked {
+            body,
+            pos: Position { x, y },
+            vel: Velocity { x: vx, y: vy },
+        };
+        tracked.insert(entity(i)?, t);
+    }
+    let mut joints = BTreeMap::new();
+    for (i, h) in snap.joints {
+        joints.insert(entity(i)?, h);
+    }
+    world.insert_resource(Physics {
+        world: snap.world,
+        tracked,
+        joints,
+    });
+    Ok(())
 }

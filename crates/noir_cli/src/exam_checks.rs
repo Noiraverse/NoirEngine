@@ -2668,6 +2668,65 @@ pub fn joints(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Plays a scene with falling boxes, a ball and a particle emitter for
+/// 2 s, spawning an unnamed entity and despawning a named one on the way,
+/// then saves it with `scene::save_game` and loads the text into a fresh
+/// world. The loaded world must hash the same, and after 4 s more of play
+/// both worlds must still hash the same.
+pub fn save_game(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::{Position, Velocity};
+    let mut text = String::from(
+        "noir-scene 1\nview 320 180\n\
+         [floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n\
+         [ball]\nPosition x=40 y=20\nVelocity x=60 y=0\nBody\nCollider shape=ball r=5 restitution=0.6\n\
+         [sparks]\nPosition x=200 y=100\nEmitter rate=0 burst=0\n",
+    );
+    for i in 0..6 {
+        text += &format!(
+            "[box{i}]\nPosition x={} y={}\nBody\nCollider w=10 h=10\nSprite w=10 h=10\n",
+            150 + 3 * i,
+            150 - 12 * i
+        );
+    }
+    let reg = game::registry();
+    let def = crate::game_def();
+    let schedule = noir_physics::scene_schedule_with(&def.systems, &def.late_systems);
+    let mut a = match scene::load(&text, &reg, 9) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    schedule.run_frames(&mut a.world, 60);
+    let extra = a.world.spawn();
+    a.world.insert(extra, Position { x: 10.0, y: 10.0 });
+    a.world.insert(extra, Velocity { x: 5.0, y: 2.0 });
+    let gone = scene::find(&a.world, "box5").expect("in the scene");
+    a.world.despawn(gone);
+    let _ = a.world.rng.next_u32();
+    schedule.run_frames(&mut a.world, 60);
+    let saved = scene::save_game(&a, &reg);
+    let mut b = match scene::load(&saved, &reg, 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", format!("the save doesn't load: {e}")),
+    };
+    let (h1, h2) = (a.world.state_hash(), b.world.state_hash());
+    let (r1, r2) = (a.world.rng.next_u32(), b.world.rng.next_u32());
+    schedule.run_frames(&mut a.world, 240);
+    schedule.run_frames(&mut b.world, 240);
+    let (h3, h4) = (a.world.state_hash(), b.world.state_hash());
+    let metric = format!(
+        "saved at frame 120 ({} bytes, {} entities): hash {h1:016x} vs {h2:016x} on load, {h3:016x} vs {h4:016x} 240 frames on",
+        saved.len(),
+        a.world.entities().len()
+    );
+    if h1 != h2 || r1 != r2 {
+        fail(metric, "the loaded world differs from the saved one.")
+    } else if h3 != h4 {
+        fail(metric, "the loaded world plays on differently.")
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

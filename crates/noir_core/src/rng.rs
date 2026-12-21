@@ -22,6 +22,16 @@ impl Rng {
         rng
     }
 
+    /// The generator's exact state, for save games.
+    pub fn state(&self) -> [u64; 2] {
+        [self.state, self.inc]
+    }
+
+    /// A generator that continues from [`Rng::state`].
+    pub fn from_state([state, inc]: [u64; 2]) -> Self {
+        Rng { state, inc }
+    }
+
     /// Next uniformly distributed `u32`.
     pub fn next_u32(&mut self) -> u32 {
         let old = self.state;

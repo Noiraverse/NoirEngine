@@ -229,6 +229,11 @@ fn items() -> Vec<Item> {
             checks::round_trip,
         ),
         (
+            "scenes.save_game",
+            "A running game saves and loads mid-play, and the hash matches",
+            checks::save_game,
+        ),
+        (
             "agent.mcp",
             "`noir mcp` does the MCP handshake and lists its tools",
             checks::mcp,

@@ -89,11 +89,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "A scene can include another scene and override fields",
         "scene includes",
     ),
-    (
-        "scenes.save_game",
-        "A running game saves and loads mid-play, and the hash matches",
-        "world save and load",
-    ),
     // Agent tooling
     (
         "agent.golden_images",

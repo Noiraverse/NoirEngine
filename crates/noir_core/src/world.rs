@@ -210,6 +210,42 @@ impl World {
         self.frame
     }
 
+    /// Each entity slot's generation, and the free slots in the order they
+    /// will be reused. With [`World::frame`], all a save game needs to
+    /// give entities back their exact ids.
+    pub fn slots(&self) -> (&[u32], &[u32]) {
+        (&self.generations, &self.free)
+    }
+
+    /// Puts back what [`World::slots`] and [`World::frame`] gave, on a
+    /// world with no entities yet. Returns the live entities, by index.
+    pub fn restore_slots(
+        &mut self,
+        frame: u64,
+        generations: Vec<u32>,
+        free: Vec<u32>,
+    ) -> Result<Vec<Entity>, String> {
+        if !self.generations.is_empty() {
+            return Err("slots can only be restored on an empty world.".into());
+        }
+        let mut alive = vec![true; generations.len()];
+        for &i in &free {
+            match alive.get_mut(i as usize) {
+                Some(a) if *a => *a = false,
+                _ => return Err(format!("free slot {i} is out of range or listed twice.")),
+            }
+        }
+        let live = (0..generations.len() as u32)
+            .filter(|&i| alive[i as usize])
+            .map(|index| Entity {
+                index,
+                generation: generations[index as usize],
+            })
+            .collect();
+        (self.generations, self.alive, self.free, self.frame) = (generations, alive, free, frame);
+        Ok(live)
+    }
+
     pub(crate) fn advance_frame(&mut self) {
         self.frame += 1;
     }

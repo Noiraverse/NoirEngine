@@ -336,6 +336,16 @@ fn write_one<T: SceneComponent>(w: &World, e: Entity) -> Option<Vec<(&'static st
 /// The components a scene file may use, in the order files write them.
 pub struct Registry {
     entries: Vec<Entry>,
+    states: Vec<State>,
+}
+
+/// World state outside components, such as a physics solver's, that a
+/// save game must carry: `write` gives it as one line of text (no
+/// newlines), `read` puts it back once the entities are loaded.
+struct State {
+    name: &'static str,
+    write: fn(&World) -> Option<String>,
+    read: fn(&mut World, &str) -> Result<(), String>,
 }
 
 impl Default for Registry {
@@ -349,6 +359,7 @@ impl Registry {
     pub fn new() -> Self {
         let mut r = Registry {
             entries: Vec::new(),
+            states: Vec::new(),
         };
         r.register::<Position>()
             .register::<Velocity>()
@@ -389,6 +400,19 @@ impl Registry {
         self
     }
 
+    /// Adds world state for [`save_game`] to carry. Registering a name
+    /// twice replaces it.
+    pub fn register_state(
+        &mut self,
+        name: &'static str,
+        write: fn(&World) -> Option<String>,
+        read: fn(&mut World, &str) -> Result<(), String>,
+    ) -> &mut Self {
+        self.states.retain(|s| s.name != name);
+        self.states.push(State { name, write, read });
+        self
+    }
+
     pub fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.name).collect()
     }
@@ -420,6 +444,9 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: Vec<String> = Vec::new();
     let mut header = false;
+    // From a `save` line: the live entities to fill, in index order.
+    let mut saved: Option<std::collections::VecDeque<Entity>> = None;
+    let mut states: Vec<(usize, &State, &str)> = Vec::new();
     for (i, raw) in text.lines().enumerate() {
         let line = raw.trim();
         let err = |message: String| SceneError {
@@ -440,6 +467,19 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             let id = id
                 .strip_suffix(']')
                 .ok_or_else(|| err(format!("`{line}` needs a closing `]`.")))?;
+            let next =
+                |saved: &mut Option<std::collections::VecDeque<Entity>>, w: &mut World| match saved
+                {
+                    Some(live) => live.pop_front().ok_or_else(|| {
+                        err("this save lists more entities than its `slots` hold.".into())
+                    }),
+                    None => Ok(w.spawn()),
+                };
+            if id == "~" && saved.is_some() {
+                let e = next(&mut saved, &mut scene.world)?;
+                current = Some((e, Vec::new()));
+                continue;
+            }
             if id.is_empty()
                 || !id
                     .bytes()
@@ -451,7 +491,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
                 return Err(err(format!("id `{id}` is used twice; ids must be unique.")));
             }
             ids.push(id.to_string());
-            let e = scene.world.spawn();
+            let e = next(&mut saved, &mut scene.world)?;
             scene.world.insert(e, Name(id.to_string()));
             current = Some((e, Vec::new()));
             continue;
@@ -471,6 +511,56 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
                             err(format!("view height must be a positive number, got `{h}`."))
                         })?,
                     ];
+                }
+                ("save", pairs) => {
+                    if saved.is_some() || !ids.is_empty() {
+                        return Err(err("`save` must come once, before the first entity.".into()));
+                    }
+                    let get = |k: &str| {
+                        pairs
+                            .iter()
+                            .find_map(|p| p.strip_prefix(k)?.strip_prefix('='))
+                            .ok_or_else(|| err(format!("`save` needs `{k}=`.")))
+                    };
+                    let nums = |k: &str| -> Result<Vec<u64>, SceneError> {
+                        let v = get(k)?;
+                        if v.is_empty() {
+                            return Ok(Vec::new());
+                        }
+                        v.split(',')
+                            .map(|n| {
+                                n.parse().map_err(|_| {
+                                    err(format!("`{k}` must be numbers split by commas."))
+                                })
+                            })
+                            .collect()
+                    };
+                    let one = |k: &str| -> Result<u64, SceneError> {
+                        get(k)?
+                            .parse()
+                            .map_err(|_| err(format!("`{k}` must be a whole number.")))
+                    };
+                    let rng = nums("rng")?;
+                    let [state, inc] = rng[..] else {
+                        return Err(err("`rng` must be two numbers.".into()));
+                    };
+                    let narrow = |v: Vec<u64>| v.into_iter().map(|n| n as u32).collect::<Vec<_>>();
+                    let mut world = World::new(one("seed")?);
+                    world.rng = crate::Rng::from_state([state, inc]);
+                    let live = world
+                        .restore_slots(one("frame")?, narrow(nums("slots")?), narrow(nums("free")?))
+                        .map_err(err)?;
+                    scene.world = world;
+                    saved = Some(live.into());
+                }
+                ("state", [name, data]) if saved.is_some() => {
+                    let s = registry
+                        .states
+                        .iter()
+                        .find(|s| s.name == *name)
+                        .ok_or_else(|| err(format!("unknown state `{name}`.")))?;
+                    let data = raw.trim().rsplit_once(' ').map_or("", |(_, d)| d);
+                    states.push((i + 1, s, data));
                 }
                 ("clear", [c]) => {
                     let mut f = Fields {
@@ -544,12 +634,55 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             message: format!("empty file; it must start with `{HEADER}`."),
         });
     }
+    if saved.is_some_and(|live| !live.is_empty()) {
+        return Err(SceneError {
+            line: text.lines().count(),
+            message: "this save lists fewer entities than its `slots` hold.".into(),
+        });
+    }
+    for (line, s, data) in states {
+        (s.read)(&mut scene.world, data).map_err(|message| SceneError {
+            line,
+            message: format!("state {}: {message}", s.name),
+        })?;
+    }
     Ok(scene)
 }
 
-/// Writes every named entity back as scene text, in entity order. Loading
-/// the result gives the same world.
-pub fn save(scene: &Scene, registry: &Registry) -> String {
+/// Writes the whole running world as scene text: every live entity, named
+/// or not, plus the frame, random state and entity ids, so loading it gives
+/// a world with the same [`World::state_hash`] that plays on the same way.
+/// Only registered components are written, and resources are not, so
+/// physics rebuilds its solver state on the next step.
+pub fn save_game(scene: &Scene, registry: &Registry) -> String {
+    let w = &scene.world;
+    let (generations, free) = w.slots();
+    let list = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let [state, inc] = w.rng.state();
+    let mut out = save_head(scene);
+    out += &format!(
+        "save frame={} seed={} rng={state},{inc} slots={} free={}\n",
+        w.frame(),
+        w.seed(),
+        list(generations),
+        list(free)
+    );
+    for s in &registry.states {
+        if let Some(data) = (s.write)(w) {
+            out += &format!("state {} {data}\n", s.name);
+        }
+    }
+    for e in w.entities() {
+        match w.get::<Name>(e) {
+            Some(Name(id)) => out += &format!("\n[{id}]\n"),
+            None => out += "\n[~]\n",
+        }
+        out += &entity_lines(w, e, registry);
+    }
+    out
+}
+
+fn save_head(scene: &Scene) -> String {
     let mut out = format!(
         "{HEADER}\nview {} {}\nclear {}\n",
         scene.view[0],
@@ -559,20 +692,33 @@ pub fn save(scene: &Scene, registry: &Registry) -> String {
     for (action, keys) in &scene.binds {
         out += &format!("bind {action} {}\n", keys.join(" "));
     }
+    out
+}
+
+fn entity_lines(world: &World, e: Entity, registry: &Registry) -> String {
+    let mut out = String::new();
+    for entry in &registry.entries {
+        if let Some(fields) = (entry.write)(world, e) {
+            let kv: Vec<String> = fields
+                .into_iter()
+                .map(|(k, v)| format!("{k}={}", quote(&v)))
+                .collect();
+            out += &format!("{} {}\n", entry.name, kv.join(" ")).replace(" \n", "\n");
+        }
+    }
+    out
+}
+
+/// Writes every named entity back as scene text, in entity order. Loading
+/// the result gives the same world.
+pub fn save(scene: &Scene, registry: &Registry) -> String {
+    let mut out = save_head(scene);
     for e in scene.world.entities() {
         let Some(Name(id)) = scene.world.get::<Name>(e) else {
             continue;
         };
         out += &format!("\n[{id}]\n");
-        for entry in &registry.entries {
-            if let Some(fields) = (entry.write)(&scene.world, e) {
-                let kv: Vec<String> = fields
-                    .into_iter()
-                    .map(|(k, v)| format!("{k}={}", quote(&v)))
-                    .collect();
-                out += &format!("{} {}\n", entry.name, kv.join(" ")).replace(" \n", "\n");
-            }
-        }
+        out += &entity_lines(&scene.world, e, registry);
     }
     out
 }
@@ -769,5 +915,23 @@ Sprite w=160 h=2
             (p.x - 110.0).abs() < 1e-3 && (p.y - 32.5).abs() < 1e-3,
             "{p:?}"
         );
+    }
+
+    #[test]
+    fn save_game_keeps_ids_rng_and_unnamed_entities() {
+        let reg = Registry::new();
+        let mut a = load(TEXT, &reg, 3).unwrap();
+        let first = a.world.entities()[0];
+        a.world.despawn(first);
+        let extra = a.world.spawn();
+        a.world.insert(extra, Position { x: 1.0, y: 2.0 });
+        let _ = a.world.rng.next_u32();
+        let text = save_game(&a, &reg);
+        let mut b = load(&text, &reg, 0).unwrap();
+        assert_eq!(a.world.state_hash(), b.world.state_hash(), "{text}");
+        assert_eq!(a.world.rng.next_u32(), b.world.rng.next_u32());
+        assert_eq!(a.world.spawn(), b.world.spawn());
+        let bad = text.replacen("free=", "free=0,", 1);
+        assert!(load(&bad, &reg, 0).is_err());
     }
 }
