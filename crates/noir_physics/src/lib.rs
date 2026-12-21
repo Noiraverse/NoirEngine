@@ -325,9 +325,11 @@ pub fn motion(world: &mut World) {
     });
 }
 
-/// Adds `Body` and `Collider` to a scene registry.
+/// Adds `Body`, `Collider` and `HitSound` to a scene registry.
 pub fn register(r: &mut Registry) -> &mut Registry {
-    r.register::<Body>().register::<Collider>()
+    r.register::<Body>()
+        .register::<Collider>()
+        .register::<HitSound>()
 }
 
 impl SceneComponent for Body {
@@ -399,11 +401,62 @@ impl SceneComponent for Collider {
     }
 }
 
-/// Systems a scene file runs, in order: scripted motion, then physics.
+/// Plays a sound when this entity starts touching something solid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitSound {
+    pub sound: String,
+    pub volume: f32,
+}
+
+impl Component for HitSound {
+    const NAME: &'static str = "HitSound";
+}
+
+impl SceneComponent for HitSound {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(HitSound {
+            sound: f.text("sound", None)?,
+            volume: f.f32("volume", Some(1.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("sound", self.sound.clone()),
+            ("volume", self.volume.to_string()),
+        ]
+    }
+}
+
+/// Requests each entity's `HitSound` for every new solid contact this
+/// frame, panned by where the entity is in a 320-wide view.
+pub fn hit_sounds(world: &mut World) {
+    let Some(contacts) = world.resource::<Contacts>() else {
+        return;
+    };
+    let mut hits: Vec<Entity> = contacts
+        .0
+        .iter()
+        .filter(|c| c.started && !c.sensor)
+        .flat_map(|c| [c.a, c.b])
+        .collect();
+    hits.sort();
+    hits.dedup();
+    for e in hits {
+        if let Some(h) = world.get::<HitSound>(e).cloned() {
+            // shortcut: assumes the default 320-unit-wide view; pass the scene's view in when cameras land.
+            let pan = world.get::<Position>(e).map_or(0.0, |p| p.x / 160.0 - 1.0);
+            noir_core::audio::play(world, &h.sound, h.volume, pan);
+        }
+    }
+}
+
+/// Systems a scene file runs, in order: scripted motion, physics, then
+/// sounds from physics contacts.
 pub fn scene_schedule() -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
     s.add_system("motion", motion);
     s.add_system("physics", step);
+    s.add_system("hit_sounds", hit_sounds);
     s
 }
 
@@ -559,6 +612,22 @@ mod tests {
         let (mut w, _) = bench::ball_pit(100);
         bench::schedule().run_frames(&mut w, 600);
         assert_eq!(format!("{:016x}", w.state_hash()), "9042a8078c204caa");
+    }
+
+    #[test]
+    fn a_ball_landing_plays_its_hit_sound_once() {
+        let text = "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n\n[ball]\nPosition x=40 y=20\nBody\nCollider shape=ball r=4\nHitSound sound=hit volume=0.5\n";
+        let mut reg = Registry::new();
+        register(&mut reg);
+        let mut s = noir_core::scene::load(text, &reg, 0).unwrap();
+        scene_schedule().run_frames(&mut s.world, 120);
+        let log = noir_core::audio::log(&s.world);
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert_eq!(
+            (log[0].sound.as_str(), log[0].volume, log[0].pan),
+            ("hit", 0.5, -0.75)
+        );
+        assert!(log[0].frame > 20 && log[0].frame < 60, "{}", log[0].frame);
     }
 
     #[test]

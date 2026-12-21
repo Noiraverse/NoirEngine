@@ -1,0 +1,383 @@
+//! Sound for NoirEngine.
+//!
+//! [`Mixer`] is a software mixer: it holds clips, plays [`PlaySound`]
+//! requests from `noir_core::audio`, and renders stereo `f32` samples. It
+//! never touches a sound card, so tests render audio offline and check it.
+//! [`Output`] connects a mixer to the default sound device.
+//!
+//! Clips come from WAV files ([`load_wav`]) or from the built-in synth
+//! sounds ([`BUILT_IN`]), so a game can make noise without any audio files.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use noir_core::audio::{Bus, PlaySound};
+
+/// Sample rate clips are stored at.
+pub const RATE: u32 = 48_000;
+
+/// Sounds every mixer has without loading anything.
+pub const BUILT_IN: [&str; 6] = ["blip", "hit", "coin", "jump", "explosion", "tone"];
+
+/// Stereo samples at [`RATE`].
+#[derive(Debug, Clone)]
+pub struct Clip(pub Vec<[f32; 2]>);
+
+impl Clip {
+    pub fn seconds(&self) -> f32 {
+        self.0.len() as f32 / RATE as f32
+    }
+}
+
+/// A square or sine wave sweeping from `f0` to `f1` Hz, with a quick attack
+/// and a linear fade out.
+fn sweep(seconds: f32, f0: f32, f1: f32, square: bool, volume: f32) -> Clip {
+    let n = (seconds * RATE as f32) as usize;
+    let mut phase = 0.0f32;
+    let samples = (0..n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            phase = (phase + (f0 + (f1 - f0) * t) / RATE as f32).fract();
+            let wave = if square {
+                if phase < 0.5 { 1.0 } else { -1.0 }
+            } else {
+                (phase * std::f32::consts::TAU).sin()
+            };
+            let env = (i as f32 / 96.0).min(1.0) * (1.0 - t);
+            let s = wave * env * volume;
+            [s, s]
+        })
+        .collect();
+    Clip(samples)
+}
+
+/// Noise from a fixed-seed generator, so the clip is the same every time.
+fn noise(seconds: f32, volume: f32) -> Clip {
+    let n = (seconds * RATE as f32) as usize;
+    let mut x = 0x1234_5678u32;
+    let samples = (0..n)
+        .map(|i| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let t = i as f32 / n as f32;
+            let s = (x as f32 / u32::MAX as f32 * 2.0 - 1.0) * (1.0 - t) * (1.0 - t) * volume;
+            [s, s]
+        })
+        .collect();
+    Clip(samples)
+}
+
+/// One of the [`BUILT_IN`] sounds.
+pub fn synth(name: &str) -> Option<Clip> {
+    Some(match name {
+        "blip" => sweep(0.06, 880.0, 880.0, true, 0.25),
+        "hit" => sweep(0.10, 220.0, 110.0, true, 0.3),
+        "coin" => {
+            let mut c = sweep(0.05, 988.0, 988.0, true, 0.25);
+            c.0.extend(sweep(0.15, 1319.0, 1319.0, true, 0.25).0);
+            c
+        }
+        "jump" => sweep(0.15, 300.0, 700.0, true, 0.25),
+        "explosion" => noise(0.5, 0.6),
+        "tone" => sweep(1.0, 440.0, 440.0, false, 0.4),
+        _ => return None,
+    })
+}
+
+/// Decodes a WAV file (8, 16, 24 or 32-bit integer, or 32-bit float; mono
+/// or stereo; any sample rate) into a clip at [`RATE`].
+pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
+    let mut r =
+        hound::WavReader::new(bytes).map_err(|e| format!("not a WAV file we can read: {e}"))?;
+    let spec = r.spec();
+    let mono: Vec<f32> = match spec.sample_format {
+        hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1i64 << (spec.bits_per_sample - 1)) as f32;
+            r.samples::<i32>()
+                .map(|s| s.map(|s| s as f32 * scale))
+                .collect()
+        }
+    }
+    .map_err(|e| format!("the WAV data is damaged: {e}"))?;
+    let ch = spec.channels.max(1) as usize;
+    let frames: Vec<[f32; 2]> = mono
+        .chunks_exact(ch)
+        .map(|f| if ch == 1 { [f[0], f[0]] } else { [f[0], f[1]] })
+        .collect();
+    if spec.sample_rate == RATE {
+        return Ok(Clip(frames));
+    }
+    // Linear resampling: plenty for game sound effects.
+    let step = spec.sample_rate as f64 / RATE as f64;
+    let n = (frames.len() as f64 / step) as usize;
+    Ok(Clip(
+        (0..n)
+            .map(|i| {
+                let pos = i as f64 * step;
+                let (a, t) = (pos as usize, (pos.fract()) as f32);
+                let b = (a + 1).min(frames.len() - 1);
+                [0, 1].map(|c| frames[a][c] + (frames[b][c] - frames[a][c]) * t)
+            })
+            .collect(),
+    ))
+}
+
+struct Voice {
+    clip: Arc<Clip>,
+    /// Position in clip samples; fractional when the output rate differs.
+    pos: f64,
+    gain: [f32; 2],
+    bus: Bus,
+}
+
+pub struct Mixer {
+    clips: HashMap<String, Arc<Clip>>,
+    voices: Vec<Voice>,
+    /// Volume of each bus, 0 to 1.
+    pub sfx_volume: f32,
+    pub music_volume: f32,
+    pub master_volume: f32,
+}
+
+impl Default for Mixer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Mixer {
+    /// A mixer that knows the built-in sounds.
+    pub fn new() -> Self {
+        let clips = BUILT_IN
+            .iter()
+            .map(|n| (n.to_string(), Arc::new(synth(n).expect("built-in"))))
+            .collect();
+        Mixer {
+            clips,
+            voices: Vec::new(),
+            sfx_volume: 1.0,
+            music_volume: 1.0,
+            master_volume: 1.0,
+        }
+    }
+
+    /// Adds or replaces a clip.
+    pub fn add(&mut self, name: &str, clip: Clip) {
+        self.clips.insert(name.to_string(), Arc::new(clip));
+    }
+
+    /// Loads every `.wav` in `dir`, named by file stem (`sounds/hit.wav` is
+    /// `hit`). A missing folder is fine; a bad file is an error that names it.
+    pub fn load_dir(&mut self, dir: &Path) -> Result<usize, String> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Ok(0);
+        };
+        let mut n = 0;
+        for path in entries.flatten().map(|e| e.path()) {
+            if !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+            {
+                continue;
+            }
+            let bytes =
+                std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            let clip = load_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            self.add(name, clip);
+            n += 1;
+        }
+        Ok(n)
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.clips.contains_key(name)
+    }
+
+    /// Starts a sound. Errors name the sound and what exists.
+    pub fn play(&mut self, req: &PlaySound) -> Result<(), String> {
+        let clip = self.clips.get(&req.sound).ok_or_else(|| {
+            let mut names: Vec<&str> = self.clips.keys().map(|s| s.as_str()).collect();
+            names.sort();
+            format!(
+                "no sound `{}`. Known sounds: {}. Add one as sounds/{}.wav next to the scene.",
+                req.sound,
+                names.join(", "),
+                req.sound
+            )
+        })?;
+        if req.bus == Bus::Music {
+            self.voices.retain(|v| v.bus != Bus::Music);
+        }
+        // Equal-power pan: the sound is as loud in the middle as at the sides.
+        let angle = (req.pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        self.voices.push(Voice {
+            clip: clip.clone(),
+            pos: 0.0,
+            gain: [angle.cos() * req.volume, angle.sin() * req.volume],
+            bus: req.bus,
+        });
+        Ok(())
+    }
+
+    /// Sounds playing right now.
+    pub fn playing(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// Mixes the next `out.len()` stereo samples at `rate` Hz. The output
+    /// never goes past ±1: loud mixes are squeezed by a soft limiter
+    /// instead of clipping.
+    pub fn render(&mut self, out: &mut [[f32; 2]], rate: u32) {
+        out.fill([0.0, 0.0]);
+        let step = RATE as f64 / rate as f64;
+        let (sfx, music) = (
+            self.sfx_volume * self.master_volume,
+            self.music_volume * self.master_volume,
+        );
+        for v in &mut self.voices {
+            let bus = if v.bus == Bus::Music { music } else { sfx };
+            let len = v.clip.0.len();
+            for o in out.iter_mut() {
+                if v.pos as usize >= len {
+                    if v.bus == Bus::Music && len > 0 {
+                        v.pos -= len as f64;
+                    } else {
+                        break;
+                    }
+                }
+                let s = v.clip.0[v.pos as usize];
+                o[0] += s[0] * v.gain[0] * bus;
+                o[1] += s[1] * v.gain[1] * bus;
+                v.pos += step;
+            }
+        }
+        self.voices
+            .retain(|v| v.bus == Bus::Music || (v.pos as usize) < v.clip.0.len());
+        for o in out.iter_mut() {
+            *o = o.map(limit);
+        }
+    }
+}
+
+/// Leaves quiet samples alone and bends loud ones smoothly toward ±1.
+fn limit(x: f32) -> f32 {
+    const KNEE: f32 = 0.8;
+    let a = x.abs();
+    if a <= KNEE {
+        x
+    } else {
+        // tanh rounds to exactly 1.0 for big inputs in f32, so cap just below.
+        x.signum() * (KNEE + (1.0 - KNEE) * ((a - KNEE) / (1.0 - KNEE)).tanh()).min(0.999)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod output;
+#[cfg(not(target_arch = "wasm32"))]
+pub use output::Output;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {
+        PlaySound {
+            frame: 0,
+            sound: sound.into(),
+            volume,
+            pan,
+            bus,
+        }
+    }
+
+    fn peak(buf: &[[f32; 2]], c: usize) -> f32 {
+        buf.iter().map(|s| s[c].abs()).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn built_ins_play_and_finish() {
+        let mut m = Mixer::new();
+        for name in BUILT_IN {
+            m.play(&req(name, 1.0, 0.0, Bus::Sfx)).unwrap();
+        }
+        let mut buf = vec![[0.0; 2]; RATE as usize * 2];
+        m.render(&mut buf, RATE);
+        assert!(peak(&buf, 0) > 0.1);
+        assert_eq!(m.playing(), 0, "every built-in is under 2 s");
+    }
+
+    #[test]
+    fn many_loud_voices_never_clip() {
+        let mut m = Mixer::new();
+        for _ in 0..64 {
+            m.play(&req("explosion", 1.0, 0.0, Bus::Sfx)).unwrap();
+        }
+        let mut buf = vec![[0.0; 2]; 4800];
+        m.render(&mut buf, 44_100);
+        assert!(peak(&buf, 0) < 1.0 && peak(&buf, 0) > 0.9);
+    }
+
+    #[test]
+    fn pan_and_buses() {
+        let mut m = Mixer::new();
+        m.play(&req("tone", 1.0, -1.0, Bus::Sfx)).unwrap();
+        let mut buf = vec![[0.0; 2]; 4800];
+        m.render(&mut buf, RATE);
+        assert!(peak(&buf, 0) > 0.3 && peak(&buf, 1) < 1e-6);
+        m.sfx_volume = 0.0;
+        m.render(&mut buf, RATE);
+        assert_eq!(peak(&buf, 0), 0.0);
+        m.play(&req("tone", 1.0, 0.0, Bus::Music)).unwrap();
+        m.render(&mut buf, RATE);
+        assert!(peak(&buf, 0) > 0.1, "music has its own volume");
+    }
+
+    #[test]
+    fn music_loops_and_replaces_music() {
+        let mut m = Mixer::new();
+        m.play(&req("blip", 1.0, 0.0, Bus::Music)).unwrap();
+        m.play(&req("tone", 1.0, 0.0, Bus::Music)).unwrap();
+        let mut buf = vec![[0.0; 2]; RATE as usize * 3];
+        m.render(&mut buf, RATE);
+        assert_eq!(m.playing(), 1);
+        assert!(
+            peak(&buf[RATE as usize * 2 + 4800..RATE as usize * 2 + 9600], 0) > 0.1,
+            "still looping in its third second"
+        );
+    }
+
+    #[test]
+    fn wav_round_trip_and_errors() {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 24_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::new(&mut bytes, spec).unwrap();
+        for i in 0..2400 {
+            w.write_sample(if i % 2 == 0 { 16384i16 } else { -16384 })
+                .unwrap();
+        }
+        w.finalize().unwrap();
+        let clip = load_wav(bytes.get_ref()).unwrap();
+        assert_eq!(clip.0.len(), 4800, "0.1 s at 48 kHz");
+        assert!((clip.0[0][0] - 0.5).abs() < 1e-3 && clip.0[0][0] == clip.0[0][1]);
+        assert!(load_wav(b"RIFF....nope").is_err());
+        let err = Mixer::new()
+            .play(&req("boop", 1.0, 0.0, Bus::Sfx))
+            .unwrap_err();
+        assert!(
+            err.contains("boop") && err.contains("blip") && err.contains("sounds/boop.wav"),
+            "{err}"
+        );
+    }
+}

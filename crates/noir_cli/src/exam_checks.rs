@@ -12,6 +12,9 @@ use noir_core::scene;
 use noir_core::{Rng, Schedule, World, sample};
 use noir_physics::{Body, BodyKind, Collider, Contacts, Gravity};
 
+use noir_audio::Mixer;
+use noir_core::audio::{Bus, PlaySound};
+
 use crate::exam::{Ctx, Outcome, fail, pass};
 use crate::game::{self, Game};
 
@@ -453,6 +456,134 @@ pub fn platform(_: &Ctx, id: &str) -> Outcome {
     }
 }
 
+fn sfx(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {
+    PlaySound {
+        frame: 0,
+        sound: sound.into(),
+        volume,
+        pan,
+        bus,
+    }
+}
+
+fn peak(buf: &[[f32; 2]], c: usize) -> f32 {
+    buf.iter().map(|s| s[c].abs()).fold(0.0, f32::max)
+}
+
+/// A 16-bit mono WAV of a 330 Hz square wave, written by hand.
+fn wav_bytes(rate: u32, samples: usize) -> Vec<u8> {
+    let data = (samples * 2) as u32;
+    let mut b = Vec::new();
+    b.extend(b"RIFF");
+    b.extend((36 + data).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend(1u16.to_le_bytes()); // PCM
+    b.extend(1u16.to_le_bytes()); // mono
+    b.extend(rate.to_le_bytes());
+    b.extend((rate * 2).to_le_bytes());
+    b.extend(2u16.to_le_bytes());
+    b.extend(16u16.to_le_bytes());
+    b.extend(b"data");
+    b.extend(data.to_le_bytes());
+    for i in 0..samples {
+        let high = (i as u32 * 330 * 2 / rate).is_multiple_of(2);
+        b.extend((if high { 12_000i16 } else { -12_000 }).to_le_bytes());
+    }
+    b
+}
+
+/// A WAV from a scene's `sounds/` folder, a built-in synth sound and
+/// looping music all play.
+pub fn audio_play(_: &Ctx, _: &str) -> Outcome {
+    let dir = temp("audio").join("sounds");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::fs::write(dir.join("zap.wav"), wav_bytes(22_050, 4_410)) {
+        return fail("", format!("cannot write a temp WAV: {e}"));
+    }
+    let mut m = Mixer::new();
+    match m.load_dir(&dir) {
+        Ok(1) => {}
+        other => return fail("", format!("loading sounds/zap.wav gave {other:?}")),
+    }
+    let mut buf = vec![[0.0f32; 2]; 48_000];
+    let mut heard = Vec::new();
+    for name in ["zap", "coin"] {
+        let _ = m.play(&sfx(name, 1.0, 0.0, Bus::Sfx));
+        m.render(&mut buf, 48_000);
+        heard.push(peak(&buf, 0));
+    }
+    let _ = m.play(&sfx("tone", 1.0, 0.0, Bus::Music));
+    m.render(&mut buf, 48_000);
+    m.render(&mut buf, 48_000);
+    heard.push(peak(&buf[..4_800], 0));
+    let metric = format!(
+        "WAV peak {:.2}, synth peak {:.2}, music still looping after 2 s at {:.2}",
+        heard[0], heard[1], heard[2]
+    );
+    if heard.iter().all(|p| *p > 0.1) && m.playing() == 1 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "every sound must be audible, and only the music may still be playing.",
+        )
+    }
+}
+
+/// A ball with `HitSound` lands; the sound is logged once at the same frame
+/// on two runs.
+pub fn audio_log(_: &Ctx, _: &str) -> Outcome {
+    let run = || {
+        let text = "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n\n[ball]\nPosition x=160 y=20\nBody\nCollider shape=ball r=4\nHitSound sound=hit\n";
+        let mut s = scene::load(text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        noir_physics::scene_schedule().run_frames(&mut s.world, 120);
+        Ok::<_, String>(noir_core::audio::log(&s.world).to_vec())
+    };
+    match (run(), run()) {
+        (Ok(a), Ok(b)) if a == b && a.len() == 1 => pass(format!(
+            "`hit` at frame {} on both runs, nothing else",
+            a[0].frame
+        )),
+        (Ok(a), Ok(b)) => fail(
+            format!("{} and {} sounds", a.len(), b.len()),
+            "needs exactly one, the same on both runs.",
+        ),
+        (Err(e), _) | (_, Err(e)) => fail("", e),
+    }
+}
+
+/// 64 explosions at once stay under ±1; hard left pan is silent on the
+/// right; muting the sfx bus leaves the music.
+pub fn audio_mixing(_: &Ctx, _: &str) -> Outcome {
+    let mut m = Mixer::new();
+    for _ in 0..64 {
+        let _ = m.play(&sfx("explosion", 1.0, 0.0, Bus::Sfx));
+    }
+    let mut buf = vec![[0.0f32; 2]; 4_800];
+    m.render(&mut buf, 48_000);
+    let loud = peak(&buf, 0);
+    let mut m = Mixer::new();
+    let _ = m.play(&sfx("tone", 1.0, -1.0, Bus::Sfx));
+    m.render(&mut buf, 48_000);
+    let (left, right) = (peak(&buf, 0), peak(&buf, 1));
+    m.sfx_volume = 0.0;
+    let _ = m.play(&sfx("tone", 0.5, 0.0, Bus::Music));
+    m.render(&mut buf, 48_000);
+    let music = peak(&buf, 0);
+    let metric = format!(
+        "64 explosions peak {loud:.3}; panned left L {left:.2} R {right:.2}; sfx muted, music {music:.2}"
+    );
+    if loud < 1.0 && left > 0.3 && right < 1e-4 && music > 0.05 && music < 0.4 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "needs no clipping, a silent right channel when panned left, and music alone when sfx is muted.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +599,9 @@ mod tests {
             ("round_trip", round_trip),
             ("fuzz", fuzz),
             ("sensors", sensors),
+            ("audio_play", audio_play),
+            ("audio_log", audio_log),
+            ("audio_mixing", audio_mixing),
         ] {
             let out = f(&ctx, name);
             assert!(out.pass, "{name}: {} {:?}", out.metric, out.reason);

@@ -7,6 +7,8 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | Crate | Version | License | Used for |
 |---|---|---|---|
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | Casting sprite data to GPU bytes |
+| cpal | 0.18.2 | Apache-2.0 | Sound output (WASAPI, CoreAudio, ALSA and others) |
+| hound | 3.5.1 | Apache-2.0 | Reading WAV files |
 | png | 0.18.1 | MIT OR Apache-2.0 | Writing screenshots |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | Reading control-channel and MCP requests |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
@@ -29,6 +31,8 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | ahash | 0.8.17 | MIT OR Apache-2.0 |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
+| alsa | 0.11.0 | Apache-2.0/MIT |
+| alsa-sys | 0.4.0 | MIT |
 | android-activity | 0.6.2 | MIT OR Apache-2.0 |
 | android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
 | approx | 0.5.1 | Apache-2.0 |
@@ -58,10 +62,13 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |
+| coreaudio-rs | 0.14.2 | MIT/Apache-2.0 |
+| cpal | 0.18.2 | Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
 | dispatch | 0.2.0 | MIT |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | dlib | 0.5.3 | MIT |
@@ -98,6 +105,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
+| hound | 3.5.1 | Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.22.5 | MIT OR Apache-2.0 |
@@ -118,6 +126,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | litrs | 1.1.0 | MIT OR Apache-2.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
+| mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
 | macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
 | matrixmultiply | 0.3.11 | MIT/Apache-2.0 |
@@ -134,6 +143,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
+| num-derive | 0.4.2 | MIT OR Apache-2.0 |
 | num-derive | 0.5.1 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
 | num-rational | 0.4.2 | MIT OR Apache-2.0 |
@@ -144,8 +154,12 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | objc2 | 0.5.3 | MIT |
 | objc2 | 0.6.5 | MIT |
 | objc2-app-kit | 0.2.2 | MIT |
+| objc2-audio-toolbox | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-avf-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-cloud-kit | 0.2.2 | MIT |
 | objc2-contacts | 0.2.2 | MIT |
+| objc2-core-audio | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-core-audio-types | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-data | 0.2.2 | MIT |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT |

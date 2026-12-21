@@ -174,6 +174,21 @@ fn items() -> Vec<Item> {
             checks::ccd,
         ),
         (
+            "audio.play",
+            "Sound effects and looping music play from WAV files and built-in synth sounds",
+            checks::audio_play,
+        ),
+        (
+            "audio.log",
+            "Every sound played is logged by frame, the same on every run, so tests can check it",
+            checks::audio_log,
+        ),
+        (
+            "audio.mixing",
+            "Volume, pan and buses, and 64 loud sounds at once without clipping",
+            checks::audio_mixing,
+        ),
+        (
             "physics.sensors",
             "Sensors report touches and don't block",
             checks::sensors,

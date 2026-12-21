@@ -113,6 +113,7 @@ struct Report {
     final_hash: Option<u64>,
     checkpoints: Vec<(u64, u64)>,
     screenshots: Vec<Shot>,
+    sounds: Vec<noir_core::audio::PlaySound>,
 }
 
 /// JSON-lines logger writing to stderr or a file.
@@ -171,15 +172,30 @@ fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
             )
         })
         .collect();
+    let sounds: Vec<String> = report
+        .sounds
+        .iter()
+        .map(|s| {
+            format!(
+                "{{\"frame\":{},\"sound\":{},\"volume\":{},\"pan\":{},\"bus\":\"{}\"}}",
+                s.frame,
+                json_str(&s.sound),
+                s.volume,
+                s.pan,
+                s.bus.name()
+            )
+        })
+        .collect();
     format!(
-        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}],\"screenshots\":[{}]}}\n",
+        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}],\"screenshots\":[{}],\"sounds\":[{}]}}\n",
         json_str(if code == 0 { "pass" } else { "fail" }),
         reason.map_or("null".into(), json_str),
         json_opt(report.seed),
         json_opt(report.frames),
         report.final_hash.map_or("null".into(), hex),
         checkpoints.join(","),
-        shots.join(",")
+        shots.join(","),
+        sounds.join(",")
     )
 }
 
@@ -331,6 +347,8 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ],
     );
 
+    // Loaded up front so a bad sound file fails the run before it starts.
+    let mut mixer = content.mixer().map_err(|e| fail(2, e))?;
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
         report.frames = Some(rec.frames);
         let (world, checkpoints) = headless(&content, world, &rec, &opts.screenshots, log, report)?;
@@ -400,6 +418,8 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     }
     report.checkpoints = checkpoints.clone();
     report.final_hash = Some(world.state_hash());
+    report.sounds = noir_core::audio::log(&world).to_vec();
+    check_sounds(&mut mixer, &report.sounds, log);
 
     if let Some(path) = &opts.record {
         let out = Replay {
@@ -428,6 +448,28 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     }
     println!("hash {:016x}", world.state_hash());
     Ok(())
+}
+
+/// Logs each sound name the game asked for that the mixer doesn't have,
+/// once, with the frame it was first asked for.
+fn check_sounds(
+    mixer: &mut noir_audio::Mixer,
+    sounds: &[noir_core::audio::PlaySound],
+    log: &mut Log,
+) {
+    let mut seen = std::collections::HashSet::new();
+    for s in sounds {
+        if !mixer.has(&s.sound) && seen.insert(&s.sound) {
+            let reason = mixer.play(s).err().unwrap_or_default();
+            log.event(
+                "sound_error",
+                &[
+                    ("frame", s.frame.to_string()),
+                    ("reason", json_str(&reason)),
+                ],
+            );
+        }
+    }
 }
 
 /// Runs without a window, saving any screenshots along the way.

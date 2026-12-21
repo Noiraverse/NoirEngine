@@ -33,6 +33,10 @@ struct Gfx {
 
 struct App<'a> {
     gfx: Option<Gfx>,
+    /// `None` when there's no sound device; the game runs silent.
+    audio: Option<noir_audio::Output>,
+    /// Sounds already reported missing, so each is logged once.
+    missing: std::collections::HashSet<String>,
     game: Game<'a>,
     error: Option<String>,
     last: Instant,
@@ -51,8 +55,21 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         let proxy = event_loop.create_proxy();
         control::serve(listener, move |inc| proxy.send_event(inc).is_ok());
     }
+    let audio = game
+        .content
+        .mixer()
+        .and_then(noir_audio::Output::start)
+        .map_err(|e| {
+            eprintln!(
+                "{{\"event\":\"audio_off\",\"reason\":{}}}",
+                serde_json::json!(e)
+            )
+        })
+        .ok();
     let mut app = App {
         gfx: None,
+        audio,
+        missing: Default::default(),
         game,
         error: None,
         last: Instant::now(),
@@ -93,6 +110,26 @@ impl App<'_> {
         while self.behind >= STEP && !self.game.done() {
             self.behind -= STEP;
             self.game.step();
+        }
+        self.play_sounds();
+    }
+
+    fn play_sounds(&mut self) {
+        let sounds = self.game.new_sounds();
+        let Some(out) = &self.audio else { return };
+        let Ok(mut mixer) = out.mixer.lock() else {
+            return;
+        };
+        for s in sounds {
+            if let Err(e) = mixer.play(&s)
+                && self.missing.insert(s.sound.clone())
+            {
+                eprintln!(
+                    "{{\"event\":\"sound_error\",\"frame\":{},\"reason\":{}}}",
+                    s.frame,
+                    serde_json::json!(e)
+                );
+            }
         }
     }
 

@@ -1,0 +1,14 @@
+[package]
+name = "noir_audio"
+description = "Sound for NoirEngine: a deterministic software mixer, WAV loading and built-in synth sounds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+noir_core = { path = "../noir_core" }
+hound = "3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = "0.18"

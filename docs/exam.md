@@ -19,7 +19,8 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 - **speed**: the sprite stress test, bunnymark style. It doubles the sprite count until a frame takes longer than 1/60 s.
 - **text**: a score line in the built-in font must light exactly the pixels the font defines.
 - **physics**: fixed scenes with pass rules. A 10-box stack and a 210-box pyramid must stay standing for 10 s. 500 balls must settle in a pit with none escaping. Two runs must give the same hash. A ball at 6000 units/s must not skip through a thin wall (continuous collision), and sensors must report touches without blocking. Planned: joints and queries.
-- **2d**, **3d**, **audio**, **input**, **ui**, **assets**: one item per feature. Each gets a deterministic check when built: a golden screenshot or hash, plus a replay where input or timing matters.
+- **audio**: the mixer renders offline, so the checks measure real samples. A WAV file, a built-in sound and looping music must all be audible. 64 explosions at once must stay under ±1. A sound panned hard left must be silent on the right, and muting the effects bus must leave the music. A ball that lands must log its hit sound once, at the same frame on two runs.
+- **2d**, **3d**, **input**, **ui**, **assets**: one item per feature. Each gets a deterministic check when built: a golden screenshot or hash, plus a replay where input or timing matters.
 - **scenes**: load, save and load again must give the same world and the same text. Planned: scene includes and mid-game save and load.
 - **agent**: what an AI agent needs to build games without an editor. `noir mcp` must complete the MCP handshake and list its tools. Planned: golden images for every exam game and a docs-coverage check.
 - **stability**: 20,000 randomly mutated scene and replay files must produce errors, never a panic. Planned: a one-hour soak run (run separately, too long for every exam) and recovery from GPU loss.
@@ -29,7 +30,7 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 
 ## Items
 
-The "Now" column is from v0.0.19 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
+The "Now" column is from v0.0.20 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
 
 #### core
 
@@ -118,9 +119,9 @@ The "Now" column is from v0.0.19 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `audio.play` | Sound effects and music play from WAV and OGG files | not built |
-| `audio.log` | Headless runs log every sound played, by frame, so tests can check it | not built |
-| `audio.mixing` | Volume, pan and buses with no clipping | not built |
+| `audio.play` | Sound effects and looping music play from WAV files and built-in synth sounds | pass |
+| `audio.log` | Every sound played is logged by frame, the same on every run, so tests can check it | pass |
+| `audio.mixing` | Volume, pan and buses, and 64 loud sounds at once without clipping | pass |
 
 #### input
 

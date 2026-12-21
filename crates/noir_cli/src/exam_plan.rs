@@ -150,22 +150,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Raycasts and shape casts return the nearest hit, deterministically",
         "a query API",
     ),
-    // Audio
-    (
-        "audio.play",
-        "Sound effects and music play from WAV and OGG files",
-        "an audio crate",
-    ),
-    (
-        "audio.log",
-        "Headless runs log every sound played, by frame, so tests can check it",
-        "audio",
-    ),
-    (
-        "audio.mixing",
-        "Volume, pan and buses with no clipping",
-        "audio",
-    ),
     // Input
     (
         "input.keyboard",

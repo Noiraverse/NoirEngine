@@ -33,6 +33,7 @@
 //! assert_eq!(world.get::<Counter>(e).unwrap().0, 3);
 //! ```
 
+pub mod audio;
 pub mod components;
 pub mod replay;
 mod rng;

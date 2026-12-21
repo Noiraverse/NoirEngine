@@ -54,15 +54,23 @@ Each entity also gets a `Name` with its id.
 |---|---|---|
 | `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by your code, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
 | `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
+| `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by its x position | volume 1 |
 
-An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs two systems in order:
+An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs three systems in order:
 
 1. `motion` moves entities that have a `Velocity` and no `Body`.
 2. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
+3. `hit_sounds` plays each new solid contact's `HitSound`.
 
 Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`.
 
 Sprites draw unrotated for now, even when a body's `Angle` changes.
+
+## Sound
+
+Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` is the sound `laser`. A broken WAV file stops the run with an error that names it. An unknown sound name logs a `sound_error` event once, with the known names.
+
+From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect and `play_music(world, "theme", volume)` starts a looping track in place of the last one. Both only log the request. In a window the mixer plays it; headless runs don't make sound, but the result file lists every sound under `sounds` with its frame, volume, pan and bus, the same on every run. Tests check sound by comparing that list.
 
 ## Rust API (`noir_core`)
 
@@ -96,4 +104,4 @@ fn drift(world: &mut World) {
 
 ## Not yet
 
-These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), audio, rotated sprites.
+These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), OGG files, rotated sprites.

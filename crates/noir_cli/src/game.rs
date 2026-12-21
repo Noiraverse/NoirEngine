@@ -80,6 +80,17 @@ impl Content {
         }
     }
 
+    /// A mixer with the built-in sounds plus any WAV files in the scene's
+    /// `sounds/` folder.
+    pub fn mixer(&self) -> Result<noir_audio::Mixer, String> {
+        let mut m = noir_audio::Mixer::new();
+        if let Content::Scene { path, .. } = self {
+            let dir = path.parent().unwrap_or(Path::new(".")).join("sounds");
+            m.load_dir(&dir)?;
+        }
+        Ok(m)
+    }
+
     /// Actions inputs may name.
     pub fn actions(&self) -> &'static [&'static str] {
         match self {
@@ -173,6 +184,8 @@ pub struct Game<'a> {
     divergence: Option<Divergence>,
     offscreen: Option<Offscreen>,
     shots: Vec<Shot>,
+    /// How much of the world's sound log `new_sounds` has handed out.
+    sounds_sent: usize,
 }
 
 impl<'a> Game<'a> {
@@ -198,7 +211,20 @@ impl<'a> Game<'a> {
             divergence: None,
             offscreen: None,
             shots: Vec::new(),
+            sounds_sent: 0,
         }
+    }
+
+    /// Sounds requested since the last call, to hand to a mixer.
+    pub fn new_sounds(&mut self) -> Vec<noir_core::audio::PlaySound> {
+        let log = noir_core::audio::log(&self.world);
+        // A reload starts a new world and a new log.
+        if log.len() < self.sounds_sent {
+            self.sounds_sent = 0;
+        }
+        let fresh = log[self.sounds_sent..].to_vec();
+        self.sounds_sent = log.len();
+        fresh
     }
 
     /// True once the game has quit, diverged or reached its frame limit.
