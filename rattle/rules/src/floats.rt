@@ -1,0 +1,14 @@
+//! The float half of the rules. The crate's rule leaves this module out of its theorem, since
+//! the default tactic knows nothing of floats yet.
+
+/// Reflects one axis of a box off the walls at 0 and `max`, as `noir_core::sample::bounce` does.
+#[unsafe(no_mangle)]
+pub extern "C" fn noir_bounce_axis(pos: &mut f32, vel: &mut f32, max: f32) {
+    if *pos < 0.0 {
+        *pos = -*pos;
+        *vel = vel.abs();
+    } else if *pos > max {
+        *pos = 2.0 * max - *pos;
+        *vel = -vel.abs();
+    }
+}
