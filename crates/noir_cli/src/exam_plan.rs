@@ -35,11 +35,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // Scenes
     // Agent tooling
     (
-        "agent.golden_images",
-        "Every exam game has golden screenshots that a run compares against",
-        "the exam games",
-    ),
-    (
         "agent.docs",
         "Every public API item has docs, and docs/api.md covers every component and command",
         "a docs-coverage check",

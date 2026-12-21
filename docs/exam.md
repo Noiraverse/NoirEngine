@@ -168,7 +168,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `agent.game_size` | Every finished exam game is under 200 lines of its own Rust | pass |
 | `agent.api_size` | docs/api.md is under 16 KB (about 4,000 tokens) | pass |
 | `agent.rebuild` | After a code change, a game rebuilds in under 10 s | pass |
-| `agent.golden_images` | Every exam game has golden screenshots that a run compares against | not built |
+| `agent.golden_images` | Every exam game has golden screenshots that a run compares against | pass (8 games, 3 screenshots each from the exam replay; up to 0.5% of pixels may differ by more than 8 per channel, for other GPUs. A swapped image fails with 8.6% different) |
 | `agent.docs` | Every public API item has docs, and docs/api.md covers every component and command | not built |
 
 #### stability

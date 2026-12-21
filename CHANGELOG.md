@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.79
+
+Keep golden screenshots for every exam game and compare fresh ones against them in the exam. `NOIR_BLESS=1` writes new ones.
+
 ## v0.0.78
 
 Draw each text glyph as one sprite from a font sheet kept in the atlas, in place of a rectangle per run of pixels. 20,000 glyphs now take 1.9 ms a frame, down from 12.9 ms.

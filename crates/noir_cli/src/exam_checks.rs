@@ -3744,6 +3744,135 @@ pub fn text_glyphs(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Pixels may differ by this much per channel between GPUs and drivers.
+const GOLDEN_TOLERANCE: u8 = 8;
+/// Up to this share of pixels may differ by more (edge rasterization).
+const GOLDEN_MAX_SHARE: f64 = 0.005;
+
+/// Each finished game plays its exam replay headless and takes screenshots
+/// at its first, middle and last frame. Each must match the PNG in the
+/// game's `golden/` folder. With `NOIR_BLESS=1` set, the screenshots
+/// replace the golden files instead; look at them before committing.
+pub fn golden_images(ctx: &Ctx, _: &str) -> Outcome {
+    let bless = std::env::var_os("NOIR_BLESS").is_some();
+    let games = finished_games(ctx);
+    if games.is_empty() {
+        return fail("", "no finished games to check.");
+    }
+    let mut checked = 0;
+    let mut problems = Vec::new();
+    for dir in &games {
+        let name = dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let replay = dir.join("exam.replay");
+        let frames: u64 = std::fs::read_to_string(&replay)
+            .ok()
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("frames ")
+                        .and_then(|n| n.trim().parse().ok())
+                })
+            })
+            .unwrap_or(0);
+        let exe = match crate::exam::build_game(dir) {
+            Ok(e) => e,
+            Err(e) => return fail("", format!("{name}: {e}")),
+        };
+        let out = temp(&format!("golden-{name}"));
+        let shots = [0, frames / 2, frames];
+        let mut cmd = Command::new(&exe);
+        cmd.args(["run", "--headless", "--replay"]).arg(&replay);
+        for f in shots {
+            cmd.arg("--screenshot")
+                .arg(format!("{f}:{}", out.join(format!("{f}.png")).display()));
+        }
+        match cmd.output() {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => {
+                problems.push(format!(
+                    "{name}: the replay failed: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ));
+                continue;
+            }
+            Err(e) => return fail("", format!("cannot start {}: {e}", exe.display())),
+        }
+        let golden = dir.join("golden");
+        for f in shots {
+            let (new, old) = (
+                out.join(format!("{f}.png")),
+                golden.join(format!("frame-{f}.png")),
+            );
+            if bless {
+                let _ = std::fs::create_dir_all(&golden);
+                if let Err(e) = std::fs::copy(&new, &old) {
+                    return fail("", format!("cannot write {}: {e}", old.display()));
+                }
+                checked += 1;
+                continue;
+            }
+            let read = |p: &std::path::Path| {
+                std::fs::read(p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| noir_render::decode_png(&b).map_err(|e| e.0))
+            };
+            let (a, b) = match (read(&new), read(&old)) {
+                (Ok(a), Ok(b)) => (a, b),
+                (Err(e), _) => {
+                    problems.push(format!("{name} frame {f}: no screenshot ({e})"));
+                    continue;
+                }
+                (_, Err(_)) => {
+                    problems.push(format!(
+                        "{name} frame {f}: no golden image at {}. Make them with NOIR_BLESS=1 noir exam --only agent.golden_images",
+                        old.display()
+                    ));
+                    continue;
+                }
+            };
+            checked += 1;
+            if (a.0, a.1) != (b.0, b.1) {
+                problems.push(format!(
+                    "{name} frame {f}: {}x{} against golden {}x{}",
+                    a.0, a.1, b.0, b.1
+                ));
+                continue;
+            }
+            let off = a.2.chunks(4).zip(b.2.chunks(4)).filter(|(p, q)| {
+                p.iter()
+                    .zip(*q)
+                    .any(|(x, y)| x.abs_diff(*y) > GOLDEN_TOLERANCE)
+            });
+            let share = off.count() as f64 / (a.0 * a.1) as f64;
+            if share > GOLDEN_MAX_SHARE {
+                problems.push(format!(
+                    "{name} frame {f}: {:.2}% of pixels differ; compare {} with {}",
+                    share * 100.0,
+                    new.display(),
+                    old.display()
+                ));
+            }
+        }
+    }
+    let metric = if bless {
+        format!("wrote {checked} golden images for {} games", games.len())
+    } else {
+        format!(
+            "{} games, {checked} screenshots compared, {} problems",
+            games.len(),
+            problems.len()
+        )
+    };
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

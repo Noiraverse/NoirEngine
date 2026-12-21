@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 77/97** (v0.0.78, release build). See [The exam](#the-exam).
+**Exam score: 78/97** (v0.0.79, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -172,6 +172,8 @@ On Android, build the test binary with the NDK's clang as the linker (`CARGO_TAR
 cargo run --release -p noir_cli -- exam
 ```
 
+Each exam game keeps screenshots of its first, middle and last replay frame in its `golden/` folder, and the exam compares fresh ones against them. When a change to a game's look is meant, run the exam with `NOIR_BLESS=1` to write new ones, then look at them before committing.
+
 | Category | Score | What's in it |
 |---|---|---|
 | core | 7/8 | determinism, replay, control channel, screenshots, live reload, error messages, ECS model test; cross-OS CI still to come |
@@ -186,7 +188,7 @@ cargo run --release -p noir_cli -- exam
 | ui | 0/3 | not built yet |
 | assets | 3/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs; glTF sample models to come |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
-| agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |
+| agent | 5/6 | the MCP server, golden screenshots for every exam game, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
 | games | 8/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). Still to come: a 3D platformer, a kart racer and an FPS arena |

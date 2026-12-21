@@ -309,6 +309,11 @@ fn items() -> Vec<Item> {
             checks::api_size,
         ),
         (
+            "agent.golden_images",
+            "Every exam game has golden screenshots that a run compares against",
+            checks::golden_images,
+        ),
+        (
             "prod.changelog",
             "A changelog entry for every release",
             checks::changelog,
