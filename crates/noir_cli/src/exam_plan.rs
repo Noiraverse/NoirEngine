@@ -52,11 +52,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "rotation in the sprite shader",
     ),
     (
-        "2d.animation",
-        "Sprite-sheet animation plays at its frame times and is deterministic in replays",
-        "sprite animation",
-    ),
-    (
         "2d.camera",
         "A follow camera with bounds, zoom and screen shake, same output in replays",
         "a camera component",

@@ -249,6 +249,11 @@ fn items() -> Vec<Item> {
             checks::textures,
         ),
         (
+            "2d.animation",
+            "Sprite-sheet animation plays at its frame times and is deterministic in replays",
+            checks::animation,
+        ),
+        (
             "2d.tilemap",
             "A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision",
             checks::tilemap,

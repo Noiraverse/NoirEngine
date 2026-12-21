@@ -997,6 +997,50 @@ pub fn textures(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Runs a looping and a one-shot `Animation` through the scene schedule and
+/// checks the cell shown on every frame, then runs it again and compares
+/// state hashes.
+pub fn animation(_: &Ctx, _: &str) -> Outcome {
+    let text = "noir-scene 1\n[walk]\nPosition x=10 y=10\nSprite w=8 h=8\nImage file=sheet.png cols=4 rows=2\n\
+                Animation first=4 count=4 every=5\n\
+                [pop]\nPosition x=30 y=10\nSprite w=8 h=8\nImage file=sheet.png cols=4 rows=2\n\
+                Animation count=3 every=4 looping=false\n";
+    let registry = noir_core::scene::Registry::new();
+    let run = || -> Result<(Vec<(u32, u32)>, u64), String> {
+        let mut s = scene::load(text, &registry, 9).map_err(|e| e.to_string())?;
+        let schedule = noir_physics::scene_schedule();
+        let (walk, pop) = (
+            scene::find(&s.world, "walk").unwrap(),
+            scene::find(&s.world, "pop").unwrap(),
+        );
+        let mut cells = Vec::new();
+        for _ in 0..60 {
+            schedule.run_frame(&mut s.world);
+            let cell = |e| s.world.get::<noir_core::components::Image>(e).unwrap().cell;
+            cells.push((cell(walk), cell(pop)));
+        }
+        Ok((cells, s.world.state_hash()))
+    };
+    let (Ok((cells, a)), Ok((_, b))) = (run(), run()) else {
+        return fail("", "the animation scene did not load.");
+    };
+    let wrong = (0..60u32)
+        .filter(|&f| cells[f as usize] != (4 + (f / 5) % 4, (f / 4).min(2)))
+        .count();
+    let metric =
+        format!("{wrong} of 60 frames showed the wrong cell; state hashes {a:016x} and {b:016x}");
+    if wrong > 0 {
+        fail(metric, "each cell must show for exactly `every` frames.")
+    } else if a != b {
+        fail(
+            metric,
+            "two runs of the same scene must end in the same state.",
+        )
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

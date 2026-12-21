@@ -476,6 +476,7 @@ pub fn scene_schedule_with(
     s.add_system("physics", step);
     s.add_system("hit_sounds", hit_sounds);
     s.add_system("bounce", arcade::bounce);
+    s.add_system("animate", noir_core::components::animate);
     for (name, f) in late {
         s.add_system(name, *f);
     }

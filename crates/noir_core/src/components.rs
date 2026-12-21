@@ -3,7 +3,7 @@
 //! Their `Debug` output is part of [`crate::World::dump`], so changing a
 //! field or a name changes every state hash.
 
-use crate::Component;
+use crate::{Component, World};
 
 /// Center of an entity, in world units. World y grows downward.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,5 +73,26 @@ impl Image {
         let (c, r) = ((cell % cols) as f32, (cell / cols) as f32);
         let (w, h) = (1.0 / cols as f32, 1.0 / rows as f32);
         [c * w, r * h, (c + 1.0) * w, (r + 1.0) * h]
+    }
+}
+
+crate::scene_component! {
+    /// Steps the entity's [`Image`] through `count` sheet cells starting at
+    /// `first`, showing each for `every` frames. Without `looping` it stops
+    /// on the last cell. `tick` counts frames shown so far.
+    pub struct Animation { first: u32 = 0, count: u32 = 1, every: u32 = 6, looping: bool = true, tick: u32 = 0 }
+}
+
+/// Built-in system: advances every [`Animation`] by one frame.
+pub fn animate(world: &mut World) {
+    for e in world.entities_with::<Animation>() {
+        let a = world.get_mut::<Animation>(e).unwrap();
+        let step = a.tick / a.every.max(1);
+        let n = a.count.max(1);
+        let cell = a.first + if a.looping { step % n } else { step.min(n - 1) };
+        a.tick = a.tick.saturating_add(1);
+        if let Some(img) = world.get_mut::<Image>(e) {
+            img.cell = cell;
+        }
     }
 }
