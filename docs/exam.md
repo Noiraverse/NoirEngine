@@ -197,7 +197,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `games.pong` | Pong: win a match to 5 against the computer | pass |
 | `games.flappy` | Flappy-style: pass 10 pipes | pass |
 | `games.breakout` | Breakout: clear all 60 bricks | pass |
-| `games.runner` | Jetpack-style runner: travel 1000 units | fail |
+| `games.runner` | Jetpack-style runner: travel 1000 units | pass |
 | `games.invaders` | Space Invaders-style: clear the first wave | fail |
 | `games.frogger` | Frogger-style: get a frog home | fail |
 | `games.asteroids` | Asteroids-style: clear the first field | fail |
