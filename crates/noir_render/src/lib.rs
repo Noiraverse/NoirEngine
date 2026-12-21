@@ -21,7 +21,7 @@ mod gltf_mesh;
 mod mesh;
 mod post;
 mod sky;
-pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource};
+pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource, Pose};
 pub use post::Post;
 pub use sky::Sky;
 pub use wgpu;
@@ -229,7 +229,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Light, Lod, Mesh, Post, Sky, Sun, Transform};
+    use noir_core::space::{Camera3d, Light, Lod, Mesh, Post, Skeleton, Sky, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -290,8 +290,10 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
     let mut instances = Vec::new();
+    let mut poses = Vec::new();
     let eye = Vec3::new(cam.x, cam.y, cam.z);
     let lods = !world.entities_with::<Lod>().is_empty();
+    let skeletons = !world.entities_with::<Skeleton>().is_empty();
     world.join::<Mesh, Transform>(|e, m, t| {
         let t = t.copied().unwrap_or_default();
         let (shape, file) = match lods.then(|| world.get::<Lod>(e)).flatten() {
@@ -323,12 +325,24 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
                 keys.len() - 1
             }
         };
+        let pose = match skeletons.then(|| world.get::<Skeleton>(e)).flatten() {
+            Some(s) => {
+                poses.push(Pose {
+                    clip: s.clip.clone(),
+                    time: s.time,
+                    looping: s.looping,
+                });
+                poses.len() as u32 - 1
+            }
+            None => u32::MAX,
+        };
         instances.push(MeshInstance {
             mesh,
             at: [t.x, t.y, t.z, t.scale],
             rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
             color: linear(m.color),
             pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
+            pose,
         });
     });
     let meshes = keys
@@ -362,6 +376,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         lights,
         shadows,
         eye: [cam.x, cam.y, cam.z],
+        poses,
         sky,
         post: world
             .query::<Post>()

@@ -22,6 +22,23 @@ Mesh shape=cube color=#d06040
 | `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1 | cube, none, white; the model's own, or 0 and 1 for shapes |
 | `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows | -0.4, -1, -0.6; 0.3; true |
 
+## Skinned animation
+
+A glTF model with a skin plays its animations when the entity also has a `Skeleton`:
+
+```
+[hero]
+Transform
+Mesh file=models/hero.glb
+Skeleton clip=walk speed=1 looping=true
+```
+
+| Component | Fields | Defaults |
+|---|---|---|
+| `Skeleton` | `clip`: the glTF animation's name, empty for the first one; `speed`: 1 is normal speed; `looping`: wrap around or hold the last frame; `time`: seconds into the clip, advanced each step | first clip, 1, true, 0 |
+
+A system can switch clips by changing `clip` and setting `time` back to 0. Joints follow translation, rotation and scale keys. Cubic-spline keys play as straight lines between their values, and only the file's first skin is used.
+
 ## Materials
 
 Surfaces use the glTF metallic-roughness model: `metallic=1` reflects in its own color (gold, copper), `metallic=0` is paint or plastic with a white sheen, and `roughness` runs from mirror-sharp highlights (near 0) to matte (1). glTF models bring their own metallic and roughness factors; setting them on the `Mesh` overrides the whole model. Reflections come from the `Sky`, so metals look best under one. Textures on models are not read yet.

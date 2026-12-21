@@ -62,11 +62,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "a draw-order field",
     ),
     // 3D
-    (
-        "3d.skinning",
-        "A skinned glTF character plays its animations",
-        "skeletal animation",
-    ),
     // Physics
     (
         "physics.joints",

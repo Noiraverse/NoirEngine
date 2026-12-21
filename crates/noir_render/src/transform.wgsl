@@ -12,6 +12,14 @@ struct In {
     @location(3) rot: vec3<f32>,
     @location(4) color: vec4<f32>,
     @location(5) pbr: vec2<f32>,
+    // First of this instance's joint matrices, or 0xffffffff when not skinned.
+    @location(6) joint_base: u32,
+};
+
+// Skinned meshes only, from a second vertex buffer, so other meshes stay lean.
+struct SkinIn {
+    @location(9) joints: vec4<u32>,
+    @location(10) weights: vec4<f32>,
 };
 
 // Yaw about Y, then pitch about X, then roll about Z: R = Ry * Rx * Rz.
@@ -25,3 +33,24 @@ fn rotation(r: vec3<f32>) -> mat3x3<f32> {
     return ry * rx * rz;
 }
 
+
+// Joint matrices, one per 4 texels (its columns), 256 to a row.
+@group(1) @binding(0) var joints: texture_2d<f32>;
+
+fn joint(i: u32) -> mat4x4<f32> {
+    let at = vec2<u32>((i % 256u) * 4u, i / 256u);
+    return mat4x4<f32>(textureLoad(joints, at, 0), textureLoad(joints, at + vec2<u32>(1u, 0u), 0),
+        textureLoad(joints, at + vec2<u32>(2u, 0u), 0), textureLoad(joints, at + vec2<u32>(3u, 0u), 0));
+}
+
+// The skinning matrix for a vertex: its joints' matrices blended by weight.
+const IDENTITY = mat4x4<f32>(vec4<f32>(1.0, 0.0, 0.0, 0.0), vec4<f32>(0.0, 1.0, 0.0, 0.0),
+    vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.0, 0.0, 0.0, 1.0));
+
+fn skin(b: u32, s: SkinIn) -> mat4x4<f32> {
+    if (b == 0xffffffffu || dot(s.weights, vec4<f32>(1.0)) <= 0.0) {
+        return IDENTITY;
+    }
+    return joint(b + s.joints.x) * s.weights.x + joint(b + s.joints.y) * s.weights.y
+        + joint(b + s.joints.z) * s.weights.z + joint(b + s.joints.w) * s.weights.w;
+}

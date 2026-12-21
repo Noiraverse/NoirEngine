@@ -314,6 +314,11 @@ fn items() -> Vec<Item> {
             checks::pbr,
         ),
         (
+            "3d.skinning",
+            "A skinned glTF model plays its animations",
+            checks::skinning,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

@@ -1990,6 +1990,204 @@ pub fn pbr(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A skinned test model as a .glb: a square bar 2 units tall on two
+/// joints, `root` at its foot and `tip` halfway up, with two clips that
+/// turn `tip` 90 degrees over one second, left (`bend`) or right (`lean`).
+fn skinned_bar_glb() -> Vec<u8> {
+    let mut views: Vec<(usize, usize)> = Vec::new();
+    let mut bin: Vec<u8> = Vec::new();
+    let mut view = |bin: &mut Vec<u8>, bytes: Vec<u8>| {
+        views.push((bin.len(), bytes.len()));
+        bin.extend(bytes);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+    };
+    let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let corners = [(-0.2f32, -0.2f32), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)];
+    let (mut pos, mut nrm, mut joints, mut weights) = (vec![], vec![], vec![], vec![]);
+    for ring in 0..5 {
+        let y = ring as f32 * 0.5;
+        // Up to 0.5 follows `root`, 1.5 and up follows `tip`, 1.0 is half and half.
+        let w = [1.0f32, 1.0, 0.5, 0.0, 0.0][ring];
+        for (x, z) in corners {
+            pos.extend([x, y, z]);
+            nrm.extend([x / 0.283, 0.0, z / 0.283]);
+            joints.extend([0u16, 1, 0, 0]);
+            weights.extend([w, 1.0 - w, 0.0, 0.0]);
+        }
+    }
+    let mut idx: Vec<u16> = Vec::new();
+    for ring in 0..4u16 {
+        for side in 0..4u16 {
+            let (a, b) = (ring * 4 + side, ring * 4 + (side + 1) % 4);
+            idx.extend([a, b, b + 4, a, b + 4, a + 4]);
+        }
+    }
+    idx.extend([0, 2, 1, 0, 3, 2, 16, 17, 18, 16, 18, 19]);
+    view(&mut bin, f32s(&pos));
+    view(&mut bin, f32s(&nrm));
+    view(
+        &mut bin,
+        joints.iter().flat_map(|j| j.to_le_bytes()).collect(),
+    );
+    view(&mut bin, f32s(&weights));
+    view(&mut bin, idx.iter().flat_map(|i| i.to_le_bytes()).collect());
+    let mut ibm = [0.0f32; 32];
+    for i in 0..4 {
+        ibm[i * 5] = 1.0;
+        ibm[16 + i * 5] = 1.0;
+    }
+    ibm[16 + 13] = -1.0;
+    view(&mut bin, f32s(&ibm));
+    view(&mut bin, f32s(&[0.0, 1.0]));
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    view(&mut bin, f32s(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, h, h]));
+    view(&mut bin, f32s(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -h, h]));
+    let views = views
+        .iter()
+        .map(|(o, l)| format!(r#"{{"buffer":0,"byteOffset":{o},"byteLength":{l}}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let clip = |name: &str, out: usize| {
+        format!(
+            r#"{{"name":"{name}","samplers":[{{"input":6,"output":{out}}}],"channels":[{{"sampler":0,"target":{{"node":1,"path":"rotation"}}}}]}}"#
+        )
+    };
+    let mut json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0,2]}}],
+"nodes":[{{"name":"root","children":[1]}},{{"name":"tip","translation":[0,1,0]}},{{"mesh":0,"skin":0}}],
+"skins":[{{"joints":[0,1],"inverseBindMatrices":5}}],
+"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3}},"indices":4}}]}}],
+"animations":[{},{}],
+"buffers":[{{"byteLength":{len}}}],
+"bufferViews":[{views}],
+"accessors":[{{"bufferView":0,"componentType":5126,"count":20,"type":"VEC3","min":[-0.2,0,-0.2],"max":[0.2,2,0.2]}},
+{{"bufferView":1,"componentType":5126,"count":20,"type":"VEC3"}},
+{{"bufferView":2,"componentType":5123,"count":20,"type":"VEC4"}},
+{{"bufferView":3,"componentType":5126,"count":20,"type":"VEC4"}},
+{{"bufferView":4,"componentType":5123,"count":{n},"type":"SCALAR"}},
+{{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}},
+{{"bufferView":6,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]}},
+{{"bufferView":7,"componentType":5126,"count":2,"type":"VEC4"}},
+{{"bufferView":8,"componentType":5126,"count":2,"type":"VEC4"}}]}}"#,
+        clip("bend", 7),
+        clip("lean", 8),
+        len = bin.len(),
+        n = idx.len(),
+    )
+    .into_bytes();
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let mut glb = Vec::new();
+    glb.extend(b"glTF");
+    glb.extend(2u32.to_le_bytes());
+    glb.extend(((12 + 8 + json.len() + 8 + bin.len()) as u32).to_le_bytes());
+    glb.extend((json.len() as u32).to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(json);
+    glb.extend((bin.len() as u32).to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(bin);
+    glb
+}
+
+/// Plays the skinned bar's clips through the `skeletons` system and checks
+/// where its upper half ends up on screen: upright at the start, turned
+/// left by `bend`, right by `lean`, and halfway once a looping clip wraps.
+pub fn skinning(_: &Ctx, _: &str) -> Outcome {
+    let dir = std::env::temp_dir().join(format!("noir_exam_skinning_{}", std::process::id()));
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    // Where the upper half's middle is upright, turned left, turned right, and halfway left.
+    let probes = [
+        ("up", 0.0f32, 1.75f32),
+        ("left", -0.75, 1.0),
+        ("right", 0.75, 1.0),
+        ("half", -0.53, 1.53),
+    ];
+    let cases = [
+        ("bend", 0, "up"),
+        ("bend", 60, "left"),
+        ("lean", 60, "right"),
+        ("bend", 150, "half"),
+    ];
+    let mut run = |clip: &str, steps: u32| -> Result<Vec<bool>, String> {
+        let scene = format!(
+            "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=1 z=5 tx=0 ty=1 tz=0\n\
+             [sun]\nSun x=0 y=0 z=-1 ambient=0.5 shadows=false\n\
+             [bar]\nTransform\nMesh file=models/bar.glb\nSkeleton clip={clip}\n"
+        );
+        std::fs::create_dir_all(dir.join("models"))
+            .and_then(|()| std::fs::write(dir.join("models/bar.glb"), skinned_bar_glb()))
+            .and_then(|()| std::fs::write(dir.join("main.scene"), scene))
+            .map_err(|e| e.to_string())?;
+        let (content, mut world) = game::read_scene(&dir, 0)?;
+        for _ in 0..steps {
+            noir_core::space::skeletons(&mut world);
+        }
+        let frame = content.frame(&world);
+        let m = frame
+            .scene3d
+            .as_ref()
+            .ok_or("the scene drew no 3D frame")?
+            .view_proj;
+        let px = o.render(&frame).map_err(|e| e.0)?;
+        Ok(probes
+            .iter()
+            .map(|&(_, x, y)| {
+                let c: Vec<f32> = (0..4)
+                    .map(|r| m[0][r] * x + m[1][r] * y + m[3][r])
+                    .collect();
+                let (sx, sy) = (
+                    ((c[0] / c[3] * 0.5 + 0.5) * 640.0) as usize,
+                    ((0.5 - c[1] / c[3] * 0.5) * 360.0) as usize,
+                );
+                px[(sy * 640 + sx) * 4..][..3].iter().any(|&v| v > 30)
+            })
+            .collect())
+    };
+    let mut seen = Vec::new();
+    let mut wrong = Vec::new();
+    for (clip, steps, want) in cases {
+        let lit = match run(clip, steps) {
+            Ok(l) => l,
+            Err(e) => {
+                std::fs::remove_dir_all(&dir).ok();
+                return fail("", e);
+            }
+        };
+        let names: Vec<&str> = probes
+            .iter()
+            .zip(&lit)
+            .filter(|(_, l)| **l)
+            .map(|(p, _)| p.0)
+            .collect();
+        let t = steps as f32 / 60.0;
+        seen.push(format!(
+            "`{clip}` at {t} s: {}",
+            if names.is_empty() {
+                "nothing".into()
+            } else {
+                names.join(" and ")
+            }
+        ));
+        if names != [want] {
+            wrong.push(format!("`{clip}` at {t} s should show only {want}"));
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    let metric = format!("upper half drawn at: {}", seen.join("; "));
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join(", ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

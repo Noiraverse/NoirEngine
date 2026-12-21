@@ -118,12 +118,22 @@ struct Out {
 
 @vertex
 fn vs_main(v: In) -> Out {
+    return vertex(v, IDENTITY);
+}
+
+@vertex
+fn vs_skinned(v: In, s: SkinIn) -> Out {
+    return vertex(v, skin(v.joint_base, s));
+}
+
+fn vertex(v: In, sk: mat4x4<f32>) -> Out {
     // Built here rather than on the CPU: 100,000 matrices a frame is GPU work.
     let r = rotation(v.rot);
-    let world = r * (v.pos * v.at.w) + v.at.xyz;
+    let world = r * ((sk * vec4<f32>(v.pos, 1.0)).xyz * v.at.w) + v.at.xyz;
     var out: Out;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
-    out.normal = r * v.normal;
+    // shortcut: joints with non-uniform scale bend normals slightly wrong; use the inverse transpose if a model needs it.
+    out.normal = r * (sk * vec4<f32>(v.normal, 0.0)).xyz;
     out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
     out.world = world;
     out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));

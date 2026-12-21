@@ -4,6 +4,11 @@
 
 @vertex
 fn vs_shadow(v: In) -> @builtin(position) vec4<f32> {
-    let world = rotation(v.rot) * (v.pos * v.at.w) + v.at.xyz;
-    return cascade * vec4<f32>(world, 1.0);
+    return cascade * vec4<f32>(rotation(v.rot) * (v.pos * v.at.w) + v.at.xyz, 1.0);
+}
+
+@vertex
+fn vs_shadow_skinned(v: In, s: SkinIn) -> @builtin(position) vec4<f32> {
+    let local = (skin(v.joint_base, s) * vec4<f32>(v.pos, 1.0)).xyz;
+    return cascade * vec4<f32>(rotation(v.rot) * (local * v.at.w) + v.at.xyz, 1.0);
 }

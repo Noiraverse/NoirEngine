@@ -359,7 +359,8 @@ impl Registry {
             .register::<crate::space::Sky>()
             .register::<crate::space::Post>()
             .register::<crate::space::Orbit>()
-            .register::<crate::space::FirstPerson>();
+            .register::<crate::space::FirstPerson>()
+            .register::<crate::space::Skeleton>();
         r
     }
 

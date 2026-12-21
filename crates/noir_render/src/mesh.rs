@@ -30,6 +30,17 @@ pub struct MeshInstance {
     pub color: [f32; 4],
     /// Metallic and roughness; below 0 uses the mesh's own.
     pub pbr: [f32; 2],
+    /// Index into [`Frame3d::poses`] for a skinned model, or `u32::MAX`.
+    pub pose: u32,
+}
+
+/// Which animation a skinned model plays, and how far in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pose {
+    /// The glTF animation's name; empty plays the first.
+    pub clip: String,
+    pub time: f32,
+    pub looping: bool,
 }
 
 /// What the 3D pass draws, under the frame's sprites.
@@ -50,6 +61,8 @@ pub struct Frame3d {
     pub sky: Option<Sky>,
     /// The camera position, for specular light.
     pub eye: [f32; 3],
+    /// Animation states that skinned instances point at.
+    pub poses: Vec<Pose>,
     /// HDR, bloom, tone mapping and MSAA, when the scene asks for them.
     pub post: Option<crate::post::Post>,
 }
@@ -84,6 +97,14 @@ pub(crate) struct Vertex {
     pub(crate) mr: [f32; 2],
 }
 
+/// Skinned models only: the four joints that move a vertex, and how much.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct SkinVertex {
+    pub(crate) joints: [u32; 4],
+    pub(crate) weights: [f32; 4],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Instance {
@@ -91,6 +112,8 @@ struct Instance {
     rot: [f32; 3],
     color: [f32; 4],
     pbr: [f32; 2],
+    /// First of this instance's joint matrices, or `u32::MAX`.
+    joint_base: u32,
 }
 
 /// The most point and spot lights a frame draws with.
@@ -134,17 +157,25 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
+    skin: Option<(crate::gltf_mesh::Skin, wgpu::Buffer)>,
 }
 
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub(crate) struct MeshPass {
-    pipeline: wgpu::RenderPipeline,
-    shadow_pipeline: wgpu::RenderPipeline,
+    /// Plain and skinned variants of the mesh and shadow pipelines.
+    pipeline: [wgpu::RenderPipeline; 2],
+    shadow_pipeline: [wgpu::RenderPipeline; 2],
     sky_pipeline: wgpu::RenderPipeline,
+    /// Joint matrices of this frame's skinned instances, bound as group 1.
+    /// One matrix per 4 texels, [`JOINTS_PER_ROW`] to a row (WebGL2 has no storage buffers).
+    joints: wgpu::Texture,
+    joint_rows: u32,
+    joint_layout: wgpu::BindGroupLayout,
+    joint_group: wgpu::BindGroup,
     /// Mesh and sky pipelines for the HDR target with 4x MSAA, made when
     /// a scene first asks for post effects.
-    hdr_pipelines: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    hdr_pipelines: Option<([wgpu::RenderPipeline; 2], wgpu::RenderPipeline)>,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
@@ -178,7 +209,6 @@ impl MeshPass {
                 concat!(include_str!("transform.wgsl"), include_str!("mesh.wgsl")).into(),
             ),
         });
-        let vertex_buffers = vertex_layouts();
         let uniform = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -204,6 +234,20 @@ impl MeshPass {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let joint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("joints"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let (joints, joint_group) = joint_texture(device, &joint_layout, 1);
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow cascade"),
             entries: &[uniform(0)],
@@ -239,38 +283,44 @@ impl MeshPass {
                 concat!(include_str!("transform.wgsl"), include_str!("shadow.wgsl")).into(),
             ),
         });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("shadow"),
-                    bind_group_layouts: &[Some(&shadow_layout)],
-                    immediate_size: 0,
-                }),
-            ),
-            vertex: wgpu::VertexState {
-                module: &shadow_shader,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &vertex_buffers,
-            },
-            // Both faces cast, so planes and open models shadow from either side.
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow"),
+                bind_group_layouts: &[Some(&shadow_layout), Some(&joint_layout)],
+                immediate_size: 0,
+            });
+        let shadow_pipeline = [false, true].map(|skinned| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shadow"),
+                layout: Some(&shadow_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shadow_shader,
+                    entry_point: Some(if skinned {
+                        "vs_shadow_skinned"
+                    } else {
+                        "vs_shadow"
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: &vertex_layouts(skinned),
                 },
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
+                // Both faces cast, so planes and open models shadow from either side.
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: Default::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            })
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mesh globals"),
@@ -312,7 +362,7 @@ impl MeshPass {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&joint_layout)],
             immediate_size: 0,
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -355,6 +405,10 @@ impl MeshPass {
             pipeline,
             shadow_pipeline,
             sky_pipeline,
+            joints,
+            joint_rows: 1,
+            joint_layout,
+            joint_group,
             hdr_pipelines: None,
             shader,
             pipeline_layout,
@@ -426,7 +480,7 @@ impl MeshPass {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
-                    .map(|(v, i)| upload(device, &v, &i));
+                    .map(|m| upload(device, m));
                 self.meshes.insert(source.clone(), mesh);
             }
         }
@@ -474,15 +528,56 @@ impl MeshPass {
         // Group instances by mesh so each mesh is one draw call.
         let mut order: Vec<&MeshInstance> = frame.instances.iter().collect();
         order.sort_by_key(|i| i.mesh);
+        let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
         let data: Vec<Instance> = order
             .iter()
-            .map(|i| Instance {
-                at: i.at,
-                rot: i.rot,
-                color: i.color,
-                pbr: i.pbr,
+            .map(|i| {
+                // Only animated instances look up their mesh's skeleton.
+                let pose = frame.poses.get(i.pose as usize);
+                let skin = pose.and_then(|_| {
+                    let m = self.meshes.get(frame.meshes.get(i.mesh)?)?.as_ref()?;
+                    Some(&m.skin.as_ref()?.0)
+                });
+                let joint_base = match (skin, pose) {
+                    (Some(skin), Some(p)) if skin.joint_count() > 0 => {
+                        let base = palette.len() as u32;
+                        skin.pose(&p.clip, p.time, p.looping, &mut palette);
+                        base
+                    }
+                    _ => u32::MAX,
+                };
+                Instance {
+                    at: i.at,
+                    rot: i.rot,
+                    color: i.color,
+                    pbr: i.pbr,
+                    joint_base,
+                }
             })
             .collect();
+        let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
+        if rows > self.joint_rows {
+            self.joint_rows = rows.next_power_of_two();
+            (self.joints, self.joint_group) =
+                joint_texture(device, &self.joint_layout, self.joint_rows);
+        }
+        if rows > 0 {
+            palette.resize((rows * JOINTS_PER_ROW) as usize, [[0.0; 4]; 4]);
+            queue.write_texture(
+                self.joints.as_image_copy(),
+                bytemuck::cast_slice(&palette),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(JOINTS_PER_ROW * 64),
+                    rows_per_image: Some(rows),
+                },
+                wgpu::Extent3d {
+                    width: JOINTS_PER_ROW * 4,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         if data.len() as u64 > self.capacity {
             self.capacity = (data.len() as u64).next_power_of_two();
             self.instances = instance_buffer(device, self.capacity);
@@ -509,9 +604,9 @@ impl MeshPass {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&self.shadow_pipeline);
                 pass.set_bind_group(0, group, &[]);
-                self.draw_instances(&mut pass, frame, &order);
+                pass.set_bind_group(1, &self.joint_group, &[]);
+                self.draw_instances(&mut pass, frame, &order, &self.shadow_pipeline);
             }
         }
 
@@ -544,6 +639,7 @@ impl MeshPass {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(1, &self.joint_group, &[]);
         let (mesh, sky) = match (&self.hdr_pipelines, resolve) {
             (Some((m, s)), Some(_)) => (m, s),
             _ => (&self.pipeline, &self.sky_pipeline),
@@ -552,8 +648,7 @@ impl MeshPass {
             pass.set_pipeline(sky);
             pass.draw(0..3, 0..1);
         }
-        pass.set_pipeline(mesh);
-        self.draw_instances(&mut pass, frame, &order);
+        self.draw_instances(&mut pass, frame, &order, mesh);
     }
 
     /// Loads a new sky image and rebinds it, and recomputes the sky's light
@@ -618,13 +713,23 @@ impl MeshPass {
         pass: &mut wgpu::RenderPass,
         frame: &Frame3d,
         order: &[&MeshInstance],
+        pipelines: &[wgpu::RenderPipeline; 2],
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut current = None;
         let mut start = 0;
         while start < order.len() {
             let mesh = order[start].mesh;
             let end = start + order[start..].iter().take_while(|i| i.mesh == mesh).count();
             if let Some(Some(m)) = frame.meshes.get(mesh).and_then(|s| self.meshes.get(s)) {
+                let skinned = m.skin.is_some();
+                if current != Some(skinned) {
+                    pass.set_pipeline(&pipelines[usize::from(skinned)]);
+                    current = Some(skinned);
+                }
+                if let Some((_, s)) = &m.skin {
+                    pass.set_vertex_buffer(2, s.slice(..));
+                }
                 pass.set_vertex_buffer(0, m.vertices.slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
@@ -641,43 +746,45 @@ fn scene_pipelines(
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     samples: u32,
-) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
-    let mesh = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("mesh"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &vertex_layouts(),
-        },
-        primitive: wgpu::PrimitiveState {
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
+) -> ([wgpu::RenderPipeline; 2], wgpu::RenderPipeline) {
+    let mesh = [false, true].map(|skinned| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("mesh"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
+                compilation_options: Default::default(),
+                buffers: &vertex_layouts(skinned),
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
     });
     let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sky"),
@@ -718,11 +825,15 @@ fn scene_pipelines(
 
 const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3, 8 => Float32x2];
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
-    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2];
+const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    2 => Float32x4, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2, 6 => Uint32
+];
 
-fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
-    [
+/// Mesh vertices, instances, and for skinned pipelines the joints and weights.
+fn vertex_layouts(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut v = vec![
         Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -733,7 +844,15 @@ fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE_ATTRS,
         }),
-    ]
+    ];
+    if skinned {
+        v.push(Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<SkinVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &SKIN_ATTRS,
+        }));
+    }
+    v
 }
 
 fn bind(
@@ -806,6 +925,39 @@ fn sky_texture(
         .create_view(&Default::default())
 }
 
+const JOINTS_PER_ROW: u32 = 256;
+
+fn joint_texture(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    rows: u32,
+) -> (wgpu::Texture, wgpu::BindGroup) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("joints"),
+        size: wgpu::Extent3d {
+            width: JOINTS_PER_ROW * 4,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("joints"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())),
+        }],
+    });
+    (texture, group)
+}
+
 fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mesh instances"),
@@ -815,28 +967,36 @@ fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     })
 }
 
-fn upload(device: &wgpu::Device, vertices: &[Vertex], indices: &[u32]) -> GpuMesh {
+fn upload(device: &wgpu::Device, (vertices, indices, skin): crate::gltf_mesh::Model) -> GpuMesh {
     use wgpu::util::DeviceExt;
     GpuMesh {
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
-            contents: bytemuck::cast_slice(vertices),
+            contents: bytemuck::cast_slice(&vertices),
             usage: wgpu::BufferUsages::VERTEX,
         }),
         indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh indices"),
-            contents: bytemuck::cast_slice(indices),
+            contents: bytemuck::cast_slice(&indices),
             usage: wgpu::BufferUsages::INDEX,
         }),
         count: indices.len() as u32,
+        skin: skin.map(|(skin, v)| {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("mesh skin"),
+                contents: bytemuck::cast_slice(&v),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            (skin, buffer)
+        }),
     }
 }
 
-fn load(source: &MeshSource) -> Result<(Vec<Vertex>, Vec<u32>), String> {
+fn load(source: &MeshSource) -> Result<crate::gltf_mesh::Model, String> {
     match source {
-        MeshSource::Shape(s) => {
-            shape(s).ok_or_else(|| format!("no built-in shape `{s}`; use cube, sphere or plane"))
-        }
+        MeshSource::Shape(s) => shape(s)
+            .map(|(v, i)| (v, i, None))
+            .ok_or_else(|| format!("no built-in shape `{s}`; use cube, sphere or plane")),
         MeshSource::File(p) => crate::gltf_mesh::load(p),
     }
 }

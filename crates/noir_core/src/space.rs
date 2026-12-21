@@ -118,6 +118,21 @@ crate::scene_component! {
 }
 
 crate::scene_component! {
+    /// Plays an animation of the entity's skinned glTF [`Mesh`]: the clip
+    /// named `clip` (empty plays the first), at `speed`, looped or held on
+    /// its last frame. `time` is how far in it is, in seconds.
+    pub struct Skeleton { clip: String = "", speed: f32 = 1.0, looping: bool = true, time: f32 = 0.0 }
+}
+
+/// Built-in system: advances every [`Skeleton`]'s clock.
+pub fn skeletons(world: &mut crate::World) {
+    for e in world.entities_with::<Skeleton>() {
+        let s = world.get_mut::<Skeleton>(e).unwrap();
+        s.time += crate::FIXED_DT * s.speed;
+    }
+}
+
+crate::scene_component! {
     /// Swaps the entity's [`Mesh`] for a cheaper one, a built-in `shape` or
     /// a model `file`, once the camera is farther than `distance` away.
     pub struct Lod { distance: f32 = 20.0, shape: String = "cube", file: String = "" }

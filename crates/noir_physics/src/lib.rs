@@ -482,6 +482,7 @@ pub fn scene_schedule_with(
     s.add_system("animate", noir_core::components::animate);
     s.add_system("particles", noir_core::particles::update);
     s.add_system("cameras", noir_core::space::cameras);
+    s.add_system("skeletons", noir_core::space::skeletons);
     for (name, f) in late {
         s.add_system(name, *f);
     }
