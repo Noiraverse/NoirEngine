@@ -47,7 +47,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // Assets
     ("assets.gltf", "glTF 2.0 sample models load", "glTF import"),
-    ("assets.audio", "WAV and OGG files load", "audio import"),
     // Scenes
     // Agent tooling
     (

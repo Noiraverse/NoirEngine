@@ -239,6 +239,11 @@ fn items() -> Vec<Item> {
             checks::png,
         ),
         (
+            "assets.audio",
+            "WAV and OGG files load",
+            checks::audio_files,
+        ),
+        (
             "assets.hot_reload",
             "Images and sounds reload when their files change",
             checks::asset_hot_reload,

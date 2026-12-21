@@ -3450,6 +3450,80 @@ pub fn compile_time(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A half-second 440 Hz Ogg Vorbis tone (made with ffmpeg, kept in
+/// noir_audio's test data) and a WAV sit in a scene's `sounds/` folder.
+/// Both must load into the game's mixer and play; the Ogg must decode
+/// to 0.5 s at 440 Hz; and a cut-off Ogg must fail with its file name.
+pub fn audio_files(_: &Ctx, _: &str) -> Outcome {
+    const OGG: &[u8] = include_bytes!("../../noir_audio/tests/data/tone.ogg");
+    let dir = temp("audio-files");
+    let snd = dir.join("sounds");
+    let _ = std::fs::remove_dir_all(&snd);
+    let _ = std::fs::create_dir_all(&snd);
+    let setup = std::fs::write(snd.join("tone.ogg"), OGG)
+        .and_then(|()| std::fs::write(snd.join("beep.wav"), wav_bytes(44_100, 4_410)))
+        .and_then(|()| {
+            std::fs::write(
+                dir.join("main.scene"),
+                "noir-scene 1\n[a]\nPosition x=1 y=1\n",
+            )
+        });
+    if let Err(e) = setup {
+        return fail("", format!("cannot write the test files: {e}"));
+    }
+    let mixer = game::read_scene(&dir.join("main.scene"), 0).and_then(|(c, _)| c.mixer());
+    let mut m = match mixer {
+        Ok(m) => m,
+        Err(e) => return fail("", e),
+    };
+    let mut peaks = Vec::new();
+    for name in ["tone", "beep"] {
+        let _ = m.play(&sfx(name, 1.0, 0.0, Bus::Sfx));
+        let mut buf = vec![[0.0f32; 2]; 2048];
+        m.render(&mut buf, noir_audio::RATE);
+        peaks.push(peak(&buf, 0));
+        let mut rest = vec![[0.0f32; 2]; noir_audio::RATE as usize];
+        m.render(&mut rest, noir_audio::RATE);
+    }
+    let clip = match noir_audio::load_ogg(OGG) {
+        Ok(c) => c,
+        Err(e) => return fail("", e),
+    };
+    let mid = &clip.0[clip.0.len() / 4..clip.0.len() * 3 / 4];
+    let crossings = mid
+        .windows(2)
+        .filter(|w| (w[0][0] < 0.0) != (w[1][0] < 0.0))
+        .count();
+    let hz = crossings as f32 / 2.0 / (mid.len() as f32 / noir_audio::RATE as f32);
+    let _ = std::fs::write(snd.join("tone.ogg"), &OGG[..OGG.len() / 3]);
+    let cut = game::read_scene(&dir.join("main.scene"), 0)
+        .and_then(|(c, _)| c.mixer())
+        .err();
+    let metric = format!(
+        "mixer has tone {} and beep {}, peaks {:.2} and {:.2}; the Ogg decodes to {:.3} s at {hz:.0} Hz; cut-off Ogg: {}",
+        m.has("tone"),
+        m.has("beep"),
+        peaks[0],
+        peaks[1],
+        clip.seconds(),
+        cut.as_deref().unwrap_or("loaded!")
+    );
+    let ok = m.has("tone")
+        && m.has("beep")
+        && peaks.iter().all(|p| *p > 0.02)
+        && (clip.seconds() - 0.5).abs() < 0.02
+        && (hz - 440.0).abs() < 5.0
+        && cut.is_some_and(|e| e.contains("tone.ogg"));
+    if ok {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "both files should load and play, the Ogg should be 0.5 s of 440 Hz, and a damaged one an error naming it.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

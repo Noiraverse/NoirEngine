@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 noir_core = { path = "../noir_core" }
 hound = "3"
+lewton = "0.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 cpal = "0.18"

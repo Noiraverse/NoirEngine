@@ -8,7 +8,7 @@ This is the short version. Everything here is checked by tests in the repository
 |---|---|
 | `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
 | `noir export GAME [--out DIR]` | Release-builds the game and copies its executable, `main.scene` and `sounds/` into `DIR` (default `GAME/dist`). |
-| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a WAV in `sounds/` swaps it in while the game keeps running. |
+| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in while the game keeps running. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See the README. |
@@ -110,7 +110,7 @@ A scene binds keys to actions with `bind jump Space W`, systems read them from t
 
 ## Sound
 
-Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` is the sound `laser`. A broken WAV file stops the run with an error that names it. An unknown sound name logs a `sound_error` event once, with the known names.
+Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV or Ogg Vorbis files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` or `sounds/laser.ogg` is the sound `laser`. Ogg keeps music small. A broken file stops the run with an error that names it. An unknown sound name logs a `sound_error` event once, with the known names.
 
 From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect and `play_music(world, "theme", volume)` starts a looping track in place of the last one. Both only log the request. In a window the mixer plays it; headless runs don't make sound, but the result file lists every sound under `sounds` with its frame, volume, pan and bus, the same on every run. Tests check sound by comparing that list.
 

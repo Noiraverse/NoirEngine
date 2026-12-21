@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.73
+
+Load Ogg Vorbis sounds from `sounds/` as well as WAV.
+
 ## v0.0.72
 
 Time a clean release build of a game, and leave the GL backend out of Windows builds, which cut that build from 126 s to 115 s.

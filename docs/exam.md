@@ -149,7 +149,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `assets.png` | PNG images load with clear errors for bad files | pass (a good PNG loads; a renamed JPEG, a cut-off file, an empty file and a 5000-pixel-wide image each stop the load with an error naming the file and the fault) |
 | `assets.gltf` | glTF 2.0 sample models load | not built |
-| `assets.audio` | WAV and OGG files load | not built |
+| `assets.audio` | WAV and OGG files load | pass (a WAV and a 440 Hz Ogg Vorbis tone load from `sounds/` and play; the Ogg decodes to 0.50 s at 439 Hz, and a cut-off Ogg is an error naming the file) |
 | `assets.hot_reload` | Images and sounds reload when their files change | pass (a PNG saved blue draws blue on the next frame and a WAV saved longer plays longer, with the scene still running) |
 
 #### scenes

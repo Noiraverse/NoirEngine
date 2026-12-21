@@ -102,18 +102,45 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
         }
     }
     .map_err(|e| format!("the WAV data is damaged: {e}"))?;
-    let ch = spec.channels.max(1) as usize;
-    let frames: Vec<[f32; 2]> = mono
+    Ok(to_clip(
+        &mono,
+        spec.channels.max(1) as usize,
+        spec.sample_rate,
+    ))
+}
+
+/// Decodes an Ogg Vorbis file into a clip at the mixer's rate.
+pub fn load_ogg(bytes: &[u8]) -> Result<Clip, String> {
+    let mut r = lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(bytes))
+        .map_err(|e| format!("not an Ogg Vorbis file we can read: {e}"))?;
+    let (ch, rate) = (
+        r.ident_hdr.audio_channels.max(1) as usize,
+        r.ident_hdr.audio_sample_rate,
+    );
+    let mut samples = Vec::new();
+    while let Some(packet) = r
+        .read_dec_packet_itl()
+        .map_err(|e| format!("the Ogg data is damaged: {e}"))?
+    {
+        samples.extend(packet.into_iter().map(|s| f32::from(s) / 32_768.0));
+    }
+    Ok(to_clip(&samples, ch, rate))
+}
+
+/// Interleaved samples with `ch` channels at `rate` Hz, as a stereo clip
+/// at [`RATE`]. Mono plays on both sides; channels past two are dropped.
+fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Clip {
+    let frames: Vec<[f32; 2]> = samples
         .chunks_exact(ch)
         .map(|f| if ch == 1 { [f[0], f[0]] } else { [f[0], f[1]] })
         .collect();
-    if spec.sample_rate == RATE {
-        return Ok(Clip(frames));
+    if rate == RATE || frames.is_empty() {
+        return Clip(frames);
     }
     // Linear resampling: plenty for game sound effects.
-    let step = spec.sample_rate as f64 / RATE as f64;
+    let step = rate as f64 / RATE as f64;
     let n = (frames.len() as f64 / step) as usize;
-    Ok(Clip(
+    Clip(
         (0..n)
             .map(|i| {
                 let pos = i as f64 * step;
@@ -122,7 +149,7 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
                 [0, 1].map(|c| frames[a][c] + (frames[b][c] - frames[a][c]) * t)
             })
             .collect(),
-    ))
+    )
 }
 
 struct Voice {
@@ -177,15 +204,19 @@ impl Mixer {
         };
         let mut n = 0;
         for path in entries.flatten().map(|e| e.path()) {
-            if !path
+            let ext = path
                 .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
-            {
-                continue;
-            }
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let load = match ext.as_str() {
+                "wav" => load_wav,
+                "ogg" => load_ogg,
+                _ => continue,
+            };
             let bytes =
                 std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            let clip = load_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            let clip = load(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             let name = path
                 .file_stem()
                 .and_then(|s| s.to_str())
