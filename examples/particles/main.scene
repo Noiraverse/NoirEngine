@@ -1,0 +1,13 @@
+noir-scene 1
+# A fountain of sparks and a one-off burst.
+# Run: noir run --scene examples/particles
+# Shows: Emitter.
+view 320 180
+clear #101018
+
+[fountain]
+Position x=110 y=150
+Emitter rate=80 life=1.2 speed=90 jitter=0.3 angle=-90 spread=30 gravity=120 size=2 start=#ffd060 end=#ff402000
+[burst]
+Position x=220 y=90
+Emitter rate=0 burst=200 life=1.5 speed=60 jitter=0.5 size=2 start=#80c0ff end=#2040ff00

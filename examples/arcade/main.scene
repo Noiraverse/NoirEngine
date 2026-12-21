@@ -1,0 +1,64 @@
+noir-scene 1
+# The ready-made arcade pieces: a ball that keeps its speed, a paddle,
+# bricks that score and a counter. A/D or arrows move the paddle.
+# Run: noir run --scene examples/arcade
+# Shows: Bouncer, Paddle, Scorer, Counter, Clamp, Move. Gravity stays on, so
+# the ball arcs; Breakout turns it off in code.
+view 320 180
+clear #101018
+bind left A Left
+bind right D Right
+
+[paddle]
+Position x=160 y=165
+Body kind=kinematic
+Collider w=40 h=6
+Sprite w=40 h=6 color=#e0e0ff
+Paddle
+Move speed=180 up= down=
+Clamp min_x=20 max_x=300
+[ball]
+Position x=160 y=120
+Velocity x=60 y=-90
+Body fixed_rotation=true
+Collider shape=ball r=3 restitution=1 friction=0
+Sprite w=6 h=6 color=#ffcc00
+Bouncer speed=120
+[wall_l]
+Position x=2 y=90
+Body kind=fixed
+Collider w=4 h=180 restitution=1 friction=0
+[wall_r]
+Position x=318 y=90
+Body kind=fixed
+Collider w=4 h=180 restitution=1 friction=0
+[roof]
+Position x=160 y=2
+Body kind=fixed
+Collider w=320 h=4 restitution=1 friction=0
+[floor]
+Position x=160 y=178
+Body kind=fixed
+Collider w=320 h=4 restitution=1 friction=0
+[brick1]
+Position x=120 y=40
+Body kind=fixed
+Collider w=30 h=10 restitution=1 friction=0
+Sprite w=30 h=10 color=#e05a5a
+Scorer counter=score despawn=true
+[brick2]
+Position x=160 y=40
+Body kind=fixed
+Collider w=30 h=10 restitution=1 friction=0
+Sprite w=30 h=10 color=#e0a030
+Scorer counter=score despawn=true
+[brick3]
+Position x=200 y=40
+Body kind=fixed
+Collider w=30 h=10 restitution=1 friction=0
+Sprite w=30 h=10 color=#60d080
+Scorer counter=score despawn=true
+[score]
+Position x=40 y=10
+Text text="SCORE 0"
+Counter label="SCORE " end_at=3 end_text="CLEARED"

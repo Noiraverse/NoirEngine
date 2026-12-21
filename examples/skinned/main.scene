@@ -1,0 +1,15 @@
+noir-scene 1
+# A skinned glTF model playing its "bend" animation on a loop.
+# Run: noir run --scene examples/skinned
+# Shows: Skeleton (with Mesh file=).
+[camera]
+Camera3d x=0 y=1.2 z=5 ty=1
+[sun]
+Sun
+[ground]
+Transform scale=10
+Mesh shape=plane color=#4a6a3a
+[bar]
+Transform
+Mesh file=models/bar.glb color=#d06040
+Skeleton clip=bend speed=1 looping=true

@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 89/97** (v0.0.84, release build). See [The exam](#the-exam).
+**Exam score: 90/97** (v0.0.85, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -46,6 +46,8 @@ Sprite w=6 h=6 color=#f2d16b
 `noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir export pong` builds it in release mode and copies the executable, `main.scene` and `sounds/` into `pong/dist`, ready to zip and hand to someone. `noir run --scene pong` plays the scene alone, and `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
 `bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
+
+`examples/` holds one small scene per feature, 13 in all, and together they use every built-in component. Each one runs with `noir run --scene examples/NAME`, and its first lines say what it shows and which keys it uses: `sprites`, `physics`, `arcade`, `camera`, `lights`, `particles`, `tilemap`, `sprite_sheet`, `menu`, `scene3d`, `physics3d`, `walk` and `skinned`.
 
 [docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API. [docs/api-2d.md](docs/api-2d.md) adds the 2D camera, lights, particles and tilemaps, [docs/api-3d.md](docs/api-3d.md) covers 3D scenes, and [docs/api-input.md](docs/api-input.md) covers keys, the mouse and rebinding.
 
@@ -192,7 +194,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
 | platform | 2/6 | Windows, and the web build in a headless browser matching native state hashes; Linux, macOS, Android and export to come |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
-| prod | 1/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git; stability policy, examples and a docs site to come |
+| prod | 2/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`; a stability policy and a docs site to come |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
 
@@ -207,6 +209,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `games/breakout`: Breakout, 60 bricks and 3 lives. A/D or the arrow keys. Its `exam.replay` is a bot clearing the wall without losing a life.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
+- `examples/`: one runnable scene per feature (see above).
 - `scripts/gates.sh`: the checks every commit passes, in order: formatting, clippy, tests, the web build, the full exam and the seed-42 hash. Run it with `bash scripts/gates.sh`.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.

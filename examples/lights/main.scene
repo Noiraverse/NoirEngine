@@ -1,0 +1,18 @@
+noir-scene 1
+# 2D lights in a dark room: a warm torch and a cold lamp.
+# Run: noir run --scene examples/lights
+# Shows: Light2d, Lighting2d.
+view 320 180
+clear #000000
+
+[night]
+Lighting2d ambient=0.08
+[wall]
+Position x=160 y=90
+Sprite w=320 h=180 color=#8090a0
+[torch]
+Position x=90 y=100
+Light2d radius=80 intensity=1 color=#ffd090
+[lamp]
+Position x=240 y=70
+Light2d radius=60 intensity=0.8 color=#80b0ff

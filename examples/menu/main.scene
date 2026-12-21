@@ -1,0 +1,20 @@
+noir-scene 1
+# A menu: a button, a slider and a list. Up/Down move the focus,
+# Left/Right change the slider, Enter presses. The mouse works too.
+# Run: noir run --scene examples/menu
+# Shows: Button, Slider, List.
+view 320 180
+clear #1b1b2a
+
+[title]
+Position x=160 y=24
+Text text="MENU" size=2
+[play]
+Position x=160 y=60
+Button text="PLAY" w=60 h=14
+[volume]
+Position x=160 y=92
+Slider w=80 h=8 min=0 max=1 value=0.5 step=0.1
+[level]
+Position x=160 y=136
+List items="EASY|NORMAL|HARD" w=80 h=12 selected=1

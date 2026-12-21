@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.85
+
+Add `examples/`: 13 small scenes, one per feature, that between them use every built-in component. The exam now runs each one and fails if a component has no example.
+
 ## v0.0.84
 
 Add Ring, an FPS arena and the last exam game: clear a wave of six bots with a hitscan blaster before they wear you down.

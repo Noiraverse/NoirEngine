@@ -1,0 +1,28 @@
+noir-scene 1
+# A small 3D scene: shapes, a metal sphere, a sky, a lamp, bloom and a
+# cheaper mesh far away. Run: noir run --scene examples/scene3d
+# Shows: Camera3d, Transform, Mesh, Sun, Sky, Light, Post, Lod.
+[camera]
+Camera3d x=4 y=3 z=7 tx=0 ty=0.5 tz=0
+[sun]
+Sun x=-0.5 y=-1 z=-0.3 ambient=0.3
+[sky]
+Sky
+[post]
+Post exposure=1 bloom=0.08
+[ground]
+Transform scale=20
+Mesh shape=plane color=#4a6a3a
+[box]
+Transform x=-1.5 y=0.5 yaw=30
+Mesh shape=cube color=#d06040
+[gold]
+Transform x=0.5 y=0.6 scale=1.2
+Mesh shape=sphere color=#e0b040 metallic=1 roughness=0.3
+[lamp]
+Transform x=2 y=1 z=1.5
+Light kind=point color=#60a0ff intensity=3 range=4
+[far]
+Transform x=-6 y=0.5 z=-30
+Mesh shape=sphere color=#c0c0c0
+Lod distance=20 shape=cube

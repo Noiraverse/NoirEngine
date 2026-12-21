@@ -48,11 +48,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "the policy",
     ),
     (
-        "prod.examples",
-        "A runnable example for every feature",
-        "examples",
-    ),
-    (
         "prod.docs_site",
         "A published documentation site",
         "a docs site (after the repo goes public)",

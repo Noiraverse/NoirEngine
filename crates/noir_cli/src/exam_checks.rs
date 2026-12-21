@@ -4995,6 +4995,66 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Every scene in `examples/` runs, and together they use every built-in
+/// component.
+pub fn examples(ctx: &Ctx, _: &str) -> Outcome {
+    let root = ctx.games.parent().unwrap_or(Path::new("."));
+    let Ok(exe) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let Ok(dirs) = std::fs::read_dir(root.join("examples")) else {
+        return fail("", "no examples/ folder");
+    };
+    let mut dirs: Vec<_> = dirs.flatten().map(|d| d.path()).collect();
+    dirs.sort();
+    let names = game::registry().names();
+    let mut used = std::collections::BTreeSet::new();
+    let mut problems = Vec::new();
+    for dir in &dirs {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let Ok(text) = std::fs::read_to_string(dir.join("main.scene")) else {
+            problems.push(format!("{name} has no main.scene"));
+            continue;
+        };
+        for line in text.lines() {
+            let first = line.split_whitespace().next().unwrap_or("");
+            if let Some(n) = names.iter().find(|n| **n == first) {
+                used.insert(*n);
+            }
+        }
+        let out = Command::new(&exe)
+            .args(["run", "--headless", "--frames", "120", "--scene"])
+            .arg(dir)
+            .stdin(Stdio::null())
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stdout);
+                let last = err.lines().last().unwrap_or("").to_string();
+                problems.push(format!("{name} failed: {last}"));
+            }
+            Err(e) => problems.push(format!("{name} didn't start: {e}")),
+        }
+    }
+    let missing: Vec<_> = names.iter().filter(|n| !used.contains(*n)).collect();
+    if !missing.is_empty() {
+        let list: Vec<String> = missing.iter().map(|s| s.to_string()).collect();
+        problems.push(format!("no example uses {}", list.join(", ")));
+    }
+    let metric = format!(
+        "{} examples use {} of {} components",
+        dirs.len(),
+        used.len(),
+        names.len()
+    );
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

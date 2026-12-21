@@ -1,0 +1,36 @@
+noir-scene 1
+# 3D physics: crates and a ball fall onto a floor. An orbit camera
+# watches; A/D and W/S turn it. Run: noir run --scene examples/physics3d
+# Shows: Collider3d, Body (3D), Orbit.
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+
+[camera]
+Camera3d ty=1
+Orbit distance=10 yaw=30 pitch=25
+[sun]
+Sun
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=20 h=1 d=20
+[floor_look]
+Transform scale=20
+Mesh shape=plane color=#5b6ea8
+[crate1]
+Transform y=3 yaw=20
+Mesh shape=cube color=#d06040
+Body
+Collider3d
+[crate2]
+Transform x=0.3 y=5 yaw=50
+Mesh shape=cube color=#e0a030
+Body
+Collider3d
+[ball]
+Transform x=-1 y=6
+Mesh shape=sphere color=#60d080
+Body
+Collider3d shape=ball r=0.5 restitution=0.6

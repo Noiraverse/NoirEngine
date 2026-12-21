@@ -1,0 +1,34 @@
+noir-scene 1
+# 2D physics: falling boxes, a bouncy ball, a hinge and a sound on impact.
+# Run: noir run --scene examples/physics
+# Shows: Body, Collider, Joint, HitSound.
+view 320 180
+clear #202030
+
+[floor]
+Position x=160 y=170
+Body kind=fixed
+Collider w=300 h=10
+Sprite w=300 h=10 color=#5b6ea8
+[crate]
+Position x=120 y=40
+Body
+Collider w=16 h=16 restitution=0.2
+Sprite w=16 h=16 color=#d06040
+HitSound sound=hit volume=0.6
+[ball]
+Position x=200 y=20
+Body
+Collider shape=ball r=8 restitution=0.8
+Sprite w=16 h=16 color=#ffcc00
+[anchor]
+Position x=260 y=40
+Body kind=fixed
+Collider w=6 h=6
+Sprite w=6 h=6 color=#ffffff
+[arm]
+Position x=290 y=40
+Body
+Collider w=50 h=6
+Sprite w=50 h=6 color=#80c0ff
+Joint to=anchor kind=revolute x=-25 y=0

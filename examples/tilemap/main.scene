@@ -1,0 +1,10 @@
+noir-scene 1
+# A level drawn from a text file: walls, floor and spikes.
+# Run: noir run --scene examples/tilemap
+# Shows: Tilemap.
+view 160 90
+clear #181820
+
+[level]
+Position x=0 y=0
+Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a ##8a6a4a" solid="=#"

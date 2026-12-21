@@ -344,6 +344,11 @@ fn items() -> Vec<Item> {
             checks::changelog,
         ),
         (
+            "prod.examples",
+            "A runnable example for every feature",
+            checks::examples,
+        ),
+        (
             "agent.rebuild",
             "After a code change, a game rebuilds in under 10 s",
             checks::rebuild,

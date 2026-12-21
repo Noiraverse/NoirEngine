@@ -1,0 +1,28 @@
+noir-scene 1
+# A first-person walk among pillars. W/S walk, A/D strafe,
+# Left/Right or Q/E turn. Run: noir run --scene examples/walk
+# Shows: FirstPerson.
+bind up W Up
+bind down S Down
+bind left A
+bind right D
+bind turn_left Left Q
+bind turn_right Right E
+
+[camera]
+Camera3d x=0 y=1.6 z=6
+FirstPerson speed=4 turn=90
+[sun]
+Sun
+[ground]
+Transform scale=40
+Mesh shape=plane color=#3a4256
+[p1]
+Transform x=-2 y=1 z=0 scale=2
+Mesh color=#c0c0d0
+[p2]
+Transform x=2 y=1 z=-3 scale=2
+Mesh color=#c0c0d0
+[p3]
+Transform x=-1 y=1 z=-7 scale=2
+Mesh color=#c0c0d0

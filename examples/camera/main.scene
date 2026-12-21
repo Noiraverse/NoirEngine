@@ -1,0 +1,26 @@
+noir-scene 1
+# A camera that follows a moving hero inside the level's bounds, with zoom.
+# Arrows or WASD move the hero. Run: noir run --scene examples/camera
+# Shows: Camera2d.
+view 320 180
+clear #182028
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+
+[camera]
+Camera2d target=hero follow=0.15 zoom=1.5 left=0 top=0 right=640 bottom=360
+[hero]
+Position x=100 y=100
+Sprite w=10 h=10 color=#ffcc00
+Move speed=120
+[post1]
+Position x=200 y=150
+Sprite w=20 h=60 color=#5b6ea8
+[post2]
+Position x=420 y=220
+Sprite w=20 h=60 color=#5b6ea8
+[post3]
+Position x=560 y=80
+Sprite w=20 h=60 color=#5b6ea8
