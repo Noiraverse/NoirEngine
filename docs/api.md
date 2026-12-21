@@ -53,6 +53,31 @@ Each entity also gets a `Name` with its id.
 
 `Animation` steps an `Image` through sheet cells: `Animation first=4 count=4 every=6` shows cells 4, 5, 6 and 7 for 6 frames each, then starts over. With `looping=false` it stops on the last cell. A game restarts one by setting its `tick` to 0, or plays another by changing `first` and `count`.
 
+## Particles
+
+An `Emitter` sprays small square particles from its entity's `Position`:
+
+```
+[sparks]
+Position x=160 y=90
+Emitter rate=60 life=0.8 speed=50 angle=-90 spread=60 gravity=120 start=#ffd060 end=#ff402000
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `rate` | new particles per second | 30 |
+| `burst` | particles made at once on the first frame | 0 |
+| `life` | seconds each particle lives | 1 |
+| `speed`, `jitter` | starting speed; `jitter` 0.5 varies it by up to half | 40, 0 |
+| `angle`, `spread` | direction in degrees (0 right, -90 up) and the cone around it | -90, 360 |
+| `gravity` | downward pull, units per second squared | 0 |
+| `size` | particle size in world units | 2 |
+| `start`, `end` | color at birth and at death, alpha included | white, clear white |
+| `on` | set to `false` to stop making new ones | true |
+| `seed` | changes the random spread | 1 |
+
+Particles draw over sprites and under text. They live inside the emitter rather than as entities, so 100,000 cost about 10 ms a frame to update and draw. A game turns an emitter off with `world.get_mut::<Emitter>(e).unwrap().on = false`, and live particles finish their lives.
+
 ## Tilemaps
 
 A `Tilemap` draws a grid of tiles from a text file. Its `Position` is the map's top-left corner.

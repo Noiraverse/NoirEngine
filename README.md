@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 43/97** (v0.0.41, release build). See [The exam](#the-exam).
+**Exam score: 45/97** (v0.0.42, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -175,11 +175,11 @@ cargo run --release -p noir_cli -- exam
 | Category | Score | What's in it |
 |---|---|---|
 | core | 6/8 | determinism, replay, control channel, screenshots, live reload, error messages; cross-OS CI and an ECS model test still to come |
-| bench | 6/12 | 100,000 moving entities (0.21 ms a frame), frame time (p99 2.5 ms with 10,000 sprites), startup (77 ms), binary size (10.4 MB), export (0.6 s, 10.4 MB), a game window's first frame (0.5 to 0.6 s) |
+| bench | 7/12 | 100,000 moving entities (0.21 ms a frame), 100,000 particles (10.5 ms a frame), frame time (p99 2.5 ms with 10,000 sprites), startup (77 ms), binary size (10.4 MB), export (0.6 s, 10.4 MB), a game window's first frame (0.5 to 0.6 s) |
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
-| 2d | 3/8 | PNG images and sprite sheets draw texel for texel, and `Animation` plays sheet cells at set frame times. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: rotation, camera, particles, lighting, layers |
+| 2d | 4/8 | PNG images and sprite sheets draw texel for texel, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: rotation, camera, lighting, layers |
 | 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |

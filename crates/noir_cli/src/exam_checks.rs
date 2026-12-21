@@ -1041,6 +1041,110 @@ pub fn animation(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// One particle with no randomness: checks its path, its color halfway
+/// through its life and when it dies; then a steady emitter's count.
+pub fn particles(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::particles::Emitter;
+    let text = "noir-scene 1\n[one]\nPosition x=10 y=20\n\
+                Emitter burst=1 rate=0 life=0.5 speed=60 angle=0 spread=0 gravity=30 start=#ff0000 end=#0000ff00\n\
+                [steady]\nPosition x=50 y=50\nEmitter rate=60 life=2\n";
+    let mut s = match scene::load(text, &noir_core::scene::Registry::new(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let schedule = noir_physics::scene_schedule();
+    let (one, steady) = (
+        scene::find(&s.world, "one").unwrap(),
+        scene::find(&s.world, "steady").unwrap(),
+    );
+    let mut problems = Vec::new();
+    for frame in 1..=60 {
+        schedule.run_frame(&mut s.world);
+        let em = s.world.get::<Emitter>(one).unwrap();
+        // Born on frame 1, so on frame k it has moved k - 1 times.
+        let n = (frame - 1) as f32;
+        let dt = 1.0 / 60.0;
+        match (frame, em.particles.first()) {
+            (16, Some(p)) => {
+                let (x, y) = (
+                    10.0 + 60.0 * n * dt,
+                    20.0 + 30.0 * dt * dt * n * (n + 1.0) / 2.0,
+                );
+                if (p.x - x).abs() > 1e-3 || (p.y - y).abs() > 1e-3 {
+                    problems.push(format!(
+                        "at frame 16 it is at ({}, {}), not ({x}, {y})",
+                        p.x, p.y
+                    ));
+                }
+                if em.color(p) != [128, 0, 128, 128] {
+                    problems.push(format!(
+                        "halfway through its life its color is {:?}",
+                        em.color(p)
+                    ));
+                }
+            }
+            (29, None) => problems.push("it died before its life was up".into()),
+            (32, Some(_)) => problems.push("it outlived its life".into()),
+            _ => {}
+        }
+    }
+    let count = s.world.get::<Emitter>(steady).unwrap().particles.len();
+    if count != 60 {
+        problems.push(format!(
+            "rate=60 made {count} particles in one second, not 60"
+        ));
+    }
+    if problems.is_empty() {
+        pass("path, color over life, lifetime and rate all match")
+    } else {
+        fail("", problems.join("; "))
+    }
+}
+
+/// Keeps 100,000 particles alive and times update + frame build + draw.
+pub fn particles_bench(_: &Ctx, _: &str) -> Outcome {
+    let text = "noir-scene 1\nview 320 180\n[fountain]\nPosition x=160 y=170\n\
+                Emitter rate=100000 life=1 speed=150 jitter=0.5 angle=-90 spread=70 gravity=200 size=1\n";
+    let mut s = match scene::load(text, &noir_core::scene::Registry::new(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let schedule = noir_physics::scene_schedule();
+    schedule.run_frames(&mut s.world, 70);
+    let mut times = Vec::new();
+    for _ in 0..30 {
+        let t = Instant::now();
+        schedule.run_frame(&mut s.world);
+        if let Err(e) = o.draw(&noir_render::scene_frame(&s.world, s.view, s.clear)) {
+            return fail("", e.0);
+        }
+        times.push(t.elapsed());
+    }
+    times.sort();
+    let ms = times[times.len() / 2].as_secs_f64() * 1000.0;
+    let live: usize = s
+        .world
+        .query::<noir_core::particles::Emitter>()
+        .iter()
+        .map(|(_, e)| e.particles.len())
+        .sum();
+    let metric = format!(
+        "{live} live particles, {ms:.1} ms a frame on {}",
+        o.gpu.adapter_name()
+    );
+    if live < 99_000 {
+        fail(metric, "the emitter should keep about 100,000 alive.")
+    } else if ms > 1000.0 / 60.0 {
+        fail(metric, "update and draw must fit in one 60 fps frame.")
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

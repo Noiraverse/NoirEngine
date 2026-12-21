@@ -57,7 +57,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `bench.open_time` | A game opens its window and shows its first frame in under 1 s | pass: 0.49 to 0.6 s |
 | `bench.export` | `noir export` packages a finished game in under 60 s, under 30 MB | pass |
 | `bench.draw_calls` | 10,000 sprites over 8 textures draw in 16 batches or fewer | not built |
-| `bench.particles` | 100,000 particles update and draw at 60 fps | not built |
+| `bench.particles` | 100,000 particles update and draw at 60 fps | pass (101,666 live, 10.5 ms a frame on an RTX 4070 Ti SUPER) |
 | `bench.physics_bodies` | 2,000 dynamic boxes step in under 4 ms | not built |
 | `bench.text_glyphs` | 20,000 glyphs on screen at 60 fps | not built |
 | `bench.memory` | Memory stays flat (within 1%) over 10,000 spawn/despawn cycles | not built |
@@ -97,7 +97,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `2d.tilemap` | A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision | pass (56,175 tiles drawn in 5.1 ms; 10,000 collision probes all match) |
 | `2d.animation` | Sprite-sheet animation plays at its frame times and is deterministic in replays | pass (a looping and a one-shot animation show the right cell on all 60 frames; two runs end in the same state) |
 | `2d.camera` | A follow camera with bounds, zoom and screen shake, same output in replays | not built |
-| `2d.particles` | Particle emitters with lifetime, velocity, color over life | not built |
+| `2d.particles` | Particle emitters with lifetime, velocity, color over life | pass (one particle's path, its color halfway through its life, when it dies, and a steady emitter's rate) |
 | `2d.lighting` | Point lights with falloff over sprites | not built |
 | `2d.layers` | Draw order by layer and y-sort | not built |
 

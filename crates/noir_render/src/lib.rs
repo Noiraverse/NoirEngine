@@ -175,6 +175,15 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         }
         sprites.push(sprite);
     }
+    // Particles draw over sprites, centred on their point.
+    for (_, em) in world.query::<noir_core::particles::Emitter>() {
+        let h = em.size / 2.0;
+        sprites.extend(
+            em.particles
+                .iter()
+                .map(|p| Sprite::rect([p.x - h, p.y - h], [em.size; 2], linear(em.color(p)))),
+        );
+    }
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
         if let Some(p) = world.get::<Position>(e) {

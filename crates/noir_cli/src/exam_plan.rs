@@ -21,11 +21,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "textured sprites in scenes and a draw-call counter",
     ),
     (
-        "bench.particles",
-        "100,000 particles update and draw at 60 fps",
-        "a particle system",
-    ),
-    (
         "bench.physics_bodies",
         "2,000 dynamic boxes step in under 4 ms",
         "a bodies-only stress scene in the exam",
@@ -55,11 +50,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "2d.camera",
         "A follow camera with bounds, zoom and screen shake, same output in replays",
         "a camera component",
-    ),
-    (
-        "2d.particles",
-        "Particle emitters with lifetime, velocity, color over life",
-        "a particle system",
     ),
     (
         "2d.lighting",

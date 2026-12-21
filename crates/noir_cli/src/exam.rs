@@ -254,6 +254,16 @@ fn items() -> Vec<Item> {
             checks::animation,
         ),
         (
+            "2d.particles",
+            "Particle emitters with lifetime, velocity, color over life",
+            checks::particles,
+        ),
+        (
+            "bench.particles",
+            "100,000 particles update and draw at 60 fps",
+            checks::particles_bench,
+        ),
+        (
             "2d.tilemap",
             "A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision",
             checks::tilemap,
