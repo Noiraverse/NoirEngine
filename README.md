@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 67/97** (v0.0.65, release build). See [The exam](#the-exam).
+**Exam score: 68/97** (v0.0.66, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -182,7 +182,7 @@ cargo run --release -p noir_cli -- exam
 | 2d | 8/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, a `Camera2d` follows a target with zoom, bounds and replayable screen shake, point lights shade sprites and tiles, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. |
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
-| input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
+| input | 3/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays, and player rebinding that saves; gamepad to come |
 | ui, assets | 0/7 | not built yet |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |

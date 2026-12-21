@@ -46,6 +46,9 @@ pub fn registry() -> Registry {
 }
 
 /// Reads a scene file. A directory means its `main.scene`.
+/// Where a player's rebound keys are saved, beside the scene.
+pub const BINDINGS_FILE: &str = "bindings.txt";
+
 pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let path = if path.is_dir() {
         path.join("main.scene")
@@ -65,6 +68,15 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     };
     let mut s = scene::load_with(&text, &registry(), seed, &include)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    let saved = dir.join(BINDINGS_FILE);
+    if let Ok(text) = std::fs::read_to_string(&saved) {
+        noir_core::input::apply_bindings(&mut s.binds, &text).map_err(|e| {
+            format!(
+                "`{}`, {e} Fix or delete the file to use the scene's keys.",
+                saved.display()
+            )
+        })?;
+    }
     noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     let images = s
@@ -455,12 +467,39 @@ impl<'a> Game<'a> {
         self.button(key_label(code)?, down)
     }
 
+    /// Binds `action` to exactly `keys` and saves every binding to
+    /// [`BINDINGS_FILE`] beside the scene, where the next load finds it.
+    pub fn rebind(&mut self, action: &str, keys: &[&str]) -> Result<(), String> {
+        let Content::Scene { binds, path, .. } = &mut self.content else {
+            return Err("the sample has fixed keys; scenes can rebind.".into());
+        };
+        noir_core::input::rebind(binds, action, keys)?;
+        let file = path.parent().unwrap_or(Path::new(".")).join(BINDINGS_FILE);
+        std::fs::write(&file, noir_core::input::bindings_text(binds))
+            .map_err(|e| format!("cannot save `{}`: {e}", file.display()))
+    }
+
     /// A key or mouse button, by its `bind` label, went down or up in a
     /// scene. Each action bound to it starts (`jump`) or stops (`jump:up`).
     pub fn button(&mut self, label: &str, down: bool) -> Option<KeyEffect> {
         if label == "Escape" {
             self.quit |= down;
             return down.then_some(KeyEffect::Quit);
+        }
+        if down && let Some(noir_core::input::Rebind(action)) = self.world.remove_resource() {
+            // The key becomes this action's alone, as a player choosing it expects.
+            if let Content::Scene { binds, .. } = &mut self.content {
+                for (_, keys) in binds.iter_mut().filter(|(a, _)| *a != action) {
+                    keys.retain(|k| k != label);
+                }
+            }
+            return match self.rebind(&action, &[label]) {
+                Ok(()) => Some(KeyEffect::Action(format!("rebind:{action}"))),
+                Err(e) => {
+                    eprintln!("rebind: {e}");
+                    None
+                }
+            };
         }
         let actions = self.content.bound(label);
         if actions.is_empty() {
@@ -607,6 +646,15 @@ impl<'a> Game<'a> {
                     v["watch"] = Value::Object(seen);
                 }
                 Ok(v)
+            }
+            "rebind" => {
+                let (Some(action), Some(keys)) = (req["action"].as_str(), req["keys"].as_array())
+                else {
+                    return Err("`rebind` needs `action` and `keys`, e.g. {\"cmd\":\"rebind\",\"action\":\"jump\",\"keys\":[\"W\"]}.".into());
+                };
+                let keys: Vec<&str> = keys.iter().filter_map(Value::as_str).collect();
+                self.rebind(action, &keys)?;
+                Ok(json!({ "rebind": action, "keys": keys, "frame": frame }))
             }
             "pause" | "resume" => {
                 self.paused = cmd == "pause";

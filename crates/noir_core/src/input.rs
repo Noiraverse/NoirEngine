@@ -60,6 +60,59 @@ pub fn valid_action(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// Insert as a resource to rebind an action: the next key or mouse button
+/// the player presses becomes that action's only key (and leaves any other
+/// action it was on), instead of acting. The runner then removes it and
+/// saves the bindings to `bindings.txt` beside the scene.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rebind(pub String);
+
+/// Each action and the keys bound to it, as a scene's `bind` lines give.
+pub type Bindings = Vec<(String, Vec<String>)>;
+
+/// Binds `action` to exactly `keys`. Other actions keep theirs, so two
+/// actions may share a key.
+pub fn rebind(binds: &mut Bindings, action: &str, keys: &[&str]) -> Result<(), String> {
+    let keys = keys
+        .iter()
+        .map(|k| key_name(k).ok_or_else(|| format!("unknown key `{k}`.")))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !binds.iter().any(|(a, _)| a == action) {
+        return Err(format!("this game has no action `{action}`."));
+    }
+    if let Some((_, ks)) = binds.iter_mut().find(|(a, _)| a == action) {
+        *ks = keys;
+    }
+    Ok(())
+}
+
+/// The bindings as `bind` lines, which [`apply_bindings`] reads back.
+pub fn bindings_text(binds: &Bindings) -> String {
+    binds
+        .iter()
+        .map(|(a, ks)| format!("bind {a} {}\n", ks.join(" ")))
+        .collect()
+}
+
+/// Applies saved `bind ACTION KEY...` lines over a scene's bindings.
+/// Actions the game no longer has are skipped, so an old file can't
+/// stop it loading.
+pub fn apply_bindings(binds: &mut Bindings, text: &str) -> Result<(), String> {
+    for (i, line) in text.lines().enumerate() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words.as_slice() {
+            [] => {}
+            ["bind", action, keys @ ..] => {
+                if binds.iter().any(|(a, _)| a == action) {
+                    rebind(binds, action, keys).map_err(|e| format!("line {}: {e}", i + 1))?;
+                }
+            }
+            _ => return Err(format!("line {}: expected `bind ACTION KEY...`.", i + 1)),
+        }
+    }
+    Ok(())
+}
+
 /// This frame's input, built by [`update`].
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Input {

@@ -39,11 +39,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Gamepad buttons and sticks, recorded in replays",
         "gamepad input",
     ),
-    (
-        "input.rebinding",
-        "Players rebind actions; the bindings save and load",
-        "an input map",
-    ),
     // UI
     (
         "ui.widgets",

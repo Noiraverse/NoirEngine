@@ -127,6 +127,8 @@ input.released("fire"); // only on the frame it stopped
 input.pointer;          // Some([x, y]) once the mouse has moved
 ```
 
+To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` as a resource. The next key or mouse button they press becomes `jump`'s only key, comes off any other action, and doesn't act. Agents can send `{"cmd":"rebind","action":"jump","keys":["W","Up"]}`. Either way, every binding is saved to `bindings.txt` beside the scene, and loading the scene applies it. Saved lines for actions the scene no longer has are skipped.
+
 The `Move` component steers an entity without code: `Move left=left right=right up=up down=down speed=120` sets its `Velocity` from the held actions. Leave a direction empty (`up=`) to lock that axis.
 
 Over the control channel, `step` with `"watch":["ball"]` returns the named entities' position and velocity. `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, and `pointer` moves the mouse: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","action":"jump"}`, `{"cmd":"pointer","x":40,"y":90}`. The MCP server has the same as `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.

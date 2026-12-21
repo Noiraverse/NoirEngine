@@ -204,6 +204,11 @@ fn items() -> Vec<Item> {
             checks::mouse,
         ),
         (
+            "input.rebinding",
+            "Players rebind actions; the bindings save and load",
+            checks::rebinding,
+        ),
+        (
             "audio.play",
             "Sound effects and looping music play from WAV files and built-in synth sounds",
             checks::audio_play,

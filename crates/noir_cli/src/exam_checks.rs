@@ -2989,6 +2989,77 @@ pub fn physics_bodies(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A scene binds `jump` to Space and `left` to A, and also `fire` to
+/// Space. The game asks for a rebind and the player presses W; an agent
+/// rebinds `left` over the control protocol. The new keys must act and
+/// the old ones not, the bindings must come back when the scene loads
+/// again, and a broken bindings file must give a clear error while one
+/// naming a removed action must still load.
+pub fn rebinding(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::input::Rebind;
+    let dir = temp("rebind");
+    let scene = dir.join("main.scene");
+    let _ = std::fs::remove_file(dir.join(game::BINDINGS_FILE));
+    if let Err(e) = std::fs::write(
+        &scene,
+        "noir-scene 1\nbind jump Space\nbind left A\nbind fire Space\n[p]\nPosition x=1 y=1\n",
+    ) {
+        return fail("", format!("cannot write a temp scene: {e}"));
+    }
+    let new_game = || -> Result<Game<'static>, String> {
+        let (content, world) = game::read_scene(&scene, 0)?;
+        Ok(Game::new(content, world, None, &[], 60, &[], true))
+    };
+    let act = |g: &mut Game, key: &str| match g.button(key, true) {
+        Some(game::KeyEffect::Action(a)) => a,
+        _ => String::new(),
+    };
+    let mut g = match new_game() {
+        Ok(g) => g,
+        Err(e) => return fail("", e),
+    };
+    g.world.insert_resource(Rebind("jump".into()));
+    let mut seen = vec![act(&mut g, "W"), act(&mut g, "W"), act(&mut g, "Space")];
+    let reply = g.handle(r#"{"cmd":"rebind","action":"left","keys":["Left","J"]}"#);
+    seen.push(act(&mut g, "J"));
+    seen.push(act(&mut g, "A"));
+    let mut g = match new_game() {
+        Ok(g) => g,
+        Err(e) => return fail("", format!("after saving, {e}")),
+    };
+    seen.extend([act(&mut g, "W"), act(&mut g, "Left"), act(&mut g, "Space")]);
+    let want = [
+        "rebind:jump",
+        "jump",
+        "fire",
+        "left",
+        "",
+        "jump",
+        "left",
+        "fire",
+    ];
+    let file = dir.join(game::BINDINGS_FILE);
+    let _ = std::fs::write(&file, "bind jump Nope\n");
+    let broken = game::read_scene(&scene, 0).err();
+    let _ = std::fs::write(&file, "bind fly F\nbind jump K\n");
+    let old = new_game().map(|mut g| act(&mut g, "K"));
+    let metric = format!(
+        "keys gave {seen:?}; control reply {reply}; broken file: {}; file with a removed action: {}",
+        broken.as_deref().unwrap_or("loaded!"),
+        old.as_deref().unwrap_or_else(|e| e)
+    );
+    if seen != want {
+        fail(metric, format!("expected {want:?}."))
+    } else if broken.is_none() || old.as_deref() != Ok("jump") {
+        fail(
+            metric,
+            "a bad file should be an error, and an old one should still load.",
+        )
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
