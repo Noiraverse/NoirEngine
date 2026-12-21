@@ -1145,6 +1145,88 @@ pub fn particles_bench(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A 320x313 field of 100,160 cubes, each its own entity, seen from above.
+/// Times building the frame and drawing it, and checks the cubes cover
+/// most of the picture.
+pub fn instancing(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::space::{Mesh, Transform};
+    let text = "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=260 z=170 tx=0 ty=0 tz=10 fov=60\n";
+    let mut s = match scene::load(text, &noir_core::scene::Registry::new(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let (cols, rows) = (320, 313);
+    for r in 0..rows {
+        for c in 0..cols {
+            let e = s.world.spawn();
+            let (x, z) = (
+                (c as f32 - cols as f32 / 2.0) * 1.5,
+                (r as f32 - rows as f32 / 2.0) * 1.5,
+            );
+            s.world.insert(
+                e,
+                Transform {
+                    x,
+                    z,
+                    yaw: (r * c % 90) as f32,
+                    ..Default::default()
+                },
+            );
+            s.world.insert(
+                e,
+                Mesh {
+                    shape: "cube".into(),
+                    file: String::new(),
+                    color: [90 + (c % 160) as u8, 120, 90 + (r % 160) as u8, 255],
+                },
+            );
+        }
+    }
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let mut times = Vec::new();
+    for i in 0..35 {
+        let t = Instant::now();
+        if let Err(e) = o.draw(&noir_render::scene_frame(&s.world, s.view, s.clear)) {
+            return fail("", e.0);
+        }
+        if i >= 5 {
+            times.push(t.elapsed());
+        }
+    }
+    times.sort();
+    let ms = times[times.len() / 2].as_secs_f64() * 1000.0;
+    let px = match o.render(&noir_render::scene_frame(&s.world, s.view, s.clear)) {
+        Ok(px) => px,
+        Err(e) => return fail("", e.0),
+    };
+    let covered = px
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[..3] != [0, 0, 0])
+        .count()
+        * 100
+        / (640 * 360);
+    let metric = format!(
+        "{} cubes, {ms:.1} ms a frame, {covered}% of pixels covered, on {}",
+        rows * cols,
+        o.gpu.adapter_name()
+    );
+    if covered < 50 {
+        fail(metric, "the cubes should cover most of the picture.")
+    } else if ms > 1000.0 / 60.0 {
+        fail(
+            metric,
+            "building and drawing the frame must fit in one 60 fps frame.",
+        )
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

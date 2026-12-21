@@ -88,11 +88,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "environment lighting",
     ),
     (
-        "3d.instancing",
-        "100,000 instanced cubes at 60 fps",
-        "instanced 3D drawing",
-    ),
-    (
         "3d.culling",
         "Frustum culling: off-screen objects cost no draw calls",
         "culling",

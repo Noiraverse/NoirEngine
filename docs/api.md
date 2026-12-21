@@ -53,6 +53,10 @@ Each entity also gets a `Name` with its id.
 
 `Animation` steps an `Image` through sheet cells: `Animation first=4 count=4 every=6` shows cells 4, 5, 6 and 7 for 6 frames each, then starts over. With `looping=false` it stops on the last cell. A game restarts one by setting its `tick` to 0, or plays another by changing `first` and `count`.
 
+## 3D
+
+3D scenes (`Camera3d`, `Transform`, `Mesh`, `Sun`) are described in [api-3d.md](api-3d.md).
+
 ## Particles
 
 An `Emitter` sprays small square particles from its entity's `Position`:

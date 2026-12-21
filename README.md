@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 45/97** (v0.0.42, release build). See [The exam](#the-exam).
+**Exam score: 46/97** (v0.0.43, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -180,7 +180,7 @@ cargo run --release -p noir_cli -- exam
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
 | 2d | 4/8 | PNG images and sprite sheets draw texel for texel, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: rotation, camera, lighting, layers |
-| 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
+| 3d | 1/12 | The 3D renderer is started: built-in cube, sphere and plane meshes, a perspective camera and a sun. 100,000 cubes, each its own entity, draw in about 7 ms a frame. Still to come: glTF meshes, PBR, lights, shadows, skybox, culling, LOD, skinning, post effects, 3D physics, cameras |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
 | ui, assets | 0/7 | not built yet |

@@ -42,6 +42,7 @@ mod rng;
 pub mod sample;
 pub mod scene;
 mod schedule;
+pub mod space;
 pub mod tilemap;
 mod world;
 

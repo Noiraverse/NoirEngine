@@ -320,6 +320,22 @@ impl World {
         self.query::<T>().into_iter().map(|(e, _)| e).collect()
     }
 
+    /// Calls `f` for every entity with an `A`, with its `B` if it has one.
+    /// Storage order, not entity order, like [`World::join_mut`]; read-only,
+    /// so it suits building a frame from many entities.
+    pub fn join<'w, A: Component, B: Component>(
+        &'w self,
+        mut f: impl FnMut(Entity, &'w A, Option<&'w B>),
+    ) {
+        let Some(a) = self.storage::<A>() else {
+            return;
+        };
+        let b = self.storage::<B>();
+        for (e, va) in a.entities.iter().zip(&a.data) {
+            f(*e, va, b.and_then(|b| b.slot(*e).map(|slot| &b.data[slot])));
+        }
+    }
+
     /// Calls `f` for every entity that has both an `A` and a `B`, with `B`
     /// mutable. Runs straight over the packed arrays, so it's the fast path
     /// for per-entity updates. The visit order is storage order, not entity

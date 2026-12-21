@@ -17,6 +17,8 @@ use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
 
 pub mod font;
+mod mesh;
+pub use mesh::{Frame3d, MeshInstance, MeshSource};
 pub use wgpu;
 
 /// Color format of offscreen renders and screenshots.
@@ -80,6 +82,8 @@ pub struct Frame {
     pub sprites: Vec<Sprite>,
     /// PNG files the sprites use; [`image_texture`] makes their ids.
     pub images: Vec<PathBuf>,
+    /// 3D meshes drawn before (under) the sprites.
+    pub scene3d: Option<Frame3d>,
 }
 
 /// Image ids start here so they never clash with [`Renderer::create_texture`].
@@ -126,20 +130,30 @@ pub fn sample_frame(world: &World) -> Frame {
         },
         sprites,
         images: Vec::new(),
+        scene3d: None,
     }
 }
 
 /// sRGB 0..255 to the linear 0..1 the renderer blends in.
 pub fn linear(c: [u8; 4]) -> [f32; 4] {
-    let ch = |v: u8| {
-        let v = f32::from(v) / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    [ch(c[0]), ch(c[1]), ch(c[2]), f32::from(c[3]) / 255.0]
+    // A table, because powf per channel was a third of building a 100,000-mesh frame.
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let v = i as f32 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    [
+        t[c[0] as usize],
+        t[c[1] as usize],
+        t[c[2] as usize],
+        f32::from(c[3]) / 255.0,
+    ]
 }
 
 /// Builds the frame for a scene: every entity with a [`Position`] and a
@@ -203,7 +217,64 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         },
         sprites,
         images,
+        scene3d: scene3d(world, view, dir),
     }
+}
+
+/// The 3D part of a scene, if it has a `Camera3d`.
+fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
+    use glam::{Mat4, Vec3};
+    use noir_core::space::{Camera3d, Mesh, Sun, Transform};
+    let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
+    let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
+    let look = Mat4::look_at_rh(
+        Vec3::new(cam.x, cam.y, cam.z),
+        Vec3::new(cam.tx, cam.ty, cam.tz),
+        Vec3::Y,
+    );
+    let sun = world
+        .query::<Sun>()
+        .into_iter()
+        .next()
+        .map(|(_, s)| *s)
+        .unwrap_or_default();
+    let toward = -Vec3::new(sun.x, sun.y, sun.z).normalize_or(Vec3::NEG_Y);
+    // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
+    let mut keys: Vec<(&str, &str)> = Vec::new();
+    let mut instances = Vec::new();
+    world.join::<Mesh, Transform>(|_, m, t| {
+        let key = (m.shape.as_str(), m.file.as_str());
+        let mesh = match keys.iter().rposition(|k| *k == key) {
+            Some(i) => i,
+            None => {
+                keys.push(key);
+                keys.len() - 1
+            }
+        };
+        let t = t.copied().unwrap_or_default();
+        instances.push(MeshInstance {
+            mesh,
+            at: [t.x, t.y, t.z, t.scale],
+            rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
+            color: linear(m.color),
+        });
+    });
+    let meshes = keys
+        .into_iter()
+        .map(|(shape, file)| {
+            if file.is_empty() {
+                MeshSource::Shape(shape.into())
+            } else {
+                MeshSource::File(dir.join(file))
+            }
+        })
+        .collect();
+    Some(Frame3d {
+        view_proj: (proj * look).to_cols_array_2d(),
+        light: [toward.x, toward.y, toward.z, sun.ambient],
+        meshes,
+        instances,
+    })
 }
 
 /// One sprite per drawn tile of every tilemap, skipping tiles outside the view.
@@ -356,6 +427,9 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
     textures: Vec<wgpu::BindGroup>,
+    format: wgpu::TextureFormat,
+    /// Made on the first frame with 3D content.
+    meshes: Option<mesh::MeshPass>,
     /// Loaded PNGs by path; `None` if the file could not be read.
     images: HashMap<PathBuf, Option<wgpu::BindGroup>>,
     instances: wgpu::Buffer,
@@ -470,6 +544,8 @@ impl Renderer {
             texture_layout,
             sampler,
             textures: Vec::new(),
+            format,
+            meshes: None,
             images: HashMap::new(),
             instances: instance_buffer(device, capacity),
             capacity,
@@ -562,6 +638,15 @@ impl Renderer {
         }
 
         let [r, g, b, a] = frame.clear.map(f64::from);
+        let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
+        if let Some(f3) = &frame.scene3d {
+            let format = self.format;
+            self.meshes
+                .get_or_insert_with(|| mesh::MeshPass::new(device, format))
+                .draw(device, queue, encoder, target, frame.clear, f3);
+            // Sprites then draw over the 3D image as a HUD.
+            load = wgpu::LoadOp::Load;
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sprites"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -569,7 +654,7 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],

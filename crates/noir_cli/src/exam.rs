@@ -264,6 +264,11 @@ fn items() -> Vec<Item> {
             checks::particles_bench,
         ),
         (
+            "3d.instancing",
+            "100,000 instanced cubes at 60 fps",
+            checks::instancing,
+        ),
+        (
             "2d.tilemap",
             "A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision",
             checks::tilemap,

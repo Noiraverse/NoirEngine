@@ -1166,6 +1166,7 @@ name = "noir_render"
 version = "0.0.1"
 dependencies = [
  "bytemuck",
+ "glam 0.31.1",
  "noir_core",
  "png",
  "pollster",

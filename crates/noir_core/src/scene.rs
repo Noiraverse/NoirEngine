@@ -344,7 +344,11 @@ impl Registry {
             .register::<crate::tilemap::Tilemap>()
             .register::<crate::components::Image>()
             .register::<crate::components::Animation>()
-            .register::<crate::particles::Emitter>();
+            .register::<crate::particles::Emitter>()
+            .register::<crate::space::Transform>()
+            .register::<crate::space::Mesh>()
+            .register::<crate::space::Camera3d>()
+            .register::<crate::space::Sun>();
         r
     }
 
