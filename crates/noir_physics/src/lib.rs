@@ -316,16 +316,13 @@ pub fn step(world: &mut World) {
 /// Like `noir_core::scene::motion`, for entities without a [`Body`]; bodies
 /// are moved by [`step`].
 pub fn motion(world: &mut World) {
-    for e in world.entities_with::<Velocity>() {
-        if world.get::<Body>(e).is_some() {
-            continue;
-        }
-        let v = *world.get::<Velocity>(e).expect("listed by entities_with");
-        if let Some(p) = world.get_mut::<Position>(e) {
+    let bodies = world.entities_with::<Body>(); // sorted
+    world.join_mut::<Velocity, Position>(|e, v, p| {
+        if bodies.binary_search(&e).is_err() {
             p.x += v.x * FIXED_DT;
             p.y += v.y * FIXED_DT;
         }
-    }
+    });
 }
 
 /// Adds `Body` and `Collider` to a scene registry.

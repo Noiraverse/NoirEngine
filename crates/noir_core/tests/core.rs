@@ -95,3 +95,39 @@ fn dump_is_sorted_and_independent_of_insert_order() {
         "frame 0\nseed 5\nentity 0v0\n  Position Position { x: 1.0, y: 1.0 }\n  Tag Tag\n"
     );
 }
+
+#[test]
+fn join_mut_visits_exactly_the_entities_with_both() {
+    let mut w = World::new(0);
+    let mut both = Vec::new();
+    for i in 0..50 {
+        let e = w.spawn();
+        if i % 2 == 0 {
+            w.insert(
+                e,
+                Position {
+                    x: i as f32,
+                    y: 0.0,
+                },
+            );
+        }
+        if i % 3 == 0 {
+            w.insert(e, Velocity { x: 1.0, y: 0.0 });
+        }
+        if i % 6 == 0 {
+            both.push(e);
+        }
+    }
+    // Holes from despawns must not confuse it.
+    w.despawn(both.remove(1));
+    let mut seen = Vec::new();
+    w.join_mut::<Velocity, Position>(|e, v, p| {
+        p.x += v.x;
+        seen.push(e);
+    });
+    seen.sort();
+    assert_eq!(seen, both);
+    assert_eq!(w.get::<Position>(both[1]).unwrap().x, 13.0);
+    // No B storage at all: nothing happens.
+    w.join_mut::<Position, noir_core::components::Name>(|_, _, _| panic!("no Name exists"));
+}

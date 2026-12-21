@@ -320,6 +320,34 @@ impl World {
         self.query::<T>().into_iter().map(|(e, _)| e).collect()
     }
 
+    /// Calls `f` for every entity that has both an `A` and a `B`, with `B`
+    /// mutable. Runs straight over the packed arrays, so it's the fast path
+    /// for per-entity updates. The visit order is storage order, not entity
+    /// order: use it only when each entity's update doesn't read another's.
+    pub fn join_mut<A: Component, B: Component>(&mut self, mut f: impl FnMut(Entity, &A, &mut B)) {
+        assert_ne!(
+            TypeId::of::<A>(),
+            TypeId::of::<B>(),
+            "join_mut needs two different components"
+        );
+        // Take B's storage out of the map so A can be borrowed alongside it.
+        let Some(mut boxed) = self.storages.remove(&TypeId::of::<B>()) else {
+            return;
+        };
+        let b = boxed
+            .as_any_mut()
+            .downcast_mut::<Storage<B>>()
+            .expect("storage type matches its TypeId");
+        if let Some(a) = self.storage::<A>() {
+            for (e, va) in a.entities.iter().zip(&a.data) {
+                if let Some(slot) = b.slot(*e) {
+                    f(*e, va, &mut b.data[slot]);
+                }
+            }
+        }
+        self.storages.insert(TypeId::of::<B>(), boxed);
+    }
+
     /// Stable, sorted plain-text view of the whole state.
     ///
     /// Entities are sorted by index, components by `NAME`. Equal states give

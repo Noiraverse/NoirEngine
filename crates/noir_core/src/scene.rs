@@ -456,13 +456,10 @@ pub fn find(world: &World, id: &str) -> Option<Entity> {
 
 /// Built-in system: moves every entity by its velocity each frame.
 pub fn motion(world: &mut World) {
-    for e in world.entities_with::<Velocity>() {
-        let v = *world.get::<Velocity>(e).expect("listed by entities_with");
-        if let Some(p) = world.get_mut::<Position>(e) {
-            p.x += v.x * FIXED_DT;
-            p.y += v.y * FIXED_DT;
-        }
-    }
+    world.join_mut::<Velocity, Position>(|_, v, p| {
+        p.x += v.x * FIXED_DT;
+        p.y += v.y * FIXED_DT;
+    });
 }
 
 #[cfg(test)]

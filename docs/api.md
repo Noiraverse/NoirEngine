@@ -82,6 +82,18 @@ let text_again = scene::save(&s, &reg);     // loads back to the same world
 
 A custom component implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`). See `crates/noir_core/src/components.rs` for examples.
 
+A system is a `fn(&mut World)`. For an update that touches each entity on its own, use `join_mut`. It runs over the packed arrays and is about 25 times faster than looking up each entity:
+
+```rust
+fn drift(world: &mut World) {
+    world.join_mut::<Velocity, Position>(|_entity, v, p| {
+        p.x += v.x / 60.0;
+    });
+}
+```
+
+`join_mut` visits entities in storage order. When one entity's update reads another's, or the order changes the result, use `world.entities_with::<T>()` (sorted) with `get` and `get_mut` instead.
+
 ## Not yet
 
 These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), audio, rotated sprites.

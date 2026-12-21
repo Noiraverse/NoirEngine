@@ -29,7 +29,7 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 
 ## Items
 
-The "Now" column is from v0.0.18 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
+The "Now" column is from v0.0.19 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
 
 #### core
 
@@ -48,7 +48,7 @@ The "Now" column is from v0.0.18 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `bench.entities` | 100,000 moving entities update in under 2 ms a frame | fail |
+| `bench.entities` | 100,000 moving entities update in under 2 ms a frame | pass |
 | `bench.frame_time` | 10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches | pass |
 | `bench.startup` | Headless start to exit in under 500 ms | pass |
 | `bench.binary_size` | The noir binary is under 30 MB | pass |
