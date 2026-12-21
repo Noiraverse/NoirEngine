@@ -192,6 +192,7 @@ impl Content {
                 let name = input.strip_suffix(":up").unwrap_or(input);
                 binds.iter().any(|(a, _)| a == name)
                     || noir_core::input::parse_pointer(input).is_some()
+                    || noir_core::input::parse_stick(input).is_some()
             }
         }
     }
@@ -568,6 +569,19 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// A gamepad stick moved: each axis -1 to 1, y down. Rounded to 0.01,
+    /// so a resting stick's noise doesn't fill the replay.
+    pub fn stick(&mut self, left: bool, x: f32, y: f32) {
+        if let Content::Scene { .. } = self.content {
+            let side = if left { "left" } else { "right" };
+            let prefix = format!("stick:{side}:");
+            self.pending.retain(|a| !a.starts_with(&prefix));
+            let r = |v: f32| (v.clamp(-1.0, 1.0) * 100.0).round() / 100.0;
+            self.pending
+                .push(format!("{prefix}{:.2},{:.2}", r(x), r(y)));
+        }
+    }
+
     pub fn into_session(self) -> Session {
         Session {
             world: self.world,
@@ -606,7 +620,9 @@ impl<'a> Game<'a> {
                 let (down, tap) = (cmd != "release", cmd == "press");
                 let effect = if let Some(k) = req["key"].as_str() {
                     // Mouse buttons have labels but no key code.
-                    let mouse = noir_core::input::key_name(k).filter(|l| l.starts_with("Mouse"));
+                    // Mouse buttons and gamepad buttons have labels but no key code.
+                    let mouse = noir_core::input::key_name(k)
+                        .filter(|l| l.starts_with("Mouse") || l.starts_with("Pad"));
                     let (effect, label) = match mouse {
                         Some(label) => (self.button(&label, down), Some(label)),
                         None => {
@@ -647,6 +663,26 @@ impl<'a> Game<'a> {
                 }
                 self.pointer(x as f32, y as f32);
                 Ok(json!({ "pointer": [x, y], "frame": frame }))
+            }
+            "stick" => {
+                let (Some(x), Some(y)) = (req["x"].as_f64(), req["y"].as_f64()) else {
+                    return Err(
+                        "`stick` needs `x` and `y` from -1 to 1, and `stick`: left or right."
+                            .into(),
+                    );
+                };
+                let left = match req["stick"].as_str().unwrap_or("left") {
+                    "left" => true,
+                    "right" => false,
+                    s => return Err(format!("`stick` is left or right, not `{s}`.")),
+                };
+                if let Content::Sample = self.content {
+                    return Err("the sample doesn't use a gamepad; scenes do.".into());
+                }
+                self.stick(left, x as f32, y as f32);
+                Ok(
+                    json!({ "stick": if left { "left" } else { "right" }, "x": x, "y": y, "frame": frame }),
+                )
             }
             "spawn" | "despawn" => {
                 self.queue(cmd, true)?;

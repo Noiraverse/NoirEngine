@@ -17,3 +17,4 @@ noir_physics = { path = "../noir_physics" }
 noir_render = { path = "../noir_render" }
 serde_json = "1.0"
 winit = "0.30"
+gilrs = "0.11"

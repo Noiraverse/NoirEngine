@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.74
+
+Add gamepad buttons and sticks, read with gilrs and recorded in replays. `Move` follows the left stick when no key is held.
+
 ## v0.0.73
 
 Load Ogg Vorbis sounds from `sounds/` as well as WAV.

@@ -7,6 +7,8 @@
 //! - `jump`: the action started (key down).
 //! - `jump:up`: it stopped (key up).
 //! - `pointer:X,Y`: the mouse moved to world position X, Y.
+//! - `stick:left:X,Y` and `stick:right:X,Y`: a gamepad stick moved, each
+//!   axis -1 to 1 with y down, as the world's y is.
 //!
 //! [`update`] turns them into the [`Input`] resource, which systems read
 //! with [`Input::held`], [`Input::pressed`] and [`Input::released`].
@@ -19,7 +21,7 @@ use crate::{Component, World};
 
 /// Key names `bind` accepts, besides `A`-`Z` and `0`-`9`. Escape is not
 /// here: it always quits.
-pub const NAMED_KEYS: [&str; 15] = [
+pub const NAMED_KEYS: [&str; 31] = [
     "Space",
     "Enter",
     "Tab",
@@ -35,6 +37,23 @@ pub const NAMED_KEYS: [&str; 15] = [
     "MouseRight",
     "MouseMiddle",
     "Delete",
+    // Gamepad buttons, by position: A is the bottom face button on any pad.
+    "PadA",
+    "PadB",
+    "PadX",
+    "PadY",
+    "PadLB",
+    "PadRB",
+    "PadLT",
+    "PadRT",
+    "PadStart",
+    "PadSelect",
+    "PadUp",
+    "PadDown",
+    "PadLeft",
+    "PadRight",
+    "PadL3",
+    "PadR3",
 ];
 
 /// The canonical spelling of a key name, matched without case: `space` is
@@ -121,6 +140,9 @@ pub struct Input {
     released: Vec<String>,
     /// Last mouse position in world units, once the mouse has moved.
     pub pointer: Option<[f32; 2]>,
+    /// Gamepad sticks, each axis -1 to 1 with y down; zero until moved.
+    pub left_stick: [f32; 2],
+    pub right_stick: [f32; 2],
 }
 
 impl Input {
@@ -145,6 +167,21 @@ pub fn parse_pointer(action: &str) -> Option<[f32; 2]> {
     p.iter().all(|v: &f32| v.is_finite()).then_some(p)
 }
 
+/// Parses `stick:left:X,Y` or `stick:right:X,Y`: `(true for left, [x, y])`.
+pub fn parse_stick(action: &str) -> Option<(bool, [f32; 2])> {
+    let (side, xy) = action.strip_prefix("stick:")?.split_once(':')?;
+    let left = match side {
+        "left" => true,
+        "right" => false,
+        _ => return None,
+    };
+    let (x, y) = xy.split_once(',')?;
+    let v: [f32; 2] = [x.parse().ok()?, y.parse().ok()?];
+    v.iter()
+        .all(|a| a.is_finite() && a.abs() <= 1.0)
+        .then_some((left, v))
+}
+
 /// Reads this frame's actions into the [`Input`] resource. Runs first in a
 /// scene's schedule.
 pub fn update(world: &mut World) {
@@ -154,6 +191,12 @@ pub fn update(world: &mut World) {
     for a in world.actions() {
         if let Some(p) = parse_pointer(a) {
             input.pointer = Some(p);
+        } else if let Some((left, v)) = parse_stick(a) {
+            *if left {
+                &mut input.left_stick
+            } else {
+                &mut input.right_stick
+            } = v;
         } else if let Some(name) = a.strip_suffix(":up") {
             input.held.remove(name);
             input.released.push(name.to_string());
@@ -214,15 +257,19 @@ pub fn steer(world: &mut World) {
     let Some(input) = world.resource::<Input>().cloned() else {
         return;
     };
-    let axis = |neg: &str, pos: &str| {
+    // Keys win; with none held, the left stick steers any axis that has actions.
+    let axis = |neg: &str, pos: &str, stick: f32| {
         let on = |a: &str| !a.is_empty() && input.held(a);
-        f32::from(on(pos)) - f32::from(on(neg))
+        match f32::from(on(pos)) - f32::from(on(neg)) {
+            0.0 if !(neg.is_empty() && pos.is_empty()) => stick,
+            keys => keys,
+        }
     };
     for e in world.entities_with::<Move>() {
         let m = world.get::<Move>(e).expect("listed").clone();
         let v = Velocity {
-            x: axis(&m.left, &m.right) * m.speed,
-            y: axis(&m.up, &m.down) * m.speed,
+            x: axis(&m.left, &m.right, input.left_stick[0]) * m.speed,
+            y: axis(&m.up, &m.down, input.left_stick[1]) * m.speed,
         };
         world.insert(e, v);
     }

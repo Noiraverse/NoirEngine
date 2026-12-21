@@ -756,7 +756,7 @@ pub fn audio_mixing(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
-const INPUT_SCENE: &str = "noir-scene 1\nbind left A Left\nbind right D Right\nbind jump Space W\nbind fire MouseLeft\n\n[paddle]\nPosition x=160 y=160\nMove up= down= speed=60\nSprite w=24 h=4\n";
+const INPUT_SCENE: &str = "noir-scene 1\nbind left A Left\nbind right D Right\nbind jump Space W PadA\nbind fire MouseLeft\n\n[paddle]\nPosition x=160 y=160\nMove up= down= speed=60\nSprite w=24 h=4\n";
 
 /// Drives the input scene with control-channel requests, then replays the
 /// recorded inputs headless. Returns (live world, replayed world, input
@@ -3520,6 +3520,52 @@ pub fn audio_files(_: &Ctx, _: &str) -> Outcome {
         fail(
             metric,
             "both files should load and play, the Ogg should be 0.5 s of 440 Hz, and a damaged one an error naming it.",
+        )
+    }
+}
+
+/// Gamepad buttons and the left stick reach the game and replay. The pad
+/// is driven through the control channel, the same path the window's
+/// gamepad events take (`Game::button` and `Game::stick`).
+pub fn gamepad(_: &Ctx, _: &str) -> Outcome {
+    let reqs = [
+        r#"{"cmd":"press","key":"PadA"}"#,
+        r#"{"cmd":"stick","stick":"left","x":-0.5,"y":0.25}"#,
+        r#"{"cmd":"step"}"#,
+        r#"{"cmd":"step","frames":19}"#,
+        r#"{"cmd":"stick","stick":"left","x":0,"y":0}"#,
+        r#"{"cmd":"step"}"#,
+    ];
+    let (live, replayed, seen) = match drive(&reqs, &[1, 21]) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let paddle = scene::find(&live, "paddle").unwrap();
+    let x = live.get::<Position>(paddle).unwrap().x;
+    // 20 frames at half speed left: 160 - 0.5 * 60 * 20 / 60 = 150.
+    let ok = seen.len() == 2
+        && seen[0].pressed("jump")
+        && seen[0].left_stick == [-0.5, 0.25]
+        && seen[1].left_stick == [0.0, 0.0]
+        && (x - 150.0).abs() < 0.01
+        && live.state_hash() == replayed.state_hash();
+    let metric = format!(
+        "PadA pressed jump: {}; left stick {:?} then {:?}; paddle steered by the stick to x {x:.1} (expected 150.0); replay {}",
+        seen.first().is_some_and(|i| i.pressed("jump")),
+        seen.first().map(|i| i.left_stick),
+        seen.get(1).map(|i| i.left_stick),
+        if live.state_hash() == replayed.state_hash() {
+            "matches"
+        } else {
+            "differs"
+        }
+    );
+    if ok {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "pad buttons must act, the stick must steer, and the recording must replay exactly.",
         )
     }
 }

@@ -214,6 +214,11 @@ fn items() -> Vec<Item> {
             checks::mouse,
         ),
         (
+            "input.gamepad",
+            "Gamepad buttons and sticks, recorded in replays",
+            checks::gamepad,
+        ),
+        (
             "input.rebinding",
             "Players rebind actions; the bindings save and load",
             checks::rebinding,

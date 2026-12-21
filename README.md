@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 74/97** (v0.0.73, release build). See [The exam](#the-exam).
+**Exam score: 75/97** (v0.0.74, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -182,7 +182,7 @@ cargo run --release -p noir_cli -- exam
 | 2d | 8/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, a `Camera2d` follows a target with zoom, bounds and replayable screen shake, point lights shade sprites and tiles, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. |
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
-| input | 3/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays, and player rebinding that saves; gamepad to come |
+| input | 4/4 | key bindings in scenes, press, hold and release, the mouse in world units, gamepad buttons and sticks, all recorded in replays, and player rebinding that saves |
 | ui | 0/3 | not built yet |
 | assets | 3/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs; glTF sample models to come |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |

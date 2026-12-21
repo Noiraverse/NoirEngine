@@ -24,11 +24,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // 3D
     // Physics
     // Input
-    (
-        "input.gamepad",
-        "Gamepad buttons and sticks, recorded in replays",
-        "gamepad input",
-    ),
     // UI
     (
         "ui.widgets",

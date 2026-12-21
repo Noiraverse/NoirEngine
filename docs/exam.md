@@ -132,7 +132,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `input.keyboard` | Keys bound in the scene reach game logic as actions (press, hold, release) and replay | pass |
 | `input.mouse` | Mouse position in world units and mouse buttons reach game logic and replay | pass |
-| `input.gamepad` | Gamepad buttons and sticks, recorded in replays | not built |
+| `input.gamepad` | Gamepad buttons and sticks, recorded in replays | pass (PadA fires its action, the left stick steers a `Move` paddle at half speed to the expected spot, and the recording replays to the same hash; the window reads real pads with gilrs) |
 | `input.rebinding` | Players rebind actions; the bindings save and load | pass (a rebind from the game and one over the control channel both act at once and come back when the scene loads again; a bad bindings file is a clear error, and a stale one still loads) |
 
 #### ui

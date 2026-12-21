@@ -43,6 +43,34 @@ struct App<'a> {
     error: Option<String>,
     last: Instant,
     behind: Duration,
+    /// Gamepads; `None` when the system has no gamepad support.
+    pads: Option<gilrs::Gilrs>,
+    /// Each stick's last axes, as gilrs reports them (y up).
+    sticks: [[f32; 2]; 2],
+}
+
+/// A gamepad button's `bind` label.
+fn pad_label(b: gilrs::Button) -> Option<&'static str> {
+    use gilrs::Button::*;
+    Some(match b {
+        South => "PadA",
+        East => "PadB",
+        West => "PadX",
+        North => "PadY",
+        LeftTrigger => "PadLB",
+        RightTrigger => "PadRB",
+        LeftTrigger2 => "PadLT",
+        RightTrigger2 => "PadRT",
+        Start => "PadStart",
+        Select => "PadSelect",
+        DPadUp => "PadUp",
+        DPadDown => "PadDown",
+        DPadLeft => "PadLeft",
+        DPadRight => "PadRight",
+        LeftThumb => "PadL3",
+        RightThumb => "PadR3",
+        _ => return None,
+    })
 }
 
 /// Opens a window and plays until it is closed, Escape is pressed, the
@@ -76,6 +104,8 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         error: None,
         last: Instant::now(),
         behind: Duration::ZERO,
+        pads: gilrs::Gilrs::new().ok(),
+        sticks: [[0.0; 2]; 2],
     };
     event_loop
         .run_app(&mut app)
@@ -89,8 +119,44 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
 }
 
 impl App<'_> {
+    /// Turns gamepad events into button labels and stick moves.
+    fn poll_pads(&mut self) {
+        let Some(pads) = &mut self.pads else { return };
+        let mut moved = [false; 2];
+        while let Some(ev) = pads.next_event() {
+            match ev.event {
+                gilrs::EventType::ButtonPressed(b, _) | gilrs::EventType::ButtonReleased(b, _) => {
+                    let down = matches!(ev.event, gilrs::EventType::ButtonPressed(..));
+                    if let Some(label) = pad_label(b) {
+                        self.game.button(label, down);
+                    }
+                }
+                gilrs::EventType::AxisChanged(axis, v, _) => {
+                    let (s, i) = match axis {
+                        gilrs::Axis::LeftStickX => (0, 0),
+                        gilrs::Axis::LeftStickY => (0, 1),
+                        gilrs::Axis::RightStickX => (1, 0),
+                        gilrs::Axis::RightStickY => (1, 1),
+                        _ => continue,
+                    };
+                    self.sticks[s][i] = v;
+                    moved[s] = true;
+                }
+                _ => {}
+            }
+        }
+        for (s, m) in moved.into_iter().enumerate() {
+            if m {
+                let [x, y] = self.sticks[s];
+                // gilrs has y up; the world has y down.
+                self.game.stick(s == 0, x, -y);
+            }
+        }
+    }
+
     /// Runs as many fixed steps as real time calls for.
     fn tick(&mut self) {
+        self.poll_pads();
         let now = Instant::now();
         let elapsed = now - self.last;
         self.last = now;
