@@ -204,7 +204,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `games.platformer` | Platformer: reach the goal flag | pass |
 | `games.platformer_3d` | 3D platformer: reach the goal | pass (Block Hop: the replay hops five floating blocks to the gold one with no falls, in 290 frames) |
 | `games.kart` | Kart racer: finish 3 laps | pass (Loop: the replay drives three laps of a square track through its four gates in order, in 1,957 frames) |
-| `games.arena` | FPS arena: clear a wave of bots | not built |
+| `games.arena` | FPS arena: clear a wave of bots | pass (Ring: the replay turns to each bot and fires, clearing all six at full health in 316 frames) |
 
 #### prod
 

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.84
+
+Add Ring, an FPS arena and the last exam game: clear a wave of six bots with a hitscan blaster before they wear you down.
+
 ## v0.0.83
 
 Add Loop, a kart racer: three laps of a square track through four gates, with a chase camera behind the kart.

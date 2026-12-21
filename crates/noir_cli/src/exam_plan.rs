@@ -41,11 +41,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "exports for the web and Android (Windows works: `noir export`)",
     ),
     // 3D games
-    (
-        "games.arena",
-        "FPS arena: clear a wave of bots",
-        "the 3D renderer and 3D physics",
-    ),
     // Production
     (
         "prod.semver",

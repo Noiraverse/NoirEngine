@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111, Block Hop 123, Loop 80 |
+| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111, Block Hop 123, Loop 80, Ring 93 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 
@@ -27,6 +27,7 @@ estimates of what the agent read and wrote, not measured numbers.
 | Crossing (frogger) | v0.0.36 | 146 | 62 | 2 builds, 2 bot runs (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
 | Drift (asteroids) | v0.0.37 | 196 (203 before `arcade::stop`) | 28 | 3 builds, 1 bot run (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
 | Climb (platformer) | v0.0.38 | 111 | 84 | 3 builds, 4 bot runs (no compile errors) | about 3 s | about 2.4 s | about 2 minutes | about 20,000 |
+| Ring (FPS arena) | v0.0.84 | 93 | 307 (240 of them wall blocks) | 3 builds, 2 bot runs (two compile errors) | about 3 s | about 2.5 s | about 10 minutes | about 20,000 |
 | Loop (kart racer) | v0.0.83 | 80 | 208 (176 of them road tiles) | 1 build, 2 bot runs (no compile errors) | about 3 s | about 2.5 s | about 10 minutes | about 20,000 |
 | Block Hop (3D platformer) | v0.0.82 | 123 | 52 | 1 build, 1 bot run (no compile errors) | about 3 s | about 2.5 s | about 10 minutes | about 25,000 |
 
@@ -41,6 +42,8 @@ Swarm was the first game to fail `agent.game_size`, at 224 lines. Its marching w
 Block Hop, the first 3D game, is Climb's controller with a third axis: blocks are uniformly scaled cubes in the scene, and an `Orbit` camera follows the ball. Its bot was a Python copy of the movement rules that wrote the replay inputs directly, which worked first time. The control channel's `query` can't read `Transform`, so a live bot would have had to parse dumps.
 
 Loop drives a kart around a square track of gates. Its bot steered live over the control channel, reading the kart's `Transform` from the `state` dump each frame, and finished three laps on its first run. Most of the scene is 32 road tiles, since `Mesh` scale is uniform: a stretched box or a road piece would cut that to a few lines.
+
+Ring leans on the engine's `FirstPerson` for walking and turning, so its code is only the hitscan shot, the bots and the win and loss. The first screenshot showed the camera sitting on a bot, because `Camera3d` defaults to z=10 and the scene only set y. The bot turned toward the nearest enemy and fired when lined up, and it cleared the wave in 316 frames without taking a hit.
 
 Crossing kept its lanes in the scene file: each `Lane` entity says how fast its cars or logs move and how far apart they are, and its own `Sprite` is their look. Adding a lane is four scene lines and no code.
 

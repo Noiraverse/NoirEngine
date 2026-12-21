@@ -1,0 +1,4 @@
+# The wave cleared at full health.
+Text Text { text: "WAVE CLEAR", size: 2.0, color: [255, 255, 255, 255] }
+Counter Counter { value: 0.0, label: "BOTS ", end_at: -1.0, end_text: "" }
+Counter Counter { value: 5.0, label: "HP ", end_at: -1.0, end_text: "" }

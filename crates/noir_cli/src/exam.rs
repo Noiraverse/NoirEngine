@@ -546,7 +546,7 @@ const CATEGORIES: [&str; 17] = [
 ];
 
 /// Games from the 20 Games Challenge list, as `games.<dir>`.
-const GAMES: [(&str, &str); 10] = [
+const GAMES: [(&str, &str); 11] = [
     ("games.pong", "Pong: win a match to 5 against the computer"),
     ("games.flappy", "Flappy-style: pass 10 pipes"),
     ("games.breakout", "Breakout: clear all 60 bricks"),
@@ -560,6 +560,7 @@ const GAMES: [(&str, &str); 10] = [
     ("games.platformer", "Platformer: reach the goal flag"),
     ("games.platformer_3d", "3D platformer: reach the goal"),
     ("games.kart", "Kart racer: finish 3 laps"),
+    ("games.arena", "FPS arena: clear a wave of bots"),
 ];
 
 pub fn main(args: &[String]) -> ExitCode {
