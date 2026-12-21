@@ -393,6 +393,18 @@ fn new_makes_a_scene_that_runs_headless() {
     );
     assert_eq!(a.status.code(), Some(0));
     assert_eq!(a.stdout, b.stdout, "a folder means its main.scene");
+    let manifest = fs::read_to_string(dir.join("demo/Cargo.toml")).unwrap();
+    assert!(manifest.contains("name = \"demo\"") && manifest.contains("noir_cli = { path = "));
+    assert!(
+        manifest.contains("[workspace]"),
+        "outside the engine a game is its own workspace"
+    );
+    assert!(
+        fs::read_to_string(dir.join("demo/src/main.rs"))
+            .unwrap()
+            .contains("GameDef::new()")
+    );
+    assert_eq!(noir(&dir, &["new", "Bad Name"]).status.code(), Some(2));
 
     fs::write(dir.join("bad.scene"), "noir-scene 1\n[ball]\nPositon x=1\n").unwrap();
     let out = noir(&dir, &["run", "--headless", "--scene", "bad.scene"]);

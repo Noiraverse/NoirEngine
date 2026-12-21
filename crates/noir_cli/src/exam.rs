@@ -714,24 +714,114 @@ fn physics(_: &Ctx, id: &str) -> Outcome {
 }
 
 fn game_item(ctx: &Ctx, id: &str) -> Outcome {
-    let dir = ctx.games.join(id.trim_start_matches("games."));
-    if !dir.is_dir() {
+    let name = id.trim_start_matches("games.");
+    let dir = ctx.games.join(name);
+    if !dir.join("Cargo.toml").is_file() {
         return fail(
             "",
             format!(
-                "no game project at {} yet. Needs game projects and text scenes (`noir new`), then the game.",
+                "no game project at {} yet. Make one with `noir new {}`.",
+                dir.display(),
                 dir.display()
             ),
         );
     }
-    // shortcut: the exam can't play games until projects can be launched; wire it up with `noir new`.
-    fail(
-        "",
-        format!(
-            "found {}, but the exam can't run game projects yet.",
-            dir.display()
-        ),
-    )
+    let (replay, goal) = (dir.join("exam.replay"), dir.join("exam.goal"));
+    let Ok(goal) = std::fs::read_to_string(&goal) else {
+        return fail(
+            "",
+            format!(
+                "{} has no exam.goal yet: the dump lines that prove the goal was reached.",
+                dir.display()
+            ),
+        );
+    };
+    if !replay.is_file() {
+        return fail(
+            "",
+            format!(
+                "{} has no exam.replay yet: a recording that reaches the goal.",
+                dir.display()
+            ),
+        );
+    }
+    let exe = match build_game(&dir) {
+        Ok(exe) => exe,
+        Err(e) => return fail("", e),
+    };
+    let result = std::env::temp_dir().join(format!("noir-exam-{name}.json"));
+    let out = std::process::Command::new(&exe)
+        .args(["run", "--headless", "--dump", "--replay"])
+        .arg(&replay)
+        .arg("--result")
+        .arg(&result)
+        .output();
+    let out = match out {
+        Ok(o) => o,
+        Err(e) => return fail("", format!("cannot start {}: {e}", exe.display())),
+    };
+    let dump = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() {
+        let why = std::fs::read_to_string(&result).unwrap_or_default();
+        return fail("", format!("the replay failed: {}", why.trim()));
+    }
+    let missing: Vec<&str> = goal
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter(|l| !dump.lines().any(|d| d.trim() == *l))
+        .collect();
+    let frames = dump
+        .lines()
+        .next()
+        .and_then(|l| l.strip_prefix("frame "))
+        .unwrap_or("?");
+    if missing.is_empty() {
+        pass(format!(
+            "replay reached the goal at frame {frames}, checkpoints matched"
+        ))
+    } else {
+        fail(
+            format!("replay ran {frames} frames"),
+            format!(
+                "goal not reached; missing from the final state: {}",
+                missing.join(" | ")
+            ),
+        )
+    }
+}
+
+/// Builds a game crate in release mode and returns its executable.
+fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
+    let out = std::process::Command::new("cargo")
+        .args([
+            "build",
+            "--release",
+            "--message-format=json",
+            "--manifest-path",
+        ])
+        .arg(dir.join("Cargo.toml"))
+        .output()
+        .map_err(|e| {
+            format!("cannot run cargo to build the game: {e}. Install Rust from rustup.rs.")
+        })?;
+    let exe = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact")
+        .filter_map(|m| m["executable"].as_str().map(PathBuf::from))
+        .next_back();
+    match exe {
+        Some(exe) if out.status.success() => Ok(exe),
+        _ => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let tail: Vec<&str> = err.lines().rev().take(6).collect();
+            Err(format!(
+                "the game doesn't build: {}",
+                tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+            ))
+        }
+    }
 }
 
 #[cfg(test)]

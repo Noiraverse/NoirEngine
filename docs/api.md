@@ -6,7 +6,7 @@ This is the short version. Everything here is checked by tests in the repository
 
 | Command | What it does |
 |---|---|
-| `noir new NAME` | Creates folder `NAME` with a starter `main.scene`. It never overwrites anything. |
+| `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
 | `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
@@ -99,6 +99,27 @@ Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `t
 
 From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect and `play_music(world, "theme", volume)` starts a looping track in place of the last one. Both only log the request. In a window the mixer plays it; headless runs don't make sound, but the result file lists every sound under `sounds` with its frame, volume, pan and bus, the same on every run. Tests check sound by comparing that list.
 
+## Game crates
+
+A game is a small Rust crate. `noir new pong` writes one:
+
+```rust
+fn main() -> std::process::ExitCode {
+    noir_cli::GameDef::new()
+        .scene(concat!(env!("CARGO_MANIFEST_DIR"), "/main.scene"))
+        .component::<Score>()          // usable in main.scene
+        .system("serve", serve)        // after input, before movement and physics
+        .late_system("goals", goals)   // after physics: sees this frame's contacts
+        .run()
+}
+```
+
+The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays the scene given to `GameDef::scene`. `noir run --scene pong` still plays the scene alone, without the game's systems.
+
+A game inside the engine's `games/` folder joins the engine workspace and shares its build cache, so the first build takes seconds. A game anywhere else is its own workspace and points at the engine checkout that made it; its first build compiles the engine too.
+
+For `noir exam`, a game in `games/NAME` adds two files. `exam.replay` is a recording that plays the game to its goal, with checkpoints. `exam.goal` lists lines that must appear in the final `--dump`, such as `Score side=left value=3`. The exam builds the game, plays the replay headless, and passes when the checkpoints match and every goal line is there.
+
 ## Rust API (`noir_core`)
 
 ```rust
@@ -131,4 +152,4 @@ fn drift(world: &mut World) {
 
 ## Not yet
 
-These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), OGG files, rotated sprites.
+These are on the exam's to-do list: OGG files, rotated sprites, ready-made Ball and ScoreZone components.

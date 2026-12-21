@@ -26,12 +26,12 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 - **agent**: what an AI agent needs to build games without an editor. `noir mcp` must complete the MCP handshake and list its tools. Planned: golden images for every exam game and a docs-coverage check.
 - **stability**: 20,000 randomly mutated scene and replay files must produce errors, never a panic. Planned: a one-hour soak run (run separately, too long for every exam) and recovery from GPU loss.
 - **platform**: the item for the operating system the exam runs on passes. Linux and macOS pass when the exam runs there. Web and Android need their builds. Export needs a packaging command.
-- **games**: each game is a project in `games/<name>`, built only through the `noir` CLI and the control channel or MCP, the way an agent would build it. A scripted replay must reach the stated goal, checked against a golden screenshot and state hash. The 2D list follows the 20 Games Challenge. The 3D games come after the 3D renderer.
+- **games**: each game is a crate in `games/<name>`, started with `noir new` and played through the control channel or MCP, the way an agent would build it. The exam builds it, plays its `exam.replay` headless, and passes when the replay's checkpoints match and every line of `exam.goal` is in the final state. Golden screenshots come next. The 2D list follows the 20 Games Challenge. The 3D games come after the 3D renderer.
 - **prod**: what people need before they bet a project on the engine: a stability policy and semver from 1.0, a changelog, a runnable example per feature, and a docs site.
 
 ## Items
 
-The "Now" column is from v0.0.22 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
+The "Now" column is from v0.0.23 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
 
 #### core
 

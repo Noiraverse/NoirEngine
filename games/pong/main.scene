@@ -1,0 +1,15 @@
+noir-scene 1
+# Edit this file while the game is open: saving reloads it.
+# Format and components: docs/api.md in the NoirEngine repository.
+view 320 180
+clear #101018
+bind jump Space
+
+[ball]
+Position x=160 y=90
+Velocity x=70 y=45
+Sprite w=6 h=6 color=#f2d16b
+
+[floor]
+Position x=160 y=176
+Sprite w=320 h=8 color=#3c4a6b

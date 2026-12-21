@@ -1,0 +1,9 @@
+[package]
+name = "pong"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+noir_cli = { path = "../../crates/noir_cli" }
+noir_core = { path = "../../crates/noir_core" }
+noir_physics = { path = "../../crates/noir_physics" }

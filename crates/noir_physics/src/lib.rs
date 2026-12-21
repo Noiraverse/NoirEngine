@@ -453,12 +453,27 @@ pub fn hit_sounds(world: &mut World) {
 /// Systems a scene file runs, in order: input, steering, scripted motion,
 /// physics, then sounds from physics contacts.
 pub fn scene_schedule() -> noir_core::Schedule {
+    scene_schedule_with(&[], &[])
+}
+
+/// [`scene_schedule`] with a game's own systems: `systems` after steering
+/// and before motion, `late` at the very end.
+pub fn scene_schedule_with(
+    systems: &[(&'static str, noir_core::System)],
+    late: &[(&'static str, noir_core::System)],
+) -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
     s.add_system("input", noir_core::input::update);
     s.add_system("steer", noir_core::input::steer);
+    for (name, f) in systems {
+        s.add_system(name, *f);
+    }
     s.add_system("motion", motion);
     s.add_system("physics", step);
     s.add_system("hit_sounds", hit_sounds);
+    for (name, f) in late {
+        s.add_system(name, *f);
+    }
     s
 }
 

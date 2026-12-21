@@ -39,6 +39,9 @@ fn modified(path: &Path) -> Option<SystemTime> {
 pub fn registry() -> Registry {
     let mut r = Registry::new();
     noir_physics::register(&mut r);
+    for add in &crate::game_def().components {
+        add(&mut r);
+    }
     r
 }
 
@@ -71,7 +74,10 @@ impl Content {
     pub fn schedule(&self) -> Schedule {
         match self {
             Content::Sample => sample::schedule(),
-            Content::Scene { .. } => noir_physics::scene_schedule(),
+            Content::Scene { .. } => {
+                let def = crate::game_def();
+                noir_physics::scene_schedule_with(&def.systems, &def.late_systems)
+            }
         }
     }
 
