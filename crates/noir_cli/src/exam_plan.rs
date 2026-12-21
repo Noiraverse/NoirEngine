@@ -68,11 +68,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "PBR shading",
     ),
     (
-        "3d.lights",
-        "Directional, point and spot lights",
-        "3D lighting",
-    ),
-    (
         "3d.shadows",
         "Shadow maps with cascades for the directional light",
         "shadow mapping",

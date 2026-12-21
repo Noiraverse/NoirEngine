@@ -35,6 +35,8 @@ pub struct Frame3d {
     pub view_proj: [[f32; 4]; 4],
     /// Direction toward the light (normalized) and the ambient share.
     pub light: [f32; 4],
+    /// Point and spot lights; past [`MAX_LIGHTS`] they are ignored.
+    pub lights: Vec<GpuLight>,
     pub meshes: Vec<MeshSource>,
     pub instances: Vec<MeshInstance>,
 }
@@ -56,11 +58,30 @@ struct Instance {
     color: [f32; 4],
 }
 
+/// The most point and spot lights a frame draws with.
+pub const MAX_LIGHTS: usize = 8;
+
+/// A point or spot light, ready for the GPU (linear color, radians).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
+pub struct GpuLight {
+    /// Position, then range.
+    pub at: [f32; 4],
+    /// Linear RGB times intensity, then the cosine of the spot's outer
+    /// angle (below -1 for a point light).
+    pub color: [f32; 4],
+    /// Direction the spot shines in, then the cosine of its inner angle.
+    pub dir: [f32; 4],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Globals {
     view_proj: [[f32; 4]; 4],
     light: [f32; 4],
+    /// x: how many of `lights` are used.
+    count: [u32; 4],
+    lights: [GpuLight; MAX_LIGHTS],
 }
 
 struct GpuMesh {
@@ -218,9 +239,17 @@ impl MeshPass {
         queue.write_buffer(
             &self.globals,
             0,
-            bytemuck::bytes_of(&Globals {
-                view_proj: frame.view_proj,
-                light: frame.light,
+            bytemuck::bytes_of(&{
+                let mut g = Globals {
+                    view_proj: frame.view_proj,
+                    light: frame.light,
+                    count: [frame.lights.len().min(MAX_LIGHTS) as u32, 0, 0, 0],
+                    lights: [GpuLight::default(); MAX_LIGHTS],
+                };
+                for (slot, l) in g.lights.iter_mut().zip(&frame.lights) {
+                    *slot = *l;
+                }
+                g
             }),
         );
         // Group instances by mesh so each mesh is one draw call.

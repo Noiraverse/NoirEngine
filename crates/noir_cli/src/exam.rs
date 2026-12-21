@@ -279,6 +279,11 @@ fn items() -> Vec<Item> {
             checks::physics3d,
         ),
         (
+            "3d.lights",
+            "Directional, point and spot lights",
+            checks::lights,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

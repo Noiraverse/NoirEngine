@@ -60,6 +60,51 @@ impl SceneComponent for Mesh {
     }
 }
 
+/// A point or spot light at the entity's [`Transform`]. Light fades to
+/// nothing at `range`. A spot shines along the transform's forward
+/// direction (-Z turned by yaw and pitch), in a cone `angle` degrees
+/// from its center.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Light {
+    /// True for a spot light, false for a point light.
+    pub spot: bool,
+    /// sRGB, alpha ignored.
+    pub color: [u8; 4],
+    pub intensity: f32,
+    pub range: f32,
+    pub angle: f32,
+}
+
+impl Component for Light {
+    const NAME: &'static str = "Light";
+}
+
+impl SceneComponent for Light {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let spot = match f.text("kind", Some("point"))?.as_str() {
+            "point" => false,
+            "spot" => true,
+            k => return Err(format!("`kind` must be point or spot, got `{k}`.")),
+        };
+        Ok(Light {
+            spot,
+            color: f.color("color", Some([255; 4]))?,
+            intensity: f.f32("intensity", Some(1.0))?,
+            range: f.f32("range", Some(10.0))?,
+            angle: f.f32("angle", Some(30.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("kind", if self.spot { "spot" } else { "point" }.into()),
+            ("color", color_text(self.color)),
+            ("intensity", self.intensity.to_string()),
+            ("range", self.range.to_string()),
+            ("angle", self.angle.to_string()),
+        ]
+    }
+}
+
 crate::scene_component! {
     /// Puts the entity's [`Camera3d`] on a sphere around a target: the
     /// entity named `follow` (its [`Transform`]), or the camera's own

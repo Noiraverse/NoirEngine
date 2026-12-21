@@ -19,7 +19,7 @@ use noir_core::sample::{BOUNDS, Position};
 pub mod font;
 mod gltf_mesh;
 mod mesh;
-pub use mesh::{Frame3d, MeshInstance, MeshSource};
+pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource};
 pub use wgpu;
 
 /// Color format of offscreen renders and screenshots.
@@ -225,7 +225,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Mesh, Sun, Transform};
+    use noir_core::space::{Camera3d, Light, Mesh, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -240,6 +240,36 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         .map(|(_, s)| *s)
         .unwrap_or_default();
     let toward = -Vec3::new(sun.x, sun.y, sun.z).normalize_or(Vec3::NEG_Y);
+    let mut lights = Vec::new();
+    world.join::<Light, Transform>(|_, l, t| {
+        let t = t.copied().unwrap_or_default();
+        let c = linear(l.color);
+        let (yaw, pitch) = (t.yaw.to_radians(), t.pitch.to_radians());
+        let dir = [
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        ];
+        // The cone softens over its outer fifth.
+        let (outer, inner) = if l.spot {
+            (
+                l.angle.to_radians().cos(),
+                (l.angle * 0.8).to_radians().cos(),
+            )
+        } else {
+            (-2.0, 0.0)
+        };
+        lights.push(GpuLight {
+            at: [t.x, t.y, t.z, l.range.max(1e-3)],
+            color: [
+                c[0] * l.intensity,
+                c[1] * l.intensity,
+                c[2] * l.intensity,
+                outer,
+            ],
+            dir: [dir[0], dir[1], dir[2], inner],
+        });
+    });
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
     let mut instances = Vec::new();
@@ -273,6 +303,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     Some(Frame3d {
         view_proj: (proj * look).to_cols_array_2d(),
         light: [toward.x, toward.y, toward.z, sun.ambient],
+        lights,
         meshes,
         instances,
     })

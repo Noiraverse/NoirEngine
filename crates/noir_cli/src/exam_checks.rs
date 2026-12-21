@@ -1458,6 +1458,71 @@ pub fn physics3d(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Renders a white floor seen from above three ways: lit by a red point
+/// light and a green spot light with the sun turned away, then by the sun
+/// alone. Reads the middle row of pixels.
+pub fn lights(_: &Ctx, _: &str) -> Outcome {
+    let render = |sun: &str, lights: &str| -> Result<Vec<u8>, String> {
+        let text = format!(
+            "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=10 z=1 tx=0 ty=0 tz=0 fov=60\n\
+             [sun]\nSun {sun}\n[floor]\nTransform scale=20\nMesh shape=plane color=#ffffff\n{lights}"
+        );
+        let s = scene::load(&text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        let mut o = noir_render::Offscreen::new(640, 360).map_err(|e| e.0)?;
+        o.render(&noir_render::scene_frame(&s.world, s.view, s.clear))
+            .map_err(|e| e.0)
+    };
+    let lit = render(
+        "x=0 y=1 z=0 ambient=0",
+        "[bulb]\nTransform x=-3 y=1\nLight color=#ff0000 intensity=2 range=4\n\
+         [lamp]\nTransform x=3 y=4 pitch=-90\nLight kind=spot color=#00ff00 intensity=2 range=8 angle=15\n",
+    );
+    let sun = render("x=0 y=-1 z=0 ambient=0.25", "");
+    let (lit, sun) = match (lit, sun) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return fail("", e),
+    };
+    let px =
+        |img: &[u8], x: usize| -> [u8; 3] { img[(180 * 640 + x) * 4..][..3].try_into().unwrap() };
+    let row: Vec<[u8; 3]> = (0..640).map(|x| px(&lit, x)).collect();
+    let (peak_x, peak) = row[..320]
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, p)| p[0])
+        .map(|(x, p)| (x, p[0]))
+        .unwrap();
+    let red_edge = row[peak_x.saturating_sub(150)][0];
+    let red_mid = row[peak_x.saturating_sub(40)][0];
+    let spot: Vec<usize> = (320..640).filter(|&x| row[x][1] > 100).collect();
+    let spot_width = spot.len();
+    let mixed = row.iter().filter(|p| p[0] > 10 && p[1] > 10).count();
+    let floor = px(&sun, 320);
+    let metric = format!(
+        "point light: red {peak} at its center, {red_mid} part way out, {red_edge} past its range; \
+         spot light: {spot_width} px wide; sun alone: floor ({}, {}, {})",
+        floor[0], floor[1], floor[2]
+    );
+    let mut problems = Vec::new();
+    if !(peak > 200 && red_mid > 10 && red_mid < peak && red_edge == 0) {
+        problems
+            .push("the point light should be brightest under it and fade to black at its range");
+    }
+    if !(20..=150).contains(&spot_width) || row[639][1] != 0 {
+        problems.push("the spot light should light a small circle and nothing outside its cone");
+    }
+    if mixed > 0 {
+        problems.push("the two lights should not overlap");
+    }
+    if !(floor[0] > 150 && floor[0] == floor[1] && floor[1] == floor[2]) {
+        problems.push("the sun alone should light the white floor a neutral grey or white");
+    }
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
