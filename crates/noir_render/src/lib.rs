@@ -752,7 +752,9 @@ pub struct Renderer {
     /// Made when a 3D scene first asks for post effects.
     post: Option<post::PostPass>,
     /// Loaded PNGs by path; `None` if the file could not be read.
-    images: HashMap<PathBuf, Option<wgpu::BindGroup>>,
+    /// Each image file's texture (`None` if it failed), with the file's
+    /// modified time when it was read, so an edited file is read again.
+    images: HashMap<PathBuf, (Option<std::time::SystemTime>, Option<wgpu::BindGroup>)>,
     instances: wgpu::Buffer,
     capacity: u64,
 }
@@ -943,7 +945,13 @@ impl Renderer {
         }
 
         for path in &frame.images {
-            if !self.images.contains_key(path) {
+            // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
+            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            if self
+                .images
+                .get(path)
+                .is_none_or(|(seen, _)| *seen != modified)
+            {
                 let group = std::fs::read(path)
                     .map_err(|e| RenderError(e.to_string()))
                     .and_then(|bytes| decode_png(&bytes))
@@ -965,7 +973,7 @@ impl Renderer {
                         )
                     })
                     .ok();
-                self.images.insert(path.clone(), group);
+                self.images.insert(path.clone(), (modified, group));
             }
         }
 
@@ -1022,6 +1030,7 @@ impl Renderer {
             let group = match texture {
                 None => &self.white,
                 Some(t) if t.0 >= IMAGE_BASE => self.images[&frame.images[t.0 - IMAGE_BASE]]
+                    .1
                     .as_ref()
                     .unwrap_or(&self.white),
                 Some(t) => &self.textures[t.0],

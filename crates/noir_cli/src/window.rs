@@ -106,6 +106,18 @@ impl App<'_> {
             ),
             None => {}
         }
+        if let Some(out) = &self.audio
+            && let Ok(mut mixer) = out.mixer.lock()
+            && let Some(r) = self.game.reload_sounds(&mut mixer)
+        {
+            match r {
+                Ok(n) => eprintln!("{{\"event\":\"sounds_reloaded\",\"count\":{n}}}"),
+                Err(e) => eprintln!(
+                    "{{\"event\":\"sounds_reload_failed\",\"reason\":{}}}",
+                    serde_json::json!(e)
+                ),
+            }
+        }
         if self.game.paused {
             self.behind = Duration::ZERO;
             return;

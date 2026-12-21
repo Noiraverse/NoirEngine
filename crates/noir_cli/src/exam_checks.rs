@@ -3135,6 +3135,101 @@ pub fn png(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A running scene draws a red PNG and has a very short WAV. The PNG is
+/// then saved blue and the WAV saved long, without reloading the scene:
+/// the next frame must draw blue, and the sound must play long after the
+/// game checks its sounds folder.
+pub fn asset_hot_reload(_: &Ctx, _: &str) -> Outcome {
+    let dir = temp("assets");
+    let (img, snd) = (dir.join("images"), dir.join("sounds"));
+    let _ = std::fs::create_dir_all(&img);
+    let _ = std::fs::create_dir_all(&snd);
+    let (png, wav) = (img.join("tile.png"), snd.join("beep.wav"));
+    // Explicit times, so file systems with coarse clocks still see a change.
+    let stamp = |path: &std::path::Path, age: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|f| {
+                f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000 + age))
+            })
+            .map_err(|e| e.to_string())
+    };
+    let setup = noir_render::write_png(&png, 2, 2, &[255, 0, 0, 255].repeat(4))
+        .map_err(|e| e.0)
+        .and_then(|()| std::fs::write(&wav, wav_bytes(44_100, 100)).map_err(|e| e.to_string()))
+        .and_then(|()| stamp(&png, 0))
+        .and_then(|()| stamp(&wav, 0))
+        .and_then(|()| {
+            std::fs::write(
+                dir.join("main.scene"),
+                "noir-scene 1\nview 64 36\n[t]\nPosition x=32 y=18\nSprite w=64 h=36\nImage file=images/tile.png\n",
+            )
+            .map_err(|e| e.to_string())
+        });
+    if let Err(e) = setup {
+        return fail("", format!("cannot write the test files: {e}"));
+    }
+    let (content, world) = match game::read_scene(&dir.join("main.scene"), 0) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let center = |o: &mut noir_render::Offscreen, g: &Game| {
+        o.render(&g.content.frame(&g.world))
+            .map(|px| px[(180 * 640 + 320) * 4..][..3].to_vec())
+            .map_err(|e| e.0)
+    };
+    let mut g = Game::new(content, world, None, &[], 60, &[], true);
+    let mut mixer = match g.content.mixer() {
+        Ok(m) => m,
+        Err(e) => return fail("", e),
+    };
+    let late = |m: &mut noir_audio::Mixer| {
+        let _ = m.play(&sfx("beep", 1.0, 0.0, Bus::Sfx));
+        let mut buf = vec![[0.0f32; 2]; 4096];
+        m.render(&mut buf, 44_100);
+        peak(&buf[1000..], 0)
+    };
+    let first_look = g.reload_sounds(&mut mixer);
+    let before = (center(&mut o, &g), late(&mut mixer));
+    let edit = noir_render::write_png(&png, 2, 2, &[0, 0, 255, 255].repeat(4))
+        .map_err(|e| e.0)
+        .and_then(|()| std::fs::write(&wav, wav_bytes(44_100, 44_100)).map_err(|e| e.to_string()))
+        .and_then(|()| stamp(&png, 10))
+        .and_then(|()| stamp(&wav, 10));
+    if let Err(e) = edit {
+        return fail("", format!("cannot rewrite the test files: {e}"));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let reload = g.reload_sounds(&mut mixer);
+    let after = (center(&mut o, &g), late(&mut mixer));
+    let metric = format!(
+        "center pixel {:?} then {:?}; sound after 1,000 samples peaks at {:.2} then {:.2}; sounds folder: first look {first_look:?}, after the edit {reload:?}",
+        before.0, after.0, before.1, after.1
+    );
+    match (&before.0, &after.0) {
+        (Ok(b), Ok(a))
+            if b[..] == [255, 0, 0]
+                && a[..] == [0, 0, 255]
+                && before.1 == 0.0
+                && after.1 > 0.1
+                && first_look.is_none()
+                && matches!(reload, Some(Ok(1))) =>
+        {
+            pass(metric)
+        }
+        (Err(e), _) | (_, Err(e)) => fail(metric, e.clone()),
+        _ => fail(
+            metric,
+            "the edited image should draw on the next frame, and the edited sound should play once the folder is checked.",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -229,6 +229,11 @@ fn items() -> Vec<Item> {
             checks::png,
         ),
         (
+            "assets.hot_reload",
+            "Images and sounds reload when their files change",
+            checks::asset_hot_reload,
+        ),
+        (
             "physics.sensors",
             "Sensors report touches and don't block",
             checks::sensors,

@@ -159,11 +159,20 @@ impl Content {
     /// `sounds/` folder.
     pub fn mixer(&self) -> Result<noir_audio::Mixer, String> {
         let mut m = noir_audio::Mixer::new();
-        if let Content::Scene { path, .. } = self {
-            let dir = path.parent().unwrap_or(Path::new(".")).join("sounds");
+        if let Some(dir) = self.sounds_dir() {
             m.load_dir(&dir)?;
         }
         Ok(m)
+    }
+
+    /// The scene's `sounds/` folder; `None` for the sample.
+    pub fn sounds_dir(&self) -> Option<PathBuf> {
+        match self {
+            Content::Sample => None,
+            Content::Scene { path, .. } => {
+                Some(path.parent().unwrap_or(Path::new(".")).join("sounds"))
+            }
+        }
     }
 
     /// Actions inputs may name.
@@ -367,6 +376,8 @@ pub struct Game<'a> {
     sounds_sent: usize,
     /// Releases for taps (`press`), applied the frame after the press.
     release_next: Vec<String>,
+    /// The newest WAV's modified time in `sounds/`, and when it was checked.
+    sounds_seen: (Option<SystemTime>, Option<std::time::Instant>),
 }
 
 impl<'a> Game<'a> {
@@ -394,6 +405,7 @@ impl<'a> Game<'a> {
             shots: Vec::new(),
             sounds_sent: 0,
             release_next: Vec::new(),
+            sounds_seen: (None, None),
         }
     }
 
@@ -484,6 +496,34 @@ impl<'a> Game<'a> {
         let file = path.parent().unwrap_or(Path::new(".")).join(BINDINGS_FILE);
         std::fs::write(&file, noir_core::input::bindings_text(binds))
             .map_err(|e| format!("cannot save `{}`: {e}", file.display()))
+    }
+
+    /// Reloads the WAV files in `sounds/` into `mixer` when one was added
+    /// or changed, checking at most four times a second. Returns how many
+    /// loaded, or why they didn't; `None` when nothing changed.
+    pub fn reload_sounds(
+        &mut self,
+        mixer: &mut noir_audio::Mixer,
+    ) -> Option<Result<usize, String>> {
+        let dir = self.content.sounds_dir()?;
+        let now = std::time::Instant::now();
+        if self
+            .sounds_seen
+            .1
+            .is_some_and(|t| now - t < std::time::Duration::from_millis(250))
+        {
+            return None;
+        }
+        let newest = std::fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .filter_map(|f| f.metadata().ok()?.modified().ok())
+            .max();
+        let first = self.sounds_seen.1.is_none();
+        let changed = newest != self.sounds_seen.0;
+        self.sounds_seen = (newest, Some(now));
+        // The first look only notes the times: the mixer was just built from these files.
+        (changed && !first).then(|| mixer.load_dir(&dir))
     }
 
     /// A key or mouse button, by its `bind` label, went down or up in a

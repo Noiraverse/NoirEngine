@@ -58,11 +58,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // Assets
     ("assets.gltf", "glTF 2.0 sample models load", "glTF import"),
     ("assets.audio", "WAV and OGG files load", "audio import"),
-    (
-        "assets.hot_reload",
-        "Images and sounds reload when their files change",
-        "asset hot reload",
-    ),
     // Scenes
     // Agent tooling
     (
