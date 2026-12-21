@@ -58,6 +58,26 @@ impl Fields {
         Some(&self.pairs[i].1)
     }
 
+    /// Raw text; `default` of `None` makes the field required.
+    pub fn text(&mut self, key: &str, default: Option<&str>) -> Result<String, String> {
+        match self.take(key) {
+            Some(v) => Ok(v.to_string()),
+            None => default
+                .map(str::to_string)
+                .ok_or_else(|| format!("missing `{key}=`.")),
+        }
+    }
+
+    /// `true` or `false`.
+    pub fn bool(&mut self, key: &str, default: bool) -> Result<bool, String> {
+        match self.take(key) {
+            None => Ok(default),
+            Some("true") => Ok(true),
+            Some("false") => Ok(false),
+            Some(v) => Err(format!("`{key}` must be true or false, got `{v}`.")),
+        }
+    }
+
     /// A number; `default` of `None` makes the field required.
     pub fn f32(&mut self, key: &str, default: Option<f32>) -> Result<f32, String> {
         match self.take(key) {

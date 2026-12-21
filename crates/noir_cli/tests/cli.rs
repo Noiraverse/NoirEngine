@@ -399,3 +399,35 @@ fn new_makes_a_scene_that_runs_headless() {
     assert_eq!(out.status.code(), Some(2));
     assert!(result(&dir).contains("line 3: unknown component `Positon`"));
 }
+
+#[test]
+fn scenes_with_bodies_fall_under_physics() {
+    let dir = temp_dir("physics");
+    fs::write(
+        dir.join("drop.scene"),
+        "noir-scene 1\n[crate]\nPosition x=160 y=20\nBody\nCollider w=10 h=10\nSprite w=10 h=10\n\n[floor]\nPosition x=160 y=175\nBody kind=fixed\nCollider w=320 h=10\n",
+    )
+    .unwrap();
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--scene",
+            "drop.scene",
+            "--frames",
+            "180",
+            "--dump",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let dump = String::from_utf8_lossy(&out.stdout);
+    // Floor top is 170; the crate's center rests 5 above it.
+    let y: f32 = dump
+        .lines()
+        .find(|l| l.contains("Position") && l.contains("x: 160.0"))
+        .and_then(|l| l.split("y: ").nth(1))
+        .and_then(|v| v.trim_end_matches(&[' ', '}'][..]).parse().ok())
+        .unwrap_or_else(|| panic!("no crate position in:\n{dump}"));
+    assert!((y - 165.0).abs() < 1.0, "crate rests at y={y}");
+}

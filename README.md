@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 5/17** (v0.0.8, release build). See [The exam](#the-exam).
+**Exam score: 9/17** (v0.0.12, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -44,6 +44,8 @@ Sprite w=6 h=6 color=#f2d16b
 ```
 
 `noir new pong` creates a `pong` folder with a starter `main.scene`. `noir run --scene pong` plays it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
+
+Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
 [docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API.
 
@@ -137,8 +139,8 @@ cargo run --release -p noir_cli -- exam
 | Area | Items | Status |
 |---|---|---|
 | Core | determinism, replay, control channel, screenshots | 4/4 pass |
-| Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 on an RTX 4070 Ti SUPER |
-| Physics | box stack, pyramid, ball pit, determinism | 0/4, no physics yet |
+| Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 to 128,000 on an RTX 4070 Ti SUPER, depending on the run |
+| Physics | box stack, pyramid, ball pit, determinism | 4/4 pass; the ball pit gives the same state hash on Windows and Linux |
 | Games | Pong, Flappy-style, Breakout, runner, Space Invaders-style, Frogger-style, Asteroids-style, platformer | 0/8, no game projects yet |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. `--only physics` runs just one area. The exit code is 0 only when every item passes.
@@ -146,6 +148,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 ## Layout
 
 - `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components and the `scene` text format. Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
+- `crates/noir_physics`: 2D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
 

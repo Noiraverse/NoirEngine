@@ -117,6 +117,7 @@ pub struct World {
     seed: u64,
     deferred: Vec<Deferred>,
     actions: Vec<String>,
+    resources: HashMap<TypeId, Box<dyn Any>>,
     /// Deterministic RNG. Systems must draw randomness only from here.
     pub rng: Rng,
 }
@@ -136,6 +137,7 @@ impl World {
             seed,
             deferred: Vec::new(),
             actions: Vec::new(),
+            resources: HashMap::new(),
             rng: Rng::new(seed),
         }
     }
@@ -174,6 +176,29 @@ impl World {
     /// each frame; see [`crate::replay::run`].
     pub fn set_actions(&mut self, actions: Vec<String>) {
         self.actions = actions;
+    }
+
+    /// Stores one value of type `T` outside any entity, such as a physics
+    /// world or this frame's collision events. Resources are not part of
+    /// [`World::dump`]; keep what matters for the game in components.
+    pub fn insert_resource<T: 'static>(&mut self, value: T) {
+        self.resources.insert(TypeId::of::<T>(), Box::new(value));
+    }
+
+    pub fn resource<T: 'static>(&self) -> Option<&T> {
+        self.resources.get(&TypeId::of::<T>())?.downcast_ref()
+    }
+
+    pub fn resource_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        self.resources.get_mut(&TypeId::of::<T>())?.downcast_mut()
+    }
+
+    /// Takes a resource out, so a system can use it alongside `&mut World`
+    /// and put it back.
+    pub fn remove_resource<T: 'static>(&mut self) -> Option<T> {
+        self.resources
+            .remove(&TypeId::of::<T>())
+            .map(|b| *b.downcast().expect("stored under its own TypeId"))
     }
 
     pub fn seed(&self) -> u64 {

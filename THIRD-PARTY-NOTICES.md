@@ -8,8 +8,9 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 |---|---|---|---|
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | Casting sprite data to GPU bytes |
 | png | 0.18.1 | MIT OR Apache-2.0 | Writing screenshots |
-| pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | Reading control-channel and MCP requests |
+| pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
+| rapier2d | 0.36.1 | Apache-2.0 | 2D physics, with its enhanced-determinism feature |
 | wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL) |
 | winit | 0.30.13 | Apache-2.0 | Windows and keyboard input |
 
@@ -26,6 +27,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
 | android-activity | 0.6.2 | MIT OR Apache-2.0 |
 | android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
+| approx | 0.5.1 | Apache-2.0 |
 | arrayref | 0.3.9 | BSD-2-Clause |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
@@ -61,7 +63,10 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | dlib | 0.5.3 | MIT |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |
+| downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
+| either | 1.19.0 | MIT OR Apache-2.0 |
+| ena | 0.14.4 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
@@ -77,6 +82,11 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | gethostname | 1.1.0 | Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | gl_generator | 0.14.0 | Apache-2.0 |
+| glam | 0.30.10 | MIT OR Apache-2.0 |
+| glam | 0.31.1 | MIT OR Apache-2.0 |
+| glam | 0.32.1 | MIT OR Apache-2.0 |
+| glam | 0.33.12 | MIT OR Apache-2.0 |
+| glamx | 0.3.1 | MIT OR Apache-2.0 |
 | glow | 0.18.0 | MIT OR Apache-2.0 OR Zlib |
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
@@ -106,15 +116,23 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
 | macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
+| matrixmultiply | 0.3.11 | MIT/Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | naga | 31.0.1 | MIT OR Apache-2.0 |
 | naga-types | 31.0.1 | MIT OR Apache-2.0 |
+| nalgebra | 0.35.0 | Apache-2.0 |
+| nalgebra-macros | 0.3.0 | Apache-2.0 |
 | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
+| num-bigint | 0.4.8 | MIT OR Apache-2.0 |
+| num-complex | 0.4.6 | MIT OR Apache-2.0 |
+| num-derive | 0.5.1 | MIT OR Apache-2.0 |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 |
+| num-rational | 0.4.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -148,6 +166,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | owned_ttf_parser | 0.25.3 | Apache-2.0 |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
+| parry2d | 0.31.1 | Apache-2.0 |
 | pastey | 0.2.3 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT |
@@ -164,16 +183,20 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | profiling | 1.0.18 | MIT OR Apache-2.0 |
+| profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | range-alloc | 0.1.5 | MIT OR Apache-2.0 |
+| rapier2d | 0.36.1 | Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | raw-window-metal | 1.1.0 | MIT OR Apache-2.0 |
+| rawpointer | 0.2.1 | MIT/Apache-2.0 |
 | redox_syscall | 0.4.1 | MIT |
 | redox_syscall | 0.5.18 | MIT |
 | redox_syscall | 0.9.5 | MIT |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
+| robust | 1.2.0 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -188,6 +211,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
+| simba | 0.10.2 | Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
@@ -196,6 +220,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | smallvec | 1.16.7 | MIT OR Apache-2.0 |
 | smithay-client-toolkit | 0.19.2 | MIT |
 | smol_str | 0.2.2 | MIT OR Apache-2.0 |
+| spade | 2.15.1 | MIT OR Apache-2.0 |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
@@ -215,6 +240,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | tracing | 0.1.45 | MIT |
 | tracing-core | 0.1.37 | MIT |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
+| typenum | 1.20.1 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
@@ -245,6 +271,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | wgpu-naga-bridge | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-sync | 31.0.1 | MIT OR Apache-2.0 |
 | wgpu-types | 31.0.1 | MIT OR Apache-2.0 |
+| wide | 1.8.0 | Zlib OR Apache-2.0 OR MIT |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |

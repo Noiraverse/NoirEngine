@@ -116,7 +116,7 @@ fn items() -> Vec<Item> {
         v.push(Item {
             id,
             title,
-            run: needs_physics,
+            run: physics,
         });
     }
     for (id, title) in GAMES {
@@ -392,11 +392,102 @@ fn sprites(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
-fn needs_physics(_: &Ctx, _: &str) -> Outcome {
-    fail(
-        "",
-        "needs 2D physics: rigid bodies, colliders and contacts (planned: Rapier 2D, deterministic).",
-    )
+/// State hash of the ball pit after 300 frames. Rapier's enhanced
+/// determinism makes it the same on every machine (checked on Windows
+/// debug and release and on Linux).
+const PHYSICS_GOLDEN: u64 = 0xdfc3_610c_8dfe_5dd2;
+
+fn physics(_: &Ctx, id: &str) -> Outcome {
+    use noir_core::components::{Position, Velocity};
+    use noir_physics::bench;
+
+    let speed = |w: &noir_core::World, es: &[noir_core::Entity]| {
+        es.iter()
+            .filter_map(|e| w.get::<Velocity>(*e))
+            .map(|v| v.x.hypot(v.y))
+            .fold(0.0f32, f32::max)
+    };
+    let run = |w: &mut noir_core::World, frames| {
+        let t = Instant::now();
+        bench::schedule().run_frames(w, frames);
+        t.elapsed().as_secs_f64() * 1000.0 / frames as f64
+    };
+    match id {
+        "physics.box_stack" | "physics.pyramid" => {
+            let (size, (mut w, boxes)) = if id == "physics.box_stack" {
+                (10.0, bench::box_stack(10))
+            } else {
+                (6.0, bench::pyramid(20))
+            };
+            let start: Vec<Position> = boxes
+                .iter()
+                .map(|e| *w.get::<Position>(*e).unwrap())
+                .collect();
+            let ms = run(&mut w, 600);
+            let (mut drift, mut sink) = (0.0f32, 0.0f32);
+            for (e, s) in boxes.iter().zip(&start) {
+                let p = w.get::<Position>(*e).unwrap();
+                drift = drift.max((p.x - s.x).abs());
+                sink = sink.max(p.y - s.y);
+            }
+            let height =
+                bench::GROUND_Y - start.iter().map(|p| p.y).fold(f32::MAX, f32::min) + size / 2.0;
+            let v = speed(&w, &boxes);
+            let metric = format!(
+                "{} boxes after 10 s: drifted {drift:.2} sideways, sank {sink:.2} of {height:.0}, fastest {v:.2}/s, {ms:.2} ms a step",
+                boxes.len()
+            );
+            // Contacts give a little under load, so a box counts as fallen
+            // once it ends half its own size or more from where it started.
+            if drift < size / 2.0 && sink < size / 2.0 && v < 1.0 {
+                pass(metric)
+            } else {
+                fail(
+                    metric,
+                    "a box fell or slid half its size or more; the boxes should stay standing where they started.",
+                )
+            }
+        }
+        "physics.ball_pit" => {
+            let (mut w, balls) = bench::ball_pit(500);
+            let ms = run(&mut w, 900);
+            let outside = balls
+                .iter()
+                .filter(|e| {
+                    let p = w.get::<Position>(**e).unwrap();
+                    !(102.0..=218.0).contains(&p.x) || p.y > bench::GROUND_Y
+                })
+                .count();
+            let v = speed(&w, &balls);
+            let metric = format!(
+                "500 balls after 15 s: {outside} outside the pit, fastest {v:.2}/s, {ms:.2} ms a step"
+            );
+            if outside == 0 && v < 5.0 {
+                pass(metric)
+            } else {
+                fail(metric, "every ball should end up resting inside the pit.")
+            }
+        }
+        _ => {
+            let hash = || {
+                let (mut w, _) = bench::ball_pit(500);
+                bench::schedule().run_frames(&mut w, 300);
+                w.state_hash()
+            };
+            let (a, b) = (hash(), hash());
+            let metric = format!("ball pit x 300 frames: {a:016x}");
+            if a != b {
+                fail(metric, format!("two runs differ ({a:016x} vs {b:016x})"))
+            } else if a != PHYSICS_GOLDEN {
+                fail(
+                    metric,
+                    format!("expected the golden hash {PHYSICS_GOLDEN:016x}"),
+                )
+            } else {
+                pass(metric)
+            }
+        }
+    }
 }
 
 fn game_item(ctx: &Ctx, id: &str) -> Outcome {
@@ -440,12 +531,6 @@ mod tests {
         let ctx = Ctx {
             games: "nowhere".into(),
         };
-        assert!(
-            needs_physics(&ctx, "physics.box_stack")
-                .reason
-                .unwrap()
-                .contains("physics")
-        );
         let pong = game_item(&ctx, "games.pong").reason.unwrap();
         assert!(pong.contains("nowhere") && pong.contains("pong"), "{pong}");
         let ids: Vec<_> = items().iter().map(|i| i.id).collect();

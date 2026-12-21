@@ -33,6 +33,13 @@ fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+/// Components scene files may use.
+pub fn registry() -> Registry {
+    let mut r = Registry::new();
+    noir_physics::register(&mut r);
+    r
+}
+
 /// Reads a scene file. A directory means its `main.scene`.
 pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let path = if path.is_dir() {
@@ -46,7 +53,7 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
             path.display()
         )
     })?;
-    let s = scene::load(&text, &Registry::new(), seed)
+    let s = scene::load(&text, &registry(), seed)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     let content = Content::Scene {
         modified: modified(&path),
@@ -63,7 +70,8 @@ impl Content {
             Content::Sample => sample::schedule(),
             Content::Scene { .. } => {
                 let mut s = Schedule::new();
-                s.add_system("motion", scene::motion);
+                s.add_system("motion", noir_physics::motion);
+                s.add_system("physics", noir_physics::step);
                 s
             }
         }

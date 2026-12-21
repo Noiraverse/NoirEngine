@@ -43,18 +43,36 @@ Sprite w=4 h=28 color=#ffffff
 | `Velocity` | `x`, `y`: units per second | 0 |
 | `Sprite` | `w`, `h`: size; `color`: `#rrggbb` or `#rrggbbaa` (sRGB) | `w` and `h` are required; `color` is white |
 
-Each entity also gets a `Name` with its id. The `motion` system moves every entity with a `Velocity` each frame. A scene runs no other systems yet.
+Each entity also gets a `Name` with its id.
+
+## Physics components
+
+| Component | Fields | Default |
+|---|---|---|
+| `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by your code, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
+| `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
+
+An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs two systems in order:
+
+1. `motion` moves entities that have a `Velocity` and no `Body`.
+2. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
+
+Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`.
+
+Sprites draw unrotated for now, even when a body's `Angle` changes.
 
 ## Rust API (`noir_core`)
 
 ```rust
 use noir_core::scene::{self, Registry, SceneComponent};
 
-let reg = Registry::new();                  // built-ins; reg.register::<MyComp>() adds yours
+let mut reg = Registry::new();              // built-ins; reg.register::<MyComp>() adds yours
+noir_physics::register(&mut reg);           // Body and Collider
 let mut s = scene::load(&text, &reg, seed)?; // errors look like "line 3: unknown component ..."
 let ball = scene::find(&s.world, "ball").unwrap();
 let mut schedule = noir_core::Schedule::new();
-schedule.add_system("motion", scene::motion);
+schedule.add_system("motion", noir_physics::motion);
+schedule.add_system("physics", noir_physics::step);
 schedule.run_frames(&mut s.world, 60);
 let text_again = scene::save(&s, &reg);     // loads back to the same world
 ```
@@ -63,4 +81,4 @@ A custom component implements `Component` (a `NAME` and `Debug`) and `SceneCompo
 
 ## Not yet
 
-These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), physics, text, audio.
+These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), text, audio, rotated sprites.
