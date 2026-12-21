@@ -1,10 +1,53 @@
-//! The built-in 5x7 pixel font, drawn as plain rectangles.
+//! The built-in 5x7 pixel font. Each glyph draws as one sprite cut from a
+//! font sheet that the renderer keeps in its atlas.
 //!
 //! Each glyph is 7 rows of 5 bits, the leftmost pixel in bit 4. Letters
 //! are upper case only; lower case draws as upper case. A character the
 //! font lacks draws as a hollow box. Glyphs advance 6 pixels.
 
-use crate::Sprite;
+use crate::{Sprite, TextureId};
+
+/// The texture id of the font sheet. Text sprites use it; the renderer
+/// draws it from the atlas.
+pub const FONT_TEXTURE: TextureId = TextureId(crate::IMAGE_BASE - 1);
+
+/// Sheet cells, one per character from ' ' to '~', then the hollow box
+/// for any other character.
+const CELLS: u32 = 96;
+/// Cells sit 6 pixels apart with a clear column and a clear row around
+/// each glyph, so sampling at a glyph's edge never reaches its neighbour.
+const CELL_W: u32 = ADVANCE;
+const SHEET_H: u32 = GLYPH_H + 2;
+
+fn cell(c: char) -> u32 {
+    match c {
+        ' '..='~' => c as u32 - ' ' as u32,
+        _ => CELLS - 1,
+    }
+}
+
+/// The font sheet as (width, height, RGBA): white glyphs on clear pixels.
+pub fn sheet() -> (u32, u32, Vec<u8>) {
+    let w = CELLS * CELL_W + 1;
+    let mut px = vec![0u8; (w * SHEET_H * 4) as usize];
+    for k in 0..CELLS {
+        let bits = if k == CELLS - 1 {
+            UNKNOWN
+        } else {
+            glyph(char::from_u32(' ' as u32 + k).expect("ascii"))
+        };
+        for (row, b) in bits.iter().enumerate() {
+            for col in 0..GLYPH_W {
+                if b >> (GLYPH_W - 1 - col) & 1 == 1 {
+                    let (x, y) = (k * CELL_W + 1 + col, row as u32 + 1);
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 4].copy_from_slice(&[255; 4]);
+                }
+            }
+        }
+    }
+    (w, SHEET_H, px)
+}
 
 pub const GLYPH_W: u32 = 5;
 pub const GLYPH_H: u32 = 7;
@@ -81,35 +124,34 @@ pub fn measure(text: &str) -> (u32, u32) {
     (if n == 0 { 0 } else { n * ADVANCE - 1 }, GLYPH_H)
 }
 
-/// Rectangles that draw `text` centered on `center`, one per run of lit
-/// pixels in a glyph row. `size` is world units per font pixel.
+/// Sprites that draw `text` centered on `center`, one per visible glyph.
+/// `size` is world units per font pixel.
 pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) -> Vec<Sprite> {
     let (w, h) = measure(text);
     let left = center[0] - w as f32 * size / 2.0;
     let top = center[1] - h as f32 * size / 2.0;
-    let mut out = Vec::new();
-    for (i, c) in text.chars().enumerate() {
-        let gx = left + (i as u32 * ADVANCE) as f32 * size;
-        for (row, bits) in glyph(c).iter().enumerate() {
-            let mut col = 0;
-            while col < GLYPH_W {
-                if bits >> (GLYPH_W - 1 - col) & 1 == 0 {
-                    col += 1;
-                    continue;
-                }
-                let start = col;
-                while col < GLYPH_W && bits >> (GLYPH_W - 1 - col) & 1 == 1 {
-                    col += 1;
-                }
-                out.push(Sprite::rect(
-                    [gx + start as f32 * size, top + row as f32 * size],
-                    [(col - start) as f32 * size, size],
+    let sheet_w = (CELLS * CELL_W + 1) as f32;
+    text.chars()
+        .enumerate()
+        .filter(|(_, c)| glyph(*c) != [0; 7])
+        .map(|(i, c)| {
+            let u = (cell(c) * CELL_W + 1) as f32;
+            Sprite {
+                texture: Some(FONT_TEXTURE),
+                uv: [
+                    u / sheet_w,
+                    1.0 / SHEET_H as f32,
+                    (u + GLYPH_W as f32) / sheet_w,
+                    (1 + GLYPH_H) as f32 / SHEET_H as f32,
+                ],
+                ..Sprite::rect(
+                    [left + (i as u32 * ADVANCE) as f32 * size, top],
+                    [GLYPH_W as f32 * size, GLYPH_H as f32 * size],
                     color,
-                ));
+                )
             }
-        }
-    }
-    out
+        })
+        .collect()
 }
 
 /// Number of lit font pixels in `text`.
@@ -124,13 +166,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runs_cover_exactly_the_lit_pixels() {
+    fn one_sprite_per_glyph_and_the_sheet_holds_every_lit_pixel() {
         let text = "SCORE 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ !?:-+";
-        let area: f32 = text_sprites(text, [0.0, 0.0], 1.0, [1.0; 4])
-            .iter()
-            .map(|s| s.size[0] * s.size[1])
-            .sum();
-        assert_eq!(area as u32, lit_pixels(text));
+        let visible = text.chars().filter(|c| *c != ' ').count();
+        assert_eq!(text_sprites(text, [0.0, 0.0], 1.0, [1.0; 4]).len(), visible);
+        // The sheet holds exactly the font's lit pixels, and the box once more.
+        let (_, _, px) = sheet();
+        let lit = px.chunks(4).filter(|p| p[3] == 255).count() as u32;
+        let all: String = (' '..='~').collect();
+        assert_eq!(lit, lit_pixels(&all) + lit_pixels("\u{1}"));
         assert_eq!(measure("AB"), (11, 7));
         assert_eq!(glyph('a'), glyph('A'));
         assert_eq!(glyph('~'), UNKNOWN);

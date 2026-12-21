@@ -10,11 +10,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "a CI job per platform that runs `noir exam --only core.determinism` and `physics.determinism`",
     ),
     // Benchmarks
-    (
-        "bench.text_glyphs",
-        "20,000 glyphs on screen at 60 fps",
-        "a text stress scene",
-    ),
     // 2D
     // 3D
     // Physics

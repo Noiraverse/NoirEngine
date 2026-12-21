@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.78
+
+Draw each text glyph as one sprite from a font sheet kept in the atlas, in place of a rectangle per run of pixels. 20,000 glyphs now take 1.9 ms a frame, down from 12.9 ms.
+
 ## v0.0.77
 
 Keep LF line endings in shell scripts on every checkout, so `scripts/gates.sh` runs on Windows too.

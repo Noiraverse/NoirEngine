@@ -124,7 +124,7 @@ struct Globals2d {
 
 /// Image ids start here so they never clash with [`Renderer::create_texture`].
 // 1 << 30, not higher: usize is 32 bits on the web.
-const IMAGE_BASE: usize = 1 << 30;
+pub(crate) const IMAGE_BASE: usize = 1 << 30;
 
 /// The id a sprite uses to draw `frame.images[i]`.
 pub fn image_texture(i: usize) -> TextureId {
@@ -746,6 +746,8 @@ pub struct Renderer {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
+    /// The font sheet on its own, for when the atlas has no room for it.
+    font: wgpu::BindGroup,
     textures: Vec<wgpu::BindGroup>,
     format: wgpu::TextureFormat,
     /// Made on the first frame with 3D content.
@@ -780,6 +782,8 @@ struct Atlas {
     /// The white texel's center, as a zero-size rectangle; `None` if a
     /// full atlas had no room for it.
     white: Option<[f32; 4]>,
+    /// The font sheet's rectangle; `None` if a full atlas had no room.
+    font: Option<[f32; 4]>,
 }
 
 /// Which texture a sprite draws with; sprites in a row with the same one
@@ -789,6 +793,8 @@ enum Bind {
     Atlas,
     /// The plain white texture, when the atlas is full.
     White,
+    /// The font sheet's own texture, when the atlas is full.
+    Font,
     /// An image too big for the atlas: `frame.images[i]`.
     Own(usize),
     /// A texture from [`Renderer::create_texture`].
@@ -835,7 +841,9 @@ impl Atlas {
         max_side: u32,
     ) -> (Atlas, Vec<&'a PathBuf>) {
         const WHITE: [u8; 4] = [255; 4];
+        let (fw, fh, font_px) = font::sheet();
         let mut sizes: Vec<[u32; 2]> = images.iter().map(|(_, w, h, _)| [w + 2, h + 2]).collect();
+        sizes.push([fw + 2, fh + 2]);
         sizes.push([3, 3]);
         let mut side = 64;
         let mut spots = pack(&sizes, side);
@@ -871,6 +879,11 @@ impl Atlas {
                 None => left.push(*path),
             }
         }
+        let font = spots[spots.len() - 2].map(|at| {
+            blit(at, fw, fh, &font_px);
+            let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
+            [x / f, y / f, (x + fw as f32) / f, (y + fh as f32) / f]
+        });
         let white = spots.last().copied().flatten().map(|at| {
             blit(at, 1, 1, &WHITE);
             let (cx, cy) = ((at[0] as f32 + 1.5) / f, (at[1] as f32 + 1.5) / f);
@@ -882,6 +895,7 @@ impl Atlas {
                 group,
                 rects,
                 white,
+                font,
             },
             left,
         )
@@ -999,7 +1013,9 @@ impl Renderer {
             ..Default::default()
         });
         let capacity = 256;
-        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 64);
+        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 1024);
+        let (fw, fh, font_px) = font::sheet();
+        let font = texture_group(device, queue, &texture_layout, &sampler, fw, fh, &font_px);
         Renderer {
             atlas,
             atlas_stale: false,
@@ -1008,6 +1024,7 @@ impl Renderer {
             camera_buffer,
             camera_group,
             white: texture_group(device, queue, &texture_layout, &sampler, 1, 1, &[255; 4]),
+            font,
             texture_layout,
             sampler,
             textures: Vec::new(),
@@ -1148,6 +1165,7 @@ impl Renderer {
             let group = match bind {
                 Bind::Atlas => &self.atlas.group,
                 Bind::White => &self.white,
+                Bind::Font => &self.font,
                 Bind::Own(i) => self.images[&frame.images[i]]
                     .own
                     .as_ref()
@@ -1241,6 +1259,10 @@ impl Renderer {
         };
         match s.texture {
             None => white,
+            Some(font::FONT_TEXTURE) => match self.atlas.font {
+                Some(rect) => (Bind::Atlas, Atlas::remap(rect, s.uv)),
+                None => (Bind::Font, s.uv),
+            },
             Some(t) if t.0 >= IMAGE_BASE => {
                 let i = t.0 - IMAGE_BASE;
                 let path = &frame.images[i];

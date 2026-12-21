@@ -174,6 +174,11 @@ fn items() -> Vec<Item> {
             checks::draw_calls,
         ),
         (
+            "bench.text_glyphs",
+            "20,000 glyphs on screen at 60 fps",
+            checks::text_glyphs,
+        ),
+        (
             "bench.compile_time",
             "A clean release build of a game takes under 2 minutes on this machine",
             checks::compile_time,

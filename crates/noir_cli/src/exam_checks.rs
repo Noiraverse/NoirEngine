@@ -3682,6 +3682,68 @@ pub fn draw_calls(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// 200 lines of 100 characters (20,000 glyphs) fill the view. Each frame
+/// rebuilds the sprite list from the scene, changes one line, draws it
+/// offscreen and waits for the GPU. The median of 30 frames must fit in
+/// 1/60 s.
+pub fn text_glyphs(_: &Ctx, _: &str) -> Outcome {
+    const LINES: usize = 200;
+    let line = |i: usize, f: usize| -> String {
+        (0..100)
+            .map(|c| (b'!' + ((i * 7 + c * 13 + f) % 90) as u8) as char)
+            .collect()
+    };
+    let mut text = String::from("noir-scene 1\nview 600 1600\nclear #000000\n");
+    for i in 0..LINES {
+        text += &format!(
+            "[t{i}]\nPosition x=300 y={}\nText text=\"{}\" size=1\n",
+            i * 8 + 4,
+            line(i, 0).replace('\\', "/").replace('"', "'")
+        );
+    }
+    let world = match scene::load(&text, &game::registry(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let (mut world, view) = (world.world, world.view);
+    let mut off = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let first = scene::find(&world, "t0").expect("loaded");
+    let mut times = Vec::new();
+    let mut glyphs = 0;
+    for f in 0..35 {
+        if let Some(t) = world.get_mut::<noir_core::components::Text>(first) {
+            t.text = line(0, f);
+        }
+        let start = Instant::now();
+        let frame = noir_render::scene_frame(&world, view, [0, 0, 0, 255]);
+        if let Err(e) = off.draw(&frame) {
+            return fail("", e.0);
+        }
+        if f >= 5 {
+            times.push(start.elapsed());
+        }
+        glyphs = world
+            .query::<noir_core::components::Text>()
+            .into_iter()
+            .map(|(_, t)| t.text.chars().count())
+            .sum::<usize>();
+    }
+    times.sort();
+    let median = times[times.len() / 2].as_secs_f64() * 1000.0;
+    let metric = format!(
+        "{glyphs} glyphs: {median:.2} ms a frame (median of 30), {} sprite batches",
+        off.renderer.sprite_batches()
+    );
+    if glyphs >= 20_000 && median <= 1000.0 / 60.0 {
+        pass(metric)
+    } else {
+        fail(metric, "20,000 glyphs must draw within 16.7 ms.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
