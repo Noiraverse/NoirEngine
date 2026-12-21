@@ -150,3 +150,25 @@ fn parse_errors_name_the_line() {
     assert_eq!(ok.checkpoint_every, replay::DEFAULT_CHECKPOINT_EVERY);
     assert_eq!(ok.inputs, inputs(&[(2, "a"), (4, "b")]), "sorted by frame");
 }
+
+#[test]
+fn live_actions_match_the_same_inputs_recorded() {
+    // The windowed player feeds key presses as live actions; a recording of
+    // them must replay to the same state.
+    let s = sample::schedule();
+    let mut live = sample::world(42);
+    let mut runner = replay::Runner::new(&[], 60, &[]);
+    for f in 0..180 {
+        let keys = if f == 50 {
+            vec!["reverse".to_string(), "spawn".to_string()]
+        } else {
+            vec![]
+        };
+        runner.step(&mut live, &s, keys).unwrap();
+    }
+    let recorded = vec![(50, "reverse".to_string()), (50, "spawn".to_string())];
+    let mut replayed = sample::world(42);
+    let cps = replay::run(&mut replayed, &s, 180, &recorded, 60, &runner.taken).unwrap();
+    assert_eq!(cps, runner.taken);
+    assert_eq!(live.state_hash(), replayed.state_hash());
+}

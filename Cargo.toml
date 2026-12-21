@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/noir_core", "crates/noir_cli"]
+members = ["crates/noir_core", "crates/noir_render", "crates/noir_cli"]
 
 [workspace.package]
 version = "0.0.1"

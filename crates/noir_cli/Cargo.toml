@@ -12,3 +12,5 @@ path = "src/main.rs"
 
 [dependencies]
 noir_core = { path = "../noir_core" }
+noir_render = { path = "../noir_render" }
+winit = "0.30"

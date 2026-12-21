@@ -1,0 +1,41 @@
+// Instanced 2D sprites: one quad per instance, drawn as a 4-vertex triangle strip.
+
+struct Camera {
+    // World units to clip space: clip = world * scale + offset.
+    scale: vec2<f32>,
+    offset: vec2<f32>,
+};
+
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(1) @binding(0) var sprite_texture: texture_2d<f32>;
+@group(1) @binding(1) var sprite_sampler: sampler;
+
+struct Instance {
+    @location(0) pos: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    // Texture rectangle: min.xy, max.zw, in 0..1 texture coordinates.
+    @location(3) uv: vec4<f32>,
+};
+
+struct VertexOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
+    let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
+    let world = inst.pos + corner * inst.size;
+    var out: VertexOut;
+    out.clip = vec4<f32>(world * camera.scale + camera.offset, 0.0, 1.0);
+    out.color = inst.color;
+    out.uv = mix(inst.uv.xy, inst.uv.zw, corner);
+    return out;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    return textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+}

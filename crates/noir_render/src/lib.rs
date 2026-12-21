@@ -1,0 +1,660 @@
+//! 2D sprite renderer for NoirEngine, built on wgpu with WGSL shaders.
+//!
+//! Rendering only reads world state. The simulation never depends on this
+//! crate, so drawing (or not drawing) can't change a run's state hashes.
+//!
+//! A frame is plain data: a clear color, a camera and a list of sprites.
+//! [`Renderer`] draws one into any texture view; [`Offscreen`] draws into its
+//! own texture and reads the pixels back, with no window.
+
+use std::fmt;
+use std::path::Path;
+
+use bytemuck::{Pod, Zeroable};
+use noir_core::World;
+use noir_core::sample::{BOUNDS, Position};
+
+pub use wgpu;
+
+/// Color format of offscreen renders and screenshots.
+pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Handle to a texture made by [`Renderer::create_texture`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextureId(usize);
+
+/// One textured quad. `pos` is its top-left corner in world units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sprite {
+    pub pos: [f32; 2],
+    pub size: [f32; 2],
+    /// Multiplies the texture color, linear RGBA.
+    pub color: [f32; 4],
+    /// Texture rectangle as `[u_min, v_min, u_max, v_max]`.
+    pub uv: [f32; 4],
+    /// `None` draws with a plain white texture, so the sprite is a solid color.
+    pub texture: Option<TextureId>,
+}
+
+impl Sprite {
+    /// A solid-color rectangle.
+    pub fn rect(pos: [f32; 2], size: [f32; 2], color: [f32; 4]) -> Self {
+        Sprite {
+            pos,
+            size,
+            color,
+            uv: [0.0, 0.0, 1.0, 1.0],
+            texture: None,
+        }
+    }
+}
+
+/// Orthographic 2D camera. World y grows downward, like screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera2d {
+    /// World point at the middle of the view.
+    pub center: [f32; 2],
+    /// Width and height of the view, in world units.
+    pub view_size: [f32; 2],
+}
+
+impl Camera2d {
+    /// `[scale.x, scale.y, offset.x, offset.y]`, mapping world to clip space.
+    fn to_clip(self) -> [f32; 4] {
+        let sx = 2.0 / self.view_size[0];
+        let sy = -2.0 / self.view_size[1];
+        [sx, sy, -self.center[0] * sx, -self.center[1] * sy]
+    }
+}
+
+/// Everything needed to draw one frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    /// Background, linear RGBA.
+    pub clear: [f32; 4],
+    pub camera: Camera2d,
+    /// Drawn in order; later sprites cover earlier ones.
+    pub sprites: Vec<Sprite>,
+}
+
+/// Size of one sample box, in world units.
+pub const BOX_SIZE: f32 = 8.0;
+
+/// Builds the frame for the built-in bouncing-boxes sample: one colored
+/// square per entity with a [`Position`], colored by entity index.
+pub fn sample_frame(world: &World) -> Frame {
+    const PALETTE: [[f32; 4]; 8] = [
+        [0.90, 0.30, 0.30, 1.0],
+        [0.95, 0.65, 0.20, 1.0],
+        [0.95, 0.90, 0.30, 1.0],
+        [0.40, 0.85, 0.40, 1.0],
+        [0.30, 0.80, 0.85, 1.0],
+        [0.35, 0.50, 0.95, 1.0],
+        [0.65, 0.40, 0.90, 1.0],
+        [0.90, 0.45, 0.75, 1.0],
+    ];
+    let half = BOX_SIZE / 2.0;
+    let sprites = world
+        .query::<Position>()
+        .into_iter()
+        .map(|(e, p)| {
+            Sprite::rect(
+                [p.x - half, p.y - half],
+                [BOX_SIZE, BOX_SIZE],
+                PALETTE[e.index() as usize % PALETTE.len()],
+            )
+        })
+        .collect();
+    Frame {
+        clear: [0.02, 0.02, 0.04, 1.0],
+        camera: Camera2d {
+            center: [BOUNDS.0 / 2.0, BOUNDS.1 / 2.0],
+            view_size: [BOUNDS.0, BOUNDS.1],
+        },
+        sprites,
+    }
+}
+
+/// A rendering failure, worded so the reader knows what to do next.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderError(pub String);
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+const NO_ADAPTER_HELP: &str = "no GPU adapter found, not even a software one. \
+On Windows, WARP (the software Direct3D 12 driver) ships with Windows; update the \
+graphics driver or Windows. On Linux, install Mesa's lavapipe Vulkan driver \
+(e.g. `sudo apt install mesa-vulkan-drivers`). To try one backend, set \
+WGPU_BACKEND to dx12, vulkan, metal or gl.";
+
+/// A wgpu instance, adapter, device and queue.
+pub struct Gpu {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+/// Instance options; honors `WGPU_BACKEND` and the other `WGPU_*` variables.
+pub fn instance() -> wgpu::Instance {
+    // shortcut: no display handle, which Windows and X11 don't need; pass one for Wayland/GLES.
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+}
+
+impl Gpu {
+    /// Picks a GPU, falling back to a software adapter (WARP, lavapipe) when
+    /// there is no hardware one, as on many CI machines.
+    pub fn new(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Self, RenderError> {
+        pollster::block_on(async {
+            let mut options = wgpu::RequestAdapterOptions {
+                compatible_surface: surface,
+                ..Default::default()
+            };
+            let adapter = match instance.request_adapter(&options).await {
+                Ok(a) => a,
+                Err(_) => {
+                    options.force_fallback_adapter = true;
+                    instance
+                        .request_adapter(&options)
+                        .await
+                        .map_err(|e| RenderError(format!("{NO_ADAPTER_HELP} ({e})")))?
+                }
+            };
+            let (device, queue) = adapter
+                .request_device(&wgpu::DeviceDescriptor {
+                    label: Some("noir"),
+                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                        .using_resolution(adapter.limits()),
+                    ..Default::default()
+                })
+                .await
+                .map_err(|e| {
+                    RenderError(format!(
+                        "the GPU adapter refused to open a device: {e}. \
+                         Update the graphics driver, or set WGPU_BACKEND to another backend."
+                    ))
+                })?;
+            Ok(Gpu {
+                instance,
+                adapter,
+                device,
+                queue,
+            })
+        })
+    }
+
+    /// Name and backend of the adapter, for logs.
+    pub fn adapter_name(&self) -> String {
+        let info = self.adapter.get_info();
+        format!("{} ({:?})", info.name, info.backend)
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Instance {
+    pos: [f32; 2],
+    size: [f32; 2],
+    color: [f32; 4],
+    uv: [f32; 4],
+}
+
+/// Draws [`Frame`]s with one instanced draw call per run of sprites that
+/// share a texture.
+pub struct Renderer {
+    pipeline: wgpu::RenderPipeline,
+    camera_buffer: wgpu::Buffer,
+    camera_group: wgpu::BindGroup,
+    texture_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    white: wgpu::BindGroup,
+    textures: Vec<wgpu::BindGroup>,
+    instances: wgpu::Buffer,
+    capacity: u64,
+}
+
+impl Renderer {
+    /// Builds the sprite pipeline for render targets of `format`.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sprite.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("sprite.wgsl").into()),
+        });
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("camera"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite texture"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sprite"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprite"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("camera"),
+            size: size_of::<[f32; 4]>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("camera"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: camera_buffer.as_entire_binding(),
+            }],
+        });
+        // Nearest filtering keeps pixel art crisp.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sprite"),
+            ..Default::default()
+        });
+        let capacity = 256;
+        Renderer {
+            pipeline,
+            camera_buffer,
+            camera_group,
+            white: texture_group(device, queue, &texture_layout, &sampler, 1, 1, &[255; 4]),
+            texture_layout,
+            sampler,
+            textures: Vec::new(),
+            instances: instance_buffer(device, capacity),
+            capacity,
+        }
+    }
+
+    /// Uploads an sRGB RGBA8 image (`width * height * 4` bytes) for sprites.
+    ///
+    /// # Panics
+    /// If `rgba` has the wrong length.
+    pub fn create_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> TextureId {
+        let group = texture_group(
+            device,
+            queue,
+            &self.texture_layout,
+            &self.sampler,
+            width,
+            height,
+            rgba,
+        );
+        self.textures.push(group);
+        TextureId(self.textures.len() - 1)
+    }
+
+    /// Records a render pass that clears `target` and draws `frame` into it.
+    pub fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        frame: &Frame,
+    ) {
+        queue.write_buffer(
+            &self.camera_buffer,
+            0,
+            bytemuck::cast_slice(&frame.camera.to_clip()),
+        );
+        let data: Vec<Instance> = frame
+            .sprites
+            .iter()
+            .map(|s| Instance {
+                pos: s.pos,
+                size: s.size,
+                color: s.color,
+                uv: s.uv,
+            })
+            .collect();
+        let needed = data.len() as u64;
+        if needed > self.capacity {
+            self.capacity = needed.next_power_of_two();
+            self.instances = instance_buffer(device, self.capacity);
+        }
+        if !data.is_empty() {
+            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
+        }
+
+        let [r, g, b, a] = frame.clear.map(f64::from);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sprites"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.camera_group, &[]);
+        pass.set_vertex_buffer(0, self.instances.slice(..));
+        for (texture, range) in batches(&frame.sprites) {
+            let group = texture.map_or(&self.white, |t| &self.textures[t.0]);
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..4, range);
+        }
+    }
+}
+
+/// Splits sprites into runs that share a texture, keeping draw order.
+fn batches(sprites: &[Sprite]) -> Vec<(Option<TextureId>, std::ops::Range<u32>)> {
+    let mut out: Vec<(Option<TextureId>, std::ops::Range<u32>)> = Vec::new();
+    for (i, s) in sprites.iter().enumerate() {
+        let i = i as u32;
+        match out.last_mut() {
+            Some((t, range)) if *t == s.texture => range.end = i + 1,
+            _ => out.push((s.texture, i..i + 1)),
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn texture_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> wgpu::BindGroup {
+    assert_eq!(rgba.len(), (width * height * 4) as usize, "texture size");
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sprite"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        size,
+    );
+    let view = texture.create_view(&Default::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("sprite texture"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("sprite instances"),
+        size: capacity * size_of::<Instance>() as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Renders frames into a texture with no window and reads the pixels back.
+pub struct Offscreen {
+    pub gpu: Gpu,
+    pub renderer: Renderer,
+    width: u32,
+    height: u32,
+    target: wgpu::Texture,
+    readback: wgpu::Buffer,
+    padded_row: u32,
+}
+
+impl Offscreen {
+    pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
+        let gpu = Gpu::new(instance(), None)?;
+        let renderer = Renderer::new(&gpu.device, &gpu.queue, OFFSCREEN_FORMAT);
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("offscreen"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let padded_row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: u64::from(padded_row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Ok(Offscreen {
+            gpu,
+            renderer,
+            width,
+            height,
+            target,
+            readback,
+            padded_row,
+        })
+    }
+
+    /// Draws `frame` and returns its pixels as tightly packed sRGB RGBA8.
+    pub fn render(&mut self, frame: &Frame) -> Result<Vec<u8>, RenderError> {
+        let Gpu { device, queue, .. } = &self.gpu;
+        let view = self.target.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        self.renderer
+            .draw(device, queue, &mut encoder, &view, frame);
+        encoder.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.readback
+            .map_async(wgpu::MapMode::Read, .., move |r| drop(tx.send(r)));
+        let gpu_err = |e: &dyn fmt::Display| {
+            RenderError(format!(
+                "reading the frame back from the GPU failed: {e}. \
+                 Update the graphics driver, or set WGPU_BACKEND to another backend."
+            ))
+        };
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| gpu_err(&e))?;
+        rx.recv()
+            .map_err(|e| gpu_err(&e))?
+            .map_err(|e| gpu_err(&e))?;
+
+        let row = (self.width * 4) as usize;
+        let mut pixels = Vec::with_capacity(row * self.height as usize);
+        {
+            let mapped = self
+                .readback
+                .get_mapped_range(..)
+                .map_err(|e| gpu_err(&e))?;
+            for chunk in mapped.chunks(self.padded_row as usize) {
+                pixels.extend_from_slice(&chunk[..row]);
+            }
+        }
+        self.readback.unmap();
+        Ok(pixels)
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+}
+
+/// Writes tightly packed RGBA8 pixels as a PNG file.
+pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), RenderError> {
+    let err = |e: &dyn fmt::Display| {
+        RenderError(format!(
+            "cannot write screenshot `{}`: {e}. Check the folder exists and is writable.",
+            path.display()
+        ))
+    };
+    let file = std::fs::File::create(path).map_err(|e| err(&e))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    let mut writer = encoder.write_header().map_err(|e| err(&e))?;
+    writer.write_image_data(rgba).map_err(|e| err(&e))?;
+    writer.finish().map_err(|e| err(&e))
+}
+
+/// FNV-1a over raw pixels, for checking that two renders match.
+pub fn pixel_hash(rgba: &[u8]) -> u64 {
+    rgba.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batches_keep_order_and_split_on_texture_change() {
+        let t = Some(TextureId(0));
+        let s = |texture| Sprite {
+            texture,
+            ..Sprite::rect([0.0; 2], [1.0; 2], [1.0; 4])
+        };
+        let got = batches(&[s(None), s(None), s(t), s(None)]);
+        assert_eq!(got, vec![(None, 0..2), (t, 2..3), (None, 3..4)]);
+    }
+
+    #[test]
+    fn camera_maps_corners_to_clip_space() {
+        let cam = Camera2d {
+            center: [160.0, 90.0],
+            view_size: [320.0, 180.0],
+        };
+        let [sx, sy, ox, oy] = cam.to_clip();
+        // Top-left of the world is the top-left of the screen.
+        assert_eq!((0.0 * sx + ox, 0.0 * sy + oy), (-1.0, 1.0));
+        assert_eq!((320.0 * sx + ox, 180.0 * sy + oy), (1.0, -1.0));
+    }
+}

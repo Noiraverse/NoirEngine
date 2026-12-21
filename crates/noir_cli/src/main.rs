@@ -8,34 +8,46 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use noir_core::replay::{self, Replay};
-use noir_core::sample;
+mod window;
+
+use noir_core::replay::{self, Divergence, Replay};
+use noir_core::{World, sample};
+use noir_render::{Offscreen, pixel_hash, write_png};
 
 const USAGE: &str = "\
-Usage: noir run --headless [options]
+Usage: noir run [--headless] [options]
 
 Commands:
   run    Run the built-in bouncing-boxes sample
 
 Options for run:
-  --headless              Run without a window (required for now)
-  --frames N              Fixed 60 Hz steps to simulate (default 600)
+  --headless              Run without a window. Without it, a window opens:
+                          R reverses, S spawns, D despawns, Esc quits.
+  --frames N              Fixed 60 Hz steps to simulate (headless default 600;
+                          in a window, close after N frames, else run until closed)
   --seed S                RNG seed, a non-negative integer (default 0)
   --checkpoint-every N    Take a state hash every N frames (default 60)
   --replay FILE           Feed inputs from FILE and check its checkpoints.
                           Seed, frames and checkpoint spacing come from FILE.
   --record FILE           Save seed, inputs and checkpoints to FILE
+                          (in a window, the keys you pressed)
+  --screenshot FRAME:PATH Headless only, repeatable: save a 640x360 PNG of the
+                          state after FRAME frames (0 is the starting state)
   --dump                  Print the final world state as text
   --log FILE              Write JSON log lines to FILE instead of stderr
   --result FILE           Where to write the result JSON (default noir-result.json)
   -h, --help              Show this help
 
-Exit codes: 0 pass, 1 replay diverged, 2 bad usage or bad input file.";
+Exit codes: 0 pass, 1 replay diverged, 2 bad usage or bad input file,
+3 no window or GPU available.";
 
 const DEFAULT_RESULT: &str = "noir-result.json";
+/// Size of headless screenshots: the sample's 320x180 world at 2x.
+const SHOT_SIZE: (u32, u32) = (640, 360);
 
 #[derive(Debug, Default, PartialEq)]
 struct RunArgs {
+    headless: bool,
     frames: Option<u64>,
     seed: Option<u64>,
     checkpoint_every: Option<u64>,
@@ -44,6 +56,7 @@ struct RunArgs {
     dump: bool,
     log: Option<PathBuf>,
     result: Option<PathBuf>,
+    screenshots: Vec<(u64, PathBuf)>,
 }
 
 /// Why a run failed, with the exit code to use.
@@ -66,6 +79,14 @@ struct Report {
     frames: Option<u64>,
     final_hash: Option<u64>,
     checkpoints: Vec<(u64, u64)>,
+    screenshots: Vec<Shot>,
+}
+
+/// A screenshot written during the run.
+struct Shot {
+    frame: u64,
+    path: PathBuf,
+    pixel_hash: u64,
 }
 
 /// JSON-lines logger writing to stderr or a file.
@@ -110,14 +131,29 @@ fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
         .iter()
         .map(|(f, h)| format!("{{\"frame\":{f},\"hash\":{}}}", hex(*h)))
         .collect();
+    let shots: Vec<String> = report
+        .screenshots
+        .iter()
+        .map(|s| {
+            format!(
+                "{{\"frame\":{},\"path\":{},\"width\":{},\"height\":{},\"pixel_hash\":{}}}",
+                s.frame,
+                json_str(&s.path.display().to_string()),
+                SHOT_SIZE.0,
+                SHOT_SIZE.1,
+                hex(s.pixel_hash)
+            )
+        })
+        .collect();
     format!(
-        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}]}}\n",
+        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}],\"screenshots\":[{}]}}\n",
         json_str(if code == 0 { "pass" } else { "fail" }),
         reason.map_or("null".into(), json_str),
         json_opt(report.seed),
         json_opt(report.frames),
         report.final_hash.map_or("null".into(), hex),
-        checkpoints.join(",")
+        checkpoints.join(","),
+        shots.join(",")
     )
 }
 
@@ -227,11 +263,29 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ));
     }
 
+    if opts.headless
+        && let Some((f, path)) = opts.screenshots.iter().find(|(f, _)| *f > rec.frames)
+    {
+        return Err(fail(
+            2,
+            format!(
+                "screenshot `{}` is for frame {f}, but the run has only {} frames. \
+                 Use a frame from 0 to {}, or raise `--frames`.",
+                path.display(),
+                rec.frames,
+                rec.frames
+            ),
+        ));
+    }
+
     report.seed = Some(rec.seed);
-    report.frames = Some(rec.frames);
     log.event(
         "start",
         &[
+            (
+                "mode",
+                json_str(if opts.headless { "headless" } else { "window" }),
+            ),
             ("seed", rec.seed.to_string()),
             ("frames", rec.frames.to_string()),
             ("checkpoint_every", rec.checkpoint_every.to_string()),
@@ -240,30 +294,44 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ],
     );
 
-    let mut world = sample::world(rec.seed);
-    let outcome = replay::run(
-        &mut world,
-        &sample::schedule(),
-        rec.frames,
-        &rec.inputs,
-        rec.checkpoint_every,
-        &rec.checkpoints,
-    );
-    let checkpoints = match outcome {
-        Ok(cps) => cps,
-        Err(d) => {
-            report.checkpoints = d.checkpoints;
-            return Err(fail(
-                1,
-                format!(
-                    "replay diverged at frame {}: expected hash {:016x}, got {:016x}. \
-                     The last matching checkpoint was frame {}, so something changed between \
-                     frames {} and {}. Check the inputs and any engine change since the recording.",
-                    d.frame, d.expected, d.actual, d.last_good_frame, d.last_good_frame, d.frame
-                ),
-            ));
+    let (world, checkpoints, inputs) = if opts.headless {
+        report.frames = Some(rec.frames);
+        let (world, checkpoints) = headless(&rec, &opts.screenshots, log, report)?;
+        (world, checkpoints, rec.inputs.clone())
+    } else {
+        // A replay plays to its end; otherwise `--frames` is an optional limit.
+        let limit = if opts.replay.is_some() {
+            Some(rec.frames)
+        } else {
+            opts.frames
+        };
+        let session = window::play(
+            rec.seed,
+            limit,
+            &rec.inputs,
+            rec.checkpoint_every,
+            &rec.checkpoints,
+        )
+        .map_err(|e| fail(3, e))?;
+        let frames = session.world.frame();
+        report.frames = Some(frames);
+        if let Some(d) = session.divergence {
+            report.checkpoints = d.checkpoints.clone();
+            return Err(diverged(&d));
         }
+        // Recorded inputs apply before live ones on the same frame; a stable
+        // sort by frame keeps that order for the replay.
+        let mut inputs: Vec<(u64, String)> = rec
+            .inputs
+            .iter()
+            .filter(|(f, _)| *f < frames)
+            .cloned()
+            .chain(session.live_inputs)
+            .collect();
+        inputs.sort_by_key(|(f, _)| *f);
+        (session.world, session.checkpoints, inputs)
     };
+
     for (f, h) in &checkpoints {
         log.event("checkpoint", &[("frame", f.to_string()), ("hash", hex(*h))]);
     }
@@ -271,7 +339,12 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     report.final_hash = Some(world.state_hash());
 
     if let Some(path) = &opts.record {
-        let out = Replay { checkpoints, ..rec };
+        let out = Replay {
+            frames: world.frame(),
+            inputs,
+            checkpoints,
+            ..rec
+        };
         fs::write(path, out.to_text()).map_err(|e| {
             fail(
                 2,
@@ -294,6 +367,92 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     Ok(())
 }
 
+/// Runs without a window, saving any screenshots along the way.
+fn headless(
+    rec: &Replay,
+    shots: &[(u64, PathBuf)],
+    log: &mut Log,
+    report: &mut Report,
+) -> Result<(World, Vec<(u64, u64)>), Failure> {
+    let mut world = sample::world(rec.seed);
+    // Only open the GPU when a screenshot needs it.
+    let mut offscreen = if shots.is_empty() {
+        None
+    } else {
+        let o = Offscreen::new(SHOT_SIZE.0, SHOT_SIZE.1)
+            .map_err(|e| fail(3, format!("cannot take screenshots: {e}")))?;
+        log.event("gpu", &[("adapter", json_str(&o.gpu.adapter_name()))]);
+        Some(o)
+    };
+    let mut error = None;
+    let mut shoot = |world: &World| {
+        let Some(o) = offscreen.as_mut() else { return };
+        for (_, path) in shots.iter().filter(|(f, _)| *f == world.frame()) {
+            if error.is_some() {
+                return;
+            }
+            let taken = o
+                .render(&noir_render::sample_frame(world))
+                .map_err(|e| fail(3, format!("cannot take screenshots: {e}")))
+                .and_then(|px| {
+                    write_png(path, SHOT_SIZE.0, SHOT_SIZE.1, &px)
+                        .map_err(|e| fail(2, e.0))
+                        .map(|()| pixel_hash(&px))
+                });
+            match taken {
+                Ok(h) => {
+                    log.event(
+                        "screenshot",
+                        &[
+                            ("frame", world.frame().to_string()),
+                            ("file", json_str(&path.display().to_string())),
+                            ("pixel_hash", hex(h)),
+                        ],
+                    );
+                    report.screenshots.push(Shot {
+                        frame: world.frame(),
+                        path: path.clone(),
+                        pixel_hash: h,
+                    });
+                }
+                Err(f) => error = Some(f),
+            }
+        }
+    };
+    shoot(&world);
+    let outcome = replay::run_observed(
+        &mut world,
+        &sample::schedule(),
+        rec.frames,
+        &rec.inputs,
+        rec.checkpoint_every,
+        &rec.checkpoints,
+        &mut shoot,
+    );
+    if let Some(f) = error {
+        return Err(f);
+    }
+    match outcome {
+        Ok(checkpoints) => Ok((world, checkpoints)),
+        Err(d) => {
+            report.checkpoints = d.checkpoints.clone();
+            Err(diverged(&d))
+        }
+    }
+}
+
+fn diverged(d: &Divergence) -> Failure {
+    fail(
+        1,
+        format!(
+            "replay diverged at frame {}: expected hash {:016x}, got {:016x}. \
+             The last matching checkpoint was frame {}, so something changed between \
+             frames {} and {}. Check the inputs and any engine change since the recording.",
+            d.frame, d.expected, d.actual, d.last_good_frame, d.last_good_frame, d.frame
+        ),
+    )
+}
+
 fn opt_path(p: &Option<PathBuf>) -> String {
     p.as_ref()
         .map_or(String::new(), |p| p.display().to_string())
@@ -301,7 +460,7 @@ fn opt_path(p: &Option<PathBuf>) -> String {
 
 fn parse(args: &[String]) -> Result<RunArgs, String> {
     let Some((cmd, rest)) = args.split_first() else {
-        return Err("no command given. Try `noir run --headless`.".into());
+        return Err("no command given. Try `noir run` or `noir run --headless`.".into());
     };
     if cmd != "run" {
         return Err(format!(
@@ -309,7 +468,6 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
         ));
     }
     let mut out = RunArgs::default();
-    let mut headless = false;
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -321,7 +479,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
                 .map_err(|_| format!("`{arg}` must be a non-negative integer, got `{v}`."))
         };
         match arg.as_str() {
-            "--headless" => headless = true,
+            "--headless" => out.headless = true,
             "--dump" => out.dump = true,
             "--frames" => out.frames = Some(number(value()?)?),
             "--seed" => out.seed = Some(number(value()?)?),
@@ -336,13 +494,29 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "--record" => out.record = Some(value()?.into()),
             "--log" => out.log = Some(value()?.into()),
             "--result" => out.result = Some(value()?.into()),
+            "--screenshot" => {
+                let v = value()?;
+                // Split at the first colon so Windows paths like C:\shots\a.png work.
+                let (frame, path) = v.split_once(':').ok_or_else(|| {
+                    format!("`--screenshot` takes FRAME:PATH, e.g. `--screenshot 120:shot.png`, got `{v}`.")
+                })?;
+                let frame = frame.parse::<u64>().map_err(|_| {
+                    format!("`--screenshot` frame must be a non-negative integer, got `{frame}`.")
+                })?;
+                if !path.to_ascii_lowercase().ends_with(".png") {
+                    return Err(format!(
+                        "`--screenshot` saves PNG files, so the path must end in `.png`, got `{path}`."
+                    ));
+                }
+                out.screenshots.push((frame, path.into()));
+            }
             other => {
                 return Err(format!("unknown option `{other}`. See the options below."));
             }
         }
     }
-    if !headless {
-        return Err("windowed mode is not available yet. Add `--headless`.".into());
+    if !out.headless && !out.screenshots.is_empty() {
+        return Err("`--screenshot` works only with `--headless`. Add `--headless`.".into());
     }
     if out.replay.is_some() {
         for (flag, set) in [
@@ -373,6 +547,7 @@ mod tests {
         assert_eq!(
             p("run --headless --frames 600 --seed 42 --dump --checkpoint-every 30 --record r.txt"),
             Ok(RunArgs {
+                headless: true,
                 frames: Some(600),
                 seed: Some(42),
                 checkpoint_every: Some(30),
@@ -386,14 +561,39 @@ mod tests {
     #[test]
     fn rejects_bad_input_with_a_fix() {
         let err = |s| p(s).unwrap_err();
-        assert!(err("").contains("noir run --headless"));
-        assert!(err("run").contains("--headless"));
+        assert!(err("").contains("noir run"));
         assert!(err("run --headless --frames").contains("needs a value"));
         assert!(err("run --headless --seed -1").contains("non-negative"));
         assert!(err("run --headless --fast").contains("unknown option"));
         assert!(err("build").contains("unknown command"));
         assert!(err("run --headless --checkpoint-every 0").contains("at least 1"));
         assert!(err("run --headless --replay r.txt --seed 1").contains("Remove `--seed`"));
+    }
+
+    #[test]
+    fn window_mode_is_the_default() {
+        assert_eq!(
+            p("run --seed 3"),
+            Ok(RunArgs {
+                seed: Some(3),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn parses_screenshots() {
+        let got =
+            p(r"run --headless --screenshot 0:a.png --screenshot 120:C:\shots\b.PNG").unwrap();
+        assert_eq!(
+            got.screenshots,
+            vec![(0, "a.png".into()), (120, r"C:\shots\b.PNG".into())]
+        );
+        let err = |s| p(s).unwrap_err();
+        assert!(err("run --headless --screenshot a.png").contains("FRAME:PATH"));
+        assert!(err("run --headless --screenshot x:a.png").contains("non-negative"));
+        assert!(err("run --headless --screenshot 1:a.jpg").contains(".png"));
+        assert!(err("run --screenshot 1:a.png").contains("only with `--headless`"));
     }
 
     #[test]

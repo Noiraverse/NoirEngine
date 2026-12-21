@@ -46,7 +46,7 @@ fn run_writes_pass_result_and_json_logs() {
         stderr.lines().all(|l| l.starts_with("{\"event\":")),
         "{stderr}"
     );
-    assert!(stderr.contains("\"event\":\"start\",\"seed\":42"));
+    assert!(stderr.contains("\"event\":\"start\",\"mode\":\"headless\",\"seed\":42"));
 }
 
 #[test]
@@ -100,8 +100,9 @@ fn bad_usage_still_writes_a_result_file() {
         &dir,
         &[
             "run",
+            "--headless",
             "--frames",
-            "10",
+            "ten",
             "--result",
             "out.json",
             "--log",
@@ -111,7 +112,7 @@ fn bad_usage_still_writes_a_result_file() {
     assert_eq!(out.status.code(), Some(2));
     let r = fs::read_to_string(dir.join("out.json")).unwrap();
     assert!(r.contains("\"status\":\"fail\",\"exit_code\":2"));
-    assert!(r.contains("Add `--headless`"));
+    assert!(r.contains("non-negative integer"));
     let log = fs::read_to_string(dir.join("log.jsonl")).unwrap();
     assert!(log.contains("\"event\":\"end\""));
 }
@@ -129,4 +130,73 @@ fn unknown_action_is_rejected_with_the_valid_list() {
     assert!(result(&dir).contains(
         "unknown action `jump` on frame 3. The sample understands: reverse, spawn, despawn."
     ));
+}
+
+/// Width and height from a PNG's IHDR chunk.
+fn png_size(path: &Path) -> (u32, u32) {
+    let b = fs::read(path).unwrap();
+    assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
+    let be = |i: usize| u32::from_be_bytes(b[i..i + 4].try_into().unwrap());
+    (be(16), be(20))
+}
+
+#[test]
+fn headless_screenshots_are_written_and_listed() {
+    let dir = temp_dir("shots");
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--frames",
+            "60",
+            "--seed",
+            "42",
+            "--screenshot",
+            "0:start.png",
+            "--screenshot",
+            "60:end.png",
+        ],
+    );
+    let r = result(&dir);
+    if out.status.code() == Some(3) {
+        // No GPU on this machine (some CI runners): the error must say how to fix it.
+        assert!(r.contains("WARP") && r.contains("lavapipe"), "{r}");
+        eprintln!("skipped: no GPU adapter");
+        return;
+    }
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(png_size(&dir.join("start.png")), (640, 360));
+    assert_eq!(png_size(&dir.join("end.png")), (640, 360));
+    assert!(r.contains("\"screenshots\":[{\"frame\":0,\"path\":\"start.png\",\"width\":640,\"height\":360,\"pixel_hash\":\""));
+    assert!(r.contains("{\"frame\":60,\"path\":\"end.png\""));
+    // The hash only depends on the simulation, never on rendering.
+    assert!(r.contains("\"frames\":60,"));
+}
+
+#[test]
+fn screenshot_mistakes_fail_before_running() {
+    let dir = temp_dir("badshot");
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--frames",
+            "10",
+            "--screenshot",
+            "11:a.png",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(result(&dir).contains("only 10 frames"));
+
+    let out = noir(&dir, &["run", "--screenshot", "1:a.png"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(result(&dir).contains("only with `--headless`"));
+    assert!(!dir.join("a.png").exists());
 }

@@ -1,0 +1,14 @@
+[package]
+name = "noir_render"
+description = "2D sprite renderer for NoirEngine (wgpu + WGSL)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+png = "0.18"
+pollster = "1.0"
+wgpu = "31.0"
+noir_core = { path = "../noir_core" }

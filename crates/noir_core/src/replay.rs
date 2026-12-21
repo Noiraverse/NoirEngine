@@ -167,6 +167,89 @@ pub struct Divergence {
     pub checkpoints: Vec<(u64, u64)>,
 }
 
+/// Steps a world one frame at a time, feeding recorded inputs and taking a
+/// state hash every `checkpoint_every` frames.
+///
+/// Headless runs drive it through [`run`]; the windowed player calls
+/// [`Runner::step`] once per fixed tick, so both share one code path.
+pub struct Runner<'a> {
+    inputs: &'a [(u64, String)],
+    next_input: usize,
+    checkpoint_every: u64,
+    expected: &'a [(u64, u64)],
+    last_good_frame: u64,
+    /// Checkpoints taken so far, as `(frame, hash)`.
+    pub taken: Vec<(u64, u64)>,
+}
+
+impl<'a> Runner<'a> {
+    /// # Panics
+    /// If `checkpoint_every` is 0.
+    pub fn new(
+        inputs: &'a [(u64, String)],
+        checkpoint_every: u64,
+        expected: &'a [(u64, u64)],
+    ) -> Self {
+        assert!(checkpoint_every > 0, "checkpoint_every must be at least 1");
+        Runner {
+            inputs,
+            next_input: 0,
+            checkpoint_every,
+            expected,
+            last_good_frame: 0,
+            taken: Vec::new(),
+        }
+    }
+
+    /// Runs one frame. Recorded inputs for this frame apply first, then
+    /// `live` actions (such as key presses) in order.
+    ///
+    /// Fails at the first checkpoint whose hash differs from `expected`.
+    pub fn step(
+        &mut self,
+        world: &mut World,
+        schedule: &Schedule,
+        live: Vec<String>,
+    ) -> Result<(), Divergence> {
+        let frame = world.frame();
+        let mut actions = Vec::new();
+        while let Some((f, a)) = self
+            .inputs
+            .get(self.next_input)
+            .filter(|(f, _)| *f <= frame)
+        {
+            if *f == frame {
+                actions.push(a.clone());
+            }
+            self.next_input += 1;
+        }
+        actions.extend(live);
+        world.set_actions(actions);
+        schedule.run_frame(world);
+        world.set_actions(Vec::new());
+
+        let done = world.frame();
+        if !done.is_multiple_of(self.checkpoint_every) {
+            return Ok(());
+        }
+        let hash = world.state_hash();
+        self.taken.push((done, hash));
+        if let Some(&(_, want)) = self.expected.iter().find(|(f, _)| *f == done) {
+            if want != hash {
+                return Err(Divergence {
+                    frame: done,
+                    expected: want,
+                    actual: hash,
+                    last_good_frame: self.last_good_frame,
+                    checkpoints: self.taken.clone(),
+                });
+            }
+            self.last_good_frame = done;
+        }
+        Ok(())
+    }
+}
+
 /// Runs `frames` fixed steps, feeding `inputs` (sorted by frame) and taking a
 /// state hash every `checkpoint_every` frames.
 ///
@@ -183,41 +266,32 @@ pub fn run(
     checkpoint_every: u64,
     expected: &[(u64, u64)],
 ) -> Result<Vec<(u64, u64)>, Divergence> {
-    assert!(checkpoint_every > 0, "checkpoint_every must be at least 1");
-    let mut taken = Vec::new();
-    let mut next_input = 0;
-    let mut last_good_frame = 0;
-    for _ in 0..frames {
-        let frame = world.frame();
-        let mut actions = Vec::new();
-        while let Some((f, a)) = inputs.get(next_input).filter(|(f, _)| *f <= frame) {
-            if *f == frame {
-                actions.push(a.clone());
-            }
-            next_input += 1;
-        }
-        world.set_actions(actions);
-        schedule.run_frame(world);
-        world.set_actions(Vec::new());
+    run_observed(
+        world,
+        schedule,
+        frames,
+        inputs,
+        checkpoint_every,
+        expected,
+        |_| {},
+    )
+}
 
-        let done = world.frame();
-        if !done.is_multiple_of(checkpoint_every) {
-            continue;
-        }
-        let hash = world.state_hash();
-        taken.push((done, hash));
-        if let Some(&(_, want)) = expected.iter().find(|(f, _)| *f == done) {
-            if want != hash {
-                return Err(Divergence {
-                    frame: done,
-                    expected: want,
-                    actual: hash,
-                    last_good_frame,
-                    checkpoints: taken,
-                });
-            }
-            last_good_frame = done;
-        }
+/// Like [`run`], but calls `observe` with the world after every frame, for
+/// read-only work such as screenshots. `observe` cannot change the world.
+pub fn run_observed(
+    world: &mut World,
+    schedule: &Schedule,
+    frames: u64,
+    inputs: &[(u64, String)],
+    checkpoint_every: u64,
+    expected: &[(u64, u64)],
+    mut observe: impl FnMut(&World),
+) -> Result<Vec<(u64, u64)>, Divergence> {
+    let mut runner = Runner::new(inputs, checkpoint_every, expected);
+    for _ in 0..frames {
+        runner.step(world, schedule, Vec::new())?;
+        observe(world);
     }
-    Ok(taken)
+    Ok(runner.taken)
 }
