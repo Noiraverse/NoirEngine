@@ -271,19 +271,62 @@ impl GameDef {
         self
     }
 
-    /// Runs the `noir` command line with this game built in.
-    pub fn run(self) -> ExitCode {
+    /// Runs the `noir` command line with this game built in. With no
+    /// arguments (a double-click) it plays the game in a window.
+    pub fn run(mut self) -> ExitCode {
+        // A main.scene next to the executable wins, so the game folder can
+        // be copied anywhere.
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("main.scene")))
+            .filter(|p| p.is_file());
+        if beside.is_some() {
+            self.scene = beside;
+        }
         if GAME.set(self).is_err() {
             eprintln!("error: GameDef::run was called twice.");
             return ExitCode::from(2);
         }
-        main()
+        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        if args.is_empty() {
+            hide_own_console();
+            let result = std::env::temp_dir().join("noir-game-result.json");
+            args = vec![
+                "run".into(),
+                "--result".into(),
+                result.display().to_string(),
+            ];
+        }
+        main_with(args)
+    }
+}
+
+/// Closes the console window Windows opens for a double-clicked game. A
+/// console the game was started from (PowerShell, cmd) is left alone.
+fn hide_own_console() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+            fn FreeConsole() -> i32;
+        }
+        let mut ids = [0u32; 4];
+        // SAFETY: plain Win32 calls; `ids` outlives the call and its length is passed.
+        unsafe {
+            if GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 {
+                FreeConsole();
+            }
+        }
     }
 }
 
 /// The `noir` command line. Game crates call [`GameDef::run`] instead.
 pub fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    main_with(std::env::args().skip(1).collect())
+}
+
+fn main_with(args: Vec<String>) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("mcp") => return mcp::serve(),
         Some("exam") => return exam::main(&args[1..]),
