@@ -1,3 +1,3 @@
-# You beat the computer: 5 points to its 0, and the match is over.
-Score Score { left: 5, right: 0 }
+# You beat the computer: the left counter reached 5 and shows YOU WIN.
+Counter Counter { value: 5.0, label: "", end_at: 5.0, end_text: "YOU WIN" }
 Text Text { text: "YOU WIN", size: 2.0, color: [232, 232, 240, 255] }

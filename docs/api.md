@@ -56,15 +56,34 @@ Each entity also gets a `Name` with its id.
 | `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
 | `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by its x position | volume 1 |
 
-An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs three systems in order:
+An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs these systems in order:
 
-1. `motion` moves entities that have a `Velocity` and no `Body`.
-2. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
-3. `hit_sounds` plays each new solid contact's `HitSound`.
+1. `input` and `steer` read the keys and set `Move` velocities.
+2. The game's own systems.
+3. `clamp` applies `Clamp` limits.
+4. `motion` moves entities that have a `Velocity` and no `Body`.
+5. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
+6. `hit_sounds` plays each new solid contact's `HitSound`.
+7. `bounce` runs the arcade pieces below.
+8. The game's late systems.
 
 Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`.
 
 Sprites draw unrotated for now, even when a body's `Angle` changes.
+
+## Arcade pieces
+
+Ball-and-paddle games can be built from these components with little or no code (`noir_physics::arcade`):
+
+| Component | Fields | What it does |
+|---|---|---|
+| `Bouncer` | `speed` 120, `grow` 1, `max` 400, `home_x`, `home_y` | A ball that always moves at exactly `speed`. Give it a dynamic `Body` with `fixed_rotation=true` and a ball `Collider` with `restitution=1 friction=0`. |
+| `Paddle` | `angle` 55 | Sends a `Bouncer` back off at up to `angle` degrees, more the further from the middle it hits, and multiplies its speed by `grow` up to `max`. A wide paddle sends it up or down, a tall one left or right. |
+| `Scorer` | `counter` (an entity id), `add` 1, `despawn` false, `reset` false, `serve_x` 1, `serve_y` 0 | When a `Bouncer` touches it: adds `add` to that `Counter`, removes itself if `despawn` (a brick), and if `reset` (a goal) puts the ball home heading (`serve_x`, `serve_y`). |
+| `Counter` | `value` 0, `label`, `end_at` (-1: never), `end_text` | Shows `label` and `value` in its entity's `Text`. When `value` reaches `end_at`, the text becomes `end_text` and every `Bouncer` stops: game over. |
+| `Clamp` | `min_x`, `max_x`, `min_y`, `max_y` | Keeps a moving entity's center inside the limits. |
+
+Pong uses all five: its own code is 43 lines, for no gravity and the computer paddle.
 
 ## Input
 

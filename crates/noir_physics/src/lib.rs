@@ -13,6 +13,8 @@
 //!
 //! The state dump and hash see bodies only through those components.
 
+pub mod arcade;
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -325,11 +327,12 @@ pub fn motion(world: &mut World) {
     });
 }
 
-/// Adds `Body`, `Collider` and `HitSound` to a scene registry.
+/// Adds `Body`, `Collider`, `HitSound` and the [`arcade`] pieces to a scene registry.
 pub fn register(r: &mut Registry) -> &mut Registry {
     r.register::<Body>()
         .register::<Collider>()
-        .register::<HitSound>()
+        .register::<HitSound>();
+    arcade::register(r)
 }
 
 impl SceneComponent for Body {
@@ -468,9 +471,11 @@ pub fn scene_schedule_with(
     for (name, f) in systems {
         s.add_system(name, *f);
     }
+    s.add_system("clamp", arcade::clamp);
     s.add_system("motion", motion);
     s.add_system("physics", step);
     s.add_system("hit_sounds", hit_sounds);
+    s.add_system("bounce", arcade::bounce);
     for (name, f) in late {
         s.add_system(name, *f);
     }
