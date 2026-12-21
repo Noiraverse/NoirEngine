@@ -105,7 +105,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `3d.meshes` | A glTF mesh loads and draws with a perspective camera | not built |
+| `3d.meshes` | A glTF mesh loads and draws with a perspective camera | pass (one glTF square at two depths: 63 and 32 pixels wide, as perspective predicts) |
 | `3d.pbr` | Metallic-roughness PBR materials match the glTF sample viewer within a small tolerance | not built |
 | `3d.lights` | Directional, point and spot lights | not built |
 | `3d.shadows` | Shadow maps with cascades for the directional light | not built |

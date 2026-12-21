@@ -264,6 +264,11 @@ fn items() -> Vec<Item> {
             checks::particles_bench,
         ),
         (
+            "3d.meshes",
+            "A glTF mesh loads and draws with a perspective camera",
+            checks::meshes,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

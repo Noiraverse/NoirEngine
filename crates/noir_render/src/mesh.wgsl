@@ -11,6 +11,7 @@ struct Globals {
 struct In {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(7) tint: vec3<f32>,
     // Translation and uniform scale.
     @location(2) at: vec4<f32>,
     // Yaw, pitch and roll in radians.
@@ -43,7 +44,7 @@ fn vs_main(v: In) -> Out {
     var out: Out;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.normal = r * v.normal;
-    out.color = v.color;
+    out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
     return out;
 }
 

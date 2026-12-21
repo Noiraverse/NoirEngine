@@ -19,9 +19,13 @@ Mesh shape=cube color=#d06040
 |---|---|---|
 | `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
 | `Transform` | `x`, `y`, `z`: position; `yaw`, `pitch`, `roll`: degrees, applied in that order (yaw turns about Y); `scale`: uniform | 0; 0; 1 |
-| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `color` | cube, white |
+| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color` | cube, none, white |
 | `Sun` | `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1 | -0.4, -1, -0.6; 0.3 |
 
 The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine.
 
-Not yet: glTF mesh files, textures on meshes, more lights, shadows and camera controls. They are on the exam's to-do list.
+## glTF models
+
+`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+
+Not yet: textures on models, glTF animation, more lights, shadows and camera controls. They are on the exam's to-do list.

@@ -63,12 +63,21 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
-    for (_, img) in s.world.query::<noir_core::components::Image>() {
-        if !img.file.is_empty() && !dir.join(&img.file).is_file() {
+    let images = s
+        .world
+        .query::<noir_core::components::Image>()
+        .into_iter()
+        .map(|(_, i)| ("Image", i.file.clone()));
+    let meshes = s
+        .world
+        .query::<noir_core::space::Mesh>()
+        .into_iter()
+        .map(|(_, m)| ("Mesh", m.file.clone()));
+    for (component, file) in images.chain(meshes).collect::<Vec<_>>() {
+        if !file.is_empty() && !dir.join(&file).is_file() {
             return Err(format!(
-                "scene `{}`: no image `{}` next to it. Check the `Image file=` path.",
+                "scene `{}`: no file `{file}` next to it. Check the `{component} file=` path.",
                 path.display(),
-                img.file
             ));
         }
     }

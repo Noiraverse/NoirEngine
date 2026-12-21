@@ -42,8 +42,10 @@ pub struct Frame3d {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(crate) struct Vertex {
-    pos: [f32; 3],
-    normal: [f32; 3],
+    pub(crate) pos: [f32; 3],
+    pub(crate) normal: [f32; 3],
+    /// Linear RGB, multiplied by the instance color: a glTF material's base color.
+    pub(crate) color: [f32; 3],
 }
 
 #[repr(C)]
@@ -114,7 +116,7 @@ impl MeshPass {
                     Some(wgpu::VertexBufferLayout {
                         array_stride: size_of::<Vertex>() as u64,
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3],
                     }),
                     Some(wgpu::VertexBufferLayout {
                         array_stride: size_of::<Instance>() as u64,
@@ -312,10 +314,7 @@ fn load(source: &MeshSource) -> Result<(Vec<Vertex>, Vec<u32>), String> {
         MeshSource::Shape(s) => {
             shape(s).ok_or_else(|| format!("no built-in shape `{s}`; use cube, sphere or plane"))
         }
-        MeshSource::File(p) => Err(format!(
-            "mesh files are not supported yet (`{}`)",
-            p.display()
-        )),
+        MeshSource::File(p) => crate::gltf_mesh::load(p),
     }
 }
 
@@ -339,7 +338,11 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                 let base = v.len() as u32;
                 for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                     let pos = std::array::from_fn(|k| 0.5 * (n[k] + a * u[k] + b * w[k]));
-                    v.push(Vertex { pos, normal: n });
+                    v.push(Vertex {
+                        pos,
+                        normal: n,
+                        color: [1.0; 3],
+                    });
                 }
                 i.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
             }
@@ -349,6 +352,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                 v.push(Vertex {
                     pos: [x, 0.0, z],
                     normal: [0.0, 1.0, 0.0],
+                    color: [1.0; 3],
                 });
             }
             i.extend([0, 1, 2, 0, 2, 3]);
@@ -363,6 +367,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     v.push(Vertex {
                         pos: n.map(|c| c * 0.5),
                         normal: n,
+                        color: [1.0; 3],
                     });
                 }
             }

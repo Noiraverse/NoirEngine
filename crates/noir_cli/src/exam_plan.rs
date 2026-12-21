@@ -63,11 +63,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 3D
     (
-        "3d.meshes",
-        "A glTF mesh loads and draws with a perspective camera",
-        "a 3D renderer and glTF import",
-    ),
-    (
         "3d.pbr",
         "Metallic-roughness PBR materials match the glTF sample viewer within a small tolerance",
         "PBR shading",

@@ -1227,6 +1227,95 @@ pub fn instancing(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A glTF file with one red 1x1 square facing +Z, its buffer embedded as a
+/// data URI, with a node moving it up 0.5 and a red material.
+fn square_gltf() -> String {
+    let mut bin = Vec::new();
+    for p in [
+        [-0.5f32, -1.0, 0.0],
+        [0.5, -1.0, 0.0],
+        [0.5, 0.0, 0.0],
+        [-0.5, 0.0, 0.0],
+    ] {
+        bin.extend(p.iter().flat_map(|v| v.to_le_bytes()));
+    }
+    for _ in 0..4 {
+        bin.extend([0f32, 0.0, 1.0].iter().flat_map(|v| v.to_le_bytes()));
+    }
+    bin.extend([0u16, 1, 2, 0, 2, 3].iter().flat_map(|v| v.to_le_bytes()));
+    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut data = String::new();
+    for c in bin.chunks(3) {
+        let n = c
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            data.push(if i <= c.len() {
+                B64[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],
+"nodes":[{{"mesh":0,"translation":[0,0.5,0]}}],
+"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"NORMAL":1}},"indices":2,"material":0}}]}}],
+"materials":[{{"pbrMetallicRoughness":{{"baseColorFactor":[1,0,0,1]}}}}],
+"buffers":[{{"byteLength":{len},"uri":"data:application/octet-stream;base64,{data}"}}],
+"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":48}},{{"buffer":0,"byteOffset":48,"byteLength":48}},{{"buffer":0,"byteOffset":96,"byteLength":12}}],
+"accessors":[{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.5,-1,0],"max":[0.5,0,0]}},
+{{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"}},
+{{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"}}]}}"#,
+        len = bin.len()
+    )
+}
+
+/// Draws a glTF square twice, 5 and 10 units from the camera. Checks the
+/// near one is red where expected and twice as wide as the far one.
+pub fn meshes(_: &Ctx, _: &str) -> Outcome {
+    let dir = std::env::temp_dir().join(format!("noir_exam_meshes_{}", std::process::id()));
+    let scene = "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=5 tx=0 ty=0 tz=0 fov=60\n\
+                 [sun]\nSun x=0 y=0 z=-1 ambient=0.5\n\
+                 [near]\nTransform x=-1.5\nMesh file=models/square.gltf\n\
+                 [far]\nTransform x=2.5 z=-5\nMesh file=models/square.gltf\n";
+    let loaded = std::fs::create_dir_all(dir.join("models"))
+        .and_then(|()| std::fs::write(dir.join("models/square.gltf"), square_gltf()))
+        .and_then(|()| std::fs::write(dir.join("main.scene"), scene))
+        .map_err(|e| e.to_string())
+        .and_then(|()| game::read_scene(&dir, 0));
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let px = loaded.and_then(|(content, world)| o.render(&content.frame(&world)).map_err(|e| e.0));
+    std::fs::remove_dir_all(&dir).ok();
+    let px = match px {
+        Ok(px) => px,
+        Err(e) => return fail("", e),
+    };
+    // The squares' centres sit on the middle row; count red pixels there,
+    // left and right of the screen centre.
+    let red = |x: usize| {
+        let p = &px[(180 * 640 + x) * 4..][..3];
+        p[0] > 100 && p[1] < 10 && p[2] < 10
+    };
+    let near = (0..320).filter(|&x| red(x)).count();
+    let far = (320..640).filter(|&x| red(x)).count();
+    let ratio = near as f32 / far.max(1) as f32;
+    let metric = format!(
+        "near square {near} px wide, far square {far} px wide (ratio {ratio:.2}, perspective says 2)"
+    );
+    if near == 0 || far == 0 {
+        fail(metric, "both squares must draw red.")
+    } else if (ratio - 2.0).abs() > 0.1 {
+        fail(metric, "the far square should look half as wide.")
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,6 +17,7 @@ use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
 
 pub mod font;
+mod gltf_mesh;
 mod mesh;
 pub use mesh::{Frame3d, MeshInstance, MeshSource};
 pub use wgpu;

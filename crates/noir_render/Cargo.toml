@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = "0.31"
+gltf = { version = "1.4", default-features = false, features = ["utils"] }
 png = "0.18"
 pollster = "1.0"
 wgpu = "31.0"
