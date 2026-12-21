@@ -164,6 +164,11 @@ fn items() -> Vec<Item> {
             checks::physics_bodies,
         ),
         (
+            "bench.memory",
+            "Memory stays flat (within 1%) over 10,000 spawn/despawn cycles",
+            checks::memory,
+        ),
+        (
             "bench.frame_time",
             "10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches",
             checks::frame_time,

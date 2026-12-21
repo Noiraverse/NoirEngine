@@ -3287,6 +3287,96 @@ pub fn changelog(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A physics scene of 200 resting entities runs 10,000 cycles; each one
+/// spawns 50 entities (half of them physics bodies), steps a frame and
+/// despawns them. Live heap bytes after cycle 10,000 must be within 1% of
+/// those after cycle 1,000, once every cache has warmed up.
+pub fn memory(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::{Position, Sprite, Velocity};
+    use noir_physics::{Body, BodyKind, Collider};
+    if crate::alloc::live_bytes() == 0 {
+        return fail(
+            "",
+            "this binary doesn't count its heap; run the exam with `noir`.",
+        );
+    }
+    let mut text = String::from(
+        "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n",
+    );
+    for i in 0..200 {
+        text += &format!(
+            "[e{i}]\nPosition x={} y={}\nSprite w=2 h=2\n",
+            i % 20 * 16,
+            i / 20 * 16
+        );
+    }
+    let mut world = match scene::load(&text, &game::registry(), 0) {
+        Ok(s) => s.world,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let schedule = noir_physics::scene_schedule();
+    let t = Instant::now();
+    let mut warm = 0;
+    for cycle in 1..=10_000 {
+        let spawned: Vec<_> = (0..50)
+            .map(|i| {
+                let e = world.spawn();
+                world.insert(
+                    e,
+                    Position {
+                        x: 10.0 + i as f32 * 6.0,
+                        y: 100.0,
+                    },
+                );
+                world.insert(e, Velocity { x: 0.0, y: 10.0 });
+                world.insert(
+                    e,
+                    Sprite {
+                        w: 4.0,
+                        h: 4.0,
+                        color: [255; 4],
+                    },
+                );
+                if i % 2 == 0 {
+                    world.insert(
+                        e,
+                        Body {
+                            kind: BodyKind::Dynamic,
+                            fixed_rotation: false,
+                        },
+                    );
+                    world.insert(e, Collider::rect(4.0, 4.0));
+                }
+                e
+            })
+            .collect();
+        schedule.run_frame(&mut world);
+        for e in spawned {
+            world.despawn(e);
+        }
+        schedule.run_frame(&mut world);
+        if cycle == 1_000 {
+            warm = crate::alloc::live_bytes();
+        }
+    }
+    let end = crate::alloc::live_bytes();
+    let growth = (end - warm) as f64 / warm as f64 * 100.0;
+    let metric = format!(
+        "10,000 cycles in {:.1} s: heap {:.2} MB after 1,000, {:.2} MB after 10,000 ({growth:+.2}%)",
+        t.elapsed().as_secs_f64(),
+        warm as f64 / 1e6,
+        end as f64 / 1e6
+    );
+    if growth.abs() <= 1.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "needs to stay within 1%; something keeps memory for despawned entities.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

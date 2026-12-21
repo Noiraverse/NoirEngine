@@ -21,11 +21,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "a text stress scene",
     ),
     (
-        "bench.memory",
-        "Memory stays flat (within 1%) over 10,000 spawn/despawn cycles",
-        "a memory probe",
-    ),
-    (
         "bench.compile_time",
         "A clean release build of a game takes under 2 minutes on this machine",
         "a timed build of an exam game",

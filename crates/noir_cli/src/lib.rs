@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{OnceLock, mpsc};
 
+pub mod alloc;
 mod control;
 mod exam;
 mod exam_checks;

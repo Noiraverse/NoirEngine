@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.71
+
+Count live heap bytes in `noir`, and check memory stays flat over 10,000 spawn and despawn cycles.
+
 ## v0.0.70
 
 Add this changelog, and an exam check that every release has an entry.
