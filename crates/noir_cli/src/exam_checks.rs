@@ -2944,6 +2944,51 @@ pub fn ecs_fuzz(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Drops 2,000 dynamic boxes (a 50 x 40 grid) into a walled pit and
+/// times each physics step over 5 s as they fall, pile up and settle.
+/// The median step must take under 4 ms.
+pub fn physics_bodies(_: &Ctx, _: &str) -> Outcome {
+    let mut text = String::from(
+        "noir-scene 1\nview 640 480\n\
+         [floor]\nPosition x=320 y=475\nBody kind=fixed\nCollider w=640 h=10\n\
+         [left]\nPosition x=5 y=240\nBody kind=fixed\nCollider w=10 h=480\n\
+         [right]\nPosition x=635 y=240\nBody kind=fixed\nCollider w=10 h=480\n",
+    );
+    for i in 0..2000 {
+        let (col, row) = (i % 50, i / 50);
+        text += &format!(
+            "[b{i}]\nPosition x={} y={}\nBody\nCollider w=8 h=8\n",
+            70 + col * 10 + row % 2,
+            40 + row * 10
+        );
+    }
+    let mut world = match scene::load(&text, &game::registry(), 0) {
+        Ok(s) => s.world,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let mut times: Vec<f64> = (0..300)
+        .map(|_| {
+            let t = Instant::now();
+            noir_physics::step(&mut world);
+            t.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    let first = times[0];
+    times.sort_by(f64::total_cmp);
+    let (median, p95) = (times[150], times[285]);
+    let metric = format!(
+        "2,000 boxes over 300 steps: median {median:.2} ms, 95th percentile {p95:.2} ms, first step (building the solver) {first:.1} ms"
+    );
+    if median < 4.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            format!("needs a median under 4 ms.{}", debug_hint()),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

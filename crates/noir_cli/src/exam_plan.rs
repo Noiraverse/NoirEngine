@@ -16,11 +16,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "textured sprites in scenes and a draw-call counter",
     ),
     (
-        "bench.physics_bodies",
-        "2,000 dynamic boxes step in under 4 ms",
-        "a bodies-only stress scene in the exam",
-    ),
-    (
         "bench.text_glyphs",
         "20,000 glyphs on screen at 60 fps",
         "a text stress scene",

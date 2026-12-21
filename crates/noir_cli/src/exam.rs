@@ -159,6 +159,11 @@ fn items() -> Vec<Item> {
             checks::entities,
         ),
         (
+            "bench.physics_bodies",
+            "2,000 dynamic boxes step in under 4 ms",
+            checks::physics_bodies,
+        ),
+        (
             "bench.frame_time",
             "10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches",
             checks::frame_time,
