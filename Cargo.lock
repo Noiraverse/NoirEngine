@@ -751,6 +751,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "invaders"
+version = "0.1.0"
+dependencies = [
+ "noir_cli",
+ "noir_core",
+ "noir_physics",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

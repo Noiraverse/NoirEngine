@@ -3,7 +3,7 @@
 //! the run, and flying again starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::Counter;
+use noir_physics::arcade::set_count;
 
 scene_component! {
     /// The player. Zappers come every `every` units of travel.
@@ -61,7 +61,7 @@ fn runner(world: &mut World) {
         j.next += j.every;
         spawn_zapper(world, speed);
     }
-    set_distance(world, j.travelled.floor());
+    set_count(world, "distance", j.travelled.floor());
     if j.travelled >= GOAL {
         set_text(world, "banner", "1000 UNITS");
     }
@@ -120,24 +120,6 @@ fn restart(world: &mut World, player: Entity) {
     world.insert(player, Velocity { x: 0.0, y: 0.0 });
     let j = world.get_mut::<Jet>(player).unwrap();
     (j.dead, j.travelled, j.next) = (false, 0.0, 0.0);
-    set_distance(world, 0.0);
+    set_count(world, "distance", 0.0);
     set_text(world, "banner", "");
-}
-
-fn set_distance(world: &mut World, d: f32) {
-    let Some(e) = find(world, "distance") else {
-        return;
-    };
-    let c = world.get_mut::<Counter>(e).unwrap();
-    c.value = d;
-    let text = format!("{}{}", c.label, d);
-    set_text(world, "distance", &text);
-}
-
-fn set_text(world: &mut World, id: &str, text: &str) {
-    if let Some(e) = find(world, id)
-        && let Some(t) = world.get_mut::<Text>(e)
-    {
-        t.text = text.into();
-    }
 }

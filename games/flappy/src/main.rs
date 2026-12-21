@@ -3,7 +3,7 @@
 //! after a crash starts again.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::Counter;
+use noir_physics::arcade::{count, set_count};
 
 scene_component! {
     /// The bird. Pipes spawn every `every` frames and slide left at `speed`.
@@ -75,7 +75,7 @@ fn flappy(world: &mut World) {
         hit |= (q.x - p.x).abs() < (s.w + 10.0) / 2.0 && (q.y - p.y).abs() < (s.h + 8.0) / 2.0;
         if !world.get::<Pipe>(e).unwrap().passed && q.x < p.x {
             world.get_mut::<Pipe>(e).unwrap().passed = true;
-            add_score(world, Some(1.0));
+            count(world, "score", 1.0);
             play(world, "coin", 0.4, 0.0);
         }
     }
@@ -112,24 +112,5 @@ fn restart(world: &mut World, bird: Entity) {
     world.insert(bird, Position { x: 80.0, y: 90.0 });
     world.insert(bird, Velocity { x: 0.0, y: 0.0 });
     world.get_mut::<Flap>(bird).unwrap().dead = false;
-    add_score(world, None);
-}
-
-/// Adds `n` to the score, or resets it to 0 with `None`.
-fn add_score(world: &mut World, n: Option<f32>) {
-    let Some(e) = find(world, "score") else {
-        return;
-    };
-    let c = world.get_mut::<Counter>(e).unwrap();
-    c.value = n.map_or(0.0, |n| c.value + n);
-    let text = format!("{}{}", c.label, c.value);
-    set_text(world, "score", &text);
-}
-
-fn set_text(world: &mut World, id: &str, text: &str) {
-    if let Some(e) = find(world, id)
-        && let Some(t) = world.get_mut::<Text>(e)
-    {
-        t.text = text.into();
-    }
+    set_count(world, "score", 0.0);
 }

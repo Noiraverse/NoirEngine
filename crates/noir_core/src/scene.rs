@@ -586,6 +586,15 @@ pub fn find(world: &World, id: &str) -> Option<Entity> {
         .map(|(e, _)| e)
 }
 
+/// Sets the `Text` of the entity whose scene id is `id`, if it has one.
+pub fn set_text(world: &mut World, id: &str, text: &str) {
+    if let Some(e) = find(world, id)
+        && let Some(t) = world.get_mut::<Text>(e)
+    {
+        t.text = text.into();
+    }
+}
+
 /// Built-in system: moves every entity by its velocity each frame.
 pub fn motion(world: &mut World) {
     world.join_mut::<Velocity, Position>(|_, v, p| {

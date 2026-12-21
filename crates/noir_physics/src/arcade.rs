@@ -205,13 +205,21 @@ fn aim(world: &World, paddle: Entity, p: &Paddle, ball: Position) -> Option<[f32
 }
 
 fn score(world: &mut World, s: &Scorer) {
-    let Some(e) = find(world, &s.counter) else {
-        return;
-    };
-    let Some(mut c) = world.get::<Counter>(e).cloned() else {
-        return;
-    };
-    c.value += s.add;
+    count(world, &s.counter, s.add);
+}
+
+/// Adds `n` to the [`Counter`] with scene id `id`, updates its text, and
+/// returns the new value (`None` if there is no such counter).
+pub fn count(world: &mut World, id: &str, n: f32) -> Option<f32> {
+    let v = world.get::<Counter>(find(world, id)?)?.value + n;
+    set_count(world, id, v)
+}
+
+/// Sets the [`Counter`] with scene id `id` to `value` and updates its text.
+pub fn set_count(world: &mut World, id: &str, value: f32) -> Option<f32> {
+    let e = find(world, id)?;
+    let mut c = world.get::<Counter>(e).cloned()?;
+    c.value = value;
     let text = if c.end_at >= 0.0 && c.value == c.end_at {
         c.end_text.clone()
     } else {
@@ -221,6 +229,7 @@ fn score(world: &mut World, s: &Scorer) {
         t.text = text;
     }
     world.insert(e, c);
+    Some(value)
 }
 
 fn ended(world: &World, e: Entity) -> bool {

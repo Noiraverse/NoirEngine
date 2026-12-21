@@ -1,0 +1,2 @@
+# All 40 aliens shot down.
+Text Text { text: "WAVE CLEAR", size: 1.0, color: [255, 255, 255, 255] }

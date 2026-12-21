@@ -86,6 +86,8 @@ Ball-and-paddle games can be built from these components with little or no code 
 
 Pong uses all five: its own code is 43 lines, for no gravity and the computer paddle.
 
+Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text.
+
 ## Input
 
 A scene binds keys to actions before its first entity:
@@ -134,7 +136,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Start game files with `use noir_core::prelude::*;`. It brings in `World`, `Entity`, the built-in components, `Input`, `Move`, `find`, `play` and `scene_component!`.
+Start game files with `use noir_core::prelude::*;`. It brings in `World`, `Entity`, the built-in components, `Input`, `Move`, `find`, `set_text` (sets the text of the entity with a scene id), `play` and `scene_component!`.
 
 `scene_component!` declares a component that scene files can use, with a default for each field. Fields can be `f32`, `u32`, `bool` or `String`:
 

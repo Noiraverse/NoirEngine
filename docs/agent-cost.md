@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 125, Runner 132 |
+| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 108, Runner 116, Swarm 193 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 
@@ -23,12 +23,15 @@ estimates of what the agent read and wrote, not measured numbers.
 | Breakout | v0.0.29 | 74 | 50 | 4 (two were compile errors) | about 15 s | about 2.5 s | about 12 minutes | about 30,000 |
 | Flappy | v0.0.30 | 125 | 20 | 5 builds, 5 bot runs (one clippy error, no compile errors) | about 3 s | about 2.4 s | about 3 minutes | about 25,000 |
 | Runner | v0.0.34 | 132 | 23 | 2 builds, 4 bot runs (no compile errors) | about 3 s | about 2.7 s | about 2 minutes | about 20,000 |
+| Swarm (invaders) | v0.0.35 | 193 (224 before the shared helpers) | 39 | 3 builds, 2 bot runs (one clippy error) | about 3 s | about 2.6 s | about 4 minutes | about 25,000 |
 
 Breakout cost about half of Pong. The arcade pieces covered the ball, paddle, bricks, score, lives and game over, so its code is only no gravity and the brick wall. Its bot used the new `watch` field on `step`, one request per frame, and cleared the wall in 2 seconds. Pong's bot, at three requests per frame, took minutes.
 
 Flappy was the first game built with a token tool switched on (TokenEconomizer, see below). None of the arcade pieces fit a gravity game, so its code does the flap, the pipes, scoring and the crash itself, which is why it has more lines than Breakout. Most of the time went into the bot, not the game: the control channel's `query` only reads `Position` and `Velocity`, so the bot read the full state dump every frame to find the next gap, and it took four tries to aim at the nearest pipe instead of the first one in entity order.
 
 Runner reused Flappy's shape almost line for line: a component on the player, obstacles spawned from code, a hand-written box test and a restart. Most of that time went into the bot. Its first version let go of the thrust too late and overshot, so it now predicts where the player would stop. The two games now share about 40 lines (restart, score text, box test and scrolling obstacles), which makes a "scroller" arcade piece the next saving for this kind of game.
+
+Swarm was the first game to fail `agent.game_size`, at 224 lines. Its marching wave, one-shot rule, bombs and lives don't map onto the arcade pieces. The fix was to move what three games had each written for themselves into the engine: `set_text`, plus `arcade::count` and `arcade::set_count` for counters. That brought Flappy to 108 lines, Runner to 116 and Swarm to 193, and every replay still matches. A grid spawner and a scroller piece are the next obvious savings.
 
 Comparing Flappy with Breakout is rough at best, since they are different games. Flappy cost a little less, but that comes from a small game and a session that had already read the API guide, not from the tool.
 
@@ -38,7 +41,7 @@ Each tool gets one game, and stays only if it helps.
 
 | Tool | Game | What it did |
 |---|---|---|
-| TokenEconomizer | Flappy, Runner | Nothing measurable yet. It records a tool catalog and learns facts from finished sessions, and it needs about three before it changes anything, so the first session runs as if it weren't there. Its first `toolprune refresh-catalog` also failed until the Claude CLI's folder was put on PATH. |
+| TokenEconomizer | Flappy, Runner, Swarm | Nothing measurable yet. It records a tool catalog and learns facts from finished sessions, and it needs about three before it changes anything, so the first session runs as if it weren't there. Its first `toolprune refresh-catalog` also failed until the Claude CLI's folder was put on PATH. |
 
 Where Pong's cost went:
 
