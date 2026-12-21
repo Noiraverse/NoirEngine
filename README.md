@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 27/92** (v0.0.22, release build). See [The exam](#the-exam).
+**Exam score: 28/92** (v0.0.24, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -188,7 +188,7 @@ cargo run --release -p noir_cli -- exam
 | agent | 1/3 | the MCP server; golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
-| games | 0/11 | eight 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
+| games | 1/11 | Pong passes. Still to come: seven more 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
 | prod | 0/4 | stability policy, changelog, examples, docs site |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
@@ -199,7 +199,8 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `crates/noir_physics`: 2D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
 - `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
-- `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
+- `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server. It is also a library: a game crate hands it its systems with `GameDef`.
+- `games/pong`: Pong, first to 5 against the computer. Play it with `cargo run --release -p pong -- run` (W/S or the arrow keys). Its `exam.replay` is a full match that a bot won 5 to 0 over the control channel.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.

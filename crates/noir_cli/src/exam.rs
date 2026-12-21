@@ -292,7 +292,7 @@ const CATEGORIES: [&str; 17] = [
 
 /// Games from the 20 Games Challenge list, as `games.<dir>`.
 const GAMES: [(&str, &str); 8] = [
-    ("games.pong", "Pong: first to 3 points wins"),
+    ("games.pong", "Pong: win a match to 5 against the computer"),
     ("games.flappy", "Flappy-style: pass 10 pipes"),
     ("games.breakout", "Breakout: clear the first wall"),
     ("games.runner", "Jetpack-style runner: travel 1000 units"),

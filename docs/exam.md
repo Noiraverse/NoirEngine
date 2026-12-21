@@ -31,7 +31,7 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 
 ## Items
 
-The "Now" column is from v0.0.23 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
+The "Now" column is from v0.0.24 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
 
 #### core
 
@@ -189,7 +189,7 @@ The "Now" column is from v0.0.23 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `games.pong` | Pong: first to 3 points wins | fail |
+| `games.pong` | Pong: win a match to 5 against the computer | pass |
 | `games.flappy` | Flappy-style: pass 10 pipes | fail |
 | `games.breakout` | Breakout: clear the first wall | fail |
 | `games.runner` | Jetpack-style runner: travel 1000 units | fail |
