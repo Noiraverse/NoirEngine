@@ -4,9 +4,7 @@
 //! computer paddle, paddles stay on screen, the ball's angle off a paddle,
 //! goals and the score.
 
-use noir_core::components::{Position, Text, Velocity};
-use noir_core::scene::{Fields, SceneComponent, find};
-use noir_core::{Component, Entity, World};
+use noir_core::prelude::*;
 use noir_physics::{Contacts, Gravity};
 
 /// Points to win.
@@ -27,71 +25,20 @@ fn main() -> std::process::ExitCode {
         .run()
 }
 
-/// The ball. `speed` grows a little with every paddle hit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Ball {
-    speed: f32,
+scene_component! {
+    /// The ball. `speed` grows a little with every paddle hit.
+    #[derive(Copy)]
+    struct Ball { speed: f32 = 120.0 }
 }
-
-/// A paddle the computer moves toward the ball, no faster than `speed`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Cpu {
-    speed: f32,
+scene_component! {
+    /// A paddle the computer moves toward the ball, no faster than `speed`.
+    #[derive(Copy)]
+    struct Cpu { speed: f32 = 110.0 }
 }
-
-/// Points for each side. The match ends when one reaches [`WIN`].
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-struct Score {
-    left: u32,
-    right: u32,
-}
-
-impl Component for Ball {
-    const NAME: &'static str = "Ball";
-}
-impl Component for Cpu {
-    const NAME: &'static str = "Cpu";
-}
-impl Component for Score {
-    const NAME: &'static str = "Score";
-}
-
-impl SceneComponent for Ball {
-    fn from_fields(f: &mut Fields) -> Result<Self, String> {
-        Ok(Ball {
-            speed: f.f32("speed", Some(120.0))?,
-        })
-    }
-    fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![("speed", self.speed.to_string())]
-    }
-}
-
-impl SceneComponent for Cpu {
-    fn from_fields(f: &mut Fields) -> Result<Self, String> {
-        Ok(Cpu {
-            speed: f.f32("speed", Some(110.0))?,
-        })
-    }
-    fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![("speed", self.speed.to_string())]
-    }
-}
-
-impl SceneComponent for Score {
-    fn from_fields(f: &mut Fields) -> Result<Self, String> {
-        let n = |f: &mut Fields, k| f.f32(k, Some(0.0)).map(|v| v.max(0.0) as u32);
-        Ok(Score {
-            left: n(f, "left")?,
-            right: n(f, "right")?,
-        })
-    }
-    fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("left", self.left.to_string()),
-            ("right", self.right.to_string()),
-        ]
-    }
+scene_component! {
+    /// Points for each side. The match ends when one reaches [`WIN`].
+    #[derive(Copy)]
+    struct Score { left: u32 = 0, right: u32 = 0 }
 }
 
 fn ball(world: &World) -> Option<(Entity, Position, Velocity)> {
@@ -117,7 +64,7 @@ fn paddles(world: &mut World) {
         };
         world.insert(e, Velocity { x: 0.0, y: vy });
     }
-    for e in world.entities_with::<noir_core::input::Move>() {
+    for e in world.entities_with::<Move>() {
         clamp(world, e);
     }
     for e in world.entities_with::<Cpu>() {
@@ -175,8 +122,7 @@ fn rules(world: &mut World) {
             return finish(world, score_e, score, b);
         }
         let paddle = world.get::<Position>(other).copied();
-        let is_paddle = world.get::<Cpu>(other).is_some()
-            || world.get::<noir_core::input::Move>(other).is_some();
+        let is_paddle = world.get::<Cpu>(other).is_some() || world.get::<Move>(other).is_some();
         if let (true, Some(pp)) = (is_paddle, paddle) {
             // Where it hit, -1 (top end) to 1 (bottom end), sets the angle.
             let off = ((pos.y - pp.y) / HALF).clamp(-1.0, 1.0);

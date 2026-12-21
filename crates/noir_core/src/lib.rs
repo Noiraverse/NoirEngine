@@ -46,3 +46,12 @@ mod world;
 pub use rng::Rng;
 pub use schedule::{FIXED_DT, Schedule, System};
 pub use world::{Component, Entity, World};
+
+/// Everything a game crate usually needs: `use noir_core::prelude::*;`.
+pub mod prelude {
+    pub use crate::audio::{play, play_music};
+    pub use crate::components::{Name, Position, Sprite, Text, Velocity};
+    pub use crate::input::{Input, Move};
+    pub use crate::scene::find;
+    pub use crate::{Component, Entity, FIXED_DT, World, scene_component};
+}

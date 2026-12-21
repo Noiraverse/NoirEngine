@@ -127,6 +127,109 @@ pub fn color_text(c: [u8; 4]) -> String {
     }
 }
 
+/// A field type [`scene_component!`](crate::scene_component) can read and write.
+pub trait FieldValue: Sized {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String>;
+    fn write(&self) -> String;
+}
+
+impl FieldValue for f32 {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        f.f32(key, Some(default))
+    }
+    fn write(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl FieldValue for u32 {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        match f.take(key) {
+            None => Ok(default),
+            Some(v) => v
+                .parse()
+                .map_err(|_| format!("`{key}` must be a whole number 0 or more, got `{v}`.")),
+        }
+    }
+    fn write(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl FieldValue for bool {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        f.bool(key, default)
+    }
+    fn write(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl FieldValue for String {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        f.text(key, Some(&default))
+    }
+    fn write(&self) -> String {
+        if self.is_empty() || self.contains(' ') {
+            format!("\"{self}\"")
+        } else {
+            self.clone()
+        }
+    }
+}
+
+/// Lets a `scene_component!` default be written as a plain literal.
+pub trait IntoField<T> {
+    fn into_field(self) -> T;
+}
+impl<T: FieldValue> IntoField<T> for T {
+    fn into_field(self) -> T {
+        self
+    }
+}
+impl IntoField<String> for &str {
+    fn into_field(self) -> String {
+        self.to_string()
+    }
+}
+
+/// Declares a component that scene files can use, with a default for each
+/// field. Field types: `f32`, `u32`, `bool`, `String`.
+///
+/// ```
+/// noir_core::scene_component! {
+///     /// Points for each side.
+///     #[derive(Copy)]
+///     pub struct Score { left: u32 = 0, right: u32 = 0 }
+/// }
+/// let mut r = noir_core::scene::Registry::new();
+/// r.register::<Score>();
+/// ```
+#[macro_export]
+macro_rules! scene_component {
+    ($(#[$m:meta])* $vis:vis struct $name:ident { $($field:ident : $ty:ty = $def:expr),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, PartialEq)]
+        $vis struct $name { $(pub $field: $ty),* }
+        impl $crate::Component for $name {
+            const NAME: &'static str = stringify!($name);
+        }
+        impl Default for $name {
+            fn default() -> Self {
+                Self { $($field: $crate::scene::IntoField::into_field($def)),* }
+            }
+        }
+        impl $crate::scene::SceneComponent for $name {
+            fn from_fields(f: &mut $crate::scene::Fields) -> Result<Self, String> {
+                Ok(Self { $($field: $crate::scene::FieldValue::read(f, stringify!($field), $crate::scene::IntoField::into_field($def))?),* })
+            }
+            fn to_fields(&self) -> Vec<(&'static str, String)> {
+                vec![$((stringify!($field), $crate::scene::FieldValue::write(&self.$field))),*]
+            }
+        }
+    };
+}
+
 /// A component that can be read from and written to a scene file.
 pub trait SceneComponent: Component + Sized {
     fn from_fields(f: &mut Fields) -> Result<Self, String>;

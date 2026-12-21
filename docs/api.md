@@ -114,6 +114,19 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
+Start game files with `use noir_core::prelude::*;`. It brings in `World`, `Entity`, the built-in components, `Input`, `Move`, `find`, `play` and `scene_component!`.
+
+`scene_component!` declares a component that scene files can use, with a default for each field. Fields can be `f32`, `u32`, `bool` or `String`:
+
+```rust
+scene_component! {
+    #[derive(Copy)]
+    struct Score { left: u32 = 0, right: u32 = 0 }
+}
+```
+
+A scene then writes `Score` or `Score left=2`, saving writes every field back, and an unknown field or a bad value is an error with its line number. Register it with `.component::<Score>()`.
+
 The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To hand a game to someone, copy the executable and its `main.scene` (and `sounds/`, if any) into one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
 
 A game inside the engine's `games/` folder joins the engine workspace and shares its build cache, so the first build takes seconds. A game anywhere else is its own workspace and points at the engine checkout that made it; its first build compiles the engine too.
