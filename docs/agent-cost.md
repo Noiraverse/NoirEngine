@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43 |
+| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 
@@ -20,6 +20,9 @@ estimates of what the agent read and wrote, not measured numbers.
 | Game | Version | Lines of Rust | Scene lines | Build and run rounds | First build | Rebuild | Time from `noir new` to a passing exam item | Tokens (estimate) |
 |---|---|---|---|---|---|---|---|---|
 | Pong | v0.0.24 | 222 at first, 172 after v0.0.26, 43 after v0.0.28 | 58 | 4 | about 20 s (engine already built) | 2.4 s | about 25 minutes | about 60,000 |
+| Breakout | v0.0.29 | 74 | 50 | 4 (two were compile errors) | about 15 s | about 2.5 s | about 12 minutes | about 30,000 |
+
+Breakout cost about half of Pong. The arcade pieces covered the ball, paddle, bricks, score, lives and game over, so its code is only no gravity and the brick wall. Its bot used the new `watch` field on `step`, one request per frame, and cleared the wall in 2 seconds. Pong's bot, at three requests per frame, took minutes.
 
 Where Pong's cost went:
 
@@ -33,5 +36,5 @@ In order of what should save the most:
 
 1. Done in v0.0.28: ready-made arcade components for a ball that keeps its speed, paddles, goals and bricks, counters for score and lives, game over, and on-screen limits. Pong went from 172 lines to 43.
 2. Still to do: a grid spawner for bricks and invaders, so a wall of bricks isn't 40 hand-written scene entries.
-3. A batch control request that holds keys for N frames and returns only the entities asked for, so bots need far fewer round trips.
+3. Done in v0.0.29: `step` takes a `watch` list and returns those entities, so a bot needs one request per frame.
 4. Recipes in `docs/api.md`: short task-first examples such as "make a paddle", "count a score" and "end the game".

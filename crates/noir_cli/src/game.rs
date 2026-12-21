@@ -537,7 +537,29 @@ impl<'a> Game<'a> {
                     }
                     self.step();
                 }
-                self.status()
+                let mut v = self.status()?;
+                // `watch`: named entities' position and velocity, so a bot
+                // needs one request per step.
+                if let Some(ids) = req["watch"].as_array() {
+                    let mut seen = serde_json::Map::new();
+                    for id in ids.iter().filter_map(Value::as_str) {
+                        let e = noir_core::scene::find(&self.world, id);
+                        let p = e.and_then(|e| self.world.get::<Position>(e));
+                        let vel = e.and_then(|e| self.world.get::<Velocity>(e));
+                        seen.insert(
+                            id.into(),
+                            match p {
+                                Some(p) => json!({
+                                    "x": p.x, "y": p.y,
+                                    "vx": vel.map_or(0.0, |v| v.x), "vy": vel.map_or(0.0, |v| v.y),
+                                }),
+                                None => Value::Null,
+                            },
+                        );
+                    }
+                    v["watch"] = Value::Object(seen);
+                }
+                Ok(v)
             }
             "pause" | "resume" => {
                 self.paused = cmd == "pause";

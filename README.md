@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 31/95** (v0.0.27, release build). See [The exam](#the-exam).
+**Exam score: 32/95** (v0.0.29, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -99,7 +99,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 |---|---|
 | `{"cmd":"press","key":"R"}` | Presses R, S, D or Escape through the same key map as the window. `{"action":"spawn"}` also works. |
 | `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
-| `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. |
+| `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. |
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
 | `{"cmd":"query","component":"Position"}` | Entities with that component and their values |
@@ -188,7 +188,7 @@ cargo run --release -p noir_cli -- exam
 | agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
-| games | 1/11 | Pong passes. Still to come: seven more 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
+| games | 2/11 | Pong and Breakout pass. Still to come: six more 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
 | prod | 0/4 | stability policy, changelog, examples, docs site |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
@@ -200,7 +200,8 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server. It is also a library: a game crate hands it its systems with `GameDef`.
-- `games/pong`: Pong, first to 5 against the computer. Play it with `cargo run --release -p pong -- run` (W/S or the arrow keys), or double-click the built `pong.exe`. Its `exam.replay` is a full match that a bot won 5 to 0 over the control channel.
+- `games/pong`: Pong, first to 5 against the computer. Play it with `cargo run --release -p pong -- run` (W/S or the arrow keys), or double-click the built `pong.exe`. Its `exam.replay` is a full match that a bot won over the control channel.
+- `games/breakout`: Breakout, 60 bricks and 3 lives. A/D or the arrow keys. Its `exam.replay` is a bot clearing the wall without losing a life.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.

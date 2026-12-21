@@ -110,7 +110,7 @@ input.pointer;          // Some([x, y]) once the mouse has moved
 
 The `Move` component steers an entity without code: `Move left=left right=right up=up down=down speed=120` sets its `Velocity` from the held actions. Leave a direction empty (`up=`) to lock that axis.
 
-Over the control channel, `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, and `pointer` moves the mouse: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","action":"jump"}`, `{"cmd":"pointer","x":40,"y":90}`. The MCP server has the same as `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.
+Over the control channel, `step` with `"watch":["ball"]` returns the named entities' position and velocity. `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, and `pointer` moves the mouse: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","action":"jump"}`, `{"cmd":"pointer","x":40,"y":90}`. The MCP server has the same as `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.
 
 ## Sound
 

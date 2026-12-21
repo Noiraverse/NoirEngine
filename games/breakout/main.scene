@@ -1,0 +1,58 @@
+noir-scene 1
+# Breakout: clear all 60 bricks. A/D or Left/Right move the paddle. 3 lives.
+view 320 180
+clear #101018
+bind left A Left
+bind right D Right
+
+[paddle]
+Position x=160 y=168
+Sprite w=36 h=5 color=#e8e8f0
+Body kind=kinematic
+Collider w=36 h=5
+Move up= down= speed=220
+Paddle angle=60
+Clamp min_x=22 max_x=298
+
+[ball]
+Position x=160 y=150
+Velocity x=60 y=-130
+Sprite w=5 h=5 color=#f2d16b
+Body fixed_rotation=true
+Collider shape=ball r=2.5 restitution=1 friction=0
+Bouncer speed=150 grow=1.01 max=240 home_x=160 home_y=150
+HitSound sound=blip volume=0.3
+
+[left_wall]
+Position x=2 y=90
+Sprite w=4 h=180 color=#3c4a6b
+Body kind=fixed
+Collider w=4 h=180 friction=0
+
+[right_wall]
+Position x=318 y=90
+Sprite w=4 h=180 color=#3c4a6b
+Body kind=fixed
+Collider w=4 h=180 friction=0
+
+[ceiling]
+Position x=160 y=2
+Sprite w=320 h=4 color=#3c4a6b
+Body kind=fixed
+Collider w=320 h=4 friction=0
+
+[floor]
+Position x=160 y=190
+Body kind=fixed
+Collider w=320 h=8 sensor=true
+Scorer counter=lives add=-1 reset=true serve_x=0.4 serve_y=-1
+
+[score]
+Position x=60 y=12
+Text text="SCORE 0"
+Counter label="SCORE " end_at=60 end_text=CLEARED
+
+[lives]
+Position x=270 y=12
+Text text="LIVES 3"
+Counter value=3 label="LIVES " end_at=0 end_text="GAME OVER"
