@@ -86,7 +86,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `physics.ccd` | A ball at 6000 units/s doesn't pass through a thin wall | pass |
 | `physics.sensors` | Sensors report touches and don't block | pass |
 | `physics.joints` | Revolute, prismatic and fixed joints hold a hanging chain of 20 links | not built |
-| `physics.queries` | Raycasts and shape casts return the nearest hit, deterministically | not built |
+| `physics.queries` | Raycasts and shape casts return the nearest hit, deterministically | pass (1,000 rays and 1,000 box casts among 60 boxes all match an exact slab test, and a rebuilt world answers identically) |
 
 #### 2d
 

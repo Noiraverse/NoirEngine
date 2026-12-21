@@ -2443,6 +2443,133 @@ pub fn lighting2d(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// 60 static boxes scattered at random, then 1,000 raycasts and 1,000 6x6
+/// box casts in random directions from points outside every box. Each
+/// result must name the box an exact slab test picks as nearest, at the
+/// same distance, and a second world built the same way must answer
+/// every query identically.
+pub fn queries(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::Position;
+    use noir_physics::{Body, BodyKind, Collider, query};
+    let build = || {
+        let mut world = noir_core::World::new(0);
+        let mut rng = noir_core::Rng::new(7);
+        let mut boxes = Vec::new();
+        for _ in 0..60 {
+            let (x, y) = (rng.range_f32(0.0, 300.0), rng.range_f32(0.0, 200.0));
+            let (w, h) = (rng.range_f32(4.0, 30.0), rng.range_f32(4.0, 30.0));
+            let e = world.spawn();
+            world.insert(e, Position { x, y });
+            world.insert(
+                e,
+                Body {
+                    kind: BodyKind::Fixed,
+                    fixed_rotation: false,
+                },
+            );
+            world.insert(e, Collider::rect(w, h));
+            boxes.push((e, [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]));
+        }
+        noir_physics::step(&mut world);
+        (world, boxes)
+    };
+    // Nearest entry distance of a ray into the boxes grown by (gx, gy) on each side.
+    let slab = |boxes: &[(noir_core::Entity, [f32; 4])], o: [f32; 2], d: [f32; 2], grow: f32| {
+        let mut best: Option<(noir_core::Entity, f32)> = None;
+        for (e, b) in boxes {
+            let (mut enter, mut exit) = (f32::NEG_INFINITY, f32::INFINITY);
+            for k in 0..2 {
+                let (lo, hi) = (b[k] - grow, b[k + 2] + grow);
+                if d[k] == 0.0 {
+                    if o[k] < lo || o[k] > hi {
+                        enter = f32::INFINITY;
+                    }
+                    continue;
+                }
+                let (t1, t2) = ((lo - o[k]) / d[k], (hi - o[k]) / d[k]);
+                enter = enter.max(t1.min(t2));
+                exit = exit.min(t1.max(t2));
+            }
+            if enter <= exit
+                && (0.0..=400.0).contains(&enter)
+                && best.is_none_or(|(_, t)| enter < t)
+            {
+                best = Some((*e, enter));
+            }
+        }
+        best
+    };
+    let run = || {
+        let (world, boxes) = build();
+        let mut rng = noir_core::Rng::new(11);
+        let (mut results, mut wrong, mut misses, mut hits) = (Vec::new(), Vec::new(), 0, 0);
+        let mut n = 0;
+        while n < 2000 {
+            let o = [rng.range_f32(-20.0, 320.0), rng.range_f32(-20.0, 220.0)];
+            let a = rng.range_f32(0.0, std::f32::consts::TAU);
+            let d = [a.cos(), a.sin()];
+            let cast = n >= 1000;
+            let grow = if cast { 3.0 } else { 0.0 };
+            // Skip starts inside (or touching) a box, where "nearest" is ambiguous.
+            if boxes.iter().any(|(_, b)| {
+                o[0] >= b[0] - grow - 0.5
+                    && o[0] <= b[2] + grow + 0.5
+                    && o[1] >= b[1] - grow - 0.5
+                    && o[1] <= b[3] + grow + 0.5
+            }) {
+                continue;
+            }
+            n += 1;
+            let got = if cast {
+                query::boxcast(&world, o, 6.0, 6.0, d, 400.0)
+            } else {
+                query::raycast(&world, o, d, 400.0)
+            };
+            let want = slab(&boxes, o, d, grow);
+            let ok = match (got, want) {
+                (None, None) => true,
+                (Some(g), Some((e, t))) => {
+                    hits += 1;
+                    // Two boxes can tie for nearest; then the reported one must be hit at that distance too.
+                    let own = boxes
+                        .iter()
+                        .filter(|(b, _)| *b == g.entity)
+                        .find_map(|b| slab(std::slice::from_ref(b), o, d, grow));
+                    (g.distance - t).abs() < 0.05
+                        && (g.entity == e || own.is_some_and(|(_, t2)| (t2 - t).abs() < 0.05))
+                }
+                _ => false,
+            };
+            misses += usize::from(!ok);
+            if !ok && wrong.len() < 3 {
+                wrong.push(format!(
+                    "{} from {o:?} along {d:?}: got {:?}, wanted {want:?}",
+                    if cast { "box cast" } else { "ray" },
+                    got.map(|g| (g.entity, g.distance))
+                ));
+            }
+            results.push(got);
+        }
+        (results, wrong, misses, hits)
+    };
+    let (a, wrong, misses, hits) = run();
+    let (b, ..) = run();
+    let metric = format!(
+        "1,000 rays and 1,000 box casts, {hits} hits: {misses} differ from the exact nearest box; second world {}",
+        if a == b { "identical" } else { "different" }
+    );
+    if !wrong.is_empty() {
+        fail(metric, wrong.join("; "))
+    } else if a != b {
+        fail(
+            metric,
+            "the same queries on the same world must give the same answers.",
+        )
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -214,6 +214,11 @@ fn items() -> Vec<Item> {
             checks::sensors,
         ),
         (
+            "physics.queries",
+            "Raycasts and shape casts return the nearest hit, deterministically",
+            checks::queries,
+        ),
+        (
             "scenes.round_trip",
             "Load, save and load again give the same world and text",
             checks::round_trip,

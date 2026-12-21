@@ -14,6 +14,7 @@
 //! The state dump and hash see bodies only through those components.
 
 pub mod arcade;
+pub mod query;
 pub mod space3d;
 
 use std::collections::BTreeMap;

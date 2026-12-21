@@ -48,11 +48,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Revolute, prismatic and fixed joints hold a hanging chain of 20 links",
         "joints",
     ),
-    (
-        "physics.queries",
-        "Raycasts and shape casts return the nearest hit, deterministically",
-        "a query API",
-    ),
     // Input
     (
         "input.gamepad",

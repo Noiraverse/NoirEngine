@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 61/97** (v0.0.59, release build). See [The exam](#the-exam).
+**Exam score: 62/97** (v0.0.60, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -178,7 +178,7 @@ cargo run --release -p noir_cli -- exam
 | bench | 7/12 | 100,000 moving entities (0.21 ms a frame), 100,000 particles (10.5 ms a frame), frame time (p99 2.5 ms with 10,000 sprites), startup (77 ms), binary size (10.4 MB), export (0.6 s, 10.4 MB), a game window's first frame (0.5 to 0.6 s) |
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
-| physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
+| physics | 7/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors, raycasts and box casts; joints to come |
 | 2d | 8/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, a `Camera2d` follows a target with zoom, bounds and replayable screen shake, point lights shade sprites and tiles, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. |
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |

@@ -82,7 +82,7 @@ An entity needs `Position`, `Body` and `Collider` to take part. Each frame a sce
 7. `bounce` runs the arcade pieces below.
 8. The game's late systems.
 
-Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`.
+Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
 
 Sprites turn with their entity's `Angle`, so a spinning body's sprite spins with it.
 
