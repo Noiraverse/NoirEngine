@@ -29,6 +29,10 @@ Mesh shape=cube color=#d06040
 - `Sky top=#3a6fb0 horizon=#b8cce0 ground=#4a4038` is a gradient (these are the defaults).
 - `Sky file=images/sky.png` uses an equirectangular PNG (twice as wide as tall, straight up at the top row) for both the background and the light. The path is relative to the scene.
 
+## Post effects
+
+`Post` anywhere in a 3D scene turns on a finishing chain. The scene renders in HDR with 4x MSAA, so edges are smooth and light brighter than white keeps its detail. Parts brighter than `threshold` (1 is white) glow by `bloom`, and the image is scaled by `exposure` and tone mapped with the ACES curve. Defaults: `Post exposure=1 bloom=0.05 threshold=1`. `bloom=0` keeps HDR and MSAA without the glow. Without `Post`, colors brighter than white clip to white and edges are not smoothed.
+
 ## Lights
 
 `Light` on an entity with a `Transform` adds a point or spot light there, on top of the sun:

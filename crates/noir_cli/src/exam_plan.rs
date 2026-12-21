@@ -72,11 +72,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "A skinned glTF character plays its animations",
         "skeletal animation",
     ),
-    (
-        "3d.post",
-        "HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA)",
-        "a post-processing chain",
-    ),
     // Physics
     (
         "physics.joints",

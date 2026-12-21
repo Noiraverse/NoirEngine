@@ -114,7 +114,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `3d.culling` | Frustum culling: off-screen objects cost no draw calls | pass (of 10,000 cubes seen from the middle of their grid, 2,584 are drawn, and none of the 2,582 with a corner on screen is culled) |
 | `3d.lod` | Level-of-detail switching by distance | pass (a sphere with a cube LOD at 20 m draws as a sphere from 10 m and as a cube from 30 m) |
 | `3d.skinning` | A skinned glTF character plays its animations | not built |
-| `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | not built |
+| `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | pass (two spheres lit 4x apart clip to 255 and 255 without it, 245 and 253 with; bloom lifts the background beside the bright one from 0 to 61; MSAA gives 20 colors around a tilted cube against 4) |
 | `3d.physics` | 3D box stack and ball pit pass like the 2D ones, deterministically | pass (10 cubes stand within 2.4 cm for 10 s; 500 balls settle in the pit, all inside, 0.4 ms a step; two runs hash the same) |
 | `3d.camera` | Orbit and first-person cameras | pass (an orbit camera following an entity and a first-person camera end where 200 frames of held actions put them, the same on every run) |
 

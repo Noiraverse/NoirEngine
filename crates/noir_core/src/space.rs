@@ -96,6 +96,13 @@ impl SceneComponent for Sky {
 }
 
 crate::scene_component! {
+    /// Turns on post effects for a 3D scene: it renders in HDR with 4x
+    /// MSAA, pixels brighter than `threshold` bloom by `bloom`, and the
+    /// image is scaled by `exposure` and tone mapped (ACES).
+    pub struct Post { exposure: f32 = 1.0, bloom: f32 = 0.05, threshold: f32 = 1.0 }
+}
+
+crate::scene_component! {
     /// Swaps the entity's [`Mesh`] for a cheaper one, a built-in `shape` or
     /// a model `file`, once the camera is farther than `distance` away.
     pub struct Lod { distance: f32 = 20.0, shape: String = "cube", file: String = "" }

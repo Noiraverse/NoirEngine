@@ -304,6 +304,11 @@ fn items() -> Vec<Item> {
             checks::skybox,
         ),
         (
+            "3d.post",
+            "HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA)",
+            checks::post,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

@@ -19,8 +19,10 @@ use noir_core::sample::{BOUNDS, Position};
 pub mod font;
 mod gltf_mesh;
 mod mesh;
+mod post;
 mod sky;
 pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource};
+pub use post::Post;
 pub use sky::Sky;
 pub use wgpu;
 
@@ -227,7 +229,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Light, Lod, Mesh, Sky, Sun, Transform};
+    use noir_core::space::{Camera3d, Light, Lod, Mesh, Post, Sky, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -359,6 +361,15 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         lights,
         shadows,
         sky,
+        post: world
+            .query::<Post>()
+            .into_iter()
+            .next()
+            .map(|(_, p)| post::Post {
+                exposure: p.exposure,
+                bloom: p.bloom,
+                threshold: p.threshold,
+            }),
         meshes,
         instances,
     })
@@ -578,6 +589,8 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     /// Made on the first frame with 3D content.
     meshes: Option<mesh::MeshPass>,
+    /// Made when a 3D scene first asks for post effects.
+    post: Option<post::PostPass>,
     /// Loaded PNGs by path; `None` if the file could not be read.
     images: HashMap<PathBuf, Option<wgpu::BindGroup>>,
     instances: wgpu::Buffer,
@@ -694,6 +707,7 @@ impl Renderer {
             textures: Vec::new(),
             format,
             meshes: None,
+            post: None,
             images: HashMap::new(),
             instances: instance_buffer(device, capacity),
             capacity,
@@ -789,9 +803,29 @@ impl Renderer {
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
         if let Some(f3) = &frame.scene3d {
             let format = self.format;
-            self.meshes
-                .get_or_insert_with(|| mesh::MeshPass::new(device, queue, format))
-                .draw(device, queue, encoder, target, frame.clear, f3);
+            let meshes = self
+                .meshes
+                .get_or_insert_with(|| mesh::MeshPass::new(device, queue, format));
+            match &f3.post {
+                Some(settings) => {
+                    let size = target.texture().size();
+                    let post = self
+                        .post
+                        .get_or_insert_with(|| post::PostPass::new(device, format));
+                    let t = post.targets(device, [size.width, size.height]);
+                    meshes.draw(
+                        device,
+                        queue,
+                        encoder,
+                        &t.msaa,
+                        Some(&t.hdr),
+                        frame.clear,
+                        f3,
+                    );
+                    post.finish(queue, encoder, target, settings);
+                }
+                None => meshes.draw(device, queue, encoder, target, None, frame.clear, f3),
+            }
             // Sprites then draw over the 3D image as a HUD.
             load = wgpu::LoadOp::Load;
         }

@@ -1761,6 +1761,89 @@ pub fn skybox(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A tilted cube and two white spheres, one lit about 4 times brighter
+/// than the other, on black. Rendered without post effects, with them, and
+/// with them but no bloom, to see HDR tone mapping, bloom and MSAA.
+pub fn post(_: &Ctx, _: &str) -> Outcome {
+    let render = |post: &str| -> Result<(Vec<u8>, [[f32; 4]; 4]), String> {
+        let text = format!(
+            "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=8\n{post}\
+             [sun]\nSun x=0.4 y=-0.6 z=-1 ambient=0.2 shadows=false\n\
+             [cube]\nTransform x=-2.5 yaw=30 roll=20\nMesh color=#c0c0c0\n\
+             [dim]\nTransform x=1\nMesh shape=sphere\n[dim_light]\nTransform x=1 z=1.5\nLight intensity=4 range=2\n\
+             [bright]\nTransform x=3\nMesh shape=sphere\n[bright_light]\nTransform x=3 z=1.5\nLight intensity=16 range=2\n"
+        );
+        let s = scene::load(&text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        let frame = noir_render::scene_frame(&s.world, s.view, s.clear);
+        let m = frame.scene3d.as_ref().ok_or("no 3D frame")?.view_proj;
+        let mut o = noir_render::Offscreen::new(640, 360).map_err(|e| e.0)?;
+        Ok((o.render(&frame).map_err(|e| e.0)?, m))
+    };
+    let (plain, with_post, no_bloom) = match (
+        render(""),
+        render("[post]\nPost bloom=0.3\n"),
+        render("[post]\nPost bloom=0\n"),
+    ) {
+        (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return fail("", e),
+    };
+    let m = plain.1;
+    let screen_x = |x: f32| ((m[0][0] * x + m[3][0]) / (m[0][3] * x + m[3][3]) * 0.5 + 0.5) * 640.0;
+    let at = |img: &[u8], x: usize, y: usize| -> [u8; 3] {
+        img[(y * 640 + x) * 4..][..3].try_into().unwrap()
+    };
+    let brightness = |img: &[u8], x: f32| {
+        at(img, screen_x(x) as usize, 180)
+            .into_iter()
+            .max()
+            .unwrap()
+    };
+    let (dim, bright) = (brightness(&plain.0, 1.0), brightness(&plain.0, 3.0));
+    let (dim_hdr, bright_hdr) = (brightness(&with_post.0, 1.0), brightness(&with_post.0, 3.0));
+    // Bloom: the background a little right of the bright sphere's edge.
+    let edge = (400..640)
+        .rev()
+        .find(|&x| at(&plain.0, x, 180)[0] > 100)
+        .unwrap_or(600);
+    let (halo, halo_plain) = (
+        at(&with_post.0, edge + 10, 180)[0],
+        at(&plain.0, edge + 10, 180)[0],
+    );
+    // MSAA: distinct colors around the cube; without it only its faces and the black background.
+    let colors = |img: &[u8]| {
+        let mut set = std::collections::HashSet::new();
+        for y in 120..240 {
+            for x in 120..300 {
+                set.insert(at(img, x, y));
+            }
+        }
+        set.len()
+    };
+    let (aliased, smoothed) = (colors(&plain.0), colors(&no_bloom.0));
+    let metric = format!(
+        "spheres {dim} and {bright} without post effects, {dim_hdr} and {bright_hdr} with; \
+         background beside the bright one {halo_plain} without bloom, {halo} with; \
+         {aliased} colors around the cube without MSAA, {smoothed} with"
+    );
+    let mut problems = Vec::new();
+    if dim_hdr >= bright_hdr {
+        problems.push(
+            "in HDR the brighter sphere should stay brighter instead of both clipping to white",
+        );
+    }
+    if halo < halo_plain + 5 {
+        problems.push("bloom should spill light past the bright sphere's edge");
+    }
+    if smoothed < aliased * 3 {
+        problems.push("MSAA should blend the cube's edges into the background");
+    }
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

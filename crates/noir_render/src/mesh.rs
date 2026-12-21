@@ -46,6 +46,8 @@ pub struct Frame3d {
     /// What shows behind the meshes and lights them; `None` keeps the
     /// frame's clear color and white ambient light.
     pub sky: Option<Sky>,
+    /// HDR, bloom, tone mapping and MSAA, when the scene asks for them.
+    pub post: Option<crate::post::Post>,
 }
 
 /// How many cascades the sun's shadow map has.
@@ -133,6 +135,11 @@ pub(crate) struct MeshPass {
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
+    /// Mesh and sky pipelines for the HDR target with 4x MSAA, made when
+    /// a scene first asks for post effects.
+    hdr_pipelines: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     shadow_view: wgpu::TextureView,
     shadow_sampler: wgpu::Sampler,
@@ -148,7 +155,8 @@ pub(crate) struct MeshPass {
     instances: wgpu::Buffer,
     capacity: u64,
     meshes: HashMap<MeshSource, Option<GpuMesh>>,
-    depth: Option<(wgpu::TextureView, [u32; 2])>,
+    /// The depth buffer, with the size and sample count it was made for.
+    depth: Option<(wgpu::TextureView, [u32; 2], u32)>,
 }
 
 impl MeshPass {
@@ -163,18 +171,7 @@ impl MeshPass {
                 concat!(include_str!("transform.wgsl"), include_str!("mesh.wgsl")).into(),
             ),
         });
-        let vertex_buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3],
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Instance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4],
-            }),
-        ];
+        let vertex_buffers = vertex_layouts();
         let uniform = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -311,40 +308,6 @@ impl MeshPass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &vertex_buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("mesh globals"),
             size: size_of::<Globals>() as u64,
@@ -379,41 +342,15 @@ impl MeshPass {
             &blank,
             &sky_sampler,
         );
-        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sky"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_sky"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_sky"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let (pipeline, sky_pipeline) =
+            scene_pipelines(device, &shader, &pipeline_layout, format, 1);
         MeshPass {
             pipeline,
             shadow_pipeline,
             sky_pipeline,
+            hdr_pipelines: None,
+            shader,
+            pipeline_layout,
             cascades,
             layout,
             shadow_view,
@@ -430,19 +367,36 @@ impl MeshPass {
         }
     }
 
-    /// Records a pass that clears color and depth and draws `frame`.
+    /// Records a pass that clears color and depth and draws `frame`. With
+    /// `resolve`, `target` is a 4x multisampled HDR texture resolved into it.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
+        resolve: Option<&wgpu::TextureView>,
         clear: [f32; 4],
         frame: &Frame3d,
     ) {
         let size = target.texture().size();
         let size = [size.width, size.height];
-        if self.depth.as_ref().is_none_or(|(_, s)| *s != size) {
+        let samples = target.texture().sample_count();
+        if resolve.is_some() && self.hdr_pipelines.is_none() {
+            self.hdr_pipelines = Some(scene_pipelines(
+                device,
+                &self.shader,
+                &self.pipeline_layout,
+                crate::post::HDR,
+                samples,
+            ));
+        }
+        if self
+            .depth
+            .as_ref()
+            .is_none_or(|(_, s, n)| *s != size || *n != samples)
+        {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
                 size: wgpu::Extent3d {
@@ -451,14 +405,14 @@ impl MeshPass {
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
                 format: DEPTH,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
-            self.depth = Some((texture.create_view(&Default::default()), size));
+            self.depth = Some((texture.create_view(&Default::default()), size, samples));
         }
         for source in &frame.meshes {
             if !self.meshes.contains_key(source) {
@@ -559,10 +513,14 @@ impl MeshPass {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: resolve,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                    store: wgpu::StoreOp::Store,
+                    store: if resolve.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -578,11 +536,15 @@ impl MeshPass {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.group, &[]);
+        let (mesh, sky) = match (&self.hdr_pipelines, resolve) {
+            (Some((m, s)), Some(_)) => (m, s),
+            _ => (&self.pipeline, &self.sky_pipeline),
+        };
         if frame.sky.is_some() {
-            pass.set_pipeline(&self.sky_pipeline);
+            pass.set_pipeline(sky);
             pass.draw(0..3, 0..1);
         }
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(mesh);
         self.draw_instances(&mut pass, frame, &order);
     }
 
@@ -662,6 +624,108 @@ impl MeshPass {
             start = end;
         }
     }
+}
+
+/// The sky and mesh pipelines for one color format and sample count.
+fn scene_pipelines(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    samples: u32,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    let mesh = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("mesh"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &vertex_layouts(),
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sky"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_sky"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_sky"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (mesh, sky)
+}
+
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3];
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4];
+
+fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRS,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<Instance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE_ATTRS,
+        }),
+    ]
 }
 
 fn bind(
