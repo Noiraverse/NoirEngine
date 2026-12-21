@@ -3873,6 +3873,108 @@ pub fn golden_images(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A 320x180 scene with a camera moved 40 units right, a green 20x20
+/// square in the world and four anchored HUD boxes, rendered at 480x360
+/// (4:3), 640x360 (16:9) and 840x360 (21:9). At each size the square must
+/// stay square, sit where the camera puts it, and every box must be at
+/// its screen edge.
+pub fn ui_layout(_: &Ctx, _: &str) -> Outcome {
+    let text = "noir-scene 1\nview 320 180\nclear #000000\n\
+        [cam]\nCamera2d x=200 y=90\n\
+        [square]\nPosition x=160 y=90\nSprite w=20 h=20 color=#00ff00\n\
+        [top_left]\nSprite w=8 h=8 color=#ff0000\nAnchor x=0 y=0 dx=10 dy=10\n\
+        [top_right]\nSprite w=8 h=8 color=#0000ff\nAnchor x=1 y=0 dx=-10 dy=10\n\
+        [bottom]\nSprite w=8 h=8 color=#ffff00\nAnchor x=0.5 y=1 dy=-10\n\
+        [right]\nSprite w=8 h=8 color=#ff00ff\nAnchor x=1 y=0.5 dx=-10\n";
+    let scene = match scene::load(text, &game::registry(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let mut wrong = Vec::new();
+    let mut squares = Vec::new();
+    for (w, h, name) in [
+        (480u32, 360u32, "4:3"),
+        (640, 360, "16:9"),
+        (840, 360, "21:9"),
+    ] {
+        let aspect = w as f32 / h as f32;
+        let frame = noir_render::scene_frame_fit(
+            &scene.world,
+            scene.view,
+            scene.clear,
+            std::path::Path::new("."),
+            aspect,
+        );
+        let px = match noir_render::Offscreen::new(w, h).and_then(|mut o| o.render(&frame)) {
+            Ok(p) => p,
+            Err(e) => return fail("", e.0),
+        };
+        let at = |x: f32, y: f32| -> [u8; 3] {
+            let (x, y) = ((x as u32).min(w - 1), (y as u32).min(h - 1));
+            let i = ((y * w + x) * 4) as usize;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        // Pixels per view unit, once the view is fitted to this shape.
+        let screen = noir_render::fit(scene.view, aspect);
+        let s = w as f32 / screen[0];
+        let (sw, sh) = (screen[0], screen[1]);
+        for (label, x, y, want) in [
+            ("top-left", 10.0, 10.0, [255, 0, 0]),
+            ("top-right", sw - 10.0, 10.0, [0, 0, 255]),
+            ("bottom", sw / 2.0, sh - 10.0, [255, 255, 0]),
+            ("right", sw - 10.0, sh / 2.0, [255, 0, 255]),
+        ] {
+            let got = at(x * s, y * s);
+            if got != want {
+                wrong.push(format!(
+                    "{name} {label}: {got:?} at ({:.0}, {:.0})",
+                    x * s,
+                    y * s
+                ));
+            }
+        }
+        // The square: 20 units wide and tall, its center 40 units left of the
+        // screen's center because the camera looks 40 units right.
+        let green: Vec<(u32, u32)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(x as f32, y as f32) == [0, 255, 0])
+            .collect();
+        let span = |f: fn(&(u32, u32)) -> u32| {
+            let (lo, hi) = (green.iter().map(f).min(), green.iter().map(f).max());
+            lo.zip(hi).map(|(lo, hi)| (lo, hi - lo + 1))
+        };
+        match (span(|p| p.0), span(|p| p.1)) {
+            (Some((x0, gw)), Some((_, gh))) => {
+                let cx = x0 as f32 + gw as f32 / 2.0;
+                let want_cx = w as f32 / 2.0 - 40.0 * s;
+                squares.push(format!("{name} {gw}x{gh}"));
+                if gw.abs_diff(gh) > 1 || (gw as f32 - 20.0 * s).abs() > 1.5 {
+                    wrong.push(format!(
+                        "{name}: the square is {gw}x{gh} pixels, wanted {0:.0}x{0:.0}",
+                        20.0 * s
+                    ));
+                }
+                if (cx - want_cx).abs() > 1.5 {
+                    wrong.push(format!(
+                        "{name}: the square's center is at x {cx:.0}, wanted {want_cx:.0}"
+                    ));
+                }
+            }
+            _ => wrong.push(format!("{name}: the square is missing")),
+        }
+    }
+    let metric = format!(
+        "squares {}; {} problems with 12 HUD boxes and 3 squares",
+        squares.join(", "),
+        wrong.len()
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -21,7 +21,19 @@ Camera2d target=hero follow=0.2 zoom=2 left=0 top=0 right=640 bottom=180
 | `shake` | jolts the view by up to this many units, then fades | 0 |
 | `fade` | how fast `shake` drops, in units a second | 8 |
 
-A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4.0`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite, so a HUD has to follow it too.
+A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4.0`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite. For a HUD, anchor it to the screen instead (below).
+
+## HUD and screen shape
+
+A window of any shape shows the whole `view`, never stretched: a wider window widens the view, a taller one makes it taller, both centered on the scene. `Anchor` pins an entity's sprite or text to the screen, so the camera doesn't move it and it draws over everything:
+
+```
+[score]
+Text text="SCORE 0" size=2 color=#ffffff
+Anchor x=0 y=0 dx=40 dy=10
+```
+
+`x` and `y` pick the point on the screen, 0 to 1 from the left and top edge: `x=1 y=0` is the top-right corner and `x=0.5 y=1` the middle of the bottom edge. `dx` and `dy` offset it in view units. The entity needs no `Position`. Anchored items keep to their edges at 4:3, 16:9 and 21:9, and zooming the camera leaves their size alone.
 
 ## Lights
 

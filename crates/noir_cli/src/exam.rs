@@ -279,6 +279,11 @@ fn items() -> Vec<Item> {
             checks::queries,
         ),
         (
+            "ui.layout",
+            "Anchored layout that keeps working at 4:3, 16:9 and 21:9",
+            checks::ui_layout,
+        ),
+        (
             "scenes.round_trip",
             "Load, save and load again give the same world and text",
             checks::round_trip,

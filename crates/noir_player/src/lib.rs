@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use noir_core::{Schedule, World, sample, scene};
-use noir_render::{Frame, Gpu, Renderer, sample_frame, scene_frame, wgpu};
+use noir_render::{Frame, Gpu, Renderer, sample_frame, wgpu};
 use web_time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, TouchPhase, WindowEvent};
@@ -76,18 +76,21 @@ impl Game {
     /// The frame to draw, widened so it fills a `width`x`height` screen
     /// without stretching.
     fn frame(&self, width: u32, height: u32) -> Frame {
-        let mut f = match self.scene {
-            None => sample_frame(&self.world),
-            Some((view, clear)) => scene_frame(&self.world, view, clear),
-        };
-        let [vw, vh] = f.camera.view_size;
-        let aspect = width as f32 / height as f32;
-        if aspect > vw / vh {
-            f.camera.view_size[0] = vh * aspect;
-        } else {
-            f.camera.view_size[1] = vw / aspect;
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        match self.scene {
+            None => {
+                let mut f = sample_frame(&self.world);
+                f.camera.view_size = noir_render::fit(f.camera.view_size, aspect);
+                f
+            }
+            Some((view, clear)) => noir_render::scene_frame_fit(
+                &self.world,
+                view,
+                clear,
+                std::path::Path::new("."),
+                aspect,
+            ),
         }
-        f
     }
 }
 

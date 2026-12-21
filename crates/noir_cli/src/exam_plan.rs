@@ -21,11 +21,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "a UI system",
     ),
     (
-        "ui.layout",
-        "Anchored layout that keeps working at 4:3, 16:9 and 21:9",
-        "UI layout",
-    ),
-    (
         "ui.fonts",
         "TTF fonts with fallback for missing characters",
         "font loading",

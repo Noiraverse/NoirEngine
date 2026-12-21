@@ -200,10 +200,37 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
     scene_frame_in(world, view, clear, Path::new("."))
 }
 
+/// `view` widened or made taller until its width over height is `aspect`,
+/// so it fills a screen of that shape without stretching or cutting.
+pub fn fit(view: [f32; 2], aspect: f32) -> [f32; 2] {
+    if !(aspect.is_finite() && aspect > 0.0) || view[1] <= 0.0 {
+        return view;
+    }
+    if aspect > view[0] / view[1] {
+        [view[1] * aspect, view[1]]
+    } else {
+        [view[0], view[0] / aspect]
+    }
+}
+
 /// [`scene_frame`] for a scene in `dir`, which `Image` files are relative to.
 pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
+    scene_frame_fit(world, view, clear, dir, view[0] / view[1])
+}
+
+/// [`scene_frame_in`] for a screen whose width over height is `aspect`:
+/// the view is widened or made taller to fit (see [`fit`]), and anchored
+/// entities are placed against the screen's edges.
+pub fn scene_frame_fit(
+    world: &World,
+    view: [f32; 2],
+    clear: [u8; 4],
+    dir: &Path,
+    aspect: f32,
+) -> Frame {
+    use noir_core::components::Anchor;
     let mut images: Vec<PathBuf> = Vec::new();
-    let camera = camera2d(world, view);
+    let camera = camera2d(world, view, aspect);
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
         world,
@@ -220,15 +247,10 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
     // Draw-order keys, only when some entity has a Layer.
     let mut keys: Vec<(f32, f32)> = Vec::new();
     let first = sprites.len();
-    for (e, s) in world.query::<SpriteComponent>() {
-        let Some(p) = world.get::<Position>(e) else {
-            continue;
-        };
-        let mut sprite = Sprite::rect(
-            [p.x - s.w / 2.0, p.y - s.h / 2.0],
-            [s.w, s.h],
-            linear(s.color),
-        );
+    // An entity's sprite, `scale` times its size, centered on `at`.
+    let mut make = |e, s: &SpriteComponent, at: [f32; 2], scale: f32| {
+        let (w, h) = (s.w * scale, s.h * scale);
+        let mut sprite = Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color));
         if let Some(img) = world
             .get::<noir_core::components::Image>(e)
             .filter(|i| !i.file.is_empty())
@@ -244,6 +266,16 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         if let Some(a) = world.get::<noir_core::components::Angle>(e) {
             sprite.angle = a.0;
         }
+        sprite
+    };
+    for (e, s) in world.query::<SpriteComponent>() {
+        let Some(p) = world.get::<Position>(e) else {
+            continue;
+        };
+        if world.get::<Anchor>(e).is_some() {
+            continue;
+        }
+        let mut sprite = make(e, s, [p.x, p.y], 1.0);
         sprite.lit = true;
         if layered {
             let l = world
@@ -283,11 +315,39 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
     }
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
+        if world.get::<Anchor>(e).is_some() {
+            continue;
+        }
         if let Some(p) = world.get::<Position>(e) {
             sprites.extend(font::text_sprites(
                 &t.text,
                 [p.x, p.y],
                 t.size,
+                linear(t.color),
+            ));
+        }
+    }
+    // Anchored entities draw last, over everything, placed on the screen:
+    // the view fitted to the screen's shape, mapped onto the camera.
+    let screen = fit(view, aspect);
+    let scale = camera.view_size[0] / screen[0];
+    let origin = [
+        camera.center[0] - camera.view_size[0] / 2.0,
+        camera.center[1] - camera.view_size[1] / 2.0,
+    ];
+    for (e, a) in world.query::<Anchor>() {
+        let at = [
+            origin[0] + (a.x * screen[0] + a.dx) * scale,
+            origin[1] + (a.y * screen[1] + a.dy) * scale,
+        ];
+        if let Some(s) = world.get::<SpriteComponent>(e) {
+            sprites.push(make(e, s, at, scale));
+        }
+        if let Some(t) = world.get::<TextComponent>(e) {
+            sprites.extend(font::text_sprites(
+                &t.text,
+                at,
+                t.size * scale,
                 linear(t.color),
             ));
         }
@@ -561,7 +621,7 @@ fn lights2d(world: &World, center: [f32; 2]) -> Option<Lights2d> {
 }
 
 /// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
-fn camera2d(world: &World, view: [f32; 2]) -> Camera2d {
+fn camera2d(world: &World, view: [f32; 2], aspect: f32) -> Camera2d {
     let Some((_, c)) = world
         .query::<noir_core::components::Camera2d>()
         .into_iter()
@@ -569,10 +629,10 @@ fn camera2d(world: &World, view: [f32; 2]) -> Camera2d {
     else {
         return Camera2d {
             center: [view[0] / 2.0, view[1] / 2.0],
-            view_size: view,
+            view_size: fit(view, aspect),
         };
     };
-    let size = view.map(|v| v / c.zoom.max(1e-3));
+    let size = fit(view, aspect).map(|v| v / c.zoom.max(1e-3));
     // Keep the view inside the bounds, or centered on them when it is bigger.
     let clamp = |at: f32, lo: f32, hi: f32, len: f32| {
         if hi <= lo {

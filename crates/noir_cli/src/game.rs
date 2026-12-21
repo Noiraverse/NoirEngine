@@ -11,7 +11,7 @@ use noir_core::replay::{Divergence, Runner};
 use noir_core::sample::{self, Position, Velocity};
 use noir_core::scene::{self, Registry};
 use noir_core::{Schedule, World};
-use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame_in, write_png};
+use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame_fit, write_png};
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
@@ -142,15 +142,28 @@ impl Content {
 
     /// What to draw for `world`.
     pub fn frame(&self, world: &World) -> Frame {
+        let [w, h] = self.view();
+        self.frame_at(world, w / h)
+    }
+
+    /// The frame for a screen whose width over height is `aspect`: the view
+    /// widens or grows taller to fill it, and anchored entities move to its
+    /// edges.
+    pub fn frame_at(&self, world: &World, aspect: f32) -> Frame {
         match self {
-            Content::Sample => sample_frame(world),
+            Content::Sample => {
+                let mut f = sample_frame(world);
+                f.camera.view_size = noir_render::fit(f.camera.view_size, aspect);
+                f
+            }
             Content::Scene {
                 view, clear, path, ..
-            } => scene_frame_in(
+            } => scene_frame_fit(
                 world,
                 *view,
                 *clear,
                 path.parent().unwrap_or(Path::new(".")),
+                aspect,
             ),
         }
     }

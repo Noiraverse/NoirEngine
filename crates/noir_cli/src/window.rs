@@ -229,7 +229,8 @@ impl App<'_> {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
-        let frame = self.game.content.frame(&self.game.world);
+        let aspect = gfx.config.width.max(1) as f32 / gfx.config.height.max(1) as f32;
+        let frame = self.game.content.frame_at(&self.game.world, aspect);
         gfx.renderer
             .draw(&gfx.gpu.device, &gfx.gpu.queue, &mut encoder, &view, &frame);
         gfx.gpu.queue.submit([encoder.finish()]);
@@ -360,11 +361,16 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 self.game.button(label, state == ElementState::Pressed);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                // The view stretches over the whole window.
+                // The view is fitted to the window's shape and centered in it.
                 if let Some(gfx) = &self.gfx {
                     let view = self.game.content.view();
-                    let x = position.x as f32 / gfx.config.width.max(1) as f32 * view[0];
-                    let y = position.y as f32 / gfx.config.height.max(1) as f32 * view[1];
+                    let (w, h) = (
+                        gfx.config.width.max(1) as f32,
+                        gfx.config.height.max(1) as f32,
+                    );
+                    let screen = noir_render::fit(view, w / h);
+                    let x = position.x as f32 / w * screen[0] - (screen[0] - view[0]) / 2.0;
+                    let y = position.y as f32 / h * screen[1] - (screen[1] - view[1]) / 2.0;
                     self.game.pointer(x, y);
                 }
             }

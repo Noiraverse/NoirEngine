@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 78/97** (v0.0.79, release build). See [The exam](#the-exam).
+**Exam score: 79/97** (v0.0.80, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -185,7 +185,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 4/4 | key bindings in scenes, press, hold and release, the mouse in world units, gamepad buttons and sticks, all recorded in replays, and player rebinding that saves |
-| ui | 0/3 | not built yet |
+| ui | 1/3 | HUDs anchored to the screen edges at 4:3, 16:9 and 21:9, with the view fitted to the window instead of stretched; widgets and TTF fonts to come |
 | assets | 3/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs; glTF sample models to come |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 5/6 | the MCP server, golden screenshots for every exam game, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); docs coverage to come |

@@ -56,6 +56,18 @@ crate::scene_component! {
 }
 
 crate::scene_component! {
+    /// Pins the entity's sprite or text to the screen instead of the world,
+    /// for HUDs and menus: the camera doesn't move it and it draws over
+    /// everything. `x` and `y` pick the point on the screen, 0 to 1 from the
+    /// left and top edge (0.5 is the middle, 1 the right or bottom edge),
+    /// and `dx`, `dy` offset it in view units. The screen is the scene's view
+    /// widened (or made taller) to the window's shape, so a HUD stays at its
+    /// edge at 4:3, 16:9 or 21:9. The entity's `Position` is ignored.
+    #[derive(Copy)]
+    pub struct Anchor { x: f32 = 0.5, y: f32 = 0.5, dx: f32 = 0.0, dy: f32 = 0.0 }
+}
+
+crate::scene_component! {
     /// The 2D view. It centers on (`x`, `y`), or chases the entity named
     /// `target`, closing `follow` of the distance each frame (1 snaps).
     /// `zoom` 2 shows things twice as big. When `right` > `left` (and

@@ -140,7 +140,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `ui.widgets` | Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad | not built |
-| `ui.layout` | Anchored layout that keeps working at 4:3, 16:9 and 21:9 | not built |
+| `ui.layout` | Anchored layout that keeps working at 4:3, 16:9 and 21:9 | pass (four anchored boxes sit at their edges at 480x360, 640x360 and 840x360; a world square stays square and where the moved camera puts it) |
 | `ui.fonts` | TTF fonts with fallback for missing characters | not built |
 
 #### assets

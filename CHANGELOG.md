@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.80
+
+Fit the view to the window's shape instead of stretching it, and add `Anchor`, which pins a sprite or text to a screen edge for HUDs.
+
 ## v0.0.79
 
 Keep golden screenshots for every exam game and compare fresh ones against them in the exam. `NOIR_BLESS=1` writes new ones.
