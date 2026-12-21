@@ -294,6 +294,11 @@ fn items() -> Vec<Item> {
             checks::lod,
         ),
         (
+            "3d.shadows",
+            "Shadow maps with cascades for the directional light",
+            checks::shadows,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

@@ -1,5 +1,5 @@
-//! The 3D pass: instanced meshes with depth testing, a perspective camera
-//! and one directional light. Built-in shapes need no files; glTF comes later.
+//! The 3D pass: instanced meshes with depth testing, a perspective camera,
+//! a sun with cascaded shadow maps, and point and spot lights.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,7 +39,28 @@ pub struct Frame3d {
     pub lights: Vec<GpuLight>,
     pub meshes: Vec<MeshSource>,
     pub instances: Vec<MeshInstance>,
+    /// The sun's shadow cascades, or `None` with shadows off.
+    pub shadows: Option<Shadows>,
 }
+
+/// How many cascades the sun's shadow map has.
+pub const CASCADES: usize = 3;
+
+/// The sun's shadow cascades: near ones are sharp, far ones cover more.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadows {
+    /// Light-space projection times view for each cascade, column-major.
+    pub view_proj: [[[f32; 4]; 4]; CASCADES],
+    /// How far from the camera each cascade reaches.
+    pub splits: [f32; CASCADES],
+    /// One shadow-map texel's size in world units, per cascade.
+    pub texel: [f32; CASCADES],
+    /// The camera position the splits are measured from.
+    pub eye: [f32; 3],
+}
+
+/// Width and height of each cascade's shadow map.
+pub const SHADOW_SIZE: u32 = 2048;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -82,6 +103,11 @@ struct Globals {
     /// x: how many of `lights` are used.
     count: [u32; 4],
     lights: [GpuLight; MAX_LIGHTS],
+    cascades: [[[f32; 4]; 4]; CASCADES],
+    /// Split distances, then 1 when shadows are on.
+    splits: [f32; 4],
+    texel: [f32; 4],
+    eye: [f32; 4],
 }
 
 struct GpuMesh {
@@ -94,6 +120,9 @@ pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub(crate) struct MeshPass {
     pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    /// One layer view, uniform buffer and bind group per cascade.
+    cascades: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
     globals: wgpu::Buffer,
     group: wgpu::BindGroup,
     instances: wgpu::Buffer,
@@ -106,20 +135,136 @@ impl MeshPass {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mesh.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("mesh.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("transform.wgsl"), include_str!("mesh.wgsl")).into(),
+            ),
+        });
+        let vertex_buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4],
+            }),
+        ];
+        let uniform = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let shadow_map = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow map"),
+            size: wgpu::Extent3d {
+                width: SHADOW_SIZE,
+                height: SHADOW_SIZE,
+                depth_or_array_layers: CASCADES as u32,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow cascade"),
+            entries: &[uniform(0)],
+        });
+        let cascades = (0..CASCADES as u32)
+            .map(|layer| {
+                let view = shadow_map.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("shadow cascade"),
+                    size: 64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("shadow cascade"),
+                    layout: &shadow_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                (view, buffer, group)
+            })
+            .collect();
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shadow.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("transform.wgsl"), include_str!("shadow.wgsl")).into(),
+            ),
+        });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("shadow"),
+                    bind_group_layouts: &[Some(&shadow_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &shadow_shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &vertex_buffers,
+            },
+            // Both faces cast, so planes and open models shadow from either side.
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mesh globals"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                uniform(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
@@ -133,18 +278,7 @@ impl MeshPass {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: Default::default(),
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3],
-                    }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Instance>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4],
-                    }),
-                ],
+                buffers: &vertex_buffers,
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: Some(wgpu::Face::Back),
@@ -180,13 +314,38 @@ impl MeshPass {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh globals"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_map.create_view(
+                        &wgpu::TextureViewDescriptor {
+                            dimension: Some(wgpu::TextureViewDimension::D2Array),
+                            ..Default::default()
+                        },
+                    )),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&device.create_sampler(
+                        &wgpu::SamplerDescriptor {
+                            label: Some("shadow"),
+                            mag_filter: wgpu::FilterMode::Linear,
+                            min_filter: wgpu::FilterMode::Linear,
+                            compare: Some(wgpu::CompareFunction::LessEqual),
+                            ..Default::default()
+                        },
+                    )),
+                },
+            ],
         });
         MeshPass {
             pipeline,
+            shadow_pipeline,
+            cascades,
             globals,
             group,
             instances: instance_buffer(device, 256),
@@ -240,11 +399,16 @@ impl MeshPass {
             &self.globals,
             0,
             bytemuck::bytes_of(&{
+                let s = frame.shadows;
                 let mut g = Globals {
                     view_proj: frame.view_proj,
                     light: frame.light,
                     count: [frame.lights.len().min(MAX_LIGHTS) as u32, 0, 0, 0],
                     lights: [GpuLight::default(); MAX_LIGHTS],
+                    cascades: s.map_or([[[0.0; 4]; 4]; CASCADES], |s| s.view_proj),
+                    splits: s.map_or([0.0; 4], |s| [s.splits[0], s.splits[1], s.splits[2], 1.0]),
+                    texel: s.map_or([0.0; 4], |s| [s.texel[0], s.texel[1], s.texel[2], 0.0]),
+                    eye: s.map_or([0.0; 4], |s| [s.eye[0], s.eye[1], s.eye[2], 1.0]),
                 };
                 for (slot, l) in g.lights.iter_mut().zip(&frame.lights) {
                     *slot = *l;
@@ -269,6 +433,30 @@ impl MeshPass {
         }
         if !data.is_empty() {
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
+        }
+
+        if let Some(s) = &frame.shadows {
+            for ((view, buffer, group), m) in self.cascades.iter().zip(&s.view_proj) {
+                queue.write_buffer(buffer, 0, bytemuck::cast_slice(m));
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow cascade"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.shadow_pipeline);
+                pass.set_bind_group(0, group, &[]);
+                self.draw_instances(&mut pass, frame, &order);
+            }
         }
 
         let [r, g, b, a] = clear.map(f64::from);
@@ -297,6 +485,16 @@ impl MeshPass {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
+        self.draw_instances(&mut pass, frame, &order);
+    }
+
+    /// One draw call per mesh, over the instance buffer sorted by mesh.
+    fn draw_instances(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        frame: &Frame3d,
+        order: &[&MeshInstance],
+    ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut start = 0;
         while start < order.len() {

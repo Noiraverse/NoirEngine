@@ -298,6 +298,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         };
         // Bounding sphere of each built-in shape at scale 1.
         // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
+        // shortcut: shadow casters outside the view are culled too, so their shadows can pop in at the screen edge; cull per cascade when that shows.
         let radius = match (file.is_empty(), shape) {
             (true, "cube") => Some(0.867),
             (true, "sphere") => Some(0.5),
@@ -335,13 +336,78 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             }
         })
         .collect();
+    let shadows = sun
+        .shadows
+        .then(|| shadow_cascades(cam, view[0] / view[1], look, -toward));
     Some(Frame3d {
         view_proj: view_proj.to_cols_array_2d(),
         light: [toward.x, toward.y, toward.z, sun.ambient],
         lights,
+        shadows,
         meshes,
         instances,
     })
+}
+
+/// Fits each shadow cascade around a slice of the camera's view: from the
+/// near plane out to that cascade's split, so it covers every point whose
+/// distance from the camera picks it.
+fn shadow_cascades(
+    cam: &noir_core::space::Camera3d,
+    aspect: f32,
+    look: glam::Mat4,
+    shine: glam::Vec3,
+) -> mesh::Shadows {
+    use glam::{Mat4, Vec3};
+    use mesh::{CASCADES, SHADOW_SIZE};
+    let reach = cam.far.min(100.0);
+    let splits = [reach * 0.1, reach * 0.3, reach];
+    let to_world = look.inverse();
+    let tan_y = (cam.fov.to_radians() / 2.0).tan();
+    let tan_x = tan_y * aspect;
+    let up = if shine.y.abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    let mut out = mesh::Shadows {
+        view_proj: [[[0.0; 4]; 4]; CASCADES],
+        splits,
+        texel: [0.0; CASCADES],
+        eye: [cam.x, cam.y, cam.z],
+    };
+    for (i, &far) in splits.iter().enumerate() {
+        let corners: Vec<Vec3> = [cam.near, far]
+            .into_iter()
+            .flat_map(|z| {
+                [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(sx, sy)| {
+                    to_world.transform_point3(Vec3::new(sx * tan_x * z, sy * tan_y * z, -z))
+                })
+            })
+            .collect();
+        let center = corners.iter().sum::<Vec3>() / corners.len() as f32;
+        // Rounded up so the cascade's size, and so its texel grid, holds still as the camera turns.
+        let radius = (corners
+            .iter()
+            .map(|c| c.distance(center))
+            .fold(0.0, f32::max)
+            * 16.0)
+            .ceil()
+            / 16.0;
+        // Starts well behind the slice, so casters between it and the sun still cast.
+        let back = radius + 100.0;
+        let view = Mat4::look_at_rh(center - shine * back, center, up);
+        let mut proj = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, back + radius);
+        // Snap to whole texels so shadow edges don't shimmer as the camera moves.
+        let half = SHADOW_SIZE as f32 / 2.0;
+        let origin = (proj * view).w_axis.truncate().truncate() * half;
+        let snap = (origin.round() - origin) / half;
+        proj.w_axis.x += snap.x;
+        proj.w_axis.y += snap.y;
+        out.view_proj[i] = (proj * view).to_cols_array_2d();
+        out.texel[i] = 2.0 * radius / SHADOW_SIZE as f32;
+    }
+    out
 }
 
 /// One sprite per drawn tile of every tilemap, skipping tiles outside the view.

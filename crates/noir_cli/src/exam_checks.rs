@@ -1640,6 +1640,60 @@ pub fn lod(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Three cubes float over a white floor at 9, 21 and 58 m from the camera,
+/// one in each shadow cascade, with the sun shining down at 45 degrees.
+/// The floor where each shadow falls should be darker than the floor the
+/// same distance away on the sunny side.
+pub fn shadows(_: &Ctx, _: &str) -> Outcome {
+    let text = "noir-scene 1\nview 320 180\nclear #000000\n\
+                [camera]\nCamera3d x=0 y=6 z=8 tx=0 ty=0 tz=-10\n[sun]\nSun x=1 y=-1 z=0 ambient=0.3\n\
+                [floor]\nTransform scale=200\nMesh shape=plane color=#ffffff\n\
+                [near]\nTransform y=1.5 z=2\nMesh\n[mid]\nTransform y=1.5 z=-12\nMesh\n\
+                [far]\nTransform y=3 z=-50 scale=2\nMesh\n";
+    let s = match scene::load(text, &game::registry(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let frame = noir_render::scene_frame(&s.world, s.view, s.clear);
+    let Some(m) = frame.scene3d.as_ref().map(|f| f.view_proj) else {
+        return fail("", "the scene drew no 3D frame.");
+    };
+    let px = match noir_render::Offscreen::new(640, 360).and_then(|mut o| o.render(&frame)) {
+        Ok(px) => px,
+        Err(e) => return fail("", e.0),
+    };
+    // The red channel of the pixel showing world point (x, 0, z).
+    let floor = |x: f32, z: f32| {
+        let c: Vec<f32> = (0..4)
+            .map(|r| m[0][r] * x + m[2][r] * z + m[3][r])
+            .collect();
+        let (sx, sy) = (
+            (c[0] / c[3] * 0.5 + 0.5) * 640.0,
+            (0.5 - c[1] / c[3] * 0.5) * 360.0,
+        );
+        px[(sy as usize * 640 + sx as usize) * 4]
+    };
+    // Each cube's shadow lands as far along +x as the cube is high.
+    let pairs: Vec<(u8, u8)> = [(1.5, 2.0), (1.5, -12.0), (3.0, -50.0)]
+        .iter()
+        .map(|&(h, z)| (floor(h, z), floor(-h - 2.0, z)))
+        .collect();
+    let metric = pairs
+        .iter()
+        .zip(["near", "middle", "far"])
+        .map(|((dark, lit), name)| format!("{name} cascade: shadow {dark}, sunlit {lit}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if pairs.iter().all(|(dark, lit)| *dark + 40 < *lit) {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "each cube should cast a visible shadow, in every cascade.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

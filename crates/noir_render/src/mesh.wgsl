@@ -16,20 +16,37 @@ struct Globals {
     light: vec4<f32>,
     count: vec4<u32>,
     lights: array<Light, 8>,
+    // The sun's shadow cascades: light-space matrices, how far from the
+    // camera each reaches (w: 1 when shadows are on), and the size of one
+    // shadow-map texel in meters.
+    cascades: array<mat4x4<f32>, 3>,
+    splits: vec4<f32>,
+    texel: vec4<f32>,
+    eye: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
+@group(0) @binding(1) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(2) var shadow_sampler: sampler_comparison;
 
-struct In {
-    @location(0) pos: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(7) tint: vec3<f32>,
-    // Translation and uniform scale.
-    @location(2) at: vec4<f32>,
-    // Yaw, pitch and roll in radians.
-    @location(3) rot: vec3<f32>,
-    @location(4) color: vec4<f32>,
-};
+// 1 where the sun reaches this point, 0 in shadow, soft at edges.
+fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (g.splits.w < 0.5) {
+        return 1.0;
+    }
+    let d = distance(world, g.eye.xyz);
+    if (d > g.splits.z) {
+        return 1.0;
+    }
+    var c = 0u;
+    if (d > g.splits.x) { c = 1u; }
+    if (d > g.splits.y) { c = 2u; }
+    // Nudge along the normal by a texel and a half so flat surfaces don't shadow themselves.
+    let p = g.cascades[c] * vec4<f32>(world + n * g.texel[c] * 1.5, 1.0);
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, c, p.z - 0.001);
+}
+
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -37,17 +54,6 @@ struct Out {
     @location(1) color: vec4<f32>,
     @location(2) world: vec3<f32>,
 };
-
-// Yaw about Y, then pitch about X, then roll about Z: R = Ry * Rx * Rz.
-fn rotation(r: vec3<f32>) -> mat3x3<f32> {
-    let cy = cos(r.x); let sy = sin(r.x);
-    let cp = cos(r.y); let sp = sin(r.y);
-    let cr = cos(r.z); let sr = sin(r.z);
-    let ry = mat3x3<f32>(vec3(cy, 0.0, -sy), vec3(0.0, 1.0, 0.0), vec3(sy, 0.0, cy));
-    let rx = mat3x3<f32>(vec3(1.0, 0.0, 0.0), vec3(0.0, cp, sp), vec3(0.0, -sp, cp));
-    let rz = mat3x3<f32>(vec3(cr, sr, 0.0), vec3(-sr, cr, 0.0), vec3(0.0, 0.0, 1.0));
-    return ry * rx * rz;
-}
 
 @vertex
 fn vs_main(v: In) -> Out {
@@ -65,7 +71,10 @@ fn vs_main(v: In) -> Out {
 @fragment
 fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let n = normalize(v.normal);
-    let lit = max(dot(n, g.light.xyz), 0.0);
+    var lit = max(dot(n, g.light.xyz), 0.0);
+    if (lit > 0.0) {
+        lit *= sunlight(v.world, n);
+    }
     var shade = vec3<f32>(g.light.w + (1.0 - g.light.w) * lit);
     for (var i = 0u; i < g.count.x; i++) {
         let l = g.lights[i];

@@ -23,10 +23,11 @@ crate::scene_component! {
 }
 
 crate::scene_component! {
-    /// The directional light: the direction it shines in, and how much light
-    /// the shaded side still gets (0 is black, 1 is no shading).
+    /// The directional light: the direction it shines in, how much light
+    /// the shaded side still gets (0 is black, 1 is no shading), and
+    /// whether it casts shadows.
     #[derive(Copy)]
-    pub struct Sun { x: f32 = -0.4, y: f32 = -1.0, z: f32 = -0.6, ambient: f32 = 0.3 }
+    pub struct Sun { x: f32 = -0.4, y: f32 = -1.0, z: f32 = -0.6, ambient: f32 = 0.3, shadows: bool = true }
 }
 
 /// What a 3D entity looks like: a built-in `shape` (cube, sphere or plane,
