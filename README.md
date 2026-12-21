@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 48/97** (v0.0.45, release build). See [The exam](#the-exam).
+**Exam score: 49/97** (v0.0.46, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -180,7 +180,7 @@ cargo run --release -p noir_cli -- exam
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
 | 2d | 4/8 | PNG images and sprite sheets draw texel for texel, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: rotation, camera, lighting, layers |
-| 3d | 3/12 | The 3D renderer is started: glTF models and built-in cube, sphere and plane meshes, a perspective camera with orbit and first-person controls, and a sun. 100,000 cubes, each its own entity, draw in about 7 ms a frame. Still to come: PBR, lights, shadows, skybox, culling, LOD, skinning, post effects, 3D physics |
+| 3d | 4/12 | The 3D renderer is started: glTF models and built-in cube, sphere and plane meshes, a perspective camera with orbit and first-person controls, a sun, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 7 ms a frame. Still to come: PBR, lights, shadows, skybox, culling, LOD, skinning, post effects |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
 | ui, assets | 0/7 | not built yet |
@@ -196,7 +196,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 ## Layout
 
 - `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components, the `scene` text format and the sound request log (`audio`). Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
-- `crates/noir_physics`: 2D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
+- `crates/noir_physics`: 2D and 3D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
 - `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server. It is also a library: a game crate hands it its systems with `GameDef`.

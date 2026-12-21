@@ -24,6 +24,24 @@ Mesh shape=cube color=#d06040
 
 The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine.
 
+## Physics
+
+Give a 3D entity `Body` and `Collider3d` and it falls, stacks and collides, on Rapier 3D with the same cross-platform determinism as 2D. Units are meters and gravity is 9.81 m/s² down.
+
+```
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=40 h=1 d=40
+[crate]
+Transform y=4 yaw=20
+Mesh shape=cube color=#d06040
+Body
+Collider3d
+```
+
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction` and `density`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform. Not yet: 3D contacts, sensors and velocity components.
+
 ## Moving the camera
 
 Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions. Bind the actions with `bind` lines as usual.

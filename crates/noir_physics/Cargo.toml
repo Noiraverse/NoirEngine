@@ -1,6 +1,6 @@
 [package]
 name = "noir_physics"
-description = "Deterministic 2D physics for NoirEngine, on Rapier."
+description = "Deterministic 2D and 3D physics for NoirEngine, on Rapier."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,4 @@ repository.workspace = true
 [dependencies]
 noir_core = { path = "../noir_core" }
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }

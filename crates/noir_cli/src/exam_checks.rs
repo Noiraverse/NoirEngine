@@ -1387,6 +1387,77 @@ pub fn cameras(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// The 3D box stack and ball pit, judged like the 2D ones, then the pit
+/// run twice for the same state hash.
+pub fn physics3d(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::space::Transform;
+    use noir_physics::space3d::bench;
+    let at = |w: &noir_core::World, e: &noir_core::Entity| *w.get::<Transform>(*e).unwrap();
+    // How far each entity moved over one more frame, as a speed.
+    let fastest = |w: &mut noir_core::World, es: &[noir_core::Entity]| {
+        let before: Vec<Transform> = es.iter().map(|e| at(w, e)).collect();
+        bench::schedule().run_frame(w);
+        es.iter()
+            .zip(&before)
+            .map(|(e, b)| {
+                let a = at(w, e);
+                ((a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)).sqrt()
+                    / noir_core::FIXED_DT
+            })
+            .fold(0.0f32, f32::max)
+    };
+    let t = Instant::now();
+    let (mut w, boxes) = bench::box_stack(10);
+    bench::schedule().run_frames(&mut w, 600);
+    let stack_ms = t.elapsed().as_secs_f64() * 1000.0 / 600.0;
+    let (mut drift, mut sink) = (0.0f32, 0.0f32);
+    for (i, e) in boxes.iter().enumerate() {
+        let p = at(&w, e);
+        drift = drift.max(p.x.hypot(p.z));
+        sink = sink.max(0.5 + i as f32 - p.y);
+    }
+    let stack_v = fastest(&mut w, &boxes);
+
+    let t = Instant::now();
+    let (mut w, balls) = bench::ball_pit(500);
+    bench::schedule().run_frames(&mut w, 900);
+    let pit_ms = t.elapsed().as_secs_f64() * 1000.0 / 900.0;
+    let outside = balls
+        .iter()
+        .filter(|e| {
+            let p = at(&w, e);
+            p.x.abs() > 2.0 || p.z.abs() > 2.0 || p.y < 0.0
+        })
+        .count();
+    let pit_v = fastest(&mut w, &balls);
+
+    let hash = || {
+        let (mut w, _) = bench::ball_pit(500);
+        bench::schedule().run_frames(&mut w, 300);
+        w.state_hash()
+    };
+    let (a, b) = (hash(), hash());
+    let metric = format!(
+        "10 cubes after 10 s: drifted {drift:.3} m, sank {sink:.3} m, fastest {stack_v:.2} m/s, {stack_ms:.2} ms a step; \
+         500 balls after 15 s: {outside} outside the pit, fastest {pit_v:.2} m/s, {pit_ms:.2} ms a step; hash {a:016x}"
+    );
+    let mut problems = Vec::new();
+    if drift > 0.1 || sink > 0.1 || stack_v > 0.05 {
+        problems.push("the cube stack should stand still where it was built");
+    }
+    if outside > 0 || pit_v > 0.5 {
+        problems.push("every ball should end up resting inside the pit");
+    }
+    if a != b {
+        problems.push("two runs of the pit ended in different states");
+    }
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

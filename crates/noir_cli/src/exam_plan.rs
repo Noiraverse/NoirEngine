@@ -98,11 +98,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA)",
         "a post-processing chain",
     ),
-    (
-        "3d.physics",
-        "3D box stack and ball pit pass like the 2D ones, deterministically",
-        "3D physics (Rapier 3D)",
-    ),
     // Physics
     (
         "physics.joints",

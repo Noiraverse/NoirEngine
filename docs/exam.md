@@ -115,7 +115,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `3d.lod` | Level-of-detail switching by distance | not built |
 | `3d.skinning` | A skinned glTF character plays its animations | not built |
 | `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | not built |
-| `3d.physics` | 3D box stack and ball pit pass like the 2D ones, deterministically | not built |
+| `3d.physics` | 3D box stack and ball pit pass like the 2D ones, deterministically | pass (10 cubes stand within 2.4 cm for 10 s; 500 balls settle in the pit, all inside, 0.4 ms a step; two runs hash the same) |
 | `3d.camera` | Orbit and first-person cameras | pass (an orbit camera following an entity and a first-person camera end where 200 frames of held actions put them, the same on every run) |
 
 #### audio

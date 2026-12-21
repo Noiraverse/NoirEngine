@@ -14,6 +14,7 @@
 //! The state dump and hash see bodies only through those components.
 
 pub mod arcade;
+pub mod space3d;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -331,7 +332,8 @@ pub fn motion(world: &mut World) {
 pub fn register(r: &mut Registry) -> &mut Registry {
     r.register::<Body>()
         .register::<Collider>()
-        .register::<HitSound>();
+        .register::<HitSound>()
+        .register::<space3d::Collider3d>();
     arcade::register(r)
 }
 
@@ -474,6 +476,7 @@ pub fn scene_schedule_with(
     s.add_system("clamp", arcade::clamp);
     s.add_system("motion", motion);
     s.add_system("physics", step);
+    s.add_system("physics3d", space3d::step);
     s.add_system("hit_sounds", hit_sounds);
     s.add_system("bounce", arcade::bounce);
     s.add_system("animate", noir_core::components::animate);

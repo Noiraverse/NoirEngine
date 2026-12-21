@@ -1,0 +1,339 @@
+//! Deterministic 3D physics on Rapier 3D, for entities with a [`Body`], a
+//! [`Collider3d`] and a [`Transform`]. Y is up and units are meters.
+//!
+//! Each frame, [`step`] creates and removes Rapier bodies to match the
+//! entities, pushes a `Transform` that game code moved into Rapier, steps
+//! by 1/60 s, and writes position and rotation back to `Transform` for
+//! bodies that move. `scale` is not read: size comes from the collider.
+
+use std::collections::BTreeMap;
+
+use noir_core::scene::{Fields, SceneComponent};
+use noir_core::space::Transform;
+use noir_core::{Component, Entity, FIXED_DT, World};
+use rapier3d::glamx::EulerRot;
+use rapier3d::prelude::*;
+
+use crate::{Body, BodyKind};
+
+/// Earth gravity, in meters per second squared, pointing down.
+pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Shape3d {
+    /// Width (x), height (y) and depth (z).
+    Box {
+        w: f32,
+        h: f32,
+        d: f32,
+    },
+    Ball {
+        r: f32,
+    },
+}
+
+/// A 3D body's solid shape, centered on its `Transform`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Collider3d {
+    pub shape: Shape3d,
+    pub restitution: f32,
+    pub friction: f32,
+    pub density: f32,
+}
+impl Component for Collider3d {
+    const NAME: &'static str = "Collider3d";
+}
+
+struct Tracked {
+    body: RigidBodyHandle,
+    /// What `step` last wrote, so a move by game code is noticed.
+    at: Transform,
+}
+
+struct Physics3d {
+    world: PhysicsWorld,
+    tracked: BTreeMap<Entity, Tracked>,
+}
+
+fn rotation(t: &Transform) -> Rotation {
+    Rotation::from_euler(
+        EulerRot::YXZ,
+        t.yaw.to_radians(),
+        t.pitch.to_radians(),
+        t.roll.to_radians(),
+    )
+}
+
+/// The 3D physics system.
+pub fn step(world: &mut World) {
+    let mut p = world.remove_resource::<Physics3d>().unwrap_or_else(|| {
+        let mut w = PhysicsWorld::new();
+        w.integration_parameters.dt = FIXED_DT;
+        w.gravity = Vector::from(GRAVITY);
+        Physics3d {
+            world: w,
+            tracked: BTreeMap::new(),
+        }
+    });
+    let gone: Vec<Entity> = p
+        .tracked
+        .keys()
+        .copied()
+        .filter(|e| !world.is_alive(*e) || world.get::<Collider3d>(*e).is_none())
+        .collect();
+    for e in gone {
+        let t = p.tracked.remove(&e).expect("listed above");
+        p.world.remove_body(t.body);
+    }
+    for e in world.entities_with::<Collider3d>() {
+        let (Some(&body), Some(&col)) = (world.get::<Body>(e), world.get::<Collider3d>(e)) else {
+            continue;
+        };
+        let at = world.get::<Transform>(e).copied().unwrap_or_default();
+        let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
+        match p.tracked.get_mut(&e) {
+            None => {
+                let mut rb = match body.kind {
+                    BodyKind::Dynamic => RigidBodyBuilder::dynamic(),
+                    BodyKind::Fixed => RigidBodyBuilder::fixed(),
+                    BodyKind::Kinematic => RigidBodyBuilder::kinematic_position_based(),
+                }
+                .pose(pose);
+                if body.fixed_rotation {
+                    rb = rb.lock_rotations();
+                }
+                let c = match col.shape {
+                    Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
+                    Shape3d::Ball { r } => ColliderBuilder::ball(r),
+                }
+                .restitution(col.restitution)
+                .friction(col.friction)
+                .density(col.density)
+                .build();
+                let (handle, _) = p.world.insert(rb.build(), c);
+                p.tracked.insert(e, Tracked { body: handle, at });
+            }
+            Some(t) if at != t.at => {
+                let rb = &mut p.world.bodies[t.body];
+                if rb.is_kinematic() {
+                    rb.set_next_kinematic_position(pose);
+                } else {
+                    rb.set_position(pose, true);
+                }
+                t.at = at;
+            }
+            Some(_) => {}
+        }
+    }
+    p.world.step();
+    for (e, t) in p.tracked.iter_mut() {
+        let rb = &p.world.bodies[t.body];
+        if rb.is_fixed() {
+            continue;
+        }
+        let (pos, rot) = (rb.translation(), rb.rotation());
+        let (yaw, pitch, roll) = rot.to_euler(EulerRot::YXZ);
+        t.at = Transform {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            yaw: yaw.to_degrees(),
+            pitch: pitch.to_degrees(),
+            roll: roll.to_degrees(),
+            scale: t.at.scale,
+        };
+        world.insert(*e, t.at);
+    }
+    world.insert_resource(p);
+}
+
+impl SceneComponent for Collider3d {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let shape = match f.text("shape", Some("box"))?.as_str() {
+            "box" => Shape3d::Box {
+                w: f.f32("w", Some(1.0))?,
+                h: f.f32("h", Some(1.0))?,
+                d: f.f32("d", Some(1.0))?,
+            },
+            "ball" => Shape3d::Ball {
+                r: f.f32("r", Some(0.5))?,
+            },
+            s => return Err(format!("`shape` must be box or ball, got `{s}`.")),
+        };
+        Ok(Collider3d {
+            shape,
+            restitution: f.f32("restitution", Some(0.0))?,
+            friction: f.f32("friction", Some(0.5))?,
+            density: f.f32("density", Some(1.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        let mut v = match self.shape {
+            Shape3d::Box { w, h, d } => vec![
+                ("shape", "box".into()),
+                ("w", w.to_string()),
+                ("h", h.to_string()),
+                ("d", d.to_string()),
+            ],
+            Shape3d::Ball { r } => vec![("shape", "ball".into()), ("r", r.to_string())],
+        };
+        v.extend([
+            ("restitution", self.restitution.to_string()),
+            ("friction", self.friction.to_string()),
+            ("density", self.density.to_string()),
+        ]);
+        v
+    }
+}
+
+/// Scenes for tests and the exam, built in code.
+pub mod bench {
+    use super::*;
+
+    fn add(w: &mut World, at: [f32; 3], kind: BodyKind, col: Collider3d) -> Entity {
+        let e = w.spawn();
+        w.insert(
+            e,
+            Body {
+                kind,
+                fixed_rotation: false,
+            },
+        );
+        w.insert(e, col);
+        w.insert(
+            e,
+            Transform {
+                x: at[0],
+                y: at[1],
+                z: at[2],
+                ..Transform::default()
+            },
+        );
+        e
+    }
+
+    fn solid(shape: Shape3d) -> Collider3d {
+        Collider3d {
+            shape,
+            restitution: 0.0,
+            friction: 0.5,
+            density: 1.0,
+        }
+    }
+
+    /// A 40x1x40 floor with its top at y = 0.
+    fn floor(w: &mut World) {
+        add(
+            w,
+            [0.0, -0.5, 0.0],
+            BodyKind::Fixed,
+            solid(Shape3d::Box {
+                w: 40.0,
+                h: 1.0,
+                d: 40.0,
+            }),
+        );
+    }
+
+    /// `n` 1 m cubes stacked on the floor; returns them bottom to top.
+    pub fn box_stack(n: usize) -> (World, Vec<Entity>) {
+        let mut w = World::new(0);
+        floor(&mut w);
+        let cube = solid(Shape3d::Box {
+            w: 1.0,
+            h: 1.0,
+            d: 1.0,
+        });
+        let boxes = (0..n)
+            .map(|i| add(&mut w, [0.0, 0.5 + i as f32, 0.0], BodyKind::Dynamic, cube))
+            .collect();
+        (w, boxes)
+    }
+
+    /// `n` balls of radius 0.2 dropped from a grid into a 4x4 m pit with 2 m walls.
+    pub fn ball_pit(n: usize) -> (World, Vec<Entity>) {
+        let mut w = World::new(0);
+        floor(&mut w);
+        for (x, z, wide) in [
+            (-2.1, 0.0, false),
+            (2.1, 0.0, false),
+            (0.0, -2.1, true),
+            (0.0, 2.1, true),
+        ] {
+            let (bw, bd) = if wide { (4.4, 0.2) } else { (0.2, 4.4) };
+            add(
+                &mut w,
+                [x, 1.0, z],
+                BodyKind::Fixed,
+                solid(Shape3d::Box {
+                    w: bw,
+                    h: 2.0,
+                    d: bd,
+                }),
+            );
+        }
+        let mut ball = solid(Shape3d::Ball { r: 0.2 });
+        ball.restitution = 0.2;
+        let balls = (0..n)
+            .map(|i| {
+                let (col, row, layer) = ((i % 8) as f32, ((i / 8) % 8) as f32, (i / 64) as f32);
+                // Odd layers shift by half a ball so the pile doesn't balance in columns.
+                let shift = if layer as usize % 2 == 1 { 0.22 } else { 0.0 };
+                let at = [
+                    -1.6 + col * 0.45 + shift,
+                    3.0 + layer * 0.45,
+                    -1.6 + row * 0.45 + shift,
+                ];
+                add(&mut w, at, BodyKind::Dynamic, ball)
+            })
+            .collect();
+        (w, balls)
+    }
+
+    pub fn schedule() -> noir_core::Schedule {
+        let mut s = noir_core::Schedule::new();
+        s.add_system("physics3d", step);
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cube_lands_on_the_floor() {
+        let (mut w, boxes) = bench::box_stack(1);
+        w.insert(
+            boxes[0],
+            Transform {
+                y: 3.0,
+                yaw: 30.0,
+                ..Transform::default()
+            },
+        );
+        bench::schedule().run_frames(&mut w, 180);
+        let t = w.get::<Transform>(boxes[0]).unwrap();
+        assert!((t.y - 0.5).abs() < 0.02, "{t:?}");
+        assert!(
+            (t.yaw - 30.0).abs() < 0.5,
+            "rotation survives the round trip: {t:?}"
+        );
+    }
+
+    #[test]
+    fn scenes_load_colliders() {
+        let mut r = noir_core::scene::Registry::new();
+        crate::register(&mut r);
+        let s = noir_core::scene::load("noir-scene 1\n[a]\nCollider3d shape=ball r=2\n", &r, 0)
+            .unwrap();
+        let e = noir_core::scene::find(&s.world, "a").unwrap();
+        assert_eq!(
+            s.world.get::<Collider3d>(e).unwrap().shape,
+            Shape3d::Ball { r: 2.0 }
+        );
+        assert!(
+            noir_core::scene::load("noir-scene 1\n[a]\nCollider3d shape=cone\n", &r, 0).is_err()
+        );
+    }
+}

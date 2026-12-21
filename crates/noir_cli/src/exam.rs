@@ -274,6 +274,11 @@ fn items() -> Vec<Item> {
             checks::cameras,
         ),
         (
+            "3d.physics",
+            "3D box stack and ball pit pass like the 2D ones, deterministically",
+            checks::physics3d,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,
