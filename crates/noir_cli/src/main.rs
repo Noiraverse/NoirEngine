@@ -5,20 +5,27 @@
 
 use std::fs;
 use std::io::Write;
+use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc;
 
+mod control;
+mod game;
+mod mcp;
 mod window;
 
+use game::{Game, SHOT_SIZE, Shot, take_shot};
 use noir_core::replay::{self, Divergence, Replay};
 use noir_core::{World, sample};
-use noir_render::{Offscreen, pixel_hash, write_png};
 
 const USAGE: &str = "\
 Usage: noir run [--headless] [options]
+       noir mcp
 
 Commands:
   run    Run the built-in bouncing-boxes sample
+  mcp    Serve MCP over stdio so an AI agent can launch and drive games
 
 Options for run:
   --headless              Run without a window. Without it, a window opens:
@@ -33,6 +40,10 @@ Options for run:
                           (in a window, the keys you pressed)
   --screenshot FRAME:PATH Headless only, repeatable: save a 640x360 PNG of the
                           state after FRAME frames (0 is the starting state)
+  --control ADDR          Accept JSON commands on ADDR, a loopback address such
+                          as 127.0.0.1:7777 (port 0 picks a free one; the
+                          address is logged). Headless, the game then runs
+                          only when told to `step`.
   --dump                  Print the final world state as text
   --log FILE              Write JSON log lines to FILE instead of stderr
   --result FILE           Where to write the result JSON (default noir-result.json)
@@ -42,8 +53,6 @@ Exit codes: 0 pass, 1 replay diverged, 2 bad usage or bad input file,
 3 no window or GPU available.";
 
 const DEFAULT_RESULT: &str = "noir-result.json";
-/// Size of headless screenshots: the sample's 320x180 world at 2x.
-const SHOT_SIZE: (u32, u32) = (640, 360);
 
 #[derive(Debug, Default, PartialEq)]
 struct RunArgs {
@@ -57,6 +66,7 @@ struct RunArgs {
     log: Option<PathBuf>,
     result: Option<PathBuf>,
     screenshots: Vec<(u64, PathBuf)>,
+    control: Option<SocketAddr>,
 }
 
 /// Why a run failed, with the exit code to use.
@@ -80,13 +90,6 @@ struct Report {
     final_hash: Option<u64>,
     checkpoints: Vec<(u64, u64)>,
     screenshots: Vec<Shot>,
-}
-
-/// A screenshot written during the run.
-struct Shot {
-    frame: u64,
-    path: PathBuf,
-    pixel_hash: u64,
 }
 
 /// JSON-lines logger writing to stderr or a file.
@@ -166,6 +169,9 @@ fn early_value(args: &[String], flag: &str) -> Option<PathBuf> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "mcp") {
+        return mcp::serve();
+    }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
@@ -294,27 +300,52 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ],
     );
 
-    let (world, checkpoints, inputs) = if opts.headless {
+    let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
         report.frames = Some(rec.frames);
         let (world, checkpoints) = headless(&rec, &opts.screenshots, log, report)?;
         (world, checkpoints, rec.inputs.clone())
     } else {
-        // A replay plays to its end; otherwise `--frames` is an optional limit.
+        let listener = match opts.control {
+            Some(addr) => {
+                let l = control::bind(addr).map_err(|e| fail(2, e))?;
+                let bound = l.local_addr().unwrap_or(addr);
+                log.event("control", &[("addr", json_str(&bound.to_string()))]);
+                Some(l)
+            }
+            None => None,
+        };
+        // A replay plays to its end; otherwise `--frames` is an optional
+        // limit. A headless controlled game runs only when stepped.
         let limit = if opts.replay.is_some() {
             Some(rec.frames)
         } else {
             opts.frames
         };
-        let session = window::play(
+        let game = Game::new(
             rec.seed,
             limit,
             &rec.inputs,
             rec.checkpoint_every,
             &rec.checkpoints,
-        )
-        .map_err(|e| fail(3, e))?;
+            opts.headless,
+        );
+        let session = match listener {
+            Some(l) if opts.headless => controlled(game, l),
+            l => window::play(game, l).map_err(|e| fail(3, e))?,
+        };
         let frames = session.world.frame();
         report.frames = Some(frames);
+        for shot in session.shots {
+            log.event(
+                "screenshot",
+                &[
+                    ("frame", shot.frame.to_string()),
+                    ("file", json_str(&shot.path.display().to_string())),
+                    ("pixel_hash", hex(shot.pixel_hash)),
+                ],
+            );
+            report.screenshots.push(shot);
+        }
         if let Some(d) = session.divergence {
             report.checkpoints = d.checkpoints.clone();
             return Err(diverged(&d));
@@ -375,47 +406,31 @@ fn headless(
     report: &mut Report,
 ) -> Result<(World, Vec<(u64, u64)>), Failure> {
     let mut world = sample::world(rec.seed);
-    // Only open the GPU when a screenshot needs it.
-    let mut offscreen = if shots.is_empty() {
-        None
-    } else {
-        let o = Offscreen::new(SHOT_SIZE.0, SHOT_SIZE.1)
-            .map_err(|e| fail(3, format!("cannot take screenshots: {e}")))?;
-        log.event("gpu", &[("adapter", json_str(&o.gpu.adapter_name()))]);
-        Some(o)
-    };
+    // The GPU opens on the first screenshot, so plain runs never need one.
+    let mut offscreen = None;
     let mut error = None;
     let mut shoot = |world: &World| {
-        let Some(o) = offscreen.as_mut() else { return };
         for (_, path) in shots.iter().filter(|(f, _)| *f == world.frame()) {
             if error.is_some() {
                 return;
             }
-            let taken = o
-                .render(&noir_render::sample_frame(world))
-                .map_err(|e| fail(3, format!("cannot take screenshots: {e}")))
-                .and_then(|px| {
-                    write_png(path, SHOT_SIZE.0, SHOT_SIZE.1, &px)
-                        .map_err(|e| fail(2, e.0))
-                        .map(|()| pixel_hash(&px))
-                });
-            match taken {
-                Ok(h) => {
+            let first = offscreen.is_none();
+            match take_shot(&mut offscreen, world, path) {
+                Ok(shot) => {
+                    if first && let Some(o) = &offscreen {
+                        log.event("gpu", &[("adapter", json_str(&o.gpu.adapter_name()))]);
+                    }
                     log.event(
                         "screenshot",
                         &[
-                            ("frame", world.frame().to_string()),
+                            ("frame", shot.frame.to_string()),
                             ("file", json_str(&path.display().to_string())),
-                            ("pixel_hash", hex(h)),
+                            ("pixel_hash", hex(shot.pixel_hash)),
                         ],
                     );
-                    report.screenshots.push(Shot {
-                        frame: world.frame(),
-                        path: path.clone(),
-                        pixel_hash: h,
-                    });
+                    report.screenshots.push(shot);
                 }
-                Err(f) => error = Some(f),
+                Err((code, reason)) => error = Some(fail(code, reason)),
             }
         }
     };
@@ -439,6 +454,18 @@ fn headless(
             Err(diverged(&d))
         }
     }
+}
+
+/// Runs a headless game that only moves when a control client says so.
+fn controlled(mut game: Game<'_>, listener: TcpListener) -> game::Session {
+    let (tx, rx) = mpsc::channel::<control::Incoming>();
+    control::serve(listener, move |inc| tx.send(inc).is_ok());
+    while !game.done() {
+        let Ok(inc) = rx.recv() else { break };
+        let reply = game.handle(&inc.line);
+        let _ = inc.reply.send(reply.to_string());
+    }
+    game.into_session()
 }
 
 fn diverged(d: &Divergence) -> Failure {
@@ -494,6 +521,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "--record" => out.record = Some(value()?.into()),
             "--log" => out.log = Some(value()?.into()),
             "--result" => out.result = Some(value()?.into()),
+            "--control" => out.control = Some(control::parse_addr(value()?)?),
             "--screenshot" => {
                 let v = value()?;
                 // Split at the first colon so Windows paths like C:\shots\a.png work.
@@ -514,6 +542,19 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
                 return Err(format!("unknown option `{other}`. See the options below."));
             }
         }
+    }
+    if out.control.is_some() && !out.screenshots.is_empty() {
+        return Err(
+            "`--screenshot` can't be combined with `--control`; send {\"cmd\":\"screenshot\"} instead."
+                .into(),
+        );
+    }
+    if out.control.is_some() && out.headless && out.frames.is_some() {
+        return Err(
+            "a headless `--control` game runs only when stepped, so `--frames` does nothing. \
+             Remove `--frames` and send {\"cmd\":\"step\",\"frames\":N}."
+                .into(),
+        );
     }
     if !out.headless && !out.screenshots.is_empty() {
         return Err("`--screenshot` works only with `--headless`. Add `--headless`.".into());

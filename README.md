@@ -60,11 +60,54 @@ cargo run -p noir_cli -- run --headless --replay script.txt --record run.txt
 cargo run -p noir_cli -- run --headless --replay run.txt
 ```
 
+## Driving a game from an agent
+
+`--control ADDR` lets a script or AI agent drive a running game over TCP. It listens only on loopback addresses such as `127.0.0.1:7777`, since there's no password. Port 0 picks a free port, and the address is logged as the `control` event.
+
+```sh
+noir run --headless --control 127.0.0.1:7777 --seed 42 --record run.txt
+```
+
+Send one JSON object per line and get one JSON reply per line. Every reply has `ok`, and failures add an `error` that says what to do.
+
+| Request | What it does |
+|---|---|
+| `{"cmd":"press","key":"R"}` | Presses R, S, D or Escape through the same key map as the window. `{"action":"spawn"}` also works. |
+| `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
+| `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. |
+| `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
+| `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
+| `{"cmd":"query","component":"Position"}` | Entities with that component and their values |
+| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG and returns its pixel hash |
+| `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
+| `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
+
+Inputs land on the frame named in the reply and are recorded with `--record`, so a driven session replays headless with the same hashes. Without `--headless`, the same channel drives a real window.
+
+### MCP server
+
+`noir mcp` serves these commands as MCP tools over stdio: `noir_launch`, `noir_connect`, `noir_press`, `noir_step`, `noir_pause`, `noir_resume`, `noir_state`, `noir_query`, `noir_spawn`, `noir_despawn`, `noir_screenshot` (which returns the PNG as an image), `noir_result` and `noir_quit`. Build once, then register it with Claude Code:
+
+```sh
+cargo build -p noir_cli
+claude mcp add noir -- /path/to/NoirEngine/target/debug/noir mcp
+```
+
+Or give a project its own `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "noir": { "command": "/path/to/NoirEngine/target/debug/noir", "args": ["mcp"] }
+  }
+}
+```
+
 ## Layout
 
 - `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash). Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
-- `crates/noir_cli`: the `noir` command-line tool and the window player.
+- `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.
 

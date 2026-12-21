@@ -1,36 +1,27 @@
 //! Windowed player: runs the sample at a fixed 60 Hz and draws it every
-//! display refresh. Keys become input actions, so a session can be recorded.
-//!
-//! The simulation steps through the same [`Runner`] as headless runs, so a
-//! recording made here replays headless with identical hashes.
+//! display refresh. Keys and control-channel requests both go through
+//! [`Game`], so a session can be recorded and replayed headless.
 
+use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use noir_core::replay::{Divergence, Runner};
-use noir_core::{Schedule, World, sample};
 use noir_render::wgpu;
 use noir_render::{Gpu, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
+
+use crate::control::{self, Incoming};
+use crate::game::{Game, Session};
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// Longest stretch of real time simulated after a stall, so a hitch
 /// doesn't freeze the window while it catches up.
 const MAX_CATCH_UP: Duration = Duration::from_millis(250);
-
-/// What a windowed session produced.
-pub struct Session {
-    pub world: World,
-    pub checkpoints: Vec<(u64, u64)>,
-    /// Key presses as `(frame, action)`, in the order they applied.
-    pub live_inputs: Vec<(u64, String)>,
-    pub divergence: Option<Divergence>,
-}
 
 struct Gfx {
     window: Arc<Window>,
@@ -42,39 +33,27 @@ struct Gfx {
 
 struct App<'a> {
     gfx: Option<Gfx>,
-    world: World,
-    schedule: Schedule,
-    runner: Runner<'a>,
-    limit: Option<u64>,
-    pending: Vec<String>,
-    live_inputs: Vec<(u64, String)>,
-    divergence: Option<Divergence>,
+    game: Game<'a>,
     error: Option<String>,
     last: Instant,
     behind: Duration,
 }
 
-/// Opens a window and plays until it is closed, Escape is pressed, `limit`
-/// frames have run, or a checkpoint in `expected` doesn't match.
-pub fn play(
-    seed: u64,
-    limit: Option<u64>,
-    inputs: &[(u64, String)],
-    checkpoint_every: u64,
-    expected: &[(u64, u64)],
-) -> Result<Session, String> {
-    let event_loop = EventLoop::new().map_err(|e| {
-        format!("cannot open a window: {e}. Use `--headless` on machines without a display.")
-    })?;
+/// Opens a window and plays until it is closed, Escape is pressed, the
+/// game quits or diverges, or its frame limit is reached.
+pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, String> {
+    let event_loop = EventLoop::<Incoming>::with_user_event()
+        .build()
+        .map_err(|e| {
+            format!("cannot open a window: {e}. Use `--headless` on machines without a display.")
+        })?;
+    if let Some(listener) = control {
+        let proxy = event_loop.create_proxy();
+        control::serve(listener, move |inc| proxy.send_event(inc).is_ok());
+    }
     let mut app = App {
         gfx: None,
-        world: sample::world(seed),
-        schedule: sample::schedule(),
-        runner: Runner::new(inputs, checkpoint_every, expected),
-        limit,
-        pending: Vec::new(),
-        live_inputs: Vec::new(),
-        divergence: None,
+        game,
         error: None,
         last: Instant::now(),
         behind: Duration::ZERO,
@@ -82,37 +61,26 @@ pub fn play(
     event_loop
         .run_app(&mut app)
         .map_err(|e| format!("the window's event loop failed: {e}."))?;
-    if let Some(e) = app.error {
-        return Err(e);
+    match app.error {
+        Some(e) => Err(e),
+        None => Ok(app.game.into_session()),
     }
-    Ok(Session {
-        world: app.world,
-        checkpoints: app.runner.taken,
-        live_inputs: app.live_inputs,
-        divergence: app.divergence,
-    })
 }
 
 impl App<'_> {
-    fn done(&self) -> bool {
-        self.limit.is_some_and(|n| self.world.frame() >= n)
-    }
-
     /// Runs as many fixed steps as real time calls for.
     fn tick(&mut self) {
         let now = Instant::now();
-        self.behind = (self.behind + (now - self.last)).min(MAX_CATCH_UP);
+        let elapsed = now - self.last;
         self.last = now;
-        while self.behind >= STEP && !self.done() {
+        if self.game.paused {
+            self.behind = Duration::ZERO;
+            return;
+        }
+        self.behind = (self.behind + elapsed).min(MAX_CATCH_UP);
+        while self.behind >= STEP && !self.game.done() {
             self.behind -= STEP;
-            let live = std::mem::take(&mut self.pending);
-            let frame = self.world.frame();
-            self.live_inputs
-                .extend(live.iter().map(|a| (frame, a.clone())));
-            if let Err(d) = self.runner.step(&mut self.world, &self.schedule, live) {
-                self.divergence = Some(d);
-                return;
-            }
+            self.game.step();
         }
     }
 
@@ -130,7 +98,7 @@ impl App<'_> {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
-        let frame = noir_render::sample_frame(&self.world);
+        let frame = noir_render::sample_frame(&self.game.world);
         gfx.renderer
             .draw(&gfx.gpu.device, &gfx.gpu.queue, &mut encoder, &view, &frame);
         gfx.gpu.queue.submit([encoder.finish()]);
@@ -166,9 +134,15 @@ impl App<'_> {
             renderer,
         })
     }
+
+    fn exit_if_done(&self, event_loop: &ActiveEventLoop) {
+        if self.game.done() {
+            event_loop.exit();
+        }
+    }
 }
 
-impl ApplicationHandler for App<'_> {
+impl ApplicationHandler<Incoming> for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;
@@ -184,6 +158,15 @@ impl ApplicationHandler for App<'_> {
                 event_loop.exit();
             }
         }
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, inc: Incoming) {
+        let reply = self.game.handle(&inc.line);
+        let _ = inc.reply.send(reply.to_string());
+        if let Some(gfx) = &self.gfx {
+            gfx.window.request_redraw();
+        }
+        self.exit_if_done(event_loop);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -202,21 +185,15 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !event.repeat =>
             {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return;
-                };
-                match code {
-                    KeyCode::Escape => event_loop.exit(),
-                    KeyCode::KeyR => self.pending.push("reverse".into()),
-                    KeyCode::KeyS => self.pending.push("spawn".into()),
-                    KeyCode::KeyD => self.pending.push("despawn".into()),
-                    _ => {}
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    self.game.key(code);
+                    self.exit_if_done(event_loop);
                 }
             }
             WindowEvent::RedrawRequested => {
                 self.tick();
                 self.redraw();
-                if self.divergence.is_some() || self.done() {
+                if self.game.done() {
                     event_loop.exit();
                 } else if let Some(gfx) = &self.gfx {
                     gfx.window.request_redraw();

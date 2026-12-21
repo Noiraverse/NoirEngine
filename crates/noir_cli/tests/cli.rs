@@ -200,3 +200,169 @@ fn screenshot_mistakes_fail_before_running() {
     assert!(result(&dir).contains("only with `--headless`"));
     assert!(!dir.join("a.png").exists());
 }
+
+mod control {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpStream;
+    use std::process::{Child, Stdio};
+
+    /// Starts `noir` with a control channel and returns it with its address.
+    #[allow(
+        clippy::zombie_processes,
+        reason = "the caller waits on the returned child"
+    )]
+    fn start(dir: &Path, args: &[&str]) -> (Child, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_noir"))
+            .current_dir(dir)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut err = BufReader::new(child.stderr.take().unwrap());
+        loop {
+            let mut line = String::new();
+            if err.read_line(&mut line).unwrap() == 0 {
+                let _ = child.wait();
+                panic!("noir exited before its control channel was ready");
+            }
+            if let Some(rest) = line.split("\"event\":\"control\",\"addr\":\"").nth(1) {
+                let addr = rest.split('"').next().unwrap().to_string();
+                std::thread::spawn(move || for _ in err.lines() {});
+                return (child, addr);
+            }
+        }
+    }
+
+    struct Client(BufReader<TcpStream>, TcpStream);
+
+    impl Client {
+        fn new(addr: &str) -> Self {
+            let s = TcpStream::connect(addr).unwrap();
+            Client(BufReader::new(s.try_clone().unwrap()), s)
+        }
+        fn send(&mut self, req: &str) -> String {
+            writeln!(self.1, "{req}").unwrap();
+            let mut line = String::new();
+            self.0.read_line(&mut line).unwrap();
+            line
+        }
+    }
+
+    #[test]
+    fn driving_a_game_matches_the_same_replay() {
+        let dir = temp_dir("control");
+        let (mut child, addr) = start(
+            &dir,
+            &[
+                "run",
+                "--headless",
+                "--control",
+                "127.0.0.1:0",
+                "--seed",
+                "42",
+                "--record",
+                "rec.txt",
+            ],
+        );
+        let mut c = Client::new(&addr);
+        assert!(
+            c.send(r#"{"cmd":"step","frames":100}"#)
+                .contains("\"frame\":100")
+        );
+        let pressed = c.send(r#"{"cmd":"press","key":"R"}"#);
+        assert!(
+            pressed.contains("\"action\":\"reverse\"") && pressed.contains("\"frame\":100"),
+            "{pressed}"
+        );
+        let state = c.send(r#"{"cmd":"step","frames":200}"#);
+        let hash = state.split("\"hash\":\"").nth(1).unwrap()[..16].to_string();
+        assert!(c.send(r#"{"cmd":"bogus"}"#).contains("\"ok\":false"));
+        assert!(c.send(r#"{"cmd":"quit"}"#).contains("\"quit\":true"));
+        assert!(child.wait().unwrap().success());
+
+        let rec = fs::read_to_string(dir.join("rec.txt")).unwrap();
+        assert!(
+            rec.contains("frames 300\n") && rec.contains("input 100 reverse\n"),
+            "{rec}"
+        );
+        fs::write(
+            dir.join("script.txt"),
+            "noir-replay 1\nseed 42\nframes 300\ninput 100 reverse\n",
+        )
+        .unwrap();
+        let out = noir(&dir, &["run", "--headless", "--replay", "script.txt"]);
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().trim(),
+            format!("hash {hash}")
+        );
+        assert!(
+            noir(&dir, &["run", "--headless", "--replay", "rec.txt"])
+                .status
+                .success()
+        );
+    }
+
+    #[test]
+    fn control_refuses_non_loopback_addresses() {
+        let dir = temp_dir("loopback");
+        let out = noir(&dir, &["run", "--headless", "--control", "0.0.0.0:7777"]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(result(&dir).contains("not a loopback address"));
+    }
+
+    #[test]
+    fn mcp_launches_steps_and_quits_a_game() {
+        let dir = temp_dir("mcp");
+        let mut mcp = Command::new(env!("CARGO_BIN_EXE_noir"))
+            .current_dir(&dir)
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = mcp.stdin.take().unwrap();
+        let mut output = BufReader::new(mcp.stdout.take().unwrap());
+        let mut rpc = |msg: &str, expect_reply: bool| {
+            writeln!(input, "{msg}").unwrap();
+            let mut line = String::new();
+            if expect_reply {
+                output.read_line(&mut line).unwrap();
+            }
+            line
+        };
+        let init = rpc(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            true,
+        );
+        assert!(
+            init.contains("\"protocolVersion\":\"2025-06-18\""),
+            "{init}"
+        );
+        rpc(
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            false,
+        );
+        assert!(
+            rpc(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, true)
+                .contains("noir_screenshot")
+        );
+        let call = |name: &str, args: &str| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"{name}","arguments":{args}}}}}"#
+            )
+        };
+        let launched = rpc(&call("noir_launch", r#"{"seed":42}"#), true);
+        assert!(launched.contains("\"isError\":false"), "{launched}");
+        let stepped = rpc(&call("noir_step", r#"{"frames":10}"#), true);
+        assert!(stepped.contains(r#"\"frame\":10"#), "{stepped}");
+        assert!(
+            rpc(&call("noir_press", r#"{"key":"S"}"#), true).contains(r#"\"action\":\"spawn\""#)
+        );
+        assert!(rpc(&call("noir_quit", "{}"), true).contains("game exited with code 0"));
+        drop(input);
+        assert!(mcp.wait().unwrap().success());
+        assert!(result(&dir).contains("\"status\":\"pass\""));
+    }
+}

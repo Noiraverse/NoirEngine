@@ -9,6 +9,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | Casting sprite data to GPU bytes |
 | png | 0.18.1 | MIT OR Apache-2.0 | Writing screenshots |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | Reading control-channel and MCP requests |
 | wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL) |
 | winit | 0.30.13 | Apache-2.0 | Windows and keyboard input |
 
@@ -84,6 +85,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
+| itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.22.5 | MIT OR Apache-2.0 |
 | jni-macros | 0.22.5 | MIT OR Apache-2.0 |
 | jni-sys | 0.3.1 | MIT OR Apache-2.0 |
@@ -184,6 +186,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simd_cesu8 | 1.2.1 | Apache-2.0 OR MIT |
@@ -281,3 +284,4 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zlib-rs | 0.6.10 | Zlib |
+| zmij | 1.0.23 | MIT |
