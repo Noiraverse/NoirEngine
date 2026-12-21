@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/noirengine_logo.png" alt="NoirEngine logo: a crescent moon with gear teeth and a cat sitting on it" width="544"></p>
+
 # NoirEngine
 
 An open-source, AI-first game engine for 2D and 3D. No editor: games are written entirely by AI.

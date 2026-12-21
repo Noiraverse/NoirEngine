@@ -73,7 +73,16 @@ impl Mcp {
                 json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": "noir", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": {
+                        "name": "noir",
+                        "title": "NoirEngine",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "icons": [{
+                            "src": format!("data:image/png;base64,{}", base64(crate::ICON_PNG)),
+                            "mimeType": "image/png",
+                            "sizes": ["96x96"],
+                        }],
+                    },
                     "instructions": "Launch a NoirEngine game with noir_launch, then drive it: \
                         headless games move only on noir_step. Inputs land on the frame each \
                         reply names and are recorded. Call noir_quit when done.",

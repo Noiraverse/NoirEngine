@@ -682,6 +682,24 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<()
     writer.finish().map_err(|e| err(&e))
 }
 
+/// Decodes a PNG into 8-bit RGBA: `(width, height, pixels)`.
+pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RenderError> {
+    let err = |e: &dyn fmt::Display| RenderError(format!("cannot read PNG: {e}"));
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| err(&e))?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| RenderError("cannot read PNG: image too large".into()))?;
+    let mut rgba = vec![0; size];
+    let info = reader.next_frame(&mut rgba).map_err(|e| err(&e))?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err(RenderError("cannot read PNG: expected 8-bit color".into()));
+    }
+    rgba.truncate(info.buffer_size());
+    Ok((info.width, info.height, rgba))
+}
+
 /// FNV-1a over raw pixels, for checking that two renders match.
 pub fn pixel_hash(rgba: &[u8]) -> u64 {
     rgba.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {

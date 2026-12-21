@@ -13,7 +13,7 @@ use winit::dpi::LogicalSize;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{Window, WindowId};
+use winit::window::{Icon, Window, WindowId};
 
 use crate::control::{self, Incoming};
 use crate::game::{Game, Session};
@@ -121,6 +121,7 @@ impl App<'_> {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx, String> {
         let attrs = Window::default_attributes()
             .with_title("NoirEngine")
+            .with_window_icon(icon())
             .with_inner_size(LogicalSize::new(960.0, 540.0));
         let window = Arc::new(
             event_loop
@@ -214,4 +215,10 @@ impl ApplicationHandler<Incoming> for App<'_> {
             _ => {}
         }
     }
+}
+
+/// The NoirEngine mark for the title bar and taskbar; a bad icon is not worth failing over.
+fn icon() -> Option<Icon> {
+    let (w, h, rgba) = noir_render::decode_png(crate::ICON_PNG).ok()?;
+    Icon::from_rgba(rgba, w, h).ok()
 }

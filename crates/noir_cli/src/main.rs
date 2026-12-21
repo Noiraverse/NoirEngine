@@ -20,6 +20,19 @@ use game::{Content, Game, SHOT_SIZE, Shot, take_shot};
 use noir_core::World;
 use noir_core::replay::{self, Divergence, Replay};
 
+/// The NoirEngine icon: window icon and MCP server icon.
+const ICON_PNG: &[u8] = include_bytes!("../../../assets/logo/noirengine_icon.png");
+
+/// The NoirEngine mark (assets/logo/noirengine_icon_16.aseprite) in half blocks.
+const LOGO: &str = "   ▄▄ ████▄▄
+  ▄███▀▀
+████▀    ▄ ▄
+ ███    ▄███     NoirEngine
+████▄  █ ███  ▄
+ ▀████▄█████▄█▀
+  ▀██▀▀██▀▀▀
+";
+
 const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME
@@ -184,7 +197,7 @@ fn main() -> ExitCode {
         _ => {}
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
+        println!("{LOGO}\n{USAGE}");
         return ExitCode::SUCCESS;
     }
 
@@ -696,6 +709,12 @@ mod tests {
         assert!(err("run --headless --screenshot x:a.png").contains("non-negative"));
         assert!(err("run --headless --screenshot 1:a.jpg").contains(".png"));
         assert!(err("run --screenshot 1:a.png").contains("only with `--headless`"));
+    }
+
+    #[test]
+    fn icon_decodes_to_96px_rgba() {
+        let (w, h, rgba) = noir_render::decode_png(ICON_PNG).unwrap();
+        assert_eq!((w, h, rgba.len()), (96, 96, 96 * 96 * 4));
     }
 
     #[test]
