@@ -19,8 +19,12 @@ Mesh shape=cube color=#d06040
 |---|---|---|
 | `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
 | `Transform` | `x`, `y`, `z`: position; `yaw`, `pitch`, `roll`: degrees, applied in that order (yaw turns about Y); `scale`: uniform | 0; 0; 1 |
-| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color` | cube, none, white |
+| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1 | cube, none, white; the model's own, or 0 and 1 for shapes |
 | `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows | -0.4, -1, -0.6; 0.3; true |
+
+## Materials
+
+Surfaces use the glTF metallic-roughness model: `metallic=1` reflects in its own color (gold, copper), `metallic=0` is paint or plastic with a white sheen, and `roughness` runs from mirror-sharp highlights (near 0) to matte (1). glTF models bring their own metallic and roughness factors; setting them on the `Mesh` overrides the whole model. Reflections come from the `Sky`, so metals look best under one. Textures on models are not read yet.
 
 ## Sky
 

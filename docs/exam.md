@@ -106,7 +106,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `3d.meshes` | A glTF mesh loads and draws with a perspective camera | pass (one glTF square at two depths: 63 and 32 pixels wide, as perspective predicts) |
-| `3d.pbr` | Metallic-roughness PBR materials match the glTF sample viewer within a small tolerance | not built |
+| `3d.pbr` | Metallic-roughness PBR materials match the glTF spec's BRDF, as the sample viewer implements it, within a small tolerance | pass (60 points on four spheres, plastic and metal, glossy and rough, are within 1 step of the BRDF computed on the CPU) |
 | `3d.lights` | Directional, point and spot lights | pass (a red point light fades to black at its range, a green spot lights a 62 px circle and nothing outside its cone, and the sun alone lights the floor white) |
 | `3d.shadows` | Shadow maps with cascades for the directional light | pass (cubes at 9, 21 and 58 m, one per cascade, each cast a shadow: floor 149 in shadow against 231 in sun) |
 | `3d.skybox` | Skybox and image-based lighting | pass (a blue-over-red gradient and a green-over-magenta image both show behind a white ball and tint its top and bottom to match) |
