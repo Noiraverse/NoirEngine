@@ -7,8 +7,9 @@
 //! [`Renderer`] draws one into any texture view; [`Offscreen`] draws into its
 //! own texture and reads the pixels back, with no window.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bytemuck::{Pod, Zeroable};
 use noir_core::World;
@@ -77,6 +78,16 @@ pub struct Frame {
     pub camera: Camera2d,
     /// Drawn in order; later sprites cover earlier ones.
     pub sprites: Vec<Sprite>,
+    /// PNG files the sprites use; [`image_texture`] makes their ids.
+    pub images: Vec<PathBuf>,
+}
+
+/// Image ids start here so they never clash with [`Renderer::create_texture`].
+const IMAGE_BASE: usize = 1 << 32;
+
+/// The id a sprite uses to draw `frame.images[i]`.
+pub fn image_texture(i: usize) -> TextureId {
+    TextureId(IMAGE_BASE + i)
 }
 
 /// Size of one sample box, in world units.
@@ -114,6 +125,7 @@ pub fn sample_frame(world: &World) -> Frame {
             view_size: [BOUNDS.0, BOUNDS.1],
         },
         sprites,
+        images: Vec::new(),
     }
 }
 
@@ -133,20 +145,36 @@ pub fn linear(c: [u8; 4]) -> [f32; 4] {
 /// Builds the frame for a scene: every entity with a [`Position`] and a
 /// [`Sprite`], in entity order, centered on its position.
 pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
+    scene_frame_in(world, view, clear, Path::new("."))
+}
+
+/// [`scene_frame`] for a scene in `dir`, which `Image` files are relative to.
+pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
+    let mut images: Vec<PathBuf> = Vec::new();
     let mut sprites = tiles(world, view);
-    sprites.extend(
-        world
-            .query::<SpriteComponent>()
-            .into_iter()
-            .filter_map(|(e, s)| {
-                let p = world.get::<Position>(e)?;
-                Some(Sprite::rect(
-                    [p.x - s.w / 2.0, p.y - s.h / 2.0],
-                    [s.w, s.h],
-                    linear(s.color),
-                ))
-            }),
-    );
+    for (e, s) in world.query::<SpriteComponent>() {
+        let Some(p) = world.get::<Position>(e) else {
+            continue;
+        };
+        let mut sprite = Sprite::rect(
+            [p.x - s.w / 2.0, p.y - s.h / 2.0],
+            [s.w, s.h],
+            linear(s.color),
+        );
+        if let Some(img) = world
+            .get::<noir_core::components::Image>(e)
+            .filter(|i| !i.file.is_empty())
+        {
+            let path = dir.join(&img.file);
+            let i = images.iter().position(|p| *p == path).unwrap_or_else(|| {
+                images.push(path);
+                images.len() - 1
+            });
+            sprite.texture = Some(image_texture(i));
+            sprite.uv = img.uv();
+        }
+        sprites.push(sprite);
+    }
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
         if let Some(p) = world.get::<Position>(e) {
@@ -165,6 +193,7 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
             view_size: view,
         },
         sprites,
+        images,
     }
 }
 
@@ -318,6 +347,8 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
     textures: Vec<wgpu::BindGroup>,
+    /// Loaded PNGs by path; `None` if the file could not be read.
+    images: HashMap<PathBuf, Option<wgpu::BindGroup>>,
     instances: wgpu::Buffer,
     capacity: u64,
 }
@@ -430,6 +461,7 @@ impl Renderer {
             texture_layout,
             sampler,
             textures: Vec::new(),
+            images: HashMap::new(),
             instances: instance_buffer(device, capacity),
             capacity,
         }
@@ -493,6 +525,33 @@ impl Renderer {
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
         }
 
+        for path in &frame.images {
+            if !self.images.contains_key(path) {
+                let group = std::fs::read(path)
+                    .map_err(|e| RenderError(e.to_string()))
+                    .and_then(|bytes| decode_png(&bytes))
+                    .map(|(w, h, rgba)| {
+                        texture_group(
+                            device,
+                            queue,
+                            &self.texture_layout,
+                            &self.sampler,
+                            w,
+                            h,
+                            &rgba,
+                        )
+                    })
+                    .inspect_err(|e| {
+                        eprintln!(
+                            "cannot draw image `{}`: {e}. Drawing a plain sprite instead.",
+                            path.display()
+                        )
+                    })
+                    .ok();
+                self.images.insert(path.clone(), group);
+            }
+        }
+
         let [r, g, b, a] = frame.clear.map(f64::from);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sprites"),
@@ -514,7 +573,13 @@ impl Renderer {
         pass.set_bind_group(0, &self.camera_group, &[]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
         for (texture, range) in batches(&frame.sprites) {
-            let group = texture.map_or(&self.white, |t| &self.textures[t.0]);
+            let group = match texture {
+                None => &self.white,
+                Some(t) if t.0 >= IMAGE_BASE => self.images[&frame.images[t.0 - IMAGE_BASE]]
+                    .as_ref()
+                    .unwrap_or(&self.white),
+                Some(t) => &self.textures[t.0],
+            };
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..4, range);
         }

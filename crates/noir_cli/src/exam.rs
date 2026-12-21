@@ -244,6 +244,11 @@ fn items() -> Vec<Item> {
             checks::fuzz,
         ),
         (
+            "2d.textures",
+            "PNG sprites load from a scene file and draw pixel-exact (nearest filtering)",
+            checks::textures,
+        ),
+        (
             "2d.tilemap",
             "A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision",
             checks::tilemap,

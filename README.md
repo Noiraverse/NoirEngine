@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 41/97** (v0.0.39, release build). See [The exam](#the-exam).
+**Exam score: 42/97** (v0.0.40, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -179,7 +179,7 @@ cargo run --release -p noir_cli -- exam
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
-| 2d | 1/8 | Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: textures, rotation, animation, camera, particles, lighting, layers |
+| 2d | 2/8 | PNG images and sprite sheets draw texel for texel. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: rotation, animation, camera, particles, lighting, layers |
 | 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |

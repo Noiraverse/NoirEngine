@@ -56,3 +56,22 @@ pub struct Name(pub String);
 impl Component for Name {
     const NAME: &'static str = "Name";
 }
+
+crate::scene_component! {
+    /// Draws the entity's [`Sprite`] with a PNG instead of a flat color; the
+    /// sprite's color tints it (white keeps the image as is). `file` is
+    /// relative to the scene file. For a sprite sheet, `cols` x `rows` equal
+    /// cells, numbered left to right then top to bottom, and `cell` picks one.
+    pub struct Image { file: String = "", cols: u32 = 1, rows: u32 = 1, cell: u32 = 0 }
+}
+
+impl Image {
+    /// The picked cell as `[u_min, v_min, u_max, v_max]`.
+    pub fn uv(&self) -> [f32; 4] {
+        let (cols, rows) = (self.cols.max(1), self.rows.max(1));
+        let cell = self.cell % (cols * rows);
+        let (c, r) = ((cell % cols) as f32, (cell / cols) as f32);
+        let (w, h) = (1.0 / cols as f32, 1.0 / rows as f32);
+        [c * w, r * h, (c + 1.0) * w, (r + 1.0) * h]
+    }
+}

@@ -11,7 +11,7 @@ use noir_core::replay::{Divergence, Runner};
 use noir_core::sample::{self, Position, Velocity};
 use noir_core::scene::{self, Registry};
 use noir_core::{Schedule, World};
-use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame, write_png};
+use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame_in, write_png};
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
@@ -63,6 +63,15 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    for (_, img) in s.world.query::<noir_core::components::Image>() {
+        if !img.file.is_empty() && !dir.join(&img.file).is_file() {
+            return Err(format!(
+                "scene `{}`: no image `{}` next to it. Check the `Image file=` path.",
+                path.display(),
+                img.file
+            ));
+        }
+    }
     let content = Content::Scene {
         modified: modified(&path),
         path,
@@ -88,7 +97,14 @@ impl Content {
     pub fn frame(&self, world: &World) -> Frame {
         match self {
             Content::Sample => sample_frame(world),
-            Content::Scene { view, clear, .. } => scene_frame(world, *view, *clear),
+            Content::Scene {
+                view, clear, path, ..
+            } => scene_frame_in(
+                world,
+                *view,
+                *clear,
+                path.parent().unwrap_or(Path::new(".")),
+            ),
         }
     }
 

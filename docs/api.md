@@ -49,6 +49,8 @@ Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`
 
 Each entity also gets a `Name` with its id.
 
+`Image` draws a `Sprite` with a PNG instead of a flat color: `Image file=images/ship.png`. The sprite's `w` and `h` set the size and its `color` tints the image (white keeps it as is). Pixels stay sharp (nearest filtering). For a sprite sheet of equal cells, add `cols` and `rows`; `cell` picks one, counting left to right, then top to bottom, from 0. Paths are relative to the scene file, and a missing file is an error when the scene loads. Put images in `images/`, because `noir export` copies that folder.
+
 ## Tilemaps
 
 A `Tilemap` draws a grid of tiles from a text file. Its `Position` is the map's top-left corner.

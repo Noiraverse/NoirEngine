@@ -341,7 +341,8 @@ impl Registry {
             .register::<Sprite>()
             .register::<Text>()
             .register::<crate::input::Move>()
-            .register::<crate::tilemap::Tilemap>();
+            .register::<crate::tilemap::Tilemap>()
+            .register::<crate::components::Image>();
         r
     }
 

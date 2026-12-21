@@ -47,11 +47,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 2D
     (
-        "2d.textures",
-        "PNG sprites load from a scene file and draw pixel-exact (nearest filtering)",
-        "texture loading and a Sprite texture field",
-    ),
-    (
         "2d.rotation",
         "Sprites draw rotated by their Angle",
         "rotation in the sprite shader",

@@ -942,6 +942,61 @@ pub fn tilemap(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Draws a 4x4 PNG and one cell of it used as a 2x2 sprite sheet, through
+/// a scene file, and checks every covered screen pixel against its texel.
+pub fn textures(_: &Ctx, _: &str) -> Outcome {
+    let dir = std::env::temp_dir().join(format!("noir_exam_textures_{}", std::process::id()));
+    // 16 distinct opaque colors.
+    let texel = |i: usize| {
+        [
+            (i * 16) as u8,
+            (255 - i * 15) as u8,
+            ((i * 37) % 256) as u8,
+            255,
+        ]
+    };
+    let rgba: Vec<u8> = (0..16).flat_map(texel).collect();
+    // 640x360 pixels over a 64x36 view: 10 pixels per world unit.
+    let scene = "noir-scene 1\nview 64 36\n[whole]\nPosition x=20 y=18\nSprite w=4 h=4\nImage file=images/t.png\n\
+                 [cell]\nPosition x=40 y=18\nSprite w=4 h=4\nImage file=images/t.png cols=2 rows=2 cell=3\n";
+    let loaded = std::fs::create_dir_all(dir.join("images"))
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            noir_render::write_png(&dir.join("images/t.png"), 4, 4, &rgba).map_err(|e| e.0)
+        })
+        .and_then(|()| std::fs::write(dir.join("main.scene"), scene).map_err(|e| e.to_string()))
+        .and_then(|()| game::read_scene(&dir, 0));
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let px = loaded.and_then(|(content, world)| o.render(&content.frame(&world)).map_err(|e| e.0));
+    std::fs::remove_dir_all(&dir).ok();
+    let px = match px {
+        Ok(px) => px,
+        Err(e) => return fail("", e),
+    };
+    let at = |x: usize, y: usize| &px[(y * 640 + x) * 4..(y * 640 + x) * 4 + 4];
+    let mut wrong = 0;
+    for y in 0..40 {
+        for x in 0..40 {
+            // The whole image: 4x4 texels of 10x10 pixels at (180, 160).
+            wrong += usize::from(at(180 + x, 160 + y) != texel(y / 10 * 4 + x / 10));
+            // Cell 3 of a 2x2 sheet is the bottom-right 2x2 texels, 20 pixels each.
+            wrong += usize::from(at(380 + x, 160 + y) != texel((2 + y / 20) * 4 + 2 + x / 20));
+        }
+    }
+    let metric = format!("{wrong} of 3,200 pixels differ from their texel");
+    if wrong == 0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "images must draw texel for texel, with nearest filtering.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
