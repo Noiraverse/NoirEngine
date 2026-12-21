@@ -198,12 +198,14 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 
 - `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components, the `scene` text format and the sound request log (`audio`). Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
 - `crates/noir_physics`: 2D and 3D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
-- `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
-- `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
+- `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV and Ogg Vorbis loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
+- `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It packs every image into one texture atlas so sprites draw in few batches, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server. It is also a library: a game crate hands it its systems with `GameDef`.
 - `games/pong`: Pong, first to 5 against the computer. Play it with `cargo run --release -p pong -- run` (W/S or the arrow keys), or double-click the built `pong.exe`. Its `exam.replay` is a full match that a bot won over the control channel.
 - `games/breakout`: Breakout, 60 bricks and 3 lives. A/D or the arrow keys. Its `exam.replay` is a bot clearing the wall without losing a life.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
+
+- `scripts/gates.sh`: the checks every commit passes, in order: formatting, clippy, tests, the web build, the full exam and the seed-42 hash. Run it with `bash scripts/gates.sh`.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.
 
