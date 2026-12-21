@@ -2188,6 +2188,61 @@ pub fn skinning(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Three 10x2 bars turned 0, 90 and 45 degrees by their `Angle`. Every
+/// pixel more than one pixel from a bar's edge must be lit exactly when its
+/// center falls inside the turned rectangle.
+pub fn rotation(_: &Ctx, _: &str) -> Outcome {
+    let bars = [(12.0f32, 0.0f32), (32.0, 90.0), (52.0, 45.0)];
+    // 640x360 pixels over a 64x36 view: 10 pixels per world unit.
+    let mut text = String::from("noir-scene 1\nview 64 36\nclear #000000\n");
+    for (i, (x, deg)) in bars.iter().enumerate() {
+        text += &format!("[bar{i}]\nPosition x={x} y=18\nSprite w=10 h=2\nAngle deg={deg}\n");
+    }
+    let px = match scene::load(&text, &game::registry(), 0)
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            noir_render::Offscreen::new(640, 360)
+                .and_then(|mut o| o.render(&noir_render::scene_frame(&s.world, s.view, s.clear)))
+                .map_err(|e| e.0)
+        }) {
+        Ok(px) => px,
+        Err(e) => return fail("", e),
+    };
+    let mut report = Vec::new();
+    let mut wrong_total = 0;
+    for (cx, deg) in bars {
+        let (s, c) = deg.to_radians().sin_cos();
+        let (mut wrong, mut lit) = (0, 0);
+        for py in 110..250usize {
+            for px_x in ((cx - 7.0) * 10.0) as usize..((cx + 7.0) * 10.0) as usize {
+                let (dx, dy) = (
+                    (px_x as f32 + 0.5) / 10.0 - cx,
+                    (py as f32 + 0.5) / 10.0 - 18.0,
+                );
+                // Into the bar's own frame: turn back by the angle.
+                let (lx, ly) = (c * dx + s * dy, -s * dx + c * dy);
+                let (ex, ey) = (5.0 - lx.abs(), 1.0 - ly.abs());
+                let on = px[(py * 640 + px_x) * 4] > 128;
+                lit += usize::from(on);
+                if ex.min(ey).abs() > 0.1 && on != (ex > 0.0 && ey > 0.0) {
+                    wrong += 1;
+                }
+            }
+        }
+        wrong_total += wrong;
+        report.push(format!("{deg} degrees: {lit} px lit, {wrong} wrong"));
+    }
+    let metric = format!("{} (a 10x2 bar covers 2,000 px)", report.join("; "));
+    if wrong_total == 0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "each bar should cover exactly its turned rectangle.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

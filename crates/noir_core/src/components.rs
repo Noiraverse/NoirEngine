@@ -37,6 +37,15 @@ impl Component for Sprite {
     const NAME: &'static str = "Sprite";
 }
 
+/// Rotation in radians, positive turning +x toward +y. Sprites draw
+/// turned by it about their center; physics writes it for dynamic bodies.
+/// In scene files it is `Angle deg=...`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Angle(pub f32);
+impl Component for Angle {
+    const NAME: &'static str = "Angle";
+}
+
 /// A line of text in the built-in 5x7 pixel font, centered on the
 /// entity's [`Position`]. Each font pixel is `size` world units.
 #[derive(Debug, Clone, PartialEq)]

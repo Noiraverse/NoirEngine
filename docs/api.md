@@ -43,6 +43,7 @@ Sprite w=4 h=28 color=#ffffff
 | `Position` | `x`, `y`: center, in world units | 0 |
 | `Velocity` | `x`, `y`: units per second | 0 |
 | `Sprite` | `w`, `h`: size; `color`: `#rrggbb` or `#rrggbbaa` (sRGB) | `w` and `h` are required; `color` is white |
+| `Angle` | `deg`: turns the sprite about its center, +x toward +y (clockwise on screen) | 0 |
 | `Text` | `text`: in quotes when it has spaces, e.g. `text="SCORE 0"`; `size`: world units per font pixel; `color` | `text` is required; `size` 1; white |
 
 Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`. Each character is 6 font pixels wide, including the gap. It covers digits, A to Z (lower case draws as upper case) and common punctuation. A character the font lacks draws as a hollow box. Text draws over sprites. In a quoted value, write `\"` for a quote and `\\` for a backslash.
@@ -120,7 +121,7 @@ An entity needs `Position`, `Body` and `Collider` to take part. Each frame a sce
 
 Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`.
 
-Sprites draw unrotated for now, even when a body's `Angle` changes.
+Sprites turn with their entity's `Angle`, so a spinning body's sprite spins with it.
 
 ## Arcade pieces
 

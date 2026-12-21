@@ -249,6 +249,11 @@ fn items() -> Vec<Item> {
             checks::textures,
         ),
         (
+            "2d.rotation",
+            "Sprites draw rotated by their Angle",
+            checks::rotation,
+        ),
+        (
             "2d.animation",
             "Sprite-sheet animation plays at its frame times and is deterministic in replays",
             checks::animation,

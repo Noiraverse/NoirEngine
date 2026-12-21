@@ -305,6 +305,15 @@ impl SceneComponent for Sprite {
     }
 }
 
+impl SceneComponent for crate::components::Angle {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Self(f.f32("deg", Some(0.0))?.to_radians()))
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![("deg", self.0.to_degrees().to_string())]
+    }
+}
+
 type Loader = fn(&mut World, Entity, &mut Fields) -> Result<(), String>;
 type Writer = fn(&World, Entity) -> Option<Vec<(&'static str, String)>>;
 
@@ -344,6 +353,7 @@ impl Registry {
         r.register::<Position>()
             .register::<Velocity>()
             .register::<Sprite>()
+            .register::<crate::components::Angle>()
             .register::<Text>()
             .register::<crate::input::Move>()
             .register::<crate::tilemap::Tilemap>()

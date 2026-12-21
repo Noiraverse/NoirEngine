@@ -96,11 +96,7 @@ impl Collider {
 }
 
 /// Rotation of a dynamic body in radians, written by [`step`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Angle(pub f32);
-impl Component for Angle {
-    const NAME: &'static str = "Angle";
-}
+pub use noir_core::components::Angle;
 
 /// One contact change between two entities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -16,6 +16,8 @@ struct Instance {
     @location(2) color: vec4<f32>,
     // Texture rectangle: min.xy, max.zw, in 0..1 texture coordinates.
     @location(3) uv: vec4<f32>,
+    // Radians about the center, turning +x toward +y.
+    @location(4) angle: f32,
 };
 
 struct VertexOut {
@@ -27,7 +29,11 @@ struct VertexOut {
 @vertex
 fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
-    let world = inst.pos + corner * inst.size;
+    let half = inst.size * 0.5;
+    let d = corner * inst.size - half;
+    let c = cos(inst.angle);
+    let s = sin(inst.angle);
+    let world = inst.pos + half + vec2<f32>(c * d.x - s * d.y, s * d.x + c * d.y);
     var out: VertexOut;
     out.clip = vec4<f32>(world * camera.scale + camera.offset, 0.0, 1.0);
     out.color = inst.color;

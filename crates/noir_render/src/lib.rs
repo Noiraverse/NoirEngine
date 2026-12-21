@@ -44,6 +44,8 @@ pub struct Sprite {
     pub uv: [f32; 4],
     /// `None` draws with a plain white texture, so the sprite is a solid color.
     pub texture: Option<TextureId>,
+    /// Radians about the sprite's center, turning +x toward +y.
+    pub angle: f32,
 }
 
 impl Sprite {
@@ -55,6 +57,7 @@ impl Sprite {
             color,
             uv: [0.0, 0.0, 1.0, 1.0],
             texture: None,
+            angle: 0.0,
         }
     }
 }
@@ -191,6 +194,9 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
             });
             sprite.texture = Some(image_texture(i));
             sprite.uv = img.uv();
+        }
+        if let Some(a) = world.get::<noir_core::components::Angle>(e) {
+            sprite.angle = a.0;
         }
         sprites.push(sprite);
     }
@@ -591,6 +597,7 @@ struct Instance {
     size: [f32; 2],
     color: [f32; 4],
     uv: [f32; 4],
+    angle: f32,
 }
 
 /// Draws [`Frame`]s with one instanced draw call per run of sprites that
@@ -671,7 +678,7 @@ impl Renderer {
                     array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4
+                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32
                     ],
                 })],
             },
@@ -778,6 +785,7 @@ impl Renderer {
                 size: s.size,
                 color: s.color,
                 uv: s.uv,
+                angle: s.angle,
             })
             .collect();
         let needed = data.len() as u64;

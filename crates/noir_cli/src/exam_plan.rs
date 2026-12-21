@@ -42,11 +42,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 2D
     (
-        "2d.rotation",
-        "Sprites draw rotated by their Angle",
-        "rotation in the sprite shader",
-    ),
-    (
         "2d.camera",
         "A follow camera with bounds, zoom and screen shake, same output in replays",
         "a camera component",
