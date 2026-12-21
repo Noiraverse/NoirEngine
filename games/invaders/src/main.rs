@@ -3,7 +3,7 @@
 //! on screen at a time. After the game ends, fire starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{count, set_count};
+use noir_physics::arcade::{count, set_count, stop};
 
 scene_component! {
     /// The wave's march: direction, speed and how often it bombs.
@@ -140,10 +140,7 @@ fn swarm(world: &mut World) {
 fn end(world: &mut World, sw: Entity, mut s: Swarm, text: &str) {
     s.over = true;
     world.insert(sw, s);
-    for e in world.entities_with::<Velocity>() {
-        world.insert(e, Velocity { x: 0.0, y: 0.0 });
-    }
-    set_text(world, "banner", text);
+    stop(world, "banner", text);
 }
 
 /// Four rows of ten; the top rows are worth more.

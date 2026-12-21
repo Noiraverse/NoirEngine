@@ -1,0 +1,33 @@
+noir-scene 1
+# Drift: break every rock in the field. Big rocks split in two, twice.
+# A/D or Left/Right turn, W or Up thrusts, Space fires. 3 lives.
+view 320 180
+clear #05060d
+bind left A Left
+bind right D Right
+bind thrust W Up
+bind fire Space
+
+[ship]
+Position x=160 y=90
+Velocity
+Sprite w=8 h=8 color=#e8e8f0
+Ship
+
+[nose]
+Position x=160 y=84
+Sprite w=3 h=3 color=#f2a65a
+
+[score]
+Position x=50 y=8
+Text text="SCORE 0"
+Counter label="SCORE "
+
+[lives]
+Position x=280 y=8
+Text text="LIVES 3"
+Counter value=3 label="LIVES "
+
+[banner]
+Position x=160 y=60
+Text text=""

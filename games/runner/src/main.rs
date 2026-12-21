@@ -3,7 +3,7 @@
 //! the run, and flying again starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::set_count;
+use noir_physics::arcade::{set_count, stop};
 
 scene_component! {
     /// The player. Zappers come every `every` units of travel.
@@ -80,10 +80,7 @@ fn runner(world: &mut World) {
     }
     if hit {
         j.dead = true;
-        for e in world.entities_with::<Velocity>() {
-            world.insert(e, Velocity { x: 0.0, y: 0.0 });
-        }
-        set_text(world, "banner", "CRASHED - FLY TO RETRY");
+        stop(world, "banner", "CRASHED - FLY TO RETRY");
         play(world, "explosion", 0.6, 0.0);
     }
     world.insert(player, j);

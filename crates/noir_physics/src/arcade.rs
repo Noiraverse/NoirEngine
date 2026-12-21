@@ -215,6 +215,15 @@ pub fn count(world: &mut World, id: &str, n: f32) -> Option<f32> {
     set_count(world, id, v)
 }
 
+/// Game over: stops everything that moves and shows `text` on the entity
+/// with scene id `banner`.
+pub fn stop(world: &mut World, banner: &str, text: &str) {
+    for e in world.entities_with::<Velocity>() {
+        world.insert(e, Velocity { x: 0.0, y: 0.0 });
+    }
+    noir_core::scene::set_text(world, banner, text);
+}
+
 /// Sets the [`Counter`] with scene id `id` to `value` and updates its text.
 pub fn set_count(world: &mut World, id: &str, value: f32) -> Option<f32> {
     let e = find(world, id)?;

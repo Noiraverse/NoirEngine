@@ -86,7 +86,7 @@ Ball-and-paddle games can be built from these components with little or no code 
 
 Pong uses all five: its own code is 43 lines, for no gravity and the computer paddle.
 
-Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text.
+Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text. `arcade::stop(world, "banner", "GAME OVER")` stops everything that moves and shows the text.
 
 ## Input
 

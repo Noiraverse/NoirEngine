@@ -1,0 +1,2 @@
+# Every rock in the first field broken.
+Text Text { text: "FIELD CLEAR", size: 1.0, color: [255, 255, 255, 255] }

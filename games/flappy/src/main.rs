@@ -3,7 +3,7 @@
 //! after a crash starts again.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{count, set_count};
+use noir_physics::arcade::{count, set_count, stop};
 
 scene_component! {
     /// The bird. Pipes spawn every `every` frames and slide left at `speed`.
@@ -82,10 +82,7 @@ fn flappy(world: &mut World) {
     if hit {
         f.dead = true;
         world.insert(bird, f);
-        for e in world.entities_with::<Velocity>() {
-            world.insert(e, Velocity { x: 0.0, y: 0.0 });
-        }
-        set_text(world, "banner", "GAME OVER - FLAP TO RETRY");
+        stop(world, "banner", "GAME OVER - FLAP TO RETRY");
         play(world, "hit", 0.6, 0.0);
     }
 }
