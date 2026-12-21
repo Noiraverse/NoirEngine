@@ -143,6 +143,9 @@ impl Mcp {
                 ))]);
             }
             "noir_press" => forward("press"),
+            "noir_hold" => forward("hold"),
+            "noir_release" => forward("release"),
+            "noir_pointer" => forward("pointer"),
             "noir_step" => forward("step"),
             "noir_pause" => forward("pause"),
             "noir_resume" => forward("resume"),
@@ -309,10 +312,35 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "noir_press",
-            "Press a key (R, S, D, Escape) or send an action (reverse, spawn, despawn). It applies on the frame the reply names and is recorded.",
+            "Tap a key (such as Space, Left, W, R or Escape) or an action the game binds: down on the frame the reply names, up on the next. Recorded in replays.",
             &json!({
                 "type": "object",
                 "properties": { "key": { "type": "string" }, "action": { "type": "string" } }
+            }),
+        ),
+        tool(
+            "noir_hold",
+            "Start holding a key or action until noir_release. Scenes only; the sample's keys are taps.",
+            &json!({
+                "type": "object",
+                "properties": { "key": { "type": "string" }, "action": { "type": "string" } }
+            }),
+        ),
+        tool(
+            "noir_release",
+            "Stop holding a key or action.",
+            &json!({
+                "type": "object",
+                "properties": { "key": { "type": "string" }, "action": { "type": "string" } }
+            }),
+        ),
+        tool(
+            "noir_pointer",
+            "Move the mouse to world position x, y. Scenes only.",
+            &json!({
+                "type": "object",
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
+                "required": ["x", "y"]
             }),
         ),
         tool(

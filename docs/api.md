@@ -66,6 +66,33 @@ Setting a body's `Position` or `Velocity` in your own system teleports or kicks 
 
 Sprites draw unrotated for now, even when a body's `Angle` changes.
 
+## Input
+
+A scene binds keys to actions before its first entity:
+
+```
+bind left A Left
+bind right D Right
+bind jump Space W
+bind fire MouseLeft
+```
+
+Keys are `A`-`Z`, `0`-`9`, `Space`, `Enter`, `Tab`, `Backspace`, `Delete`, `Left`, `Right`, `Up`, `Down`, `Shift`, `Ctrl`, `Alt`, `MouseLeft`, `MouseRight` and `MouseMiddle`. Escape always quits. Action names use lowercase letters, digits and `_`.
+
+Each frame turns into action strings that replays record: `jump` when a bound key goes down, `jump:up` when it comes up, and `pointer:X,Y` when the mouse moves (in world units). The first system of every scene, `noir_core::input::update`, keeps the `Input` resource:
+
+```rust
+let input = world.resource::<noir_core::input::Input>().unwrap();
+input.pressed("jump");  // only on the frame it started
+input.held("left");     // from start until it stops
+input.released("fire"); // only on the frame it stopped
+input.pointer;          // Some([x, y]) once the mouse has moved
+```
+
+The `Move` component steers an entity without code: `Move left=left right=right up=up down=down speed=120` sets its `Velocity` from the held actions. Leave a direction empty (`up=`) to lock that axis.
+
+Over the control channel, `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, and `pointer` moves the mouse: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","action":"jump"}`, `{"cmd":"pointer","x":40,"y":90}`. The MCP server has the same as `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.
+
 ## Sound
 
 Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` is the sound `laser`. A broken WAV file stops the run with an error that names it. An unknown sound name logs a `sound_error` event once, with the known names.

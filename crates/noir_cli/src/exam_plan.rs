@@ -152,16 +152,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // Input
     (
-        "input.keyboard",
-        "Every key reaches game logic as an action, and replays",
-        "actions that games define",
-    ),
-    (
-        "input.mouse",
-        "Mouse position and buttons in world coordinates, recorded in replays",
-        "mouse input",
-    ),
-    (
         "input.gamepad",
         "Gamepad buttons and sticks, recorded in replays",
         "gamepad input",

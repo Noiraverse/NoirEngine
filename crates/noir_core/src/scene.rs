@@ -231,7 +231,8 @@ impl Registry {
         r.register::<Position>()
             .register::<Velocity>()
             .register::<Sprite>()
-            .register::<Text>();
+            .register::<Text>()
+            .register::<crate::input::Move>();
         r
     }
 
@@ -259,6 +260,8 @@ pub struct Scene {
     pub view: [f32; 2],
     /// Background color, sRGB.
     pub clear: [u8; 4],
+    /// `bind` lines: each action and the keys that trigger it, in file order.
+    pub binds: Vec<(String, Vec<String>)>,
 }
 
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
@@ -270,6 +273,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
         world: World::new(seed),
         view: DEFAULT_VIEW,
         clear: DEFAULT_CLEAR,
+        binds: Vec::new(),
     };
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: Vec<String> = Vec::new();
@@ -333,9 +337,31 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
                     };
                     scene.clear = f.color("clear", None).map_err(err)?;
                 }
+                ("bind", [action, keys @ ..]) if !keys.is_empty() => {
+                    if !crate::input::valid_action(action) {
+                        return Err(err(format!(
+                            "action `{action}`: use lowercase letters, digits and _, e.g. `bind move_left A Left`."
+                        )));
+                    }
+                    let keys = keys
+                        .iter()
+                        .map(|k| {
+                            crate::input::key_name(k).ok_or_else(|| {
+                                err(format!(
+                                    "unknown key `{k}`. Keys are A-Z, 0-9 and {}. Escape always quits.",
+                                    crate::input::NAMED_KEYS.join(", ")
+                                ))
+                            })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    match scene.binds.iter_mut().find(|(a, _)| a == action) {
+                        Some((_, ks)) => ks.extend(keys),
+                        None => scene.binds.push((action.to_string(), keys)),
+                    }
+                }
                 _ => {
                     return Err(err(format!(
-                        "`{line}` is not a setting. Before the first `[id]`, use `view W H` or `clear #rrggbb`."
+                        "`{line}` is not a setting. Before the first `[id]`, use `view W H`, `clear #rrggbb` or `bind ACTION KEY...`."
                     )));
                 }
             }
@@ -388,6 +414,9 @@ pub fn save(scene: &Scene, registry: &Registry) -> String {
         scene.view[1],
         color_text(scene.clear)
     );
+    for (action, keys) in &scene.binds {
+        out += &format!("bind {action} {}\n", keys.join(" "));
+    }
     for e in scene.world.entities() {
         let Some(Name(id)) = scene.world.get::<Name>(e) else {
             continue;
@@ -465,6 +494,35 @@ pub fn motion(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binds_load_save_and_explain_mistakes() {
+        let text = "noir-scene 1\nbind left a Left\nbind jump space\nbind left J\n";
+        let s = load(text, &Registry::new(), 0).unwrap();
+        assert_eq!(
+            s.binds,
+            vec![
+                (
+                    "left".to_string(),
+                    vec!["A".into(), "Left".into(), "J".into()]
+                ),
+                ("jump".to_string(), vec!["Space".into()]),
+            ]
+        );
+        let again = load(&save(&s, &Registry::new()), &Registry::new(), 0).unwrap();
+        assert_eq!(again.binds, s.binds);
+        let Err(e) = load("noir-scene 1\nbind jump Escape", &Registry::new(), 0) else {
+            panic!()
+        };
+        assert!(
+            e.to_string().contains("line 2") && e.to_string().contains("Escape always quits"),
+            "{e}"
+        );
+        let Err(e) = load("noir-scene 1\nbind Jump W", &Registry::new(), 0) else {
+            panic!()
+        };
+        assert!(e.to_string().contains("lowercase"), "{e}");
+    }
     use crate::components::Text;
 
     const TEXT: &str = "noir-scene 1

@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 25/92** (v0.0.20, release build). See [The exam](#the-exam).
+**Exam score: 27/92** (v0.0.22, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -45,7 +45,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 `noir new pong` creates a `pong` folder with a starter `main.scene`. `noir run --scene pong` plays it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
-Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
+`bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
 [docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API.
 
@@ -182,7 +182,8 @@ cargo run --release -p noir_cli -- exam
 | 2d | 0/8 | textures, rotation, tilemaps, animation, camera, particles, lighting, layers |
 | 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
-| input, ui, assets | 0/11 | not built yet |
+| input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
+| ui, assets | 0/7 | not built yet |
 | scenes | 1/3 | save and load round trip; includes and save games to come |
 | agent | 1/3 | the MCP server; golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
@@ -194,8 +195,9 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 
 ## Layout
 
-- `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components and the `scene` text format. Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
+- `crates/noir_core`: deterministic ECS (entities, components, fixed-step schedule, seeded RNG, state dump and hash), the built-in 2D components, the `scene` text format and the sound request log (`audio`). Systems queue spawns and despawns with `World::defer`, and the schedule applies them after each system in the order they were queued. The `replay` module holds the input format and checkpoint runner.
 - `crates/noir_physics`: 2D physics on Rapier. It syncs `Body` and `Collider` components with Rapier every frame and writes contacts to a `Contacts` resource.
+- `crates/noir_audio`: sound. A software mixer with built-in synth sounds, WAV loading, volume, pan, effects and music buses, and a limiter, plus live output through cpal. It renders offline too, so tests check real samples.
 - `crates/noir_render`: the 2D sprite renderer, built on wgpu with WGSL shaders. It batches sprites that share a texture, draws through an orthographic camera, and renders offscreen for screenshots. It reads world state and nothing in the simulation depends on it.
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.

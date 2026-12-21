@@ -25,6 +25,8 @@ pub enum Content {
         path: PathBuf,
         view: [f32; 2],
         clear: [u8; 4],
+        /// `bind` lines: each action and the keys that trigger it.
+        binds: Vec<(String, Vec<String>)>,
         modified: Option<SystemTime>,
     },
 }
@@ -60,6 +62,7 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         path,
         view: s.view,
         clear: s.clear,
+        binds: s.binds,
     };
     Ok((content, s.world))
 }
@@ -92,11 +95,43 @@ impl Content {
     }
 
     /// Actions inputs may name.
-    pub fn actions(&self) -> &'static [&'static str] {
+    pub fn actions(&self) -> Vec<String> {
         match self {
-            Content::Sample => &sample::ACTIONS,
-            // shortcut: scenes have no actions until games can register them (Pong needs this).
-            Content::Scene { .. } => &[],
+            Content::Sample => sample::ACTIONS.iter().map(|a| a.to_string()).collect(),
+            Content::Scene { binds, .. } => binds.iter().map(|(a, _)| a.clone()).collect(),
+        }
+    }
+
+    /// True for an input string this game understands: one of its actions,
+    /// and for scenes also `ACTION:up` and `pointer:X,Y`.
+    pub fn accepts(&self, input: &str) -> bool {
+        match self {
+            Content::Sample => sample::ACTIONS.contains(&input),
+            Content::Scene { binds, .. } => {
+                let name = input.strip_suffix(":up").unwrap_or(input);
+                binds.iter().any(|(a, _)| a == name)
+                    || noir_core::input::parse_pointer(input).is_some()
+            }
+        }
+    }
+
+    /// Actions bound to a key or mouse button label such as `Space`.
+    fn bound(&self, label: &str) -> Vec<String> {
+        match self {
+            Content::Sample => Vec::new(),
+            Content::Scene { binds, .. } => binds
+                .iter()
+                .filter(|(_, keys)| keys.iter().any(|k| k == label))
+                .map(|(a, _)| a.clone())
+                .collect(),
+        }
+    }
+
+    /// World units shown across and down the window.
+    pub fn view(&self) -> [f32; 2] {
+        match self {
+            Content::Sample => noir_core::scene::DEFAULT_VIEW,
+            Content::Scene { view, .. } => *view,
         }
     }
 }
@@ -130,35 +165,107 @@ pub fn take_shot(
     })
 }
 
-/// What a key does in the sample.
+/// What a key or button did.
 #[derive(Debug, PartialEq)]
 pub enum KeyEffect {
-    Action(&'static str),
+    /// The actions it started or stopped, comma-separated.
+    Action(String),
     Quit,
 }
 
-/// The one key map, used by the window and by `press` commands.
+/// The sample's fixed key map, used by the window and by `press` commands.
 pub fn key_effect(code: KeyCode) -> Option<KeyEffect> {
+    let action = |a: &str| Some(KeyEffect::Action(a.into()));
     match code {
-        KeyCode::KeyR => Some(KeyEffect::Action("reverse")),
-        KeyCode::KeyS => Some(KeyEffect::Action("spawn")),
-        KeyCode::KeyD => Some(KeyEffect::Action("despawn")),
+        KeyCode::KeyR => action("reverse"),
+        KeyCode::KeyS => action("spawn"),
+        KeyCode::KeyD => action("despawn"),
         KeyCode::Escape => Some(KeyEffect::Quit),
         _ => None,
     }
 }
 
-/// Key names accepted by `press`.
+/// Every key a scene can bind, by the label `bind` uses. Left and right
+/// Shift, Ctrl and Alt share one label.
+const KEYS: [(&str, KeyCode); 54] = [
+    ("A", KeyCode::KeyA),
+    ("B", KeyCode::KeyB),
+    ("C", KeyCode::KeyC),
+    ("D", KeyCode::KeyD),
+    ("E", KeyCode::KeyE),
+    ("F", KeyCode::KeyF),
+    ("G", KeyCode::KeyG),
+    ("H", KeyCode::KeyH),
+    ("I", KeyCode::KeyI),
+    ("J", KeyCode::KeyJ),
+    ("K", KeyCode::KeyK),
+    ("L", KeyCode::KeyL),
+    ("M", KeyCode::KeyM),
+    ("N", KeyCode::KeyN),
+    ("O", KeyCode::KeyO),
+    ("P", KeyCode::KeyP),
+    ("Q", KeyCode::KeyQ),
+    ("R", KeyCode::KeyR),
+    ("S", KeyCode::KeyS),
+    ("T", KeyCode::KeyT),
+    ("U", KeyCode::KeyU),
+    ("V", KeyCode::KeyV),
+    ("W", KeyCode::KeyW),
+    ("X", KeyCode::KeyX),
+    ("Y", KeyCode::KeyY),
+    ("Z", KeyCode::KeyZ),
+    ("0", KeyCode::Digit0),
+    ("1", KeyCode::Digit1),
+    ("2", KeyCode::Digit2),
+    ("3", KeyCode::Digit3),
+    ("4", KeyCode::Digit4),
+    ("5", KeyCode::Digit5),
+    ("6", KeyCode::Digit6),
+    ("7", KeyCode::Digit7),
+    ("8", KeyCode::Digit8),
+    ("9", KeyCode::Digit9),
+    ("Space", KeyCode::Space),
+    ("Enter", KeyCode::Enter),
+    ("Tab", KeyCode::Tab),
+    ("Backspace", KeyCode::Backspace),
+    ("Delete", KeyCode::Delete),
+    ("Left", KeyCode::ArrowLeft),
+    ("Right", KeyCode::ArrowRight),
+    ("Up", KeyCode::ArrowUp),
+    ("Down", KeyCode::ArrowDown),
+    ("Shift", KeyCode::ShiftLeft),
+    ("Shift", KeyCode::ShiftRight),
+    ("Ctrl", KeyCode::ControlLeft),
+    ("Ctrl", KeyCode::ControlRight),
+    ("Alt", KeyCode::AltLeft),
+    ("Alt", KeyCode::AltRight),
+    ("Escape", KeyCode::Escape),
+    ("Enter", KeyCode::NumpadEnter),
+    ("Delete", KeyCode::NumpadDecimal),
+];
+
+/// The `bind` label of a key, if scenes can bind it.
+pub fn key_label(code: KeyCode) -> Option<&'static str> {
+    KEYS.iter().find(|(_, c)| *c == code).map(|(l, _)| *l)
+}
+
+/// Key names accepted by `press`, matched without case.
 pub fn parse_key(name: &str) -> Result<KeyCode, String> {
-    match name.to_ascii_uppercase().as_str() {
-        "R" | "KEYR" => Ok(KeyCode::KeyR),
-        "S" | "KEYS" => Ok(KeyCode::KeyS),
-        "D" | "KEYD" => Ok(KeyCode::KeyD),
-        "ESC" | "ESCAPE" => Ok(KeyCode::Escape),
-        _ => Err(format!(
-            "unknown key `{name}`. The sample uses R (reverse), S (spawn), D (despawn) and Escape (quit)."
-        )),
-    }
+    let label = match name.to_ascii_lowercase().as_str() {
+        "esc" | "escape" => Some("Escape".to_string()),
+        n => {
+            noir_core::input::key_name(n.strip_prefix("key").filter(|k| k.len() == 1).unwrap_or(n))
+        }
+    };
+    label
+        .and_then(|l| KEYS.iter().find(|(k, _)| *k == l))
+        .map(|(_, c)| *c)
+        .ok_or_else(|| {
+            format!(
+                "unknown key `{name}`. Keys are A-Z, 0-9, Escape and {}. The sample uses R (reverse), S (spawn), D (despawn) and Escape (quit).",
+                noir_core::input::NAMED_KEYS[..11].join(", ")
+            )
+        })
 }
 
 /// What a session produced, for the result file and `--record`.
@@ -186,6 +293,8 @@ pub struct Game<'a> {
     shots: Vec<Shot>,
     /// How much of the world's sound log `new_sounds` has handed out.
     sounds_sent: usize,
+    /// Releases for taps (`press`), applied the frame after the press.
+    release_next: Vec<String>,
 }
 
 impl<'a> Game<'a> {
@@ -212,6 +321,7 @@ impl<'a> Game<'a> {
             offscreen: None,
             shots: Vec::new(),
             sounds_sent: 0,
+            release_next: Vec::new(),
         }
     }
 
@@ -246,6 +356,7 @@ impl<'a> Game<'a> {
         if let Err(d) = self.runner.step(&mut self.world, &self.schedule, live) {
             self.divergence = Some(d);
         }
+        self.pending.append(&mut self.release_next);
     }
 
     /// Reloads a scene file that changed on disk, keeping the frame count
@@ -277,14 +388,45 @@ impl<'a> Game<'a> {
         )
     }
 
-    /// Applies a key press; returns the action it queued, if any.
-    pub fn key(&mut self, code: KeyCode) -> Option<KeyEffect> {
-        let effect = key_effect(code)?;
-        match &effect {
-            KeyEffect::Action(a) => self.pending.push((*a).to_string()),
-            KeyEffect::Quit => self.quit = true,
+    /// A key went down or up. Returns what it did, if anything.
+    pub fn key(&mut self, code: KeyCode, down: bool) -> Option<KeyEffect> {
+        if let Content::Sample = self.content {
+            // The sample only reacts to presses, through its fixed map.
+            let effect = key_effect(code).filter(|_| down)?;
+            match &effect {
+                KeyEffect::Action(a) => self.pending.push(a.clone()),
+                KeyEffect::Quit => self.quit = true,
+            }
+            return Some(effect);
         }
-        Some(effect)
+        self.button(key_label(code)?, down)
+    }
+
+    /// A key or mouse button, by its `bind` label, went down or up in a
+    /// scene. Each action bound to it starts (`jump`) or stops (`jump:up`).
+    pub fn button(&mut self, label: &str, down: bool) -> Option<KeyEffect> {
+        if label == "Escape" {
+            self.quit |= down;
+            return down.then_some(KeyEffect::Quit);
+        }
+        let actions = self.content.bound(label);
+        if actions.is_empty() {
+            return None;
+        }
+        for a in &actions {
+            self.pending
+                .push(if down { a.clone() } else { format!("{a}:up") });
+        }
+        Some(KeyEffect::Action(actions.join(",")))
+    }
+
+    /// The mouse moved to world position `x`, `y`. Only the last move in a
+    /// frame is kept.
+    pub fn pointer(&mut self, x: f32, y: f32) {
+        if let Content::Scene { .. } = self.content {
+            self.pending.retain(|a| !a.starts_with("pointer:"));
+            self.pending.push(format!("pointer:{x:.2},{y:.2}"));
+        }
     }
 
     pub fn into_session(self) -> Session {
@@ -320,23 +462,55 @@ impl<'a> Game<'a> {
             .ok_or("request needs a string `cmd`, e.g. {\"cmd\":\"state\"}.")?;
         let frame = self.world.frame();
         match cmd {
-            "press" => {
+            // press: down now, up next frame. hold and release: one half each.
+            "press" | "hold" | "release" => {
+                let (down, tap) = (cmd != "release", cmd == "press");
                 let effect = if let Some(k) = req["key"].as_str() {
-                    let code = parse_key(k)?;
-                    self.key(code)
-                        .ok_or_else(|| format!("key `{k}` does nothing in the sample."))?
+                    // Mouse buttons have labels but no key code.
+                    let mouse = noir_core::input::key_name(k).filter(|l| l.starts_with("Mouse"));
+                    let (effect, label) = match mouse {
+                        Some(label) => (self.button(&label, down), Some(label)),
+                        None => {
+                            let code = parse_key(k)?;
+                            (self.key(code, down), key_label(code).map(String::from))
+                        }
+                    };
+                    let effect =
+                        effect.ok_or_else(|| format!("key `{k}` does nothing in this game."))?;
+                    if tap && let (KeyEffect::Action(_), Some(label)) = (&effect, label) {
+                        let ups = self.content.bound(&label);
+                        self.release_next
+                            .extend(ups.into_iter().map(|a| format!("{a}:up")));
+                    }
+                    effect
                 } else if let Some(a) = req["action"].as_str() {
-                    self.queue(a)?
+                    let effect = self.queue(a, down)?;
+                    if tap && let Content::Scene { .. } = self.content {
+                        self.release_next.push(format!("{a}:up"));
+                    }
+                    effect
                 } else {
-                    return Err("`press` needs `key` (R, S, D, Escape) or `action`.".into());
+                    return Err(format!(
+                        "`{cmd}` needs `key` (such as Space or R) or `action`."
+                    ));
                 };
                 Ok(match effect {
                     KeyEffect::Action(a) => json!({ "action": a, "frame": frame }),
                     KeyEffect::Quit => json!({ "quit": true, "frame": frame }),
                 })
             }
+            "pointer" => {
+                let (Some(x), Some(y)) = (req["x"].as_f64(), req["y"].as_f64()) else {
+                    return Err("`pointer` needs numbers `x` and `y`, in world units.".into());
+                };
+                if let Content::Sample = self.content {
+                    return Err("the sample doesn't use the mouse; scenes do.".into());
+                }
+                self.pointer(x as f32, y as f32);
+                Ok(json!({ "pointer": [x, y], "frame": frame }))
+            }
             "spawn" | "despawn" => {
-                self.queue(cmd)?;
+                self.queue(cmd, true)?;
                 Ok(json!({ "action": cmd, "frame": frame }))
             }
             "step" => {
@@ -434,16 +608,22 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn queue(&mut self, action: &str) -> Result<KeyEffect, String> {
-        let actions = self.content.actions();
-        let known = actions.iter().find(|a| **a == action).ok_or_else(|| {
-            format!(
+    fn queue(&mut self, action: &str, down: bool) -> Result<KeyEffect, String> {
+        if !self.content.accepts(action) || action.contains(':') {
+            return Err(format!(
                 "unknown action `{action}`. This game understands: {}.",
-                list(actions)
-            )
-        })?;
-        self.pending.push((*known).to_string());
-        Ok(KeyEffect::Action(known))
+                list(&self.content.actions())
+            ));
+        }
+        if !down && let Content::Sample = self.content {
+            return Err("the sample's actions are taps; use `press`.".into());
+        }
+        self.pending.push(if down {
+            action.to_string()
+        } else {
+            format!("{action}:up")
+        });
+        Ok(KeyEffect::Action(action.to_string()))
     }
 
     fn status(&self) -> Result<Value, String> {
@@ -460,7 +640,7 @@ impl<'a> Game<'a> {
     }
 }
 
-pub fn list(actions: &[&str]) -> String {
+pub fn list(actions: &[String]) -> String {
     if actions.is_empty() {
         "nothing yet".into()
     } else {
@@ -498,9 +678,14 @@ mod tests {
         );
         assert_eq!(
             key_effect(parse_key("S").unwrap()),
-            Some(KeyEffect::Action("spawn"))
+            Some(KeyEffect::Action("spawn".into()))
         );
-        assert!(parse_key("Q").unwrap_err().contains("R (reverse)"));
+        assert_eq!(parse_key("space"), Ok(KeyCode::Space));
+        assert_eq!(parse_key("KeyW"), Ok(KeyCode::KeyW));
+        assert!(parse_key("F13").unwrap_err().contains("R (reverse)"));
+        for (label, code) in KEYS {
+            assert_eq!(parse_key(label).map(key_label), Ok(Some(label)), "{code:?}");
+        }
     }
 
     #[test]

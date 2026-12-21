@@ -10,7 +10,7 @@ use noir_render::wgpu;
 use noir_render::{Gpu, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Icon, Window, WindowId};
@@ -232,12 +232,28 @@ impl ApplicationHandler<Incoming> for App<'_> {
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
+            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    self.game.key(code);
+                    self.game.key(code, event.state == ElementState::Pressed);
                     self.exit_if_done(event_loop);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let label = match button {
+                    MouseButton::Left => "MouseLeft",
+                    MouseButton::Right => "MouseRight",
+                    MouseButton::Middle => "MouseMiddle",
+                    _ => return,
+                };
+                self.game.button(label, state == ElementState::Pressed);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // The view stretches over the whole window.
+                if let Some(gfx) = &self.gfx {
+                    let view = self.game.content.view();
+                    let x = position.x as f32 / gfx.config.width.max(1) as f32 * view[0];
+                    let y = position.y as f32 / gfx.config.height.max(1) as f32 * view[1];
+                    self.game.pointer(x, y);
                 }
             }
             WindowEvent::RedrawRequested => {

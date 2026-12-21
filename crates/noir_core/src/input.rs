@@ -1,0 +1,237 @@
+//! Player input as actions.
+//!
+//! A scene binds keys to action names (`bind jump Space W`). Each frame the
+//! runner hands the world that frame's action strings, which replays record
+//! like any other input:
+//!
+//! - `jump`: the action started (key down).
+//! - `jump:up`: it stopped (key up).
+//! - `pointer:X,Y`: the mouse moved to world position X, Y.
+//!
+//! [`update`] turns them into the [`Input`] resource, which systems read
+//! with [`Input::held`], [`Input::pressed`] and [`Input::released`].
+
+use std::collections::BTreeSet;
+
+use crate::components::Velocity;
+use crate::scene::{Fields, SceneComponent};
+use crate::{Component, World};
+
+/// Key names `bind` accepts, besides `A`-`Z` and `0`-`9`. Escape is not
+/// here: it always quits.
+pub const NAMED_KEYS: [&str; 15] = [
+    "Space",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Left",
+    "Right",
+    "Up",
+    "Down",
+    "Shift",
+    "Ctrl",
+    "Alt",
+    "MouseLeft",
+    "MouseRight",
+    "MouseMiddle",
+    "Delete",
+];
+
+/// The canonical spelling of a key name, matched without case: `space` is
+/// `Space`, `w` is `W`. `None` for names `bind` doesn't know.
+pub fn key_name(name: &str) -> Option<String> {
+    let mut c = name.chars();
+    if let (Some(ch), None) = (c.next(), c.next())
+        && ch.is_ascii_alphanumeric()
+    {
+        return Some(ch.to_ascii_uppercase().to_string());
+    }
+    NAMED_KEYS
+        .iter()
+        .find(|k| k.eq_ignore_ascii_case(name))
+        .map(|k| k.to_string())
+}
+
+/// True for names an action may have: lowercase letters, digits and `_`.
+pub fn valid_action(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// This frame's input, built by [`update`].
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Input {
+    held: BTreeSet<String>,
+    pressed: Vec<String>,
+    released: Vec<String>,
+    /// Last mouse position in world units, once the mouse has moved.
+    pub pointer: Option<[f32; 2]>,
+}
+
+impl Input {
+    /// True from the frame the action starts until the frame it stops.
+    pub fn held(&self, action: &str) -> bool {
+        self.held.contains(action)
+    }
+    /// True only on the frame the action started.
+    pub fn pressed(&self, action: &str) -> bool {
+        self.pressed.iter().any(|a| a == action)
+    }
+    /// True only on the frame the action stopped.
+    pub fn released(&self, action: &str) -> bool {
+        self.released.iter().any(|a| a == action)
+    }
+}
+
+/// Parses `pointer:X,Y`.
+pub fn parse_pointer(action: &str) -> Option<[f32; 2]> {
+    let (x, y) = action.strip_prefix("pointer:")?.split_once(',')?;
+    let p = [x.parse().ok()?, y.parse().ok()?];
+    p.iter().all(|v: &f32| v.is_finite()).then_some(p)
+}
+
+/// Reads this frame's actions into the [`Input`] resource. Runs first in a
+/// scene's schedule.
+pub fn update(world: &mut World) {
+    let mut input = world.remove_resource::<Input>().unwrap_or_default();
+    input.pressed.clear();
+    input.released.clear();
+    for a in world.actions() {
+        if let Some(p) = parse_pointer(a) {
+            input.pointer = Some(p);
+        } else if let Some(name) = a.strip_suffix(":up") {
+            input.held.remove(name);
+            input.released.push(name.to_string());
+        } else {
+            input.held.insert(a.clone());
+            input.pressed.push(a.clone());
+        }
+    }
+    world.insert_resource(input);
+}
+
+/// Steers an entity: its `Velocity` follows the held actions, `speed`
+/// units a second along each axis. Paddles, frogs and ships.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Move {
+    pub left: String,
+    pub right: String,
+    pub up: String,
+    pub down: String,
+    pub speed: f32,
+}
+
+impl Component for Move {
+    const NAME: &'static str = "Move";
+}
+
+impl SceneComponent for Move {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let mut action = |key: &str| {
+            let a = f.text(key, Some(key))?;
+            if a.is_empty() || valid_action(&a) {
+                Ok(a)
+            } else {
+                Err(format!("`{key}={a}`: action names use a-z, 0-9 and _."))
+            }
+        };
+        Ok(Move {
+            left: action("left")?,
+            right: action("right")?,
+            up: action("up")?,
+            down: action("down")?,
+            speed: f.f32("speed", Some(100.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("left", self.left.clone()),
+            ("right", self.right.clone()),
+            ("up", self.up.clone()),
+            ("down", self.down.clone()),
+            ("speed", self.speed.to_string()),
+        ]
+    }
+}
+
+/// Sets each `Move` entity's `Velocity` from the held actions.
+pub fn steer(world: &mut World) {
+    let Some(input) = world.resource::<Input>().cloned() else {
+        return;
+    };
+    let axis = |neg: &str, pos: &str| {
+        let on = |a: &str| !a.is_empty() && input.held(a);
+        f32::from(on(pos)) - f32::from(on(neg))
+    };
+    for e in world.entities_with::<Move>() {
+        let m = world.get::<Move>(e).expect("listed").clone();
+        let v = Velocity {
+            x: axis(&m.left, &m.right) * m.speed,
+            y: axis(&m.up, &m.down) * m.speed,
+        };
+        world.insert(e, v);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(w: &mut World, actions: &[&str]) {
+        w.set_actions(actions.iter().map(|s| s.to_string()).collect());
+        update(w);
+    }
+
+    #[test]
+    fn press_hold_release_and_pointer() {
+        let mut w = World::new(0);
+        frame(&mut w, &["jump", "pointer:10.5,-2"]);
+        let i = w.resource::<Input>().unwrap().clone();
+        assert!(i.pressed("jump") && i.held("jump") && !i.released("jump"));
+        assert_eq!(i.pointer, Some([10.5, -2.0]));
+        frame(&mut w, &[]);
+        let i = w.resource::<Input>().unwrap().clone();
+        assert!(!i.pressed("jump") && i.held("jump"));
+        assert_eq!(i.pointer, Some([10.5, -2.0]), "the pointer stays put");
+        frame(&mut w, &["jump:up"]);
+        let i = w.resource::<Input>().unwrap();
+        assert!(i.released("jump") && !i.held("jump"));
+    }
+
+    #[test]
+    fn key_names_and_actions() {
+        assert_eq!(key_name("space").as_deref(), Some("Space"));
+        assert_eq!(key_name("w").as_deref(), Some("W"));
+        assert_eq!(key_name("7").as_deref(), Some("7"));
+        assert_eq!(key_name("Escape"), None);
+        assert!(valid_action("move_left2") && !valid_action("Left") && !valid_action(""));
+        assert_eq!(parse_pointer("pointer:1,nan"), None);
+    }
+
+    #[test]
+    fn steer_follows_held_actions() {
+        let mut w = World::new(0);
+        let e = w.spawn();
+        w.insert(
+            e,
+            Move {
+                left: "left".into(),
+                right: "right".into(),
+                up: String::new(),
+                down: String::new(),
+                speed: 50.0,
+            },
+        );
+        frame(&mut w, &["right"]);
+        steer(&mut w);
+        assert_eq!(w.get::<Velocity>(e).unwrap().x, 50.0);
+        frame(&mut w, &["left"]);
+        steer(&mut w);
+        assert_eq!(w.get::<Velocity>(e).unwrap().x, 0.0, "both held cancel out");
+        frame(&mut w, &["right:up"]);
+        steer(&mut w);
+        assert_eq!(w.get::<Velocity>(e).unwrap().x, -50.0);
+    }
+}

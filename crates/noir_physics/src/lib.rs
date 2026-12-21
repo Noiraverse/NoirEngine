@@ -450,10 +450,12 @@ pub fn hit_sounds(world: &mut World) {
     }
 }
 
-/// Systems a scene file runs, in order: scripted motion, physics, then
-/// sounds from physics contacts.
+/// Systems a scene file runs, in order: input, steering, scripted motion,
+/// physics, then sounds from physics contacts.
 pub fn scene_schedule() -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
+    s.add_system("input", noir_core::input::update);
+    s.add_system("steer", noir_core::input::steer);
     s.add_system("motion", motion);
     s.add_system("physics", step);
     s.add_system("hit_sounds", hit_sounds);

@@ -584,6 +584,124 @@ pub fn audio_mixing(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+const INPUT_SCENE: &str = "noir-scene 1\nbind left A Left\nbind right D Right\nbind jump Space W\nbind fire MouseLeft\n\n[paddle]\nPosition x=160 y=160\nMove up= down= speed=60\nSprite w=24 h=4\n";
+
+/// Drives the input scene with control-channel requests, then replays the
+/// recorded inputs headless. Returns (live world, replayed world, input
+/// seen on the frames `probe` names).
+fn drive(
+    requests: &[&str],
+    probe: &[u64],
+) -> Result<(World, World, Vec<noir_core::input::Input>), String> {
+    let path = temp("input").join("main.scene");
+    std::fs::write(&path, INPUT_SCENE).map_err(|e| e.to_string())?;
+    let (content, world) = game::read_scene(&path, 0)?;
+    let mut g = Game::new(content, world, None, &[], 60, &[], true);
+    let mut seen = Vec::new();
+    for r in requests {
+        let reply = g.handle(r);
+        if reply["ok"] != true {
+            return Err(format!("{r} -> {reply}"));
+        }
+        if probe.contains(&g.world.frame()) && r.contains("step") {
+            seen.push(
+                g.world
+                    .resource::<noir_core::input::Input>()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    let frames = g.world.frame();
+    let session = g.into_session();
+    let (content, world) = game::read_scene(&path, 0)?;
+    let mut r = Game::new(
+        content,
+        world,
+        Some(frames),
+        &session.live_inputs,
+        60,
+        &[],
+        false,
+    );
+    while !r.done() {
+        r.step();
+    }
+    Ok((session.world, r.world, seen))
+}
+
+/// Held keys steer, a tap is pressed for one frame, and the recorded
+/// inputs replay to the same state.
+pub fn keyboard(_: &Ctx, _: &str) -> Outcome {
+    let reqs = [
+        r#"{"cmd":"hold","key":"Left"}"#,
+        r#"{"cmd":"step","frames":30}"#,
+        r#"{"cmd":"release","key":"Left"}"#,
+        r#"{"cmd":"press","key":"space"}"#,
+        r#"{"cmd":"step"}"#,
+        r#"{"cmd":"step"}"#,
+        r#"{"cmd":"hold","action":"right"}"#,
+        r#"{"cmd":"step","frames":10}"#,
+    ];
+    let (live, replayed, seen) = match drive(&reqs, &[31, 32]) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let paddle = scene::find(&live, "paddle").unwrap();
+    let x = live.get::<Position>(paddle).unwrap().x;
+    let tap = seen.len() == 2 && seen[0].pressed("jump") && !seen[1].held("jump");
+    let metric = format!(
+        "held Left 30 frames and Right 10: paddle x {x:.1} (expected 140.0); Space tap {}; replay {}",
+        if tap { "lasted one frame" } else { "wrong" },
+        if live.state_hash() == replayed.state_hash() {
+            "matches"
+        } else {
+            "differs"
+        }
+    );
+    if (x - 140.0).abs() < 0.01 && tap && live.state_hash() == replayed.state_hash() {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "keys must steer, taps must last one frame, and the recording must replay exactly.",
+        )
+    }
+}
+
+/// The mouse position and buttons reach the game in world units and replay.
+pub fn mouse(_: &Ctx, _: &str) -> Outcome {
+    let reqs = [
+        r#"{"cmd":"pointer","x":12.5,"y":40}"#,
+        r#"{"cmd":"hold","key":"MouseLeft"}"#,
+        r#"{"cmd":"step"}"#,
+        r#"{"cmd":"release","key":"MouseLeft"}"#,
+        r#"{"cmd":"step"}"#,
+    ];
+    let (live, replayed, seen) = match drive(&reqs, &[1, 2]) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let ok = seen.len() == 2
+        && seen[0].pointer == Some([12.5, 40.0])
+        && seen[0].pressed("fire")
+        && seen[1].released("fire")
+        && live.state_hash() == replayed.state_hash();
+    let metric = format!(
+        "pointer {:?}, click pressed then released: {}",
+        seen.first().and_then(|i| i.pointer),
+        ok
+    );
+    if ok {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "the pointer and MouseLeft must reach Input and replay.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,6 +720,8 @@ mod tests {
             ("audio_play", audio_play),
             ("audio_log", audio_log),
             ("audio_mixing", audio_mixing),
+            ("keyboard", keyboard),
+            ("mouse", mouse),
         ] {
             let out = f(&ctx, name);
             assert!(out.pass, "{name}: {} {:?}", out.metric, out.reason);

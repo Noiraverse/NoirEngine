@@ -174,6 +174,16 @@ fn items() -> Vec<Item> {
             checks::ccd,
         ),
         (
+            "input.keyboard",
+            "Keys bound in the scene reach game logic as actions (press, hold, release) and replay",
+            checks::keyboard,
+        ),
+        (
+            "input.mouse",
+            "Mouse position in world units and mouse buttons reach game logic and replay",
+            checks::mouse,
+        ),
+        (
             "audio.play",
             "Sound effects and looping music play from WAV files and built-in synth sounds",
             checks::audio_play,

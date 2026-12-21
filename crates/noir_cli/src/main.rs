@@ -301,17 +301,12 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
         None => (Content::Sample, noir_core::sample::world(rec.seed)),
     };
-    let actions = content.actions();
-    if let Some((f, a)) = rec
-        .inputs
-        .iter()
-        .find(|(_, a)| !actions.contains(&a.as_str()))
-    {
+    if let Some((f, a)) = rec.inputs.iter().find(|(_, a)| !content.accepts(a)) {
         return Err(fail(
             2,
             format!(
                 "unknown action `{a}` on frame {f}. This game understands: {}.",
-                game::list(actions)
+                game::list(&content.actions())
             ),
         ));
     }
