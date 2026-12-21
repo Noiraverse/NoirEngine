@@ -36,9 +36,13 @@ impl Schedule {
     }
 
     /// Runs every system once, then advances the world's frame counter.
+    ///
+    /// The end of each system is a sync point: changes the system queued with
+    /// [`World::defer`] are applied before the next system starts.
     pub fn run_frame(&self, world: &mut World) {
         for (_, system) in &self.systems {
             system(world);
+            world.apply_deferred();
         }
         world.advance_frame();
     }

@@ -1,0 +1,152 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use noir_core::replay::{self, Replay};
+use noir_core::sample::{self, Position};
+use noir_core::{Component, Schedule, World};
+
+fn inputs(list: &[(u64, &str)]) -> Vec<(u64, String)> {
+    list.iter().map(|(f, a)| (*f, a.to_string())).collect()
+}
+
+/// Records a sample run with inputs, as `noir run --record` does.
+fn record(seed: u64, frames: u64, ins: &[(u64, &str)]) -> Replay {
+    let ins = inputs(ins);
+    let mut w = sample::world(seed);
+    let cps = replay::run(&mut w, &sample::schedule(), frames, &ins, 60, &[]).unwrap();
+    Replay {
+        seed,
+        frames,
+        checkpoint_every: 60,
+        inputs: ins,
+        checkpoints: cps,
+    }
+}
+
+fn play(r: &Replay) -> Result<Vec<(u64, u64)>, replay::Divergence> {
+    let mut w = sample::world(r.seed);
+    replay::run(
+        &mut w,
+        &sample::schedule(),
+        r.frames,
+        &r.inputs,
+        r.checkpoint_every,
+        &r.checkpoints,
+    )
+}
+
+#[test]
+fn record_then_replay_gives_identical_hashes() {
+    let rec = record(
+        42,
+        600,
+        &[(10, "spawn"), (100, "reverse"), (250, "despawn")],
+    );
+    assert_eq!(rec.checkpoints.len(), 10);
+    let text = rec.to_text();
+    let parsed = Replay::parse(&text).unwrap();
+    assert_eq!(parsed, rec, "text round trip is lossless");
+    assert_eq!(play(&parsed).unwrap(), rec.checkpoints);
+}
+
+#[test]
+fn inputs_change_the_outcome() {
+    let plain = record(42, 300, &[]);
+    let reversed = record(42, 300, &[(100, "reverse")]);
+    assert_eq!(
+        plain.checkpoints[0], reversed.checkpoints[0],
+        "same before frame 100"
+    );
+    assert_ne!(plain.checkpoints.last(), reversed.checkpoints.last());
+}
+
+#[test]
+fn tampered_replay_fails_at_first_checkpoint_after_the_change() {
+    let mut rec = record(7, 600, &[(100, "reverse"), (400, "spawn")]);
+    rec.inputs[0].0 = 130; // move the reverse from frame 100 to 130
+    let d = play(&rec).unwrap_err();
+    assert_eq!(
+        d.frame, 120,
+        "first checkpoint after the original frame 100"
+    );
+    assert_eq!(d.last_good_frame, 60);
+    assert_ne!(d.expected, d.actual);
+}
+
+#[test]
+fn tampered_checkpoint_hash_is_reported() {
+    let mut rec = record(7, 300, &[]);
+    rec.checkpoints[2].1 ^= 1;
+    let d = play(&rec).unwrap_err();
+    assert_eq!((d.frame, d.last_good_frame), (180, 120));
+}
+
+#[test]
+fn spawn_and_despawn_actions_change_entity_count() {
+    let mut w = sample::world(1);
+    let s = sample::schedule();
+    let ins = inputs(&[(0, "spawn"), (0, "spawn"), (1, "despawn")]);
+    replay::run(&mut w, &s, 2, &ins, 60, &[]).unwrap();
+    assert_eq!(w.len(), sample::ENTITY_COUNT + 1);
+    assert!(
+        w.query::<Position>().iter().all(|(e, _)| e.index() != 0),
+        "despawn removes the lowest index"
+    );
+}
+
+#[derive(Debug)]
+struct Tag(u32);
+impl Component for Tag {
+    const NAME: &'static str = "Tag";
+}
+
+#[test]
+fn deferred_changes_apply_in_queue_order_after_each_system() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let mut w = World::new(0);
+    for i in 0..3 {
+        let l = log.clone();
+        w.defer(move |w| {
+            l.borrow_mut().push(i);
+            let e = w.spawn();
+            w.insert(e, Tag(i));
+            if i == 0 {
+                let l = l.clone();
+                w.defer(move |_| l.borrow_mut().push(99)); // queued while applying
+            }
+        });
+    }
+    assert!(w.is_empty(), "nothing happens until the sync point");
+    w.apply_deferred();
+    assert_eq!(*log.borrow(), [0, 1, 2, 99]);
+    let tags: Vec<u32> = w.query::<Tag>().iter().map(|(_, t)| t.0).collect();
+    assert_eq!(tags, [0, 1, 2], "entity indices follow queue order");
+
+    // In a schedule, the second system sees what the first one queued.
+    let mut s = Schedule::new();
+    s.add_system("queue", |w: &mut World| {
+        let e = w.entities()[0];
+        w.defer_despawn(e);
+        assert_eq!(w.len(), 3, "despawn is deferred");
+    })
+    .add_system("check", |w: &mut World| assert_eq!(w.len(), 2));
+    s.run_frame(&mut w);
+}
+
+#[test]
+fn parse_errors_name_the_line() {
+    let err = |t: &str| Replay::parse(t).unwrap_err();
+    assert!(err("").contains("empty"));
+    assert!(err("hello").contains("line 1"));
+    assert!(err("noir-replay 1\nseed 1\nframes x").contains("line 3"));
+    assert!(err("noir-replay 1\nseed 1\nframes 10\nbogus 1").contains("unknown key `bogus`"));
+    assert!(err("noir-replay 1\nseed 1\nframes 10\ninput 10 spawn").contains("only 10 frames"));
+    assert!(err("noir-replay 1\nframes 10").contains("missing `seed"));
+    assert!(err("noir-replay 1\nseed 1\nframes 9\ncheckpoint_every 0").contains("at least 1"));
+    assert!(err("noir-replay 1\nseed 1\nframes 9\ncheckpoint 3 zz").contains("hexadecimal"));
+
+    let ok = Replay::parse("# comment\nnoir-replay 1\n\nseed 5\nframes 9\ninput 4 b\ninput 2 a\n")
+        .unwrap();
+    assert_eq!(ok.checkpoint_every, replay::DEFAULT_CHECKPOINT_EVERY);
+    assert_eq!(ok.inputs, inputs(&[(2, "a"), (4, "b")]), "sorted by frame");
+}

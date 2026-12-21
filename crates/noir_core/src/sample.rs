@@ -8,6 +8,11 @@ use crate::{Component, FIXED_DT, Schedule, World};
 pub const BOUNDS: (f32, f32) = (320.0, 180.0);
 /// Number of entities the sample spawns.
 pub const ENTITY_COUNT: usize = 8;
+/// Input actions the sample understands:
+/// - `reverse`: flips every velocity.
+/// - `spawn`: adds one box at a random spot.
+/// - `despawn`: removes the box with the lowest entity index.
+pub const ACTIONS: [&str; 3] = ["reverse", "spawn", "despawn"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Position {
@@ -32,25 +37,31 @@ impl Component for Velocity {
 pub fn world(seed: u64) -> World {
     let mut world = World::new(seed);
     for _ in 0..ENTITY_COUNT {
-        let e = world.spawn();
-        let pos = Position {
-            x: world.rng.range_f32(0.0, BOUNDS.0),
-            y: world.rng.range_f32(0.0, BOUNDS.1),
-        };
-        let vel = Velocity {
-            x: world.rng.range_f32(-120.0, 120.0),
-            y: world.rng.range_f32(-120.0, 120.0),
-        };
-        world.insert(e, pos);
-        world.insert(e, vel);
+        spawn_box(&mut world);
     }
     world
+}
+
+/// Spawns one box with a random position and velocity from the world's RNG.
+fn spawn_box(world: &mut World) {
+    let e = world.spawn();
+    let pos = Position {
+        x: world.rng.range_f32(0.0, BOUNDS.0),
+        y: world.rng.range_f32(0.0, BOUNDS.1),
+    };
+    let vel = Velocity {
+        x: world.rng.range_f32(-120.0, 120.0),
+        y: world.rng.range_f32(-120.0, 120.0),
+    };
+    world.insert(e, pos);
+    world.insert(e, vel);
 }
 
 /// Systems of the sample, in run order.
 pub fn schedule() -> Schedule {
     let mut s = Schedule::new();
-    s.add_system("integrate", integrate)
+    s.add_system("actions", apply_actions)
+        .add_system("integrate", integrate)
         .add_system("bounce", bounce);
     s
 }
@@ -60,6 +71,29 @@ pub fn run(seed: u64, frames: u64) -> World {
     let mut w = world(seed);
     schedule().run_frames(&mut w, frames);
     w
+}
+
+fn apply_actions(world: &mut World) {
+    for action in world.actions().to_vec() {
+        match action.as_str() {
+            "reverse" => {
+                for e in world.entities_with::<Velocity>() {
+                    let v = world
+                        .get_mut::<Velocity>(e)
+                        .expect("listed by entities_with");
+                    v.x = -v.x;
+                    v.y = -v.y;
+                }
+            }
+            "spawn" => world.defer(spawn_box),
+            "despawn" => {
+                if let Some(&e) = world.entities_with::<Position>().first() {
+                    world.defer_despawn(e);
+                }
+            }
+            _ => {} // runners validate actions against ACTIONS before the run
+        }
+    }
 }
 
 fn integrate(world: &mut World) {

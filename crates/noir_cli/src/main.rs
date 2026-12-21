@@ -1,25 +1,131 @@
 //! `noir`: the NoirEngine command-line toolchain.
+//!
+//! Every run is made for machines first: it never prompts, logs JSON lines,
+//! records the seed and writes a result file, pass or fail.
 
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+use noir_core::replay::{self, Replay};
+use noir_core::sample;
+
 const USAGE: &str = "\
-Usage: noir run --headless [--frames N] [--seed S] [--dump]
+Usage: noir run --headless [options]
 
 Commands:
   run    Run the built-in bouncing-boxes sample
 
 Options for run:
-  --headless   Run without a window (required for now)
-  --frames N   Number of fixed 60 Hz steps to simulate (default 600)
-  --seed S     RNG seed, a non-negative integer (default 0)
-  --dump       Print the final world state as text
-  -h, --help   Show this help";
+  --headless              Run without a window (required for now)
+  --frames N              Fixed 60 Hz steps to simulate (default 600)
+  --seed S                RNG seed, a non-negative integer (default 0)
+  --checkpoint-every N    Take a state hash every N frames (default 60)
+  --replay FILE           Feed inputs from FILE and check its checkpoints.
+                          Seed, frames and checkpoint spacing come from FILE.
+  --record FILE           Save seed, inputs and checkpoints to FILE
+  --dump                  Print the final world state as text
+  --log FILE              Write JSON log lines to FILE instead of stderr
+  --result FILE           Where to write the result JSON (default noir-result.json)
+  -h, --help              Show this help
 
-#[derive(Debug, PartialEq)]
+Exit codes: 0 pass, 1 replay diverged, 2 bad usage or bad input file.";
+
+const DEFAULT_RESULT: &str = "noir-result.json";
+
+#[derive(Debug, Default, PartialEq)]
 struct RunArgs {
-    frames: u64,
-    seed: u64,
+    frames: Option<u64>,
+    seed: Option<u64>,
+    checkpoint_every: Option<u64>,
+    replay: Option<PathBuf>,
+    record: Option<PathBuf>,
     dump: bool,
+    log: Option<PathBuf>,
+    result: Option<PathBuf>,
+}
+
+/// Why a run failed, with the exit code to use.
+struct Failure {
+    code: u8,
+    reason: String,
+}
+
+fn fail(code: u8, reason: impl Into<String>) -> Failure {
+    Failure {
+        code,
+        reason: reason.into(),
+    }
+}
+
+/// Everything that goes into the result file.
+#[derive(Default)]
+struct Report {
+    seed: Option<u64>,
+    frames: Option<u64>,
+    final_hash: Option<u64>,
+    checkpoints: Vec<(u64, u64)>,
+}
+
+/// JSON-lines logger writing to stderr or a file.
+struct Log(Box<dyn Write>);
+
+impl Log {
+    fn event(&mut self, event: &str, fields: &[(&str, String)]) {
+        let mut line = format!("{{\"event\":{}", json_str(event));
+        for (k, v) in fields {
+            line += &format!(",{}:{v}", json_str(k));
+        }
+        // A failed log write must not change the run's outcome.
+        let _ = writeln!(self.0, "{line}}}");
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out += "\\\"",
+            '\\' => out += "\\\\",
+            '\n' => out += "\\n",
+            c if (c as u32) < 0x20 => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
+fn json_opt(v: Option<u64>) -> String {
+    v.map_or("null".into(), |n| n.to_string())
+}
+
+fn hex(h: u64) -> String {
+    json_str(&format!("{h:016x}"))
+}
+
+fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
+    let checkpoints: Vec<String> = report
+        .checkpoints
+        .iter()
+        .map(|(f, h)| format!("{{\"frame\":{f},\"hash\":{}}}", hex(*h)))
+        .collect();
+    format!(
+        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}]}}\n",
+        json_str(if code == 0 { "pass" } else { "fail" }),
+        reason.map_or("null".into(), json_str),
+        json_opt(report.seed),
+        json_opt(report.frames),
+        report.final_hash.map_or("null".into(), hex),
+        checkpoints.join(",")
+    )
+}
+
+/// Value after `flag`, read before full parsing so even a usage error still
+/// reaches the right log and result file.
+fn early_value(args: &[String], flag: &str) -> Option<PathBuf> {
+    let i = args.iter().position(|a| a == flag)?;
+    args.get(i + 1).map(PathBuf::from)
 }
 
 fn main() -> ExitCode {
@@ -28,20 +134,169 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    match parse(&args) {
-        Ok(run) => {
-            let world = noir_core::sample::run(run.seed, run.frames);
-            if run.dump {
-                print!("{}", world.dump());
+
+    let result_path = early_value(&args, "--result").unwrap_or_else(|| DEFAULT_RESULT.into());
+    let mut log_error = None;
+    let mut log = Log(match early_value(&args, "--log") {
+        Some(path) => match fs::File::create(&path) {
+            Ok(f) => Box::new(f),
+            Err(e) => {
+                log_error = Some(format!(
+                    "cannot create log file `{}`: {e}. Check the folder exists and is writable.",
+                    path.display()
+                ));
+                Box::new(std::io::stderr())
             }
-            println!("hash {:016x}", world.state_hash());
-            ExitCode::SUCCESS
-        }
-        Err(msg) => {
-            eprintln!("error: {msg}\n\n{USAGE}");
-            ExitCode::from(2)
+        },
+        None => Box::new(std::io::stderr()),
+    });
+
+    let mut report = Report::default();
+    let outcome = match log_error {
+        Some(reason) => Err(fail(2, reason)),
+        None => run(&args, &mut log, &mut report),
+    };
+    let (code, reason) = match &outcome {
+        Ok(()) => (0, None),
+        Err(f) => (f.code, Some(f.reason.as_str())),
+    };
+
+    if let Some(r) = reason {
+        eprintln!("error: {r}");
+        if code == 2 {
+            eprintln!("\n{USAGE}");
         }
     }
+    let mut fields = vec![
+        ("status", json_str(if code == 0 { "pass" } else { "fail" })),
+        ("exit_code", code.to_string()),
+    ];
+    if let Some(r) = reason {
+        fields.push(("reason", json_str(r)));
+    }
+    log.event("end", &fields);
+
+    if let Err(e) = fs::write(&result_path, result_json(&report, code, reason)) {
+        eprintln!(
+            "error: cannot write result file `{}`: {e}. Pass --result with a writable path.",
+            result_path.display()
+        );
+        return ExitCode::from(2);
+    }
+    ExitCode::from(code)
+}
+
+fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failure> {
+    let opts = parse(args).map_err(|r| fail(2, r))?;
+
+    let rec = match &opts.replay {
+        Some(path) => {
+            let text = fs::read_to_string(path).map_err(|e| {
+                fail(
+                    2,
+                    format!(
+                        "cannot read replay file `{}`: {e}. Check the path.",
+                        path.display()
+                    ),
+                )
+            })?;
+            Replay::parse(&text)
+                .map_err(|e| fail(2, format!("replay file `{}`: {e}", path.display())))?
+        }
+        None => Replay {
+            seed: opts.seed.unwrap_or(0),
+            frames: opts.frames.unwrap_or(600),
+            checkpoint_every: opts
+                .checkpoint_every
+                .unwrap_or(replay::DEFAULT_CHECKPOINT_EVERY),
+            inputs: Vec::new(),
+            checkpoints: Vec::new(),
+        },
+    };
+    if let Some((f, a)) = rec
+        .inputs
+        .iter()
+        .find(|(_, a)| !sample::ACTIONS.contains(&a.as_str()))
+    {
+        return Err(fail(
+            2,
+            format!(
+                "unknown action `{a}` on frame {f}. The sample understands: {}.",
+                sample::ACTIONS.join(", ")
+            ),
+        ));
+    }
+
+    report.seed = Some(rec.seed);
+    report.frames = Some(rec.frames);
+    log.event(
+        "start",
+        &[
+            ("seed", rec.seed.to_string()),
+            ("frames", rec.frames.to_string()),
+            ("checkpoint_every", rec.checkpoint_every.to_string()),
+            ("inputs", rec.inputs.len().to_string()),
+            ("replay", json_str(&opt_path(&opts.replay))),
+        ],
+    );
+
+    let mut world = sample::world(rec.seed);
+    let outcome = replay::run(
+        &mut world,
+        &sample::schedule(),
+        rec.frames,
+        &rec.inputs,
+        rec.checkpoint_every,
+        &rec.checkpoints,
+    );
+    let checkpoints = match outcome {
+        Ok(cps) => cps,
+        Err(d) => {
+            report.checkpoints = d.checkpoints;
+            return Err(fail(
+                1,
+                format!(
+                    "replay diverged at frame {}: expected hash {:016x}, got {:016x}. \
+                     The last matching checkpoint was frame {}, so something changed between \
+                     frames {} and {}. Check the inputs and any engine change since the recording.",
+                    d.frame, d.expected, d.actual, d.last_good_frame, d.last_good_frame, d.frame
+                ),
+            ));
+        }
+    };
+    for (f, h) in &checkpoints {
+        log.event("checkpoint", &[("frame", f.to_string()), ("hash", hex(*h))]);
+    }
+    report.checkpoints = checkpoints.clone();
+    report.final_hash = Some(world.state_hash());
+
+    if let Some(path) = &opts.record {
+        let out = Replay { checkpoints, ..rec };
+        fs::write(path, out.to_text()).map_err(|e| {
+            fail(
+                2,
+                format!(
+                    "cannot write recording `{}`: {e}. Check the folder exists and is writable.",
+                    path.display()
+                ),
+            )
+        })?;
+        log.event(
+            "recorded",
+            &[("file", json_str(&path.display().to_string()))],
+        );
+    }
+
+    if opts.dump {
+        print!("{}", world.dump());
+    }
+    println!("hash {:016x}", world.state_hash());
+    Ok(())
+}
+
+fn opt_path(p: &Option<PathBuf>) -> String {
+    p.as_ref()
+        .map_or(String::new(), |p| p.display().to_string())
 }
 
 fn parse(args: &[String]) -> Result<RunArgs, String> {
@@ -53,30 +308,34 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "unknown command `{cmd}`. The only command so far is `run`."
         ));
     }
-    let mut out = RunArgs {
-        frames: 600,
-        seed: 0,
-        dump: false,
-    };
+    let mut out = RunArgs::default();
     let mut headless = false;
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
+        let mut value = || {
+            it.next()
+                .ok_or_else(|| format!("`{arg}` needs a value, e.g. `{arg} 42`."))
+        };
+        let number = |v: &String| {
+            v.parse::<u64>()
+                .map_err(|_| format!("`{arg}` must be a non-negative integer, got `{v}`."))
+        };
         match arg.as_str() {
             "--headless" => headless = true,
             "--dump" => out.dump = true,
-            "--frames" | "--seed" => {
-                let value = it
-                    .next()
-                    .ok_or_else(|| format!("`{arg}` needs a value, e.g. `{arg} 42`."))?;
-                let n: u64 = value.parse().map_err(|_| {
-                    format!("`{arg}` must be a non-negative integer, got `{value}`.")
-                })?;
-                if arg == "--frames" {
-                    out.frames = n;
-                } else {
-                    out.seed = n;
+            "--frames" => out.frames = Some(number(value()?)?),
+            "--seed" => out.seed = Some(number(value()?)?),
+            "--checkpoint-every" => {
+                let n = number(value()?)?;
+                if n == 0 {
+                    return Err("`--checkpoint-every` must be at least 1.".into());
                 }
+                out.checkpoint_every = Some(n);
             }
+            "--replay" => out.replay = Some(value()?.into()),
+            "--record" => out.record = Some(value()?.into()),
+            "--log" => out.log = Some(value()?.into()),
+            "--result" => out.result = Some(value()?.into()),
             other => {
                 return Err(format!("unknown option `{other}`. See the options below."));
             }
@@ -84,6 +343,19 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
     }
     if !headless {
         return Err("windowed mode is not available yet. Add `--headless`.".into());
+    }
+    if out.replay.is_some() {
+        for (flag, set) in [
+            ("--seed", out.seed.is_some()),
+            ("--frames", out.frames.is_some()),
+            ("--checkpoint-every", out.checkpoint_every.is_some()),
+        ] {
+            if set {
+                return Err(format!(
+                    "`{flag}` cannot be used with `--replay`; the replay file sets it. Remove `{flag}`."
+                ));
+            }
+        }
     }
     Ok(out)
 }
@@ -99,34 +371,33 @@ mod tests {
     #[test]
     fn parses_full_command() {
         assert_eq!(
-            p("run --headless --frames 600 --seed 42 --dump"),
+            p("run --headless --frames 600 --seed 42 --dump --checkpoint-every 30 --record r.txt"),
             Ok(RunArgs {
-                frames: 600,
-                seed: 42,
-                dump: true
+                frames: Some(600),
+                seed: Some(42),
+                checkpoint_every: Some(30),
+                record: Some("r.txt".into()),
+                dump: true,
+                ..Default::default()
             })
         );
     }
 
     #[test]
     fn rejects_bad_input_with_a_fix() {
-        assert!(p("").unwrap_err().contains("noir run --headless"));
-        assert!(p("run").unwrap_err().contains("--headless"));
-        assert!(
-            p("run --headless --frames")
-                .unwrap_err()
-                .contains("needs a value")
-        );
-        assert!(
-            p("run --headless --seed -1")
-                .unwrap_err()
-                .contains("non-negative")
-        );
-        assert!(
-            p("run --headless --fast")
-                .unwrap_err()
-                .contains("unknown option")
-        );
-        assert!(p("build").unwrap_err().contains("unknown command"));
+        let err = |s| p(s).unwrap_err();
+        assert!(err("").contains("noir run --headless"));
+        assert!(err("run").contains("--headless"));
+        assert!(err("run --headless --frames").contains("needs a value"));
+        assert!(err("run --headless --seed -1").contains("non-negative"));
+        assert!(err("run --headless --fast").contains("unknown option"));
+        assert!(err("build").contains("unknown command"));
+        assert!(err("run --headless --checkpoint-every 0").contains("at least 1"));
+        assert!(err("run --headless --replay r.txt --seed 1").contains("Remove `--seed`"));
+    }
+
+    #[test]
+    fn json_strings_are_escaped() {
+        assert_eq!(json_str("a\"b\\c\nd\u{1}"), "\"a\\\"b\\\\c\\nd\\u0001\"");
     }
 }

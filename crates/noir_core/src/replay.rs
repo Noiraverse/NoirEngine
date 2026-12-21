@@ -1,0 +1,223 @@
+//! Replays: input as data, plus state-hash checkpoints.
+//!
+//! A replay file is plain text that people and agents can write by hand:
+//!
+//! ```text
+//! noir-replay 1
+//! seed 42
+//! frames 600
+//! checkpoint_every 60
+//! input 100 reverse
+//! checkpoint 60 1f2e3d4c5b6a7980
+//! ```
+//!
+//! - `input F ACTION` applies `ACTION` while frame `F` runs (the first frame is 0).
+//!   Several inputs on one frame apply in file order.
+//! - `checkpoint F HASH` is the state hash after `F` frames have run.
+//!   Checkpoints are optional; a hand-written input script usually has none.
+//! - Blank lines and lines starting with `#` are ignored.
+
+use crate::{Schedule, World};
+
+/// First line of every replay file.
+pub const HEADER: &str = "noir-replay 1";
+
+/// Checkpoint spacing used when a file or caller gives none.
+pub const DEFAULT_CHECKPOINT_EVERY: u64 = 60;
+
+/// A parsed replay file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Replay {
+    pub seed: u64,
+    pub frames: u64,
+    pub checkpoint_every: u64,
+    /// `(frame, action)`, sorted by frame; same-frame inputs keep file order.
+    pub inputs: Vec<(u64, String)>,
+    /// `(frame, state hash)`, sorted by frame.
+    pub checkpoints: Vec<(u64, u64)>,
+}
+
+impl Replay {
+    /// Parses replay text. Errors name the line and say how to fix it.
+    pub fn parse(text: &str) -> Result<Replay, String> {
+        let mut lines = text
+            .lines()
+            .enumerate()
+            .map(|(i, l)| (i + 1, l.trim()))
+            .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+        match lines.next() {
+            Some((_, HEADER)) => {}
+            Some((n, other)) => {
+                return Err(format!(
+                    "line {n}: expected `{HEADER}` as the first line, found `{other}`."
+                ));
+            }
+            None => return Err(format!("the file is empty. Start it with `{HEADER}`.")),
+        }
+
+        let (mut seed, mut frames, mut every) = (None, None, None);
+        let mut inputs = Vec::new();
+        let mut checkpoints = Vec::new();
+        for (n, line) in lines {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let num = |i: usize, what: &str| -> Result<u64, String> {
+                let w = words
+                    .get(i)
+                    .ok_or_else(|| format!("line {n}: `{}` needs {what}.", words[0]))?;
+                w.parse().map_err(|_| {
+                    format!("line {n}: {what} must be a non-negative integer, got `{w}`.")
+                })
+            };
+            let expect_len = |len: usize, usage: &str| -> Result<(), String> {
+                if words.len() == len {
+                    Ok(())
+                } else {
+                    Err(format!("line {n}: expected `{usage}`, found `{line}`."))
+                }
+            };
+            match words[0] {
+                "seed" => {
+                    expect_len(2, "seed N")?;
+                    seed = Some(num(1, "a seed")?);
+                }
+                "frames" => {
+                    expect_len(2, "frames N")?;
+                    frames = Some(num(1, "a frame count")?);
+                }
+                "checkpoint_every" => {
+                    expect_len(2, "checkpoint_every N")?;
+                    let n_every = num(1, "a frame count")?;
+                    if n_every == 0 {
+                        return Err(format!("line {n}: checkpoint_every must be at least 1."));
+                    }
+                    every = Some(n_every);
+                }
+                "input" => {
+                    expect_len(3, "input FRAME ACTION")?;
+                    inputs.push((num(1, "a frame number")?, words[2].to_string()));
+                }
+                "checkpoint" => {
+                    expect_len(3, "checkpoint FRAME HASH")?;
+                    let hash = u64::from_str_radix(words[2], 16).map_err(|_| {
+                        format!(
+                            "line {n}: the hash must be hexadecimal, got `{}`.",
+                            words[2]
+                        )
+                    })?;
+                    checkpoints.push((num(1, "a frame number")?, hash));
+                }
+                other => {
+                    return Err(format!(
+                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, input or checkpoint."
+                    ));
+                }
+            }
+        }
+
+        let seed = seed.ok_or("missing `seed N` line.")?;
+        let frames = frames.ok_or("missing `frames N` line.")?;
+        if let Some((f, a)) = inputs.iter().find(|(f, _)| *f >= frames) {
+            return Err(format!(
+                "input `{a}` is on frame {f}, but the run has only {frames} frames (0 to {}).",
+                frames.saturating_sub(1)
+            ));
+        }
+        if let Some((f, _)) = checkpoints.iter().find(|(f, _)| *f > frames) {
+            return Err(format!(
+                "checkpoint at frame {f} is past the end of the run ({frames} frames)."
+            ));
+        }
+        inputs.sort_by_key(|(f, _)| *f); // stable: same-frame inputs keep file order
+        checkpoints.sort_by_key(|(f, _)| *f);
+        Ok(Replay {
+            seed,
+            frames,
+            checkpoint_every: every.unwrap_or(DEFAULT_CHECKPOINT_EVERY),
+            inputs,
+            checkpoints,
+        })
+    }
+
+    /// Writes the replay in the text format [`Replay::parse`] reads.
+    pub fn to_text(&self) -> String {
+        let mut out = format!(
+            "{HEADER}\nseed {}\nframes {}\ncheckpoint_every {}\n",
+            self.seed, self.frames, self.checkpoint_every
+        );
+        for (f, a) in &self.inputs {
+            out += &format!("input {f} {a}\n");
+        }
+        for (f, h) in &self.checkpoints {
+            out += &format!("checkpoint {f} {h:016x}\n");
+        }
+        out
+    }
+}
+
+/// A replay stopped matching its recorded checkpoints.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Divergence {
+    /// First checkpoint frame whose hash differs.
+    pub frame: u64,
+    pub expected: u64,
+    pub actual: u64,
+    /// Last checkpoint frame that still matched (0 if none).
+    pub last_good_frame: u64,
+    /// Checkpoints computed before the divergence, including the bad one.
+    pub checkpoints: Vec<(u64, u64)>,
+}
+
+/// Runs `frames` fixed steps, feeding `inputs` (sorted by frame) and taking a
+/// state hash every `checkpoint_every` frames.
+///
+/// If `expected` has a checkpoint for a frame, the run stops at the first
+/// mismatch. Returns the checkpoints taken.
+///
+/// # Panics
+/// If `checkpoint_every` is 0.
+pub fn run(
+    world: &mut World,
+    schedule: &Schedule,
+    frames: u64,
+    inputs: &[(u64, String)],
+    checkpoint_every: u64,
+    expected: &[(u64, u64)],
+) -> Result<Vec<(u64, u64)>, Divergence> {
+    assert!(checkpoint_every > 0, "checkpoint_every must be at least 1");
+    let mut taken = Vec::new();
+    let mut next_input = 0;
+    let mut last_good_frame = 0;
+    for _ in 0..frames {
+        let frame = world.frame();
+        let mut actions = Vec::new();
+        while let Some((f, a)) = inputs.get(next_input).filter(|(f, _)| *f <= frame) {
+            if *f == frame {
+                actions.push(a.clone());
+            }
+            next_input += 1;
+        }
+        world.set_actions(actions);
+        schedule.run_frame(world);
+        world.set_actions(Vec::new());
+
+        let done = world.frame();
+        if !done.is_multiple_of(checkpoint_every) {
+            continue;
+        }
+        let hash = world.state_hash();
+        taken.push((done, hash));
+        if let Some(&(_, want)) = expected.iter().find(|(f, _)| *f == done) {
+            if want != hash {
+                return Err(Divergence {
+                    frame: done,
+                    expected: want,
+                    actual: hash,
+                    last_good_frame,
+                    checkpoints: taken,
+                });
+            }
+            last_good_frame = done;
+        }
+    }
+    Ok(taken)
+}

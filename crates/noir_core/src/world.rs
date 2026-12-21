@@ -115,9 +115,14 @@ pub struct World {
     storages: HashMap<TypeId, Box<dyn AnyStorage>>,
     frame: u64,
     seed: u64,
+    deferred: Vec<Deferred>,
+    actions: Vec<String>,
     /// Deterministic RNG. Systems must draw randomness only from here.
     pub rng: Rng,
 }
+
+/// A queued change, applied at the next sync point.
+type Deferred = Box<dyn FnOnce(&mut World)>;
 
 impl World {
     /// Creates an empty world whose RNG is seeded with `seed`.
@@ -129,8 +134,46 @@ impl World {
             storages: HashMap::new(),
             frame: 0,
             seed,
+            deferred: Vec::new(),
+            actions: Vec::new(),
             rng: Rng::new(seed),
         }
+    }
+
+    /// Queues a change (spawn, despawn, insert, ...) to run at the next sync
+    /// point. [`crate::Schedule`] applies the queue after every system, in the
+    /// order the changes were queued, so systems never change the entity set
+    /// while another system is iterating it.
+    pub fn defer(&mut self, change: impl FnOnce(&mut World) + 'static) {
+        self.deferred.push(Box::new(change));
+    }
+
+    /// Queues a despawn. A stale handle is ignored when the queue is applied.
+    pub fn defer_despawn(&mut self, e: Entity) {
+        self.defer(move |w| {
+            w.despawn(e);
+        });
+    }
+
+    /// Runs every queued change in queue order. Changes queued while applying
+    /// run after the current batch, in the same call.
+    pub fn apply_deferred(&mut self) {
+        while !self.deferred.is_empty() {
+            for change in std::mem::take(&mut self.deferred) {
+                change(self);
+            }
+        }
+    }
+
+    /// Input actions for the frame being run, in the order they were given.
+    pub fn actions(&self) -> &[String] {
+        &self.actions
+    }
+
+    /// Sets the input actions for the next frame. Runners call this before
+    /// each frame; see [`crate::replay::run`].
+    pub fn set_actions(&mut self, actions: Vec<String>) {
+        self.actions = actions;
     }
 
     pub fn seed(&self) -> u64 {
