@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 28/92** (v0.0.24, release build). See [The exam](#the-exam).
+**Exam score: 31/95** (v0.0.27, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -185,7 +185,7 @@ cargo run --release -p noir_cli -- exam
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
 | ui, assets | 0/7 | not built yet |
 | scenes | 1/3 | save and load round trip; includes and save games to come |
-| agent | 1/3 | the MCP server; golden images and docs coverage to come |
+| agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
 | games | 1/11 | Pong passes. Still to come: seven more 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |

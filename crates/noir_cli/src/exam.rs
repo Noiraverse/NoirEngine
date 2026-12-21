@@ -214,6 +214,21 @@ fn items() -> Vec<Item> {
             checks::mcp,
         ),
         (
+            "agent.game_size",
+            "Every finished exam game is under 200 lines of its own Rust",
+            checks::game_size,
+        ),
+        (
+            "agent.api_size",
+            "docs/api.md, everything an agent reads to write a game, is under 16 KB (about 4,000 tokens)",
+            checks::api_size,
+        ),
+        (
+            "agent.rebuild",
+            "After a code change, a game rebuilds in under 10 s",
+            checks::rebuild,
+        ),
+        (
             "stability.fuzz",
             "20,000 mutated scene and replay files: no panics",
             checks::fuzz,
@@ -792,7 +807,7 @@ fn game_item(ctx: &Ctx, id: &str) -> Outcome {
 }
 
 /// Builds a game crate in release mode and returns its executable.
-fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
+pub fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
     let out = std::process::Command::new("cargo")
         .args([
             "build",

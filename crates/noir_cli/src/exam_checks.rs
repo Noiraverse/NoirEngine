@@ -300,6 +300,107 @@ pub fn binary_size(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Game folders that have an exam goal, sorted.
+fn finished_games(ctx: &Ctx) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(&ctx.games)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|d| d.path())
+        .filter(|p| p.join("exam.goal").is_file())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Non-blank lines of a game's Rust sources.
+fn rust_lines(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir.join("src"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.path().extension().is_some_and(|e| e == "rs"))
+        .filter_map(|d| std::fs::read_to_string(d.path()).ok())
+        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
+        .sum()
+}
+
+pub fn game_size(ctx: &Ctx, _: &str) -> Outcome {
+    let games = finished_games(ctx);
+    if games.is_empty() {
+        return fail("", "no finished exam games yet.");
+    }
+    let sizes: Vec<(String, usize)> = games
+        .iter()
+        .map(|g| {
+            (
+                g.file_name().unwrap_or_default().to_string_lossy().into(),
+                rust_lines(g),
+            )
+        })
+        .collect();
+    let metric = sizes
+        .iter()
+        .map(|(n, l)| format!("{n} {l}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+        + " lines";
+    match sizes.iter().find(|(_, l)| *l >= 200) {
+        None => pass(metric),
+        Some((n, _)) => fail(
+            metric,
+            format!("{n} is 200 lines or more. Move shared pieces into the engine."),
+        ),
+    }
+}
+
+pub fn api_size(ctx: &Ctx, _: &str) -> Outcome {
+    let path = ctx
+        .games
+        .parent()
+        .unwrap_or(std::path::Path::new(""))
+        .join("docs/api.md");
+    let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else {
+        return fail("", format!("cannot read {}", path.display()));
+    };
+    let kb = size as f64 / 1024.0;
+    let metric = format!("docs/api.md {kb:.1} KB, about {} tokens", size / 4);
+    if kb < 16.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 16 KB. Cut it down to recipes.")
+    }
+}
+
+pub fn rebuild(ctx: &Ctx, _: &str) -> Outcome {
+    let Some(game) = finished_games(ctx).into_iter().next() else {
+        return fail("", "no finished exam games yet.");
+    };
+    // A first build fills the cache, then a touched source measures a rebuild.
+    if let Err(e) = crate::exam::build_game(&game) {
+        return fail("", e);
+    }
+    let main = game.join("src/main.rs");
+    let touched = std::fs::File::options()
+        .append(true)
+        .open(&main)
+        .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    if let Err(e) = touched {
+        return fail("", format!("cannot touch {}: {e}", main.display()));
+    }
+    let start = Instant::now();
+    if let Err(e) = crate::exam::build_game(&game) {
+        return fail("", e);
+    }
+    let secs = start.elapsed().as_secs_f64();
+    let metric = format!("{} rebuilt in {secs:.1} s", game.display());
+    if secs < 10.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 10 s after a code change.")
+    }
+}
+
 fn body(
     w: &mut World,
     x: f32,
