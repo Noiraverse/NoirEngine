@@ -60,6 +60,12 @@ impl SceneComponent for Mesh {
     }
 }
 
+crate::scene_component! {
+    /// Swaps the entity's [`Mesh`] for a cheaper one, a built-in `shape` or
+    /// a model `file`, once the camera is farther than `distance` away.
+    pub struct Lod { distance: f32 = 20.0, shape: String = "cube", file: String = "" }
+}
+
 /// A point or spot light at the entity's [`Transform`]. Light fades to
 /// nothing at `range`. A spot shines along the transform's forward
 /// direction (-Z turned by yaw and pitch), in a cone `angle` degrees

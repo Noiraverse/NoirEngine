@@ -37,6 +37,8 @@ A frame uses the first 8 lights and ignores the rest. For a scene lit only by it
 
 The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
 
+`Lod distance=20 shape=cube` (or `file=models/rock_low.glb`) next to a `Mesh` draws that cheaper mesh instead once the camera is more than `distance` away.
+
 ## Physics
 
 Give a 3D entity `Body` and `Collider3d` and it falls, stacks and collides, on Rapier 3D with the same cross-platform determinism as 2D. Units are meters and gravity is 9.81 m/s² down.

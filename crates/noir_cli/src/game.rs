@@ -73,7 +73,12 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         .query::<noir_core::space::Mesh>()
         .into_iter()
         .map(|(_, m)| ("Mesh", m.file.clone()));
-    for (component, file) in images.chain(meshes).collect::<Vec<_>>() {
+    let lods = s
+        .world
+        .query::<noir_core::space::Lod>()
+        .into_iter()
+        .map(|(_, l)| ("Lod", l.file.clone()));
+    for (component, file) in images.chain(meshes).chain(lods).collect::<Vec<_>>() {
         if !file.is_empty() && !dir.join(&file).is_file() {
             return Err(format!(
                 "scene `{}`: no file `{file}` next to it. Check the `{component} file=` path.",

@@ -225,7 +225,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Light, Mesh, Sun, Transform};
+    use noir_core::space::{Camera3d, Light, Lod, Mesh, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -286,11 +286,19 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
     let mut instances = Vec::new();
-    world.join::<Mesh, Transform>(|_, m, t| {
+    let eye = Vec3::new(cam.x, cam.y, cam.z);
+    let lods = !world.entities_with::<Lod>().is_empty();
+    world.join::<Mesh, Transform>(|e, m, t| {
         let t = t.copied().unwrap_or_default();
+        let (shape, file) = match lods.then(|| world.get::<Lod>(e)).flatten() {
+            Some(l) if eye.distance_squared(Vec3::new(t.x, t.y, t.z)) > l.distance * l.distance => {
+                (l.shape.as_str(), l.file.as_str())
+            }
+            _ => (m.shape.as_str(), m.file.as_str()),
+        };
         // Bounding sphere of each built-in shape at scale 1.
         // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
-        let radius = match (m.file.is_empty(), m.shape.as_str()) {
+        let radius = match (file.is_empty(), shape) {
             (true, "cube") => Some(0.867),
             (true, "sphere") => Some(0.5),
             (true, "plane") => Some(0.708),
@@ -302,7 +310,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
                 return;
             }
         }
-        let key = (m.shape.as_str(), m.file.as_str());
+        let key = (shape, file);
         let mesh = match keys.iter().rposition(|k| *k == key) {
             Some(i) => i,
             None => {

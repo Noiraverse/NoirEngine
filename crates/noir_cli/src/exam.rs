@@ -289,6 +289,11 @@ fn items() -> Vec<Item> {
             checks::culling,
         ),
         (
+            "3d.lod",
+            "Level-of-detail switching by distance",
+            checks::lod,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

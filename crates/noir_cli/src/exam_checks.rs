@@ -1607,6 +1607,39 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A sphere with `Lod distance=20 shape=cube`, viewed from 10 m and then
+/// from 30 m: it should draw as a sphere, then as a cube.
+pub fn lod(_: &Ctx, _: &str) -> Outcome {
+    let drawn_as = |z: f32| -> Result<String, String> {
+        let text = format!(
+            "noir-scene 1\n[camera]\nCamera3d x=0 y=0 z={z}\n[ball]\nMesh shape=sphere\nLod distance=20 shape=cube\n"
+        );
+        let s = scene::load(&text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        let f = noir_render::scene_frame(&s.world, s.view, s.clear)
+            .scene3d
+            .ok_or("no 3D frame")?;
+        let i = f.instances.first().ok_or("nothing drawn")?;
+        Ok(match &f.meshes[i.mesh] {
+            noir_render::MeshSource::Shape(s) => s.clone(),
+            noir_render::MeshSource::File(p) => p.display().to_string(),
+        })
+    };
+    match (drawn_as(10.0), drawn_as(30.0)) {
+        (Ok(near), Ok(far)) => {
+            let metric = format!("at 10 m it draws as a {near}, at 30 m as a {far}");
+            if near == "sphere" && far == "cube" {
+                pass(metric)
+            } else {
+                fail(
+                    metric,
+                    "past `distance` the Lod mesh should replace the Mesh.",
+                )
+            }
+        }
+        (Err(e), _) | (_, Err(e)) => fail("", e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

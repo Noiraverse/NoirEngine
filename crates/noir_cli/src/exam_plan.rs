@@ -77,7 +77,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Skybox and image-based lighting",
         "environment lighting",
     ),
-    ("3d.lod", "Level-of-detail switching by distance", "LOD"),
     (
         "3d.skinning",
         "A skinned glTF character plays its animations",
