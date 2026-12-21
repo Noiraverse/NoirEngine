@@ -1,0 +1,209 @@
+# The NoirEngine exam
+
+`noir exam` measures NoirEngine against everything a production game engine needs. Every item has a fixed pass bar. An item for a feature that doesn't exist yet still appears on the scorecard and fails with "not built yet" plus what it needs, so the list doubles as the roadmap. When a feature lands, its item gets a real check.
+
+```sh
+cargo run --release -p noir_cli -- exam          # run everything
+cargo run --release -p noir_cli -- exam --list   # print every item and its pass bar
+cargo run --release -p noir_cli -- exam --only physics
+```
+
+The scorecard prints each item, a score per category, and the total. `exam-result.json` holds the same data for tools: status, metric, reason and run time per item, plus the category scores.
+
+Run it as a release build. Speed items fail in a debug build, and their reason says so.
+
+## How each category is measured
+
+- **core**: the engine's own promises. The same seed must give the same state hash on every machine. A recorded replay must play back exactly, and a changed input must be caught at the frame it changed. A game driven over the control channel must equal the same inputs replayed. Headless screenshots must be pixel-identical for the same state. Scene edits reload live, and a broken edit keeps the old scene and names the line. Bad files get errors that name the line and the fix.
+- **bench**: timed on this machine, with no window. Entity update cost, frame time over 600 frames (median, 99th percentile, and hitches over twice the median), process start to exit, and binary size. Planned: draw-call batching, particles, physics body count, glyph count, memory stability and compile time.
+- **speed**: the sprite stress test, bunnymark style. It doubles the sprite count until a frame takes longer than 1/60 s.
+- **text**: a score line in the built-in font must light exactly the pixels the font defines.
+- **physics**: fixed scenes with pass rules. A 10-box stack and a 210-box pyramid must stay standing for 10 s. 500 balls must settle in a pit with none escaping. Two runs must give the same hash. A ball at 6000 units/s must not skip through a thin wall (continuous collision), and sensors must report touches without blocking. Planned: joints and queries.
+- **2d**, **3d**, **audio**, **input**, **ui**, **assets**: one item per feature. Each gets a deterministic check when built: a golden screenshot or hash, plus a replay where input or timing matters.
+- **scenes**: load, save and load again must give the same world and the same text. Planned: scene includes and mid-game save and load.
+- **agent**: what an AI agent needs to build games without an editor. `noir mcp` must complete the MCP handshake and list its tools. Planned: golden images for every exam game and a docs-coverage check.
+- **stability**: 20,000 randomly mutated scene and replay files must produce errors, never a panic. Planned: a one-hour soak run (run separately, too long for every exam) and recovery from GPU loss.
+- **platform**: the item for the operating system the exam runs on passes. Linux and macOS pass when the exam runs there. Web and Android need their builds. Export needs a packaging command.
+- **games**: each game is a project in `games/<name>`, built only through the `noir` CLI and the control channel or MCP, the way an agent would build it. A scripted replay must reach the stated goal, checked against a golden screenshot and state hash. The 2D list follows the 20 Games Challenge. The 3D games come after the 3D renderer.
+- **prod**: what people need before they bet a project on the engine: a stability policy and semver from 1.0, a changelog, a runnable example per feature, and a docs site.
+
+## Items
+
+The "Now" column is from v0.0.18 on Windows with an RTX 4070 Ti SUPER, release build. Timing items can flip between runs when the machine is busy; `bench.frame_time` is the one most likely to.
+
+#### core
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `core.determinism` | Same seed, same state hash, on every machine | pass |
+| `core.replay` | Recorded inputs replay; a changed input is caught at the right frame | pass |
+| `core.control` | A driven session equals the same inputs replayed | pass |
+| `core.screenshot` | Headless screenshots, same pixels for the same state | pass |
+| `core.hot_reload` | Scene edits reload live; a broken edit keeps the old scene and says why | pass |
+| `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass |
+| `core.cross_os` | The sample and physics golden hashes match on Windows, Linux, macOS, web and Android | not built |
+| `core.ecs_fuzz` | 100,000 random spawn/insert/remove/despawn steps match a simple reference model | not built |
+
+#### bench
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `bench.entities` | 100,000 moving entities update in under 2 ms a frame | fail |
+| `bench.frame_time` | 10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches | pass |
+| `bench.startup` | Headless start to exit in under 500 ms | pass |
+| `bench.binary_size` | The noir binary is under 30 MB | pass |
+| `bench.draw_calls` | 10,000 sprites over 8 textures draw in 16 batches or fewer | not built |
+| `bench.particles` | 100,000 particles update and draw at 60 fps | not built |
+| `bench.physics_bodies` | 2,000 dynamic boxes step in under 4 ms | not built |
+| `bench.text_glyphs` | 20,000 glyphs on screen at 60 fps | not built |
+| `bench.memory` | Memory stays flat (within 1%) over 10,000 spawn/despawn cycles | not built |
+| `bench.compile_time` | A clean release build of a game takes under 2 minutes on this machine | not built |
+
+#### speed
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `speed.sprites` | Sprite stress (bunnymark-style): sprites at 60 fps | pass |
+
+#### text
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `text.render` | Text draws in the built-in font, pixel for pixel | pass |
+
+#### physics
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `physics.box_stack` | A stack of 10 boxes settles and stays standing | pass |
+| `physics.pyramid` | A 20-row box pyramid settles without collapsing | pass |
+| `physics.ball_pit` | 500 balls fall into a pit and come to rest | pass |
+| `physics.determinism` | Two physics runs give identical state hashes | pass |
+| `physics.ccd` | A ball at 6000 units/s doesn't pass through a thin wall | pass |
+| `physics.sensors` | Sensors report touches and don't block | pass |
+| `physics.joints` | Revolute, prismatic and fixed joints hold a hanging chain of 20 links | not built |
+| `physics.queries` | Raycasts and shape casts return the nearest hit, deterministically | not built |
+
+#### 2d
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `2d.textures` | PNG sprites load from a scene file and draw pixel-exact (nearest filtering) | not built |
+| `2d.rotation` | Sprites draw rotated by their Angle | not built |
+| `2d.tilemap` | A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision | not built |
+| `2d.animation` | Sprite-sheet animation plays at its frame times and is deterministic in replays | not built |
+| `2d.camera` | A follow camera with bounds, zoom and screen shake, same output in replays | not built |
+| `2d.particles` | Particle emitters with lifetime, velocity, color over life | not built |
+| `2d.lighting` | Point lights with falloff over sprites | not built |
+| `2d.layers` | Draw order by layer and y-sort | not built |
+
+#### 3d
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `3d.meshes` | A glTF mesh loads and draws with a perspective camera | not built |
+| `3d.pbr` | Metallic-roughness PBR materials match the glTF sample viewer within a small tolerance | not built |
+| `3d.lights` | Directional, point and spot lights | not built |
+| `3d.shadows` | Shadow maps with cascades for the directional light | not built |
+| `3d.skybox` | Skybox and image-based lighting | not built |
+| `3d.instancing` | 100,000 instanced cubes at 60 fps | not built |
+| `3d.culling` | Frustum culling: off-screen objects cost no draw calls | not built |
+| `3d.lod` | Level-of-detail switching by distance | not built |
+| `3d.skinning` | A skinned glTF character plays its animations | not built |
+| `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | not built |
+| `3d.physics` | 3D box stack and ball pit pass like the 2D ones, deterministically | not built |
+| `3d.camera` | Orbit and first-person cameras | not built |
+
+#### audio
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `audio.play` | Sound effects and music play from WAV and OGG files | not built |
+| `audio.log` | Headless runs log every sound played, by frame, so tests can check it | not built |
+| `audio.mixing` | Volume, pan and buses with no clipping | not built |
+
+#### input
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `input.keyboard` | Every key reaches game logic as an action, and replays | not built |
+| `input.mouse` | Mouse position and buttons in world coordinates, recorded in replays | not built |
+| `input.gamepad` | Gamepad buttons and sticks, recorded in replays | not built |
+| `input.rebinding` | Players rebind actions; the bindings save and load | not built |
+
+#### ui
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `ui.widgets` | Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad | not built |
+| `ui.layout` | Anchored layout that keeps working at 4:3, 16:9 and 21:9 | not built |
+| `ui.fonts` | TTF fonts with fallback for missing characters | not built |
+
+#### assets
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `assets.png` | PNG images load with clear errors for bad files | not built |
+| `assets.gltf` | glTF 2.0 sample models load | not built |
+| `assets.audio` | WAV and OGG files load | not built |
+| `assets.hot_reload` | Images and sounds reload when their files change | not built |
+
+#### scenes
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `scenes.round_trip` | Load, save and load again give the same world and text | pass |
+| `scenes.prefabs` | A scene can include another scene and override fields | not built |
+| `scenes.save_game` | A running game saves and loads mid-play, and the hash matches | not built |
+
+#### agent
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `agent.mcp` | `noir mcp` does the MCP handshake and lists its tools | pass |
+| `agent.golden_images` | Every exam game has golden screenshots that a run compares against | not built |
+| `agent.docs` | Every public API item has docs, and docs/api.md covers every component and command | not built |
+
+#### stability
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `stability.fuzz` | 20,000 mutated scene and replay files: no panics | pass |
+| `stability.soak` | A one-hour run keeps memory flat and frame time steady | not built |
+| `stability.gpu_loss` | Losing the GPU or minimizing the window recovers without a crash | not built |
+
+#### platform
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `platform.windows` | `noir run` and the exam work on Windows | pass |
+| `platform.linux` | `noir run` and the exam work on Linux | fail |
+| `platform.macos` | `noir run` and the exam work on macOS | fail |
+| `platform.web` | Games build for the web and run in a browser | not built |
+| `platform.android` | Games build an APK that runs on a device | not built |
+| `platform.export` | `noir export` packages a game for each platform | not built |
+
+#### games
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `games.pong` | Pong: first to 3 points wins | fail |
+| `games.flappy` | Flappy-style: pass 10 pipes | fail |
+| `games.breakout` | Breakout: clear the first wall | fail |
+| `games.runner` | Jetpack-style runner: travel 1000 units | fail |
+| `games.invaders` | Space Invaders-style: clear the first wave | fail |
+| `games.frogger` | Frogger-style: get a frog home | fail |
+| `games.asteroids` | Asteroids-style: clear the first field | fail |
+| `games.platformer` | Platformer: reach the goal flag | fail |
+| `games.platformer_3d` | 3D platformer: reach the goal | not built |
+| `games.kart` | Kart racer: finish 3 laps | not built |
+| `games.arena` | FPS arena: clear a wave of bots | not built |
+
+#### prod
+
+| Item | Pass bar | Now |
+|---|---|---|
+| `prod.semver` | A written API stability policy and semver from 1.0 | not built |
+| `prod.changelog` | A changelog entry for every release | not built |
+| `prod.examples` | A runnable example for every feature | not built |
+| `prod.docs_site` | A published documentation site | not built |

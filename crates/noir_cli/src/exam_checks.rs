@@ -1,0 +1,476 @@
+//! Exam checks added with the full exam list: core behavior, benchmarks,
+//! stability and tooling. The first checks live in `exam.rs`.
+
+use std::io::{BufRead, BufReader, Write};
+use std::panic;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+use noir_core::components::{Position, Velocity};
+use noir_core::replay::Replay;
+use noir_core::scene;
+use noir_core::{Rng, Schedule, World, sample};
+use noir_physics::{Body, BodyKind, Collider, Contacts, Gravity};
+
+use crate::exam::{Ctx, Outcome, fail, pass};
+use crate::game::{self, Game};
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("noir-exam-{}-{name}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+const SCENE: &str = "noir-scene 1\nview 320 180\n\n[ball]\nPosition x=10 y=20\nVelocity x=30\nSprite w=4 h=4 color=#ffcc00\n\n[crate]\nPosition x=100 y=20\nBody\nCollider w=10 h=10 restitution=0.25\nSprite w=10 h=10\n\n[label]\nPosition x=160 y=8\nText text=\"SCORE 0\" size=1\n";
+
+pub fn hot_reload(_: &Ctx, _: &str) -> Outcome {
+    let path = temp("reload").join("main.scene");
+    let write = |text: &str, age: u64| {
+        std::fs::write(&path, text)?;
+        // Set the time explicitly so file systems with coarse clocks still see a change.
+        let f = std::fs::File::options().write(true).open(&path)?;
+        f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + age))
+    };
+    if let Err(e) = write(SCENE, 0) {
+        return fail("", format!("cannot write a temp scene: {e}"));
+    }
+    let (content, world) = match game::read_scene(&path, 0) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let mut g = Game::new(content, world, None, &[], 60, &[], true);
+    let x = |g: &Game| {
+        g.world
+            .get::<Position>(scene::find(&g.world, "ball").unwrap())
+            .unwrap()
+            .x
+    };
+    let _ = write(&SCENE.replace("x=10 y=20", "x=55 y=20"), 1);
+    let first = g.reload_if_changed();
+    let moved = x(&g);
+    let _ = write("noir-scene 1\n[ball]\nPositon x=1\n", 2);
+    let broken = g.reload_if_changed();
+    let kept = x(&g);
+    match (first, broken) {
+        (Some(Ok(_)), Some(Err(e))) if moved == 55.0 && kept == 55.0 && e.contains("line 3") => {
+            pass("an edit reloaded; a broken edit kept the old scene and named line 3")
+        }
+        (a, b) => fail(
+            "",
+            format!(
+                "edit: {:?} (x={moved}), broken edit: {:?} (x={kept})",
+                a.map(|r| r.is_ok()),
+                b.map(|r| r.is_ok())
+            ),
+        ),
+    }
+}
+
+pub fn errors(_: &Ctx, _: &str) -> Outcome {
+    let reg = game::registry();
+    let scenes = [
+        ("noir-scene 1\n[a]\nPositon x=1", "line 3"),
+        ("noir-scene 1\n[a]\nSprite w=1", "line 3"),
+        ("noir-scene 1\n[a]\n[a]", "line 3"),
+        ("noir-scene 1\n[a]\nBody kind=floaty", "line 3"),
+        ("hello", "line 1"),
+        ("noir-scene 1\n[a]\nText text=\"open", "line 3"),
+    ];
+    let mut bad = Vec::new();
+    for (text, want) in scenes {
+        match scene::load(text, &reg, 0) {
+            Err(e) if e.to_string().contains(want) && e.to_string().len() > 20 => {}
+            other => bad.push(format!(
+                "{text:?} gave {:?}",
+                other.err().map(|e| e.to_string())
+            )),
+        }
+    }
+    for text in [
+        "noir-replay 1\nseed x\n",
+        "noir-replay 1\nframes 10\ninput z run\n",
+        "nope",
+    ] {
+        if Replay::parse(text)
+            .map_err(|e| e.to_string())
+            .err()
+            .is_none_or(|e| !e.contains("line"))
+        {
+            bad.push(format!("replay {text:?} gave no line number"));
+        }
+    }
+    if bad.is_empty() {
+        pass("9 bad inputs, each error names its line and the fix")
+    } else {
+        fail("", bad.join("; "))
+    }
+}
+
+pub fn round_trip(_: &Ctx, _: &str) -> Outcome {
+    let reg = game::registry();
+    let a = match scene::load(SCENE, &reg, 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let text = scene::save(&a, &reg);
+    match scene::load(&text, &reg, 0) {
+        Ok(b) if b.world.dump() == a.world.dump() && scene::save(&b, &reg) == text => {
+            pass("load, save, load: same world and same text")
+        }
+        Ok(_) => fail("", "the saved scene loads as a different world"),
+        Err(e) => fail("", format!("the saved scene doesn't load: {e}")),
+    }
+}
+
+/// Mutates valid scene and replay text at random and parses it, counting
+/// panics. Parsers must reject bad input with an error, never crash.
+pub fn fuzz(_: &Ctx, _: &str) -> Outcome {
+    const RUNS: usize = 20_000;
+    let replay = "noir-replay 1\nseed 7\nframes 120\ncheckpoint-every 60\ninput 10 reverse\ncheckpoint 60 00000000deadbeef\n";
+    let reg = game::registry();
+    let mut rng = Rng::new(99);
+    let alphabet = b"[]=#\"\\ \n.-0123456789abcxyzBodyColliderPositionSpriteText";
+    let prev = panic::take_hook();
+    panic::set_hook(Box::new(|_| {}));
+    let mut panics = 0;
+    for i in 0..RUNS {
+        let mut bytes = if i % 2 == 0 {
+            SCENE.as_bytes().to_vec()
+        } else {
+            replay.as_bytes().to_vec()
+        };
+        for _ in 0..1 + rng.next_u32() % 8 {
+            let at = rng.next_u32() as usize % (bytes.len() + 1);
+            let c = alphabet[rng.next_u32() as usize % alphabet.len()];
+            match rng.next_u32() % 3 {
+                0 => bytes.insert(at, c),
+                1 if at < bytes.len() => {
+                    bytes.remove(at);
+                }
+                _ if at < bytes.len() => bytes[at] = c,
+                _ => {}
+            }
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let ok = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+            let _ = scene::load(&text, &reg, 0);
+            let _ = Replay::parse(&text);
+        }));
+        panics += usize::from(ok.is_err());
+    }
+    panic::set_hook(prev);
+    let metric = format!("{RUNS} mutated scene and replay files, {panics} panics");
+    if panics == 0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "a parser panicked on bad input; it must return an error.",
+        )
+    }
+}
+
+/// 100,000 moving entities: the cost of one frame of the motion system.
+pub fn entities(_: &Ctx, _: &str) -> Outcome {
+    const N: usize = 100_000;
+    let t = Instant::now();
+    let mut w = World::new(0);
+    for i in 0..N {
+        let e = w.spawn();
+        w.insert(
+            e,
+            Position {
+                x: i as f32,
+                y: 0.0,
+            },
+        );
+        w.insert(e, Velocity { x: 1.0, y: 2.0 });
+    }
+    let spawn_ms = t.elapsed().as_secs_f64() * 1000.0;
+    let mut s = Schedule::new();
+    s.add_system("motion", scene::motion);
+    let mut times: Vec<f64> = (0..60)
+        .map(|_| {
+            let t = Instant::now();
+            s.run_frame(&mut w);
+            t.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    let median = times[30];
+    let metric =
+        format!("100,000 entities: spawned in {spawn_ms:.1} ms, {median:.2} ms a frame to move");
+    if median < 2.0 {
+        pass(metric)
+    } else {
+        fail(metric, format!("needs under 2 ms a frame.{}", debug_hint()))
+    }
+}
+
+fn debug_hint() -> &'static str {
+    if cfg!(debug_assertions) {
+        " This is a debug build; run the exam with --release."
+    } else {
+        ""
+    }
+}
+
+/// 10,000 sprites for 600 frames, simulated and drawn offscreen: frame
+/// time at the median and 99th percentile, and hitches over twice the median.
+pub fn frame_time(_: &Ctx, _: &str) -> Outcome {
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let schedule = sample::schedule();
+    let mut world = sample::world_with(1, 10_000);
+    let mut times = Vec::with_capacity(600);
+    for _ in 0..600 {
+        let t = Instant::now();
+        schedule.run_frame(&mut world);
+        if let Err(e) = o.draw(&noir_render::sample_frame(&world)) {
+            return fail("", e.0);
+        }
+        times.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let mut sorted = times.clone();
+    sorted.sort_by(f64::total_cmp);
+    let (p50, p99) = (sorted[300], sorted[594]);
+    let hitches = times.iter().filter(|t| **t > 2.0 * p50.max(1.0)).count();
+    let metric =
+        format!("10,000 sprites x 600 frames: p50 {p50:.2} ms, p99 {p99:.2} ms, {hitches} hitches");
+    if p99 < 16.7 && hitches <= 6 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            format!(
+                "needs p99 under 16.7 ms and at most 1% hitches.{}",
+                debug_hint()
+            ),
+        )
+    }
+}
+
+/// Wall time for `noir run --headless --frames 1`: process start to exit.
+pub fn startup(_: &Ctx, _: &str) -> Outcome {
+    let Ok(exe) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let result = temp("startup").join("r.json");
+    let mut best = f64::MAX;
+    for _ in 0..3 {
+        let t = Instant::now();
+        let ok = Command::new(&exe)
+            .args(["run", "--headless", "--frames", "1", "--result"])
+            .arg(&result)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return fail("", "`noir run --headless --frames 1` failed");
+        }
+        best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let metric = format!("headless start to exit: {best:.0} ms");
+    if best < 500.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 500 ms.")
+    }
+}
+
+pub fn binary_size(_: &Ctx, _: &str) -> Outcome {
+    let size = std::env::current_exe()
+        .and_then(std::fs::metadata)
+        .map(|m| m.len());
+    let Ok(size) = size else {
+        return fail("", "cannot read the noir binary's size");
+    };
+    let mb = size as f64 / 1_048_576.0;
+    let metric = format!("noir binary: {mb:.1} MB");
+    if mb < 30.0 {
+        pass(metric)
+    } else {
+        fail(metric, format!("needs under 30 MB.{}", debug_hint()))
+    }
+}
+
+fn body(
+    w: &mut World,
+    x: f32,
+    y: f32,
+    kind: BodyKind,
+    col: Collider,
+    vel: Option<Velocity>,
+) -> noir_core::Entity {
+    let e = w.spawn();
+    w.insert(e, Position { x, y });
+    w.insert(
+        e,
+        Body {
+            kind,
+            fixed_rotation: false,
+        },
+    );
+    w.insert(e, col);
+    if let Some(v) = vel {
+        w.insert(e, v);
+    }
+    e
+}
+
+/// A ball at 6000 units/s (100 units a frame) must not skip a wall 2 units
+/// thick that sits between two of its frame positions.
+pub fn ccd(_: &Ctx, _: &str) -> Outcome {
+    let mut w = World::new(0);
+    w.insert_resource(Gravity([0.0, 0.0]));
+    body(
+        &mut w,
+        250.0,
+        50.0,
+        BodyKind::Fixed,
+        Collider::rect(2.0, 100.0),
+        None,
+    );
+    let ball = body(
+        &mut w,
+        0.0,
+        50.0,
+        BodyKind::Dynamic,
+        Collider::ball(1.0),
+        Some(Velocity { x: 6000.0, y: 0.0 }),
+    );
+    noir_physics::bench::schedule().run_frames(&mut w, 30);
+    let x = w.get::<Position>(ball).unwrap().x;
+    let metric = format!("ball at 6000 units/s, wall at x=250: ball ended at x={x:.1}");
+    if x < 250.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "the ball tunnelled through the wall; needs continuous collision detection.",
+        )
+    }
+}
+
+/// A ball falls through a sensor: the sensor reports it and doesn't stop it.
+pub fn sensors(_: &Ctx, _: &str) -> Outcome {
+    let mut w = World::new(0);
+    let mut s = Collider::rect(40.0, 10.0);
+    s.sensor = true;
+    let zone = body(&mut w, 50.0, 60.0, BodyKind::Fixed, s, None);
+    let ball = body(
+        &mut w,
+        50.0,
+        20.0,
+        BodyKind::Dynamic,
+        Collider::ball(2.0),
+        None,
+    );
+    let schedule = noir_physics::bench::schedule();
+    let mut reported = false;
+    for _ in 0..90 {
+        schedule.run_frame(&mut w);
+        let c = w.resource::<Contacts>().unwrap();
+        reported |= c.0.iter().any(|c| {
+            c.started && c.sensor && [c.a, c.b].contains(&zone) && [c.a, c.b].contains(&ball)
+        });
+    }
+    let y = w.get::<Position>(ball).unwrap().y;
+    let metric = format!("sensor reported the ball: {reported}, ball fell to y={y:.0}");
+    if reported && y > 80.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "a sensor must report the touch and let the ball through.",
+        )
+    }
+}
+
+/// Starts `noir mcp`, does the handshake and lists the tools.
+pub fn mcp(_: &Ctx, _: &str) -> Outcome {
+    let Ok(exe) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let child = Command::new(exe)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return fail("", "cannot start `noir mcp`");
+    };
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut out = BufReader::new(child.stdout.take().expect("piped"));
+    let _ = writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"exam","version":"1"}}}}}}"#
+    );
+    let _ = writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+    );
+    let _ = writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}"#);
+    drop(stdin);
+    let mut lines = Vec::new();
+    for _ in 0..2 {
+        let mut l = String::new();
+        if out.read_line(&mut l).unwrap_or(0) == 0 {
+            break;
+        }
+        lines.push(l);
+    }
+    let _ = child.wait();
+    let tools = lines
+        .get(1)
+        .map_or(0, |l| l.matches("\"name\":\"noir_").count());
+    let metric = format!("handshake and tools/list: {tools} noir_* tools");
+    if lines.first().is_some_and(|l| l.contains("serverInfo")) && tools >= 10 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "`noir mcp` must answer initialize and list its tools.",
+        )
+    }
+}
+
+/// Passes on the operating system it runs on; the others need their own run.
+pub fn platform(_: &Ctx, id: &str) -> Outcome {
+    let here = std::env::consts::OS;
+    let want = id.trim_start_matches("platform.");
+    if want == here {
+        pass(format!("the exam is running on {here}"))
+    } else {
+        fail(
+            "",
+            format!("run `noir exam` on {want} to check it (this run is on {here})."),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_that_need_no_gpu_or_binary_pass() {
+        let ctx = Ctx {
+            games: "games".into(),
+        };
+        for (name, f) in [
+            ("hot_reload", hot_reload as fn(&Ctx, &str) -> Outcome),
+            ("errors", errors),
+            ("round_trip", round_trip),
+            ("fuzz", fuzz),
+            ("sensors", sensors),
+        ] {
+            let out = f(&ctx, name);
+            assert!(out.pass, "{name}: {} {:?}", out.metric, out.reason);
+        }
+    }
+}

@@ -12,6 +12,8 @@ use std::sync::mpsc;
 
 mod control;
 mod exam;
+mod exam_checks;
+mod exam_plan;
 mod game;
 mod mcp;
 mod window;

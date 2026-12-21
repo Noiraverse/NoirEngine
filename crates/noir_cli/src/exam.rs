@@ -13,6 +13,8 @@ use noir_core::sample;
 use noir_render::{Offscreen, pixel_hash, sample_frame};
 use serde_json::json;
 
+use crate::exam_checks as checks;
+use crate::exam_plan::PLANNED;
 use crate::game::Game;
 
 /// The sample's state hash for seed 42 after 600 frames. It must match on
@@ -23,7 +25,7 @@ const SPRITE_TARGET: usize = 10_000;
 const FRAME_BUDGET: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 pub const USAGE: &str = "\
-Usage: noir exam [--only PREFIX] [--games DIR] [--result FILE]
+Usage: noir exam [--only PREFIX] [--games DIR] [--result FILE] [--list]
 
 Runs every exam item headless, prints a scorecard and writes the result
 JSON (default exam-result.json). Run a release build for the speed items:
@@ -32,20 +34,23 @@ JSON (default exam-result.json). Run a release build for the speed items:
   --only PREFIX   Run only items whose id starts with PREFIX, e.g. physics
   --games DIR     Where game projects live (default games)
   --result FILE   Where to write the result JSON
+  --list          Print every item and its pass bar without running anything
+
+The full list, with each pass bar and how it's measured, is in docs/exam.md.
 
 Exit codes: 0 every item passed, 1 some item failed, 2 bad usage.";
 
-struct Ctx {
-    games: PathBuf,
+pub struct Ctx {
+    pub games: PathBuf,
 }
 
-struct Outcome {
-    pass: bool,
-    metric: String,
-    reason: Option<String>,
+pub struct Outcome {
+    pub pass: bool,
+    pub metric: String,
+    pub reason: Option<String>,
 }
 
-fn pass(metric: impl Into<String>) -> Outcome {
+pub fn pass(metric: impl Into<String>) -> Outcome {
     Outcome {
         pass: true,
         metric: metric.into(),
@@ -53,7 +58,7 @@ fn pass(metric: impl Into<String>) -> Outcome {
     }
 }
 
-fn fail(metric: impl Into<String>, reason: impl Into<String>) -> Outcome {
+pub fn fail(metric: impl Into<String>, reason: impl Into<String>) -> Outcome {
     Outcome {
         pass: false,
         metric: metric.into(),
@@ -64,6 +69,7 @@ fn fail(metric: impl Into<String>, reason: impl Into<String>) -> Outcome {
 struct Item {
     id: &'static str,
     title: &'static str,
+    planned: Option<&'static str>,
     run: fn(&Ctx, &str) -> Outcome,
 }
 
@@ -72,31 +78,37 @@ fn items() -> Vec<Item> {
         Item {
             id: "core.determinism",
             title: "Same seed, same state hash, on every machine",
+            planned: None,
             run: determinism,
         },
         Item {
             id: "core.replay",
             title: "Recorded inputs replay; a changed input is caught at the right frame",
+            planned: None,
             run: replay_check,
         },
         Item {
             id: "core.control",
             title: "A driven session equals the same inputs replayed",
+            planned: None,
             run: control_check,
         },
         Item {
             id: "core.screenshot",
             title: "Headless screenshots, same pixels for the same state",
+            planned: None,
             run: screenshot,
         },
         Item {
             id: "text.render",
             title: "Text draws in the built-in font, pixel for pixel",
+            planned: None,
             run: text_render,
         },
         Item {
             id: "speed.sprites",
             title: "Sprite stress (bunnymark-style): sprites at 60 fps",
+            planned: None,
             run: sprites,
         },
     ];
@@ -121,18 +133,137 @@ fn items() -> Vec<Item> {
         v.push(Item {
             id,
             title,
+            planned: None,
             run: physics,
+        });
+    }
+    for (id, title, run) in [
+        (
+            "core.hot_reload",
+            "Scene edits reload live; a broken edit keeps the old scene and says why",
+            checks::hot_reload as fn(&Ctx, &str) -> Outcome,
+        ),
+        (
+            "core.errors",
+            "Bad scene and replay files get errors that name the line and the fix",
+            checks::errors,
+        ),
+        (
+            "bench.entities",
+            "100,000 moving entities update in under 2 ms a frame",
+            checks::entities,
+        ),
+        (
+            "bench.frame_time",
+            "10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches",
+            checks::frame_time,
+        ),
+        (
+            "bench.startup",
+            "Headless start to exit in under 500 ms",
+            checks::startup,
+        ),
+        (
+            "bench.binary_size",
+            "The noir binary is under 30 MB",
+            checks::binary_size,
+        ),
+        (
+            "physics.ccd",
+            "A ball at 6000 units/s doesn't pass through a thin wall",
+            checks::ccd,
+        ),
+        (
+            "physics.sensors",
+            "Sensors report touches and don't block",
+            checks::sensors,
+        ),
+        (
+            "scenes.round_trip",
+            "Load, save and load again give the same world and text",
+            checks::round_trip,
+        ),
+        (
+            "agent.mcp",
+            "`noir mcp` does the MCP handshake and lists its tools",
+            checks::mcp,
+        ),
+        (
+            "stability.fuzz",
+            "20,000 mutated scene and replay files: no panics",
+            checks::fuzz,
+        ),
+        (
+            "platform.windows",
+            "`noir run` and the exam work on Windows",
+            checks::platform,
+        ),
+    ] {
+        v.push(Item {
+            id,
+            title,
+            planned: None,
+            run,
         });
     }
     for (id, title) in GAMES {
         v.push(Item {
             id,
             title,
+            planned: None,
             run: game_item,
         });
     }
+    for &(id, title, missing) in PLANNED {
+        v.push(Item {
+            id,
+            title,
+            planned: Some(missing),
+            run: planned,
+        });
+    }
+    // Linux and macOS pass when the exam runs there.
+    for item in &mut v {
+        if ["platform.linux", "platform.macos"].contains(&item.id) {
+            item.run = checks::platform;
+            item.planned = None;
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|i| seen.insert(i.id));
+    v.sort_by_key(|i| {
+        CATEGORIES
+            .iter()
+            .position(|c| i.id.starts_with(&format!("{c}.")))
+            .unwrap_or(usize::MAX)
+    });
     v
 }
+
+fn planned(_: &Ctx, _: &str) -> Outcome {
+    fail("", "not built yet")
+}
+
+/// Score groups, in the order the scorecard prints them.
+const CATEGORIES: [&str; 17] = [
+    "core",
+    "bench",
+    "speed",
+    "text",
+    "physics",
+    "2d",
+    "3d",
+    "audio",
+    "input",
+    "ui",
+    "assets",
+    "scenes",
+    "agent",
+    "stability",
+    "platform",
+    "games",
+    "prod",
+];
 
 /// Games from the 20 Games Challenge list, as `games.<dir>`.
 const GAMES: [(&str, &str); 8] = [
@@ -151,6 +282,12 @@ const GAMES: [(&str, &str); 8] = [
 
 pub fn main(args: &[String]) -> ExitCode {
     let mut only = String::new();
+    if args.iter().any(|a| a == "--list") {
+        for i in items() {
+            println!("{:<22} {}", i.id, i.title);
+        }
+        return ExitCode::SUCCESS;
+    }
     let mut games = PathBuf::from("games");
     let mut result = PathBuf::from("exam-result.json");
     let mut it = args.iter();
@@ -182,7 +319,10 @@ pub fn main(args: &[String]) -> ExitCode {
     let mut passed = 0;
     for item in items().into_iter().filter(|i| i.id.starts_with(&only)) {
         let start = Instant::now();
-        let out = (item.run)(&ctx, item.id);
+        let mut out = (item.run)(&ctx, item.id);
+        if let Some(missing) = item.planned {
+            out.reason = Some(format!("not built yet. Needs {missing}."));
+        }
         let secs = start.elapsed().as_secs_f64();
         passed += usize::from(out.pass);
         let status = if out.pass { "PASS" } else { "FAIL" };
@@ -204,9 +344,28 @@ pub fn main(args: &[String]) -> ExitCode {
         }));
     }
     let total = rows.len();
+    let mut by_cat = serde_json::Map::new();
+    println!("\nBy category:");
+    for c in CATEGORIES {
+        let of: Vec<_> = rows
+            .iter()
+            .filter(|r| {
+                r["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with(&format!("{c}.")))
+            })
+            .collect();
+        if of.is_empty() {
+            continue;
+        }
+        let ok = of.iter().filter(|r| r["status"] == "pass").count();
+        println!("  {c:<10} {ok}/{}", of.len());
+        by_cat.insert(c.into(), json!({ "passed": ok, "total": of.len() }));
+    }
     println!("\nScore: {passed}/{total}");
     let report = json!({
         "score": { "passed": passed, "total": total },
+        "categories": by_cat,
         "profile": profile,
         "engine_version": env!("CARGO_PKG_VERSION"),
         "items": rows,
@@ -573,7 +732,16 @@ mod tests {
         let pong = game_item(&ctx, "games.pong").reason.unwrap();
         assert!(pong.contains("nowhere") && pong.contains("pong"), "{pong}");
         let ids: Vec<_> = items().iter().map(|i| i.id).collect();
-        assert_eq!(ids.len(), 18);
+        assert!(ids.len() > 80, "{}", ids.len());
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len());
+        // Every item belongs to a category the scorecard prints.
+        for id in &ids {
+            assert!(
+                CATEGORIES.iter().any(|c| id.starts_with(&format!("{c}."))),
+                "{id}"
+            );
+        }
         assert!(ids.contains(&"games.pong"));
     }
 }

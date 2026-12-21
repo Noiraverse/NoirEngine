@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 10/18** (v0.0.14, release build). See [The exam](#the-exam).
+**Exam score: 21/92** (v0.0.18, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -155,21 +155,30 @@ CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/tools/wasi-run.mjs" c
 
 ## The exam
 
-`noir exam` checks the engine against a fixed list of items and prints a scorecard. It also writes `exam-result.json` with a status, metric and reason for each item. Run it as a release build so the speed items mean something:
+`noir exam` checks the engine against everything a production engine needs and prints a scorecard by category. It also writes `exam-result.json` with a status, metric and reason for each item. Run it as a release build so the speed items mean something:
 
 ```sh
 cargo run --release -p noir_cli -- exam
 ```
 
-| Area | Items | Status |
+| Category | Score | What's in it |
 |---|---|---|
-| Core | determinism, replay, control channel, screenshots | 4/4 pass |
-| Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 to 128,000 on an RTX 4070 Ti SUPER, depending on the run |
-| Text | a score line drawn in the built-in font must light exactly the pixels the font defines | pass |
-| Physics | box stack, pyramid, ball pit, determinism | 4/4 pass; the ball pit gives the same state hash on Windows, Linux and WebAssembly |
-| Games | Pong, Flappy-style, Breakout, runner, Space Invaders-style, Frogger-style, Asteroids-style, platformer | 0/8, no game projects yet |
+| core | 6/8 | determinism, replay, control channel, screenshots, live reload, error messages; cross-OS CI and an ECS model test still to come |
+| bench | 3/10 | 100,000 entities (fails: 5.9 ms a frame, needs under 2), frame time, startup (92 ms), binary size (9.9 MB) |
+| speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
+| text | 1/1 | the built-in pixel font, checked pixel for pixel |
+| physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
+| 2d | 0/8 | textures, rotation, tilemaps, animation, camera, particles, lighting, layers |
+| 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
+| audio, input, ui, assets | 0/14 | not built yet |
+| scenes | 1/3 | save and load round trip; includes and save games to come |
+| agent | 1/3 | the MCP server; golden images and docs coverage to come |
+| stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
+| platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
+| games | 0/11 | eight 2D games from the 20 Games Challenge, then a 3D platformer, a kart racer and an FPS arena |
+| prod | 0/4 | stability policy, changelog, examples, docs site |
 
-A failing item names the feature it's missing, so the scorecard is also the to-do list. `--only physics` runs just one area. The exit code is 0 only when every item passes.
+A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
 
 ## Layout
 
