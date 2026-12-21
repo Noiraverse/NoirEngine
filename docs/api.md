@@ -7,6 +7,7 @@ This is the short version. Everything here is checked by tests in the repository
 | Command | What it does |
 |---|---|
 | `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
+| `noir export GAME [--out DIR]` | Release-builds the game and copies its executable, `main.scene` and `sounds/` into `DIR` (default `GAME/dist`). |
 | `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
@@ -146,7 +147,7 @@ scene_component! {
 
 A scene then writes `Score` or `Score left=2`, saving writes every field back, and an unknown field or a bad value is an error with its line number. Register it with `.component::<Score>()`.
 
-The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To hand a game to someone, copy the executable and its `main.scene` (and `sounds/`, if any) into one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
+The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To hand a game to someone, `noir export GAME` puts the executable, `main.scene` and `sounds/` in one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
 
 A game inside the engine's `games/` folder joins the engine workspace and shares its build cache, so the first build takes seconds. A game anywhere else is its own workspace and points at the engine checkout that made it; its first build compiles the engine too.
 

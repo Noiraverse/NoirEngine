@@ -247,7 +247,7 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     (
         "platform.export",
         "`noir export` packages a game for each platform",
-        "an export command",
+        "exports for the web and Android (Windows works: `noir export`)",
     ),
     // 3D games
     (

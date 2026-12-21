@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 33/95** (v0.0.30, release build). See [The exam](#the-exam).
+**Exam score: 34/97** (v0.0.31, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -43,7 +43,7 @@ Velocity x=70 y=45
 Sprite w=6 h=6 color=#f2d16b
 ```
 
-`noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir run --scene pong` plays the scene alone, and `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
+`noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir export pong` builds it in release mode and copies the executable, `main.scene` and `sounds/` into `pong/dist`, ready to zip and hand to someone. `noir run --scene pong` plays the scene alone, and `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
 `bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
@@ -175,7 +175,7 @@ cargo run --release -p noir_cli -- exam
 | Category | Score | What's in it |
 |---|---|---|
 | core | 6/8 | determinism, replay, control channel, screenshots, live reload, error messages; cross-OS CI and an ECS model test still to come |
-| bench | 4/10 | 100,000 moving entities (0.21 ms a frame), frame time (p99 2.5 ms with 10,000 sprites), startup (73 ms), binary size (9.9 MB) |
+| bench | 5/12 | 100,000 moving entities (0.21 ms a frame), frame time (p99 2.5 ms with 10,000 sprites), startup (77 ms), binary size (10.4 MB), export (0.6 s, 10.4 MB); a window takes 1.16 s to show its first frame, over the 1 s bar |
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |

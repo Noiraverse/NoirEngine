@@ -169,6 +169,16 @@ fn items() -> Vec<Item> {
             checks::binary_size,
         ),
         (
+            "bench.open_time",
+            "A game opens its window and shows its first frame in under 1 s",
+            checks::open_time,
+        ),
+        (
+            "bench.export",
+            "`noir export` packages a finished game in under 60 s, under 30 MB",
+            checks::export,
+        ),
+        (
             "physics.ccd",
             "A ball at 6000 units/s doesn't pass through a thin wall",
             checks::ccd,

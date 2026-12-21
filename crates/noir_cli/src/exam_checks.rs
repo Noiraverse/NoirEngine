@@ -300,6 +300,77 @@ pub fn binary_size(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+pub fn open_time(ctx: &Ctx, _: &str) -> Outcome {
+    let Some(game) = finished_games(ctx).into_iter().next() else {
+        return fail("", "no finished exam games yet.");
+    };
+    let exe = match crate::exam::build_game(&game) {
+        Ok(exe) => exe,
+        Err(e) => return fail("", e),
+    };
+    let result = temp("open").join("r.json");
+    let mut best = f64::MAX;
+    for _ in 0..3 {
+        let t = Instant::now();
+        let status = Command::new(&exe)
+            .args(["run", "--frames", "1", "--result"])
+            .arg(&result)
+            .current_dir(&game)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match status.map(|s| s.code()) {
+            Ok(Some(0)) => {}
+            Ok(Some(3)) => return fail("", "no window or GPU here."),
+            _ => return fail("", format!("{} didn't open a window", game.display())),
+        }
+        best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let metric = format!(
+        "{}: launch to first frame and exit in {best:.0} ms",
+        game.display()
+    );
+    if best < 1000.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 1 s.")
+    }
+}
+
+pub fn export(ctx: &Ctx, _: &str) -> Outcome {
+    let Some(game) = finished_games(ctx).into_iter().next() else {
+        return fail("", "no finished exam games yet.");
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let out = temp("export");
+    let run = Command::new(exe)
+        .arg("export")
+        .arg(&game)
+        .arg("--out")
+        .arg(&out)
+        .output();
+    let report = run
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
+    let _ = std::fs::remove_dir_all(&out);
+    let Some(r) = report else {
+        return fail("", format!("`noir export {}` failed", game.display()));
+    };
+    let (secs, mb) = (
+        r["secs"].as_f64().unwrap_or(f64::MAX),
+        r["bytes"].as_f64().unwrap_or(0.0) / 1_048_576.0,
+    );
+    let metric = format!("{}: {secs:.1} s, {mb:.1} MB", game.display());
+    if secs < 60.0 && mb < 30.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 60 s and under 30 MB.")
+    }
+}
+
 /// Game folders that have an exam goal, sorted.
 fn finished_games(ctx: &Ctx) -> Vec<std::path::PathBuf> {
     let mut v: Vec<_> = std::fs::read_dir(&ctx.games)

@@ -10,7 +10,7 @@
 use std::fs;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{OnceLock, mpsc};
 
@@ -43,12 +43,16 @@ const LOGO: &str = "   ▄▄ ████▄▄
 const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME
+       noir export GAME [--out DIR]
        noir mcp
        noir exam [--only PREFIX]
 
 Commands:
   run    Run a scene file, or the built-in bouncing-boxes sample
   new    Create a game folder NAME with a starter main.scene
+  export Build GAME (a game folder) in release mode and copy what a player
+         needs into DIR (default GAME/dist): the executable, main.scene and
+         sounds/
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
@@ -331,6 +335,7 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("mcp") => return mcp::serve(),
         Some("exam") => return exam::main(&args[1..]),
         Some("new") => return new_game(&args[1..]),
+        Some("export") => return export_game(&args[1..]),
         _ => {}
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -764,7 +769,7 @@ fn new_game(args: &[String]) -> ExitCode {
         .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
         .and_then(|()| fs::write(dir.join("Cargo.toml"), starter_manifest(&name, &dir)))
         .and_then(|()| fs::write(dir.join("src/main.rs"), STARTER_MAIN.replace("NAME", &name)))
-        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n"));
+        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n/dist\n"));
     if let Err(e) = made {
         eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
         return ExitCode::from(2);
@@ -775,6 +780,82 @@ fn new_game(args: &[String]) -> ExitCode {
          play with its code:  cargo run --release --manifest-path {path}/Cargo.toml -- run"
     );
     ExitCode::SUCCESS
+}
+
+/// `noir export GAME [--out DIR]`: a release build plus its scene and sounds,
+/// in one folder that runs anywhere on this platform.
+fn export_game(args: &[String]) -> ExitCode {
+    let (game, out) = match args {
+        [g] => (PathBuf::from(g), PathBuf::from(g).join("dist")),
+        [g, flag, o] if flag == "--out" => (PathBuf::from(g), PathBuf::from(o)),
+        _ => {
+            eprintln!(
+                "error: `noir export` takes a game folder and an optional `--out DIR`, e.g. `noir export games/pong`.\n\n{USAGE}"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    if !game.join("Cargo.toml").is_file() || !game.join("main.scene").is_file() {
+        eprintln!(
+            "error: `{}` needs a Cargo.toml and a main.scene. Make one with `noir new`.",
+            game.display()
+        );
+        return ExitCode::from(2);
+    }
+    let start = std::time::Instant::now();
+    let exe = match exam::build_game(&game) {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let copied = fs::create_dir_all(&out)
+        .and_then(|()| fs::copy(&exe, out.join(exe.file_name().unwrap_or_default())))
+        .and_then(|_| fs::copy(game.join("main.scene"), out.join("main.scene")))
+        .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")));
+    if let Err(e) = copied {
+        eprintln!(
+            "error: cannot write `{}`: {e}. Check the folder is writable.",
+            out.display()
+        );
+        return ExitCode::from(2);
+    }
+    let bytes = dir_size(&out);
+    println!(
+        "{}",
+        serde_json::json!({"event": "exported", "dir": out.display().to_string(),
+            "bytes": bytes, "secs": start.elapsed().as_secs_f64()})
+    );
+    ExitCode::SUCCESS
+}
+
+/// Copies the files of `from` (one level, no subfolders) into `to`; a missing `from` is fine.
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    let Ok(entries) = fs::read_dir(from) else {
+        return Ok(());
+    };
+    fs::create_dir_all(to)?;
+    for e in entries {
+        let e = e?;
+        if e.file_type()?.is_file() {
+            fs::copy(e.path(), to.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Total bytes of the files under `dir`.
+pub fn dir_size(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+        })
+        .sum()
 }
 
 /// Runs a headless game that only moves when a control client says so.
@@ -900,6 +981,19 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_copies_sounds_and_sums_sizes() {
+        let root = std::env::temp_dir().join(format!("noir-export-test-{}", std::process::id()));
+        let (from, to) = (root.join("sounds"), root.join("out/sounds"));
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("a.wav"), [0u8; 10]).unwrap();
+        fs::write(from.join("b.wav"), [0u8; 5]).unwrap();
+        copy_dir(&from, &to).unwrap();
+        assert_eq!(dir_size(&root.join("out")), 15);
+        assert!(copy_dir(&root.join("missing"), &to).is_ok());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     fn p(s: &str) -> Result<RunArgs, String> {
         parse(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
