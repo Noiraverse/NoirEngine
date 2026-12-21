@@ -9,11 +9,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "The sample and physics golden hashes match on Windows, Linux, macOS, web and Android",
         "a CI job per platform that runs `noir exam --only core.determinism` and `physics.determinism`",
     ),
-    (
-        "core.ecs_fuzz",
-        "100,000 random spawn/insert/remove/despawn steps match a simple reference model",
-        "a model-based test of World",
-    ),
     // Benchmarks
     (
         "bench.draw_calls",

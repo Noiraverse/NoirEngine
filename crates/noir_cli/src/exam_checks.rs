@@ -2803,6 +2803,147 @@ pub fn prefabs(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Runs 100,000 random World operations (spawn, despawn, insert, remove,
+/// get, and a `join_mut` now and then), many on stale handles, and the same
+/// operations on a plain map. Every answer must agree, and every 1,000
+/// steps the live entities and full queries must match the map.
+pub fn ecs_fuzz(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::{Position, Velocity};
+    use std::collections::BTreeMap;
+    const STEPS: usize = 100_000;
+    type Model = BTreeMap<noir_core::Entity, (Option<Position>, Option<Velocity>)>;
+    let mut world = noir_core::World::new(0);
+    let mut model: Model = BTreeMap::new();
+    let mut handles: Vec<noir_core::Entity> = Vec::new();
+    let mut rng = Rng::new(2024);
+    let mut bad: Option<String> = None;
+    let mut check = |ok: bool, what: String| {
+        if !ok && bad.is_none() {
+            bad = Some(what);
+        }
+    };
+    let mut full = 0;
+    for step in 0..STEPS {
+        let pick = |rng: &mut Rng, handles: &[noir_core::Entity]| {
+            handles[rng.next_u32() as usize % handles.len()]
+        };
+        let op = if handles.is_empty() {
+            0
+        } else {
+            rng.next_u32() % 8
+        };
+        let n = rng.range_f32(-100.0, 100.0);
+        match op {
+            0 => {
+                let e = world.spawn();
+                check(
+                    !model.contains_key(&e) && world.is_alive(e),
+                    format!("step {step}: spawn gave {e}, already in use"),
+                );
+                model.insert(e, (None, None));
+                handles.push(e);
+            }
+            1 => {
+                let e = pick(&mut rng, &handles);
+                let was = world.despawn(e);
+                check(
+                    was == model.remove(&e).is_some(),
+                    format!("step {step}: despawn {e} said {was}"),
+                );
+            }
+            2 | 3 => {
+                let e = pick(&mut rng, &handles);
+                if let Some(m) = model.get_mut(&e) {
+                    if op == 2 {
+                        world.insert(e, Position { x: n, y: -n });
+                        m.0 = Some(Position { x: n, y: -n });
+                    } else {
+                        world.insert(e, Velocity { x: n, y: 1.0 });
+                        m.1 = Some(Velocity { x: n, y: 1.0 });
+                    }
+                }
+            }
+            4 | 5 => {
+                let e = pick(&mut rng, &handles);
+                let m = model.get_mut(&e);
+                if op == 4 {
+                    let got = world.remove::<Position>(e);
+                    let want = m.and_then(|m| m.0.take());
+                    check(
+                        got == want,
+                        format!("step {step}: remove Position {e} gave {got:?}, want {want:?}"),
+                    );
+                } else {
+                    let got = world.remove::<Velocity>(e);
+                    let want = m.and_then(|m| m.1.take());
+                    check(
+                        got == want,
+                        format!("step {step}: remove Velocity {e} gave {got:?}, want {want:?}"),
+                    );
+                }
+            }
+            _ => {
+                let e = pick(&mut rng, &handles);
+                let want = model.get(&e).and_then(|m| m.0);
+                let alive = world.is_alive(e);
+                check(
+                    world.get::<Position>(e).copied() == want && alive == model.contains_key(&e),
+                    format!("step {step}: get {e} disagrees (alive {alive})"),
+                );
+            }
+        }
+        if step % 997 == 0 {
+            world.join_mut::<Velocity, Position>(|_, v, p| {
+                p.x += v.x;
+                p.y += v.y;
+            });
+            for (p, v) in model.values_mut() {
+                if let (Some(p), Some(v)) = (p.as_mut(), v) {
+                    p.x += v.x;
+                    p.y += v.y;
+                }
+            }
+        }
+        if step % 1000 == 999 {
+            full += 1;
+            let keys: Vec<_> = model.keys().copied().collect();
+            check(
+                world.entities() == keys,
+                format!("step {step}: live entities differ"),
+            );
+            let pos: Vec<_> = world
+                .query::<Position>()
+                .into_iter()
+                .map(|(e, p)| (e, *p))
+                .collect();
+            let want: Vec<_> = model.iter().filter_map(|(e, m)| Some((*e, m.0?))).collect();
+            check(pos == want, format!("step {step}: query Position differs"));
+            let vel = world.entities_with::<Velocity>();
+            let want: Vec<_> = model
+                .iter()
+                .filter(|(_, m)| m.1.is_some())
+                .map(|(e, _)| *e)
+                .collect();
+            check(vel == want, format!("step {step}: query Velocity differs"));
+        }
+    }
+    let reused = handles.len()
+        - handles
+            .iter()
+            .map(|e| e.index())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+    let metric = format!(
+        "{STEPS} steps, {} handles ({reused} on reused slots), {} live at the end, {full} full comparisons",
+        handles.len(),
+        model.len()
+    );
+    match bad {
+        None => pass(metric),
+        Some(why) => fail(metric, why),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

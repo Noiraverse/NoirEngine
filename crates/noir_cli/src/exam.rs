@@ -149,6 +149,11 @@ fn items() -> Vec<Item> {
             checks::errors,
         ),
         (
+            "core.ecs_fuzz",
+            "100,000 random spawn/insert/remove/despawn steps match a simple reference model",
+            checks::ecs_fuzz,
+        ),
+        (
             "bench.entities",
             "100,000 moving entities update in under 2 ms a frame",
             checks::entities,
