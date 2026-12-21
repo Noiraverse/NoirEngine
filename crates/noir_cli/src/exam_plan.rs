@@ -130,11 +130,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "the policy",
     ),
     (
-        "prod.changelog",
-        "A changelog entry for every release",
-        "a CHANGELOG.md",
-    ),
-    (
         "prod.examples",
         "A runnable example for every feature",
         "examples",

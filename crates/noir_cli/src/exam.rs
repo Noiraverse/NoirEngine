@@ -279,6 +279,11 @@ fn items() -> Vec<Item> {
             checks::api_size,
         ),
         (
+            "prod.changelog",
+            "A changelog entry for every release",
+            checks::changelog,
+        ),
+        (
             "agent.rebuild",
             "After a code change, a game rebuilds in under 10 s",
             checks::rebuild,

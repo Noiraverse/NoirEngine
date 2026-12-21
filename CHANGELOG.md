@@ -1,0 +1,283 @@
+# Changelog
+
+Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
+
+## v0.0.70
+
+Add this changelog, and an exam check that every release has an entry.
+
+## v0.0.69
+
+Reload images and sounds while a game runs.
+
+## v0.0.68
+
+Check images when a scene loads and say what is wrong.
+
+## v0.0.67
+
+Move the input docs to their own page.
+
+## v0.0.66
+
+Let players rebind keys and keep the bindings.
+
+## v0.0.65
+
+Benchmark 2,000 physics boxes.
+
+## v0.0.64
+
+Fuzz the ECS against a reference model.
+
+## v0.0.63
+
+Let scenes include prefab scenes and override their fields.
+
+## v0.0.62
+
+Save and load a running game, physics included.
+
+## v0.0.61
+
+Add revolute, prismatic and fixed joints.
+
+## v0.0.60
+
+Add 2D raycasts and box casts.
+
+## v0.0.59
+
+Light 2D sprites with point lights.
+
+## v0.0.58
+
+Add a 2D follow camera with zoom, bounds and shake.
+
+## v0.0.57
+
+Order 2D sprites by Layer, with optional y-sort.
+
+## v0.0.56
+
+Turn sprites by their Angle.
+
+## v0.0.55
+
+Play skinned glTF animations with a Skeleton component.
+
+## v0.0.54
+
+Document PBR materials and the new exam score.
+
+## v0.0.53
+
+Shade 3D surfaces with glTF metallic-roughness PBR.
+
+## v0.0.52
+
+Add HDR, bloom, tone mapping and MSAA for 3D scenes.
+
+## v0.0.51
+
+Add a sky that shows behind 3D scenes and lights them.
+
+## v0.0.50
+
+Add cascaded sun shadows.
+
+## v0.0.49
+
+Swap meshes for cheaper ones by camera distance.
+
+## v0.0.48
+
+Cull built-in 3D shapes outside the camera's view.
+
+## v0.0.47
+
+Add point and spot lights.
+
+## v0.0.46
+
+Add deterministic 3D physics on Rapier 3D.
+
+## v0.0.45
+
+Add orbit and first-person 3D cameras.
+
+## v0.0.44
+
+Load glTF models as meshes.
+
+## v0.0.43
+
+Start the 3D renderer with built-in meshes, a camera and a sun.
+
+## v0.0.42
+
+Add particle emitters.
+
+## v0.0.41
+
+Add Animation, which plays sprite-sheet cells at set frame times.
+
+## v0.0.40
+
+Draw PNG images and sprite-sheet cells on sprites.
+
+## v0.0.39
+
+Add tilemaps loaded from text files, with per-tile collision.
+
+## v0.0.38
+
+Add Climb, a platformer exam game.
+
+## v0.0.37
+
+Add Drift, an Asteroids-style exam game, and arcade::stop.
+
+## v0.0.36
+
+Add Crossing, a Frogger-style exam game.
+
+## v0.0.35
+
+Add Swarm, an invaders-style exam game, and shared score helpers.
+
+## v0.0.34
+
+Add Runner, the fourth exam game.
+
+## v0.0.33
+
+Open a game window in about half a second.
+
+## v0.0.32
+
+Compare install size, open time, compile, export and FPS across engines.
+
+## v0.0.31
+
+Add noir export, and exam items for open time and export.
+
+## v0.0.30
+
+Add Flappy, the third exam game.
+
+## v0.0.29
+
+Add Breakout, the second exam game.
+
+## v0.0.28
+
+Add ready-made arcade pieces; Pong shrinks to 43 lines.
+
+## v0.0.27
+
+Measure what a game costs an agent to build.
+
+## v0.0.26
+
+Declare scene components in one line.
+
+## v0.0.25
+
+Double-click a game to play it.
+
+## v0.0.24
+
+Add Pong, the first exam game.
+
+## v0.0.23
+
+Make each game its own Rust crate.
+
+## v0.0.22
+
+Add key bindings, held keys and the mouse.
+
+## v0.0.21
+
+Add sound: effects, music and a log tests can check.
+
+## v0.0.20
+
+Build and run the Android player, and fix WebGPU colors.
+
+## v0.0.19
+
+Make per-entity updates 28 times faster.
+
+## v0.0.18
+
+Grow noir exam into the full production checklist.
+
+## v0.0.17
+
+Add a browser and Android player with touch input.
+
+## v0.0.16
+
+Add experimental Rattle versions of the RNG and bounce rule.
+
+## v0.0.15
+
+Add Dependabot for weekly Cargo dependency updates.
+
+## v0.0.14
+
+Add text in a built-in pixel font.
+
+## v0.0.13
+
+Add deterministic 2D physics on Rapier.
+
+## v0.0.12
+
+Give noir.exe the NoirEngine icon on Windows.
+
+## v0.0.11
+
+Show the logo in the README, game window, noir --help and MCP server info.
+
+## v0.0.10
+
+Add the NoirEngine logo.
+
+## v0.0.9
+
+Add text scenes, noir new and live scene reload.
+
+## v0.0.8
+
+Add noir exam, a scorecard of what the engine can do.
+
+## v0.0.7
+
+Let scripts and AI agents drive a running game.
+
+## v0.0.6
+
+Add a 2D sprite renderer, a game window and headless screenshots.
+
+## v0.0.5
+
+Add replays, checkpoint hashes, result files and queued spawns.
+
+## v0.0.4
+
+Update project description in README.
+
+## v0.0.3
+
+Require humanizer for reader-facing text.
+
+## v0.0.2
+
+Add project tooling plugins and the graphify setup.
+
+## v0.0.1
+
+Add core ECS, headless noir CLI, README and NOTICE.

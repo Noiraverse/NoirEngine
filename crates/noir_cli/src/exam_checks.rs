@@ -3230,6 +3230,63 @@ pub fn asset_hot_reload(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Every release is a commit whose message starts `vX.Y.Z:`. Each one in
+/// the git history must have a `## vX.Y.Z` entry in CHANGELOG.md.
+pub fn changelog(ctx: &Ctx, _: &str) -> Outcome {
+    let root = match ctx.games.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    let Ok(text) = std::fs::read_to_string(root.join("CHANGELOG.md")) else {
+        return fail("", "no CHANGELOG.md at the top of the repository.");
+    };
+    let log = match std::process::Command::new("git")
+        .args(["log", "--format=%s"])
+        .current_dir(root)
+        .output()
+    {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+        _ => {
+            return fail(
+                "",
+                "needs git and the repository's history to compare against.",
+            );
+        }
+    };
+    let entries: std::collections::BTreeSet<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("## "))
+        .map(str::trim)
+        .collect();
+    let releases: Vec<&str> = log
+        .lines()
+        .filter_map(|l| l.split_once(':').map(|(v, _)| v))
+        .filter(|v| {
+            v.strip_prefix('v').is_some_and(|n| {
+                n.split('.').count() == 3 && n.split('.').all(|p| p.parse::<u32>().is_ok())
+            })
+        })
+        .collect();
+    let missing: Vec<&str> = releases
+        .iter()
+        .copied()
+        .filter(|v| !entries.contains(v))
+        .collect();
+    let metric = format!(
+        "{} releases in git, {} entries in CHANGELOG.md, {} missing",
+        releases.len(),
+        entries.len(),
+        missing.len()
+    );
+    if releases.is_empty() {
+        fail(metric, "found no `vX.Y.Z:` commits in the history.")
+    } else if missing.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("add entries for {}.", missing.join(", ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

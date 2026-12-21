@@ -211,6 +211,6 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `prod.semver` | A written API stability policy and semver from 1.0 | not built |
-| `prod.changelog` | A changelog entry for every release | not built |
+| `prod.changelog` | A changelog entry for every release | pass (every `vX.Y.Z:` commit in the git history has a `## vX.Y.Z` entry in CHANGELOG.md) |
 | `prod.examples` | A runnable example for every feature | not built |
 | `prod.docs_site` | A published documentation site | not built |
