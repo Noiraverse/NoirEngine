@@ -244,6 +244,11 @@ fn items() -> Vec<Item> {
             checks::fuzz,
         ),
         (
+            "2d.tilemap",
+            "A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision",
+            checks::tilemap,
+        ),
+        (
             "platform.windows",
             "`noir run` and the exam work on Windows",
             checks::platform,

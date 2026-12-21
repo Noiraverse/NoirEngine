@@ -49,6 +49,23 @@ Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`
 
 Each entity also gets a `Name` with its id.
 
+## Tilemaps
+
+A `Tilemap` draws a grid of tiles from a text file. Its `Position` is the map's top-left corner.
+
+```
+[level]
+Position x=0 y=0
+Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
+```
+
+- `file`: the map, relative to the scene file. Each line is a row and each character a tile. Put maps in `levels/`, because `noir export` copies that folder.
+- `tile`: tile size in world units (default 8).
+- `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
+- `solid`: the characters that block movement.
+
+Tiles draw under sprites, and only the tiles inside the view are drawn. For collision, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
+
 ## Physics components
 
 | Component | Fields | Default |

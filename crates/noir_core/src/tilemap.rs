@@ -1,0 +1,183 @@
+//! Tile maps: a grid of characters read from a text file, drawn and collided
+//! one tile at a time. In a scene:
+//!
+//! ```text
+//! [level]
+//! Position x=0 y=0
+//! Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
+//! ```
+//!
+//! `Position` is the map's top-left corner. Each line of the file is a row;
+//! a character in `legend` draws a tile of its color, any other character
+//! (a `.` or a space) is empty. [`solid`] and [`hits`] answer collision
+//! questions in world units.
+
+use std::fmt;
+use std::path::Path;
+
+use crate::components::Position;
+use crate::scene::{Fields, SceneComponent, color_text, parse_color};
+use crate::{Component, World};
+
+#[derive(Clone, PartialEq, Default)]
+pub struct Tilemap {
+    /// The map file, relative to the scene file.
+    pub file: String,
+    /// Tile size in world units.
+    pub tile: f32,
+    /// What each character draws as.
+    pub legend: Vec<(char, [u8; 4])>,
+    /// Characters that block movement.
+    pub solid: String,
+    /// The file's rows, filled by [`read_files`].
+    pub rows: Vec<Vec<char>>,
+}
+
+impl Component for Tilemap {
+    const NAME: &'static str = "Tilemap";
+}
+
+// Rows are left out so state dumps stay short.
+impl fmt::Debug for Tilemap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let cols = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        write!(
+            f,
+            "Tilemap {{ file: {:?}, tile: {}, size: {}x{} }}",
+            self.file,
+            self.tile,
+            cols,
+            self.rows.len()
+        )
+    }
+}
+
+impl SceneComponent for Tilemap {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let legend = f.text("legend", Some(""))?;
+        let legend = legend
+            .split_whitespace()
+            .map(|t| {
+                let mut c = t.chars();
+                let ch = c.next().unwrap_or(' ');
+                parse_color(c.as_str()).map(|col| (ch, col)).ok_or_else(|| {
+                    format!(
+                        "each `legend` entry is a character then a color, like =#5b6ea8; got `{t}`."
+                    )
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Tilemap {
+            file: f.text("file", None)?,
+            tile: f.f32("tile", Some(8.0))?,
+            legend,
+            solid: f.text("solid", Some(""))?,
+            rows: Vec::new(),
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        let legend: Vec<String> = self
+            .legend
+            .iter()
+            .map(|(c, col)| format!("{c}{}", color_text(*col)))
+            .collect();
+        vec![
+            ("file", self.file.clone()),
+            ("tile", self.tile.to_string()),
+            ("legend", legend.join(" ")),
+            ("solid", self.solid.clone()),
+        ]
+    }
+}
+
+impl Tilemap {
+    /// The character at row `r`, column `c`, if the map has one there.
+    pub fn get(&self, r: i64, c: i64) -> Option<char> {
+        let row = self.rows.get(usize::try_from(r).ok()?)?;
+        row.get(usize::try_from(c).ok()?).copied()
+    }
+
+    /// The color a character draws as, if it draws at all.
+    pub fn color(&self, ch: char) -> Option<[u8; 4]> {
+        self.legend
+            .iter()
+            .find(|(c, _)| *c == ch)
+            .map(|(_, col)| *col)
+    }
+}
+
+/// Reads the file of every tilemap in `world`, relative to `dir`.
+pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
+    for (e, _) in world
+        .query::<Tilemap>()
+        .into_iter()
+        .map(|(e, t)| (e, t.file.clone()))
+        .collect::<Vec<_>>()
+    {
+        let t = world.get_mut::<Tilemap>(e).unwrap();
+        let path = dir.join(&t.file);
+        let text = std::fs::read_to_string(&path).map_err(|err| {
+            format!(
+                "cannot read tilemap `{}`: {err}. Check `file=`.",
+                path.display()
+            )
+        })?;
+        t.rows = text.lines().map(|l| l.chars().collect()).collect();
+    }
+    Ok(())
+}
+
+/// Whether any tile under the box centred at (`x`, `y`) of size `w` x `h`
+/// passes `test`, across all tilemaps.
+fn any_under(world: &World, [x, y, w, h]: [f32; 4], test: impl Fn(&Tilemap, char) -> bool) -> bool {
+    world.query::<Tilemap>().into_iter().any(|(e, t)| {
+        let o = world
+            .get::<Position>(e)
+            .copied()
+            .unwrap_or(Position { x: 0.0, y: 0.0 });
+        // 0.01 of slack so a box resting exactly on a tile does not count.
+        let cell = |v: f32, origin: f32| ((v - origin) / t.tile).floor() as i64;
+        let (c0, c1) = (cell(x - w / 2.0 + 0.01, o.x), cell(x + w / 2.0 - 0.01, o.x));
+        let (r0, r1) = (cell(y - h / 2.0 + 0.01, o.y), cell(y + h / 2.0 - 0.01, o.y));
+        (r0..=r1).any(|r| (c0..=c1).any(|c| t.get(r, c).is_some_and(|ch| test(t, ch))))
+    })
+}
+
+/// Whether the box centred at (`x`, `y`) touches any of the characters in `chars`.
+pub fn hits(world: &World, x: f32, y: f32, w: f32, h: f32, chars: &str) -> bool {
+    any_under(world, [x, y, w, h], |_, c| chars.contains(c))
+}
+
+/// Whether the box centred at (`x`, `y`) touches a tile its map calls solid.
+pub fn solid(world: &World, x: f32, y: f32, w: f32, h: f32) -> bool {
+    any_under(world, [x, y, w, h], |t, c| t.solid.contains(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_draws_and_collides() {
+        let dir = std::env::temp_dir().join(format!("noir_tilemap_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("m.txt"), "....\n.==.\n^..=\n").unwrap();
+        let scene = "noir-scene 1\n[map]\nPosition x=10 y=0\nTilemap file=m.txt tile=4 legend=\"=#ffffff ^#ff0000\" solid==\n";
+        let mut s = crate::scene::load(scene, &crate::scene::Registry::new(), 0).unwrap();
+        read_files(&mut s.world, &dir).unwrap();
+        let w = &s.world;
+        // Row 1 covers y 4..8; columns 1 and 2 cover x 14..22.
+        assert!(solid(w, 16.0, 6.0, 1.0, 1.0));
+        assert!(!solid(w, 12.0, 6.0, 1.0, 1.0));
+        // A box resting on top of the row (bottom at y=4) does not touch it.
+        assert!(!solid(w, 16.0, 2.0, 2.0, 4.0));
+        assert!(hits(w, 11.0, 10.0, 1.0, 1.0, "^"));
+        assert!(!solid(w, -50.0, -50.0, 2.0, 2.0));
+        let saved = crate::scene::save(&s, &crate::scene::Registry::new());
+        assert!(
+            saved.contains("Tilemap file=m.txt tile=4 legend=\"=#ffffff ^#ff0000\" solid=="),
+            "{saved}"
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

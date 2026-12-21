@@ -58,7 +58,10 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
             path.display()
         )
     })?;
-    let s = scene::load(&text, &registry(), seed)
+    let mut s = scene::load(&text, &registry(), seed)
+        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     let content = Content::Scene {
         modified: modified(&path),

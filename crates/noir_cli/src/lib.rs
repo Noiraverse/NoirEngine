@@ -813,7 +813,8 @@ fn export_game(args: &[String]) -> ExitCode {
     let copied = fs::create_dir_all(&out)
         .and_then(|()| fs::copy(&exe, out.join(exe.file_name().unwrap_or_default())))
         .and_then(|_| fs::copy(game.join("main.scene"), out.join("main.scene")))
-        .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")));
+        .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")))
+        .and_then(|()| copy_dir(&game.join("levels"), &out.join("levels")));
     if let Err(e) = copied {
         eprintln!(
             "error: cannot write `{}`: {e}. Check the folder is writable.",

@@ -874,6 +874,74 @@ pub fn mouse(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Writes a 256x256 tile file, loads it through a scene, draws the whole map
+/// (simulate nothing, build the frame, draw, GPU finish) and checks that
+/// collision answers match the file at 10,000 random points.
+pub fn tilemap(_: &Ctx, _: &str) -> Outcome {
+    const N: usize = 256;
+    let dir = std::env::temp_dir().join(format!("noir_exam_tilemap_{}", std::process::id()));
+    let ch = |r: usize, c: usize| match (r * 31 + c * 17) % 7 {
+        0 => '.',
+        1 | 2 => '^',
+        _ => '=',
+    };
+    let map: String = (0..N)
+        .map(|r| (0..N).map(|c| ch(r, c)).chain(['\n']).collect::<String>())
+        .collect();
+    let scene = format!(
+        "noir-scene 1\nview {N} {N}\n[map]\nPosition x=0 y=0\nTilemap file=map.txt tile=1 legend=\"=#5b6ea8 ^#e05a5a\" solid==\n"
+    );
+    let loaded = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join("map.txt"), map))
+        .and_then(|()| std::fs::write(dir.join("main.scene"), scene))
+        .map_err(|e| e.to_string())
+        .and_then(|()| game::read_scene(&dir, 0));
+    std::fs::remove_dir_all(&dir).ok();
+    let world = match loaded {
+        Ok((_, w)) => w,
+        Err(e) => return fail("", e),
+    };
+
+    let mut rng = Rng::new(7);
+    let wrong = (0..10_000)
+        .filter(|_| {
+            let (r, c) = (rng.next_u32() as usize % N, rng.next_u32() as usize % N);
+            let hit = noir_core::tilemap::solid(&world, c as f32 + 0.5, r as f32 + 0.5, 0.5, 0.5);
+            hit != (ch(r, c) == '=')
+        })
+        .count();
+
+    let mut o = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let mut times = Vec::new();
+    let mut drawn = 0;
+    for i in 0..35 {
+        let t = Instant::now();
+        let frame = noir_render::scene_frame(&world, [N as f32; 2], [0, 0, 0, 255]);
+        drawn = frame.sprites.len();
+        if let Err(e) = o.draw(&frame) {
+            return fail("", e.0);
+        }
+        if i >= 5 {
+            times.push(t.elapsed());
+        }
+    }
+    times.sort();
+    let ms = times[times.len() / 2].as_secs_f64() * 1000.0;
+    let metric = format!(
+        "256x256 map, {drawn} tiles drawn in {ms:.1} ms a frame; {wrong} of 10,000 collision probes wrong"
+    );
+    if wrong > 0 {
+        fail(metric, "collision disagrees with the map file.")
+    } else if ms > 1000.0 / 60.0 {
+        fail(metric, "the whole map must draw within one 60 fps frame.")
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

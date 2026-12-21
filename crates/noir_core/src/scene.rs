@@ -95,18 +95,8 @@ impl Fields {
         let Some(v) = self.take(key) else {
             return default.ok_or_else(|| format!("missing `{key}=`."));
         };
-        let bad = || format!("`{key}` must be a color like #ff8800 or #ff880080, got `{v}`.");
-        let hex = v.strip_prefix('#').ok_or_else(bad)?;
-        if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(bad());
-        }
-        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
-        Ok([
-            byte(0)?,
-            byte(2)?,
-            byte(4)?,
-            if hex.len() == 8 { byte(6)? } else { 255 },
-        ])
+        parse_color(v)
+            .ok_or_else(|| format!("`{key}` must be a color like #ff8800 or #ff880080, got `{v}`."))
     }
 
     fn finish(self, component: &str) -> Result<(), String> {
@@ -115,6 +105,21 @@ impl Fields {
             None => Ok(()),
         }
     }
+}
+
+/// Parses `#rrggbb` or `#rrggbbaa`.
+pub fn parse_color(v: &str) -> Option<[u8; 4]> {
+    let hex = v.strip_prefix('#')?;
+    if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([
+        byte(0)?,
+        byte(2)?,
+        byte(4)?,
+        if hex.len() == 8 { byte(6)? } else { 255 },
+    ])
 }
 
 /// Formats a color as the scene format writes it.
@@ -335,7 +340,8 @@ impl Registry {
             .register::<Velocity>()
             .register::<Sprite>()
             .register::<Text>()
-            .register::<crate::input::Move>();
+            .register::<crate::input::Move>()
+            .register::<crate::tilemap::Tilemap>();
         r
     }
 

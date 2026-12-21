@@ -41,6 +41,7 @@ mod rng;
 pub mod sample;
 pub mod scene;
 mod schedule;
+pub mod tilemap;
 mod world;
 
 pub use rng::Rng;

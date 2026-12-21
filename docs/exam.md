@@ -94,7 +94,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `2d.textures` | PNG sprites load from a scene file and draw pixel-exact (nearest filtering) | not built |
 | `2d.rotation` | Sprites draw rotated by their Angle | not built |
-| `2d.tilemap` | A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision | not built |
+| `2d.tilemap` | A 256x256 tilemap from a text file draws at 60 fps, with per-tile collision | pass (56,175 tiles drawn in 5.1 ms; 10,000 collision probes all match) |
 | `2d.animation` | Sprite-sheet animation plays at its frame times and is deterministic in replays | not built |
 | `2d.camera` | A follow camera with bounds, zoom and screen shake, same output in replays | not built |
 | `2d.particles` | Particle emitters with lifetime, velocity, color over life | not built |

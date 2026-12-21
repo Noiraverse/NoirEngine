@@ -133,18 +133,20 @@ pub fn linear(c: [u8; 4]) -> [f32; 4] {
 /// Builds the frame for a scene: every entity with a [`Position`] and a
 /// [`Sprite`], in entity order, centered on its position.
 pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
-    let mut sprites = world
-        .query::<SpriteComponent>()
-        .into_iter()
-        .filter_map(|(e, s)| {
-            let p = world.get::<Position>(e)?;
-            Some(Sprite::rect(
-                [p.x - s.w / 2.0, p.y - s.h / 2.0],
-                [s.w, s.h],
-                linear(s.color),
-            ))
-        })
-        .collect::<Vec<_>>();
+    let mut sprites = tiles(world, view);
+    sprites.extend(
+        world
+            .query::<SpriteComponent>()
+            .into_iter()
+            .filter_map(|(e, s)| {
+                let p = world.get::<Position>(e)?;
+                Some(Sprite::rect(
+                    [p.x - s.w / 2.0, p.y - s.h / 2.0],
+                    [s.w, s.h],
+                    linear(s.color),
+                ))
+            }),
+    );
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
         if let Some(p) = world.get::<Position>(e) {
@@ -164,6 +166,32 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
         },
         sprites,
     }
+}
+
+/// One sprite per drawn tile of every tilemap, skipping tiles outside the view.
+fn tiles(world: &World, view: [f32; 2]) -> Vec<Sprite> {
+    let mut out = Vec::new();
+    for (e, t) in world.query::<noir_core::tilemap::Tilemap>() {
+        let o = world
+            .get::<Position>(e)
+            .copied()
+            .unwrap_or(Position { x: 0.0, y: 0.0 });
+        let range = |origin: f32, len: f32, n: usize| {
+            let first = (-origin / t.tile).floor().max(0.0) as usize;
+            let last = (((len - origin) / t.tile).ceil().max(0.0) as usize).min(n);
+            first..last
+        };
+        for r in range(o.y, view[1], t.rows.len()) {
+            let row = &t.rows[r];
+            for c in range(o.x, view[0], row.len()) {
+                if let Some(color) = t.color(row[c]) {
+                    let at = [o.x + c as f32 * t.tile, o.y + r as f32 * t.tile];
+                    out.push(Sprite::rect(at, [t.tile, t.tile], linear(color)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A rendering failure, worded so the reader knows what to do next.
