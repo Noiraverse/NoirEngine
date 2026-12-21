@@ -4,6 +4,8 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
+**Exam score: 5/17** (v0.0.8, release build). See [The exam](#the-exam).
+
 ## Quick start
 
 Requires a recent stable Rust toolchain.
@@ -102,6 +104,23 @@ Or give a project its own `.mcp.json`:
   }
 }
 ```
+
+## The exam
+
+`noir exam` checks the engine against a fixed list of items and prints a scorecard. It also writes `exam-result.json` with a status, metric and reason for each item. Run it as a release build so the speed items mean something:
+
+```sh
+cargo run --release -p noir_cli -- exam
+```
+
+| Area | Items | Status |
+|---|---|---|
+| Core | determinism, replay, control channel, screenshots | 4/4 pass |
+| Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 on an RTX 4070 Ti SUPER |
+| Physics | box stack, pyramid, ball pit, determinism | 0/4, no physics yet |
+| Games | Pong, Flappy-style, Breakout, runner, Space Invaders-style, Frogger-style, Asteroids-style, platformer | 0/8, no game projects yet |
+
+A failing item names the feature it's missing, so the scorecard is also the to-do list. `--only physics` runs just one area. The exit code is 0 only when every item passes.
 
 ## Layout
 

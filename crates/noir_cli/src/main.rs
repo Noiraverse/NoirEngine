@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 
 mod control;
+mod exam;
 mod game;
 mod mcp;
 mod window;
@@ -22,10 +23,12 @@ use noir_core::{World, sample};
 const USAGE: &str = "\
 Usage: noir run [--headless] [options]
        noir mcp
+       noir exam [--only PREFIX]
 
 Commands:
   run    Run the built-in bouncing-boxes sample
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
+  exam   Score the engine against a fixed list of checks (see noir exam --help)
 
 Options for run:
   --headless              Run without a window. Without it, a window opens:
@@ -169,8 +172,10 @@ fn early_value(args: &[String], flag: &str) -> Option<PathBuf> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "mcp") {
-        return mcp::serve();
+    match args.first().map(String::as_str) {
+        Some("mcp") => return mcp::serve(),
+        Some("exam") => return exam::main(&args[1..]),
+        _ => {}
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");

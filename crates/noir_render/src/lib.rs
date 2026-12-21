@@ -545,6 +545,25 @@ impl Offscreen {
         })
     }
 
+    /// Draws `frame` and waits for the GPU to finish, without reading the
+    /// pixels back. For timing.
+    pub fn draw(&mut self, frame: &Frame) -> Result<(), RenderError> {
+        let Gpu { device, queue, .. } = &self.gpu;
+        let view = self.target.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        self.renderer
+            .draw(device, queue, &mut encoder, &view, frame);
+        queue.submit([encoder.finish()]);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(drop)
+            .map_err(|e| {
+                RenderError(format!(
+                    "the GPU stopped responding: {e}. Update the graphics driver."
+                ))
+            })
+    }
+
     /// Draws `frame` and returns its pixels as tightly packed sRGB RGBA8.
     pub fn render(&mut self, frame: &Frame) -> Result<Vec<u8>, RenderError> {
         let Gpu { device, queue, .. } = &self.gpu;

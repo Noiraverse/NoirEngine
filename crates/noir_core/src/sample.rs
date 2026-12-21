@@ -35,8 +35,13 @@ impl Component for Velocity {
 /// Builds the sample world: `ENTITY_COUNT` entities at random positions and
 /// velocities, all drawn from the world's seeded RNG.
 pub fn world(seed: u64) -> World {
+    world_with(seed, ENTITY_COUNT)
+}
+
+/// Like [`world`], with `count` boxes. Used by stress tests.
+pub fn world_with(seed: u64, count: usize) -> World {
     let mut world = World::new(seed);
-    for _ in 0..ENTITY_COUNT {
+    for _ in 0..count {
         spawn_box(&mut world);
     }
     world
