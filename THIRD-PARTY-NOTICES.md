@@ -6,18 +6,26 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 
 | Crate | Version | License | Used for |
 |---|---|---|---|
+| bincode | 1.3.3 | MIT | Saving the physics state in save games |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | Casting sprite data to GPU bytes |
 | cpal | 0.18.2 | Apache-2.0 | Sound output (WASAPI, CoreAudio, ALSA and others) |
+| fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | Reading and rasterizing TrueType and OpenType fonts |
+| gilrs | 0.11.2 | Apache-2.0/MIT | Gamepad buttons and sticks |
+| glam | 0.30.10 | MIT OR Apache-2.0 | Vector and matrix math for 3D |
+| gltf | 1.4.1 | MIT OR Apache-2.0 | Reading glTF 3D models |
 | hound | 3.5.1 | Apache-2.0 | Reading WAV files |
-| png | 0.18.1 | MIT OR Apache-2.0 | Writing screenshots |
-| serde_json | 1.0.157 | MIT OR Apache-2.0 | Reading control-channel and MCP requests |
+| lewton | 0.10.2 | MIT OR Apache-2.0 | Reading Ogg Vorbis files |
+| png | 0.18.1 | MIT OR Apache-2.0 | Reading images and writing screenshots |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
 | rapier2d | 0.36.1 | Apache-2.0 | 2D physics, with its enhanced-determinism feature |
-| wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL) |
+| rapier3d | 0.36.1 | Apache-2.0 | 3D physics, with its enhanced-determinism feature |
+| serde | 1.0.230 | MIT OR Apache-2.0 | Describing the physics state for save games |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | Reading control-channel and MCP requests |
 | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 | Calling the browser player from JavaScript |
 | wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 | Waiting on GPU setup in the browser |
 | web-sys | 0.3.107 | MIT OR Apache-2.0 | Logging to the browser console |
 | web-time | 1.1.0 | MIT OR Apache-2.0 | A clock that works in the browser |
+| wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL on other platforms) |
 | winit | 0.30.13 | Apache-2.0 | Windows, keyboard and touch input |
 
 ## Every crate in the build
@@ -42,6 +50,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |
+| bincode | 1.3.3 | MIT |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | bit-vec | 0.10.2 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
@@ -51,6 +60,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
+| byteorder | 1.5.1 | Unlicense OR MIT |
 | calloop | 0.13.0 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | cc | 1.15.0 | MIT OR Apache-2.0 |
@@ -62,6 +72,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |
+| core_maths | 0.1.1 | MIT |
 | coreaudio-rs | 0.14.2 | MIT/Apache-2.0 |
 | cpal | 0.18.2 | Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
@@ -83,7 +94,10 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
+| fnv | 1.0.7 | Apache-2.0 / MIT |
+| foldhash | 0.1.5 | Zlib |
 | foldhash | 0.2.0 | Zlib |
+| fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib |
 | foreign-types | 0.5.0 | MIT/Apache-2.0 |
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
@@ -92,6 +106,8 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | gethostname | 1.1.0 | Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
+| gilrs | 0.11.2 | Apache-2.0/MIT |
+| gilrs-core | 0.6.8 | Apache-2.0/MIT |
 | gl_generator | 0.14.0 | Apache-2.0 |
 | glam | 0.30.10 | MIT OR Apache-2.0 |
 | glam | 0.31.1 | MIT OR Apache-2.0 |
@@ -99,14 +115,23 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | glam | 0.33.12 | MIT OR Apache-2.0 |
 | glamx | 0.3.1 | MIT OR Apache-2.0 |
 | glow | 0.18.0 | MIT OR Apache-2.0 OR Zlib |
+| gltf | 1.4.1 | MIT OR Apache-2.0 |
+| gltf-derive | 1.4.1 | MIT OR Apache-2.0 |
+| gltf-json | 1.4.1 | MIT OR Apache-2.0 |
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
 | half | 2.7.1 | MIT OR Apache-2.0 |
+| hash32 | 0.3.1 | MIT OR Apache-2.0 |
+| hashbrown | 0.15.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| heapless | 0.8.0 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hound | 3.5.1 | Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
+| inflections | 1.1.1 | MIT |
+| inotify | 0.11.5 | ISC |
+| inotify-sys | 0.1.8 | ISC |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.22.5 | MIT OR Apache-2.0 |
 | jni-macros | 0.22.5 | MIT OR Apache-2.0 |
@@ -117,10 +142,13 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | js-sys | 0.3.107 | MIT OR Apache-2.0 |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 |
 | khronos_api | 3.1.0 | Apache-2.0 |
+| lazy_static | 1.5.1 | MIT OR Apache-2.0 |
+| lewton | 0.10.2 | MIT OR Apache-2.0 |
 | libc | 0.2.192 | MIT OR Apache-2.0 |
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
 | libredox | 0.1.25 | MIT |
+| libudev-sys | 0.1.4 | MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litrs | 1.1.0 | MIT OR Apache-2.0 |
@@ -141,6 +169,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
+| nix | 0.31.4 | MIT |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 |
@@ -168,6 +197,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | objc2-encode | 4.1.0 | MIT |
 | objc2-foundation | 0.2.2 | MIT |
 | objc2-foundation | 0.3.2 | MIT |
+| objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-link-presentation | 0.2.2 | MIT |
 | objc2-metal | 0.2.2 | MIT |
@@ -178,6 +208,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | objc2-ui-kit | 0.2.2 | MIT |
 | objc2-uniform-type-identifiers | 0.2.2 | MIT |
 | objc2-user-notifications | 0.2.2 | MIT |
+| ogg | 0.8.0 | BSD-3-Clause |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | orbclient | 0.3.55 | MIT |
 | ordered-float | 5.5.1 | MIT |
@@ -185,6 +216,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | parry2d | 0.31.1 | Apache-2.0 |
+| parry3d | 0.31.1 | Apache-2.0 |
 | pastey | 0.2.3 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT |
@@ -207,6 +239,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | range-alloc | 0.1.5 | MIT OR Apache-2.0 |
 | rapier2d | 0.36.1 | Apache-2.0 |
+| rapier3d | 0.36.1 | Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | raw-window-metal | 1.1.0 | MIT OR Apache-2.0 |
 | rawpointer | 0.2.1 | MIT/Apache-2.0 |
@@ -215,6 +248,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | redox_syscall | 0.9.5 | MIT |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
 | robust | 1.2.0 | MIT OR Apache-2.0 |
+| rstar | 0.13.1 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -225,6 +259,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | sctk-adwaita | 0.10.1 | MIT |
 | semver | 1.0.28 | MIT OR Apache-2.0 |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_arrays | 0.2.0 | MIT OR Apache-2.0 |
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
@@ -240,6 +275,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | smol_str | 0.2.2 | MIT OR Apache-2.0 |
 | spade | 2.15.1 | MIT OR Apache-2.0 |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 |
+| stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
@@ -251,6 +287,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
 | tiny-skia | 0.11.4 | BSD-3-Clause |
 | tiny-skia-path | 0.11.4 | BSD-3-Clause |
+| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | tokio | 1.55.0 | MIT |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -262,6 +299,8 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
+| uuid | 1.29.3 | Apache-2.0 OR MIT |
+| vec_map | 0.8.2 | MIT/Apache-2.0 |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | wasm-bindgen | 0.2.130 | MIT OR Apache-2.0 |
 | wasm-bindgen-futures | 0.4.80 | MIT OR Apache-2.0 |

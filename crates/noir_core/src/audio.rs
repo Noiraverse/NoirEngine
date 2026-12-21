@@ -7,12 +7,14 @@ use crate::World;
 /// Which volume control a sound goes through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bus {
+    /// Sound effects: each play is a fresh, overlapping sound.
     Sfx,
     /// Music loops until another track starts.
     Music,
 }
 
 impl Bus {
+    /// The bus's name in scene and log files: `sfx` or `music`.
     pub fn name(self) -> &'static str {
         match self {
             Bus::Sfx => "sfx",
@@ -24,12 +26,15 @@ impl Bus {
 /// One request to play a sound.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaySound {
+    /// The frame the sound was asked for.
     pub frame: u64,
+    /// The sound's name, its file name without the extension.
     pub sound: String,
     /// 0 is silent, 1 is full volume.
     pub volume: f32,
     /// -1 is hard left, 0 center, 1 hard right.
     pub pan: f32,
+    /// The volume control it goes through.
     pub bus: Bus,
 }
 

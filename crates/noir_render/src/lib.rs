@@ -7,6 +7,8 @@
 //! [`Renderer`] draws one into any texture view; [`Offscreen`] draws into its
 //! own texture and reads the pixels back, with no window.
 
+#![deny(missing_docs)]
+
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -21,10 +23,69 @@ mod gltf_mesh;
 mod mesh;
 mod post;
 mod sky;
+pub mod ttf;
 pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource, Pose};
 pub use post::Post;
 pub use sky::Sky;
 pub use wgpu;
+
+/// What a glTF model holds once loaded, without a GPU.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelSummary {
+    /// Corner of the bounding box with the smallest coordinates.
+    pub min: [f32; 3],
+    /// Corner with the largest.
+    pub max: [f32; 3],
+    /// Triangles drawn.
+    pub triangles: usize,
+    /// Mean linear RGB of the vertices: base colors times textures.
+    pub color: [f32; 3],
+    /// Whether it has a skeleton that animations move.
+    pub skinned: bool,
+}
+
+/// Loads a glTF model the way `Mesh file=` does and sums it up. The error
+/// says why the file can't be drawn.
+pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
+    let (vertices, indices, skin) = gltf_mesh::load(path)?;
+    // A skinned model is measured in its rest pose, as it is drawn.
+    let mut palette = Vec::new();
+    if let Some((s, _)) = &skin {
+        s.rest_pose(&mut palette);
+    }
+    let mut min = [f32::MAX; 3];
+    let mut max = [f32::MIN; 3];
+    let mut color = [0.0; 3];
+    for (k, v) in vertices.iter().enumerate() {
+        let pos = match &skin {
+            Some((_, sv)) if !palette.is_empty() => {
+                let sv = sv[k];
+                let p = glam::Vec4::from((glam::Vec3::from(v.pos), 1.0));
+                let m = (0..4).fold(glam::Mat4::ZERO, |m, j| {
+                    let joint = palette
+                        .get(sv.joints[j] as usize)
+                        .copied()
+                        .unwrap_or_default();
+                    m + glam::Mat4::from_cols_array_2d(&joint) * sv.weights[j]
+                });
+                (m * p).truncate().to_array()
+            }
+            _ => v.pos,
+        };
+        for i in 0..3 {
+            min[i] = min[i].min(pos[i]);
+            max[i] = max[i].max(pos[i]);
+            color[i] += v.color[i] / vertices.len() as f32;
+        }
+    }
+    Ok(ModelSummary {
+        min,
+        max,
+        triangles: indices.len() / 3,
+        color,
+        skinned: skin.is_some(),
+    })
+}
 
 /// Color format of offscreen renders and screenshots.
 pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -36,7 +97,9 @@ pub struct TextureId(usize);
 /// One textured quad. `pos` is its top-left corner in world units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sprite {
+    /// Top-left corner, in world units.
     pub pos: [f32; 2],
+    /// Width and height, in world units.
     pub size: [f32; 2],
     /// Multiplies the texture color, linear RGBA.
     pub color: [f32; 4],
@@ -88,11 +151,14 @@ impl Camera2d {
 pub struct Frame {
     /// Background, linear RGBA.
     pub clear: [f32; 4],
+    /// What part of the world is visible.
     pub camera: Camera2d,
     /// Drawn in order; later sprites cover earlier ones.
     pub sprites: Vec<Sprite>,
     /// PNG files the sprites use; [`image_texture`] makes their ids.
     pub images: Vec<PathBuf>,
+    /// TrueType glyphs the sprites use; see [`ttf::text_sprites`].
+    pub glyphs: Vec<ttf::Glyph>,
     /// 3D meshes drawn before (under) the sprites.
     pub scene3d: Option<Frame3d>,
     /// 2D point lights; `None` draws every sprite fully lit.
@@ -167,6 +233,7 @@ pub fn sample_frame(world: &World) -> Frame {
         },
         sprites,
         images: Vec::new(),
+        glyphs: Vec::new(),
         scene3d: None,
         lights2d: None,
     }
@@ -230,6 +297,25 @@ pub fn scene_frame_fit(
 ) -> Frame {
     use noir_core::components::Anchor;
     let mut images: Vec<PathBuf> = Vec::new();
+    let mut glyphs: Vec<ttf::Glyph> = Vec::new();
+    // A Text's sprites, `scale` times its size: its font if it names one
+    // that can be read, else the pixel font.
+    let text = |t: &TextComponent, at: [f32; 2], scale: f32, glyphs: &mut Vec<ttf::Glyph>| {
+        let color = linear(t.color);
+        (!t.font.is_empty())
+            .then(|| {
+                ttf::text_sprites(
+                    &dir.join(&t.font),
+                    &t.text,
+                    at,
+                    t.size * scale,
+                    color,
+                    glyphs,
+                )
+            })
+            .flatten()
+            .unwrap_or_else(|| font::text_sprites(&t.text, at, t.size * scale, color))
+    };
     let camera = camera2d(world, view, aspect);
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
@@ -313,18 +399,14 @@ pub fn scene_frame_fit(
                 .map(|p| Sprite::rect([p.x - h, p.y - h], [em.size; 2], linear(em.color(p)))),
         );
     }
+    sprites.extend(widget_sprites(world));
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
         if world.get::<Anchor>(e).is_some() {
             continue;
         }
         if let Some(p) = world.get::<Position>(e) {
-            sprites.extend(font::text_sprites(
-                &t.text,
-                [p.x, p.y],
-                t.size,
-                linear(t.color),
-            ));
+            sprites.extend(text(t, [p.x, p.y], 1.0, &mut glyphs));
         }
     }
     // Anchored entities draw last, over everything, placed on the screen:
@@ -344,12 +426,7 @@ pub fn scene_frame_fit(
             sprites.push(make(e, s, at, scale));
         }
         if let Some(t) = world.get::<TextComponent>(e) {
-            sprites.extend(font::text_sprites(
-                &t.text,
-                at,
-                t.size * scale,
-                linear(t.color),
-            ));
+            sprites.extend(text(t, at, scale, &mut glyphs));
         }
     }
     Frame {
@@ -357,6 +434,7 @@ pub fn scene_frame_fit(
         camera,
         sprites,
         images,
+        glyphs,
         scene3d: scene3d(world, view, dir),
         lights2d: lights2d(world, camera.center),
     }
@@ -621,6 +699,67 @@ fn lights2d(world: &World, center: [f32; 2]) -> Option<Lights2d> {
 }
 
 /// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
+/// Menu widgets as plain boxes and text; the focused one has a white
+/// outline.
+fn widget_sprites(world: &World) -> Vec<Sprite> {
+    use noir_core::ui;
+    const FACE: [u8; 4] = [0x3a, 0x44, 0x66, 255];
+    const LIT: [u8; 4] = [0x5a, 0x69, 0x88, 255];
+    const KNOB: [u8; 4] = [0xe8, 0xec, 0xf5, 255];
+    const WHITE: [f32; 4] = [1.0; 4];
+    let focus = world.resource::<ui::Focus>().and_then(|f| f.entity);
+    let boxed =
+        |r: [f32; 4], c: [u8; 4]| Sprite::rect([r[0], r[1]], [r[2] - r[0], r[3] - r[1]], linear(c));
+    let mut out = Vec::new();
+    for e in ui::widgets(world) {
+        let Some(r) = ui::bounds(world, e) else {
+            continue;
+        };
+        let center = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+        let focused = focus == Some(e);
+        if let Some(b) = world.get::<ui::Button>(e) {
+            out.push(boxed(r, if focused { LIT } else { FACE }));
+            out.extend(font::text_sprites(&b.text, center, b.size, WHITE));
+        } else if let Some(s) = world.get::<ui::Slider>(e) {
+            let mid = center[1];
+            out.push(boxed([r[0], mid - 1.0, r[2], mid + 1.0], FACE));
+            let span = s.max - s.min;
+            let t = if span == 0.0 {
+                0.0
+            } else {
+                ((s.value - s.min) / span).clamp(0.0, 1.0)
+            };
+            let x = r[0] + t * (r[2] - r[0]);
+            let k = (r[3] - r[1]) / 2.0;
+            out.push(boxed([x - k / 2.0, r[1], x + k / 2.0, r[3]], KNOB));
+        } else if let Some(l) = world.get::<ui::List>(e) {
+            for (i, row) in l.rows().iter().enumerate() {
+                let top = r[1] + i as f32 * l.h;
+                let rr = [r[0], top, r[2], top + l.h];
+                out.push(boxed(rr, if i as u32 == l.selected { LIT } else { FACE }));
+                out.extend(font::text_sprites(
+                    row,
+                    [center[0], top + l.h / 2.0],
+                    l.size,
+                    WHITE,
+                ));
+            }
+        }
+        if focused {
+            let t = 1.0;
+            for side in [
+                [r[0] - t, r[1] - t, r[2] + t, r[1]],
+                [r[0] - t, r[3], r[2] + t, r[3] + t],
+                [r[0] - t, r[1], r[0], r[3]],
+                [r[2], r[1], r[2] + t, r[3]],
+            ] {
+                out.push(boxed(side, [255; 4]));
+            }
+        }
+    }
+    out
+}
+
 fn camera2d(world: &World, view: [f32; 2], aspect: f32) -> Camera2d {
     let Some((_, c)) = world
         .query::<noir_core::components::Camera2d>()
@@ -701,10 +840,15 @@ WGPU_BACKEND to dx12, vulkan, metal or gl.";
 
 /// A wgpu instance, adapter, device and queue.
 pub struct Gpu {
+    /// The wgpu instance.
     pub instance: wgpu::Instance,
+    /// The GPU in use.
     pub adapter: wgpu::Adapter,
+    /// Creates GPU resources.
     pub device: wgpu::Device,
+    /// Runs GPU commands.
     pub queue: wgpu::Queue,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Instance options; honors `WGPU_BACKEND` and the other `WGPU_*` variables.
@@ -771,12 +915,32 @@ impl Gpu {
                          Update the graphics driver, or set WGPU_BACKEND to another backend."
                 ))
             })?;
+        // A lost device (driver reset, GPU unplugged, `destroy`) is flagged so
+        // callers can make a new one; its later errors are expected, not bugs.
+        let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |_, _| {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed)
+        });
+        let flag = lost.clone();
+        device.on_uncaptured_error(std::sync::Arc::new(move |e| {
+            if !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                panic!("wgpu error: {e}");
+            }
+        }));
         Ok(Gpu {
             instance,
             adapter,
             device,
             queue,
+            lost,
         })
+    }
+
+    /// Whether the device was lost. Nothing it draws shows up any more;
+    /// make a new [`Gpu`] and [`Renderer`].
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Name and backend of the adapter, for logs.
@@ -1144,7 +1308,7 @@ impl Renderer {
             }
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));
-        self.load_images(device, queue, &frame.images);
+        self.load_images(device, queue, &frame.images, &frame.glyphs);
         let (binds, data): (Vec<Bind>, Vec<Instance>) = frame
             .sprites
             .iter()
@@ -1243,7 +1407,24 @@ impl Renderer {
     }
 
     /// Reads new or edited image files, then rebuilds the atlas if any were.
-    fn load_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paths: &[PathBuf]) {
+    fn load_images(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        paths: &[PathBuf],
+        glyphs: &[ttf::Glyph],
+    ) {
+        for g in glyphs {
+            let key = g.key();
+            if let std::collections::hash_map::Entry::Vacant(e) = self.images.entry(key) {
+                e.insert(LoadedImage {
+                    modified: None,
+                    pixels: ttf::rasterize(g),
+                    own: None,
+                });
+                self.atlas_stale = true;
+            }
+        }
         for path in paths {
             // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
             let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
@@ -1319,6 +1500,14 @@ impl Renderer {
         };
         match s.texture {
             None => white,
+            Some(t) if (ttf::GLYPH_BASE..font::FONT_TEXTURE.0).contains(&t.0) => {
+                let key = frame.glyphs[t.0 - ttf::GLYPH_BASE].key();
+                match self.atlas.rects.get(&key) {
+                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, s.uv)),
+                    // shortcut: a glyph that didn't fit the full atlas draws as a box; give glyphs their own page if that happens.
+                    None => white,
+                }
+            }
             Some(font::FONT_TEXTURE) => match self.atlas.font {
                 Some(rect) => (Bind::Atlas, Atlas::remap(rect, s.uv)),
                 None => (Bind::Font, s.uv),
@@ -1416,9 +1605,14 @@ fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     })
 }
 
+/// What [`Offscreen`] returns once the GPU is lost.
+const LOST: &str = "the GPU device was lost (driver reset or GPU removed); call `recover` to start over on a new one";
+
 /// Renders frames into a texture with no window and reads the pixels back.
 pub struct Offscreen {
+    /// The GPU it renders on.
     pub gpu: Gpu,
+    /// The renderer, with its loaded images and meshes.
     pub renderer: Renderer,
     width: u32,
     height: u32,
@@ -1428,6 +1622,7 @@ pub struct Offscreen {
 }
 
 impl Offscreen {
+    /// An offscreen target of `width` by `height` pixels.
     pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
         let gpu = Gpu::new(instance(), None)?;
         let renderer = Renderer::new(&gpu.device, &gpu.queue, OFFSCREEN_FORMAT);
@@ -1467,6 +1662,9 @@ impl Offscreen {
     /// Draws `frame` and waits for the GPU to finish, without reading the
     /// pixels back. For timing.
     pub fn draw(&mut self, frame: &Frame) -> Result<(), RenderError> {
+        if self.gpu.is_lost() {
+            return Err(RenderError(LOST.into()));
+        }
         let Gpu { device, queue, .. } = &self.gpu;
         let view = self.target.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1485,6 +1683,9 @@ impl Offscreen {
 
     /// Draws `frame` and returns its pixels as tightly packed sRGB RGBA8.
     pub fn render(&mut self, frame: &Frame) -> Result<Vec<u8>, RenderError> {
+        if self.gpu.is_lost() {
+            return Err(RenderError(LOST.into()));
+        }
         let Gpu { device, queue, .. } = &self.gpu;
         let view = self.target.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1520,6 +1721,9 @@ impl Offscreen {
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| gpu_err(&e))?;
+        if self.gpu.is_lost() {
+            return Err(RenderError(LOST.into()));
+        }
         rx.recv()
             .map_err(|e| gpu_err(&e))?
             .map_err(|e| gpu_err(&e))?;
@@ -1539,8 +1743,16 @@ impl Offscreen {
         Ok(pixels)
     }
 
+    /// Width and height in pixels.
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// After the GPU is lost, starts over on a new device. Images and
+    /// meshes load again on the next frame.
+    pub fn recover(&mut self) -> Result<(), RenderError> {
+        *self = Offscreen::new(self.width, self.height)?;
+        Ok(())
     }
 }
 

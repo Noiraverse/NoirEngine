@@ -9,6 +9,7 @@ use rapier2d::prelude::*;
 use crate::Physics;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a [`Joint`] lets its two bodies move.
 pub enum JointKind {
     /// Turns freely about the anchor: hinges, chains, pendulums.
     Revolute,
@@ -26,14 +27,19 @@ pub enum JointKind {
 /// joint's travel (world units).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Joint {
+    /// How the bodies may move.
     pub kind: JointKind,
+    /// Scene id of the other entity.
     pub to: String,
+    /// Pivot on this body, relative to its center.
     pub anchor: [f32; 2],
     /// The pivot on `to`, relative to its center; `None` works it out.
     pub to_anchor: Option<[f32; 2]>,
     /// Prismatic only: the direction of travel, in `to`'s frame.
     pub axis: [f32; 2],
+    /// Lower limit; no limits unless it is below `max`.
     pub min: f32,
+    /// Upper limit.
     pub max: f32,
 }
 impl Component for Joint {

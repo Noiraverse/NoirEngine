@@ -46,6 +46,26 @@ pub fn registry() -> Registry {
 }
 
 /// Reads a scene file. A directory means its `main.scene`.
+/// Every control-channel `cmd`, as `handle` matches them.
+pub const CONTROL_COMMANDS: &[&str] = &[
+    "press",
+    "hold",
+    "release",
+    "pointer",
+    "stick",
+    "spawn",
+    "despawn",
+    "step",
+    "rebind",
+    "pause",
+    "resume",
+    "state",
+    "query",
+    "screenshot",
+    "result",
+    "quit",
+];
+
 /// Where a player's rebound keys are saved, beside the scene.
 pub const BINDINGS_FILE: &str = "bindings.txt";
 
@@ -68,6 +88,14 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     };
     let mut s = scene::load_with(&text, &registry(), seed, &include)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    if !noir_core::ui::widgets(&s.world).is_empty() {
+        for (action, keys) in noir_core::ui::DEFAULT_BINDS {
+            if !s.binds.iter().any(|(a, _)| a == action) {
+                s.binds
+                    .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
+            }
+        }
+    }
     let saved = dir.join(BINDINGS_FILE);
     if let Ok(text) = std::fs::read_to_string(&saved) {
         noir_core::input::apply_bindings(&mut s.binds, &text).map_err(|e| {
@@ -99,16 +127,23 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         .query::<noir_core::space::Sky>()
         .into_iter()
         .map(|(_, k)| ("Sky", k.file.clone()));
+    let fonts = s
+        .world
+        .query::<noir_core::components::Text>()
+        .into_iter()
+        .map(|(_, t)| ("Text", t.font.clone()));
     for (component, file) in images
         .chain(meshes)
         .chain(lods)
         .chain(skies)
+        .chain(fonts)
         .collect::<Vec<_>>()
     {
         if !file.is_empty() && !dir.join(&file).is_file() {
             return Err(format!(
-                "scene `{}`: no file `{file}` next to it. Check the `{component} file=` path.",
+                "scene `{}`: no file `{file}` next to it. Check the `{component} {}=` path.",
                 path.display(),
+                if component == "Text" { "font" } else { "file" },
             ));
         }
         // Decode images now, so a bad one stops the load with its name instead of drawing blank.
@@ -117,6 +152,10 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
                 .map_err(|e| e.to_string())
                 .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
                 .map_err(|e| format!("scene `{}`: image `{file}`: {e}.", path.display()))?;
+        }
+        if component == "Text" && !file.is_empty() {
+            noir_render::ttf::load(&dir.join(&file))
+                .map_err(|e| format!("scene `{}`: font `{file}`: {e}.", path.display()))?;
         }
     }
     let content = Content::Scene {
@@ -821,8 +860,8 @@ impl<'a> Game<'a> {
                 Ok(json!({ "quit": true, "frame": frame }))
             }
             other => Err(format!(
-                "unknown cmd `{other}`. Known: press, spawn, despawn, step, pause, resume, \
-                 state, query, screenshot, result, quit."
+                "unknown cmd `{other}`. Known: {}.",
+                CONTROL_COMMANDS.join(", ")
             )),
         }
     }

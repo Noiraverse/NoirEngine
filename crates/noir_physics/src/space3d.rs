@@ -20,14 +20,20 @@ use crate::{Body, BodyKind};
 pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// The outline of a [`Collider3d`], centered on the entity.
 pub enum Shape3d {
     /// Width (x), height (y) and depth (z).
     Box {
+        /// Width.
         w: f32,
+        /// Height.
         h: f32,
+        /// Depth.
         d: f32,
     },
+    /// A sphere.
     Ball {
+        /// Radius.
         r: f32,
     },
 }
@@ -35,9 +41,13 @@ pub enum Shape3d {
 /// A 3D body's solid shape, centered on its `Transform`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Collider3d {
+    /// The outline.
     pub shape: Shape3d,
+    /// Bounciness, 0 (none) to 1 (full).
     pub restitution: f32,
+    /// Grip against sliding: 0 is ice, 1 and above sticky.
     pub friction: f32,
+    /// Mass per unit volume.
     pub density: f32,
 }
 impl Component for Collider3d {
@@ -290,6 +300,7 @@ pub mod bench {
         (w, balls)
     }
 
+    /// A schedule that runs only the 3D physics step.
     pub fn schedule() -> noir_core::Schedule {
         let mut s = noir_core::Schedule::new();
         s.add_system("physics3d", step);

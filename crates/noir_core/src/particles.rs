@@ -19,15 +19,20 @@ use crate::{Component, FIXED_DT, Rng, World};
 /// One live particle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Particle {
+    /// Left to right, in world units.
     pub x: f32,
+    /// Top to bottom, in world units.
     pub y: f32,
+    /// Rightward speed, units per second.
     pub vx: f32,
+    /// Downward speed, units per second.
     pub vy: f32,
     /// Seconds since it was born.
     pub age: f32,
 }
 
 #[derive(Clone)]
+/// Makes particles at its entity's `Position` and moves them each frame.
 pub struct Emitter {
     /// New particles per second.
     pub rate: f32,
@@ -37,18 +42,23 @@ pub struct Emitter {
     pub life: f32,
     /// Starting speed, units per second, and how much it varies (0 to 1).
     pub speed: f32,
+    /// How much the starting speed varies, 0 to 1.
     pub jitter: f32,
     /// Direction in degrees (0 is right, -90 is up) and the cone around it.
     pub angle: f32,
+    /// Width of the cone in degrees.
     pub spread: f32,
     /// Downward pull, units per second squared.
     pub gravity: f32,
+    /// Side of each square particle, in world units.
     pub size: f32,
     /// sRGB colors at birth and at death; alpha fades too.
     pub start: [u8; 4],
+    /// Color at death.
     pub end: [u8; 4],
     /// Whether it makes new particles; live ones finish either way.
     pub on: bool,
+    /// The live particles, oldest first.
     pub particles: Vec<Particle>,
     carry: f32,
     burst_done: bool,

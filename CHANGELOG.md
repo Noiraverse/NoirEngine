@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.81
+
+Add menu widgets (`Button`, `Slider` and `List`) that work with the mouse, keys and gamepad, and TrueType or OpenType fonts through `Text font=`, with the pixel font filling in for missing characters. glTF models now take their color from PNG base color textures, and a file that needs Draco or another unsupported extension fails with its name. A lost GPU no longer takes the game down: the window opens a new device and carries on. Every public API item now has docs, and the build fails without them.
+
+The exam gains a one-hour soak test (run with `NOIR_SOAK=1`), a browser run of the web build that must match native state hashes, a GPU-loss and minimize test, and seven Khronos sample models (`sh tools/fetch-gltf-samples.sh` downloads them).
+
 ## v0.0.80
 
 Fit the view to the window's shape instead of stretching it, and add `Anchor`, which pins a sprite or text to a screen edge for HUDs.

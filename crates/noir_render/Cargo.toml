@@ -11,6 +11,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 glam = "0.31"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 png = "0.18"
+fontdue = "0.9"
 pollster = "1.0"
 # GL is only a fallback where Vulkan, DX12 and Metal are missing, and Windows always has DX12 (WARP in software).
 wgpu = { version = "31.0", default-features = false, features = ["std", "dx12", "metal", "vulkan", "wgsl", "webgpu"] }

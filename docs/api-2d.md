@@ -35,6 +35,26 @@ Anchor x=0 y=0 dx=40 dy=10
 
 `x` and `y` pick the point on the screen, 0 to 1 from the left and top edge: `x=1 y=0` is the top-right corner and `x=0.5 y=1` the middle of the bottom edge. `dx` and `dy` offset it in view units. The entity needs no `Position`. Anchored items keep to their edges at 4:3, 16:9 and 21:9, and zooming the camera leaves their size alone.
 
+## Menus
+
+`Button`, `Slider` and `List` widgets sit centered on their `Position`. A label is plain `Text`.
+
+```
+[play]
+Position x=160 y=48
+Button text="PLAY" w=60 h=14
+[volume]
+Position x=160 y=80
+Slider w=80 h=8 min=0 max=1 value=0.5 step=0.1
+[level]
+Position x=160 y=126
+List items="EASY|NORMAL|HARD" w=80 h=12 selected=0
+```
+
+One widget has the focus, at first the earliest in the file, and it draws with a white outline. Up and Down (or the pad's d-pad) move the focus, stepping through a list's rows on the way. Left and Right move a slider by `step`. Enter, Space or PadA press a button. The mouse focuses whatever it is over: a click presses a button or picks a list row, and holding the button down on a slider drags it. These are the actions `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_ok` and `ui_click`. A scene with widgets gets those keys unless it binds the actions itself, and players can rebind them like any action.
+
+A game reads the results from the components. `Button.pressed` is true for the one frame the button was pressed, and `clicks` counts every press. A slider has `value` and a list has `selected`. Mouse hits use world positions, so keep a menu still: no moving camera, and no `Anchor`.
+
 ## Lights
 
 A `Light2d` at an entity's `Position` lights the scene. Once a scene has one, sprites and tiles show only an ambient share of their color, plus light from each lamp that fades to nothing at its radius. Text and particles stay fully lit, so HUDs and sparks read in the dark.

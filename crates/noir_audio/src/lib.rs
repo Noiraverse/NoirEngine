@@ -8,6 +8,8 @@
 //! Clips come from WAV files ([`load_wav`]) or from the built-in synth
 //! sounds ([`BUILT_IN`]), so a game can make noise without any audio files.
 
+#![deny(missing_docs)]
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -25,6 +27,7 @@ pub const BUILT_IN: [&str; 6] = ["blip", "hit", "coin", "jump", "explosion", "to
 pub struct Clip(pub Vec<[f32; 2]>);
 
 impl Clip {
+    /// Length in seconds.
     pub fn seconds(&self) -> f32 {
         self.0.len() as f32 / RATE as f32
     }
@@ -160,12 +163,15 @@ struct Voice {
     bus: Bus,
 }
 
+/// Mixes the sounds that are playing into one stereo stream.
 pub struct Mixer {
     clips: HashMap<String, Arc<Clip>>,
     voices: Vec<Voice>,
-    /// Volume of each bus, 0 to 1.
+    /// Sound-effect bus volume, 0 to 1.
     pub sfx_volume: f32,
+    /// Music bus volume, 0 to 1.
     pub music_volume: f32,
+    /// Volume of everything, 0 to 1.
     pub master_volume: f32,
 }
 
@@ -227,6 +233,7 @@ impl Mixer {
         Ok(n)
     }
 
+    /// Whether a clip named `name` is loaded.
     pub fn has(&self, name: &str) -> bool {
         self.clips.contains_key(name)
     }

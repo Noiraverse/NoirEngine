@@ -2,7 +2,8 @@
 //! `.glb`) into one triangle mesh: every primitive of every node in the
 //! default scene, with node transforms baked in and each material's base
 //! color and metallic-roughness stored per vertex. The first skin and all
-//! animations are kept for skinned playback. Textures are not read yet.
+//! animations are kept for skinned playback. A PNG base color texture is
+//! sampled at each vertex and folded into its color.
 
 use std::path::Path;
 
@@ -58,11 +59,20 @@ impl Skin {
     /// first) at `time` seconds, looped or held at the end. An unknown
     /// clip gives the rest pose.
     pub(crate) fn pose(&self, clip: &str, time: f32, looping: bool, out: &mut Vec<[[f32; 4]; 4]>) {
+        self.posed(Some(clip), time, looping, out);
+    }
+
+    /// Appends the joint matrices of the rest pose, with no animation.
+    pub(crate) fn rest_pose(&self, out: &mut Vec<[[f32; 4]; 4]>) {
+        self.posed(None, 0.0, false, out);
+    }
+
+    fn posed(&self, clip: Option<&str>, time: f32, looping: bool, out: &mut Vec<[[f32; 4]; 4]>) {
         let mut nodes = self.nodes.clone();
-        let found = if clip.is_empty() {
-            self.clips.first()
-        } else {
-            self.clips.iter().find(|c| c.name == clip)
+        let found = match clip {
+            None => None,
+            Some("") => self.clips.first(),
+            Some(clip) => self.clips.iter().find(|c| c.name == clip),
         };
         if let Some(c) = found {
             let t = match (looping, c.duration > 0.0) {
@@ -141,6 +151,14 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
             },
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // Compression and texture formats we can't decode would load as garbage or nothing.
+    if let Some(ext) = doc.extensions_required().find(|e| !SUPPORTED.contains(e)) {
+        return Err(format!(
+            "it needs the glTF extension {ext}, which NoirEngine doesn't read. Export it without that extension."
+        ));
+    }
+    // Each image decoded on first use; the inner `None` marks one we can't read.
+    let mut images: Vec<Option<Option<Pixels>>> = vec![None; doc.images().len()];
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())
@@ -168,6 +186,13 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                     .map_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()], Iterator::collect);
                 let pbr = prim.material().pbr_metallic_roughness();
                 let [r, g, b, _] = pbr.base_color_factor();
+                let texture = pbr.base_color_texture().and_then(|info| {
+                    let uvs = reader.read_tex_coords(info.tex_coord())?.into_f32();
+                    let image = info.texture().source();
+                    let slot = &mut images[image.index()];
+                    let pixels = slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir));
+                    pixels.as_ref().map(|p| (p, uvs.collect::<Vec<_>>()))
+                });
                 let mr = [pbr.metallic_factor(), pbr.roughness_factor()];
                 let base = vertices.len() as u32;
                 let joints: Vec<[u32; 4]> = match reader.read_joints(0).filter(|_| skinned) {
@@ -182,7 +207,13 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                     vertices.push(Vertex {
                         pos: world_m.transform_point3(Vec3::from(*p)).into(),
                         normal: (normal_m * Vec3::from(*n)).normalize_or_zero().into(),
-                        color: [r, g, b],
+                        color: match &texture {
+                            Some((img, uvs)) => {
+                                let t = texel(img, uvs.get(k).copied().unwrap_or_default());
+                                [r * t[0], g * t[1], b * t[2]]
+                            }
+                            None => [r, g, b],
+                        },
                         mr,
                     });
                     skin_vertices.push(SkinVertex {
@@ -204,6 +235,72 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
     let skin =
         read_skin(&doc, &buffers).filter(|_| skin_vertices.iter().any(|s| s.weights != [0.0; 4]));
     Ok((vertices, indices, skin.map(|s| (s, skin_vertices))))
+}
+
+/// Width, height and RGBA bytes.
+type Pixels = (u32, u32, Vec<u8>);
+
+/// Required glTF extensions that change nothing we read.
+const SUPPORTED: [&str; 3] = [
+    "KHR_materials_unlit",
+    "KHR_texture_transform",
+    "KHR_mesh_quantization",
+];
+
+/// An image's RGBA pixels, or `None` if it isn't a PNG we can read.
+// shortcut: PNG only, and sampled per vertex, so detail between vertices is lost; add UVs and per-material textures to the mesh pass when a game needs sharp model textures.
+fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<Pixels> {
+    let bytes = match image.source() {
+        gltf::image::Source::View { view, .. } => {
+            let b = buffers.get(view.buffer().index())?;
+            b.get(view.offset()..view.offset() + view.length())?
+                .to_vec()
+        }
+        gltf::image::Source::Uri { uri, .. } => match uri.strip_prefix("data:") {
+            Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)).ok()?,
+            None => std::fs::read(dir.join(percent_decode(uri))).ok()?,
+        },
+    };
+    crate::decode_png(&bytes).ok()
+}
+
+/// `%20` and friends in a relative URI.
+fn percent_decode(uri: &str) -> String {
+    let b = uri.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
+        match (b[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The linear RGB of the texel at `uv`, wrapping like glTF's default sampler.
+fn texel((w, h, rgba): &Pixels, uv: [f32; 2]) -> [f32; 3] {
+    let x = ((uv[0].rem_euclid(1.0) * *w as f32) as u32).min(w - 1);
+    let y = ((uv[1].rem_euclid(1.0) * *h as f32) as u32).min(h - 1);
+    let i = ((y * w + x) * 4) as usize;
+    let lin = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    [lin(rgba[i]), lin(rgba[i + 1]), lin(rgba[i + 2])]
 }
 
 // shortcut: only the file's first skin is played; give each skinned mesh its own when a model needs several.
@@ -315,6 +412,16 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn texels_wrap_and_turn_linear() {
+        // 2x1: white then black.
+        let img = (2, 1, vec![255, 255, 255, 255, 0, 0, 0, 255]);
+        assert_eq!(super::texel(&img, [0.25, 0.5]), [1.0; 3]);
+        assert_eq!(super::texel(&img, [0.75, 0.5]), [0.0; 3]);
+        assert_eq!(super::texel(&img, [1.25, -0.5]), [1.0; 3]);
+        assert_eq!(super::percent_decode("my%20tex.png"), "my tex.png");
+    }
+
     #[test]
     fn base64_decodes() {
         assert_eq!(super::base64("aGVsbG8gd29ybGQ=").unwrap(), b"hello world");

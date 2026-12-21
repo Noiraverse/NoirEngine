@@ -47,6 +47,12 @@ struct App<'a> {
     pads: Option<gilrs::Gilrs>,
     /// Each stick's last axes, as gilrs reports them (y up).
     sticks: [[f32; 2]; 2],
+    /// `NOIR_LOSE_GPU_AT`: the frame at which to lose the GPU on purpose.
+    lose_gpu_at: Option<u64>,
+    /// `NOIR_MINIMIZE_AT`: the frame at which to minimize the window for
+    /// half a second, then the time to restore it.
+    minimize_at: Option<u64>,
+    restore_at: Option<Instant>,
 }
 
 /// A gamepad button's `bind` label.
@@ -106,6 +112,13 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         behind: Duration::ZERO,
         pads: gilrs::Gilrs::new().ok(),
         sticks: [[0.0; 2]; 2],
+        lose_gpu_at: std::env::var("NOIR_LOSE_GPU_AT")
+            .ok()
+            .and_then(|v| v.parse().ok()),
+        minimize_at: std::env::var("NOIR_MINIMIZE_AT")
+            .ok()
+            .and_then(|v| v.parse().ok()),
+        restore_at: None,
     };
     event_loop
         .run_app(&mut app)
@@ -216,6 +229,31 @@ impl App<'_> {
     }
 
     fn redraw(&mut self) {
+        // Exam hook: lose the GPU on purpose at this frame, to test recovery.
+        if let (Some(gfx), Some(at)) = (&self.gfx, self.lose_gpu_at)
+            && self.game.world.frame() >= at
+        {
+            self.lose_gpu_at = None;
+            gfx.gpu.device.destroy();
+            let _ = gfx.gpu.device.poll(wgpu::PollType::Poll);
+        }
+        if let Some(gfx) = self.gfx.take_if(|g| g.gpu.is_lost()) {
+            let frame = self.game.world.frame();
+            println!("{{\"event\":\"gpu_lost\",\"frame\":{frame}}}");
+            match attach(gfx.window) {
+                Ok(new) => {
+                    println!(
+                        "{{\"event\":\"gpu_recovered\",\"frame\":{frame},\"adapter\":{}}}",
+                        serde_json::json!(new.gpu.adapter_name())
+                    );
+                    self.gfx = Some(new);
+                }
+                Err(e) => {
+                    self.error = Some(format!("the GPU was lost and no new one opened: {e}"));
+                    return;
+                }
+            }
+        }
         let Some(gfx) = &mut self.gfx else { return };
         let texture = match gfx.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -252,6 +290,19 @@ impl App<'_> {
                 .create_window(attrs)
                 .map_err(|e| format!("cannot create a window: {e}. Use `--headless` instead."))?,
         );
+        attach(window)
+    }
+
+    fn exit_if_done(&self, event_loop: &ActiveEventLoop) {
+        if self.game.done() {
+            event_loop.exit();
+        }
+    }
+}
+
+/// A GPU, surface and renderer for `window`.
+fn attach(window: Arc<Window>) -> Result<Gfx, String> {
+    {
         // The fast single backend first; every backend only if it has no GPU (as on CI, where WARP is DX12).
         let (surface, gpu) = gpu_for(&window, noir_render::fast_instance())
             .or_else(|_| gpu_for(&window, noir_render::instance()))?;
@@ -284,12 +335,6 @@ impl App<'_> {
             renderer,
             pace,
         })
-    }
-
-    fn exit_if_done(&self, event_loop: &ActiveEventLoop) {
-        if self.game.done() {
-            event_loop.exit();
-        }
     }
 }
 
@@ -376,14 +421,43 @@ impl ApplicationHandler<Incoming> for App<'_> {
             }
             WindowEvent::RedrawRequested => {
                 self.tick();
+                // Exam hook: minimize for a while; `about_to_wait` restores it.
+                if let (Some(gfx), Some(at)) = (&self.gfx, self.minimize_at)
+                    && self.game.world.frame() >= at
+                {
+                    self.minimize_at = None;
+                    gfx.window.set_minimized(true);
+                    let at = Instant::now() + Duration::from_millis(500);
+                    self.restore_at = Some(at);
+                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(at));
+                    println!(
+                        "{{\"event\":\"minimized\",\"frame\":{}}}",
+                        self.game.world.frame()
+                    );
+                }
                 self.redraw();
-                if self.game.done() {
+                if self.game.done() || self.error.is_some() {
                     event_loop.exit();
                 } else if let Some(gfx) = &self.gfx {
                     gfx.window.request_redraw();
                 }
             }
             _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let (Some(gfx), Some(at)) = (&self.gfx, self.restore_at)
+            && Instant::now() >= at
+        {
+            self.restore_at = None;
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+            gfx.window.set_minimized(false);
+            gfx.window.request_redraw();
+            println!(
+                "{{\"event\":\"restored\",\"frame\":{}}}",
+                self.game.world.frame()
+            );
         }
     }
 }

@@ -1,0 +1,152 @@
+//! TrueType and OpenType text. A `Text` with `font=fonts/title.ttf` lays
+//! its line out with that font; each glyph is rasterized once and kept in
+//! the sprite atlas. A character the font lacks falls back to the
+//! built-in pixel font, so text never comes out with gaps.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use crate::{Sprite, TextureId, font};
+
+/// The em size in world units is `size` times this, so `size=1` gives
+/// text about the height of the pixel font's.
+pub const EM_PER_SIZE: f32 = 8.0;
+/// Glyphs are rasterized at this many pixels per world unit.
+// shortcut: assumes about 2 screen pixels per world unit (a 320x180 view in a 640x360 window); rasterize per output size if text looks soft or blocky.
+pub const PX_PER_UNIT: f32 = 2.0;
+
+/// Glyph ids start here, below the font sheet and image ids.
+pub(crate) const GLYPH_BASE: usize = 1 << 29;
+
+/// One rasterized glyph: a font file, a character and a pixel size.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Glyph {
+    /// The font file.
+    pub font: PathBuf,
+    /// The character.
+    pub ch: char,
+    /// Size in pixels per em.
+    pub px: u32,
+}
+
+impl Glyph {
+    /// The key the renderer keeps the glyph's pixels under.
+    pub(crate) fn key(&self) -> PathBuf {
+        PathBuf::from(format!(
+            "{}#{}@{}",
+            self.font.display(),
+            self.ch as u32,
+            self.px
+        ))
+    }
+}
+
+thread_local! {
+    // shortcut: fonts are read once per run and not reloaded when the file changes; restart to see an edited font.
+    static FONTS: RefCell<HashMap<PathBuf, Result<Rc<fontdue::Font>, String>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Reads and parses a font file, once per path.
+pub fn load(path: &Path) -> Result<Rc<fontdue::Font>, String> {
+    FONTS.with(|fonts| {
+        fonts
+            .borrow_mut()
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let bytes = std::fs::read(path).map_err(|e| format!("cannot read it: {e}"))?;
+                fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
+                    .map(Rc::new)
+                    .map_err(|e| format!("not a TrueType or OpenType font we can read ({e})"))
+            })
+            .clone()
+    })
+}
+
+/// The glyph's pixels as white RGBA with the font's coverage as alpha.
+pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
+    let font = load(&g.font).ok()?;
+    let (m, cover) = font.rasterize(g.ch, g.px as f32);
+    let rgba = cover.iter().flat_map(|a| [255, 255, 255, *a]).collect();
+    (m.width > 0 && m.height > 0).then_some((m.width as u32, m.height as u32, rgba))
+}
+
+/// Sprites for `text` in `font`, centered on `center`, `size` as in
+/// `Text`. Each glyph is pushed to `glyphs`; a sprite's texture is
+/// `GLYPH_BASE` plus its index there. `None` if the font can't be read.
+pub fn text_sprites(
+    font_path: &Path,
+    text: &str,
+    center: [f32; 2],
+    size: f32,
+    color: [f32; 4],
+    glyphs: &mut Vec<Glyph>,
+) -> Option<Vec<Sprite>> {
+    let font = load(font_path).ok()?;
+    let em = size * EM_PER_SIZE;
+    let px = (em * PX_PER_UNIT).round().max(4.0) as u32;
+    // World units per raster pixel.
+    let unit = em / px as f32;
+    let line = font.horizontal_line_metrics(px as f32);
+    let (ascent, descent) = line.map_or((px as f32 * 0.8, -(px as f32) * 0.2), |l| {
+        (l.ascent, l.descent)
+    });
+    // A missing character draws from the pixel font, cap height 0.7 em.
+    let fallback = 0.7 * px as f32 / font::GLYPH_H as f32;
+    let advance = |c: char| {
+        if font.lookup_glyph_index(c) == 0 {
+            fallback * font::ADVANCE as f32
+        } else {
+            font.metrics(c, px as f32).advance_width
+        }
+    };
+    let width: f32 = text.chars().map(advance).sum();
+    let left = center[0] - width * unit / 2.0;
+    // The line box, ascent above the baseline and descent below, centers on `center`.
+    let baseline = center[1] - (ascent - descent) * unit / 2.0 + ascent * unit;
+    let mut out = Vec::new();
+    let mut pen = 0.0;
+    for c in text.chars() {
+        if font.lookup_glyph_index(c) == 0 {
+            if c != ' ' {
+                let s = fallback * unit;
+                let w = (font::measure(&c.to_string()).0) as f32 * s;
+                let h = font::GLYPH_H as f32 * s;
+                out.extend(font::text_sprites(
+                    &c.to_string(),
+                    [left + pen * unit + w / 2.0, baseline - h / 2.0],
+                    s,
+                    color,
+                ));
+            }
+            pen += advance(c);
+            continue;
+        }
+        let m = font.metrics(c, px as f32);
+        if m.width > 0 && m.height > 0 {
+            let g = Glyph {
+                font: font_path.to_path_buf(),
+                ch: c,
+                px,
+            };
+            let i = glyphs.iter().position(|k| *k == g).unwrap_or_else(|| {
+                glyphs.push(g);
+                glyphs.len() - 1
+            });
+            let x = left + (pen + m.xmin as f32) * unit;
+            let y = baseline - (m.ymin as f32 + m.height as f32) * unit;
+            out.push(Sprite {
+                texture: Some(TextureId(GLYPH_BASE + i)),
+                ..Sprite::rect(
+                    [x, y],
+                    [m.width as f32 * unit, m.height as f32 * unit],
+                    color,
+                )
+            });
+        }
+        pen += m.advance_width;
+    }
+    Some(out)
+}

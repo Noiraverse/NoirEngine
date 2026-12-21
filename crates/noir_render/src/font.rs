@@ -49,12 +49,16 @@ pub fn sheet() -> (u32, u32, Vec<u8>) {
     (w, SHEET_H, px)
 }
 
+/// Width of a pixel-font glyph, in font pixels.
 pub const GLYPH_W: u32 = 5;
+/// Height of a pixel-font glyph, in font pixels.
 pub const GLYPH_H: u32 = 7;
+/// Distance from one glyph to the next, gap included.
 pub const ADVANCE: u32 = 6;
 
 const UNKNOWN: [u8; 7] = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
 
+/// The glyph's rows, top first; bit 4 is the leftmost pixel. Unknown characters get a hollow box.
 pub fn glyph(c: char) -> [u8; 7] {
     match c.to_ascii_uppercase() {
         ' ' => [0; 7],

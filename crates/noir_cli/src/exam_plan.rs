@@ -15,36 +15,10 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // Physics
     // Input
     // UI
-    (
-        "ui.widgets",
-        "Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad",
-        "a UI system",
-    ),
-    (
-        "ui.fonts",
-        "TTF fonts with fallback for missing characters",
-        "font loading",
-    ),
     // Assets
-    ("assets.gltf", "glTF 2.0 sample models load", "glTF import"),
     // Scenes
     // Agent tooling
-    (
-        "agent.docs",
-        "Every public API item has docs, and docs/api.md covers every component and command",
-        "a docs-coverage check",
-    ),
     // Stability
-    (
-        "stability.soak",
-        "A one-hour run keeps memory flat and frame time steady",
-        "a soak test (run separately; too long for every exam)",
-    ),
-    (
-        "stability.gpu_loss",
-        "Losing the GPU or minimizing the window recovers without a crash",
-        "device-loss handling",
-    ),
     // Platforms
     (
         "platform.linux",
@@ -55,11 +29,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "platform.macos",
         "`noir run` and the exam work on macOS",
         "a Mac to build and test on",
-    ),
-    (
-        "platform.web",
-        "Games build for the web and run in a browser",
-        "the web build",
     ),
     (
         "platform.android",

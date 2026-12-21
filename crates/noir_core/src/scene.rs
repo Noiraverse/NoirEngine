@@ -28,12 +28,15 @@ use std::fmt;
 use crate::components::{Name, Position, Sprite, Text, Velocity};
 use crate::{Component, Entity, FIXED_DT, World};
 
+/// First line of every scene file.
 pub const HEADER: &str = "noir-scene 1";
 
 /// A scene error, with the 1-based line it was found on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneError {
+    /// 1-based line in the scene file.
     pub line: usize,
+    /// What is wrong and how to fix it.
     pub message: String,
 }
 
@@ -139,7 +142,9 @@ pub fn color_text(c: [u8; 4]) -> String {
 
 /// A field type [`scene_component!`](crate::scene_component) can read and write.
 pub trait FieldValue: Sized {
+    /// Takes `key` from `f`, or returns `default` when it is missing.
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String>;
+    /// The value as written in a scene file.
     fn write(&self) -> String;
 }
 
@@ -190,6 +195,7 @@ impl FieldValue for String {
 
 /// Lets a `scene_component!` default be written as a plain literal.
 pub trait IntoField<T> {
+    /// Converts the literal.
     fn into_field(self) -> T;
 }
 impl<T: FieldValue> IntoField<T> for T {
@@ -220,7 +226,7 @@ macro_rules! scene_component {
     ($(#[$m:meta])* $vis:vis struct $name:ident { $($field:ident : $ty:ty = $def:expr),* $(,)? }) => {
         $(#[$m])*
         #[derive(Debug, Clone, PartialEq)]
-        $vis struct $name { $(pub $field: $ty),* }
+        $vis struct $name { $(#[doc = concat!("Scene field `", stringify!($field), "`, default `", stringify!($def), "`.")] pub $field: $ty),* }
         impl $crate::Component for $name {
             const NAME: &'static str = stringify!($name);
         }
@@ -242,6 +248,7 @@ macro_rules! scene_component {
 
 /// A component that can be read from and written to a scene file.
 pub trait SceneComponent: Component + Sized {
+    /// Builds the component from a scene line's fields.
     fn from_fields(f: &mut Fields) -> Result<Self, String>;
     /// Fields in the order they should be written.
     fn to_fields(&self) -> Vec<(&'static str, String)>;
@@ -277,14 +284,19 @@ impl SceneComponent for Text {
             text: f.text("text", None)?,
             size: f.f32("size", Some(1.0))?,
             color: f.color("color", Some([255; 4]))?,
+            font: f.text("font", Some(""))?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut v = vec![
             ("text", self.text.clone()),
             ("size", self.size.to_string()),
             ("color", color_text(self.color)),
-        ]
+        ];
+        if !self.font.is_empty() {
+            v.push(("font", self.font.clone()));
+        }
+        v
     }
 }
 
@@ -367,6 +379,9 @@ impl Registry {
             .register::<crate::components::Angle>()
             .register::<crate::components::Layer>()
             .register::<crate::components::Anchor>()
+            .register::<crate::ui::Button>()
+            .register::<crate::ui::Slider>()
+            .register::<crate::ui::List>()
             .register::<crate::components::Camera2d>()
             .register::<crate::components::Light2d>()
             .register::<crate::components::Lighting2d>()
@@ -414,6 +429,7 @@ impl Registry {
         self
     }
 
+    /// Every registered component name, in registration order.
     pub fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.name).collect()
     }
@@ -422,6 +438,7 @@ impl Registry {
 /// A loaded scene: its world plus the settings that came before the first
 /// entity.
 pub struct Scene {
+    /// The entities and their components.
     pub world: World,
     /// Width and height of the visible area, in world units.
     pub view: [f32; 2],
@@ -431,7 +448,9 @@ pub struct Scene {
     pub binds: Vec<(String, Vec<String>)>,
 }
 
+/// View size when a scene has no `view` line.
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
+/// Background when a scene has no `clear` line.
 pub const DEFAULT_CLEAR: [u8; 4] = [16, 16, 24, 255];
 
 /// Parses `text` into a fresh world seeded with `seed`.

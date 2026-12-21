@@ -13,9 +13,11 @@ pub struct Entity {
 }
 
 impl Entity {
+    /// Slot number, reused after the entity is despawned.
     pub fn index(self) -> u32 {
         self.index
     }
+    /// How many times the slot was reused; tells old handles from new ones.
     pub fn generation(self) -> u32 {
         self.generation
     }
@@ -30,6 +32,7 @@ impl fmt::Display for Entity {
 /// Data attached to entities. `NAME` labels it in dumps and must be unique.
 /// The `Debug` output is what [`World::dump`] prints, so keep it deterministic.
 pub trait Component: fmt::Debug + 'static {
+    /// The component's name in dumps and scene files.
     const NAME: &'static str;
 }
 
@@ -185,10 +188,12 @@ impl World {
         self.resources.insert(TypeId::of::<T>(), Box::new(value));
     }
 
+    /// The resource of type `T`, if one was inserted.
     pub fn resource<T: 'static>(&self) -> Option<&T> {
         self.resources.get(&TypeId::of::<T>())?.downcast_ref()
     }
 
+    /// The resource of type `T`, mutably.
     pub fn resource_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.resources.get_mut(&TypeId::of::<T>())?.downcast_mut()
     }
@@ -201,6 +206,7 @@ impl World {
             .map(|b| *b.downcast().expect("stored under its own TypeId"))
     }
 
+    /// The seed the world was made with.
     pub fn seed(&self) -> u64 {
         self.seed
     }
@@ -284,6 +290,7 @@ impl World {
         true
     }
 
+    /// Whether `e` still exists.
     pub fn is_alive(&self, e: Entity) -> bool {
         let i = e.index as usize;
         self.alive.get(i).copied().unwrap_or(false) && self.generations[i] == e.generation
@@ -294,6 +301,7 @@ impl World {
         self.alive.iter().filter(|a| **a).count()
     }
 
+    /// Whether the world has no entities.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -327,11 +335,13 @@ impl World {
             .remove(e)
     }
 
+    /// `e`'s component of type `T`, if it has one.
     pub fn get<T: Component>(&self, e: Entity) -> Option<&T> {
         let s = self.storage::<T>()?;
         s.slot(e).map(|slot| &s.data[slot])
     }
 
+    /// `e`'s component of type `T`, mutably.
     pub fn get_mut<T: Component>(&mut self, e: Entity) -> Option<&mut T> {
         let s = self
             .storages

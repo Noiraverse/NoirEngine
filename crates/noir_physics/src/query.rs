@@ -11,6 +11,7 @@ use crate::{Physics, key};
 /// The nearest collider a cast reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {
+    /// The entity whose collider was hit.
     pub entity: Entity,
     /// Where the cast touches the collider's surface.
     pub point: [f32; 2],

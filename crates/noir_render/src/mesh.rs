@@ -39,7 +39,9 @@ pub struct MeshInstance {
 pub struct Pose {
     /// The glTF animation's name; empty plays the first.
     pub clip: String,
+    /// Seconds into the animation.
     pub time: f32,
+    /// Whether the animation wraps around after its end.
     pub looping: bool,
 }
 
@@ -52,7 +54,9 @@ pub struct Frame3d {
     pub light: [f32; 4],
     /// Point and spot lights; past [`MAX_LIGHTS`] they are ignored.
     pub lights: Vec<GpuLight>,
+    /// The meshes the instances draw, indexed by [`MeshInstance`].
     pub meshes: Vec<MeshSource>,
+    /// What to draw: one entry per entity.
     pub instances: Vec<MeshInstance>,
     /// The sun's shadow cascades, or `None` with shadows off.
     pub shadows: Option<Shadows>,
@@ -532,16 +536,20 @@ impl MeshPass {
         let data: Vec<Instance> = order
             .iter()
             .map(|i| {
-                // Only animated instances look up their mesh's skeleton.
                 let pose = frame.poses.get(i.pose as usize);
-                let skin = pose.and_then(|_| {
-                    let m = self.meshes.get(frame.meshes.get(i.mesh)?)?.as_ref()?;
-                    Some(&m.skin.as_ref()?.0)
-                });
+                let skin = frame
+                    .meshes
+                    .get(i.mesh)
+                    .and_then(|k| self.meshes.get(k)?.as_ref())
+                    .and_then(|m| Some(&m.skin.as_ref()?.0));
+                // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
                 let joint_base = match (skin, pose) {
-                    (Some(skin), Some(p)) if skin.joint_count() > 0 => {
+                    (Some(skin), pose) if skin.joint_count() > 0 => {
                         let base = palette.len() as u32;
-                        skin.pose(&p.clip, p.time, p.looping, &mut palette);
+                        match pose {
+                            Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
+                            None => skin.rest_pose(&mut palette),
+                        }
                         base
                     }
                     _ => u32::MAX,

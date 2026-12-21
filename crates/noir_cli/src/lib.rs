@@ -7,6 +7,8 @@
 //! [`GameDef`] and calls [`GameDef::run`]. The game's binary then takes every
 //! `noir` command (`run`, `exam`, `mcp`) with its own logic built in.
 
+#![deny(missing_docs)]
+
 use std::fs;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
@@ -53,7 +55,7 @@ Commands:
   new    Create a game folder NAME with a starter main.scene
   export Build GAME (a game folder) in release mode and copy what a player
          needs into DIR (default GAME/dist): the executable, its .scene
-         files and sounds/
+         files and its sounds/, images/, fonts/, levels/ and models/
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
@@ -245,6 +247,7 @@ pub(crate) fn game_def() -> &'static GameDef {
 }
 
 impl GameDef {
+    /// A game with no additions yet.
     pub fn new() -> Self {
         Self::default()
     }
@@ -826,7 +829,8 @@ fn export_game(args: &[String]) -> ExitCode {
         .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")))
         .and_then(|()| copy_dir(&game.join("levels"), &out.join("levels")))
         .and_then(|()| copy_dir(&game.join("images"), &out.join("images")))
-        .and_then(|()| copy_dir(&game.join("models"), &out.join("models")));
+        .and_then(|()| copy_dir(&game.join("models"), &out.join("models")))
+        .and_then(|()| copy_dir(&game.join("fonts"), &out.join("fonts")));
     if let Err(e) = copied {
         eprintln!(
             "error: cannot write `{}`: {e}. Check the folder is writable.",

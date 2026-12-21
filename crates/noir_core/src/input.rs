@@ -142,6 +142,7 @@ pub struct Input {
     pub pointer: Option<[f32; 2]>,
     /// Gamepad sticks, each axis -1 to 1 with y down; zero until moved.
     pub left_stick: [f32; 2],
+    /// The right stick, like `left_stick`.
     pub right_stick: [f32; 2],
 }
 
@@ -212,10 +213,15 @@ pub fn update(world: &mut World) {
 /// units a second along each axis. Paddles, frogs and ships.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Move {
+    /// Action that moves left.
     pub left: String,
+    /// Action that moves right.
     pub right: String,
+    /// Action that moves up.
     pub up: String,
+    /// Action that moves down.
     pub down: String,
+    /// Units per second along each axis.
     pub speed: f32,
 }
 

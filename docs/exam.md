@@ -139,16 +139,16 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `ui.widgets` | Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad | not built |
+| `ui.widgets` | Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad | pass (Enter presses a button, PadDown and PadRight move to a slider and nudge it, Right nudges it again, the mouse drags it, clicks a list row and the button, and Up steps through the list; the recording replays to the same state and the focused button draws its outline) |
 | `ui.layout` | Anchored layout that keeps working at 4:3, 16:9 and 21:9 | pass (four anchored boxes sit at their edges at 480x360, 640x360 and 840x360; a world square stays square and where the moved camera puts it) |
-| `ui.fonts` | TTF fonts with fallback for missing characters | not built |
+| `ui.fonts` | TTF fonts with fallback for missing characters | pass ("ABZ" in a generated font that has only A and B: A and B draw from the font at the expected pixel sizes, Z from the pixel font, all on one baseline; a missing or broken font file stops the load with its name) |
 
 #### assets
 
 | Item | Pass bar | Now |
 |---|---|---|
 | `assets.png` | PNG images load with clear errors for bad files | pass (a good PNG loads; a renamed JPEG, a cut-off file, an empty file and a 5000-pixel-wide image each stop the load with an error naming the file and the fault) |
-| `assets.gltf` | glTF 2.0 sample models load | not built |
+| `assets.gltf` | glTF 2.0 sample models load | pass (Box, BoxTextured, Duck, CesiumMan, Fox, BrainStem and DamagedHelmet from `sh tools/fetch-gltf-samples.sh` each load and cover at least 1% of a framed shot, skinned ones in their rest pose; the Duck's PNG texture turns it yellow; a Draco-compressed box fails naming `KHR_draco_mesh_compression`) |
 | `assets.audio` | WAV and OGG files load | pass (a WAV and a 440 Hz Ogg Vorbis tone load from `sounds/` and play; the Ogg decodes to 0.50 s at 439 Hz, and a cut-off Ogg is an error naming the file) |
 | `assets.hot_reload` | Images and sounds reload when their files change | pass (a PNG saved blue draws blue on the next frame and a WAV saved longer plays longer, with the scene still running) |
 
@@ -169,15 +169,15 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `agent.api_size` | docs/api.md is under 16 KB (about 4,000 tokens) | pass |
 | `agent.rebuild` | After a code change, a game rebuilds in under 10 s | pass |
 | `agent.golden_images` | Every exam game has golden screenshots that a run compares against | pass (8 games, 3 screenshots each from the exam replay; up to 0.5% of pixels may differ by more than 8 per channel, for other GPUs. A swapped image fails with 8.6% different) |
-| `agent.docs` | Every public API item has docs, and docs/api.md covers every component and command | not built |
+| `agent.docs` | Every public API item has docs, and docs/api.md covers every component and command | pass (all six library crates deny `missing_docs`, so an undocumented public item fails the build; the API guides and the README's control-channel table name all 39 components, 5 CLI commands and 16 control commands) |
 
 #### stability
 
 | Item | Pass bar | Now |
 |---|---|---|
 | `stability.fuzz` | 20,000 mutated scene and replay files: no panics | pass |
-| `stability.soak` | A one-hour run keeps memory flat and frame time steady | not built |
-| `stability.gpu_loss` | Losing the GPU or minimizing the window recovers without a crash | not built |
+| `stability.soak` | A one-hour run keeps memory flat and frame time steady | pass (run with `NOIR_SOAK=1`; other runs report the kept result. 60 minutes, 4.4 million frames of spawning, despawning, physics and drawing: heap 2.57 MB at minute 5 and at the end, +0.03%; p99 frame time 2.10 ms early, 2.02 ms late) |
+| `stability.gpu_loss` | Losing the GPU or minimizing the window recovers without a crash | pass (offscreen, drawing after the device is destroyed returns an error and `recover` draws the same frame again; in a window, `NOIR_LOSE_GPU_AT=30` and `NOIR_MINIMIZE_AT=30` each lose the GPU or minimize for half a second, and the game recovers and runs to frame 120) |
 
 #### platform
 
@@ -186,7 +186,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `platform.windows` | `noir run` and the exam work on Windows | pass |
 | `platform.linux` | `noir run` and the exam work on Linux | fail |
 | `platform.macos` | `noir run` and the exam work on macOS | fail |
-| `platform.web` | Games build for the web and run in a browser | not built |
+| `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player, and headless Edge or Chrome plays the sample and each exam game made only of built-in components; their frame-120 state hashes match native runs) |
 | `platform.android` | Games build an APK that runs on a device | not built |
 | `platform.export` | `noir export` packages a game for each platform | Windows only; web and Android to come |
 

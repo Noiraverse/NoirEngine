@@ -100,6 +100,6 @@ A game can also set `Camera3d` fields itself every frame.
 
 ## glTF models
 
-`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color. A PNG base color texture is sampled at each vertex, so it colors the model but detail finer than its triangles is lost; JPEG textures are skipped. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
 
-Not yet: textures on models, glTF animation, more lights, shadows and camera controls. They are on the exam's to-do list.
+Not yet: sharp per-pixel textures, JPEG textures and normal maps.

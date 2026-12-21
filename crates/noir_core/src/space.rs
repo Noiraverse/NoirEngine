@@ -34,13 +34,16 @@ crate::scene_component! {
 /// each 1 unit across) or a mesh `file`, in a color.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
+    /// Built-in shape: `cube`, `sphere` or `plane`; empty when `file` is set.
     pub shape: String,
+    /// A glTF file relative to the scene; empty for a built-in shape.
     pub file: String,
     /// sRGB, 0..255 per channel, alpha last.
     pub color: [u8; 4],
     /// glTF metallic-roughness material, 0..1 each; `None` uses the
     /// model's own, or 0 and 1 (a rough non-metal) for built-in shapes.
     pub metallic: Option<f32>,
+    /// See `metallic`.
     pub roughness: Option<f32>,
 }
 
@@ -81,9 +84,13 @@ impl SceneComponent for Mesh {
 /// equirectangular PNG `file`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sky {
+    /// sRGB color straight up.
     pub top: [u8; 4],
+    /// sRGB color at the horizon.
     pub horizon: [u8; 4],
+    /// sRGB color straight down.
     pub ground: [u8; 4],
+    /// An equirectangular PNG relative to the scene; empty for the gradient.
     pub file: String,
 }
 
@@ -148,8 +155,11 @@ pub struct Light {
     pub spot: bool,
     /// sRGB, alpha ignored.
     pub color: [u8; 4],
+    /// Brightness; 1 adds the full color.
     pub intensity: f32,
+    /// Distance at which a point or spot light fades to nothing.
     pub range: f32,
+    /// A spot light's half-angle: degrees from the center of its cone to the edge.
     pub angle: f32,
 }
 

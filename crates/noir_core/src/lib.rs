@@ -33,6 +33,8 @@
 //! assert_eq!(world.get::<Counter>(e).unwrap().0, 3);
 //! ```
 
+#![deny(missing_docs)]
+
 pub mod audio;
 pub mod components;
 pub mod input;
@@ -44,6 +46,7 @@ pub mod scene;
 mod schedule;
 pub mod space;
 pub mod tilemap;
+pub mod ui;
 mod world;
 
 pub use rng::Rng;

@@ -13,6 +13,7 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    /// An empty schedule.
     pub fn new() -> Self {
         Self::default()
     }

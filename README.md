@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 79/97** (v0.0.80, release build). See [The exam](#the-exam).
+**Exam score: 86/97** (v0.0.81, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -185,12 +185,12 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 4/4 | key bindings in scenes, press, hold and release, the mouse in world units, gamepad buttons and sticks, all recorded in replays, and player rebinding that saves |
-| ui | 1/3 | HUDs anchored to the screen edges at 4:3, 16:9 and 21:9, with the view fitted to the window instead of stretched; widgets and TTF fonts to come |
-| assets | 3/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs; glTF sample models to come |
+| ui | 3/3 | buttons, sliders and lists that work with the mouse, keyboard and gamepad, TrueType fonts that fall back to the pixel font for missing characters, and HUDs anchored to the screen edges at 4:3, 16:9 and 21:9, with the view fitted to the window instead of stretched |
+| assets | 4/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), seven Khronos glTF sample models, WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
-| agent | 5/6 | the MCP server, golden screenshots for every exam game, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); docs coverage to come |
-| stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
-| platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |
+| agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)) |
+| stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
+| platform | 2/6 | Windows, and the web build in a headless browser matching native state hashes; Linux, macOS, Android and export to come |
 | games | 8/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). Still to come: a 3D platformer, a kart racer and an FPS arena |
 | prod | 1/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git; stability policy, examples and a docs site to come |
 

@@ -28,8 +28,11 @@ pub const DEFAULT_CHECKPOINT_EVERY: u64 = 60;
 /// A parsed replay file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replay {
+    /// Seed the world was made with.
     pub seed: u64,
+    /// Frames the replay covers.
     pub frames: u64,
+    /// Frames between state-hash checkpoints.
     pub checkpoint_every: u64,
     /// `(frame, action)`, sorted by frame; same-frame inputs keep file order.
     pub inputs: Vec<(u64, String)>,
@@ -159,7 +162,9 @@ impl Replay {
 pub struct Divergence {
     /// First checkpoint frame whose hash differs.
     pub frame: u64,
+    /// The hash the replay recorded.
     pub expected: u64,
+    /// The hash this run produced.
     pub actual: u64,
     /// Last checkpoint frame that still matched (0 if none).
     pub last_good_frame: u64,

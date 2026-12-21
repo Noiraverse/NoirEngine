@@ -10,7 +10,9 @@ use std::path::PathBuf;
 pub struct Sky {
     /// Linear RGB straight up, at the horizon, and straight down.
     pub top: [f32; 3],
+    /// See `top`.
     pub horizon: [f32; 3],
+    /// See `top`.
     pub ground: [f32; 3],
     /// An equirectangular PNG to use instead of the gradient.
     pub image: Option<PathBuf>,

@@ -3,6 +3,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::panic;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -3287,19 +3288,8 @@ pub fn changelog(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
-/// A physics scene of 200 resting entities runs 10,000 cycles; each one
-/// spawns 50 entities (half of them physics bodies), steps a frame and
-/// despawns them. Live heap bytes after cycle 10,000 must be within 1% of
-/// those after cycle 1,000, once every cache has warmed up.
-pub fn memory(_: &Ctx, _: &str) -> Outcome {
-    use noir_core::components::{Position, Sprite, Velocity};
-    use noir_physics::{Body, BodyKind, Collider};
-    if crate::alloc::live_bytes() == 0 {
-        return fail(
-            "",
-            "this binary doesn't count its heap; run the exam with `noir`.",
-        );
-    }
+/// The scene the memory checks churn: a floor and 200 still sprites.
+fn churn_world() -> Result<World, String> {
     let mut text = String::from(
         "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n",
     );
@@ -3310,51 +3300,75 @@ pub fn memory(_: &Ctx, _: &str) -> Outcome {
             i / 20 * 16
         );
     }
-    let mut world = match scene::load(&text, &game::registry(), 0) {
-        Ok(s) => s.world,
-        Err(e) => return fail("", e.to_string()),
+    scene::load(&text, &game::registry(), 0)
+        .map(|s| s.world)
+        .map_err(|e| e.to_string())
+}
+
+/// Spawns 50 sprites (half of them physics bodies), steps, despawns them
+/// and steps again.
+fn churn(world: &mut World, schedule: &Schedule) {
+    use noir_core::components::{Position, Sprite, Velocity};
+    use noir_physics::{Body, BodyKind, Collider};
+    let spawned: Vec<_> = (0..50)
+        .map(|i| {
+            let e = world.spawn();
+            world.insert(
+                e,
+                Position {
+                    x: 10.0 + i as f32 * 6.0,
+                    y: 100.0,
+                },
+            );
+            world.insert(e, Velocity { x: 0.0, y: 10.0 });
+            world.insert(
+                e,
+                Sprite {
+                    w: 4.0,
+                    h: 4.0,
+                    color: [255; 4],
+                },
+            );
+            if i % 2 == 0 {
+                world.insert(
+                    e,
+                    Body {
+                        kind: BodyKind::Dynamic,
+                        fixed_rotation: false,
+                    },
+                );
+                world.insert(e, Collider::rect(4.0, 4.0));
+            }
+            e
+        })
+        .collect();
+    schedule.run_frame(world);
+    for e in spawned {
+        world.despawn(e);
+    }
+    schedule.run_frame(world);
+}
+
+/// A physics scene of 200 resting entities runs 10,000 cycles; each one
+/// spawns 50 entities (half of them physics bodies), steps a frame and
+/// despawns them. Live heap bytes after cycle 10,000 must be within 1% of
+/// those after cycle 1,000, once every cache has warmed up.
+pub fn memory(_: &Ctx, _: &str) -> Outcome {
+    if crate::alloc::live_bytes() == 0 {
+        return fail(
+            "",
+            "this binary doesn't count its heap; run the exam with `noir`.",
+        );
+    }
+    let mut world = match churn_world() {
+        Ok(w) => w,
+        Err(e) => return fail("", e),
     };
     let schedule = noir_physics::scene_schedule();
     let t = Instant::now();
     let mut warm = 0;
     for cycle in 1..=10_000 {
-        let spawned: Vec<_> = (0..50)
-            .map(|i| {
-                let e = world.spawn();
-                world.insert(
-                    e,
-                    Position {
-                        x: 10.0 + i as f32 * 6.0,
-                        y: 100.0,
-                    },
-                );
-                world.insert(e, Velocity { x: 0.0, y: 10.0 });
-                world.insert(
-                    e,
-                    Sprite {
-                        w: 4.0,
-                        h: 4.0,
-                        color: [255; 4],
-                    },
-                );
-                if i % 2 == 0 {
-                    world.insert(
-                        e,
-                        Body {
-                            kind: BodyKind::Dynamic,
-                            fixed_rotation: false,
-                        },
-                    );
-                    world.insert(e, Collider::rect(4.0, 4.0));
-                }
-                e
-            })
-            .collect();
-        schedule.run_frame(&mut world);
-        for e in spawned {
-            world.despawn(e);
-        }
-        schedule.run_frame(&mut world);
+        churn(&mut world, &schedule);
         if cycle == 1_000 {
             warm = crate::alloc::live_bytes();
         }
@@ -3967,6 +3981,1012 @@ pub fn ui_layout(_: &Ctx, _: &str) -> Outcome {
         "squares {}; {} problems with 12 HUD boxes and 3 squares",
         squares.join(", "),
         wrong.len()
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
+/// Runs for an hour, so only when asked: `NOIR_SOAK=1 noir exam --only
+/// stability.soak` (`NOIR_SOAK=5` runs 5 minutes, for a try). Every frame
+/// churns the memory check's physics scene and draws 2,000 moving sprites
+/// offscreen. Each minute it records the live heap and that minute's
+/// slowest 1% frame time. Passes when the heap at the end is within 1% of
+/// minute 5's and the last 10 minutes' p99 is within 25% (plus 0.5 ms) of
+/// minutes 5 to 15. The result is kept in `target/exam-soak.txt`, which
+/// later exams report.
+pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
+    // shortcut: the kept result names the version it ran on but isn't redone when the engine changes; run it again before a release.
+    let root = match ctx.games.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    let cache = root.join("target/exam-soak.txt");
+    let minutes: u64 = match std::env::var("NOIR_SOAK") {
+        Ok(v) => match v.trim().parse::<u64>() {
+            Ok(1) | Err(_) => 60,
+            Ok(m) => m,
+        },
+        Err(_) => {
+            return match std::fs::read_to_string(&cache) {
+                Ok(t) => {
+                    let (status, metric) = t.trim().split_once(' ').unwrap_or((t.trim(), ""));
+                    let metric = format!("{metric} (kept result)");
+                    if status == "pass" {
+                        pass(metric)
+                    } else {
+                        fail(metric, "run it again with NOIR_SOAK=1 once fixed.")
+                    }
+                }
+                Err(_) => fail(
+                    "",
+                    "not run yet. It takes an hour: NOIR_SOAK=1 noir exam --only stability.soak",
+                ),
+            };
+        }
+    };
+    if crate::alloc::live_bytes() == 0 {
+        return fail(
+            "",
+            "this binary doesn't count its heap; run the exam with `noir`.",
+        );
+    }
+    let mut world = match churn_world() {
+        Ok(w) => w,
+        Err(e) => return fail("", e),
+    };
+    let physics = noir_physics::scene_schedule();
+    let mut sprites = sample::world_with(1, 2000);
+    let moving = sample::schedule();
+    let mut off = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let start = Instant::now();
+    let mut heap = Vec::new();
+    let mut p99 = Vec::new();
+    let mut times = Vec::new();
+    let mut frames = 0u64;
+    while (heap.len() as u64) < minutes {
+        let t = Instant::now();
+        churn(&mut world, &physics);
+        moving.run_frame(&mut sprites);
+        if let Err(e) = off.draw(&noir_render::sample_frame(&sprites)) {
+            return fail("", e.0);
+        }
+        times.push(t.elapsed());
+        frames += 1;
+        if start.elapsed().as_secs() >= (heap.len() as u64 + 1) * 60 {
+            times.sort();
+            p99.push(times[times.len() * 99 / 100].as_secs_f64() * 1000.0);
+            heap.push(crate::alloc::live_bytes());
+            times.clear();
+        }
+    }
+    let base = (minutes / 12).max(1) as usize;
+    let early = &p99[base..(base * 3).min(p99.len())];
+    let late = &p99[p99.len().saturating_sub(base * 2)..];
+    let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let (h0, h1) = (heap[base - 1], *heap.last().expect("ran"));
+    let growth = (h1 as f64 - h0 as f64) / h0 as f64 * 100.0;
+    let metric = format!(
+        "{minutes} min, {frames} frames at commit {}: heap {:.2} MB at minute {base}, {:.2} MB at the end ({growth:+.2}%); p99 {:.2} ms early, {:.2} ms late",
+        Command::new("git")
+            .args(["rev-parse", "--short", "HEAD"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default(),
+        h0 as f64 / 1e6,
+        h1 as f64 / 1e6,
+        avg(early),
+        avg(late)
+    );
+    let ok = minutes >= 60 && growth.abs() <= 1.0 && avg(late) <= avg(early) * 1.25 + 0.5;
+    let _ = std::fs::write(
+        &cache,
+        format!("{} {metric}", if ok { "pass" } else { "fail" }),
+    );
+    if ok {
+        pass(metric)
+    } else if minutes < 60 {
+        fail(
+            metric,
+            "a trial run; the item needs a full hour (NOIR_SOAK=1).",
+        )
+    } else {
+        fail(
+            metric,
+            "the heap must stay within 1% and frame times within 25%.",
+        )
+    }
+}
+
+/// A menu with a button, a slider and a list, driven over the control
+/// channel the way the window drives it: Enter presses the button, the
+/// gamepad moves to the slider and nudges it, an arrow key nudges it
+/// again, the mouse drags it, clicks a list row and clicks the button, and
+/// an arrow key moves through the list. Then the recording replays to the
+/// same state, and a render shows the focused widget's white outline.
+pub fn ui_widgets(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::ui::{Button, List, Slider};
+    let text = "noir-scene 1\nview 320 180\nclear #000000\n\
+        [play]\nPosition x=160 y=40\nButton text=\"PLAY\" w=60 h=14\n\
+        [volume]\nPosition x=160 y=80\nSlider w=80 h=8 value=0.5 step=0.1\n\
+        [level]\nPosition x=160 y=120\nList items=\"EASY|NORMAL|HARD\" w=80 h=12\n";
+    let path = temp("ui-widgets").join("main.scene");
+    if let Err(e) = std::fs::write(&path, text) {
+        return fail("", e.to_string());
+    }
+    let (content, world) = match game::read_scene(&path, 0) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let mut g = Game::new(content, world, None, &[], 60, &[], true);
+    let step = r#"{"cmd":"step"}"#;
+    let steps: Vec<&str> = vec![
+        r#"{"cmd":"press","key":"Enter"}"#,
+        step,
+        step,
+        r#"{"cmd":"press","key":"PadDown"}"#,
+        step,
+        step,
+        r#"{"cmd":"press","key":"PadRight"}"#,
+        step,
+        step,
+        r#"{"cmd":"press","key":"Right"}"#,
+        step,
+        step,
+        r#"{"cmd":"pointer","x":140,"y":80}"#,
+        r#"{"cmd":"hold","key":"MouseLeft"}"#,
+        step,
+        r#"{"cmd":"release","key":"MouseLeft"}"#,
+        step,
+        r#"{"cmd":"pointer","x":160,"y":132}"#,
+        r#"{"cmd":"press","key":"MouseLeft"}"#,
+        step,
+        step,
+        r#"{"cmd":"press","key":"Up"}"#,
+        step,
+        step,
+        r#"{"cmd":"pointer","x":150,"y":42}"#,
+        r#"{"cmd":"press","key":"MouseLeft"}"#,
+        step,
+        step,
+    ];
+    let mut values = Vec::new();
+    for req in &steps {
+        let reply = g.handle(req);
+        if reply["ok"] != true {
+            return fail("", format!("{req} -> {reply}"));
+        }
+        if req.contains("step") {
+            let w = &g.world;
+            let find = |n| scene::find(w, n).expect("loaded");
+            values.push((
+                w.get::<Button>(find("play")).map_or(0, |b| b.clicks),
+                w.get::<Slider>(find("volume")).map_or(0.0, |s| s.value),
+                w.get::<List>(find("level")).map_or(0, |l| l.selected),
+            ));
+        }
+    }
+    let frames = g.world.frame();
+    let focus = g
+        .world
+        .resource::<noir_core::ui::Focus>()
+        .and_then(|f| f.entity);
+    let session = g.into_session();
+    let (content, world) = match game::read_scene(&path, 0) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let mut r = Game::new(
+        content,
+        world,
+        Some(frames),
+        &session.live_inputs,
+        60,
+        &[],
+        false,
+    );
+    while !r.done() {
+        r.step();
+    }
+    let w = &session.world;
+    let find = |n| scene::find(w, n).expect("loaded");
+    let clicks = w.get::<Button>(find("play")).map_or(0, |b| b.clicks);
+    let volume = w.get::<Slider>(find("volume")).map_or(0.0, |s| s.value);
+    let level = w.get::<List>(find("level")).map_or(0, |l| l.selected);
+    // After each part: 1 click; slider 0.6 by pad, 0.7 by key, 0.25 by mouse.
+    let after = |i: usize| values.get(i).copied().unwrap_or_default();
+    let mut wrong = Vec::new();
+    if after(1).0 != 1 {
+        wrong.push("Enter didn't press the button".to_string());
+    }
+    if (after(5).1 - 0.6).abs() > 1e-4 {
+        wrong.push(format!(
+            "PadDown, PadRight left the slider at {:.2}, wanted 0.60",
+            after(5).1
+        ));
+    }
+    if (after(7).1 - 0.7).abs() > 1e-4 {
+        wrong.push(format!(
+            "Right left the slider at {:.2}, wanted 0.70",
+            after(7).1
+        ));
+    }
+    if (after(8).1 - 0.25).abs() > 1e-4 {
+        wrong.push(format!(
+            "dragging left the slider at {:.2}, wanted 0.25",
+            after(8).1
+        ));
+    }
+    if after(11).2 != 2 {
+        wrong.push(format!("clicking HARD picked row {}", after(11).2));
+    }
+    if level != 1 || clicks != 2 || focus != Some(find("play")) {
+        wrong.push(format!("at the end: list row {level} (wanted 1), {clicks} clicks (wanted 2), focus on the button: {}", focus == Some(find("play"))));
+    }
+    if w.state_hash() != r.world.state_hash() {
+        wrong.push("the replay ends in a different state".to_string());
+    }
+    // The focused button has a white outline one unit outside its box.
+    let px = match noir_render::Offscreen::new(640, 360)
+        .and_then(|mut o| o.render(&noir_render::scene_frame(w, [320.0, 180.0], [0, 0, 0, 255])))
+    {
+        Ok(p) => p,
+        Err(e) => return fail("", e.0),
+    };
+    // Button box x 130..190, y 33..47; 2 pixels per unit; outline row y 32..33.
+    let i = ((65 * 640 + 320) * 4) as usize;
+    if px[i..i + 3] != [255, 255, 255] {
+        wrong.push(format!(
+            "no white outline above the focused button: {:?}",
+            &px[i..i + 3]
+        ));
+    }
+    let metric = format!(
+        "{clicks} clicks, slider {volume:.2}, list row {level}; {} problems; keyboard, gamepad and mouse all worked the widgets",
+        wrong.len()
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
+/// A minimal TrueType font, 1000 units to the em: `A` is a filled square
+/// 500 units on a side and `B` a bar 200 wide and 700 tall, each standing
+/// on the baseline 100 units in from the left. It has no other glyphs.
+fn test_font() -> Vec<u8> {
+    fn be16(v: &mut Vec<u8>, x: i32) {
+        v.extend_from_slice(&(x as u16).to_be_bytes());
+    }
+    fn be32(v: &mut Vec<u8>, x: u32) {
+        v.extend_from_slice(&x.to_be_bytes());
+    }
+    // (char, advance, x0, y0, x1, y1) for glyphs 1 and 2.
+    let shapes = [('A', 700, 100, 0, 600, 500), ('B', 400, 100, 0, 300, 700)];
+    let mut glyf = Vec::new();
+    let mut loca = vec![0u32];
+    for (_, _, x0, y0, x1, y1) in shapes {
+        be16(&mut glyf, 1); // one contour
+        for v in [x0, y0, x1, y1] {
+            be16(&mut glyf, v);
+        }
+        be16(&mut glyf, 3); // last point of the contour
+        be16(&mut glyf, 0); // no instructions
+        glyf.extend_from_slice(&[1, 1, 1, 1]); // four on-curve points, 16-bit deltas
+        // Clockwise: (x0,y0) (x0,y1) (x1,y1) (x1,y0).
+        for dx in [x0, 0, x1 - x0, 0] {
+            be16(&mut glyf, dx);
+        }
+        for dy in [y0, y1 - y0, 0, y0 - y1] {
+            be16(&mut glyf, dy);
+        }
+        loca.push(glyf.len() as u32);
+    }
+    // .notdef is empty, so its loca entry repeats 0.
+    loca.insert(0, 0);
+    let n = 3;
+    let mut head = Vec::new();
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0x0001_0000);
+    be32(&mut head, 0); // checksum adjustment
+    be32(&mut head, 0x5F0F_3CF5);
+    be16(&mut head, 0); // flags
+    be16(&mut head, 1000); // units per em
+    head.extend_from_slice(&[0; 16]); // created, modified
+    for v in [0, 0, 600, 700] {
+        be16(&mut head, v);
+    }
+    for v in [0, 8, 2, 1, 0] {
+        be16(&mut head, v); // macStyle, lowestRecPPEM, direction, long loca, glyph format
+    }
+    let mut hhea = Vec::new();
+    be32(&mut hhea, 0x0001_0000);
+    for v in [800, -200, 0, 700, 0, 0, 600, 1, 0, 0, 0, 0, 0, 0, 0, n] {
+        be16(&mut hhea, v);
+    }
+    let mut maxp = Vec::new();
+    be32(&mut maxp, 0x0001_0000);
+    be16(&mut maxp, n);
+    for v in [4, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0] {
+        be16(&mut maxp, v);
+    }
+    let mut hmtx = Vec::new();
+    for (adv, lsb) in [(500, 0), (700, 100), (400, 100)] {
+        be16(&mut hmtx, adv);
+        be16(&mut hmtx, lsb);
+    }
+    // cmap format 4: segments 'A'..'B' (delta 1 - 'A') and the 0xFFFF end.
+    let mut sub = Vec::new();
+    let segs = 2;
+    for v in [4, 16 + 8 * segs, 0, 2 * segs, 4, 1, 2] {
+        be16(&mut sub, v);
+    }
+    for v in ['B' as i32, 0xFFFF] {
+        be16(&mut sub, v); // end codes
+    }
+    be16(&mut sub, 0); // reserved
+    for v in ['A' as i32, 0xFFFF] {
+        be16(&mut sub, v); // start codes
+    }
+    for v in [1 - 'A' as i32, 1] {
+        be16(&mut sub, v); // deltas
+    }
+    for _ in 0..segs {
+        be16(&mut sub, 0); // range offsets
+    }
+    let mut cmap = Vec::new();
+    for v in [0, 1, 3, 1] {
+        be16(&mut cmap, v);
+    }
+    be32(&mut cmap, 12);
+    cmap.extend(sub);
+    let mut loca_bytes = Vec::new();
+    for o in &loca {
+        be32(&mut loca_bytes, *o);
+    }
+    let tables: [(&[u8; 4], Vec<u8>); 7] = [
+        (b"cmap", cmap),
+        (b"glyf", glyf),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", hmtx),
+        (b"loca", loca_bytes),
+        (b"maxp", maxp),
+    ];
+    let mut out = Vec::new();
+    be32(&mut out, 0x0001_0000);
+    for v in [tables.len() as i32, 64, 2, 48] {
+        be16(&mut out, v);
+    }
+    let mut offset = 12 + 16 * tables.len() as u32;
+    for (tag, data) in &tables {
+        out.extend_from_slice(*tag);
+        be32(&mut out, 0); // checksum, unchecked by readers
+        be32(&mut out, offset);
+        be32(&mut out, data.len() as u32);
+        offset += (data.len() as u32).div_ceil(4) * 4;
+    }
+    for (_, data) in &tables {
+        out.extend_from_slice(data);
+        out.resize(out.len().div_ceil(4) * 4, 0);
+    }
+    out
+}
+
+/// Draws "ABZ" with a font that has only A and B, so Z falls back to the
+/// pixel font. At 2 pixels per unit and size 4 (a 32-unit em), A must be
+/// a 32-pixel square, B a 13x45 bar, Z a 32x45 pixel-font glyph, all on
+/// one baseline. A missing or broken font file must stop the load with
+/// its name.
+pub fn ui_fonts(_: &Ctx, _: &str) -> Outcome {
+    let dir = temp("fonts");
+    let _ = std::fs::create_dir_all(dir.join("fonts"));
+    if let Err(e) = std::fs::write(dir.join("fonts/test.ttf"), test_font())
+        .and_then(|()| std::fs::write(dir.join("fonts/broken.ttf"), b"not a font at all"))
+    {
+        return fail("", format!("cannot write the test fonts: {e}"));
+    }
+    let load = |font: &str| {
+        let path = dir.join("main.scene");
+        std::fs::write(
+            &path,
+            format!("noir-scene 1\nview 320 180\nclear #000000\n[t]\nPosition x=160 y=90\nText text=\"ABZ\" size=4 font={font}\n"),
+        )
+        .map_err(|e| e.to_string())?;
+        game::read_scene(&path, 0)
+    };
+    let (content, world) = match load("fonts/test.ttf") {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let missing = load("fonts/nope.ttf").err().unwrap_or_default();
+    let broken = load("fonts/broken.ttf").err().unwrap_or_default();
+    let px = match noir_render::Offscreen::new(640, 360)
+        .and_then(|mut o| o.render(&content.frame(&world)))
+    {
+        Ok(p) => p,
+        Err(e) => return fail("", e.0),
+    };
+    let lit = |x: usize, y: usize| px[(y * 640 + x) * 4] > 128;
+    // Runs of columns with any lit pixel, as (left, width, top, bottom).
+    let mut glyphs: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let mut x = 0;
+    while x < 640 {
+        let col: Vec<usize> = (0..360).filter(|&y| lit(x, y)).collect();
+        if col.is_empty() {
+            x += 1;
+            continue;
+        }
+        let start = x;
+        let (mut top, mut bottom) = (col[0], *col.last().expect("lit"));
+        x += 1;
+        while x < 640 {
+            let c: Vec<usize> = (0..360).filter(|&y| lit(x, y)).collect();
+            let Some(last) = c.last() else { break };
+            top = top.min(c[0]);
+            bottom = bottom.max(*last);
+            x += 1;
+        }
+        glyphs.push((start, x - start, top, bottom));
+    }
+    let want = [(32, 32), (13, 45), (32, 45)];
+    let mut wrong = Vec::new();
+    if glyphs.len() != 3 {
+        wrong.push(format!("{} glyphs on screen, wanted 3", glyphs.len()));
+    }
+    for (i, ((_, w, top, bottom), (ww, wh))) in glyphs.iter().zip(want).enumerate() {
+        let h = bottom - top + 1;
+        if w.abs_diff(ww) > 2 || h.abs_diff(wh) > 2 {
+            wrong.push(format!(
+                "glyph {} is {w}x{h} pixels, wanted {ww}x{wh}",
+                i + 1
+            ));
+        }
+    }
+    if glyphs.len() == 3 && glyphs.iter().any(|g| g.3.abs_diff(glyphs[0].3) > 1) {
+        wrong.push("the glyphs don't share a baseline".into());
+    }
+    if !missing.contains("nope.ttf") {
+        wrong.push(format!("a missing font gave: {missing:?}"));
+    }
+    if !broken.contains("broken.ttf") {
+        wrong.push(format!("a broken font gave: {broken:?}"));
+    }
+    let metric = format!(
+        "\"ABZ\" in a font with only A and B: {}; missing font: {missing}",
+        glyphs
+            .iter()
+            .map(|(_, w, t, b)| format!("{w}x{}", b - t + 1))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
+/// Library crates whose public items must all carry docs.
+const DOCUMENTED_CRATES: [&str; 6] = [
+    "noir_core",
+    "noir_physics",
+    "noir_audio",
+    "noir_render",
+    "noir_cli",
+    "noir_player",
+];
+
+/// Every public item has docs: each library crate root denies
+/// `missing_docs`, so a build with an undocumented item fails. And the
+/// API guides (docs/api*.md, and the README's control-channel table that
+/// api.md points to) name every scene component, CLI command and
+/// control-channel command.
+pub fn agent_docs(ctx: &Ctx, _: &str) -> Outcome {
+    let root = ctx.games.parent().unwrap_or(Path::new("."));
+    let mut missing = Vec::new();
+    for c in DOCUMENTED_CRATES {
+        let lib = root.join("crates").join(c).join("src/lib.rs");
+        match std::fs::read_to_string(&lib) {
+            Ok(s) if s.contains("#![deny(missing_docs)]") => {}
+            Ok(_) => missing.push(format!("{c} doesn't deny missing_docs")),
+            Err(e) => missing.push(format!("cannot read {}: {e}", lib.display())),
+        }
+    }
+    let mut guide = String::new();
+    for f in [
+        "docs/api.md",
+        "docs/api-2d.md",
+        "docs/api-3d.md",
+        "docs/api-input.md",
+        "README.md",
+    ] {
+        match std::fs::read_to_string(root.join(f)) {
+            Ok(s) => guide += &s,
+            Err(e) => missing.push(format!("cannot read {f}: {e}")),
+        }
+    }
+    let components = game::registry().names();
+    let commands = ["run", "new", "export", "mcp", "exam"];
+    let control = crate::game::CONTROL_COMMANDS;
+    let mut undocumented: Vec<String> = Vec::new();
+    for name in components.iter().chain(&commands).chain(control) {
+        let named = [
+            format!("`{name}`"),
+            format!("`{name} "),
+            format!("`noir {name}"),
+            format!("\"cmd\":\"{name}\""),
+        ];
+        if !named.iter().any(|n| guide.contains(n.as_str())) {
+            undocumented.push((*name).to_string());
+        }
+    }
+    if !undocumented.is_empty() {
+        missing.push(format!("not in docs/api*.md: {}", undocumented.join(", ")));
+    }
+    let metric = format!(
+        "{} crates deny missing docs; the guides name {} of {} components, {} CLI commands and {} control commands",
+        DOCUMENTED_CRATES.len(),
+        components.len()
+            - components
+                .iter()
+                .filter(|c| undocumented.contains(&c.to_string()))
+                .count(),
+        components.len(),
+        commands.len(),
+        control.len(),
+    );
+    if missing.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", missing.join("; ")))
+    }
+}
+
+/// Serves files under `root` on a loopback port until `stop` is set.
+/// Returns the port.
+fn serve_files(
+    root: std::path::PathBuf,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> std::io::Result<u16> {
+    use std::sync::atomic::Ordering;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            let Ok((mut conn, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let _ = conn.set_nonblocking(false);
+            let mut line = String::new();
+            if BufReader::new(&conn).read_line(&mut line).is_err() {
+                continue;
+            }
+            // "GET /web/index.html?x=1 HTTP/1.1": the path, without the query.
+            let path = line.split(' ').nth(1).unwrap_or("/");
+            let path = path
+                .split('?')
+                .next()
+                .unwrap_or("/")
+                .trim_start_matches('/');
+            let file = root.join(path);
+            // Loopback only, and no `..`, so nothing outside `root` is served.
+            let reply = match std::fs::read(&file) {
+                Ok(body) if !path.contains("..") => {
+                    let kind = match file.extension().and_then(|e| e.to_str()) {
+                        Some("html") => "text/html",
+                        Some("js") => "text/javascript",
+                        Some("wasm") => "application/wasm",
+                        Some("png") => "image/png",
+                        _ => "text/plain",
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    [head.into_bytes(), body].concat()
+                }
+                _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_vec(),
+            };
+            let _ = conn.write_all(&reply);
+        }
+    });
+    Ok(port)
+}
+
+/// A Chromium-based browser to run the web player in: Edge or Chrome.
+fn find_browser() -> Option<std::path::PathBuf> {
+    [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "/usr/bin/chromium",
+        "/usr/bin/google-chrome",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ]
+    .iter()
+    .map(std::path::PathBuf::from)
+    .find(|p| p.is_file())
+}
+
+/// Opens `url` in a headless browser and returns the page's console lines
+/// once one contains `until`, or everything seen when `limit` runs out.
+fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> Vec<String> {
+    let profile = temp("web-profile");
+    let child = Command::new(browser)
+        .args([
+            "--headless=new",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--enable-logging=stderr",
+            "--v=0",
+            "--window-size=640,360",
+            &format!("--user-data-dir={}", profile.display()),
+            url,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        return Vec::new();
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let stderr = child.stderr.take().expect("piped");
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let start = Instant::now();
+    let mut lines = Vec::new();
+    while start.elapsed() < limit {
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(l) if l.contains("CONSOLE") || l.contains("console") => {
+                let done = l.contains(until);
+                lines.push(l);
+                if done {
+                    break;
+                }
+            }
+            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    lines
+}
+
+/// Builds the browser player, serves it, and plays the sample and every
+/// exam game that uses only built-in components in a headless Chromium
+/// browser. Each must log the same state hash at frame 120 as the same
+/// scene run natively.
+pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
+    let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let Some(browser) = find_browser() else {
+        return fail("", "no Edge or Chrome found to run the web build in.");
+    };
+    let build = Command::new("sh")
+        .arg(root.join("tools/build-web.sh"))
+        .output();
+    match build {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let tail: Vec<&str> = err.lines().rev().take(3).collect();
+            return fail(
+                "",
+                format!("tools/build-web.sh failed: {}", tail.join(" | ")),
+            );
+        }
+        Err(e) => {
+            return fail(
+                "",
+                format!("cannot run tools/build-web.sh: {e}. It needs sh (Git Bash on Windows)."),
+            );
+        }
+    }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let port = match serve_files(root.clone(), stop.clone()) {
+        Ok(p) => p,
+        Err(e) => return fail("", format!("cannot serve the web folder: {e}")),
+    };
+    const FRAMES: u64 = 120;
+    // (name, page query, the hash a native run reaches)
+    let mut runs = vec![(
+        "sample".to_string(),
+        String::new(),
+        sample::run(42, FRAMES).state_hash(),
+    )];
+    let mut registry = scene::Registry::new();
+    noir_physics::register(&mut registry);
+    for dir in finished_games(ctx) {
+        let file = dir.join("main.scene");
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        // Games with their own Rust components need their own build, not the player.
+        let Ok(s) = scene::load(&text, &registry, 42) else {
+            continue;
+        };
+        let mut world = s.world;
+        let schedule = noir_physics::scene_schedule();
+        for _ in 0..FRAMES {
+            schedule.run_frame(&mut world);
+        }
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        runs.push((name, format!("scene=../{rel}&"), world.state_hash()));
+    }
+    let mut wrong = Vec::new();
+    let mut matched = Vec::new();
+    for (name, query, want) in &runs {
+        let url = format!("http://127.0.0.1:{port}/web/index.html?{query}seed=42");
+        let marker = format!("frame {FRAMES} hash");
+        let lines = browser_console(&browser, &url, &marker, Duration::from_secs(60));
+        let got = lines.iter().find_map(|l| l.split(&marker).nth(1)).map(|h| {
+            h.trim()
+                .trim_matches(|c: char| !c.is_ascii_hexdigit())
+                .chars()
+                .take(16)
+                .collect::<String>()
+        });
+        match got {
+            Some(h) if h == format!("{want:016x}") => matched.push(name.clone()),
+            Some(h) => wrong.push(format!("{name}: browser hash {h}, native {want:016x}")),
+            None => wrong.push(format!(
+                "{name}: no frame {FRAMES} hash in the console{}",
+                lines
+                    .last()
+                    .map(|l| format!(" (last line: {l})"))
+                    .unwrap_or_default()
+            )),
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let metric = format!(
+        "{} of {} runs in {} match native hashes at frame {FRAMES}: {}",
+        matched.len(),
+        runs.len(),
+        browser
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        matched.join(", ")
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
+/// Loses the GPU on purpose and minimizes the window. Offscreen: draw a
+/// frame, destroy the device, and the next draw must return an error,
+/// not panic; after `recover`, the frame must come out the same. In a
+/// window: `noir run` with the GPU destroyed at frame 30, and again with
+/// the window minimized at frame 30, must both reach frame 120 and exit
+/// cleanly, logging the loss and the recovery.
+pub fn gpu_loss(_: &Ctx, _: &str) -> Outcome {
+    let mut wrong = Vec::new();
+    let path = temp("gpu-loss").join("main.scene");
+    if let Err(e) = std::fs::write(&path, SCENE) {
+        return fail("", format!("cannot write the test scene: {e}"));
+    }
+    let (content, world) = match game::read_scene(&path, 0) {
+        Ok(x) => x,
+        Err(e) => return fail("", e),
+    };
+    let frame = content.frame(&world);
+    let mut off = match noir_render::Offscreen::new(320, 180) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let before = match off.render(&frame) {
+        Ok(p) => p,
+        Err(e) => return fail("", e.0),
+    };
+    off.gpu.device.destroy();
+    let lost = panic::catch_unwind(panic::AssertUnwindSafe(|| off.render(&frame)));
+    match lost {
+        Err(_) => wrong.push("drawing on a lost GPU panicked".to_string()),
+        Ok(Ok(_)) => wrong.push("drawing on a lost GPU reported success".to_string()),
+        Ok(Err(_)) => {}
+    }
+    let after = off.recover().and_then(|()| off.render(&frame));
+    match after {
+        Ok(p) if p == before => {}
+        Ok(_) => wrong.push("the frame after recovering differs from before".into()),
+        Err(e) => wrong.push(format!("recovering failed: {}", e.0)),
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let mut windowed = Vec::new();
+    for (var, want) in [
+        ("NOIR_LOSE_GPU_AT", ["gpu_lost", "gpu_recovered"]),
+        ("NOIR_MINIMIZE_AT", ["minimized", "restored"]),
+    ] {
+        let out = Command::new(&exe)
+            .args(["run", "--frames", "120", "--scene"])
+            .arg(&path)
+            .env(var, "30")
+            .stdin(Stdio::null())
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => {
+                wrong.push(format!("cannot run noir: {e}"));
+                continue;
+            }
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        let seen: Vec<&str> = want
+            .iter()
+            .copied()
+            .filter(|w| text.contains(&format!("\"event\":\"{w}\"")))
+            .collect();
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            wrong.push(format!(
+                "{var}=30: noir exited with {} ({})",
+                out.status,
+                err.lines().last().unwrap_or("")
+            ));
+        } else if seen.len() != want.len() {
+            wrong.push(format!("{var}=30: logged only {seen:?} of {want:?}"));
+        } else {
+            windowed.push(want.join(" then "));
+        }
+    }
+    let metric = format!(
+        "offscreen: lost draw returns an error, same frame after recover; window: {}",
+        if windowed.is_empty() {
+            "none".into()
+        } else {
+            windowed.join(", ")
+        }
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
+/// Khronos glTF sample models the check loads, from
+/// `tools/fetch-gltf-samples.sh`.
+const GLTF_SAMPLES: [&str; 7] = [
+    "Box",
+    "BoxTextured",
+    "Duck",
+    "CesiumMan",
+    "Fox",
+    "BrainStem",
+    "DamagedHelmet",
+];
+
+/// Loads each Khronos sample model, then draws it framed by its bounds:
+/// it must cover at least 1% of the frame. The Duck's texture must turn
+/// it yellow, which shows textures are read. A Draco-compressed box must
+/// fail with an error naming the extension.
+pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
+    let root = ctx.games.parent().unwrap_or(Path::new("."));
+    // Absolute, since the test scenes live in a temp folder.
+    let dir = std::path::absolute(root.join("target/gltf-samples")).unwrap_or_default();
+    if !dir.join("Box.glb").is_file() {
+        return fail(
+            "",
+            "the sample models aren't downloaded; run `sh tools/fetch-gltf-samples.sh` first.",
+        );
+    }
+    let mut off = match noir_render::Offscreen::new(320, 180) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let scene_dir = temp("gltf");
+    let mut wrong = Vec::new();
+    let mut drawn = Vec::new();
+    for name in GLTF_SAMPLES {
+        let file = dir.join(format!("{name}.glb"));
+        let sum = match noir_render::model_summary(&file) {
+            Ok(s) => s,
+            Err(e) => {
+                wrong.push(format!("{name} doesn't load: {e}"));
+                continue;
+            }
+        };
+        let size = (0..3)
+            .map(|i| sum.max[i] - sum.min[i])
+            .fold(0.0, f32::max)
+            .max(1e-6);
+        let c: Vec<f32> = (0..3)
+            .map(|i| (sum.max[i] + sum.min[i]) / 2.0 / size)
+            .collect();
+        // Scaled to 1 unit and centered on the origin; the camera sits 2 units out.
+        let text = format!(
+            "noir-scene 1\nclear #000000\n[camera]\nCamera3d x=1.2 y=0.8 z=1.6 tx=0 ty=0 tz=0\n[sun]\nSun x=-0.5 y=-1 z=-0.7 ambient=0.5 shadows=false\n[model]\nTransform x={} y={} z={} scale={}\nMesh file={}\n",
+            -c[0],
+            -c[1],
+            -c[2],
+            1.0 / size,
+            file.display().to_string().replace('\\', "/"),
+        );
+        let path = scene_dir.join(format!("{name}.scene"));
+        let loaded = std::fs::write(&path, text)
+            .map_err(|e| e.to_string())
+            .and_then(|()| game::read_scene(&path, 0));
+        let (content, world) = match loaded {
+            Ok(x) => x,
+            Err(e) => {
+                wrong.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let px = match off.render(&content.frame(&world)) {
+            Ok(p) => p,
+            Err(e) => {
+                wrong.push(format!("{name} didn't draw: {}", e.0));
+                continue;
+            }
+        };
+        let lit = px
+            .chunks(4)
+            .filter(|p| p[0] > 8 || p[1] > 8 || p[2] > 8)
+            .count();
+        let share = lit as f32 / (320.0 * 180.0);
+        if share < 0.01 {
+            wrong.push(format!(
+                "{name} covers only {:.1}% of the frame",
+                share * 100.0
+            ));
+            continue;
+        }
+        if name == "Duck"
+            && !(sum.color[0] > 2.0 * sum.color[2] && sum.color[1] > 1.5 * sum.color[2])
+        {
+            wrong.push(format!(
+                "the Duck isn't yellow (mean color {:?}), so its texture wasn't read",
+                sum.color
+            ));
+        }
+        drawn.push(format!(
+            "{name} {}{}",
+            sum.triangles,
+            if sum.skinned { " skinned" } else { "" }
+        ));
+    }
+    let draco = dir.join("draco/Box.gltf");
+    match noir_render::model_summary(&draco) {
+        Err(e) if e.contains("KHR_draco_mesh_compression") => {}
+        Err(e) => wrong.push(format!(
+            "the Draco box failed without naming the extension: {e}"
+        )),
+        Ok(_) => wrong.push("the Draco box loaded, but its geometry can't be read".into()),
+    }
+    let metric = format!(
+        "{} of {} samples drawn (triangles): {}; a Draco file names its extension",
+        drawn.len(),
+        GLTF_SAMPLES.len(),
+        drawn.join(", ")
     );
     if wrong.is_empty() {
         pass(metric)

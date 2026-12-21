@@ -20,6 +20,7 @@ use crate::scene::{Fields, SceneComponent, color_text, parse_color};
 use crate::{Component, World};
 
 #[derive(Clone, PartialEq, Default)]
+/// A grid of tiles from a map file, drawn and collided as one entity.
 pub struct Tilemap {
     /// The map file, relative to the scene file.
     pub file: String,

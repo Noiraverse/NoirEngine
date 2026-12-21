@@ -13,6 +13,8 @@
 //!
 //! The state dump and hash see bodies only through those components.
 
+#![deny(missing_docs)]
+
 pub mod arcade;
 pub mod joints;
 pub mod query;
@@ -30,6 +32,7 @@ use rapier2d::prelude::*;
 pub const DEFAULT_GRAVITY: [f32; 2] = [0.0, 600.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a [`Body`] moves.
 pub enum BodyKind {
     /// Moved by forces, gravity and contacts.
     Dynamic,
@@ -43,6 +46,7 @@ pub enum BodyKind {
 /// Makes an entity a physics body.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Body {
+    /// How it moves.
     pub kind: BodyKind,
     /// Keeps the body from rotating.
     pub fixed_rotation: bool,
@@ -52,13 +56,18 @@ impl Component for Body {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+/// The outline of a [`Collider`], centered on the entity.
 pub enum Shape {
     /// Width and height.
     Box {
+        /// Width.
         w: f32,
+        /// Height.
         h: f32,
     },
+    /// A circle.
     Ball {
+        /// Radius.
         r: f32,
     },
 }
@@ -66,10 +75,13 @@ pub enum Shape {
 /// The body's solid shape, centered on its position.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Collider {
+    /// The outline.
     pub shape: Shape,
     /// Bounciness, 0 (none) to 1 (full).
     pub restitution: f32,
+    /// Grip against sliding: 0 is ice, 1 and above sticky.
     pub friction: f32,
+    /// Mass per unit area.
     pub density: f32,
     /// Reports contacts in [`Contacts`] but doesn't push anything: triggers,
     /// goals, pickups.
@@ -80,6 +92,7 @@ impl Component for Collider {
 }
 
 impl Collider {
+    /// A `w` by `h` box with the default material.
     pub fn rect(w: f32, h: f32) -> Self {
         Collider {
             shape: Shape::Box { w, h },
@@ -89,6 +102,7 @@ impl Collider {
             sensor: false,
         }
     }
+    /// A ball of radius `r` with the default material.
     pub fn ball(r: f32) -> Self {
         Collider {
             shape: Shape::Ball { r },
@@ -103,7 +117,9 @@ pub use noir_core::components::Angle;
 /// One contact change between two entities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Contact {
+    /// The first entity.
     pub a: Entity,
+    /// The second entity.
     pub b: Entity,
     /// True when they started touching this frame, false when they stopped.
     pub started: bool,
@@ -413,7 +429,9 @@ impl SceneComponent for Collider {
 /// Plays a sound when this entity starts touching something solid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HitSound {
+    /// Sound name, its file name without the extension.
     pub sound: String,
+    /// 0 is silent, 1 is full volume.
     pub volume: f32,
 }
 
@@ -474,6 +492,7 @@ pub fn scene_schedule_with(
     let mut s = noir_core::Schedule::new();
     s.add_system("input", noir_core::input::update);
     s.add_system("steer", noir_core::input::steer);
+    s.add_system("ui", noir_core::ui::update);
     for (name, f) in systems {
         s.add_system(name, *f);
     }
@@ -499,8 +518,10 @@ pub mod bench {
     use super::*;
     use noir_core::Schedule;
 
+    /// Top of the bench scenes' floor.
     pub const GROUND_Y: f32 = 170.0;
 
+    /// A schedule that runs only the physics step.
     pub fn schedule() -> Schedule {
         let mut s = Schedule::new();
         s.add_system("physics", step);

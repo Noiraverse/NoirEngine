@@ -7,6 +7,7 @@
 //! Input: keys R, S and D, or a tap on the left, middle or right third of
 //! the screen, which queue the sample's `reverse`, `spawn` and `despawn`.
 
+#![deny(missing_docs)]
 // The desktop build only runs the tests; `noir run` is the desktop player.
 #![cfg_attr(
     not(any(target_arch = "wasm32", target_os = "android")),
@@ -30,6 +31,7 @@ const MAX_CATCH_UP: Duration = Duration::from_millis(250);
 
 /// What runs: the built-in sample, or a scene file's text.
 pub struct Game {
+    /// The entities and components.
     pub world: World,
     schedule: Schedule,
     /// A scene's view size and clear color; `None` for the sample.
@@ -38,6 +40,7 @@ pub struct Game {
 }
 
 impl Game {
+    /// The built-in sample scene, made with `seed`.
     pub fn sample(seed: u64) -> Self {
         Game {
             world: sample::world(seed),
@@ -47,6 +50,7 @@ impl Game {
         }
     }
 
+    /// A game from a scene file's text, made with `seed`.
     pub fn scene(text: &str, seed: u64) -> Result<Self, String> {
         let mut registry = scene::Registry::new();
         noir_physics::register(&mut registry);

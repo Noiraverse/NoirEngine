@@ -3,12 +3,16 @@
 //! Their `Debug` output is part of [`crate::World::dump`], so changing a
 //! field or a name changes every state hash.
 
+use std::fmt;
+
 use crate::{Component, World};
 
 /// Center of an entity, in world units. World y grows downward.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Position {
+    /// Left to right.
     pub x: f32,
+    /// Top to bottom.
     pub y: f32,
 }
 impl Component for Position {
@@ -18,7 +22,9 @@ impl Component for Position {
 /// World units per second.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Velocity {
+    /// Rightward speed.
     pub x: f32,
+    /// Downward speed.
     pub y: f32,
 }
 impl Component for Velocity {
@@ -28,7 +34,9 @@ impl Component for Velocity {
 /// A solid rectangle centered on the entity's [`Position`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sprite {
+    /// Width in world units.
     pub w: f32,
+    /// Height in world units.
     pub h: f32,
     /// sRGB, 0..255 per channel, alpha last.
     pub color: [u8; 4],
@@ -116,7 +124,9 @@ pub fn follow(world: &mut World) {
 /// nothing at `radius`. Text and particles stay unlit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Light2d {
+    /// Distance at which the light fades to nothing, in world units.
     pub radius: f32,
+    /// Brightness at the center; 1 adds the full color.
     pub intensity: f32,
     /// sRGB, alpha ignored.
     pub color: [u8; 4],
@@ -149,14 +159,32 @@ crate::scene_component! {
     pub struct Lighting2d { ambient: f32 = 0.15 }
 }
 
-/// A line of text in the built-in 5x7 pixel font, centered on the
-/// entity's [`Position`]. Each font pixel is `size` world units.
-#[derive(Debug, Clone, PartialEq)]
+/// A line of text in the built-in 5x7 pixel font, or in `font`, centered
+/// on the entity's [`Position`]. Each font pixel is `size` world units.
+#[derive(Clone, PartialEq)]
 pub struct Text {
+    /// The line to draw.
     pub text: String,
+    /// World units per pixel-font pixel.
     pub size: f32,
     /// sRGB, 0..255 per channel, alpha last.
     pub color: [u8; 4],
+    /// A TrueType or OpenType font file, relative to the scene; empty for
+    /// the built-in pixel font.
+    pub font: String,
+}
+// Leaves `font` out of dumps while it's empty, so state hashes from before it existed still match.
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut d = f.debug_struct("Text");
+        d.field("text", &self.text)
+            .field("size", &self.size)
+            .field("color", &self.color);
+        if !self.font.is_empty() {
+            d.field("font", &self.font);
+        }
+        d.finish()
+    }
 }
 impl Component for Text {
     const NAME: &'static str = "Text";

@@ -254,6 +254,11 @@ fn items() -> Vec<Item> {
             checks::png,
         ),
         (
+            "assets.gltf",
+            "glTF 2.0 sample models load",
+            checks::gltf_samples,
+        ),
+        (
             "assets.audio",
             "WAV and OGG files load",
             checks::audio_files,
@@ -277,6 +282,16 @@ fn items() -> Vec<Item> {
             "physics.queries",
             "Raycasts and shape casts return the nearest hit, deterministically",
             checks::queries,
+        ),
+        (
+            "ui.widgets",
+            "Buttons, labels, sliders and lists that work with mouse, keyboard and gamepad",
+            checks::ui_widgets,
+        ),
+        (
+            "ui.fonts",
+            "TTF fonts with fallback for missing characters",
+            checks::ui_fonts,
         ),
         (
             "ui.layout",
@@ -309,6 +324,11 @@ fn items() -> Vec<Item> {
             checks::game_size,
         ),
         (
+            "agent.docs",
+            "Every public API item has docs, and docs/api.md covers every component and command",
+            checks::agent_docs,
+        ),
+        (
             "agent.api_size",
             "docs/api.md, everything an agent reads to write a game, is under 16 KB (about 4,000 tokens)",
             checks::api_size,
@@ -327,6 +347,16 @@ fn items() -> Vec<Item> {
             "agent.rebuild",
             "After a code change, a game rebuilds in under 10 s",
             checks::rebuild,
+        ),
+        (
+            "stability.soak",
+            "A one-hour run keeps memory flat and frame time steady",
+            checks::soak,
+        ),
+        (
+            "stability.gpu_loss",
+            "Losing the GPU or minimizing the window recovers without a crash",
+            checks::gpu_loss,
         ),
         (
             "stability.fuzz",
@@ -442,6 +472,11 @@ fn items() -> Vec<Item> {
             "platform.windows",
             "`noir run` and the exam work on Windows",
             checks::platform,
+        ),
+        (
+            "platform.web",
+            "Games build for the web and run in a browser",
+            checks::platform_web,
         ),
     ] {
         v.push(Item {

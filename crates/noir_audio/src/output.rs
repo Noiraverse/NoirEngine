@@ -10,7 +10,9 @@ use crate::Mixer;
 /// Keeps the sound stream open; sound stops when it's dropped.
 pub struct Output {
     _stream: cpal::Stream,
+    /// The mixer the stream reads from; lock it to play sounds.
     pub mixer: Arc<Mutex<Mixer>>,
+    /// Name of the output device.
     pub device: String,
 }
 
