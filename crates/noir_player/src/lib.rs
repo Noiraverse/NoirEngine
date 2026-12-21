@@ -113,8 +113,19 @@ fn tap_action(x: f64, width: u32) -> &'static str {
 fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     web_sys::console::log_1(&line.into());
-    // shortcut: Android drops stderr, so these lines miss logcat; add android_logger when needed.
-    #[cfg(not(target_arch = "wasm32"))]
+    // Android drops stderr, so lines go to logcat under the tag `noir`.
+    #[cfg(target_os = "android")]
+    if let Ok(text) = std::ffi::CString::new(line) {
+        // SAFETY: both strings are valid and NUL-terminated for the call.
+        unsafe {
+            ndk_sys::__android_log_write(
+                ndk_sys::android_LogPriority::ANDROID_LOG_INFO.0 as i32,
+                c"noir".as_ptr(),
+                text.as_ptr(),
+            );
+        }
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     eprintln!("{line}");
 }
 
@@ -137,11 +148,17 @@ async fn open(window: Arc<Window>) -> Result<Gfx, String> {
         .map_err(|e| e.to_string())?;
     log(&format!("drawing with {}", gpu.adapter_name()));
     let size = window.inner_size();
-    let config = surface
+    let mut config = surface
         .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
         .ok_or("the GPU can't draw into this window")?;
+    // Android and WebGPU canvases often default to a non-sRGB format, which
+    // washes the colors out; draw through an sRGB view of it instead.
+    let srgb = config.format.add_srgb_suffix();
+    if srgb != config.format {
+        config.view_formats.push(srgb);
+    }
     surface.configure(&gpu.device, &config);
-    let renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, srgb);
     Ok(Gfx {
         window,
         surface,
@@ -181,7 +198,10 @@ impl App {
             }
             _ => return,
         };
-        let view = texture.texture.create_view(&Default::default());
+        let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(gfx.config.format.add_srgb_suffix()),
+            ..Default::default()
+        });
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
         let frame = self.game.frame(gfx.config.width, gfx.config.height);
         gfx.renderer

@@ -1009,6 +1009,7 @@ dependencies = [
 name = "noir_player"
 version = "0.0.1"
 dependencies = [
+ "ndk-sys",
  "noir_core",
  "noir_physics",
  "noir_render",

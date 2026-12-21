@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 22/92** (v0.0.19, release build). See [The exam](#the-exam).
+**Exam score: 25/92** (v0.0.20, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -45,7 +45,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 `noir new pong` creates a `pong` folder with a starter `main.scene`. `noir run --scene pong` plays it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
-Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
+Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
 [docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API.
 
@@ -144,7 +144,16 @@ Then serve the `web` folder (for example `python -m http.server -d web`) and ope
 
 Keys R, S and D work as on the desktop. On a touch screen, tap the left, middle or right third of the screen for reverse, spawn and despawn.
 
-On Android the player opens as a native activity and plays the sample. Building an APK needs the Android SDK and NDK; the package settings are in `crates/noir_player/Cargo.toml` for `cargo apk build -p noir_player`.
+On Android the player opens as a native activity, draws with Vulkan and plays the sample. Building it needs the Android SDK, the NDK (r28c works) and `cargo-apk`. cargo-apk only accepts SDK platforms the NDK knows about, so with r28c install platform 35 (the target SDK in `crates/noir_player/Cargo.toml`):
+
+```sh
+cargo install cargo-apk
+rustup target add aarch64-linux-android
+# ANDROID_HOME and ANDROID_NDK_ROOT point at the SDK and NDK; keytool comes from JAVA_HOME.
+cargo apk run -p noir_player --lib --target aarch64-linux-android
+```
+
+The player writes its state hashes to logcat under the tag `noir` (`adb logcat -s noir`).
 
 The physics tests pin one ball-pit hash, which every platform must reproduce. To check it under WebAssembly, run the tests through Node's WASI support:
 
@@ -152,6 +161,8 @@ The physics tests pin one ball-pit hash, which every platform must reproduce. To
 rustup target add wasm32-wasip1
 CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/tools/wasi-run.mjs" cargo test -p noir_physics --target wasm32-wasip1
 ```
+
+On Android, build the test binary with the NDK's clang as the linker (`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`), then push it to `/data/local/tmp` with `adb` and run it there.
 
 ## The exam
 
@@ -170,7 +181,8 @@ cargo run --release -p noir_cli -- exam
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
 | 2d | 0/8 | textures, rotation, tilemaps, animation, camera, particles, lighting, layers |
 | 3d | 0/12 | meshes, PBR, lights, shadows, skybox, instancing, culling, LOD, skinning, post effects, 3D physics, cameras |
-| audio, input, ui, assets | 0/14 | not built yet |
+| audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
+| input, ui, assets | 0/11 | not built yet |
 | scenes | 1/3 | save and load round trip; includes and save games to come |
 | agent | 1/3 | the MCP server; golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |

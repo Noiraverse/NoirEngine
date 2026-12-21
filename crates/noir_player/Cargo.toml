@@ -28,6 +28,7 @@ wgpu = { version = "31.0", features = ["webgl"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
+ndk-sys = "0.6"
 
 [package.metadata.android]
 package = "com.kynthesis.noirengine"
@@ -35,7 +36,7 @@ apk_name = "noirengine"
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
-target_sdk_version = 36
+target_sdk_version = 35
 
 [package.metadata.android.application]
 label = "NoirEngine"
