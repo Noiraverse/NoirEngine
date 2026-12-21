@@ -1,0 +1,208 @@
+noir-scene 1
+# Loop: a kart racer. Drive three laps of the square track.
+# W/Up accelerates, S/Down brakes and reverses, A/D or Left/Right steer.
+# Pass the four gates in order (the posts mark them); grass slows you down.
+clear #8fc0e8
+bind left A Left
+bind right D Right
+bind gas W Up
+bind brake S Down
+
+[camera]
+Camera3d fov=60 far=200
+Orbit follow=kart distance=7 yaw=-90 pitch=18 left= right= up= down=
+[sun]
+Sun x=-0.4 y=-1 z=-0.3 ambient=0.4
+
+[grass]
+Transform scale=160
+Mesh shape=plane color=#4f8a3c
+
+[road0]
+Transform x=-16 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road1]
+Transform x=-16 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road2]
+Transform x=-12 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road3]
+Transform x=-12 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road4]
+Transform x=-8 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road5]
+Transform x=-8 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road6]
+Transform x=-4 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road7]
+Transform x=-4 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road8]
+Transform x=0 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road9]
+Transform x=0 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road10]
+Transform x=4 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road11]
+Transform x=4 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road12]
+Transform x=8 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road13]
+Transform x=8 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road14]
+Transform x=12 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road15]
+Transform x=12 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road16]
+Transform x=16 y=0.02 z=16 scale=4
+Mesh shape=plane color=#55555f
+
+[road17]
+Transform x=16 y=0.02 z=-16 scale=4
+Mesh shape=plane color=#55555f
+
+[road18]
+Transform x=16 y=0.02 z=-12 scale=4
+Mesh shape=plane color=#55555f
+
+[road19]
+Transform x=-16 y=0.02 z=-12 scale=4
+Mesh shape=plane color=#55555f
+
+[road20]
+Transform x=16 y=0.02 z=-8 scale=4
+Mesh shape=plane color=#55555f
+
+[road21]
+Transform x=-16 y=0.02 z=-8 scale=4
+Mesh shape=plane color=#55555f
+
+[road22]
+Transform x=16 y=0.02 z=-4 scale=4
+Mesh shape=plane color=#55555f
+
+[road23]
+Transform x=-16 y=0.02 z=-4 scale=4
+Mesh shape=plane color=#55555f
+
+[road24]
+Transform x=16 y=0.02 z=0 scale=4
+Mesh shape=plane color=#55555f
+
+[road25]
+Transform x=-16 y=0.02 z=0 scale=4
+Mesh shape=plane color=#55555f
+
+[road26]
+Transform x=16 y=0.02 z=4 scale=4
+Mesh shape=plane color=#55555f
+
+[road27]
+Transform x=-16 y=0.02 z=4 scale=4
+Mesh shape=plane color=#55555f
+
+[road28]
+Transform x=16 y=0.02 z=8 scale=4
+Mesh shape=plane color=#55555f
+
+[road29]
+Transform x=-16 y=0.02 z=8 scale=4
+Mesh shape=plane color=#55555f
+
+[road30]
+Transform x=16 y=0.02 z=12 scale=4
+Mesh shape=plane color=#55555f
+
+[road31]
+Transform x=-16 y=0.02 z=12 scale=4
+Mesh shape=plane color=#55555f
+
+[gate0]
+Transform x=16 z=0
+Gate order=0
+
+[post0a]
+Transform x=13.4 y=0.6 z=0 scale=0.4
+Mesh color=#e0a030
+
+[post0b]
+Transform x=18.6 y=0.6 z=0 scale=0.4
+Mesh color=#e0a030
+
+[gate1]
+Transform x=0 z=-16
+Gate order=1
+
+[post1a]
+Transform x=0 y=0.6 z=-18.6 scale=0.4
+Mesh color=#e0a030
+
+[post1b]
+Transform x=0 y=0.6 z=-13.4 scale=0.4
+Mesh color=#e0a030
+
+[gate2]
+Transform x=-16 z=0
+Gate order=2
+
+[post2a]
+Transform x=-18.6 y=0.6 z=0 scale=0.4
+Mesh color=#e0a030
+
+[post2b]
+Transform x=-13.4 y=0.6 z=0 scale=0.4
+Mesh color=#e0a030
+
+[gate3]
+Transform x=0 z=16
+Gate order=3
+
+[post3a]
+Transform x=0 y=0.6 z=13.4 scale=0.4
+Mesh color=#ffffff
+
+[post3b]
+Transform x=0 y=0.6 z=18.6 scale=0.4
+Mesh color=#ffffff
+
+[kart]
+Transform x=-6 y=0.3 z=16 yaw=-90 scale=0.8
+Mesh color=#d04040
+Kart
+
+[laps]
+Anchor x=0 y=0 dx=36 dy=8
+Text text="LAPS 0"
+Counter label="LAPS "
+[banner]
+Anchor x=0.5 y=0.5
+Text text="" size=2

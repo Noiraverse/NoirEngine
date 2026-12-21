@@ -1044,6 +1044,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kart"
+version = "0.1.0"
+dependencies = [
+ "noir_cli",
+ "noir_core",
+ "noir_physics",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2019,6 +2028,15 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platformer"
+version = "0.1.0"
+dependencies = [
+ "noir_cli",
+ "noir_core",
+ "noir_physics",
+]
+
+[[package]]
+name = "platformer_3d"
 version = "0.1.0"
 dependencies = [
  "noir_cli",

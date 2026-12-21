@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.83
+
+Add Loop, a kart racer: three laps of a square track through four gates, with a chase camera behind the kart.
+
 ## v0.0.82
 
 Add Block Hop, a 3D platformer and the first 3D exam game: hop across floating blocks to the gold one, with an orbit camera following the ball.

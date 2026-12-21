@@ -42,11 +42,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 3D games
     (
-        "games.kart",
-        "Kart racer: finish 3 laps",
-        "the 3D renderer and 3D physics",
-    ),
-    (
         "games.arena",
         "FPS arena: clear a wave of bots",
         "the 3D renderer and 3D physics",

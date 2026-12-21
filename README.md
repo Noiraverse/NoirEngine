@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 87/97** (v0.0.82, release build). See [The exam](#the-exam).
+**Exam score: 88/97** (v0.0.83, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -191,7 +191,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)) |
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
 | platform | 2/6 | Windows, and the web build in a headless browser matching native state hashes; Linux, macOS, Android and export to come |
-| games | 9/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). Block Hop, a 3D platformer, passes too. Still to come: a kart racer and an FPS arena |
+| games | 10/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer) and Loop (a kart racer) pass. Still to come: an FPS arena |
 | prod | 1/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git; stability policy, examples and a docs site to come |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](docs/exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.

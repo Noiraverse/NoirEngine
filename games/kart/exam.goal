@@ -1,0 +1,3 @@
+# Three laps done.
+Text Text { text: "FINISH", size: 2.0, color: [255, 255, 255, 255] }
+Counter Counter { value: 3.0, label: "LAPS ", end_at: -1.0, end_text: "" }
