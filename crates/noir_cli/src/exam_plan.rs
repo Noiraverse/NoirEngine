@@ -56,11 +56,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "font loading",
     ),
     // Assets
-    (
-        "assets.png",
-        "PNG images load with clear errors for bad files",
-        "an asset loader",
-    ),
     ("assets.gltf", "glTF 2.0 sample models load", "glTF import"),
     ("assets.audio", "WAV and OGG files load", "audio import"),
     (

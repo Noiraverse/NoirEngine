@@ -224,6 +224,11 @@ fn items() -> Vec<Item> {
             checks::audio_mixing,
         ),
         (
+            "assets.png",
+            "PNG images load with clear errors for bad files",
+            checks::png,
+        ),
+        (
             "physics.sensors",
             "Sensors report touches and don't block",
             checks::sensors,

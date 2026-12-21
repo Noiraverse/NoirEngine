@@ -1254,17 +1254,49 @@ pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<()
     writer.finish().map_err(|e| err(&e))
 }
 
-/// Decodes a PNG into 8-bit RGBA: `(width, height, pixels)`.
+/// The widest or tallest image [`decode_png`] accepts: what WebGL2 GPUs
+/// are sure to support, so a game that loads here loads in a browser too.
+pub const MAX_IMAGE_SIZE: u32 = 4096;
+
+/// Decodes a PNG into 8-bit RGBA: `(width, height, pixels)`. Any PNG color
+/// type and bit depth works; errors say what is wrong with the file.
 pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RenderError> {
     let err = |e: &dyn fmt::Display| RenderError(format!("cannot read PNG: {e}"));
+    if bytes.is_empty() {
+        return Err(RenderError("the file is empty".into()));
+    }
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let kind = if bytes.starts_with(b"\xff\xd8") {
+            "a JPEG"
+        } else if bytes.starts_with(b"GIF8") {
+            "a GIF"
+        } else if bytes.starts_with(b"BM") {
+            "a BMP"
+        } else {
+            "not a PNG"
+        };
+        return Err(RenderError(format!("the file is {kind}; save it as a PNG")));
+    }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().map_err(|e| err(&e))?;
+    decoder.set_transformations(
+        png::Transformations::EXPAND | png::Transformations::ALPHA | png::Transformations::STRIP_16,
+    );
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| err(&format!("{e} (the file may be cut short or damaged)")))?;
+    let (w, h) = (reader.info().width, reader.info().height);
+    if w > MAX_IMAGE_SIZE || h > MAX_IMAGE_SIZE {
+        return Err(RenderError(format!(
+            "the image is {w}x{h}; the limit is {MAX_IMAGE_SIZE} on a side, so split it or scale it down"
+        )));
+    }
     let size = reader
         .output_buffer_size()
         .ok_or_else(|| RenderError("cannot read PNG: image too large".into()))?;
     let mut rgba = vec![0; size];
-    let info = reader.next_frame(&mut rgba).map_err(|e| err(&e))?;
+    let info = reader
+        .next_frame(&mut rgba)
+        .map_err(|e| err(&format!("{e} (the file may be cut short or damaged)")))?;
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
         return Err(RenderError("cannot read PNG: expected 8-bit color".into()));
     }

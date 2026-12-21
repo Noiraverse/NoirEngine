@@ -147,7 +147,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `assets.png` | PNG images load with clear errors for bad files | not built |
+| `assets.png` | PNG images load with clear errors for bad files | pass (a good PNG loads; a renamed JPEG, a cut-off file, an empty file and a 5000-pixel-wide image each stop the load with an error naming the file and the fault) |
 | `assets.gltf` | glTF 2.0 sample models load | not built |
 | `assets.audio` | WAV and OGG files load | not built |
 | `assets.hot_reload` | Images and sounds reload when their files change | not built |

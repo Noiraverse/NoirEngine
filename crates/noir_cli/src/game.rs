@@ -111,6 +111,13 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
                 path.display(),
             ));
         }
+        // Decode images now, so a bad one stops the load with its name instead of drawing blank.
+        if component == "Image" {
+            std::fs::read(dir.join(&file))
+                .map_err(|e| e.to_string())
+                .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
+                .map_err(|e| format!("scene `{}`: image `{file}`: {e}.", path.display()))?;
+        }
     }
     let content = Content::Scene {
         modified: modified(&path),

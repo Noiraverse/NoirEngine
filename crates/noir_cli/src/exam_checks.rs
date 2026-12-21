@@ -3060,6 +3060,81 @@ pub fn rebinding(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Loads a scene whose `Image` is a good PNG, then the same scene with a
+/// JPEG renamed to .png, a cut-off PNG, an empty file and a 5000-pixel-wide
+/// PNG. The good one must load and decode; each bad one must stop the load
+/// with an error naming the file and what is wrong with it.
+pub fn png(_: &Ctx, _: &str) -> Outcome {
+    let dir = temp("png");
+    let img = dir.join("images");
+    let _ = std::fs::create_dir_all(&img);
+    let red = [255, 0, 0, 255].repeat(4);
+    let wide = vec![0u8; 5000 * 4];
+    let setup = noir_render::write_png(&img.join("good.png"), 2, 2, &red)
+        .and_then(|()| noir_render::write_png(&img.join("wide.png"), 5000, 1, &wide))
+        .map_err(|e| e.0)
+        .and_then(|()| {
+            let good = std::fs::read(img.join("good.png")).map_err(|e| e.to_string())?;
+            std::fs::write(img.join("cut.png"), &good[..good.len() / 2])
+                .and_then(|()| {
+                    std::fs::write(img.join("photo.png"), b"\xff\xd8\xff\xe0\x00\x10JFIF\x00")
+                })
+                .and_then(|()| std::fs::write(img.join("empty.png"), b""))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = setup {
+        return fail("", format!("cannot write the test images: {e}"));
+    }
+    let load = |file: &str| {
+        let scene = dir.join("main.scene");
+        std::fs::write(
+            &scene,
+            format!(
+                "noir-scene 1\n[a]\nPosition x=10 y=10\nSprite w=8 h=8\nImage file=images/{file}\n"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        game::read_scene(&scene, 0).map(|_| ())
+    };
+    let good = load("good.png").and_then(|()| {
+        let bytes = std::fs::read(img.join("good.png")).map_err(|e| e.to_string())?;
+        noir_render::decode_png(&bytes).map_err(|e| e.0)
+    });
+    let bad = [
+        ("photo.png", "JPEG"),
+        ("cut.png", "cut short"),
+        ("empty.png", "empty"),
+        ("wide.png", "limit is 4096"),
+    ];
+    let mut wrong = Vec::new();
+    let mut said = Vec::new();
+    for (file, hint) in bad {
+        match load(file) {
+            Ok(()) => wrong.push(format!("{file} loaded")),
+            Err(e) if e.contains(file) && e.contains(hint) => {
+                said.push(e.rsplit(": ").next().unwrap_or("").to_string())
+            }
+            Err(e) => wrong.push(format!(
+                "{file}: \"{e}\" should name the file and say \"{hint}\""
+            )),
+        }
+    }
+    let metric = match &good {
+        Ok((w, h, px)) => format!(
+            "good.png loads as {w}x{h}, first pixel {:?}; bad files say: {}",
+            &px[..4],
+            said.join(" | ")
+        ),
+        Err(e) => format!("good.png fails: {e}"),
+    };
+    match (good, wrong.is_empty()) {
+        (Ok((2, 2, px)), true) if px[..4] == [255, 0, 0, 255] => pass(metric),
+        (Ok(_), true) => fail(metric, "good.png decoded wrong."),
+        (Err(_), _) => fail(metric, "the good PNG should load."),
+        (_, false) => fail(metric, format!("{}.", wrong.join("; "))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
