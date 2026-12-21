@@ -90,6 +90,11 @@ fn items() -> Vec<Item> {
             run: screenshot,
         },
         Item {
+            id: "text.render",
+            title: "Text draws in the built-in font, pixel for pixel",
+            run: text_render,
+        },
+        Item {
             id: "speed.sprites",
             title: "Sprite stress (bunnymark-style): sprites at 60 fps",
             run: sprites,
@@ -342,6 +347,40 @@ fn screenshot(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Renders a score line and counts the pixels in the text color: each lit
+/// font pixel must cover exactly (size x 2)^2 screen pixels.
+fn text_render(_: &Ctx, _: &str) -> Outcome {
+    let mut o = match gpu() {
+        Ok(o) => o,
+        Err(f) => return f,
+    };
+    let scene = "noir-scene 1\n[score]\nPosition x=160 y=90\nText text=\"SCORE 1234 : HI 99\" size=2 color=#ffffff\n";
+    let s = match noir_core::scene::load(scene, &crate::game::registry(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let px = match o.render(&noir_render::scene_frame(&s.world, s.view, s.clear)) {
+        Ok(px) => px,
+        Err(e) => return fail("", e.0),
+    };
+    let white = px
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[..3] == [255, 255, 255])
+        .count() as u32;
+    let want = noir_render::font::lit_pixels("SCORE 1234 : HI 99") * 16;
+    let metric = format!("\"SCORE 1234 : HI 99\": {white} white pixels, font says {want}");
+    if white == want {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "the text drew different pixels than the font defines.",
+        )
+    }
+}
+
 /// Doubles the sprite count until a frame (simulate + draw + GPU finish)
 /// takes longer than 1/60 s; reports the largest count that kept up.
 fn sprites(_: &Ctx, _: &str) -> Outcome {
@@ -534,7 +573,7 @@ mod tests {
         let pong = game_item(&ctx, "games.pong").reason.unwrap();
         assert!(pong.contains("nowhere") && pong.contains("pong"), "{pong}");
         let ids: Vec<_> = items().iter().map(|i| i.id).collect();
-        assert_eq!(ids.len(), 17);
+        assert_eq!(ids.len(), 18);
         assert!(ids.contains(&"games.pong"));
     }
 }

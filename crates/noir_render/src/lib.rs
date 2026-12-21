@@ -12,9 +12,10 @@ use std::path::Path;
 
 use bytemuck::{Pod, Zeroable};
 use noir_core::World;
-use noir_core::components::Sprite as SpriteComponent;
+use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
 
+pub mod font;
 pub use wgpu;
 
 /// Color format of offscreen renders and screenshots.
@@ -132,7 +133,7 @@ pub fn linear(c: [u8; 4]) -> [f32; 4] {
 /// Builds the frame for a scene: every entity with a [`Position`] and a
 /// [`Sprite`], in entity order, centered on its position.
 pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
-    let sprites = world
+    let mut sprites = world
         .query::<SpriteComponent>()
         .into_iter()
         .filter_map(|(e, s)| {
@@ -143,7 +144,18 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
                 linear(s.color),
             ))
         })
-        .collect();
+        .collect::<Vec<_>>();
+    // Text draws over sprites.
+    for (e, t) in world.query::<TextComponent>() {
+        if let Some(p) = world.get::<Position>(e) {
+            sprites.extend(font::text_sprites(
+                &t.text,
+                [p.x, p.y],
+                t.size,
+                linear(t.color),
+            ));
+        }
+    }
     Frame {
         clear: linear(clear),
         camera: Camera2d {

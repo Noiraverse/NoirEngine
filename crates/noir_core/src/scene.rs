@@ -25,7 +25,7 @@
 
 use std::fmt;
 
-use crate::components::{Name, Position, Sprite, Velocity};
+use crate::components::{Name, Position, Sprite, Text, Velocity};
 use crate::{Component, Entity, FIXED_DT, World};
 
 pub const HEADER: &str = "noir-scene 1";
@@ -158,6 +158,23 @@ impl SceneComponent for Velocity {
     }
 }
 
+impl SceneComponent for Text {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Text {
+            text: f.text("text", None)?,
+            size: f.f32("size", Some(1.0))?,
+            color: f.color("color", Some([255; 4]))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("text", self.text.clone()),
+            ("size", self.size.to_string()),
+            ("color", color_text(self.color)),
+        ]
+    }
+}
+
 impl SceneComponent for Sprite {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Sprite {
@@ -213,7 +230,8 @@ impl Registry {
         };
         r.register::<Position>()
             .register::<Velocity>()
-            .register::<Sprite>();
+            .register::<Sprite>()
+            .register::<Text>();
         r
     }
 
@@ -253,7 +271,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
         view: DEFAULT_VIEW,
         clear: DEFAULT_CLEAR,
     };
-    let mut current: Option<(Entity, Vec<&str>)> = None;
+    let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: Vec<String> = Vec::new();
     let mut header = false;
     for (i, raw) in text.lines().enumerate() {
@@ -292,9 +310,9 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             current = Some((e, Vec::new()));
             continue;
         }
-        let mut words = line.split_whitespace();
-        let word = words.next().expect("line is not empty");
-        let rest: Vec<&str> = words.collect();
+        let tokens = tokenize(line).map_err(err)?;
+        let word = tokens[0].as_str();
+        let rest: Vec<&str> = tokens[1..].iter().map(String::as_str).collect();
         let Some((e, seen)) = &mut current else {
             match (word, rest.as_slice()) {
                 ("view", [w, h]) => {
@@ -333,10 +351,10 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
                     registry.names().join(", ")
                 ))
             })?;
-        if seen.contains(&word) {
+        if seen.contains(&entry.name) {
             return Err(err(format!("`{word}` appears twice on this entity.")));
         }
-        seen.push(word);
+        seen.push(entry.name);
         let mut pairs = Vec::new();
         for kv in rest {
             let (k, v) = kv
@@ -379,13 +397,52 @@ pub fn save(scene: &Scene, registry: &Registry) -> String {
             if let Some(fields) = (entry.write)(&scene.world, e) {
                 let kv: Vec<String> = fields
                     .into_iter()
-                    .map(|(k, v)| format!("{k}={v}"))
+                    .map(|(k, v)| format!("{k}={}", quote(&v)))
                     .collect();
                 out += &format!("{} {}\n", entry.name, kv.join(" ")).replace(" \n", "\n");
             }
         }
     }
     out
+}
+
+/// Splits a line on whitespace; `"..."` keeps spaces, with `\"` and `\\`
+/// inside.
+fn tokenize(line: &str) -> Result<Vec<String>, String> {
+    let (mut out, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => (quoted, any) = (!quoted, true),
+            '\\' if quoted => cur.push(chars.next().ok_or("a line can't end with `\\`.")?),
+            c if c.is_whitespace() && !quoted => {
+                if any || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                any = false;
+            }
+            c => cur.push(c),
+        }
+    }
+    if quoted {
+        return Err("a `\"` is never closed on this line.".into());
+    }
+    if any || !cur.is_empty() {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+/// Quotes a value when it needs it to survive [`tokenize`].
+fn quote(v: &str) -> String {
+    if !v.is_empty()
+        && !v
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\\')
+    {
+        return v.to_string();
+    }
+    format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The entity whose scene id is `id`.
@@ -411,6 +468,7 @@ pub fn motion(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::Text;
 
     const TEXT: &str = "noir-scene 1
 # a comment
@@ -465,6 +523,32 @@ Sprite w=160 h=2
         assert!(e("noir-scene 1\n[a]\nSprite w=1 h=1 color=red").contains("#ff8800"));
         assert!(e("noir-scene 1\nPosition x=1").contains("not a setting"));
         assert!(e("noir-scene 1\n[a]\nPosition\nPosition").contains("appears twice"));
+    }
+
+    #[test]
+    fn quoted_text_keeps_spaces_and_round_trips() {
+        let reg = Registry::new();
+        let t = "noir-scene 1\n[score]\nPosition x=160 y=10\nText text=\"P1 0 - 0 P2\" size=2\n\n[odd]\nText text=\"say \\\"hi\\\" \\\\\" color=#ff0000\n";
+        let s = load(t, &reg, 0).unwrap();
+        let text = |id| {
+            s.world
+                .get::<Text>(find(&s.world, id).unwrap())
+                .unwrap()
+                .text
+                .clone()
+        };
+        assert_eq!(text("score"), "P1 0 - 0 P2");
+        assert_eq!(text("odd"), "say \"hi\" \\");
+        let saved = save(&s, &reg);
+        assert_eq!(save(&load(&saved, &reg, 0).unwrap(), &reg), saved);
+        let err = load("noir-scene 1\n[a]\nText text=\"open", &reg, 0)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            err.contains("line 3") && err.contains("never closed"),
+            "{err}"
+        );
     }
 
     #[test]

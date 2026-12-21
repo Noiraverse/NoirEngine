@@ -42,6 +42,9 @@ Sprite w=4 h=28 color=#ffffff
 | `Position` | `x`, `y`: center, in world units | 0 |
 | `Velocity` | `x`, `y`: units per second | 0 |
 | `Sprite` | `w`, `h`: size; `color`: `#rrggbb` or `#rrggbbaa` (sRGB) | `w` and `h` are required; `color` is white |
+| `Text` | `text`: in quotes when it has spaces, e.g. `text="SCORE 0"`; `size`: world units per font pixel; `color` | `text` is required; `size` 1; white |
+
+Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`. Each character is 6 font pixels wide, including the gap. It covers digits, A to Z (lower case draws as upper case) and common punctuation. A character the font lacks draws as a hollow box. Text draws over sprites. In a quoted value, write `\"` for a quote and `\\` for a backslash.
 
 Each entity also gets a `Name` with its id.
 
@@ -81,4 +84,4 @@ A custom component implements `Component` (a `NAME` and `Debug`) and `SceneCompo
 
 ## Not yet
 
-These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), text, audio, rotated sprites.
+These are on the exam's to-do list: game logic in scenes (actions and input for your own systems), audio, rotated sprites.

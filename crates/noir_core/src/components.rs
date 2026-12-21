@@ -37,6 +37,19 @@ impl Component for Sprite {
     const NAME: &'static str = "Sprite";
 }
 
+/// A line of text in the built-in 5x7 pixel font, centered on the
+/// entity's [`Position`]. Each font pixel is `size` world units.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Text {
+    pub text: String,
+    pub size: f32,
+    /// sRGB, 0..255 per channel, alpha last.
+    pub color: [u8; 4],
+}
+impl Component for Text {
+    const NAME: &'static str = "Text";
+}
+
 /// The stable id an entity has in its scene file, such as `paddle_left`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name(pub String);

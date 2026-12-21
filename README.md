@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 9/17** (v0.0.12, release build). See [The exam](#the-exam).
+**Exam score: 10/18** (v0.0.14, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -140,6 +140,7 @@ cargo run --release -p noir_cli -- exam
 |---|---|---|
 | Core | determinism, replay, control channel, screenshots | 4/4 pass |
 | Speed | sprite stress test, which must hold 10,000 sprites at 60 fps | pass: 64,000 to 128,000 on an RTX 4070 Ti SUPER, depending on the run |
+| Text | a score line drawn in the built-in font must light exactly the pixels the font defines | pass |
 | Physics | box stack, pyramid, ball pit, determinism | 4/4 pass; the ball pit gives the same state hash on Windows and Linux |
 | Games | Pong, Flappy-style, Breakout, runner, Space Invaders-style, Frogger-style, Asteroids-style, platformer | 0/8, no game projects yet |
 
