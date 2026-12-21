@@ -51,8 +51,8 @@ Commands:
   run    Run a scene file, or the built-in bouncing-boxes sample
   new    Create a game folder NAME with a starter main.scene
   export Build GAME (a game folder) in release mode and copy what a player
-         needs into DIR (default GAME/dist): the executable, main.scene and
-         sounds/
+         needs into DIR (default GAME/dist): the executable, its .scene
+         files and sounds/
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
@@ -812,7 +812,16 @@ fn export_game(args: &[String]) -> ExitCode {
     };
     let copied = fs::create_dir_all(&out)
         .and_then(|()| fs::copy(&exe, out.join(exe.file_name().unwrap_or_default())))
-        .and_then(|_| fs::copy(game.join("main.scene"), out.join("main.scene")))
+        .and_then(|_| {
+            // Every top-level scene, so files that main.scene includes come along.
+            for f in fs::read_dir(&game)?.flatten() {
+                let p = f.path();
+                if p.extension().is_some_and(|x| x == "scene") {
+                    fs::copy(&p, out.join(f.file_name()))?;
+                }
+            }
+            Ok(())
+        })
         .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")))
         .and_then(|()| copy_dir(&game.join("levels"), &out.join("levels")))
         .and_then(|()| copy_dir(&game.join("images"), &out.join("images")))

@@ -58,9 +58,13 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
             path.display()
         )
     })?;
-    let mut s = scene::load(&text, &registry(), seed)
-        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));
+    let include = |file: &str| {
+        std::fs::read_to_string(dir.join(file))
+            .map_err(|e| format!("cannot read it next to the scene ({e})"))
+    };
+    let mut s = scene::load_with(&text, &registry(), seed, &include)
+        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
     let images = s

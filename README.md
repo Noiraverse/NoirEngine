@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 64/97** (v0.0.62, release build). See [The exam](#the-exam).
+**Exam score: 65/97** (v0.0.63, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -184,7 +184,7 @@ cargo run --release -p noir_cli -- exam
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |
 | ui, assets | 0/7 | not built yet |
-| scenes | 2/3 | save and load round trip, and mid-play save games; includes to come |
+| scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 4/6 | the MCP server, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)); golden images and docs coverage to come |
 | stability | 1/3 | 20,000 mutated files without a panic; soak test and GPU loss to come |
 | platform | 1/6 | Windows; Linux, macOS, web, Android and export to come |

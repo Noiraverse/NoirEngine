@@ -229,6 +229,11 @@ fn items() -> Vec<Item> {
             checks::round_trip,
         ),
         (
+            "scenes.prefabs",
+            "A scene can include another scene and override fields",
+            checks::prefabs,
+        ),
+        (
             "scenes.save_game",
             "A running game saves and loads mid-play, and the hash matches",
             checks::save_game,

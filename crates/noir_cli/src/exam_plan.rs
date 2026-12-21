@@ -84,11 +84,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "asset hot reload",
     ),
     // Scenes
-    (
-        "scenes.prefabs",
-        "A scene can include another scene and override fields",
-        "scene includes",
-    ),
     // Agent tooling
     (
         "agent.golden_images",

@@ -2727,6 +2727,82 @@ pub fn save_game(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Writes an enemy prefab, a boss prefab that includes the enemy and
+/// overrides it, and a main scene that includes both, overriding single
+/// fields. Every entity must get the prefab's fields except the ones it
+/// overrides, and a scene that includes itself, or a missing file, must
+/// fail with an error rather than hang or crash.
+pub fn prefabs(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::{Position, Sprite, Velocity};
+    let dir = temp("prefabs");
+    let files = [
+        (
+            "enemy.scene",
+            "noir-scene 1\n[enemy]\nPosition x=0 y=0\nVelocity x=-20 y=0\nSprite w=8 h=8 color=#ff0000\n",
+        ),
+        (
+            "boss.scene",
+            "noir-scene 1\n[boss]\ninclude enemy.scene\nSprite w=24 h=24\n",
+        ),
+        (
+            "main.scene",
+            "noir-scene 1\n[a]\ninclude enemy.scene\nPosition x=100 y=50\n[b]\ninclude enemy.scene\nPosition x=140 y=50\nSprite color=#00ff00\n[c]\ninclude boss.scene\nPosition x=200 y=90\nVelocity x=-5\n",
+        ),
+        ("loop.scene", "noir-scene 1\n[x]\ninclude loop.scene\n"),
+        (
+            "missing.scene",
+            "noir-scene 1\n[x]\ninclude nowhere.scene\n",
+        ),
+    ];
+    for (name, text) in files {
+        if let Err(e) = std::fs::write(dir.join(name), text) {
+            return fail("", format!("cannot write a temp scene: {e}"));
+        }
+    }
+    let world = match game::read_scene(&dir.join("main.scene"), 0) {
+        Ok((_, w)) => w,
+        Err(e) => return fail("", e),
+    };
+    let get = |id: &str| {
+        let e = scene::find(&world, id)?;
+        Some((
+            *world.get::<Position>(e)?,
+            *world.get::<Velocity>(e)?,
+            *world.get::<Sprite>(e)?,
+        ))
+    };
+    let red = [255, 0, 0, 255];
+    let want = [
+        ("a", (100.0, 50.0), (-20.0, 0.0), (8.0, red)),
+        ("b", (140.0, 50.0), (-20.0, 0.0), (8.0, [0, 255, 0, 255])),
+        ("c", (200.0, 90.0), (-5.0, 0.0), (24.0, red)),
+    ];
+    let mut wrong = Vec::new();
+    for (id, (x, y), (vx, vy), (size, color)) in want {
+        match get(id) {
+            Some((p, v, s))
+                if (p.x, p.y, v.x, v.y, s.w, s.h, s.color) == (x, y, vx, vy, size, size, color) => {
+            }
+            got => wrong.push(format!("{id} is {got:?}")),
+        }
+    }
+    let looped = game::read_scene(&dir.join("loop.scene"), 0).err();
+    let missing = game::read_scene(&dir.join("missing.scene"), 0).err();
+    let metric = format!(
+        "3 entities from 2 prefabs (one nested), {} wrong; self-include: {}; missing file: {}",
+        wrong.len(),
+        looped.as_deref().unwrap_or("loaded!"),
+        missing.as_deref().unwrap_or("loaded!"),
+    );
+    if !wrong.is_empty() {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    } else if looped.is_none() || missing.is_none() {
+        fail(metric, "a bad include should be an error.")
+    } else {
+        pass(metric)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

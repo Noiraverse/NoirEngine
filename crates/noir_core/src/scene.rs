@@ -435,6 +435,37 @@ pub const DEFAULT_CLEAR: [u8; 4] = [16, 16, 24, 255];
 
 /// Parses `text` into a fresh world seeded with `seed`.
 pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneError> {
+    load_with(text, registry, seed, &|_| {
+        Err("this scene was loaded from text, so it can't include files.".into())
+    })
+}
+
+/// Like [`load`], with `include` giving the text of a file that an
+/// `include FILE` line names (relative to the scene).
+pub fn load_with(
+    text: &str,
+    registry: &Registry,
+    seed: u64,
+    include: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<Scene, SceneError> {
+    load_inner(text, registry, seed, include, &[]).map(|(s, _)| s)
+}
+
+/// Each component of a scene's first entity, with the fields its lines
+/// gave (after merging over an include): what including that scene copies.
+type Prefab = Vec<(&'static str, Vec<(String, String)>)>;
+
+/// How deep includes may nest.
+const MAX_INCLUDE_DEPTH: usize = 8;
+
+fn load_inner(
+    text: &str,
+    registry: &Registry,
+    seed: u64,
+    include: &dyn Fn(&str) -> Result<String, String>,
+    // The files being included, outermost first, to catch a loop.
+    chain: &[&str],
+) -> Result<(Scene, Prefab), SceneError> {
     let mut scene = Scene {
         world: World::new(seed),
         view: DEFAULT_VIEW,
@@ -444,6 +475,9 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: Vec<String> = Vec::new();
     let mut header = false;
+    // Components the current entity got from `include`, for overrides to merge into.
+    let mut base: Prefab = Vec::new();
+    let mut first: Prefab = Vec::new();
     // From a `save` line: the live entities to fill, in index order.
     let mut saved: Option<std::collections::VecDeque<Entity>> = None;
     let mut states: Vec<(usize, &State, &str)> = Vec::new();
@@ -478,6 +512,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             if id == "~" && saved.is_some() {
                 let e = next(&mut saved, &mut scene.world)?;
                 current = Some((e, Vec::new()));
+                base.clear();
                 continue;
             }
             if id.is_empty()
@@ -494,6 +529,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             let e = next(&mut saved, &mut scene.world)?;
             scene.world.insert(e, Name(id.to_string()));
             current = Some((e, Vec::new()));
+            base.clear();
             continue;
         }
         let tokens = tokenize(line).map_err(err)?;
@@ -599,6 +635,50 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             }
             continue;
         };
+        if word == "include" {
+            let [file] = rest.as_slice() else {
+                return Err(err(
+                    "`include` takes one file, e.g. `include enemy.scene`.".into()
+                ));
+            };
+            if !seen.is_empty() || !base.is_empty() {
+                return Err(err("`include` must be the first line of an entity.".into()));
+            }
+            let mut chain = chain.to_vec();
+            chain.push(file);
+            if chain[..chain.len() - 1].contains(file) {
+                return Err(err(format!("includes loop: {}.", chain.join(" includes "))));
+            }
+            if chain.len() > MAX_INCLUDE_DEPTH {
+                return Err(err(format!(
+                    "includes nest deeper than {MAX_INCLUDE_DEPTH}."
+                )));
+            }
+            let text = include(file).map_err(|m| err(format!("include `{file}`: {m}")))?;
+            let (prefab, parts) = load_inner(&text, registry, 0, include, &chain)
+                .map_err(|m| err(format!("in `{file}`, {m}")))?;
+            if prefab.world.entities().is_empty() {
+                return Err(err(format!("`{file}` has no entity to include.")));
+            }
+            for (name, pairs) in parts {
+                let entry = registry
+                    .entries
+                    .iter()
+                    .find(|en| en.name == name)
+                    .expect("it loaded");
+                let mut f = Fields {
+                    used: vec![false; pairs.len()],
+                    pairs: pairs.clone(),
+                };
+                (entry.load)(&mut scene.world, *e, &mut f)
+                    .map_err(|m| err(format!("{name}: {m}")))?;
+                if ids.len() + usize::from(saved.is_some()) <= 1 {
+                    first.push((name, pairs.clone()));
+                }
+                base.push((name, pairs));
+            }
+            continue;
+        }
         let entry = registry
             .entries
             .iter()
@@ -623,6 +703,20 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             }
             pairs.push((k.to_string(), v.to_string()));
         }
+        // Over an included component: its fields, with these replacing the ones they name.
+        if let Some((_, inherited)) = base.iter().find(|(n, _)| *n == entry.name) {
+            let mine = std::mem::take(&mut pairs);
+            pairs = inherited
+                .iter()
+                .filter(|(k, _)| !mine.iter().any(|(m, _)| m == k))
+                .cloned()
+                .collect();
+            pairs.extend(mine);
+        }
+        if ids.len() + usize::from(saved.is_some()) <= 1 {
+            first.retain(|(n, _)| *n != entry.name);
+            first.push((entry.name, pairs.clone()));
+        }
         let used = vec![false; pairs.len()];
         let mut fields = Fields { pairs, used };
         (entry.load)(&mut scene.world, *e, &mut fields).map_err(|m| err(format!("{word}: {m}")))?;
@@ -646,7 +740,7 @@ pub fn load(text: &str, registry: &Registry, seed: u64) -> Result<Scene, SceneEr
             message: format!("state {}: {message}", s.name),
         })?;
     }
-    Ok(scene)
+    Ok((scene, first))
 }
 
 /// Writes the whole running world as scene text: every live entity, named
