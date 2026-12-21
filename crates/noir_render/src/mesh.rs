@@ -28,6 +28,8 @@ pub struct MeshInstance {
     pub rot: [f32; 3],
     /// Linear RGBA.
     pub color: [f32; 4],
+    /// Metallic and roughness; below 0 uses the mesh's own.
+    pub pbr: [f32; 2],
 }
 
 /// What the 3D pass draws, under the frame's sprites.
@@ -46,6 +48,8 @@ pub struct Frame3d {
     /// What shows behind the meshes and lights them; `None` keeps the
     /// frame's clear color and white ambient light.
     pub sky: Option<Sky>,
+    /// The camera position, for specular light.
+    pub eye: [f32; 3],
     /// HDR, bloom, tone mapping and MSAA, when the scene asks for them.
     pub post: Option<crate::post::Post>,
 }
@@ -76,6 +80,8 @@ pub(crate) struct Vertex {
     pub(crate) normal: [f32; 3],
     /// Linear RGB, multiplied by the instance color: a glTF material's base color.
     pub(crate) color: [f32; 3],
+    /// Metallic and roughness, unless the instance sets its own.
+    pub(crate) mr: [f32; 2],
 }
 
 #[repr(C)]
@@ -84,6 +90,7 @@ struct Instance {
     at: [f32; 4],
     rot: [f32; 3],
     color: [f32; 4],
+    pbr: [f32; 2],
 }
 
 /// The most point and spot lights a frame draws with.
@@ -438,7 +445,7 @@ impl MeshPass {
                     cascades: s.map_or([[[0.0; 4]; 4]; CASCADES], |s| s.view_proj),
                     splits: s.map_or([0.0; 4], |s| [s.splits[0], s.splits[1], s.splits[2], 1.0]),
                     texel: s.map_or([0.0; 4], |s| [s.texel[0], s.texel[1], s.texel[2], 0.0]),
-                    eye: s.map_or([0.0; 4], |s| [s.eye[0], s.eye[1], s.eye[2], 1.0]),
+                    eye: [frame.eye[0], frame.eye[1], frame.eye[2], 1.0],
                     inv_view_proj: glam::Mat4::from_cols_array_2d(&frame.view_proj)
                         .inverse()
                         .to_cols_array_2d(),
@@ -473,6 +480,7 @@ impl MeshPass {
                 at: i.at,
                 rot: i.rot,
                 color: i.color,
+                pbr: i.pbr,
             })
             .collect();
         if data.len() as u64 > self.capacity {
@@ -708,10 +716,10 @@ fn scene_pipelines(
     (mesh, sky)
 }
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3];
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4];
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3, 8 => Float32x2];
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2];
 
 fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     [
@@ -857,6 +865,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         pos,
                         normal: n,
                         color: [1.0; 3],
+                        mr: [0.0, 1.0],
                     });
                 }
                 i.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -868,12 +877,13 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     pos: [x, 0.0, z],
                     normal: [0.0, 1.0, 0.0],
                     color: [1.0; 3],
+                    mr: [0.0, 1.0],
                 });
             }
             i.extend([0, 1, 2, 0, 2, 3]);
         }
         "sphere" => {
-            let (rings, segs) = (12u32, 24u32);
+            let (rings, segs) = (32u32, 64u32);
             for r in 0..=rings {
                 let phi = std::f32::consts::PI * r as f32 / rings as f32;
                 for s in 0..=segs {
@@ -883,6 +893,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         pos: n.map(|c| c * 0.5),
                         normal: n,
                         color: [1.0; 3],
+                        mr: [0.0, 1.0],
                     });
                 }
             }

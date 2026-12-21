@@ -38,6 +38,10 @@ pub struct Mesh {
     pub file: String,
     /// sRGB, 0..255 per channel, alpha last.
     pub color: [u8; 4],
+    /// glTF metallic-roughness material, 0..1 each; `None` uses the
+    /// model's own, or 0 and 1 (a rough non-metal) for built-in shapes.
+    pub metallic: Option<f32>,
+    pub roughness: Option<f32>,
 }
 
 impl Component for Mesh {
@@ -50,14 +54,25 @@ impl SceneComponent for Mesh {
             shape: f.text("shape", Some("cube"))?,
             file: f.text("file", Some(""))?,
             color: f.color("color", Some([255; 4]))?,
+            metallic: f
+                .has("metallic")
+                .then(|| f.f32("metallic", None))
+                .transpose()?,
+            roughness: f
+                .has("roughness")
+                .then(|| f.f32("roughness", None))
+                .transpose()?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut v = vec![
             ("shape", self.shape.clone()),
             ("file", self.file.clone()),
             ("color", color_text(self.color)),
-        ]
+        ];
+        v.extend(self.metallic.map(|m| ("metallic", m.to_string())));
+        v.extend(self.roughness.map(|r| ("roughness", r.to_string())));
+        v
     }
 }
 

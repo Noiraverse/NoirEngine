@@ -309,6 +309,11 @@ fn items() -> Vec<Item> {
             checks::post,
         ),
         (
+            "3d.pbr",
+            "Metallic-roughness PBR materials match the glTF spec's BRDF, as the sample viewer implements it, within a small tolerance",
+            checks::pbr,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

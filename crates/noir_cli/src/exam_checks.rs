@@ -1178,6 +1178,8 @@ pub fn instancing(_: &Ctx, _: &str) -> Outcome {
                     shape: "cube".into(),
                     file: String::new(),
                     color: [90 + (c % 160) as u8, 120, 90 + (r % 160) as u8, 255],
+                    metallic: None,
+                    roughness: None,
                 },
             );
         }
@@ -1559,6 +1561,8 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
                 shape: "cube".into(),
                 file: String::new(),
                 color: [200, 200, 200, 255],
+                metallic: None,
+                roughness: None,
             },
         );
     }
@@ -1841,6 +1845,148 @@ pub fn post(_: &Ctx, _: &str) -> Outcome {
         pass(metric)
     } else {
         fail(metric, problems.join("; "))
+    }
+}
+
+/// The glTF metallic-roughness BRDF (spec appendix B, as the Khronos
+/// sample viewer implements it), times pi and N.L to match the engine's
+/// light units. Linear RGB.
+fn gltf_brdf(
+    n: [f32; 3],
+    v: [f32; 3],
+    l: [f32; 3],
+    base: [f32; 3],
+    metallic: f32,
+    roughness: f32,
+) -> [f32; 3] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let norm = |a: [f32; 3]| {
+        let len = dot(a, a).sqrt();
+        a.map(|c| c / len)
+    };
+    let h = norm([l[0] + v[0], l[1] + v[1], l[2] + v[2]]);
+    let (n_l, n_v, n_h, v_h) = (
+        dot(n, l).max(0.0),
+        dot(n, v).max(1e-4),
+        dot(n, h).max(0.0),
+        dot(v, h).max(0.0),
+    );
+    let a2 = (roughness * roughness).powi(2);
+    let k = n_h * n_h * (a2 - 1.0) + 1.0;
+    let d = a2 / (std::f32::consts::PI * k * k);
+    let vis = 0.5
+        / (n_l * (n_v * n_v * (1.0 - a2) + a2).sqrt() + n_v * (n_l * n_l * (1.0 - a2) + a2).sqrt());
+    std::array::from_fn(|i| {
+        let f0 = 0.04 + (base[i] - 0.04) * metallic;
+        let f = f0 + (1.0 - f0) * (1.0 - v_h).powi(5);
+        ((1.0 - f) * base[i] * (1.0 - metallic) + std::f32::consts::PI * f * d * vis) * n_l
+    })
+}
+
+/// Four gold-colored spheres (plastic and metal, glossy and rough) under
+/// the sun alone. At 15 points on each, the rendered pixel is compared
+/// with the glTF BRDF computed here on the CPU.
+pub fn pbr(_: &Ctx, _: &str) -> Outcome {
+    let materials = [(0.0, 0.35), (0.0, 0.8), (1.0, 0.35), (1.0, 0.8)];
+    let xs = [-3.3f32, -1.1, 1.1, 3.3];
+    let mut text = String::from(
+        "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=9\n\
+         [sun]\nSun x=-0.4 y=-0.5 z=-1 ambient=0 shadows=false\n",
+    );
+    for (i, (x, (m, r))) in xs.iter().zip(materials).enumerate() {
+        text += &format!(
+            "[s{i}]\nTransform x={x} scale=2\nMesh shape=sphere color=#e0a040 metallic={m} roughness={r}\n"
+        );
+    }
+    let s = match scene::load(&text, &game::registry(), 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    let frame = noir_render::scene_frame(&s.world, s.view, s.clear);
+    let Some(m) = frame.scene3d.as_ref().map(|f| f.view_proj) else {
+        return fail("", "the scene drew no 3D frame.");
+    };
+    let px = match noir_render::Offscreen::new(640, 360).and_then(|mut o| o.render(&frame)) {
+        Ok(px) => px,
+        Err(e) => return fail("", e.0),
+    };
+    let base = noir_render::linear([0xe0, 0xa0, 0x40, 255]);
+    let base = [base[0], base[1], base[2]];
+    let sun = {
+        let l = [0.4f32, 0.5, 1.0];
+        let len = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
+        l.map(|c| c / len)
+    };
+    let srgb = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let e = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        e * 255.0
+    };
+    let mut report = Vec::new();
+    let (mut worst_mean, mut worst) = (0.0f32, 0.0f32);
+    for (&cx, (metal, rough)) in xs.iter().zip(materials) {
+        let (mut sum, mut max, mut count) = (0.0f32, 0.0f32, 0);
+        for sx in [-0.6f32, -0.3, 0.0, 0.3, 0.6] {
+            for sy in [-0.5f32, 0.0, 0.5] {
+                // The pixel showing this point of the sphere...
+                let len = (sx * sx + sy * sy + 1.0).sqrt();
+                let q = [cx + sx / len, sy / len, 1.0 / len];
+                let c: Vec<f32> = (0..4)
+                    .map(|r| m[0][r] * q[0] + m[1][r] * q[1] + m[2][r] * q[2] + m[3][r])
+                    .collect();
+                let (x, y) = (
+                    ((c[0] / c[3] * 0.5 + 0.5) * 640.0) as usize,
+                    ((0.5 - c[1] / c[3] * 0.5) * 360.0) as usize,
+                );
+                let got = &px[(y * 640 + x) * 4..][..3];
+                // ...and the exact point its center sees: the camera ray through it, hitting the sphere.
+                let tan = 30.0f32.to_radians().tan();
+                let ray = [
+                    ((x as f32 + 0.5) / 320.0 - 1.0) * tan * 640.0 / 360.0,
+                    (1.0 - (y as f32 + 0.5) / 180.0) * tan,
+                    -1.0,
+                ];
+                let ray_len = (ray[0] * ray[0] + ray[1] * ray[1] + 1.0).sqrt();
+                let v = ray.map(|c| -c / ray_len);
+                // Camera relative to the sphere's center; the ray is -v.
+                let o = [-cx, 0.0, 9.0];
+                let b = o[0] * v[0] + o[1] * v[1] + o[2] * v[2];
+                let t = b
+                    - (b * b - (o[0] * o[0] + o[1] * o[1] + o[2] * o[2] - 1.0))
+                        .max(0.0)
+                        .sqrt();
+                let n = [o[0] - v[0] * t, o[1] - v[1] * t, o[2] - v[2] * t];
+                let want = gltf_brdf(n, v, sun, base, metal, rough).map(srgb);
+                for (g, w) in got.iter().zip(want) {
+                    let e = (f32::from(*g) - w).abs();
+                    sum += e;
+                    max = max.max(e);
+                    count += 1;
+                }
+            }
+        }
+        let mean = sum / count as f32;
+        worst_mean = worst_mean.max(mean);
+        worst = worst.max(max);
+        report.push(format!(
+            "metallic {metal} roughness {rough}: mean error {mean:.1}, worst {max:.0}"
+        ));
+    }
+    let metric = format!(
+        "against the glTF BRDF on the CPU, in 0-255 sRGB steps: {}",
+        report.join("; ")
+    );
+    if worst_mean <= 1.0 && worst <= 4.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "the shader's BRDF should match the glTF spec's to within 1 step on average and 4 at worst.",
+        )
     }
 }
 

@@ -63,11 +63,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 3D
     (
-        "3d.pbr",
-        "Metallic-roughness PBR materials match the glTF sample viewer within a small tolerance",
-        "PBR shading",
-    ),
-    (
         "3d.skinning",
         "A skinned glTF character plays its animations",
         "skeletal animation",

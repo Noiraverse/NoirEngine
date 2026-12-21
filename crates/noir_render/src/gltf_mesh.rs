@@ -48,13 +48,16 @@ pub(crate) fn load(path: &Path) -> Result<(Vec<Vertex>, Vec<u32>), String> {
                 let normals: Vec<[f32; 3]> = reader
                     .read_normals()
                     .map_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()], Iterator::collect);
-                let [r, g, b, _] = prim.material().pbr_metallic_roughness().base_color_factor();
+                let pbr = prim.material().pbr_metallic_roughness();
+                let [r, g, b, _] = pbr.base_color_factor();
+                let mr = [pbr.metallic_factor(), pbr.roughness_factor()];
                 let base = vertices.len() as u32;
                 for (p, n) in positions.iter().zip(&normals) {
                     vertices.push(Vertex {
                         pos: world.transform_point3(Vec3::from(*p)).into(),
                         normal: (normal_m * Vec3::from(*n)).normalize_or_zero().into(),
                         color: [r, g, b],
+                        mr,
                     });
                 }
                 match reader.read_indices() {

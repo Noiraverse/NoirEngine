@@ -328,6 +328,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             at: [t.x, t.y, t.z, t.scale],
             rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
             color: linear(m.color),
+            pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
         });
     });
     let meshes = keys
@@ -360,6 +361,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         light: [toward.x, toward.y, toward.z, sun.ambient],
         lights,
         shadows,
+        eye: [cam.x, cam.y, cam.z],
         sky,
         post: world
             .query::<Post>()

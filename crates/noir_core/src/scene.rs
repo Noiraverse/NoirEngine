@@ -58,6 +58,11 @@ impl Fields {
         Some(&self.pairs[i].1)
     }
 
+    /// Whether the line sets `key`, for fields that are optional with no default.
+    pub fn has(&self, key: &str) -> bool {
+        self.pairs.iter().any(|(k, _)| k == key)
+    }
+
     /// Raw text; `default` of `None` makes the field required.
     pub fn text(&mut self, key: &str, default: Option<&str>) -> Result<String, String> {
         match self.take(key) {

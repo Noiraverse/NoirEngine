@@ -113,6 +113,7 @@ struct Out {
     @location(0) normal: vec3<f32>,
     @location(1) color: vec4<f32>,
     @location(2) world: vec3<f32>,
+    @location(3) mr: vec2<f32>,
 };
 
 @vertex
@@ -125,17 +126,46 @@ fn vs_main(v: In) -> Out {
     out.normal = r * v.normal;
     out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
     out.world = world;
+    out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));
     return out;
+}
+
+// The glTF metallic-roughness BRDF (glTF 2.0 spec, appendix B): GGX
+// distribution, height-correlated Smith visibility, Schlick Fresnel.
+// Returns pi times (diffuse + specular) times N.L, so a white rough
+// surface facing a light of strength 1 comes out near 1.
+fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, c_diff: vec3<f32>, a: f32) -> vec3<f32> {
+    let n_l = max(dot(n, l), 0.0);
+    if (n_l <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let h = normalize(l + v);
+    let n_v = max(dot(n, v), 1e-4);
+    let n_h = max(dot(n, h), 0.0);
+    let v_h = max(dot(v, h), 0.0);
+    let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_h, 5.0);
+    let a2 = a * a;
+    let k = n_h * n_h * (a2 - 1.0) + 1.0;
+    let d = a2 / (PI * k * k);
+    let vis = 0.5 / max(n_l * sqrt(n_v * n_v * (1.0 - a2) + a2) + n_v * sqrt(n_l * n_l * (1.0 - a2) + a2), 1e-6);
+    return ((vec3<f32>(1.0) - f) * c_diff + PI * f * d * vis) * n_l;
 }
 
 @fragment
 fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let n = normalize(v.normal);
-    var lit = max(dot(n, g.light.xyz), 0.0);
-    if (lit > 0.0) {
-        lit *= sunlight(v.world, n);
+    let view = normalize(g.eye.xyz - v.world);
+    let base = v.color.rgb;
+    let metallic = clamp(v.mr.x, 0.0, 1.0);
+    let rough = clamp(v.mr.y, 0.03, 1.0);
+    let a = rough * rough;
+    let f0 = mix(vec3<f32>(0.04), base, metallic);
+    let c_diff = base * (1.0 - metallic);
+    var color = vec3<f32>(0.0);
+    let sun = brdf(n, view, g.light.xyz, f0, c_diff, a);
+    if (any(sun > vec3<f32>(0.0))) {
+        color += sun * (1.0 - g.light.w) * sunlight(v.world, n);
     }
-    var shade = ambient(n) * g.light.w + vec3<f32>((1.0 - g.light.w) * lit);
     for (var i = 0u; i < g.count.x; i++) {
         let l = g.lights[i];
         let to = l.at.xyz - v.world;
@@ -146,7 +176,18 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
         if (l.color.w >= -1.0) {
             cone = smoothstep(l.color.w, l.dir.w, dot(-dir, l.dir.xyz));
         }
-        shade += l.color.rgb * max(dot(n, dir), 0.0) * fade * fade * cone;
+        color += brdf(n, view, dir, f0, c_diff, a) * l.color.rgb * fade * fade * cone;
     }
-    return vec4<f32>(v.color.rgb * shade, v.color.a);
+    // Ambient: diffuse from the sky's irradiance; specular from the sky in
+    // the mirror direction, blurred toward its irradiance as roughness rises.
+    // shortcut: no prefiltered environment map or split-sum lookup; add them if glossy metals need to look exact.
+    let r = reflect(-view, n);
+    var env = vec3<f32>(1.0);
+    if (g.sky_top.w > 0.5) {
+        env = mix(sky(r), ambient(r), rough);
+    }
+    let n_v = max(dot(n, view), 0.0);
+    let f_amb = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - n_v, 5.0);
+    color += (c_diff * ambient(n) + f_amb * env) * g.light.w;
+    return vec4<f32>(color, v.color.a);
 }
