@@ -1,0 +1,154 @@
+//! Joints between two bodies: a `Joint` on one entity ties it to the body
+//! named `to`.
+
+use noir_core::components::Position;
+use noir_core::scene::{Fields, SceneComponent};
+use noir_core::{Component, World};
+use rapier2d::prelude::*;
+
+use crate::Physics;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JointKind {
+    /// Turns freely about the anchor: hinges, chains, pendulums.
+    Revolute,
+    /// Slides along `axis` without turning: pistons, elevators.
+    Prismatic,
+    /// Welds the two bodies together.
+    Fixed,
+}
+
+/// Ties this entity's body to the body of the entity whose scene id is
+/// `to`. `anchor` is the pivot on this body, relative to its center; the
+/// pivot on `to` defaults to wherever that point sits when the joint is
+/// made, so the bodies start where the scene puts them. `limits`, when
+/// `min` < `max`, bound a revolute joint's angle (degrees) or a prismatic
+/// joint's travel (world units).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Joint {
+    pub kind: JointKind,
+    pub to: String,
+    pub anchor: [f32; 2],
+    /// The pivot on `to`, relative to its center; `None` works it out.
+    pub to_anchor: Option<[f32; 2]>,
+    /// Prismatic only: the direction of travel, in `to`'s frame.
+    pub axis: [f32; 2],
+    pub min: f32,
+    pub max: f32,
+}
+impl Component for Joint {
+    const NAME: &'static str = "Joint";
+}
+
+impl SceneComponent for Joint {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let kind = match f.text("kind", Some("revolute"))?.as_str() {
+            "revolute" => JointKind::Revolute,
+            "prismatic" => JointKind::Prismatic,
+            "fixed" => JointKind::Fixed,
+            k => {
+                return Err(format!(
+                    "`kind` must be revolute, prismatic or fixed, got `{k}`."
+                ));
+            }
+        };
+        let to_anchor = if f.has("tx") || f.has("ty") {
+            Some([f.f32("tx", Some(0.0))?, f.f32("ty", Some(0.0))?])
+        } else {
+            None
+        };
+        Ok(Joint {
+            kind,
+            to: f.text("to", None)?,
+            anchor: [f.f32("x", Some(0.0))?, f.f32("y", Some(0.0))?],
+            to_anchor,
+            axis: [f.f32("ax", Some(1.0))?, f.f32("ay", Some(0.0))?],
+            min: f.f32("min", Some(0.0))?,
+            max: f.f32("max", Some(0.0))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        let kind = match self.kind {
+            JointKind::Revolute => "revolute",
+            JointKind::Prismatic => "prismatic",
+            JointKind::Fixed => "fixed",
+        };
+        let mut v = vec![
+            ("kind", kind.to_string()),
+            ("to", self.to.clone()),
+            ("x", self.anchor[0].to_string()),
+            ("y", self.anchor[1].to_string()),
+        ];
+        if let Some([tx, ty]) = self.to_anchor {
+            v.extend([("tx", tx.to_string()), ("ty", ty.to_string())]);
+        }
+        v.extend([
+            ("ax", self.axis[0].to_string()),
+            ("ay", self.axis[1].to_string()),
+            ("min", self.min.to_string()),
+            ("max", self.max.to_string()),
+        ]);
+        v
+    }
+}
+
+/// Makes the Rapier joint for each `Joint` whose two bodies exist, and
+/// forgets joints Rapier dropped with a removed body.
+pub(crate) fn sync(p: &mut Physics, world: &World) {
+    p.joints.retain(|e, h| {
+        world.get::<Joint>(*e).is_some() && p.world.impulse_joints.get(*h).is_some()
+    });
+    for e in world.entities_with::<Joint>() {
+        if p.joints.contains_key(&e) {
+            continue;
+        }
+        let j = world.get::<Joint>(e).unwrap();
+        let Some(other) = noir_core::scene::find(world, &j.to) else {
+            continue;
+        };
+        let (Some(b1), Some(b2)) = (p.tracked.get(&other), p.tracked.get(&e)) else {
+            continue;
+        };
+        let (Some(p1), Some(p2)) = (world.get::<Position>(other), world.get::<Position>(e)) else {
+            continue;
+        };
+        let a2 = Vector::new(j.anchor[0], j.anchor[1]);
+        let a1 = match j.to_anchor {
+            Some([x, y]) => Vector::new(x, y),
+            None => Vector::new(p2.x + j.anchor[0] - p1.x, p2.y + j.anchor[1] - p1.y),
+        };
+        let limited = j.min < j.max;
+        let joint: GenericJoint = match j.kind {
+            JointKind::Revolute => {
+                let mut b = RevoluteJointBuilder::new()
+                    .local_anchor1(a1)
+                    .local_anchor2(a2);
+                if limited {
+                    b = b.limits([j.min.to_radians(), j.max.to_radians()]);
+                }
+                b.build().into()
+            }
+            JointKind::Prismatic => {
+                let axis = Vector::new(j.axis[0], j.axis[1]).normalize_or(Vector::X);
+                let mut b = PrismaticJointBuilder::new(axis)
+                    .local_anchor1(a1)
+                    .local_anchor2(a2);
+                if limited {
+                    b = b.limits([j.min, j.max]);
+                }
+                b.build().into()
+            }
+            JointKind::Fixed => FixedJointBuilder::new()
+                .local_anchor1(a1)
+                .local_anchor2(a2)
+                .build()
+                .into(),
+        };
+        let mut joint = joint;
+        // Jointed bodies overlap at the pivot; letting them collide would push the joint apart.
+        joint.set_contacts_enabled(false);
+        let (h1, h2) = (b1.body, b2.body);
+        let handle = p.world.insert_impulse_joint(h1, h2, joint);
+        p.joints.insert(e, handle);
+    }
+}

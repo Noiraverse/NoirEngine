@@ -214,6 +214,11 @@ fn items() -> Vec<Item> {
             checks::sensors,
         ),
         (
+            "physics.joints",
+            "Revolute, prismatic and fixed joints hold a hanging chain of 20 links",
+            checks::joints,
+        ),
+        (
             "physics.queries",
             "Raycasts and shape casts return the nearest hit, deterministically",
             checks::queries,

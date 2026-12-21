@@ -69,6 +69,7 @@ A follow camera (`Camera2d`), 2D lights (`Light2d`), particle emitters (`Emitter
 |---|---|---|
 | `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by your code, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
 | `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
+| `Joint` | ties this body to the body with scene id `to`. `kind`: `revolute` (hinge), `prismatic` (slides along `ax`, `ay`) or `fixed` (weld); `x`, `y`: the pivot on this body, from its center; `tx`, `ty`: the pivot on `to` (by default, wherever that point starts); `min` < `max` limits the angle in degrees or the slide in units. Jointed bodies don't collide | `revolute`; `to` is required |
 | `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by its x position | volume 1 |
 
 An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs these systems in order:

@@ -85,7 +85,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `physics.determinism` | Two physics runs give identical state hashes | pass |
 | `physics.ccd` | A ball at 6000 units/s doesn't pass through a thin wall | pass |
 | `physics.sensors` | Sensors report touches and don't block | pass |
-| `physics.joints` | Revolute, prismatic and fixed joints hold a hanging chain of 20 links | not built |
+| `physics.joints` | Revolute, prismatic and fixed joints hold a hanging chain of 20 links | pass (a kicked 20-link chain keeps every pivot within 0.4 units after 10 s, a slider stops at its rail limit, a welded box stays put, and runs repeat bit for bit) |
 | `physics.queries` | Raycasts and shape casts return the nearest hit, deterministically | pass (1,000 rays and 1,000 box casts among 60 boxes all match an exact slab test, and a rebuilt world answers identically) |
 
 #### 2d

@@ -2570,6 +2570,104 @@ pub fn queries(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A chain of 20 links on revolute joints hanging from a fixed anchor, its
+/// end kicked sideways; a box on a prismatic rail, pushed toward its limit;
+/// and a box welded to a post. After 10 s every chain pivot must still
+/// join (gap under 0.5 units), the chain must hang, the slider must stay
+/// on its rail within its limit, the welded box must not move, and a
+/// second run must end bit for bit the same.
+pub fn joints(_: &Ctx, _: &str) -> Outcome {
+    use noir_core::components::{Angle, Position};
+    let mut text = String::from(
+        "noir-scene 1\nview 320 240\n\
+         [anchor]\nPosition x=160 y=20\nBody kind=fixed\nCollider w=4 h=4\n\
+         [rail]\nPosition x=40 y=100\nBody kind=fixed\nCollider w=2 h=2 sensor=true\n\
+         [slider]\nPosition x=40 y=100\nVelocity x=300 y=0\nBody\nCollider w=8 h=8\nJoint kind=prismatic to=rail ax=1 ay=0 min=-20 max=20\n\
+         [post]\nPosition x=280 y=40\nBody kind=fixed\nCollider w=4 h=4\n\
+         [weld]\nPosition x=280 y=60\nBody\nCollider w=8 h=8\nJoint kind=fixed to=post\n",
+    );
+    for i in 0..20 {
+        let to = if i == 0 {
+            "anchor".to_string()
+        } else {
+            format!("link{}", i - 1)
+        };
+        let kick = if i == 19 { "Velocity x=150 y=0\n" } else { "" };
+        text += &format!(
+            "[link{i}]\nPosition x=160 y={}\n{kick}Body\nCollider w=2 h=10\nJoint to={to} x=0 y=-5\n",
+            25 + 10 * i
+        );
+    }
+    let run = || -> Result<(noir_core::World, Vec<u64>), String> {
+        let s = scene::load(&text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        let mut world = s.world;
+        for _ in 0..600 {
+            noir_physics::step(&mut world);
+        }
+        let bits = world
+            .query::<Position>()
+            .into_iter()
+            .map(|(_, p)| u64::from(p.x.to_bits()) << 32 | u64::from(p.y.to_bits()))
+            .collect();
+        Ok((world, bits))
+    };
+    let ((world, a), b) = match run().and_then(|a| Ok((a, run()?.1))) {
+        Ok(r) => r,
+        Err(e) => return fail("", e),
+    };
+    let get = |name: &str| {
+        let e = noir_core::scene::find(&world, name).expect("in the scene");
+        let p = *world.get::<Position>(e).unwrap();
+        let a = world.get::<Angle>(e).map_or(0.0, |a| a.0);
+        (p, a)
+    };
+    // Where a point (dx, dy) in a body's own frame is now.
+    let at = |(p, a): (Position, f32), dx: f32, dy: f32| {
+        [
+            p.x + a.cos() * dx - a.sin() * dy,
+            p.y + a.sin() * dx + a.cos() * dy,
+        ]
+    };
+    let mut gap = 0.0f32;
+    for i in 0..20 {
+        let here = at(get(&format!("link{i}")), 0.0, -5.0);
+        let there = if i == 0 {
+            at(get("anchor"), 0.0, 0.0)
+        } else {
+            at(get(&format!("link{}", i - 1)), 0.0, 5.0)
+        };
+        gap = gap.max((here[0] - there[0]).hypot(here[1] - there[1]));
+    }
+    let end = get("link19").0;
+    let (slider, weld) = (get("slider").0, get("weld").0);
+    let metric = format!(
+        "chain: widest pivot gap {gap:.3} units, last link at y {:.1} (anchor at 20); slider at ({:.2}, {:.2}), rail limit x 60; welded box at ({:.2}, {:.2}), welded at (280, 60); second run {}",
+        end.y,
+        slider.x,
+        slider.y,
+        weld.x,
+        weld.y,
+        if a == b { "identical" } else { "different" }
+    );
+    let checks = [
+        (gap < 0.5, "every chain pivot should stay joined"),
+        (end.y > 150.0, "the chain should hang below its anchor"),
+        (
+            (slider.y - 100.0).abs() < 0.5 && slider.x <= 60.5 && slider.x >= 19.5,
+            "the slider should stay on its rail inside its limits",
+        ),
+        (
+            (weld.x - 280.0).abs() < 0.5 && (weld.y - 60.0).abs() < 0.5,
+            "the welded box should stay where it was welded",
+        ),
+        (a == b, "two runs should end the same"),
+    ];
+    match checks.iter().find(|(ok, _)| !ok) {
+        None => pass(metric),
+        Some((_, why)) => fail(metric, format!("{why}.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

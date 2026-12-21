@@ -43,11 +43,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // 2D
     // 3D
     // Physics
-    (
-        "physics.joints",
-        "Revolute, prismatic and fixed joints hold a hanging chain of 20 links",
-        "joints",
-    ),
     // Input
     (
         "input.gamepad",

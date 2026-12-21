@@ -14,6 +14,7 @@
 //! The state dump and hash see bodies only through those components.
 
 pub mod arcade;
+pub mod joints;
 pub mod query;
 pub mod space3d;
 
@@ -149,6 +150,8 @@ struct Physics {
     world: PhysicsWorld,
     // BTreeMap: iteration in entity order keeps creation order deterministic.
     tracked: BTreeMap<Entity, Tracked>,
+    /// The Rapier joint made for each entity's [`joints::Joint`].
+    joints: BTreeMap<Entity, ImpulseJointHandle>,
 }
 
 fn key(e: Entity) -> u128 {
@@ -197,6 +200,7 @@ pub fn step(world: &mut World) {
         Physics {
             world: w,
             tracked: BTreeMap::new(),
+            joints: BTreeMap::new(),
         }
     });
     let g = world.resource::<Gravity>().map_or(DEFAULT_GRAVITY, |g| g.0);
@@ -274,6 +278,7 @@ pub fn step(world: &mut World) {
         }
     }
 
+    joints::sync(&mut p, world);
     let events = Collect::default();
     p.world.step_with_events(&(), &events);
 
@@ -330,7 +335,8 @@ pub fn register(r: &mut Registry) -> &mut Registry {
     r.register::<Body>()
         .register::<Collider>()
         .register::<HitSound>()
-        .register::<space3d::Collider3d>();
+        .register::<space3d::Collider3d>()
+        .register::<joints::Joint>();
     arcade::register(r)
 }
 
