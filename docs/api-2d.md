@@ -1,4 +1,4 @@
-# 2D camera, particles and tilemaps
+# 2D camera, lights, particles and tilemaps
 
 These build on the components in [api.md](api.md).
 
@@ -22,6 +22,26 @@ Camera2d target=hero follow=0.2 zoom=2 left=0 top=0 right=640 bottom=180
 | `fade` | how fast `shake` drops, in units a second | 8 |
 
 A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4.0`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite, so a HUD has to follow it too.
+
+## Lights
+
+A `Light2d` at an entity's `Position` lights the scene. Once a scene has one, sprites and tiles show only an ambient share of their color, plus light from each lamp that fades to nothing at its radius. Text and particles stay fully lit, so HUDs and sparks read in the dark.
+
+```
+[torch]
+Position x=80 y=60
+Light2d radius=48 intensity=1 color=#ffd090
+
+[night]
+Lighting2d ambient=0.1
+```
+
+| Component | Fields | Defaults |
+|---|---|---|
+| `Light2d` | `radius` in world units; `intensity`; `color` | 64, 1, white |
+| `Lighting2d` | `ambient`: the share of color kept away from every light, 0 to 1 | 0.15 |
+
+A lit point gets ambient plus, for each light, its color times intensity times (1 - distance/radius)². Up to 16 lights draw at once, the ones nearest the view's center. Moving a light is moving its entity.
 
 ## Particles
 

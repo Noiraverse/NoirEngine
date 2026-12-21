@@ -1,9 +1,19 @@
 // Instanced 2D sprites: one quad per instance, drawn as a 4-vertex triangle strip.
 
+struct Light {
+    // x, y, radius.
+    at: vec4<f32>,
+    // Linear color times intensity.
+    color: vec4<f32>,
+};
+
 struct Camera {
     // World units to clip space: clip = world * scale + offset.
     scale: vec2<f32>,
     offset: vec2<f32>,
+    // x: ambient, y: light count, z: 1 when lighting is on.
+    ambient: vec4<f32>,
+    lights: array<Light, 16>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -18,12 +28,16 @@ struct Instance {
     @location(3) uv: vec4<f32>,
     // Radians about the center, turning +x toward +y.
     @location(4) angle: f32,
+    // 1 for sprites the 2D lights shade.
+    @location(5) lit: f32,
 };
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
+    @location(2) world: vec2<f32>,
+    @location(3) lit: f32,
 };
 
 @vertex
@@ -38,10 +52,22 @@ fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
     out.clip = vec4<f32>(world * camera.scale + camera.offset, 0.0, 1.0);
     out.color = inst.color;
     out.uv = mix(inst.uv.xy, inst.uv.zw, corner);
+    out.world = world;
+    out.lit = inst.lit;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    return textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+    var c = textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
+    if (in.lit > 0.5 && camera.ambient.z > 0.5) {
+        var light = vec3<f32>(camera.ambient.x);
+        for (var i = 0u; i < u32(camera.ambient.y); i++) {
+            let l = camera.lights[i];
+            let fade = clamp(1.0 - distance(in.world, l.at.xy) / l.at.z, 0.0, 1.0);
+            light += l.color.rgb * fade * fade;
+        }
+        c = vec4<f32>(c.rgb * light, c.a);
+    }
+    return c;
 }

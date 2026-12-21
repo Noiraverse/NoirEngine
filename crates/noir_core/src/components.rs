@@ -98,6 +98,45 @@ pub fn follow(world: &mut World) {
     }
 }
 
+/// A 2D point light at the entity's [`Position`]. Once a scene has one,
+/// sprites and tiles are lit: they keep the [`Lighting2d`] ambient share of
+/// their color, plus each light's `color` times `intensity`, fading to
+/// nothing at `radius`. Text and particles stay unlit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Light2d {
+    pub radius: f32,
+    pub intensity: f32,
+    /// sRGB, alpha ignored.
+    pub color: [u8; 4],
+}
+impl Component for Light2d {
+    const NAME: &'static str = "Light2d";
+}
+
+impl crate::scene::SceneComponent for Light2d {
+    fn from_fields(f: &mut crate::scene::Fields) -> Result<Self, String> {
+        Ok(Light2d {
+            radius: f.f32("radius", Some(64.0))?,
+            intensity: f.f32("intensity", Some(1.0))?,
+            color: f.color("color", Some([255; 4]))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("radius", self.radius.to_string()),
+            ("intensity", self.intensity.to_string()),
+            ("color", crate::scene::color_text(self.color)),
+        ]
+    }
+}
+
+crate::scene_component! {
+    /// How much light lit sprites keep away from every [`Light2d`]: 0 is
+    /// black, 1 is fully lit. Without one, a scene with lights uses 0.15.
+    #[derive(Copy)]
+    pub struct Lighting2d { ambient: f32 = 0.15 }
+}
+
 /// A line of text in the built-in 5x7 pixel font, centered on the
 /// entity's [`Position`]. Each font pixel is `size` world units.
 #[derive(Debug, Clone, PartialEq)]

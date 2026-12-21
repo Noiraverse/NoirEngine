@@ -59,9 +59,9 @@ Each entity also gets a `Name` with its id.
 
 3D scenes (`Camera3d`, `Transform`, `Mesh`, `Sun`) are described in [api-3d.md](api-3d.md).
 
-## Camera, particles and tilemaps
+## Camera, lights, particles and tilemaps
 
-A follow camera (`Camera2d`), particle emitters (`Emitter`) and tilemaps (`Tilemap`) are described in [api-2d.md](api-2d.md).
+A follow camera (`Camera2d`), 2D lights (`Light2d`), particle emitters (`Emitter`) and tilemaps (`Tilemap`) are described in [api-2d.md](api-2d.md).
 
 ## Physics components
 

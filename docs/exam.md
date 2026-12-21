@@ -98,7 +98,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `2d.animation` | Sprite-sheet animation plays at its frame times and is deterministic in replays | pass (a looping and a one-shot animation show the right cell on all 60 frames; two runs end in the same state) |
 | `2d.camera` | A follow camera with bounds, zoom and screen shake, same output in replays | pass (the view catches its target, stops at the bound, shakes by up to the set amount and settles, and a second run gives the same views) |
 | `2d.particles` | Particle emitters with lifetime, velocity, color over life | pass (one particle's path, its color halfway through its life, when it dies, and a steady emitter's rate) |
-| `2d.lighting` | Point lights with falloff over sprites | not built |
+| `2d.lighting` | Point lights with falloff over sprites | pass (a white and a red light on a white floor match ambient plus (1 - d/r)² within 2 sRGB steps) |
 | `2d.layers` | Draw order by layer and y-sort | pass (a higher layer, a lower y-sorted sprite, and the later entity each draw on top where squares overlap) |
 
 #### 3d

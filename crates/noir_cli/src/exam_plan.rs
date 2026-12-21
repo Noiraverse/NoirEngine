@@ -41,11 +41,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "a timed build of an exam game",
     ),
     // 2D
-    (
-        "2d.lighting",
-        "Point lights with falloff over sprites",
-        "2D lighting",
-    ),
     // 3D
     // Physics
     (

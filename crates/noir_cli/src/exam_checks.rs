@@ -2378,6 +2378,71 @@ pub fn camera2d(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A white floor lit by a white light of radius 10 and a red one of
+/// radius 8, with ambient 0.2. Samples run outward from each light and
+/// must match ambient + (1 - d/r)^2 per channel, in sRGB, within 2 steps.
+pub fn lighting2d(_: &Ctx, _: &str) -> Outcome {
+    // 640x360 pixels over a 64x36 view: 10 pixels per world unit.
+    let text = "noir-scene 1\nview 64 36\nclear #000000\n\
+        [floor]\nPosition x=32 y=18\nSprite w=64 h=36\n\
+        [lamp]\nPosition x=16 y=18\nLight2d radius=10\n\
+        [ember]\nPosition x=46 y=18\nLight2d radius=8 color=#ff0000\n\
+        [dark]\nLighting2d ambient=0.2\n";
+    let px = match scene::load(text, &game::registry(), 0)
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            noir_render::Offscreen::new(640, 360)
+                .and_then(|mut o| o.render(&noir_render::scene_frame(&s.world, s.view, s.clear)))
+                .map_err(|e| e.0)
+        }) {
+        Ok(px) => px,
+        Err(e) => return fail("", e),
+    };
+    let srgb = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        255.0
+            * if c <= 0.003_130_8 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            }
+    };
+    let (mut worst, mut samples) = (0.0f32, Vec::new());
+    for (lx, r, red_only) in [(16.0f32, 10.0f32, false), (46.0, 8.0, true)] {
+        for d in [0.0f32, 2.0, 4.0, 6.0, 9.0, 12.0] {
+            let (x, y) = (((lx + d) * 10.0 + 5.0) as usize, 185usize);
+            // Distance from the light to the sampled pixel's center.
+            let dist = ((x as f32 + 0.5) / 10.0 - lx).hypot((y as f32 + 0.5) / 10.0 - 18.0);
+            let f = (1.0 - dist / r).clamp(0.0, 1.0).powi(2);
+            let want = [
+                0.2 + f,
+                if red_only { 0.2 } else { 0.2 + f },
+                if red_only { 0.2 } else { 0.2 + f },
+            ]
+            .map(srgb);
+            let got = &px[(y * 640 + x) * 4..][..3];
+            for (g, w) in got.iter().zip(want) {
+                worst = worst.max((f32::from(*g) - w).abs());
+            }
+            if d == 4.0 || d == 12.0 {
+                samples.push(format!(
+                    "{} light at {d}: {got:?}",
+                    if red_only { "red" } else { "white" }
+                ));
+            }
+        }
+    }
+    let metric = format!("{}; worst error {worst:.1} sRGB steps", samples.join(", "));
+    if worst <= 2.0 {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            "lit sprites should follow ambient plus (1 - distance/radius) squared per light.",
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

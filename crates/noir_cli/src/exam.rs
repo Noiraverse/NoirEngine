@@ -264,6 +264,11 @@ fn items() -> Vec<Item> {
             checks::camera2d,
         ),
         (
+            "2d.lighting",
+            "Point lights with falloff over sprites",
+            checks::lighting2d,
+        ),
+        (
             "2d.animation",
             "Sprite-sheet animation plays at its frame times and is deterministic in replays",
             checks::animation,

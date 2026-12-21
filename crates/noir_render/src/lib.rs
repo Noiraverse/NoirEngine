@@ -46,6 +46,8 @@ pub struct Sprite {
     pub texture: Option<TextureId>,
     /// Radians about the sprite's center, turning +x toward +y.
     pub angle: f32,
+    /// Shaded by the frame's 2D lights, if it has any.
+    pub lit: bool,
 }
 
 impl Sprite {
@@ -58,6 +60,7 @@ impl Sprite {
             uv: [0.0, 0.0, 1.0, 1.0],
             texture: None,
             angle: 0.0,
+            lit: false,
         }
     }
 }
@@ -92,6 +95,31 @@ pub struct Frame {
     pub images: Vec<PathBuf>,
     /// 3D meshes drawn before (under) the sprites.
     pub scene3d: Option<Frame3d>,
+    /// 2D point lights; `None` draws every sprite fully lit.
+    pub lights2d: Option<Lights2d>,
+}
+
+/// Most 2D lights a frame uses; the nearest to the view's center win.
+pub const MAX_LIGHTS_2D: usize = 16;
+
+/// The 2D lights of a frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lights2d {
+    /// Share of a lit sprite's color kept away from every light.
+    pub ambient: f32,
+    /// Position, radius and linear color times intensity, at most [`MAX_LIGHTS_2D`].
+    pub lights: Vec<([f32; 2], f32, [f32; 3])>,
+}
+
+/// The sprite pass's uniforms.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Globals2d {
+    clip: [f32; 4],
+    /// x: ambient, y: light count, z: 1 when lighting is on.
+    ambient: [f32; 4],
+    /// Per light: x, y, radius, then linear color.
+    lights: [[f32; 8]; MAX_LIGHTS_2D],
 }
 
 /// Image ids start here so they never clash with [`Renderer::create_texture`].
@@ -139,6 +167,7 @@ pub fn sample_frame(world: &World) -> Frame {
         sprites,
         images: Vec::new(),
         scene3d: None,
+        lights2d: None,
     }
 }
 
@@ -214,6 +243,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         if let Some(a) = world.get::<noir_core::components::Angle>(e) {
             sprite.angle = a.0;
         }
+        sprite.lit = true;
         if layered {
             let l = world
                 .get::<noir_core::components::Layer>(e)
@@ -267,6 +297,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         sprites,
         images,
         scene3d: scene3d(world, view, dir),
+        lights2d: lights2d(world, camera.center),
     }
 }
 
@@ -498,6 +529,36 @@ fn shadow_cascades(
 }
 
 /// One sprite per drawn tile of every tilemap, skipping tiles outside the view.
+/// The scene's 2D lights, nearest to `center` first, if it has any.
+fn lights2d(world: &World, center: [f32; 2]) -> Option<Lights2d> {
+    let mut lights: Vec<([f32; 2], f32, [f32; 3])> = world
+        .query::<noir_core::components::Light2d>()
+        .into_iter()
+        .filter_map(|(e, l)| {
+            let p = world.get::<Position>(e)?;
+            let c = linear(l.color);
+            Some((
+                [p.x, p.y],
+                l.radius,
+                [c[0], c[1], c[2]].map(|v| v * l.intensity),
+            ))
+        })
+        .collect();
+    if lights.is_empty() {
+        return None;
+    }
+    let d =
+        |l: &([f32; 2], f32, [f32; 3])| (l.0[0] - center[0]).powi(2) + (l.0[1] - center[1]).powi(2);
+    lights.sort_by(|a, b| d(a).total_cmp(&d(b)));
+    lights.truncate(MAX_LIGHTS_2D);
+    let ambient = world
+        .query::<noir_core::components::Lighting2d>()
+        .into_iter()
+        .next()
+        .map_or(0.15, |(_, l)| l.ambient);
+    Some(Lights2d { ambient, lights })
+}
+
 /// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
 fn camera2d(world: &World, view: [f32; 2]) -> Camera2d {
     let Some((_, c)) = world
@@ -548,7 +609,10 @@ fn tiles(world: &World, view: [f32; 4]) -> Vec<Sprite> {
             for c in range(o.x, view[0], view[2], row.len()) {
                 if let Some(color) = t.color(row[c]) {
                     let at = [o.x + c as f32 * t.tile, o.y + r as f32 * t.tile];
-                    out.push(Sprite::rect(at, [t.tile, t.tile], linear(color)));
+                    out.push(Sprite {
+                        lit: true,
+                        ..Sprite::rect(at, [t.tile, t.tile], linear(color))
+                    });
                 }
             }
         }
@@ -669,6 +733,7 @@ struct Instance {
     color: [f32; 4],
     uv: [f32; 4],
     angle: f32,
+    lit: f32,
 }
 
 /// Draws [`Frame`]s with one instanced draw call per run of sprites that
@@ -703,7 +768,7 @@ impl Renderer {
             label: Some("camera"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -749,7 +814,7 @@ impl Renderer {
                     array_stride: size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32
+                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32, 5 => Float32
                     ],
                 })],
             },
@@ -774,7 +839,7 @@ impl Renderer {
         });
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
-            size: size_of::<[f32; 4]>() as u64,
+            size: size_of::<Globals2d>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -843,11 +908,19 @@ impl Renderer {
         target: &wgpu::TextureView,
         frame: &Frame,
     ) {
-        queue.write_buffer(
-            &self.camera_buffer,
-            0,
-            bytemuck::cast_slice(&frame.camera.to_clip()),
-        );
+        let mut g = Globals2d {
+            clip: frame.camera.to_clip(),
+            ambient: [1.0, 0.0, 0.0, 0.0],
+            lights: [[0.0; 8]; MAX_LIGHTS_2D],
+        };
+        if let Some(l) = &frame.lights2d {
+            let n = l.lights.len().min(MAX_LIGHTS_2D);
+            g.ambient = [l.ambient, n as f32, 1.0, 0.0];
+            for (slot, (at, r, c)) in g.lights.iter_mut().zip(&l.lights) {
+                *slot = [at[0], at[1], *r, 0.0, c[0], c[1], c[2], 0.0];
+            }
+        }
+        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));
         let data: Vec<Instance> = frame
             .sprites
             .iter()
@@ -857,6 +930,7 @@ impl Renderer {
                 color: s.color,
                 uv: s.uv,
                 angle: s.angle,
+                lit: f32::from(u8::from(s.lit)),
             })
             .collect();
         let needed = data.len() as u64;
