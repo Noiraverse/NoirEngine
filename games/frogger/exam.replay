@@ -1,0 +1,22 @@
+noir-replay 1
+seed 42
+frames 95
+checkpoint_every 60
+input 32 up
+input 33 up:up
+input 33 up
+input 34 up:up
+input 35 up
+input 36 up:up
+input 36 up
+input 37 up:up
+input 37 up
+input 38 up:up
+input 38 up
+input 39 up:up
+input 60 up
+input 61 up:up
+input 93 up
+input 94 up:up
+input 94 up
+checkpoint 60 90dd1422072d32bf

@@ -1,0 +1,3 @@
+# One frog home without losing a life.
+Counter Counter { value: 1.0, label: "HOME ", end_at: 3.0, end_text: "ALL HOME" }
+Counter Counter { value: 3.0, label: "LIVES ", end_at: -1.0, end_text: "" }

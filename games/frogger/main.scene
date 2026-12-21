@@ -1,0 +1,76 @@
+noir-scene 1
+# Crossing: hop the frog across the road and the river to get it home.
+# Each lane's Sprite is the look of its cars or logs.
+# Arrows or WASD hop. Ride the logs; the water and the cars are deadly.
+view 320 180
+clear #101a14
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+
+[road]
+Position x=160 y=135
+Sprite w=320 h=56 color=#2a2a33
+
+[water]
+Position x=160 y=72
+Sprite w=320 h=42 color=#1d3f73
+
+[home_row]
+Position x=160 y=44
+Sprite w=320 h=14 color=#2f6b3a
+
+[lane1]
+Position x=-100 y=156
+Sprite w=16 h=10 color=#e0c050
+Lane speed=-30 gap=90
+
+[lane2]
+Position x=-100 y=142
+Sprite w=20 h=10 color=#d0604a
+Lane speed=45 gap=110
+
+[lane3]
+Position x=-100 y=128
+Sprite w=14 h=10 color=#7ab0e0
+Lane speed=-60 gap=100
+
+[lane4]
+Position x=-100 y=114
+Sprite w=30 h=10 color=#c0c0c0
+Lane speed=35 gap=120
+
+[river1]
+Position x=-100 y=86
+Sprite w=48 h=10 color=#8a5a32
+Lane speed=25 gap=90 river=true
+
+[river2]
+Position x=-100 y=72
+Sprite w=40 h=10 color=#8a5a32
+Lane speed=-35 gap=80 river=true
+
+[river3]
+Position x=-100 y=58
+Sprite w=56 h=10 color=#8a5a32
+Lane speed=30 gap=100 river=true
+
+[frog]
+Position x=160 y=170
+Sprite w=10 h=10 color=#6ee06e
+Frog
+
+[home]
+Position x=60 y=8
+Text text="HOME 0"
+Counter label="HOME " end_at=3 end_text="ALL HOME"
+
+[lives]
+Position x=270 y=8
+Text text="LIVES 3"
+Counter value=3 label="LIVES "
+
+[banner]
+Position x=160 y=100
+Text text=""
