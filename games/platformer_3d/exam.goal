@@ -1,0 +1,3 @@
+# The gold block reached without a fall.
+Text Text { text: "YOU MADE IT", size: 2.0, color: [255, 255, 255, 255] }
+Counter Counter { value: 0.0, label: "FALLS ", end_at: -1.0, end_text: "" }

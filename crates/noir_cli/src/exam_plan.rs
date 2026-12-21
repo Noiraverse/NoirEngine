@@ -42,11 +42,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 3D games
     (
-        "games.platformer_3d",
-        "3D platformer: reach the goal",
-        "the 3D renderer and 3D physics",
-    ),
-    (
         "games.kart",
         "Kart racer: finish 3 laps",
         "the 3D renderer and 3D physics",

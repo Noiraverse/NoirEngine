@@ -1,0 +1,56 @@
+noir-scene 1
+# Block Hop: a 3D platformer. Hop across the floating blocks to the gold one.
+# A/D or Left/Right move along X, W/S or Up/Down along Z, Space jumps.
+# Falling off sends you back to the start. Every block is level data:
+# a [name] with Transform, a cube Mesh and Block, sized by `scale`.
+clear #1a1830
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+bind jump Space
+
+[camera]
+Camera3d fov=55
+Orbit follow=player distance=9 yaw=-35 pitch=30 left= right= up= down=
+[sun]
+Sun x=-0.4 y=-1 z=-0.5 ambient=0.35
+
+[start]
+Transform y=-2 scale=4
+Mesh color=#5b6ea8
+Block
+[b1]
+Transform x=4.5 y=-0.5 scale=2
+Mesh color=#5b6ea8
+Block
+[b2]
+Transform x=4.5 z=-3.5 scale=2
+Mesh color=#5b6ea8
+Block
+[b3]
+Transform x=8 y=0.5 z=-3.5 scale=2
+Mesh color=#5b6ea8
+Block
+[b4]
+Transform x=8 y=1 z=-7.5 scale=2
+Mesh color=#5b6ea8
+Block
+[goal]
+Transform x=11.5 y=1.5 z=-7.5 scale=2
+Mesh color=#f2d35a
+Block
+Goal
+
+[player]
+Transform y=0.3 scale=0.6
+Mesh shape=sphere color=#7fe0b0
+Hopper
+
+[falls]
+Anchor x=0 y=0 dx=40 dy=8
+Text text="FALLS 0"
+Counter label="FALLS "
+[banner]
+Anchor x=0.5 y=0.5
+Text text="" size=2

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.82
+
+Add Block Hop, a 3D platformer and the first 3D exam game: hop across floating blocks to the gold one, with an orbit camera following the ball.
+
 ## v0.0.81
 
 Add menu widgets (`Button`, `Slider` and `List`) that work with the mouse, keys and gamepad, and TrueType or OpenType fonts through `Text font=`, with the pixel font filling in for missing characters. glTF models now take their color from PNG base color textures, and a file that needs Draco or another unsupported extension fails with its name. A lost GPU no longer takes the game down: the window opens a new device and carries on. Every public API item now has docs, and the build fails without them.

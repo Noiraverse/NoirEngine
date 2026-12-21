@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111 |
+| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111, Block Hop 123 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 
@@ -27,6 +27,7 @@ estimates of what the agent read and wrote, not measured numbers.
 | Crossing (frogger) | v0.0.36 | 146 | 62 | 2 builds, 2 bot runs (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
 | Drift (asteroids) | v0.0.37 | 196 (203 before `arcade::stop`) | 28 | 3 builds, 1 bot run (no compile errors) | about 3 s | about 2.6 s | about 2 minutes | about 20,000 |
 | Climb (platformer) | v0.0.38 | 111 | 84 | 3 builds, 4 bot runs (no compile errors) | about 3 s | about 2.4 s | about 2 minutes | about 20,000 |
+| Block Hop (3D platformer) | v0.0.82 | 123 | 52 | 1 build, 1 bot run (no compile errors) | about 3 s | about 2.5 s | about 10 minutes | about 25,000 |
 
 Breakout cost about half of Pong. The arcade pieces covered the ball, paddle, bricks, score, lives and game over, so its code is only no gravity and the brick wall. Its bot used the new `watch` field on `step`, one request per frame, and cleared the wall in 2 seconds. Pong's bot, at three requests per frame, took minutes.
 
@@ -35,6 +36,8 @@ Flappy was the first game built with a token tool switched on (TokenEconomizer, 
 Runner reused Flappy's shape almost line for line: a component on the player, obstacles spawned from code, a hand-written box test and a restart. Most of that time went into the bot. Its first version let go of the thrust too late and overshot, so it now predicts where the player would stop. The two games now share about 40 lines (restart, score text, box test and scrolling obstacles), which makes a "scroller" arcade piece the next saving for this kind of game.
 
 Swarm was the first game to fail `agent.game_size`, at 224 lines. Its marching wave, one-shot rule, bombs and lives don't map onto the arcade pieces. The fix was to move what three games had each written for themselves into the engine: `set_text`, plus `arcade::count` and `arcade::set_count` for counters. That brought Flappy to 108 lines, Runner to 116 and Swarm to 193, and every replay still matches. A grid spawner and a scroller piece are the next obvious savings.
+
+Block Hop, the first 3D game, is Climb's controller with a third axis: blocks are uniformly scaled cubes in the scene, and an `Orbit` camera follows the ball. Its bot was a Python copy of the movement rules that wrote the replay inputs directly, which worked first time. The control channel's `query` can't read `Transform`, so a live bot would have had to parse dumps.
 
 Crossing kept its lanes in the scene file: each `Lane` entity says how fast its cars or logs move and how far apart they are, and its own `Sprite` is their look. Adding a lane is four scene lines and no code.
 
