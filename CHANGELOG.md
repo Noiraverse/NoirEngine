@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.72
+
+Time a clean release build of a game, and leave the GL backend out of Windows builds, which cut that build from 126 s to 115 s.
+
 ## v0.0.71
 
 Count live heap bytes in `noir`, and check memory stays flat over 10,000 spawn and despawn cycles.

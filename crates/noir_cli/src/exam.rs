@@ -169,6 +169,11 @@ fn items() -> Vec<Item> {
             checks::memory,
         ),
         (
+            "bench.compile_time",
+            "A clean release build of a game takes under 2 minutes on this machine",
+            checks::compile_time,
+        ),
+        (
             "bench.frame_time",
             "10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches",
             checks::frame_time,

@@ -12,5 +12,9 @@ glam = "0.31"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 png = "0.18"
 pollster = "1.0"
-wgpu = "31.0"
+# GL is only a fallback where Vulkan, DX12 and Metal are missing, and Windows always has DX12 (WARP in software).
+wgpu = { version = "31.0", default-features = false, features = ["std", "dx12", "metal", "vulkan", "wgsl", "webgpu"] }
 noir_core = { path = "../noir_core" }
+
+[target.'cfg(not(windows))'.dependencies]
+wgpu = { version = "31.0", features = ["gles"] }

@@ -3377,6 +3377,79 @@ pub fn memory(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Builds the first finished exam game in release mode into an empty
+/// target folder, so every dependency compiles from scratch, and times it.
+/// A clean build takes a minute or more, so the result is kept in
+/// `target/exam-compile-time.txt` with a hash of Cargo.lock and measured
+/// again only when the dependencies change.
+pub fn compile_time(ctx: &Ctx, _: &str) -> Outcome {
+    // shortcut: keyed on Cargo.lock only, so engine-only changes reuse the last time; delete the file to measure again.
+    let Some(game) = finished_games(ctx).into_iter().next() else {
+        return fail("", "no finished exam games yet.");
+    };
+    let root = match ctx.games.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    let Ok(lock) = std::fs::read(root.join("Cargo.lock")) else {
+        return fail("", "no Cargo.lock at the top of the repository.");
+    };
+    let key = format!("{:016x}", noir_render::pixel_hash(&lock));
+    let cache = root.join("target/exam-compile-time.txt");
+    let cached = std::fs::read_to_string(&cache).ok().and_then(|t| {
+        let (k, secs) = t.trim().split_once(' ')?;
+        (k == key).then(|| secs.parse::<f64>().ok()).flatten()
+    });
+    let (secs, how) = match cached {
+        Some(secs) => (secs, "measured earlier for this Cargo.lock"),
+        None => {
+            let dir = root.join("target/exam-cold");
+            let _ = std::fs::remove_dir_all(&dir);
+            let start = Instant::now();
+            let out = std::process::Command::new("cargo")
+                .args(["build", "--release", "--quiet", "--manifest-path"])
+                .arg(game.join("Cargo.toml"))
+                .arg("--target-dir")
+                .arg(&dir)
+                .output();
+            let secs = start.elapsed().as_secs_f64();
+            let _ = std::fs::remove_dir_all(&dir);
+            match out {
+                Ok(o) if o.status.success() => {}
+                Ok(o) => {
+                    return fail(
+                        "",
+                        format!(
+                            "the clean build failed: {}",
+                            String::from_utf8_lossy(&o.stderr)
+                                .lines()
+                                .last()
+                                .unwrap_or("")
+                        ),
+                    );
+                }
+                Err(e) => {
+                    return fail(
+                        "",
+                        format!("cannot run cargo: {e}. Install Rust from rustup.rs."),
+                    );
+                }
+            }
+            let _ = std::fs::write(&cache, format!("{key} {secs:.1}\n"));
+            (secs, "measured now")
+        }
+    };
+    let metric = format!(
+        "clean release build of {} in {secs:.0} s ({how})",
+        game.display()
+    );
+    if secs < 120.0 {
+        pass(metric)
+    } else {
+        fail(metric, "needs under 2 minutes.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

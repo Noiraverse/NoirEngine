@@ -20,11 +20,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "20,000 glyphs on screen at 60 fps",
         "a text stress scene",
     ),
-    (
-        "bench.compile_time",
-        "A clean release build of a game takes under 2 minutes on this machine",
-        "a timed build of an exam game",
-    ),
     // 2D
     // 3D
     // Physics

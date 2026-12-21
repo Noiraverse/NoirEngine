@@ -61,7 +61,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `bench.physics_bodies` | 2,000 dynamic boxes step in under 4 ms | pass (2,000 boxes falling into a pit and piling up: median step 2.8 ms, 95th percentile about 4.6 ms) |
 | `bench.text_glyphs` | 20,000 glyphs on screen at 60 fps | not built |
 | `bench.memory` | Memory stays flat (within 1%) over 10,000 spawn/despawn cycles | pass (`noir` counts its live heap bytes; 10,000 cycles of 50 entities, half of them physics bodies, leave the heap where it was after 1,000) |
-| `bench.compile_time` | A clean release build of a game takes under 2 minutes on this machine | not built |
+| `bench.compile_time` | A clean release build of a game takes under 2 minutes on this machine | pass (114 to 116 s into an empty target folder; the time is kept with a hash of Cargo.lock and measured again when the dependencies change) |
 
 #### speed
 
