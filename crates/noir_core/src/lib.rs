@@ -1,0 +1,39 @@
+//! NoirEngine core: a small deterministic entity-component-system.
+//!
+//! - [`World`] owns entities and their components.
+//! - [`Schedule`] runs systems in a fixed order on a fixed 60 Hz timestep.
+//! - [`Rng`] is a seeded PCG32 generator, so runs are reproducible.
+//! - [`World::dump`] and [`World::state_hash`] give a stable text view and hash
+//!   of the whole state, for tests, diffs and headless runs.
+//!
+//! ```
+//! use noir_core::{Component, Schedule, World};
+//!
+//! #[derive(Debug, Clone, Copy)]
+//! struct Counter(u32);
+//! impl Component for Counter {
+//!     const NAME: &'static str = "Counter";
+//! }
+//!
+//! let mut world = World::new(1);
+//! let e = world.spawn();
+//! world.insert(e, Counter(0));
+//!
+//! let mut schedule = Schedule::new();
+//! schedule.add_system("count", |w: &mut World| {
+//!     for e in w.entities_with::<Counter>() {
+//!         w.get_mut::<Counter>(e).unwrap().0 += 1;
+//!     }
+//! });
+//! schedule.run_frames(&mut world, 3);
+//! assert_eq!(world.get::<Counter>(e).unwrap().0, 3);
+//! ```
+
+mod rng;
+pub mod sample;
+mod schedule;
+mod world;
+
+pub use rng::Rng;
+pub use schedule::{FIXED_DT, Schedule, System};
+pub use world::{Component, Entity, World};

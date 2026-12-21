@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/noir_core", "crates/noir_cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kynthesis/NoirEngine"

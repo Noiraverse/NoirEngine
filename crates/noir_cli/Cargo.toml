@@ -1,0 +1,14 @@
+[package]
+name = "noir_cli"
+description = "The noir command-line toolchain for NoirEngine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "noir"
+path = "src/main.rs"
+
+[dependencies]
+noir_core = { path = "../noir_core" }

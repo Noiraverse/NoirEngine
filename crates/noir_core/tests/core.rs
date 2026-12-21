@@ -1,0 +1,97 @@
+use noir_core::sample::{self, Position, Velocity};
+use noir_core::{Component, World};
+
+#[test]
+fn same_seed_and_frames_give_identical_hash() {
+    let a = sample::run(42, 600);
+    let b = sample::run(42, 600);
+    assert_eq!(a.dump(), b.dump());
+    assert_eq!(a.state_hash(), b.state_hash());
+}
+
+#[test]
+fn different_seed_gives_different_hash() {
+    assert_ne!(
+        sample::run(42, 600).state_hash(),
+        sample::run(43, 600).state_hash()
+    );
+}
+
+#[test]
+fn entities_stay_inside_bounds() {
+    let w = sample::run(7, 2000);
+    for (_, p) in w.query::<Position>() {
+        assert!((0.0..=sample::BOUNDS.0).contains(&p.x), "{p:?}");
+        assert!((0.0..=sample::BOUNDS.1).contains(&p.y), "{p:?}");
+    }
+    assert_eq!(w.frame(), 2000);
+}
+
+#[test]
+fn despawn_bumps_generation_and_reuses_index() {
+    let mut w = World::new(0);
+    let a = w.spawn();
+    w.insert(a, Position { x: 1.0, y: 2.0 });
+    assert!(w.despawn(a));
+    assert!(!w.is_alive(a));
+    assert!(!w.despawn(a), "despawning a stale handle is a no-op");
+    assert!(w.get::<Position>(a).is_none());
+
+    let b = w.spawn();
+    assert_eq!(b.index(), a.index());
+    assert_eq!(b.generation(), a.generation() + 1);
+    assert!(w.is_alive(b));
+    assert!(!w.is_alive(a), "old handle stays dead after reuse");
+    assert!(
+        w.get::<Position>(b).is_none(),
+        "components do not leak to reuse"
+    );
+}
+
+#[test]
+fn query_returns_only_matching_entities_sorted() {
+    let mut w = World::new(0);
+    let e0 = w.spawn();
+    let e1 = w.spawn();
+    let e2 = w.spawn();
+    w.insert(e2, Velocity { x: 2.0, y: 0.0 });
+    w.insert(e0, Velocity { x: 0.0, y: 0.0 });
+    w.insert(e1, Position { x: 0.0, y: 0.0 });
+
+    let q = w.query::<Velocity>();
+    assert_eq!(q.iter().map(|(e, _)| *e).collect::<Vec<_>>(), [e0, e2]);
+    assert_eq!(q[1].1.x, 2.0);
+
+    w.despawn(e0);
+    assert_eq!(w.entities_with::<Velocity>(), [e2]);
+    assert_eq!(w.remove::<Velocity>(e2), Some(Velocity { x: 2.0, y: 0.0 }));
+    assert!(w.query::<Velocity>().is_empty());
+}
+
+#[test]
+fn dump_is_sorted_and_independent_of_insert_order() {
+    #[derive(Debug)]
+    struct Tag;
+    impl Component for Tag {
+        const NAME: &'static str = "Tag";
+    }
+
+    let build = |tag_first: bool| {
+        let mut w = World::new(5);
+        let e = w.spawn();
+        if tag_first {
+            w.insert(e, Tag);
+            w.insert(e, Position { x: 1.0, y: 1.0 });
+        } else {
+            w.insert(e, Position { x: 1.0, y: 1.0 });
+            w.insert(e, Tag);
+        }
+        w
+    };
+    let (a, b) = (build(true), build(false));
+    assert_eq!(a.dump(), b.dump());
+    assert_eq!(
+        a.dump(),
+        "frame 0\nseed 5\nentity 0v0\n  Position Position { x: 1.0, y: 1.0 }\n  Tag Tag\n"
+    );
+}

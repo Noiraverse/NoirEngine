@@ -1,0 +1,298 @@
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::fmt::{self, Write as _};
+
+use crate::Rng;
+
+/// Handle to an entity. The generation makes stale handles to a despawned
+/// entity invalid even after its index is reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Entity {
+    index: u32,
+    generation: u32,
+}
+
+impl Entity {
+    pub fn index(self) -> u32 {
+        self.index
+    }
+    pub fn generation(self) -> u32 {
+        self.generation
+    }
+}
+
+impl fmt::Display for Entity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}v{}", self.index, self.generation)
+    }
+}
+
+/// Data attached to entities. `NAME` labels it in dumps and must be unique.
+/// The `Debug` output is what [`World::dump`] prints, so keep it deterministic.
+pub trait Component: fmt::Debug + 'static {
+    const NAME: &'static str;
+}
+
+/// Sparse-set storage: `sparse[index]` points into the packed `dense` arrays.
+struct Storage<T> {
+    sparse: Vec<Option<u32>>,
+    entities: Vec<Entity>,
+    data: Vec<T>,
+}
+
+impl<T> Storage<T> {
+    fn new() -> Self {
+        Storage {
+            sparse: Vec::new(),
+            entities: Vec::new(),
+            data: Vec::new(),
+        }
+    }
+
+    fn slot(&self, e: Entity) -> Option<usize> {
+        let slot = (*self.sparse.get(e.index as usize)?)? as usize;
+        (self.entities[slot] == e).then_some(slot)
+    }
+
+    fn insert(&mut self, e: Entity, value: T) {
+        if let Some(slot) = self.slot(e) {
+            self.data[slot] = value;
+            return;
+        }
+        let i = e.index as usize;
+        if self.sparse.len() <= i {
+            self.sparse.resize(i + 1, None);
+        }
+        self.sparse[i] = Some(self.entities.len() as u32);
+        self.entities.push(e);
+        self.data.push(value);
+    }
+
+    fn remove(&mut self, e: Entity) -> Option<T> {
+        let slot = self.slot(e)?;
+        self.sparse[e.index as usize] = None;
+        self.entities.swap_remove(slot);
+        let value = self.data.swap_remove(slot);
+        if let Some(moved) = self.entities.get(slot) {
+            self.sparse[moved.index as usize] = Some(slot as u32);
+        }
+        Some(value)
+    }
+}
+
+/// Type-erased storage so the world can despawn and dump without knowing `T`.
+trait AnyStorage {
+    fn name(&self) -> &'static str;
+    fn remove_entity(&mut self, e: Entity);
+    fn debug_entity(&self, e: Entity) -> Option<String>;
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+impl<T: Component> AnyStorage for Storage<T> {
+    fn name(&self) -> &'static str {
+        T::NAME
+    }
+    fn remove_entity(&mut self, e: Entity) {
+        self.remove(e);
+    }
+    fn debug_entity(&self, e: Entity) -> Option<String> {
+        self.slot(e).map(|s| format!("{:?}", self.data[s]))
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// All entities, their components, the frame counter and the seeded RNG.
+pub struct World {
+    generations: Vec<u32>,
+    alive: Vec<bool>,
+    free: Vec<u32>,
+    storages: HashMap<TypeId, Box<dyn AnyStorage>>,
+    frame: u64,
+    seed: u64,
+    /// Deterministic RNG. Systems must draw randomness only from here.
+    pub rng: Rng,
+}
+
+impl World {
+    /// Creates an empty world whose RNG is seeded with `seed`.
+    pub fn new(seed: u64) -> Self {
+        World {
+            generations: Vec::new(),
+            alive: Vec::new(),
+            free: Vec::new(),
+            storages: HashMap::new(),
+            frame: 0,
+            seed,
+            rng: Rng::new(seed),
+        }
+    }
+
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// Number of frames run so far.
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+
+    pub(crate) fn advance_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// Creates an entity, reusing the most recently freed index if any.
+    pub fn spawn(&mut self) -> Entity {
+        if let Some(index) = self.free.pop() {
+            self.alive[index as usize] = true;
+            return Entity {
+                index,
+                generation: self.generations[index as usize],
+            };
+        }
+        let index = u32::try_from(self.generations.len()).expect("more than u32::MAX entities");
+        self.generations.push(0);
+        self.alive.push(true);
+        Entity {
+            index,
+            generation: 0,
+        }
+    }
+
+    /// Removes an entity and all its components. Returns false if it was
+    /// already gone (stale handle).
+    pub fn despawn(&mut self, e: Entity) -> bool {
+        if !self.is_alive(e) {
+            return false;
+        }
+        for storage in self.storages.values_mut() {
+            storage.remove_entity(e);
+        }
+        let i = e.index as usize;
+        self.alive[i] = false;
+        self.generations[i] = self.generations[i].wrapping_add(1);
+        self.free.push(e.index);
+        true
+    }
+
+    pub fn is_alive(&self, e: Entity) -> bool {
+        let i = e.index as usize;
+        self.alive.get(i).copied().unwrap_or(false) && self.generations[i] == e.generation
+    }
+
+    /// Number of live entities.
+    pub fn len(&self) -> usize {
+        self.alive.iter().filter(|a| **a).count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Live entities, sorted by index.
+    pub fn entities(&self) -> Vec<Entity> {
+        (0..self.alive.len() as u32)
+            .filter(|&i| self.alive[i as usize])
+            .map(|i| Entity {
+                index: i,
+                generation: self.generations[i as usize],
+            })
+            .collect()
+    }
+
+    /// Adds or replaces a component.
+    ///
+    /// # Panics
+    /// If `e` is not alive; inserting on a despawned entity is a logic bug.
+    pub fn insert<T: Component>(&mut self, e: Entity, value: T) {
+        assert!(self.is_alive(e), "insert {} on dead entity {e}", T::NAME);
+        self.storage_mut::<T>().insert(e, value);
+    }
+
+    /// Removes and returns a component.
+    pub fn remove<T: Component>(&mut self, e: Entity) -> Option<T> {
+        self.storages
+            .get_mut(&TypeId::of::<T>())?
+            .as_any_mut()
+            .downcast_mut::<Storage<T>>()?
+            .remove(e)
+    }
+
+    pub fn get<T: Component>(&self, e: Entity) -> Option<&T> {
+        let s = self.storage::<T>()?;
+        s.slot(e).map(|slot| &s.data[slot])
+    }
+
+    pub fn get_mut<T: Component>(&mut self, e: Entity) -> Option<&mut T> {
+        let s = self
+            .storages
+            .get_mut(&TypeId::of::<T>())?
+            .as_any_mut()
+            .downcast_mut::<Storage<T>>()?;
+        s.slot(e).map(|slot| &mut s.data[slot])
+    }
+
+    /// Every `(entity, component)` pair of type `T`, sorted by entity.
+    pub fn query<T: Component>(&self) -> Vec<(Entity, &T)> {
+        let Some(s) = self.storage::<T>() else {
+            return Vec::new();
+        };
+        let mut out: Vec<_> = s.entities.iter().copied().zip(&s.data).collect();
+        out.sort_by_key(|(e, _)| *e);
+        out
+    }
+
+    /// Entities that have a `T`, sorted. Collect first, then mutate freely.
+    pub fn entities_with<T: Component>(&self) -> Vec<Entity> {
+        self.query::<T>().into_iter().map(|(e, _)| e).collect()
+    }
+
+    /// Stable, sorted plain-text view of the whole state.
+    ///
+    /// Entities are sorted by index, components by `NAME`. Equal states give
+    /// byte-identical dumps.
+    pub fn dump(&self) -> String {
+        let mut storages: Vec<&dyn AnyStorage> = self.storages.values().map(|s| &**s).collect();
+        storages.sort_by_key(|s| s.name());
+        let mut out = String::new();
+        let _ = writeln!(out, "frame {}", self.frame);
+        let _ = writeln!(out, "seed {}", self.seed);
+        for e in self.entities() {
+            let _ = writeln!(out, "entity {e}");
+            for s in &storages {
+                if let Some(text) = s.debug_entity(e) {
+                    let _ = writeln!(out, "  {} {text}", s.name());
+                }
+            }
+        }
+        out
+    }
+
+    /// 64-bit FNV-1a hash of [`World::dump`].
+    pub fn state_hash(&self) -> u64 {
+        self.dump().bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    }
+
+    fn storage<T: Component>(&self) -> Option<&Storage<T>> {
+        self.storages
+            .get(&TypeId::of::<T>())?
+            .as_any()
+            .downcast_ref::<Storage<T>>()
+    }
+
+    fn storage_mut<T: Component>(&mut self) -> &mut Storage<T> {
+        self.storages
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(Storage::<T>::new()))
+            .as_any_mut()
+            .downcast_mut::<Storage<T>>()
+            .expect("storage type matches its TypeId")
+    }
+}
