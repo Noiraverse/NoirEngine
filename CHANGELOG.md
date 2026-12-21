@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.77
+
+Keep LF line endings in shell scripts on every checkout, so `scripts/gates.sh` runs on Windows too.
+
 ## v0.0.76
 
 Add `scripts/gates.sh`, which runs every pre-commit check, including a web build, so a broken web target fails before it ships.
