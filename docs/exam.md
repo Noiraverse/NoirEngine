@@ -54,7 +54,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `bench.frame_time` | 10,000 sprites for 600 frames: p99 under 16.7 ms, under 1% hitches | pass |
 | `bench.startup` | Headless start to exit in under 500 ms | pass |
 | `bench.binary_size` | The noir binary is under 30 MB | pass |
-| `bench.open_time` | A game opens its window and shows its first frame in under 1 s | fail: 1.16 s, most of it window and GPU setup |
+| `bench.open_time` | A game opens its window and shows its first frame in under 1 s | pass: 0.49 to 0.6 s |
 | `bench.export` | `noir export` packages a finished game in under 60 s, under 30 MB | pass |
 | `bench.draw_calls` | 10,000 sprites over 8 textures draw in 16 batches or fewer | not built |
 | `bench.particles` | 100,000 particles update and draw at 60 fps | not built |

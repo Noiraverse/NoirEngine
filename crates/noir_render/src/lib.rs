@@ -198,6 +198,21 @@ pub fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
 }
 
+/// Like [`instance`], but with only the backend that opens fastest here:
+/// Vulkan, or Metal on macOS. Asking DX12 and GL too adds about 0.4 s to
+/// opening a window on Windows. `WGPU_BACKEND` still wins when it is set.
+pub fn fast_instance() -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        desc.backends = if cfg!(target_os = "macos") {
+            wgpu::Backends::METAL
+        } else {
+            wgpu::Backends::VULKAN
+        };
+    }
+    wgpu::Instance::new(desc)
+}
+
 impl Gpu {
     /// Picks a GPU, falling back to a software adapter (WARP, lavapipe) when
     /// there is no hardware one, as on many CI machines.

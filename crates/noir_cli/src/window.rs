@@ -29,6 +29,8 @@ struct Gfx {
     gpu: Gpu,
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
+    /// With Mailbox, which doesn't wait for the display: the time per frame and the next frame's start.
+    pace: Option<(Duration, Instant)>,
 }
 
 struct App<'a> {
@@ -78,6 +80,8 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
     event_loop
         .run_app(&mut app)
         .map_err(|e| format!("the window's event loop failed: {e}."))?;
+    // Tearing down the GPU device takes about 0.1 s and the process is about to end, which frees it anyway.
+    std::mem::forget(app.gfx.take());
     match app.error {
         Some(e) => Err(e),
         None => Ok(app.game.into_session()),
@@ -153,6 +157,10 @@ impl App<'_> {
         gfx.gpu.queue.submit([encoder.finish()]);
         gfx.window.pre_present_notify();
         gfx.gpu.queue.present(texture);
+        if let Some((frame, next)) = &mut gfx.pace {
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            *next = (*next + *frame).max(Instant::now());
+        }
     }
 
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx, String> {
@@ -165,15 +173,28 @@ impl App<'_> {
                 .create_window(attrs)
                 .map_err(|e| format!("cannot create a window: {e}. Use `--headless` instead."))?,
         );
-        let instance = noir_render::instance();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|e| format!("cannot draw into the window: {e}. Use `--headless` instead."))?;
-        let gpu = Gpu::new(instance, Some(&surface)).map_err(|e| e.to_string())?;
+        // The fast single backend first; every backend only if it has no GPU (as on CI, where WARP is DX12).
+        let (surface, gpu) = gpu_for(&window, noir_render::fast_instance())
+            .or_else(|_| gpu_for(&window, noir_render::instance()))?;
         let size = window.inner_size();
-        let config = surface
+        let mut config = surface
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or("the GPU adapter can't draw into this window. Update the graphics driver, or set WGPU_BACKEND to another backend.")?;
+        // Fifo takes about 0.3 s to set up on Windows (Vulkan, NVIDIA); Mailbox about 0.02 s.
+        // Mailbox doesn't wait for the display, so `pace` holds it to the display's rate.
+        let mailbox = wgpu::PresentMode::Mailbox;
+        let pace = surface
+            .get_capabilities(&gpu.adapter)
+            .present_modes
+            .contains(&mailbox)
+            .then(|| {
+                config.present_mode = mailbox;
+                let hz = window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz())
+                    .map_or(60.0, |mhz| f64::from(mhz) / 1000.0);
+                (Duration::from_secs_f64(1.0 / hz), Instant::now())
+            });
         surface.configure(&gpu.device, &config);
         let renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
         Ok(Gfx {
@@ -182,6 +203,7 @@ impl App<'_> {
             gpu,
             config,
             renderer,
+            pace,
         })
     }
 
@@ -190,6 +212,18 @@ impl App<'_> {
             event_loop.exit();
         }
     }
+}
+
+/// A surface on `window` and a GPU that can draw into it.
+fn gpu_for(
+    window: &Arc<Window>,
+    instance: wgpu::Instance,
+) -> Result<(wgpu::Surface<'static>, Gpu), String> {
+    let surface = instance
+        .create_surface(window.clone())
+        .map_err(|e| format!("cannot draw into the window: {e}. Use `--headless` instead."))?;
+    let gpu = Gpu::new(instance, Some(&surface)).map_err(|e| e.to_string())?;
+    Ok((surface, gpu))
 }
 
 impl ApplicationHandler<Incoming> for App<'_> {
