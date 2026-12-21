@@ -61,6 +61,40 @@ impl SceneComponent for Mesh {
     }
 }
 
+/// What a 3D scene shows behind its meshes, and the ambient light it
+/// gives them: a gradient from `ground` through `horizon` to `top`, or an
+/// equirectangular PNG `file`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sky {
+    pub top: [u8; 4],
+    pub horizon: [u8; 4],
+    pub ground: [u8; 4],
+    pub file: String,
+}
+
+impl Component for Sky {
+    const NAME: &'static str = "Sky";
+}
+
+impl SceneComponent for Sky {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Sky {
+            top: f.color("top", Some([0x3a, 0x6f, 0xb0, 255]))?,
+            horizon: f.color("horizon", Some([0xb8, 0xcc, 0xe0, 255]))?,
+            ground: f.color("ground", Some([0x4a, 0x40, 0x38, 255]))?,
+            file: f.text("file", Some(""))?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("top", color_text(self.top)),
+            ("horizon", color_text(self.horizon)),
+            ("ground", color_text(self.ground)),
+            ("file", self.file.clone()),
+        ]
+    }
+}
+
 crate::scene_component! {
     /// Swaps the entity's [`Mesh`] for a cheaper one, a built-in `shape` or
     /// a model `file`, once the camera is farther than `distance` away.

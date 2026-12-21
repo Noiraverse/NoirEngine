@@ -68,11 +68,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "PBR shading",
     ),
     (
-        "3d.skybox",
-        "Skybox and image-based lighting",
-        "environment lighting",
-    ),
-    (
         "3d.skinning",
         "A skinned glTF character plays its animations",
         "skeletal animation",

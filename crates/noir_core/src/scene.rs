@@ -351,6 +351,7 @@ impl Registry {
             .register::<crate::space::Sun>()
             .register::<crate::space::Light>()
             .register::<crate::space::Lod>()
+            .register::<crate::space::Sky>()
             .register::<crate::space::Orbit>()
             .register::<crate::space::FirstPerson>();
         r

@@ -19,7 +19,9 @@ use noir_core::sample::{BOUNDS, Position};
 pub mod font;
 mod gltf_mesh;
 mod mesh;
+mod sky;
 pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource};
+pub use sky::Sky;
 pub use wgpu;
 
 /// Color format of offscreen renders and screenshots.
@@ -225,7 +227,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Light, Lod, Mesh, Sun, Transform};
+    use noir_core::space::{Camera3d, Light, Lod, Mesh, Sky, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -336,6 +338,18 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             }
         })
         .collect();
+    let sky = world.query::<Sky>().into_iter().next().map(|(_, k)| {
+        let rgb = |c| {
+            let l = linear(c);
+            [l[0], l[1], l[2]]
+        };
+        sky::Sky {
+            top: rgb(k.top),
+            horizon: rgb(k.horizon),
+            ground: rgb(k.ground),
+            image: (!k.file.is_empty()).then(|| dir.join(&k.file)),
+        }
+    });
     let shadows = sun
         .shadows
         .then(|| shadow_cascades(cam, view[0] / view[1], look, -toward));
@@ -344,6 +358,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         light: [toward.x, toward.y, toward.z, sun.ambient],
         lights,
         shadows,
+        sky,
         meshes,
         instances,
     })
@@ -775,7 +790,7 @@ impl Renderer {
         if let Some(f3) = &frame.scene3d {
             let format = self.format;
             self.meshes
-                .get_or_insert_with(|| mesh::MeshPass::new(device, format))
+                .get_or_insert_with(|| mesh::MeshPass::new(device, queue, format))
                 .draw(device, queue, encoder, target, frame.clear, f3);
             // Sprites then draw over the 3D image as a HUD.
             load = wgpu::LoadOp::Load;

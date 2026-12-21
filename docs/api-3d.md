@@ -22,6 +22,13 @@ Mesh shape=cube color=#d06040
 | `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color` | cube, none, white |
 | `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows | -0.4, -1, -0.6; 0.3; true |
 
+## Sky
+
+`Sky` draws a sky behind the meshes and lights them with it: the shaded share of each surface (the sun's `ambient`) takes the color of the sky it faces, so tops pick up the sky and undersides the ground. Without a `Sky` that light is white and the background is the scene's `clear` color.
+
+- `Sky top=#3a6fb0 horizon=#b8cce0 ground=#4a4038` is a gradient (these are the defaults).
+- `Sky file=images/sky.png` uses an equirectangular PNG (twice as wide as tall, straight up at the top row) for both the background and the light. The path is relative to the scene.
+
 ## Lights
 
 `Light` on an entity with a `Transform` adds a point or spot light there, on top of the sun:
@@ -35,7 +42,7 @@ Mesh shape=cube color=#d06040
 
 The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`). Point and spot lights don't cast shadows yet.
 
-The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 7 ms a frame on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
+The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
 
 `Lod distance=20 shape=cube` (or `file=models/rock_low.glb`) next to a `Mesh` draws that cheaper mesh instead once the camera is more than `distance` away.
 

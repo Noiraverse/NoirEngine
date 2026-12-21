@@ -299,6 +299,11 @@ fn items() -> Vec<Item> {
             checks::shadows,
         ),
         (
+            "3d.skybox",
+            "Skybox and image-based lighting",
+            checks::skybox,
+        ),
+        (
             "3d.instancing",
             "100,000 instanced cubes at 60 fps",
             checks::instancing,

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::sky::{Sky, SkyImage};
+
 /// Which mesh an instance draws.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MeshSource {
@@ -41,6 +43,9 @@ pub struct Frame3d {
     pub instances: Vec<MeshInstance>,
     /// The sun's shadow cascades, or `None` with shadows off.
     pub shadows: Option<Shadows>,
+    /// What shows behind the meshes and lights them; `None` keeps the
+    /// frame's clear color and white ambient light.
+    pub sky: Option<Sky>,
 }
 
 /// How many cascades the sun's shadow map has.
@@ -108,6 +113,12 @@ struct Globals {
     splits: [f32; 4],
     texel: [f32; 4],
     eye: [f32; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    /// w: 0 no sky, 1 gradient, 2 image.
+    sky_top: [f32; 4],
+    sky_horizon: [f32; 4],
+    sky_ground: [f32; 4],
+    sh: [[f32; 4]; 9],
 }
 
 struct GpuMesh {
@@ -121,6 +132,15 @@ pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub(crate) struct MeshPass {
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    sky_pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    shadow_view: wgpu::TextureView,
+    shadow_sampler: wgpu::Sampler,
+    sky_sampler: wgpu::Sampler,
+    /// The sky image now bound, by path: its pixels, or `None` if it failed to load.
+    sky_image: Option<(PathBuf, Option<SkyImage>)>,
+    /// The last sky's irradiance coefficients, kept while the sky is unchanged.
+    sky_light: Option<(Sky, [[f32; 4]; 9])>,
     /// One layer view, uniform buffer and bind group per cascade.
     cascades: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
     globals: wgpu::Buffer,
@@ -132,7 +152,11 @@ pub(crate) struct MeshPass {
 }
 
 impl MeshPass {
-    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mesh.wgsl"),
             source: wgpu::ShaderSource::Wgsl(
@@ -264,6 +288,22 @@ impl MeshPass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -311,41 +351,76 @@ impl MeshPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mesh globals"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&shadow_map.create_view(
-                        &wgpu::TextureViewDescriptor {
-                            dimension: Some(wgpu::TextureViewDimension::D2Array),
-                            ..Default::default()
-                        },
-                    )),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&device.create_sampler(
-                        &wgpu::SamplerDescriptor {
-                            label: Some("shadow"),
-                            mag_filter: wgpu::FilterMode::Linear,
-                            min_filter: wgpu::FilterMode::Linear,
-                            compare: Some(wgpu::CompareFunction::LessEqual),
-                            ..Default::default()
-                        },
-                    )),
-                },
-            ],
+        let shadow_view = shadow_map.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let sky_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sky"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let blank = sky_texture(device, queue, 1, 1, &[0; 4]);
+        let group = bind(
+            device,
+            &layout,
+            &globals,
+            &shadow_view,
+            &shadow_sampler,
+            &blank,
+            &sky_sampler,
+        );
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sky"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sky"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
         });
         MeshPass {
             pipeline,
             shadow_pipeline,
+            sky_pipeline,
             cascades,
+            layout,
+            shadow_view,
+            shadow_sampler,
+            sky_sampler,
+            sky_image: None,
+            sky_light: None,
             globals,
             group,
             instances: instance_buffer(device, 256),
@@ -395,6 +470,7 @@ impl MeshPass {
             }
         }
 
+        self.prepare_sky(device, queue, frame.sky.as_ref());
         queue.write_buffer(
             &self.globals,
             0,
@@ -409,7 +485,25 @@ impl MeshPass {
                     splits: s.map_or([0.0; 4], |s| [s.splits[0], s.splits[1], s.splits[2], 1.0]),
                     texel: s.map_or([0.0; 4], |s| [s.texel[0], s.texel[1], s.texel[2], 0.0]),
                     eye: s.map_or([0.0; 4], |s| [s.eye[0], s.eye[1], s.eye[2], 1.0]),
+                    inv_view_proj: glam::Mat4::from_cols_array_2d(&frame.view_proj)
+                        .inverse()
+                        .to_cols_array_2d(),
+                    sky_top: [0.0; 4],
+                    sky_horizon: [0.0; 4],
+                    sky_ground: [0.0; 4],
+                    sh: [[0.0; 4]; 9],
                 };
+                if let Some(sky) = &frame.sky {
+                    let mode = if self.sky_image.as_ref().is_some_and(|(_, i)| i.is_some()) {
+                        2.0
+                    } else {
+                        1.0
+                    };
+                    let [t, h, gr] =
+                        [sky.top, sky.horizon, sky.ground].map(|c| [c[0], c[1], c[2], 0.0]);
+                    (g.sky_top, g.sky_horizon, g.sky_ground) = ([t[0], t[1], t[2], mode], h, gr);
+                    g.sh = self.sky_light.as_ref().map_or([[0.0; 4]; 9], |(_, sh)| *sh);
+                }
                 for (slot, l) in g.lights.iter_mut().zip(&frame.lights) {
                     *slot = *l;
                 }
@@ -483,9 +577,69 @@ impl MeshPass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
+        if frame.sky.is_some() {
+            pass.set_pipeline(&self.sky_pipeline);
+            pass.draw(0..3, 0..1);
+        }
+        pass.set_pipeline(&self.pipeline);
         self.draw_instances(&mut pass, frame, &order);
+    }
+
+    /// Loads a new sky image and rebinds it, and recomputes the sky's light
+    /// when the sky changed.
+    fn prepare_sky(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sky: Option<&Sky>) {
+        let Some(sky) = sky else {
+            return;
+        };
+        let path = sky.image.clone();
+        if self.sky_image.as_ref().map(|(p, _)| p) != path.as_ref() {
+            let loaded = path.as_ref().and_then(|p| {
+                let png = std::fs::read(p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| crate::decode_png(&b).map_err(|e| e.0));
+                png.inspect_err(|e| {
+                    eprintln!(
+                        "cannot load sky `{}`: {e}. Using the gradient.",
+                        p.display()
+                    )
+                })
+                .ok()
+            });
+            let view = match &loaded {
+                Some((w, h, px)) => sky_texture(device, queue, *w, *h, px),
+                None => sky_texture(device, queue, 1, 1, &[0; 4]),
+            };
+            self.group = bind(
+                device,
+                &self.layout,
+                &self.globals,
+                &self.shadow_view,
+                &self.shadow_sampler,
+                &view,
+                &self.sky_sampler,
+            );
+            let image = loaded.map(|(w, h, px)| SkyImage {
+                width: w as usize,
+                height: h as usize,
+                pixels: px
+                    .chunks(4)
+                    .map(|c| {
+                        let l = crate::linear([c[0], c[1], c[2], 255]);
+                        [l[0], l[1], l[2]]
+                    })
+                    .collect(),
+            });
+            self.sky_image = path.map(|p| (p, image));
+            self.sky_light = None;
+        }
+        if self.sky_light.as_ref().is_none_or(|(s, _)| s != sky) {
+            let sh = match self.sky_image.as_ref().and_then(|(_, i)| i.as_ref()) {
+                Some(img) => crate::sky::irradiance(|d| crate::sky::sample(img, d)),
+                None => crate::sky::irradiance(|d| crate::sky::gradient(sky, d)),
+            };
+            self.sky_light = Some((sky.clone(), sh));
+        }
     }
 
     /// One draw call per mesh, over the instance buffer sorted by mesh.
@@ -508,6 +662,76 @@ impl MeshPass {
             start = end;
         }
     }
+}
+
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    shadow: &wgpu::TextureView,
+    shadow_sampler: &wgpu::Sampler,
+    sky: &wgpu::TextureView,
+    sky_sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("mesh globals"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(shadow),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(shadow_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(sky),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(sky_sampler),
+            },
+        ],
+    })
+}
+
+/// An sRGB texture from RGBA8 pixels, for the sky.
+fn sky_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> wgpu::TextureView {
+    use wgpu::util::DeviceExt;
+    device
+        .create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("sky"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            rgba,
+        )
+        .create_view(&Default::default())
 }
 
 fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {

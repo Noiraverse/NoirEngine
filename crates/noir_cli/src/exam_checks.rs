@@ -1694,6 +1694,73 @@ pub fn shadows(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A white sphere lit only by the sky, under a blue-over-red gradient and
+/// then under a green-over-magenta image. The sky should show behind it,
+/// and its top should take the color above, its bottom the color below.
+pub fn skybox(_: &Ctx, _: &str) -> Outcome {
+    let dir = std::env::temp_dir().join(format!("noir_exam_sky_{}", std::process::id()));
+    let image: Vec<u8> = (0..32 * 64)
+        .flat_map(|i| {
+            if i / 64 < 16 {
+                [0, 255, 0, 255]
+            } else {
+                [255, 0, 255, 255]
+            }
+        })
+        .collect();
+    let render = |sky: &str| -> Result<Vec<u8>, String> {
+        let scene = format!(
+            "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=5\n[sky]\nSky {sky}\n\
+             [sun]\nSun ambient=1 shadows=false\n[ball]\nTransform scale=2\nMesh shape=sphere color=#ffffff\n"
+        );
+        std::fs::write(dir.join("main.scene"), scene).map_err(|e| e.to_string())?;
+        let (content, world) = game::read_scene(&dir, 0)?;
+        let mut o = noir_render::Offscreen::new(640, 360).map_err(|e| e.0)?;
+        o.render(&content.frame(&world)).map_err(|e| e.0)
+    };
+    let shots = std::fs::create_dir_all(&dir)
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            noir_render::write_png(&dir.join("sky.png"), 64, 32, &image).map_err(|e| e.0)
+        })
+        .and_then(|()| {
+            Ok((
+                render("top=#2040ff horizon=#808080 ground=#ff2020")?,
+                render("file=sky.png")?,
+            ))
+        });
+    std::fs::remove_dir_all(&dir).ok();
+    let (gradient, picture) = match shots {
+        Ok(s) => s,
+        Err(e) => return fail("", e),
+    };
+    let px =
+        |img: &[u8], y: usize| -> [u8; 3] { img[(y * 640 + 320) * 4..][..3].try_into().unwrap() };
+    // Rows: top of the sky, top of the ball, bottom of the ball, bottom of the sky.
+    let rows = [5, 130, 230, 355];
+    let [sky_up, ball_up, ball_down, sky_down] = rows.map(|y| px(&gradient, y));
+    let [img_up, img_ball_up, img_ball_down, img_down] = rows.map(|y| px(&picture, y));
+    let metric = format!(
+        "gradient: sky {sky_up:?} above and {sky_down:?} below, ball top {ball_up:?}, bottom {ball_down:?}; \
+         image: sky {img_up:?} above and {img_down:?} below, ball top {img_ball_up:?}, bottom {img_ball_down:?}"
+    );
+    let blue_over_red = |up: [u8; 3], down: [u8; 3]| up[2] > up[0] + 40 && down[0] > down[2] + 40;
+    let green_over_magenta =
+        |up: [u8; 3], down: [u8; 3]| up[1] > up[0] + 40 && down[0] > down[1] + 40;
+    let mut problems = Vec::new();
+    if !blue_over_red(sky_up, sky_down) || !green_over_magenta(img_up, img_down) {
+        problems.push("the sky should show behind the scene");
+    }
+    if !blue_over_red(ball_up, ball_down) || !green_over_magenta(img_ball_up, img_ball_down) {
+        problems.push("the sky's light should tint the top of the ball like the sky above and its bottom like the ground");
+    }
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
