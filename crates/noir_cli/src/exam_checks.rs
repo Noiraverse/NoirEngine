@@ -2292,6 +2292,92 @@ pub fn layers(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// A zoomed camera chases a hero that jumps to x=50, then to x=95 where the
+/// right bound stops the view, then shakes. Checks where the view ends up
+/// at each stage, that a red marker near the bound is on screen where the
+/// clamped view puts it, and that a second run gives the same views.
+pub fn camera2d(_: &Ctx, _: &str) -> Outcome {
+    let text = "noir-scene 1\nview 64 36\nclear #000000\n\
+        [hero]\nPosition x=10 y=18\n\
+        [marker]\nPosition x=99 y=18\nSprite w=2 h=2 color=#ff0000\n\
+        [camera]\nCamera2d target=hero follow=0.5 zoom=2 left=0 top=0 right=100 bottom=36\n";
+    let run = || -> Result<(Vec<[f32; 4]>, Vec<u8>), String> {
+        let s = scene::load(text, &game::registry(), 0).map_err(|e| e.to_string())?;
+        let mut world = s.world;
+        let hero = noir_core::scene::find(&world, "hero").ok_or("no hero")?;
+        let cam = noir_core::scene::find(&world, "camera").ok_or("no camera")?;
+        let mut views = Vec::new();
+        for f in 0..140 {
+            world
+                .get_mut::<noir_core::components::Position>(hero)
+                .unwrap()
+                .x = if f < 60 { 50.0 } else { 95.0 };
+            if f == 90 {
+                world
+                    .get_mut::<noir_core::components::Camera2d>(cam)
+                    .unwrap()
+                    .shake = 4.0;
+            }
+            noir_core::components::follow(&mut world);
+            let c = noir_render::scene_frame(&world, s.view, s.clear).camera;
+            views.push([c.center[0], c.center[1], c.view_size[0], c.view_size[1]]);
+        }
+        let px = noir_render::Offscreen::new(640, 360)
+            .and_then(|mut o| o.render(&noir_render::scene_frame(&world, s.view, s.clear)))
+            .map_err(|e| e.0)?;
+        Ok((views, px))
+    };
+    let ((a, px), (b, _)) = match run().and_then(|a| Ok((a, run()?))) {
+        Ok(r) => r,
+        Err(e) => return fail("", e),
+    };
+    let shake = a[90..100]
+        .iter()
+        .map(|v| (v[0] - 84.0).abs().max((v[1] - 18.0).abs()))
+        .fold(0.0f32, f32::max);
+    let marker = &px[(180 * 640 + 620) * 4..][..3];
+    let metric = format!(
+        "view {}x{} at zoom 2; center x {:.2} after following to 50, {:.2} at the bound (84 expected); shake up to {shake:.2} units, center x {:.2} once it fades; marker pixel {marker:?}; second run {}",
+        a[0][2],
+        a[0][3],
+        a[59][0],
+        a[89][0],
+        a[139][0],
+        if a == b { "identical" } else { "different" }
+    );
+    let checks = [
+        (
+            a[0][2] == 32.0 && a[0][3] == 18.0,
+            "zoom 2 should show 32x18 of the 64x36 view",
+        ),
+        (
+            (a[59][0] - 50.0).abs() < 0.01,
+            "the view should have caught up with the hero",
+        ),
+        (
+            a[89][0] == 84.0,
+            "the right bound should hold the view's center at 84",
+        ),
+        (
+            shake > 0.5 && shake <= 4.0,
+            "a shake of 4 should move the view by up to 4 units",
+        ),
+        (
+            a[139][0] == 84.0 && a[139][1] == 18.0,
+            "the shake should fade out",
+        ),
+        (
+            marker == [255, 0, 0],
+            "the marker should draw where the clamped view puts it",
+        ),
+        (a == b, "replaying should give the same views"),
+    ];
+    match checks.iter().find(|(ok, _)| !ok) {
+        None => pass(metric),
+        Some((_, why)) => fail(metric, format!("{why}.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

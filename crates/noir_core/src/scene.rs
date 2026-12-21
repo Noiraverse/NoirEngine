@@ -355,6 +355,7 @@ impl Registry {
             .register::<Sprite>()
             .register::<crate::components::Angle>()
             .register::<crate::components::Layer>()
+            .register::<crate::components::Camera2d>()
             .register::<Text>()
             .register::<crate::input::Move>()
             .register::<crate::tilemap::Tilemap>()

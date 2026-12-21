@@ -42,11 +42,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // 2D
     (
-        "2d.camera",
-        "A follow camera with bounds, zoom and screen shake, same output in replays",
-        "a camera component",
-    ),
-    (
         "2d.lighting",
         "Point lights with falloff over sprites",
         "2D lighting",

@@ -59,47 +59,9 @@ Each entity also gets a `Name` with its id.
 
 3D scenes (`Camera3d`, `Transform`, `Mesh`, `Sun`) are described in [api-3d.md](api-3d.md).
 
-## Particles
+## Camera, particles and tilemaps
 
-An `Emitter` sprays small square particles from its entity's `Position`:
-
-```
-[sparks]
-Position x=160 y=90
-Emitter rate=60 life=0.8 speed=50 angle=-90 spread=60 gravity=120 start=#ffd060 end=#ff402000
-```
-
-| Field | Meaning | Default |
-|---|---|---|
-| `rate` | new particles per second | 30 |
-| `burst` | particles made at once on the first frame | 0 |
-| `life` | seconds each particle lives | 1 |
-| `speed`, `jitter` | starting speed; `jitter` 0.5 varies it by up to half | 40, 0 |
-| `angle`, `spread` | direction in degrees (0 right, -90 up) and the cone around it | -90, 360 |
-| `gravity` | downward pull, units per second squared | 0 |
-| `size` | particle size in world units | 2 |
-| `start`, `end` | color at birth and at death, alpha included | white, clear white |
-| `on` | set to `false` to stop making new ones | true |
-| `seed` | changes the random spread | 1 |
-
-Particles draw over sprites and under text. They live inside the emitter rather than as entities, so 100,000 cost about 10 ms a frame to update and draw. A game turns an emitter off with `world.get_mut::<Emitter>(e).unwrap().on = false`, and live particles finish their lives.
-
-## Tilemaps
-
-A `Tilemap` draws a grid of tiles from a text file. Its `Position` is the map's top-left corner.
-
-```
-[level]
-Position x=0 y=0
-Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
-```
-
-- `file`: the map, relative to the scene file. Each line is a row and each character a tile. Put maps in `levels/`, because `noir export` copies that folder.
-- `tile`: tile size in world units (default 8).
-- `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
-- `solid`: the characters that block movement.
-
-Tiles draw under sprites, and only the tiles inside the view are drawn. For collision, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
+A follow camera (`Camera2d`), particle emitters (`Emitter`) and tilemaps (`Tilemap`) are described in [api-2d.md](api-2d.md).
 
 ## Physics components
 

@@ -259,6 +259,11 @@ fn items() -> Vec<Item> {
             checks::layers,
         ),
         (
+            "2d.camera",
+            "A follow camera with bounds, zoom and screen shake, same output in replays",
+            checks::camera2d,
+        ),
+        (
             "2d.animation",
             "Sprite-sheet animation plays at its frame times and is deterministic in replays",
             checks::animation,

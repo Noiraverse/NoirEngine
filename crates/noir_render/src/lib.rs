@@ -173,7 +173,17 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
 /// [`scene_frame`] for a scene in `dir`, which `Image` files are relative to.
 pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
     let mut images: Vec<PathBuf> = Vec::new();
-    let mut sprites = tiles(world, view);
+    let camera = camera2d(world, view);
+    let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
+    let mut sprites = tiles(
+        world,
+        [
+            camera.center[0] - half[0],
+            camera.center[1] - half[1],
+            camera.center[0] + half[0],
+            camera.center[1] + half[1],
+        ],
+    );
     let layered = !world
         .entities_with::<noir_core::components::Layer>()
         .is_empty();
@@ -253,10 +263,7 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
     }
     Frame {
         clear: linear(clear),
-        camera: Camera2d {
-            center: [view[0] / 2.0, view[1] / 2.0],
-            view_size: view,
-        },
+        camera,
         sprites,
         images,
         scene3d: scene3d(world, view, dir),
@@ -491,21 +498,54 @@ fn shadow_cascades(
 }
 
 /// One sprite per drawn tile of every tilemap, skipping tiles outside the view.
-fn tiles(world: &World, view: [f32; 2]) -> Vec<Sprite> {
+/// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
+fn camera2d(world: &World, view: [f32; 2]) -> Camera2d {
+    let Some((_, c)) = world
+        .query::<noir_core::components::Camera2d>()
+        .into_iter()
+        .next()
+    else {
+        return Camera2d {
+            center: [view[0] / 2.0, view[1] / 2.0],
+            view_size: view,
+        };
+    };
+    let size = view.map(|v| v / c.zoom.max(1e-3));
+    // Keep the view inside the bounds, or centered on them when it is bigger.
+    let clamp = |at: f32, lo: f32, hi: f32, len: f32| {
+        if hi <= lo {
+            at
+        } else if hi - lo <= len {
+            (lo + hi) / 2.0
+        } else {
+            at.clamp(lo + len / 2.0, hi - len / 2.0)
+        }
+    };
+    Camera2d {
+        center: [
+            clamp(c.x, c.left, c.right, size[0]) + c.ox,
+            clamp(c.y, c.top, c.bottom, size[1]) + c.oy,
+        ],
+        view_size: size,
+    }
+}
+
+/// Tile sprites inside the visible rectangle `[left, top, right, bottom]`.
+fn tiles(world: &World, view: [f32; 4]) -> Vec<Sprite> {
     let mut out = Vec::new();
     for (e, t) in world.query::<noir_core::tilemap::Tilemap>() {
         let o = world
             .get::<Position>(e)
             .copied()
             .unwrap_or(Position { x: 0.0, y: 0.0 });
-        let range = |origin: f32, len: f32, n: usize| {
-            let first = (-origin / t.tile).floor().max(0.0) as usize;
-            let last = (((len - origin) / t.tile).ceil().max(0.0) as usize).min(n);
+        let range = |origin: f32, lo: f32, hi: f32, n: usize| {
+            let first = ((lo - origin) / t.tile).floor().max(0.0) as usize;
+            let last = (((hi - origin) / t.tile).ceil().max(0.0) as usize).min(n);
             first..last
         };
-        for r in range(o.y, view[1], t.rows.len()) {
+        for r in range(o.y, view[1], view[3], t.rows.len()) {
             let row = &t.rows[r];
-            for c in range(o.x, view[0], row.len()) {
+            for c in range(o.x, view[0], view[2], row.len()) {
                 if let Some(color) = t.color(row[c]) {
                     let at = [o.x + c as f32 * t.tile, o.y + r as f32 * t.tile];
                     out.push(Sprite::rect(at, [t.tile, t.tile], linear(color)));

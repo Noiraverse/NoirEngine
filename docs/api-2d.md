@@ -1,0 +1,66 @@
+# 2D camera, particles and tilemaps
+
+These build on the components in [api.md](api.md).
+
+## Camera
+
+Without a camera the view shows the scene's `view` rectangle from (0, 0). A `Camera2d` moves it:
+
+```
+[camera]
+Camera2d target=hero follow=0.2 zoom=2 left=0 top=0 right=640 bottom=180
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `x`, `y` | the point at the middle of the view | 0, 0 |
+| `target` | the scene id of an entity to chase; empty stays put | empty |
+| `follow` | how much of the distance to the target to close each frame; 1 snaps | 1 |
+| `zoom` | 2 shows things twice as big | 1 |
+| `left`, `top`, `right`, `bottom` | the view stays inside this box when `right` > `left` (and `bottom` > `top`); a view bigger than the box centers on it | no bounds |
+| `shake` | jolts the view by up to this many units, then fades | 0 |
+| `fade` | how fast `shake` drops, in units a second | 8 |
+
+A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4.0`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite, so a HUD has to follow it too.
+
+## Particles
+
+An `Emitter` sprays small square particles from its entity's `Position`:
+
+```
+[sparks]
+Position x=160 y=90
+Emitter rate=60 life=0.8 speed=50 angle=-90 spread=60 gravity=120 start=#ffd060 end=#ff402000
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `rate` | new particles per second | 30 |
+| `burst` | particles made at once on the first frame | 0 |
+| `life` | seconds each particle lives | 1 |
+| `speed`, `jitter` | starting speed; `jitter` 0.5 varies it by up to half | 40, 0 |
+| `angle`, `spread` | direction in degrees (0 right, -90 up) and the cone around it | -90, 360 |
+| `gravity` | downward pull, units per second squared | 0 |
+| `size` | particle size in world units | 2 |
+| `start`, `end` | color at birth and at death, alpha included | white, clear white |
+| `on` | set to `false` to stop making new ones | true |
+| `seed` | changes the random spread | 1 |
+
+Particles draw over sprites and under text. They live inside the emitter rather than as entities, so 100,000 cost about 10 ms a frame to update and draw. A game turns an emitter off with `world.get_mut::<Emitter>(e).unwrap().on = false`, and live particles finish their lives.
+
+## Tilemaps
+
+A `Tilemap` draws a grid of tiles from a text file. Its `Position` is the map's top-left corner.
+
+```
+[level]
+Position x=0 y=0
+Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
+```
+
+- `file`: the map, relative to the scene file. Each line is a row and each character a tile. Put maps in `levels/`, because `noir export` copies that folder.
+- `tile`: tile size in world units (default 8).
+- `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
+- `solid`: the characters that block movement.
+
+Tiles draw under sprites, and only the tiles inside the view are drawn. For collision, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.

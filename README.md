@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 59/97** (v0.0.57, release build). See [The exam](#the-exam).
+**Exam score: 60/97** (v0.0.58, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -47,7 +47,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 `bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
-[docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API.
+[docs/api.md](docs/api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API. [docs/api-2d.md](docs/api-2d.md) adds the 2D camera, particles and tilemaps, and [docs/api-3d.md](docs/api-3d.md) covers 3D scenes.
 
 ## Screenshots
 
@@ -179,7 +179,7 @@ cargo run --release -p noir_cli -- exam
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
-| 2d | 6/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: camera, lighting |
+| 2d | 7/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, a `Camera2d` follows a target with zoom, bounds and replayable screen shake, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: lighting |
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |

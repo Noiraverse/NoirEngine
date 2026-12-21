@@ -55,6 +55,49 @@ crate::scene_component! {
     pub struct Layer { order: f32 = 0.0, ysort: bool = false }
 }
 
+crate::scene_component! {
+    /// The 2D view. It centers on (`x`, `y`), or chases the entity named
+    /// `target`, closing `follow` of the distance each frame (1 snaps).
+    /// `zoom` 2 shows things twice as big. When `right` > `left` (and
+    /// `bottom` > `top`) the view stays inside those bounds. Setting `shake`
+    /// jolts the view by up to that many units, fading by `fade` units a
+    /// second; `ox`, `oy` and `tick` are the shake's current state.
+    pub struct Camera2d { x: f32 = 0.0, y: f32 = 0.0, target: String = "", follow: f32 = 1.0, zoom: f32 = 1.0,
+                          left: f32 = 0.0, top: f32 = 0.0, right: f32 = 0.0, bottom: f32 = 0.0,
+                          shake: f32 = 0.0, fade: f32 = 8.0, ox: f32 = 0.0, oy: f32 = 0.0, tick: u32 = 0 }
+}
+
+/// Built-in system: moves every [`Camera2d`] toward its target and steps
+/// its shake. The shake comes from a hash of `tick`, not the world's random
+/// numbers, so adding a shake leaves the rest of a game's randomness alone.
+pub fn follow(world: &mut World) {
+    for e in world.entities_with::<Camera2d>() {
+        let c = world.get::<Camera2d>(e).unwrap();
+        let goal = if c.target.is_empty() {
+            None
+        } else {
+            crate::scene::find(world, &c.target)
+                .and_then(|t| world.get::<Position>(t))
+                .copied()
+        };
+        let c = world.get_mut::<Camera2d>(e).unwrap();
+        if let Some(p) = goal {
+            c.x += (p.x - c.x) * c.follow;
+            c.y += (p.y - c.y) * c.follow;
+        }
+        c.tick = c.tick.wrapping_add(1);
+        let noise = |salt: u32| {
+            let mut h = c.tick.wrapping_mul(0x9e37_79b9) ^ salt.wrapping_mul(0x85eb_ca6b);
+            h ^= h >> 15;
+            h = h.wrapping_mul(0x2c1b_3c6d);
+            h ^= h >> 12;
+            (h & 0xffff) as f32 / 32767.5 - 1.0
+        };
+        (c.ox, c.oy) = (c.shake * noise(1), c.shake * noise(2));
+        c.shake = (c.shake - c.fade * crate::FIXED_DT).max(0.0);
+    }
+}
+
 /// A line of text in the built-in 5x7 pixel font, centered on the
 /// entity's [`Position`]. Each font pixel is `size` world units.
 #[derive(Debug, Clone, PartialEq)]
