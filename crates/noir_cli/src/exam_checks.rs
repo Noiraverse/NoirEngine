@@ -2243,6 +2243,55 @@ pub fn rotation(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Overlapping squares: a red one on layer 1 written before a blue one on
+/// layer 0, which must still draw on top; then two y-sorted squares written
+/// lower one first, where the lower one must draw on top. Unlayered squares
+/// keep entity order.
+pub fn layers(_: &Ctx, _: &str) -> Outcome {
+    // 640x360 pixels over a 64x36 view: 10 pixels per world unit.
+    let text = "noir-scene 1\nview 64 36\nclear #000000\n\
+        [red]\nPosition x=10 y=18\nSprite w=8 h=8 color=#ff0000\nLayer order=1\n\
+        [blue]\nPosition x=13 y=20\nSprite w=8 h=8 color=#0000ff\n\
+        [low]\nPosition x=32 y=21\nSprite w=8 h=8 color=#00ff00\nLayer ysort=true\n\
+        [high]\nPosition x=33 y=17\nSprite w=8 h=8 color=#ffffff\nLayer ysort=true\n\
+        [first]\nPosition x=52 y=18\nSprite w=8 h=8 color=#ffff00\n\
+        [second]\nPosition x=55 y=20\nSprite w=8 h=8 color=#00ffff\n";
+    let px = match scene::load(text, &game::registry(), 0)
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            noir_render::Offscreen::new(640, 360)
+                .and_then(|mut o| o.render(&noir_render::scene_frame(&s.world, s.view, s.clear)))
+                .map_err(|e| e.0)
+        }) {
+        Ok(px) => px,
+        Err(e) => return fail("", e),
+    };
+    // The middle of each pair's overlap.
+    let at = |x: usize, y: usize| px[(y * 640 + x) * 4..][..3].to_vec();
+    let got = [
+        ("layer", at(115, 190), [255u8, 0, 0]),
+        ("y-sort", at(325, 190), [0, 255, 0]),
+        ("entity order", at(535, 190), [0, 255, 255]),
+    ];
+    let wrong: Vec<String> = got
+        .iter()
+        .filter(|(_, g, want)| g[..] != want[..])
+        .map(|(name, g, want)| format!("{name}: {g:?} on top, wanted {want:?}"))
+        .collect();
+    let metric = format!(
+        "on top: {}",
+        got.iter()
+            .map(|(name, g, _)| format!("{name} {g:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    if wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, format!("{}.", wrong.join("; ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

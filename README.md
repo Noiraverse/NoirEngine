@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 58/97** (v0.0.56, release build). See [The exam](#the-exam).
+**Exam score: 59/97** (v0.0.57, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -179,7 +179,7 @@ cargo run --release -p noir_cli -- exam
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
 | physics | 6/8 | box stack, pyramid, ball pit, determinism, fast-moving objects, sensors; joints and queries to come |
-| 2d | 5/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle`, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: camera, lighting, layers |
+| 2d | 6/8 | PNG images and sprite sheets draw texel for texel, sprites turn by their `Angle` and draw in `Layer` order with optional y-sorting, `Animation` plays sheet cells at set frame times, and particle emitters pass. Tilemaps pass: a 256x256 map from a text file draws in about 5 ms a frame, with per-tile collision. Still to come: camera, lighting |
 | 3d | 12/12 | The 3D renderer is started: glTF models (skinned ones play their animations) and built-in cube, sphere and plane meshes with metallic-roughness PBR materials, frustum culling and distance LOD, a perspective camera with orbit and first-person controls, a gradient or image sky that also lights the scene, a sun with cascaded shadows plus up to 8 point and spot lights, optional HDR, bloom, ACES tone mapping and 4x MSAA, and deterministic 3D physics on Rapier 3D. 100,000 cubes, each its own entity, draw in about 9 ms a frame with shadows. |
 | audio | 3/3 | sound effects, looping music, WAV files, built-in synth sounds, a per-frame sound log, volume, pan, buses, and 64 loud sounds without clipping |
 | input | 2/4 | key bindings in scenes, press, hold and release, the mouse in world units, all recorded in replays; gamepad and rebinding to come |

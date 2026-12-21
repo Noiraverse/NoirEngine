@@ -44,6 +44,7 @@ Sprite w=4 h=28 color=#ffffff
 | `Velocity` | `x`, `y`: units per second | 0 |
 | `Sprite` | `w`, `h`: size; `color`: `#rrggbb` or `#rrggbbaa` (sRGB) | `w` and `h` are required; `color` is white |
 | `Angle` | `deg`: turns the sprite about its center, +x toward +y (clockwise on screen) | 0 |
+| `Layer` | `order`: higher draws on top; `ysort`: within an order, a lower bottom edge draws on top | 0, false; no `Layer` draws at order 0 in entity order |
 | `Text` | `text`: in quotes when it has spaces, e.g. `text="SCORE 0"`; `size`: world units per font pixel; `color` | `text` is required; `size` 1; white |
 
 Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`. Each character is 6 font pixels wide, including the gap. It covers digits, A to Z (lower case draws as upper case) and common punctuation. A character the font lacks draws as a hollow box. Text draws over sprites. In a quoted value, write `\"` for a quote and `\\` for a backslash.

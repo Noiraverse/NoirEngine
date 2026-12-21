@@ -174,6 +174,12 @@ pub fn scene_frame(world: &World, view: [f32; 2], clear: [u8; 4]) -> Frame {
 pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
     let mut images: Vec<PathBuf> = Vec::new();
     let mut sprites = tiles(world, view);
+    let layered = !world
+        .entities_with::<noir_core::components::Layer>()
+        .is_empty();
+    // Draw-order keys, only when some entity has a Layer.
+    let mut keys: Vec<(f32, f32)> = Vec::new();
+    let first = sprites.len();
     for (e, s) in world.query::<SpriteComponent>() {
         let Some(p) = world.get::<Position>(e) else {
             continue;
@@ -198,7 +204,32 @@ pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path)
         if let Some(a) = world.get::<noir_core::components::Angle>(e) {
             sprite.angle = a.0;
         }
+        if layered {
+            let l = world
+                .get::<noir_core::components::Layer>(e)
+                .copied()
+                .unwrap_or_default();
+            keys.push((
+                l.order,
+                if l.ysort {
+                    p.y + s.h / 2.0
+                } else {
+                    f32::NEG_INFINITY
+                },
+            ));
+        }
         sprites.push(sprite);
+    }
+    if layered {
+        // Stable, so equal keys keep entity order.
+        let mut order: Vec<usize> = (0..keys.len()).collect();
+        order.sort_by(|&a, &b| {
+            keys[a]
+                .partial_cmp(&keys[b])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let drawn: Vec<Sprite> = sprites.drain(first..).collect();
+        sprites.extend(order.into_iter().map(|i| drawn[i]));
     }
     // Particles draw over sprites, centred on their point.
     for (_, em) in world.query::<noir_core::particles::Emitter>() {

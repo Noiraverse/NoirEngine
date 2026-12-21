@@ -46,6 +46,15 @@ impl Component for Angle {
     const NAME: &'static str = "Angle";
 }
 
+crate::scene_component! {
+    /// Where the entity's sprite sits in the draw order: higher `order`
+    /// draws on top. With `ysort`, sprites of the same order whose bottom
+    /// edge is lower on screen draw on top, for top-down scenes. Without a
+    /// `Layer`, a sprite has order 0 and draws in entity order.
+    #[derive(Copy)]
+    pub struct Layer { order: f32 = 0.0, ysort: bool = false }
+}
+
 /// A line of text in the built-in 5x7 pixel font, centered on the
 /// entity's [`Position`]. Each font pixel is `size` world units.
 #[derive(Debug, Clone, PartialEq)]

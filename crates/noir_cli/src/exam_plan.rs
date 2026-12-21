@@ -51,11 +51,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "Point lights with falloff over sprites",
         "2D lighting",
     ),
-    (
-        "2d.layers",
-        "Draw order by layer and y-sort",
-        "a draw-order field",
-    ),
     // 3D
     // Physics
     (

@@ -254,6 +254,11 @@ fn items() -> Vec<Item> {
             checks::rotation,
         ),
         (
+            "2d.layers",
+            "Draw order by layer and y-sort",
+            checks::layers,
+        ),
+        (
             "2d.animation",
             "Sprite-sheet animation plays at its frame times and is deterministic in replays",
             checks::animation,

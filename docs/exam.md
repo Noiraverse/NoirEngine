@@ -99,7 +99,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `2d.camera` | A follow camera with bounds, zoom and screen shake, same output in replays | not built |
 | `2d.particles` | Particle emitters with lifetime, velocity, color over life | pass (one particle's path, its color halfway through its life, when it dies, and a steady emitter's rate) |
 | `2d.lighting` | Point lights with falloff over sprites | not built |
-| `2d.layers` | Draw order by layer and y-sort | not built |
+| `2d.layers` | Draw order by layer and y-sort | pass (a higher layer, a lower y-sorted sprite, and the later entity each draw on top where squares overlap) |
 
 #### 3d
 
