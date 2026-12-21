@@ -56,7 +56,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `bench.binary_size` | The noir binary is under 30 MB | pass |
 | `bench.open_time` | A game opens its window and shows its first frame in under 1 s | pass: 0.49 to 0.6 s |
 | `bench.export` | `noir export` packages a finished game in under 60 s, under 30 MB | pass |
-| `bench.draw_calls` | 10,000 sprites over 8 textures draw in 16 batches or fewer | not built |
+| `bench.draw_calls` | 10,000 sprites over 8 textures draw in 16 batches or fewer | pass (1 batch: every image shares a texture atlas; 48 pixel probes at sprite edges and sheet cells match) |
 | `bench.particles` | 100,000 particles update and draw at 60 fps | pass (101,666 live, 10.5 ms a frame on an RTX 4070 Ti SUPER) |
 | `bench.physics_bodies` | 2,000 dynamic boxes step in under 4 ms | pass (2,000 boxes falling into a pit and piling up: median step 2.8 ms, 95th percentile about 4.6 ms) |
 | `bench.text_glyphs` | 20,000 glyphs on screen at 60 fps | not built |

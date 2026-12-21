@@ -169,6 +169,11 @@ fn items() -> Vec<Item> {
             checks::memory,
         ),
         (
+            "bench.draw_calls",
+            "10,000 sprites over 8 textures draw in 16 batches or fewer",
+            checks::draw_calls,
+        ),
+        (
             "bench.compile_time",
             "A clean release build of a game takes under 2 minutes on this machine",
             checks::compile_time,

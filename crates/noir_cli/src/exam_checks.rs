@@ -3570,6 +3570,118 @@ pub fn gamepad(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// 10,000 sprites over 8 images, in mixed order, drawn offscreen; the
+/// renderer's atlas should keep them to 16 batches or fewer. A second,
+/// small scene checks the atlas draws the right pixels: each image's left
+/// half is its color and its right half black, and sprites pick one half
+/// each with `cols=2`.
+pub fn draw_calls(_: &Ctx, _: &str) -> Outcome {
+    const COLORS: [[u8; 3]; 8] = [
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 0],
+        [255, 0, 255],
+        [0, 255, 255],
+        [255, 255, 255],
+        [255, 128, 0],
+    ];
+    let dir = temp("draw-calls");
+    for (k, c) in COLORS.iter().enumerate() {
+        let px: Vec<u8> = (0..16 * 16)
+            .flat_map(|i| {
+                if i % 16 < 8 {
+                    [c[0], c[1], c[2], 255]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        if let Err(e) = noir_render::write_png(&dir.join(format!("img{k}.png")), 16, 16, &px) {
+            return fail("", format!("cannot write the test images: {}", e.0));
+        }
+    }
+    let mut big = String::from("noir-scene 1\nview 64 36\nclear #202020\n");
+    let mut x = 12345u32;
+    for i in 0..10_000 {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let (px, py) = ((x >> 8) % 640, (x >> 20) % 360);
+        big += &format!(
+            "[s{i}]\nPosition x={} y={}\nSprite w=1 h=1\nImage file=img{}.png cols=2\n",
+            px as f32 / 10.0,
+            py as f32 / 10.0,
+            i % 8
+        );
+    }
+    let mut small = String::from("noir-scene 1\nview 64 36\nclear #202020\n");
+    for k in 0..8 {
+        for (cell, y) in [(0, 10), (1, 24)] {
+            small += &format!(
+                "[k{k}c{cell}]\nPosition x={} y={y}\nSprite w=6 h=6\nImage file=img{k}.png cols=2 cell={cell}\n",
+                4 + 8 * k
+            );
+        }
+    }
+    let mut off = match noir_render::Offscreen::new(640, 360) {
+        Ok(o) => o,
+        Err(e) => return fail("", e.0),
+    };
+    let render = |off: &mut noir_render::Offscreen, text: &str| {
+        let path = dir.join("main.scene");
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        let (content, world) = game::read_scene(&path, 0)?;
+        off.render(&content.frame(&world)).map_err(|e| e.0)
+    };
+    if let Err(e) = render(&mut off, &big) {
+        return fail("", e);
+    }
+    let batches = off.renderer.sprite_batches();
+    let px = match render(&mut off, &small) {
+        Ok(p) => p,
+        Err(e) => return fail("", e),
+    };
+    let at = |x: usize, y: usize| -> [u8; 3] {
+        let i = (y * 640 + x) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3);
+    let mut wrong = Vec::new();
+    for (k, c) in COLORS.iter().enumerate() {
+        let cx = (4 + 8 * k) * 10;
+        // Centers, and one pixel in from each sprite's left and right edges.
+        for (x, y, want) in [
+            (cx, 100, *c),
+            (cx - 29, 100, *c),
+            (cx + 29, 100, *c),
+            (cx, 240, [0, 0, 0]),
+            (cx - 29, 240, [0, 0, 0]),
+            (cx + 29, 240, [0, 0, 0]),
+        ] {
+            if !near(at(x, y), want) {
+                wrong.push(format!(
+                    "img{k} at ({x}, {y}) is {:?}, wanted {want:?}",
+                    at(x, y)
+                ));
+            }
+        }
+    }
+    let metric = format!(
+        "10,000 sprites over 8 images in mixed order: {batches} batches; {} of 48 pixel probes wrong",
+        wrong.len()
+    );
+    if batches <= 16 && wrong.is_empty() {
+        pass(metric)
+    } else {
+        fail(
+            metric,
+            format!(
+                "needs 16 batches or fewer and the right pixels. {}",
+                wrong.join("; ")
+            ),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

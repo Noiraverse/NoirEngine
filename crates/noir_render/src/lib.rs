@@ -123,7 +123,8 @@ struct Globals2d {
 }
 
 /// Image ids start here so they never clash with [`Renderer::create_texture`].
-const IMAGE_BASE: usize = 1 << 32;
+// 1 << 30, not higher: usize is 32 bits on the web.
+const IMAGE_BASE: usize = 1 << 30;
 
 /// The id a sprite uses to draw `frame.images[i]`.
 pub fn image_texture(i: usize) -> TextureId {
@@ -751,12 +752,151 @@ pub struct Renderer {
     meshes: Option<mesh::MeshPass>,
     /// Made when a 3D scene first asks for post effects.
     post: Option<post::PostPass>,
-    /// Loaded PNGs by path; `None` if the file could not be read.
-    /// Each image file's texture (`None` if it failed), with the file's
-    /// modified time when it was read, so an edited file is read again.
-    images: HashMap<PathBuf, (Option<std::time::SystemTime>, Option<wgpu::BindGroup>)>,
+    /// Image files read so far, by path.
+    images: HashMap<PathBuf, LoadedImage>,
+    /// Every image that fits, plus a white texel for plain sprites, in one
+    /// texture, so sprites draw in few batches whatever their order.
+    atlas: Atlas,
+    /// Set when an image was read since the atlas was built.
+    atlas_stale: bool,
+    batches_drawn: usize,
     instances: wgpu::Buffer,
     capacity: u64,
+}
+
+struct LoadedImage {
+    /// The file's modified time when it was read, so an edited file is read again.
+    modified: Option<std::time::SystemTime>,
+    /// Width, height and RGBA pixels; `None` if the file could not be read.
+    pixels: Option<(u32, u32, Vec<u8>)>,
+    /// Its own texture, for an image the atlas has no room for.
+    own: Option<wgpu::BindGroup>,
+}
+
+struct Atlas {
+    group: wgpu::BindGroup,
+    /// Each packed image's `[u0, v0, u1, v1]` in the atlas.
+    rects: HashMap<PathBuf, [f32; 4]>,
+    /// The white texel's center, as a zero-size rectangle; `None` if a
+    /// full atlas had no room for it.
+    white: Option<[f32; 4]>,
+}
+
+/// Which texture a sprite draws with; sprites in a row with the same one
+/// draw in one batch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Bind {
+    Atlas,
+    /// The plain white texture, when the atlas is full.
+    White,
+    /// An image too big for the atlas: `frame.images[i]`.
+    Own(usize),
+    /// A texture from [`Renderer::create_texture`].
+    Texture(usize),
+}
+
+/// Shelf-packs boxes of `sizes` into a `side` x `side` square, tallest
+/// first. Gives each box's top-left corner, or `None` where it didn't fit.
+fn pack(sizes: &[[u32; 2]], side: u32) -> Vec<Option<[u32; 2]>> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(sizes[i][1]));
+    let mut out = vec![None; sizes.len()];
+    let (mut x, mut y, mut row) = (0, 0, 0);
+    for i in order {
+        let [w, h] = sizes[i];
+        if w > side {
+            continue;
+        }
+        if x + w > side {
+            (x, y, row) = (0, y + row, 0);
+        }
+        if y + h > side {
+            continue;
+        }
+        out[i] = Some([x, y]);
+        x += w;
+        row = row.max(h);
+    }
+    out
+}
+
+impl Atlas {
+    /// Packs `images` (path, width, height, RGBA) and a white texel into the
+    /// smallest square that holds them all, up to `max_side`. Each image gets
+    /// a one-pixel border copied from its edge, so nearest sampling at a
+    /// sprite's edge never picks up a neighbour. Returns the atlas and the
+    /// images that didn't fit.
+    fn build<'a>(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        images: &[(&'a PathBuf, u32, u32, &[u8])],
+        max_side: u32,
+    ) -> (Atlas, Vec<&'a PathBuf>) {
+        const WHITE: [u8; 4] = [255; 4];
+        let mut sizes: Vec<[u32; 2]> = images.iter().map(|(_, w, h, _)| [w + 2, h + 2]).collect();
+        sizes.push([3, 3]);
+        let mut side = 64;
+        let mut spots = pack(&sizes, side);
+        while spots.iter().any(Option::is_none) && side < max_side {
+            side = (side * 2).min(max_side);
+            spots = pack(&sizes, side);
+        }
+        let mut pixels = vec![0u8; (side * side * 4) as usize];
+        let mut blit = |[x, y]: [u32; 2], w: u32, h: u32, src: &[u8]| {
+            for py in 0..h + 2 {
+                let sy = py.saturating_sub(1).min(h - 1);
+                for px in 0..w + 2 {
+                    let sx = px.saturating_sub(1).min(w - 1);
+                    let s = ((sy * w + sx) * 4) as usize;
+                    let d = (((y + py) * side + x + px) * 4) as usize;
+                    pixels[d..d + 4].copy_from_slice(&src[s..s + 4]);
+                }
+            }
+        };
+        let f = side as f32;
+        let mut rects = HashMap::new();
+        let mut left = Vec::new();
+        for (spot, (path, w, h, src)) in spots.iter().zip(images) {
+            match spot {
+                Some(at) => {
+                    blit(*at, *w, *h, src);
+                    let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
+                    rects.insert(
+                        (*path).clone(),
+                        [x / f, y / f, (x + *w as f32) / f, (y + *h as f32) / f],
+                    );
+                }
+                None => left.push(*path),
+            }
+        }
+        let white = spots.last().copied().flatten().map(|at| {
+            blit(at, 1, 1, &WHITE);
+            let (cx, cy) = ((at[0] as f32 + 1.5) / f, (at[1] as f32 + 1.5) / f);
+            [cx, cy, cx, cy]
+        });
+        let group = texture_group(device, queue, layout, sampler, side, side, &pixels);
+        (
+            Atlas {
+                group,
+                rects,
+                white,
+            },
+            left,
+        )
+    }
+
+    /// `uv` within an image, moved to where that image sits in the atlas.
+    fn remap(rect: [f32; 4], uv: [f32; 4]) -> [f32; 4] {
+        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+        [
+            rect[0] + uv[0] * w,
+            rect[1] + uv[1] * h,
+            rect[0] + uv[2] * w,
+            rect[1] + uv[3] * h,
+        ]
+    }
 }
 
 impl Renderer {
@@ -859,7 +999,11 @@ impl Renderer {
             ..Default::default()
         });
         let capacity = 256;
+        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 64);
         Renderer {
+            atlas,
+            atlas_stale: false,
+            batches_drawn: 0,
             pipeline,
             camera_buffer,
             camera_group,
@@ -923,18 +1067,23 @@ impl Renderer {
             }
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));
-        let data: Vec<Instance> = frame
+        self.load_images(device, queue, &frame.images);
+        let (binds, data): (Vec<Bind>, Vec<Instance>) = frame
             .sprites
             .iter()
-            .map(|s| Instance {
-                pos: s.pos,
-                size: s.size,
-                color: s.color,
-                uv: s.uv,
-                angle: s.angle,
-                lit: f32::from(u8::from(s.lit)),
+            .map(|s| {
+                let (bind, uv) = self.bind(frame, s);
+                let instance = Instance {
+                    pos: s.pos,
+                    size: s.size,
+                    color: s.color,
+                    uv,
+                    angle: s.angle,
+                    lit: f32::from(u8::from(s.lit)),
+                };
+                (bind, instance)
             })
-            .collect();
+            .unzip();
         let needed = data.len() as u64;
         if needed > self.capacity {
             self.capacity = needed.next_power_of_two();
@@ -942,39 +1091,6 @@ impl Renderer {
         }
         if !data.is_empty() {
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
-        }
-
-        for path in &frame.images {
-            // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
-            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            if self
-                .images
-                .get(path)
-                .is_none_or(|(seen, _)| *seen != modified)
-            {
-                let group = std::fs::read(path)
-                    .map_err(|e| RenderError(e.to_string()))
-                    .and_then(|bytes| decode_png(&bytes))
-                    .map(|(w, h, rgba)| {
-                        texture_group(
-                            device,
-                            queue,
-                            &self.texture_layout,
-                            &self.sampler,
-                            w,
-                            h,
-                            &rgba,
-                        )
-                    })
-                    .inspect_err(|e| {
-                        eprintln!(
-                            "cannot draw image `{}`: {e}. Drawing a plain sprite instead.",
-                            path.display()
-                        )
-                    })
-                    .ok();
-                self.images.insert(path.clone(), (modified, group));
-            }
         }
 
         let [r, g, b, a] = frame.clear.map(f64::from);
@@ -1026,29 +1142,130 @@ impl Renderer {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_group, &[]);
         pass.set_vertex_buffer(0, self.instances.slice(..));
-        for (texture, range) in batches(&frame.sprites) {
-            let group = match texture {
-                None => &self.white,
-                Some(t) if t.0 >= IMAGE_BASE => self.images[&frame.images[t.0 - IMAGE_BASE]]
-                    .1
+        let runs = batches(&binds);
+        self.batches_drawn = runs.len();
+        for (bind, range) in runs {
+            let group = match bind {
+                Bind::Atlas => &self.atlas.group,
+                Bind::White => &self.white,
+                Bind::Own(i) => self.images[&frame.images[i]]
+                    .own
                     .as_ref()
                     .unwrap_or(&self.white),
-                Some(t) => &self.textures[t.0],
+                Bind::Texture(i) => &self.textures[i],
             };
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..4, range);
         }
     }
+
+    /// How many sprite batches (draw calls) the last frame took.
+    pub fn sprite_batches(&self) -> usize {
+        self.batches_drawn
+    }
+
+    /// Reads new or edited image files, then rebuilds the atlas if any were.
+    fn load_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paths: &[PathBuf]) {
+        for path in paths {
+            // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
+            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            if self
+                .images
+                .get(path)
+                .is_some_and(|img| img.modified == modified)
+            {
+                continue;
+            }
+            let pixels = std::fs::read(path)
+                .map_err(|e| RenderError(e.to_string()))
+                .and_then(|bytes| decode_png(&bytes))
+                .inspect_err(|e| {
+                    eprintln!(
+                        "cannot draw image `{}`: {e}. Drawing a plain sprite instead.",
+                        path.display()
+                    )
+                })
+                .ok();
+            let img = LoadedImage {
+                modified,
+                pixels,
+                own: None,
+            };
+            self.images.insert(path.clone(), img);
+            self.atlas_stale = true;
+        }
+        if !self.atlas_stale {
+            return;
+        }
+        self.atlas_stale = false;
+        let max_side = device.limits().max_texture_dimension_2d.min(4096);
+        // shortcut: the atlas holds every image read so far and is rebuilt whole on any change; page it if games swap many large images.
+        let packed: Vec<(&PathBuf, u32, u32, &[u8])> = self
+            .images
+            .iter()
+            .filter_map(|(p, img)| img.pixels.as_ref().map(|(w, h, px)| (p, *w, *h, &px[..])))
+            .collect();
+        let (atlas, left) = Atlas::build(
+            device,
+            queue,
+            &self.texture_layout,
+            &self.sampler,
+            &packed,
+            max_side,
+        );
+        let left: Vec<PathBuf> = left.into_iter().cloned().collect();
+        self.atlas = atlas;
+        for img in self.images.values_mut() {
+            img.own = None;
+        }
+        for path in left {
+            let img = self.images.get_mut(&path).expect("listed");
+            let (w, h, px) = img.pixels.as_ref().expect("packed only loaded images");
+            img.own = Some(texture_group(
+                device,
+                queue,
+                &self.texture_layout,
+                &self.sampler,
+                *w,
+                *h,
+                px,
+            ));
+        }
+    }
+
+    /// The texture a sprite draws with and its uv in that texture.
+    fn bind(&self, frame: &Frame, s: &Sprite) -> (Bind, [f32; 4]) {
+        let white = match self.atlas.white {
+            Some(w) => (Bind::Atlas, w),
+            None => (Bind::White, [0.0, 0.0, 1.0, 1.0]),
+        };
+        match s.texture {
+            None => white,
+            Some(t) if t.0 >= IMAGE_BASE => {
+                let i = t.0 - IMAGE_BASE;
+                let path = &frame.images[i];
+                match self.atlas.rects.get(path) {
+                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, s.uv)),
+                    None if self.images.get(path).is_some_and(|img| img.own.is_some()) => {
+                        (Bind::Own(i), s.uv)
+                    }
+                    // The file could not be read: a plain sprite.
+                    None => white,
+                }
+            }
+            Some(t) => (Bind::Texture(t.0), s.uv),
+        }
+    }
 }
 
-/// Splits sprites into runs that share a texture, keeping draw order.
-fn batches(sprites: &[Sprite]) -> Vec<(Option<TextureId>, std::ops::Range<u32>)> {
-    let mut out: Vec<(Option<TextureId>, std::ops::Range<u32>)> = Vec::new();
-    for (i, s) in sprites.iter().enumerate() {
+/// Splits a list into runs of equal keys, keeping order.
+fn batches<K: PartialEq + Copy>(keys: &[K]) -> Vec<(K, std::ops::Range<u32>)> {
+    let mut out: Vec<(K, std::ops::Range<u32>)> = Vec::new();
+    for (i, k) in keys.iter().enumerate() {
         let i = i as u32;
         match out.last_mut() {
-            Some((t, range)) if *t == s.texture => range.end = i + 1,
-            _ => out.push((s.texture, i..i + 1)),
+            Some((t, range)) if t == k => range.end = i + 1,
+            _ => out.push((*k, i..i + 1)),
         }
     }
     out
@@ -1326,13 +1543,36 @@ mod tests {
 
     #[test]
     fn batches_keep_order_and_split_on_texture_change() {
-        let t = Some(TextureId(0));
-        let s = |texture| Sprite {
-            texture,
-            ..Sprite::rect([0.0; 2], [1.0; 2], [1.0; 4])
-        };
-        let got = batches(&[s(None), s(None), s(t), s(None)]);
-        assert_eq!(got, vec![(None, 0..2), (t, 2..3), (None, 3..4)]);
+        let (a, t) = (Bind::Atlas, Bind::Texture(0));
+        let got = batches(&[a, a, t, a]);
+        assert_eq!(got, vec![(a, 0..2), (t, 2..3), (a, 3..4)]);
+    }
+
+    #[test]
+    fn pack_places_tallest_first_without_overlap() {
+        let sizes = [[10, 4], [30, 20], [40, 12], [3, 3]];
+        let spots = pack(&sizes, 64);
+        assert_eq!(spots[1], Some([0, 0]));
+        assert_eq!(
+            spots[2],
+            Some([0, 20]),
+            "a 40-wide box wraps to the next shelf"
+        );
+        let boxes: Vec<[u32; 4]> = spots
+            .iter()
+            .zip(&sizes)
+            .map(|(s, [w, h])| {
+                let [x, y] = s.expect("fits");
+                [x, y, x + w, y + h]
+            })
+            .collect();
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(a[2] <= 64 && a[3] <= 64);
+            for b in &boxes[i + 1..] {
+                assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]);
+            }
+        }
+        assert_eq!(pack(&[[65, 1]], 64), vec![None]);
     }
 
     #[test]

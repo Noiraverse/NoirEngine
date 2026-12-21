@@ -52,7 +52,7 @@ Text uses the built-in 5x7 pixel font and is centered on the entity's `Position`
 
 Each entity also gets a `Name` with its id.
 
-`Image` draws a `Sprite` with a PNG instead of a flat color: `Image file=images/ship.png`. The sprite's `w` and `h` set the size and its `color` tints the image (white keeps it as is). Pixels stay sharp (nearest filtering). For a sprite sheet of equal cells, add `cols` and `rows`; `cell` picks one, counting left to right, then top to bottom, from 0. Paths are relative to the scene file. A missing or broken file is an error when the scene loads, and so is an image over 4096 pixels on a side, the largest every browser GPU can hold. Put images in `images/`, because `noir export` copies that folder.
+`Image` draws a `Sprite` with a PNG instead of a flat color: `Image file=images/ship.png`. The sprite's `w` and `h` set the size and its `color` tints the image (white keeps it as is). Pixels stay sharp (nearest filtering). A scene's images share one texture atlas, so sprites with different images still draw in one batch. For a sprite sheet of equal cells, add `cols` and `rows`; `cell` picks one, counting left to right, then top to bottom, from 0. Paths are relative to the scene file. A missing or broken file is an error when the scene loads, and so is an image over 4096 pixels on a side, the largest every browser GPU can hold. Put images in `images/`, because `noir export` copies that folder.
 
 `Animation` steps an `Image` through sheet cells: `Animation first=4 count=4 every=6` shows cells 4, 5, 6 and 7 for 6 frames each, then starts over. With `looping=false` it stops on the last cell. A game restarts one by setting its `tick` to 0, or plays another by changing `first` and `count`.
 

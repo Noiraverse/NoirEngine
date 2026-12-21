@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.75
+
+Pack a scene's images and plain sprites into one texture atlas, so 10,000 sprites over 8 images draw in a single batch instead of one per texture change. Also fix the web build, which had stopped compiling at v0.0.40 because an image id overflowed 32-bit `usize`.
+
 ## v0.0.74
 
 Add gamepad buttons and sticks, read with gilrs and recorded in replays. `Move` follows the left stick when no key is held.

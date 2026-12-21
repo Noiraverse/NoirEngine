@@ -11,11 +11,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     ),
     // Benchmarks
     (
-        "bench.draw_calls",
-        "10,000 sprites over 8 textures draw in 16 batches or fewer",
-        "textured sprites in scenes and a draw-call counter",
-    ),
-    (
         "bench.text_glyphs",
         "20,000 glyphs on screen at 60 fps",
         "a text stress scene",
