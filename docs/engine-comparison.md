@@ -32,6 +32,26 @@ Godot's physics ran headless with `--fixed-fps 60`, gravity 600 and 60 ticks a s
 
 How the sprite timing differs: NoirEngine times update plus draw plus waiting for the GPU, offscreen. Godot, Bevy and Fyrox time the gap between frames in a 640x360 window with vsync off. In Godot the per-box update runs in GDScript, which is how a Godot user would usually write it. Part of the gap comes from GDScript itself, not only from the renderer.
 
+## Six everyday costs
+
+Measured 2026-12-22 on the same machine with NoirEngine v0.0.31, Godot 4.8-stable (zip and Steam copies), Bevy 0.20.1, Fyrox 1.0.1 and Rust 1.100.1. Each time is the best or typical of three runs. The Bevy and Fyrox projects are the sprite tests from the table above. For Godot it's the matching sprite project, with a "Windows Desktop" export preset added.
+
+| Test | NoirEngine | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 |
+|---|---|---|---|---|
+| Editor install size | No editor. `noir.exe` is 10.4 MB. Building games also needs the Rust toolchain (1.8 GB) | Zip editor: one 152 MB exe. Export templates add 1.35 GB (download). The Steam copy, templates included, takes 2.2 GB | No editor. Rust toolchain 1.8 GB, Bevy's crate sources 32 MB, and the project's build folder 2.5 GB | No editor installed (Fyrox has one, but it wasn't installed). Rust toolchain 1.8 GB, crate sources 11 MB, build folder 1.5 GB |
+| Project open time | Game window to first frame: 1.2 to 1.4 s | Editor opens the project: 5.9 s (zip, 8.0 s the first time), 6.7 s (Steam). Game to first frame: 1.6 s from the editor binary, 1.5 s exported | Game window to first frame: 1.2 s | Game window to first frame: 0.7 s |
+| Script compile time | Cold release build of a game, engine included: 95 s. After a code change: 2.4 to 2.6 s | GDScript has no separate build. A `--check-only` parse takes 0.7 s, about the same as starting the engine headless (0.8 s) | Cold release build: 489 s. After a code change: 11.6 to 17.2 s | Cold release build: 250 s. After a code change: 6.9 to 13.1 s |
+| Project export time | `noir export`: 0.5 to 0.6 s | `--export-release`: 5.0 to 6.5 s (zip), 5.5 s (Steam) | No export step. The release build after a change is the export: 11.8 s | No export step. Release build after a change: 6.9 s |
+| Project export size | 10.4 MB (exe plus scene) | 99.7 MB (exe) plus a 5 KB `.pck` | 84 MB exe | 42.9 MB exe plus a 1 MB `data` folder |
+| Game FPS (sprite test, vsync off) | 10,000 sprites: 1.57 ms a frame (about 640 fps). 64,000 hold 60 fps | multimesh: 8,000 sprites 4.8 ms (about 210 fps), 16,000 sprites 9.0 ms (about 110 fps). 16,000 hold 60 fps in this run | 8,000: 2.8 ms (about 360 fps), 16,000: 4.2 ms (about 240 fps). 64,000 hold 60 fps | 2,000: 8.3 ms (about 120 fps), 4,000: 22.5 ms (about 44 fps). 2,000 hold 60 fps |
+
+Notes on what each number means:
+
+- NoirEngine has no editor by design, so "open time" for it and for Bevy and Fyrox is the time from launching a game to its first frame and exit. Godot's editor time is the closest match to "project open time". Its game-only times are listed too, so the engines can be compared like for like.
+- The cold builds ran one after another, each into an empty target folder, with crates already downloaded (`--offline`). Bevy's cold build overlapped with a Godot export and two app installs, and Fyrox's with the installs, so both are a little slow. "After a code change" is a real edit for Bevy and Fyrox (the higher number) and a touched file (the lower one).
+- NoirEngine's frame time is offscreen and includes the update. The others time the gap between frames in a 640x360 window. Godot multimesh reached 32,000 sprites at 60 fps in the first run (v0.0.14) and 16,000 in this one, so treat its numbers as varying about twofold between runs.
+- Fyrox exits at once in the open-time test. NoirEngine is slower to show a window than Bevy and Fyrox. `bench.open_time` fails at 1.16 s against a 1 s bar, and it's next on the to-do list.
+
 ## Feature parity
 
 | Area | NoirEngine | Godot 4.8 |
