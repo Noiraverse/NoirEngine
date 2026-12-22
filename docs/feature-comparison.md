@@ -50,9 +50,8 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Realistic (PBR) materials | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Skinned character animation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Bounced light (global illumination) | ❌ | ✅ | 🟡 | 🟡 | ✅ | ✅ | ❌ | ❌ | ❌ |
-| 3D physics | 🟡 | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| 3D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 
-- **NoirEngine:** 3D physics has pushes, raycasts, sensors and contact events, but no joints and no ready-made character controller.
 - **Bevy and Fyrox:** both use light baked in advance. Bevy also has a ray-traced option, Solari.
 - **GameMaker:** 3D works, but you build the meshes and shaders yourself.
 - **Phaser:** 4.3 has a small retro 3D world made of built-in shapes, with no model files or physics.
@@ -70,7 +69,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Pathfinding | 🟡 | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Online multiplayer | ❌ | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in a browser that imitates a phone, not yet on a real one.
+- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
@@ -88,7 +87,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | iPhone and iPad | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Consoles | ❌ | 🟡 | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. Android exports carry the same sounds, images, fonts and models, but those haven't been checked on a device yet.
+- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. In the Android emulator, exports draw the same images, fonts and models as the desktop and take touches. Android stays 🟡 because nobody has heard its sound yet.
 - **Godot:** console versions go through partner companies for now. The Godot Foundation expects to offer its own tools in 2027.
 - **Fyrox:** its docs say iOS might compile but hasn't been tested.
 - **Unreal:** web export is new in 5.9 and experimental. It needs a source build and a C++ project.

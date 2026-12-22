@@ -51,7 +51,7 @@ Twelve AI agents each got this repo and a short description of a game. All twelv
 
 ### On Android
 
-The sample games also run on an Android phone, at 60 fps and with the same results as on a PC. Touch controls and a proper upright layout aren't done yet, so they aren't comfortable to play there.
+The sample games also run on an Android phone, at 60 fps and with the same results as on a PC. Touch controls show from the start, but have only been tried in the emulator so far. Games made for a wide screen don't have a proper upright layout yet.
 
 <table>
 <tr>
@@ -107,7 +107,7 @@ NoirEngine is lean at runtime: the most sprites at 60 fps (about 3.9 times Bevy,
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
 | 2D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
-| 3D physics | 🟡 | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| 3D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Switch levels while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Web games | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 | Official MCP server | ✅ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |

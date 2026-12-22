@@ -92,7 +92,7 @@ Body
 Collider3d
 ```
 
-`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction`, `density` and `sensor`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), `shape=ball` with `r` (default 0.5), or `shape=capsule` with `r` (0.3) and the whole height `h` (1.8), plus `restitution`, `friction`, `density` and `sensor`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
 
 A `Velocity3d x=0 y=0 z=-5` starts a body moving, in meters a second. Setting it from code changes a dynamic body's speed, and every frame it holds the body's real one. A kinematic body moves by it. Bodies work without one.
 
@@ -118,7 +118,83 @@ fn jump_pad(world: &mut World) {
 }
 ```
 
-To fix one 3D entity to another, such as a gun to a hand, use [`Parent`](api-2d.md#attaching-entities). Not yet: 3D joints and a character controller.
+To fix one 3D entity to another, such as a gun to a hand, use [`Parent`](api-2d.md#attaching-entities). To let the two move against each other, use a joint.
+
+### Joints
+
+A `Joint3d` ties its entity's body to the body named `to`:
+
+```
+[frame]
+Transform y=1
+Body kind=fixed
+Collider3d w=0.1 h=2 d=0.1
+[door]
+Transform x=0.6 y=1
+Body
+Collider3d w=1 h=1.9 d=0.1
+Joint3d kind=revolute to=frame x=-0.55 ay=1 min=-90 max=90
+```
+
+- `kind=revolute` (the default) is a hinge that turns about one line: doors, wheels, levers.
+- `kind=ball` turns any way: chains, ropes, hanging lamps.
+- `kind=prismatic` slides along one line without turning: drawers, pistons.
+- `kind=fixed` welds the two together.
+
+`x`, `y`, `z` place the pivot, measured from this body's center. The matching point on the other body is wherever that lands in the scene, or `tx`, `ty`, `tz` from its center. `ax`, `ay`, `az` give the hinge line or the direction of travel in the other body's frame, straight up if you leave them out. `min` below `max` limits a hinge's angle in degrees or a slider's travel in meters, counted from where the bodies start. Two jointed bodies don't collide with each other. Remove the component to let go.
+
+### A walking character
+
+A `Walker` moves a 3D character: it walks, jumps, slides along walls, climbs steps and slopes, rides moving platforms and shoves loose bodies. It needs a kinematic body and a collider:
+
+```
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+bind jump Space
+[ground]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=20 h=1 d=20
+[player]
+Transform y=1
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+Walker speed=4 jump=6
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `speed` | 4 | Walking speed in meters a second |
+| `jump` | 6 | Speed at takeoff. 6 reaches 1 m. Letting go early makes a shorter jump |
+| `gravity` | 18 | Its own gravity. Higher feels snappier |
+| `step` | 0.3 | Tallest step it climbs, in meters |
+| `slope` | 45 | Steepest ground it climbs, in degrees |
+| `turn` | 720 | Degrees a second it turns to face where it goes, 0 for never. Models should look along +Z, as glTF asks |
+| `eyes` | 0 | Above 0, holds the `FirstPerson` camera this far above its center |
+| `forward`, `back`, `left`, `right`, `leap` | `up`, `down`, `left`, `right`, `jump` | Input actions. Empty turns one off |
+| `go_x`, `go_z` | 0 | A direction in the world to walk, for code to set |
+
+Forward is away from the camera, so an `Orbit` camera that follows the player works as it is. The left stick walks it too. A jump still works a few frames after leaving a ledge, and a press just before landing counts. For first person, set `eyes=0.7` on the walker, and give the camera `FirstPerson speed=0` so the keys don't move it twice.
+
+For characters that code walks, empty the actions and set `go_x` and `go_z` each frame. `grounded()` says whether it stands on something:
+
+```rust
+use noir_core::prelude::*;
+use noir_core::space::Transform;
+use noir_physics::walker::Walker;
+
+fn guard(world: &mut World) {
+    let (Some(guard), Some(player)) = (find(world, "guard"), find(world, "player")) else { return };
+    let (Some(&a), Some(&b)) = (world.get::<Transform>(guard), world.get::<Transform>(player)) else { return };
+    if let Some(w) = world.get_mut::<Walker>(guard) {
+        (w.go_x, w.go_z) = (b.x - a.x, b.z - a.z);
+    }
+}
+```
+
+A walker is kinematic, so nothing pushes it. Jumping off a moving platform leaves the platform's speed behind.
 
 ## Moving the camera
 

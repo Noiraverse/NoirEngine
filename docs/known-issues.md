@@ -6,7 +6,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Files and saves
 
-- Sounds, images, fonts and models in Android exports haven't been checked on a device yet.
+- Nobody has heard sound from an Android export yet. In the emulator it starts, stops in the background and restarts without errors, but that machine had no audio.
 
 ## 3D drawing
 
@@ -26,7 +26,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Not built yet
 
-- A character controller and joints in 3D
 - Pathfinding in 3D, or around anything but solid tiles
 - Bounced light, and shadows from 2D lights
 - Online multiplayer

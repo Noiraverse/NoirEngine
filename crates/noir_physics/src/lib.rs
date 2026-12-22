@@ -17,8 +17,10 @@
 
 pub mod arcade;
 pub mod joints;
+pub mod joints3d;
 pub mod query;
 pub mod space3d;
+pub mod walker;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -520,6 +522,9 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<space3d::Velocity3d>()
         .register::<joints::Joint>()
         .register_link::<joints::Joint>(|j| &mut j.to)
+        .register::<joints3d::Joint3d>()
+        .register_link::<joints3d::Joint3d>(|j| &mut j.to)
+        .register::<walker::Walker>()
         .register_state("physics", save_state, load_state)
         .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
@@ -693,6 +698,7 @@ pub fn scene_schedule_with(
     s.add_system("clamp", arcade::clamp);
     s.add_system("motion", motion);
     s.add_system("physics", step);
+    s.add_system("walk", walker::walk);
     s.add_system("physics3d", space3d::step);
     s.add_system("hit_sounds", hit_sounds);
     s.add_system("bounce", arcade::bounce);

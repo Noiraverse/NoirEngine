@@ -1,0 +1,94 @@
+noir-scene 1
+# A character in a small yard: two steps, a ramp, a gate on a hinge, a
+# block on a rail, a hanging lamp and crates to shove. WASD or the arrows
+# walk, Space jumps, Q/E turn the camera.
+# Run: noir run --scene examples/character
+# Shows: Walker, Joint3d, Collider3d capsules, Orbit following a player.
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+bind jump Space
+bind turn_left Q
+bind turn_right E
+
+[camera]
+Camera3d
+Orbit follow=player distance=11 yaw=25 pitch=28 left=turn_left right=turn_right up= down=
+[sun]
+Sun
+[ground]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=30 h=1 d=30
+[ground_look]
+Transform scale=30
+Mesh shape=plane color=#5f7f5a
+
+[player]
+Transform z=4 y=0.9 scale=0.9
+Body kind=kinematic
+Collider3d shape=ball r=0.45
+Walker
+Mesh shape=sphere color=#ffd060
+[nose]
+Transform scale=0.3
+Mesh shape=sphere color=#d06040
+Parent of=player z=0.45
+
+[step1]
+Transform x=-3 y=-0.75 scale=2
+Body kind=fixed
+Collider3d w=2 h=2 d=2
+Mesh shape=cube color=#8a8fa8
+[step2]
+Transform x=-5 y=-0.5 scale=2
+Body kind=fixed
+Collider3d w=2 h=2 d=2
+Mesh shape=cube color=#9aa0ba
+[ramp]
+Transform x=-5 y=-1.94 z=-2.38 pitch=-15 scale=4
+Body kind=fixed
+Collider3d w=4 h=4 d=4
+Mesh shape=cube color=#7a80a0
+
+[post]
+Transform x=3 y=0.5
+Body kind=fixed
+Collider3d
+Mesh shape=cube color=#6b4a35
+[gate]
+Transform x=4.1 y=0.55
+Body
+Collider3d density=0.3
+Mesh shape=cube color=#b07a4a
+Joint3d to=post x=-0.55 min=-100 max=100
+[railed]
+Transform x=1 y=0.55 z=-3
+Body
+Collider3d density=0.3
+Mesh shape=cube color=#60a0c0
+Joint3d kind=prismatic to=ground ax=1 min=-1 max=3
+
+[beam]
+Transform y=5
+Body kind=fixed
+Collider3d
+Mesh shape=cube color=#6b4a35
+[lamp]
+Transform x=2 y=4
+Body
+Collider3d shape=ball r=0.3
+Mesh shape=sphere color=#ffe9a0
+Joint3d kind=ball to=beam x=-2 y=1
+
+[crate1]
+Transform x=-1 y=0.5 z=1
+Body
+Collider3d density=0.3
+Mesh shape=cube color=#d08040
+[crate2]
+Transform x=1 y=0.5 z=0.5 yaw=20
+Body
+Collider3d density=0.3
+Mesh shape=cube color=#c06a50

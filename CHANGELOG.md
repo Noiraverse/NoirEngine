@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.147
+
+3D bodies can be joined, and characters can walk. That completes the 3D physics row of the [feature table](docs/feature-comparison.md). State hashes and replays don't change.
+
+- `Joint3d` ties two 3D bodies together with a hinge, a ball joint, a slider or a weld, with limits on hinges and sliders ([docs](docs/api-3d.md#joints)).
+- `Walker` moves a 3D character by the keys or the left stick. It walks away from the camera, climbs steps and slopes, slides along walls, jumps, rides moving platforms and shoves loose bodies ([docs](docs/api-3d.md#a-walking-character)).
+- `Collider3d` has a `capsule` shape.
+- `examples/character` shows them together.
+- Android exports were checked in the emulator: images, fonts, models and touch controls work. Nobody has heard their sound yet.
+
 ## v0.0.146
 
 Fixes for the new level, pathfinding and touch code. State hashes and replays don't change.

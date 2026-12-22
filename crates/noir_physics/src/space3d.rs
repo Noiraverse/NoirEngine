@@ -43,6 +43,13 @@ pub enum Shape3d {
         /// Radius.
         r: f32,
     },
+    /// An upright cylinder with round ends, the usual shape for a person.
+    Capsule {
+        /// Radius.
+        r: f32,
+        /// Whole height, ends included; at least twice `r`.
+        h: f32,
+    },
 }
 
 /// A 3D body's solid shape, centered on its `Transform`.
@@ -87,8 +94,8 @@ noir_core::scene_component! {
     pub struct Velocity3d { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0 }
 }
 
-struct Tracked {
-    body: RigidBodyHandle,
+pub(crate) struct Tracked {
+    pub(crate) body: RigidBodyHandle,
     /// What `step` last wrote, so a move by game code is noticed.
     at: Transform,
     /// The velocity `step` last wrote, for an entity with a [`Velocity3d`].
@@ -105,7 +112,7 @@ fn kind(k: BodyKind) -> RigidBodyType {
     }
 }
 
-fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
+pub(crate) fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
     // Rapier skips pairs without a dynamic body unless asked, but a sensor should notice a kinematic player.
     let types = if col.sensor {
         ActiveCollisionTypes::default()
@@ -117,6 +124,7 @@ fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
     match col.shape {
         Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
         Shape3d::Ball { r } => ColliderBuilder::ball(r),
+        Shape3d::Capsule { r, h } => ColliderBuilder::capsule_y((h / 2.0 - r).max(0.0), r),
     }
     .restitution(col.restitution)
     .friction(col.friction)
@@ -149,6 +157,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         (
             s.as_cuboid().map(|b| b.half_extents),
             s.as_ball().map(|b| b.radius),
+            s.as_capsule().map(|c| (c.segment.b, c.radius)),
         )
     };
     let (shape, density) = (size(old) != size(&new), old.density() != new.density());
@@ -176,12 +185,14 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     w.wake_up(h, true);
 }
 
-struct Physics3d {
-    world: PhysicsWorld,
-    tracked: BTreeMap<Entity, Tracked>,
+pub(crate) struct Physics3d {
+    pub(crate) world: PhysicsWorld,
+    pub(crate) tracked: BTreeMap<Entity, Tracked>,
+    /// The Rapier joint made for each entity's [`Joint3d`](crate::joints3d::Joint3d).
+    pub(crate) joints: BTreeMap<Entity, ImpulseJointHandle>,
 }
 
-fn rotation(t: &Transform) -> Rotation {
+pub(crate) fn rotation(t: &Transform) -> Rotation {
     Rotation::from_euler(
         EulerRot::YXZ,
         t.yaw.to_radians(),
@@ -301,6 +312,7 @@ pub fn step(world: &mut World) {
         Physics3d {
             world: w,
             tracked: BTreeMap::new(),
+            joints: BTreeMap::new(),
         }
     });
     let gone: Vec<Entity> = p
@@ -373,6 +385,7 @@ pub fn step(world: &mut World) {
         }
         t.vel = vel;
     }
+    crate::joints3d::sync(&mut p, world);
     let events = Collect::default();
     p.world.step_with_events(&NoGrazes, &events);
     for (e, t) in p.tracked.iter_mut() {
@@ -528,7 +541,7 @@ pub fn ballcast(
     })
 }
 
-fn filter(p: &Physics3d, skip: Option<Entity>) -> QueryFilter<'static> {
+pub(crate) fn filter(p: &Physics3d, skip: Option<Entity>) -> QueryFilter<'static> {
     let f = QueryFilter::default().exclude_sensors();
     match skip.and_then(|e| p.tracked.get(&e)) {
         Some(t) => f.exclude_rigid_body(t.body),
@@ -627,9 +640,13 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
     for h in orphans {
         snap.world.remove_body(h);
     }
+    let joints = crate::joints3d::find_joints(&snap.world, |i| {
+        live.iter().copied().find(|e| e.index() == i)
+    });
     world.insert_resource(Physics3d {
         world: snap.world,
         tracked,
+        joints,
     });
     Ok(())
 }
@@ -645,7 +662,17 @@ impl SceneComponent for Collider3d {
             "ball" => Shape3d::Ball {
                 r: positive("r", f.f32("r", Some(0.5))?)?,
             },
-            s => return Err(format!("`shape` must be box or ball, got `{s}`.")),
+            "capsule" => {
+                let r = positive("r", f.f32("r", Some(0.3))?)?;
+                let h = positive("h", f.f32("h", Some(1.8))?)?;
+                if h < 2.0 * r {
+                    return Err(format!(
+                        "a capsule's `h` must be at least twice its `r`, got h={h} and r={r}."
+                    ));
+                }
+                Shape3d::Capsule { r, h }
+            }
+            s => return Err(format!("`shape` must be box, ball or capsule, got `{s}`.")),
         };
         Ok(Collider3d {
             shape,
@@ -664,6 +691,11 @@ impl SceneComponent for Collider3d {
                 ("d", d.to_string()),
             ],
             Shape3d::Ball { r } => vec![("shape", "ball".into()), ("r", r.to_string())],
+            Shape3d::Capsule { r, h } => vec![
+                ("shape", "capsule".into()),
+                ("r", r.to_string()),
+                ("h", h.to_string()),
+            ],
         };
         v.extend([
             ("restitution", self.restitution.to_string()),
