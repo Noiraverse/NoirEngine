@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::fmt::{self, Write};
 
 use crate::Rng;
+use crate::components::Position;
 use crate::fields::{Declared, FieldData, Schema};
+use crate::storage::{Rows, Storage, count, each, has, slots};
 
 /// Handle to an entity. The generation makes stale handles to a despawned
 /// entity invalid even after its index is reused.
@@ -26,6 +28,21 @@ impl Entity {
     pub fn generation(self) -> u32 {
         self.generation
     }
+    /// The handle as one number: the generation in the high half and the
+    /// slot plus 1 in the low half, so it's never 0.
+    #[inline]
+    pub fn id(self) -> u64 {
+        u64::from(self.generation) << 32 | (u64::from(self.index) + 1)
+    }
+    /// The handle that [`Entity::id`] gave, or `None` for a free slot or 0.
+    #[inline]
+    pub fn from_id(id: u64) -> Option<Self> {
+        let index = (id as u32).checked_sub(1)?;
+        Some(Entity {
+            index,
+            generation: (id >> 32) as u32,
+        })
+    }
 }
 
 impl fmt::Display for Entity {
@@ -39,52 +56,15 @@ impl fmt::Display for Entity {
 pub trait Component: fmt::Debug + 'static {
     /// The component's name in dumps and scene files.
     const NAME: &'static str;
-}
 
-/// Sparse-set storage: `sparse[index]` points into the packed `dense` arrays.
-struct Storage<T> {
-    sparse: Vec<Option<u32>>,
-    entities: Vec<Entity>,
-    data: Vec<T>,
-}
-
-impl<T> Storage<T> {
-    fn new() -> Self {
-        Storage {
-            sparse: Vec::new(),
-            entities: Vec::new(),
-            data: Vec::new(),
-        }
-    }
-
-    fn slot(&self, e: Entity) -> Option<usize> {
-        let slot = (*self.sparse.get(e.index as usize)?)? as usize;
-        (self.entities[slot] == e).then_some(slot)
-    }
-
-    fn insert(&mut self, e: Entity, value: T) {
-        if let Some(slot) = self.slot(e) {
-            self.data[slot] = value;
-            return;
-        }
-        let i = e.index as usize;
-        if self.sparse.len() <= i {
-            self.sparse.resize(i + 1, None);
-        }
-        self.sparse[i] = Some(self.entities.len() as u32);
-        self.entities.push(e);
-        self.data.push(value);
-    }
-
-    fn remove(&mut self, e: Entity) -> Option<T> {
-        let slot = self.slot(e)?;
-        self.sparse[e.index as usize] = None;
-        self.entities.swap_remove(slot);
-        let value = self.data.swap_remove(slot);
-        if let Some(moved) = self.entities.get(slot) {
-            self.sparse[moved.index as usize] = Some(slot as u32);
-        }
-        Some(value)
+    /// Any value, to fill the rows of entities that don't have the component.
+    /// With one, loops over many entities run faster. `scene_component!`
+    /// writes it for you.
+    fn blank() -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
     }
 }
 
@@ -92,8 +72,8 @@ impl<T> Storage<T> {
 trait AnyStorage {
     fn name(&self) -> &'static str;
     fn type_name(&self) -> &'static str;
-    fn remove_entity(&mut self, e: Entity);
-    fn debug_entity(&self, e: Entity) -> Option<String>;
+    fn clear(&mut self, slot: usize);
+    fn debug(&self, slot: usize) -> Option<String>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
@@ -105,11 +85,11 @@ impl AnyStorage for Declared {
     fn type_name(&self) -> &'static str {
         Declared::name(self)
     }
-    fn remove_entity(&mut self, e: Entity) {
-        self.remove(e);
+    fn clear(&mut self, slot: usize) {
+        self.remove(slot);
     }
-    fn debug_entity(&self, e: Entity) -> Option<String> {
-        self.debug(e)
+    fn debug(&self, slot: usize) -> Option<String> {
+        self.debug_text(slot)
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -126,11 +106,11 @@ impl<T: Component> AnyStorage for Storage<T> {
     fn type_name(&self) -> &'static str {
         std::any::type_name::<T>()
     }
-    fn remove_entity(&mut self, e: Entity) {
-        self.remove(e);
+    fn clear(&mut self, slot: usize) {
+        self.remove(slot);
     }
-    fn debug_entity(&self, e: Entity) -> Option<String> {
-        self.slot(e).map(|s| format!("{:?}", self.data[s]))
+    fn debug(&self, slot: usize) -> Option<String> {
+        self.get(slot).map(|v| format!("{v:?}"))
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -140,17 +120,118 @@ impl<T: Component> AnyStorage for Storage<T> {
     }
 }
 
+/// Hashes a [`TypeId`] by taking its bits as they are, since they're already
+/// a hash. The default hasher was most of the cost of [`World::get`].
+#[derive(Default)]
+struct TypeHasher(u64);
+
+type ByType = std::hash::BuildHasherDefault<TypeHasher>;
+
+impl std::hash::Hasher for TypeHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(*b);
+        }
+    }
+    fn write_u64(&mut self, bits: u64) {
+        self.0 = bits;
+    }
+}
+
+/// Every `T` in a world, from [`World::view`]: [`World::get`] for a loop over
+/// many entities, without finding the component's storage each time.
+pub struct View<'w, T> {
+    ids: &'w [u64],
+    storage: Option<&'w Storage<T>>,
+}
+
+impl<'w, T: Component> View<'w, T> {
+    /// The entity's `T`, if it has one.
+    pub fn get(&self, e: Entity) -> Option<&'w T> {
+        let slot = slot_of(self.ids, e)?;
+        self.storage?.get(slot)
+    }
+
+    /// Every entity that has a `T`, with it, lowest slot first.
+    pub fn iter(&self) -> impl Iterator<Item = (Entity, &'w T)> + use<'w, T> {
+        let ids = self.ids;
+        self.storage.into_iter().flat_map(move |s| {
+            slots(s.has()).filter_map(move |i| Some((Entity::from_id(ids[i])?, s.at(i))))
+        })
+    }
+
+    /// Calls `f` with everything [`View::iter`] gives. Faster in big loops.
+    #[inline]
+    pub fn for_each(&self, mut f: impl FnMut(Entity, &'w T)) {
+        let Some(s) = self.storage else { return };
+        for (i, word) in s.has().iter().enumerate() {
+            each(i, *word, |slot| {
+                if let Some(e) = Entity::from_id(self.ids[slot]) {
+                    f(e, s.at(slot));
+                }
+            });
+        }
+    }
+
+    /// How many entities have a `T`.
+    pub fn len(&self) -> usize {
+        self.storage.map_or(0, |s| count(s.has()))
+    }
+
+    /// Whether no entity has a `T`.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The slot of `e`, if it's alive.
+#[inline]
+fn slot_of(ids: &[u64], e: Entity) -> Option<usize> {
+    let slot = e.index as usize;
+    (*ids.get(slot)? == e.id()).then_some(slot)
+}
+
+/// Entity ids, taken out of a [`World`] so that rules compiled into the game
+/// can spawn and destroy without calling it.
+#[derive(Debug, Default)]
+pub struct Slots {
+    /// One per slot: [`Entity::id`], or with 0 in the low half for a free
+    /// slot, whose high half is the generation its next entity gets.
+    pub ids: Vec<u64>,
+    /// The free slots. The last one is used first.
+    pub free: Vec<u32>,
+}
+
+impl Slots {
+    fn new(generations: Vec<u32>, free: Vec<u32>) -> Result<Slots, String> {
+        let mut ids: Vec<u64> = (0..)
+            .zip(generations)
+            .map(|(index, generation)| Entity { index, generation }.id())
+            .collect();
+        for &i in &free {
+            match ids.get_mut(i as usize) {
+                Some(id) if *id as u32 != 0 => *id &= !0xffff_ffff,
+                _ => return Err(format!("free slot {i} is out of range or listed twice.")),
+            }
+        }
+        Ok(Slots { ids, free })
+    }
+}
+
 /// All entities, their components, the frame counter and the seeded RNG.
 pub struct World {
-    generations: Vec<u32>,
-    alive: Vec<bool>,
-    free: Vec<u32>,
-    storages: HashMap<TypeId, Box<dyn AnyStorage>>,
+    slots: Slots,
+    /// Goes up whenever a `Position` may have changed.
+    moves: u64,
+    storages: HashMap<TypeId, Box<dyn AnyStorage>, ByType>,
     frame: u64,
     seed: u64,
     deferred: Vec<Deferred>,
     actions: Vec<String>,
-    resources: HashMap<TypeId, Box<dyn Any>>,
+    resources: HashMap<TypeId, Box<dyn Any>, ByType>,
     /// Components that a game file describes, in the order they were declared.
     declared: Vec<Declared>,
     /// Deterministic RNG. Systems must draw randomness only from here.
@@ -164,15 +245,14 @@ impl World {
     /// Creates an empty world whose RNG is seeded with `seed`.
     pub fn new(seed: u64) -> Self {
         World {
-            generations: Vec::new(),
-            alive: Vec::new(),
-            free: Vec::new(),
-            storages: HashMap::new(),
+            slots: Slots::default(),
+            moves: 0,
+            storages: HashMap::default(),
             frame: 0,
             seed,
             deferred: Vec::new(),
             actions: Vec::new(),
-            resources: HashMap::new(),
+            resources: HashMap::default(),
             declared: Vec::new(),
             rng: Rng::new(seed),
         }
@@ -252,8 +332,9 @@ impl World {
     /// Each entity slot's generation, and the free slots in the order they
     /// will be reused. With [`World::frame`], all a save game needs to
     /// give entities back their exact ids.
-    pub fn slots(&self) -> (&[u32], &[u32]) {
-        (&self.generations, &self.free)
+    pub fn slots(&self) -> (Vec<u32>, &[u32]) {
+        let generations = self.slots.ids.iter().map(|id| (id >> 32) as u32);
+        (generations.collect(), &self.slots.free)
     }
 
     /// Puts back what [`World::slots`] and [`World::frame`] gave, on a
@@ -264,46 +345,81 @@ impl World {
         generations: Vec<u32>,
         free: Vec<u32>,
     ) -> Result<Vec<Entity>, String> {
-        if !self.generations.is_empty() {
+        if !self.slots.ids.is_empty() {
             return Err("slots can only be restored on an empty world.".into());
         }
-        let mut alive = vec![true; generations.len()];
-        for &i in &free {
-            match alive.get_mut(i as usize) {
-                Some(a) if *a => *a = false,
-                _ => return Err(format!("free slot {i} is out of range or listed twice.")),
-            }
-        }
-        let live = (0..generations.len() as u32)
-            .filter(|&i| alive[i as usize])
-            .map(|index| Entity {
-                index,
-                generation: generations[index as usize],
-            })
-            .collect();
-        (self.generations, self.alive, self.free, self.frame) = (generations, alive, free, frame);
-        Ok(live)
+        self.slots = Slots::new(generations, free)?;
+        self.frame = frame;
+        Ok(self.entities())
     }
 
     /// Takes entities' slots back to what [`World::slots`] gave earlier, to
     /// undo spawns and despawns. Take the components off what was spawned
     /// with [`World::strip`] first, then give back what was despawned.
     pub fn rewind_slots(&mut self, generations: Vec<u32>, free: Vec<u32>) {
-        self.alive = vec![true; generations.len()];
-        for &i in &free {
-            self.alive[i as usize] = false;
-        }
-        (self.generations, self.free) = (generations, free);
+        self.slots = Slots::new(generations, free).expect("slots that a world gave");
     }
 
     /// Removes all of `e`'s components and leaves the entity.
     pub fn strip(&mut self, e: Entity) {
+        if let Some(slot) = slot_of(&self.slots.ids, e) {
+            self.clear(slot);
+        }
+    }
+
+    fn clear(&mut self, slot: usize) {
         for storage in self.storages.values_mut() {
-            storage.remove_entity(e);
+            storage.clear(slot);
         }
         for declared in &mut self.declared {
-            declared.remove(e);
+            declared.remove(slot);
         }
+        self.moves += 1;
+    }
+
+    /// Goes up whenever a [`Position`] may have changed: one was added,
+    /// removed or borrowed to change. Something built from positions is out
+    /// of date once this differs.
+    pub fn moves(&self) -> u64 {
+        self.moves
+    }
+
+    /// Says that positions changed, for code that changes them in taken rows.
+    pub fn moved(&mut self) {
+        self.moves += 1;
+    }
+
+    /// Moves the entity ids out, for rules compiled into the game. Until
+    /// [`World::put_slots`] the world has no entities.
+    pub fn take_slots(&mut self) -> Slots {
+        std::mem::take(&mut self.slots)
+    }
+
+    /// Puts back the ids that [`World::take_slots`] gave. `destroyed` holds
+    /// the ids of the entities the rules destroyed, in order. They lose the
+    /// components that the rules didn't take, so call this before
+    /// [`World::put_rows`].
+    pub fn put_slots(&mut self, slots: Slots, destroyed: &[u64]) {
+        self.slots = slots;
+        for e in destroyed.iter().filter_map(|id| Entity::from_id(*id)) {
+            self.clear(e.index as usize);
+        }
+    }
+
+    /// Moves every `T` out, without copying them, for rules compiled into the
+    /// game. Until [`World::put_rows`] no entity has a `T`.
+    ///
+    /// # Panics
+    /// If `T` has no [`Component::blank`].
+    pub fn take_rows<T: Component>(&mut self) -> Rows<T> {
+        self.storage_mut::<T>()
+            .take()
+            .unwrap_or_else(|| panic!("{} needs a `blank` for rules to use it", T::NAME))
+    }
+
+    /// Puts back what [`World::take_rows`] gave, with what the rules changed.
+    pub fn put_rows<T: Component>(&mut self, rows: Rows<T>) {
+        self.storage_mut::<T>().put(rows);
     }
 
     pub(crate) fn advance_frame(&mut self) {
@@ -312,45 +428,42 @@ impl World {
 
     /// Creates an entity, reusing the most recently freed index if any.
     pub fn spawn(&mut self) -> Entity {
-        if let Some(index) = self.free.pop() {
-            self.alive[index as usize] = true;
-            return Entity {
-                index,
-                generation: self.generations[index as usize],
-            };
+        let Slots { ids, free } = &mut self.slots;
+        let slot = free.pop().map_or(ids.len(), |i| i as usize);
+        if slot == ids.len() {
+            ids.push(0);
         }
-        let index = u32::try_from(self.generations.len()).expect("more than u32::MAX entities");
-        self.generations.push(0);
-        self.alive.push(true);
-        Entity {
-            index,
-            generation: 0,
-        }
+        let e = Entity {
+            index: u32::try_from(slot)
+                .ok()
+                .filter(|i| *i < u32::MAX)
+                .expect("more than u32::MAX entities"),
+            generation: (ids[slot] >> 32) as u32,
+        };
+        ids[slot] = e.id();
+        e
     }
 
     /// Removes an entity and all its components. Returns false if it was
     /// already gone (stale handle).
     pub fn despawn(&mut self, e: Entity) -> bool {
-        if !self.is_alive(e) {
+        let Some(slot) = slot_of(&self.slots.ids, e) else {
             return false;
-        }
-        self.strip(e);
-        let i = e.index as usize;
-        self.alive[i] = false;
-        self.generations[i] = self.generations[i].wrapping_add(1);
-        self.free.push(e.index);
+        };
+        self.clear(slot);
+        self.slots.ids[slot] = u64::from(e.generation.wrapping_add(1)) << 32;
+        self.slots.free.push(e.index);
         true
     }
 
     /// Whether `e` still exists.
     pub fn is_alive(&self, e: Entity) -> bool {
-        let i = e.index as usize;
-        self.alive.get(i).copied().unwrap_or(false) && self.generations[i] == e.generation
+        slot_of(&self.slots.ids, e).is_some()
     }
 
     /// Number of live entities.
     pub fn len(&self) -> usize {
-        self.alive.iter().filter(|a| **a).count()
+        self.slots.ids.len() - self.slots.free.len()
     }
 
     /// Whether the world has no entities.
@@ -360,13 +473,8 @@ impl World {
 
     /// Live entities, sorted by index.
     pub fn entities(&self) -> Vec<Entity> {
-        (0..self.alive.len() as u32)
-            .filter(|&i| self.alive[i as usize])
-            .map(|i| Entity {
-                index: i,
-                generation: self.generations[i as usize],
-            })
-            .collect()
+        let ids = self.slots.ids.iter();
+        ids.filter_map(|id| Entity::from_id(*id)).collect()
     }
 
     /// Every component that a game file describes.
@@ -383,6 +491,11 @@ impl World {
     /// The component that a game file describes as `name`.
     pub fn declared_named(&self, name: &str) -> Option<&Declared> {
         self.declared.iter().find(|d| d.name() == name)
+    }
+
+    /// The number of the component that a game file describes as `name`.
+    pub fn declared_place(&self, name: &str) -> Option<usize> {
+        self.declared.iter().position(|d| d.name() == name)
     }
 
     /// The component that a game file describes as `name`, to change its values.
@@ -410,10 +523,49 @@ impl World {
     /// # Panics
     /// If `e` is not alive, `name` isn't declared or a value doesn't fit.
     pub fn insert_declared(&mut self, e: Entity, name: &str, values: Vec<FieldData>) {
-        assert!(self.is_alive(e), "insert {name} on dead entity {e}");
+        let slot = slot_of(&self.slots.ids, e)
+            .unwrap_or_else(|| panic!("insert {name} on dead entity {e}"));
         self.declared_named_mut(name)
             .unwrap_or_else(|| panic!("`{name}` is not declared"))
-            .insert(e, values);
+            .insert(slot, values);
+    }
+
+    /// Whether `e` has declared component number `declared`.
+    pub fn has_declared(&self, declared: usize, e: Entity) -> bool {
+        slot_of(&self.slots.ids, e).is_some_and(|slot| has(self.declared[declared].has(), slot))
+    }
+
+    /// `e`'s value of field number `field` of declared component number
+    /// `declared`, if it has one.
+    pub fn declared_value(&self, declared: usize, e: Entity, field: usize) -> Option<FieldData> {
+        self.declared[declared].get(slot_of(&self.slots.ids, e)?, field)
+    }
+
+    /// Changes what [`World::declared_value`] gives. False if `e` doesn't
+    /// have the component or the value is of another kind.
+    pub fn set_declared_value(
+        &mut self,
+        declared: usize,
+        e: Entity,
+        field: usize,
+        value: FieldData,
+    ) -> bool {
+        slot_of(&self.slots.ids, e)
+            .is_some_and(|slot| self.declared[declared].set(slot, field, value))
+    }
+
+    /// The entities that have declared component number `declared`, sorted.
+    pub fn declared_entities(&self, declared: usize) -> Vec<Entity> {
+        slots(self.declared[declared].has())
+            .filter_map(|i| Entity::from_id(self.slots.ids[i]))
+            .collect()
+    }
+
+    /// Takes a declared component off `e`.
+    pub fn remove_declared(&mut self, declared: usize, e: Entity) {
+        if let Some(slot) = slot_of(&self.slots.ids, e) {
+            self.declared[declared].remove(slot);
+        }
     }
 
     /// Adds or replaces a component.
@@ -421,76 +573,76 @@ impl World {
     /// # Panics
     /// If `e` is not alive; inserting on a despawned entity is a logic bug.
     pub fn insert<T: Component>(&mut self, e: Entity, value: T) {
-        assert!(self.is_alive(e), "insert {} on dead entity {e}", T::NAME);
-        self.storage_mut::<T>().insert(e, value);
+        let slot = slot_of(&self.slots.ids, e)
+            .unwrap_or_else(|| panic!("insert {} on dead entity {e}", T::NAME));
+        self.note_move::<T>();
+        self.storage_mut::<T>().insert(slot, value);
     }
 
     /// Removes and returns a component.
     pub fn remove<T: Component>(&mut self, e: Entity) -> Option<T> {
-        self.storages
-            .get_mut(&TypeId::of::<T>())?
-            .as_any_mut()
-            .downcast_mut::<Storage<T>>()?
-            .remove(e)
+        let slot = slot_of(&self.slots.ids, e)?;
+        self.note_move::<T>();
+        self.storage_if_any::<T>()?.remove(slot)
     }
 
     /// `e`'s component of type `T`, if it has one.
     pub fn get<T: Component>(&self, e: Entity) -> Option<&T> {
-        let s = self.storage::<T>()?;
-        s.slot(e).map(|slot| &s.data[slot])
+        self.storage::<T>()?.get(slot_of(&self.slots.ids, e)?)
     }
 
     /// `e`'s component of type `T`, mutably.
     pub fn get_mut<T: Component>(&mut self, e: Entity) -> Option<&mut T> {
-        let s = self
-            .storages
-            .get_mut(&TypeId::of::<T>())?
-            .as_any_mut()
-            .downcast_mut::<Storage<T>>()?;
-        s.slot(e).map(|slot| &mut s.data[slot])
+        let slot = slot_of(&self.slots.ids, e)?;
+        self.note_move::<T>();
+        self.storage_if_any::<T>()?.get_mut(slot)
     }
 
     /// Every `(entity, component)` pair of type `T`, sorted by entity.
     pub fn query<T: Component>(&self) -> Vec<(Entity, &T)> {
-        let Some(s) = self.storage::<T>() else {
-            return Vec::new();
-        };
-        let mut out: Vec<_> = s.entities.iter().copied().zip(&s.data).collect();
-        out.sort_by_key(|(e, _)| *e);
+        let view = self.view();
+        let mut out = Vec::with_capacity(view.len());
+        view.for_each(|e, v| out.push((e, v)));
         out
     }
 
     /// Entities that have a `T`, sorted. Collect first, then mutate freely.
     pub fn entities_with<T: Component>(&self) -> Vec<Entity> {
-        self.query::<T>().into_iter().map(|(e, _)| e).collect()
+        let view = self.view::<T>();
+        let mut out = Vec::with_capacity(view.len());
+        view.for_each(|e, _| out.push(e));
+        out
+    }
+
+    /// Every `T`, for looking up many entities' in a loop.
+    pub fn view<T: Component>(&self) -> View<'_, T> {
+        View {
+            ids: &self.slots.ids,
+            storage: self.storage(),
+        }
     }
 
     /// Calls `f` for every entity with an `A`, with its `B` if it has one.
-    /// Storage order, not entity order, like [`World::join_mut`]; read-only,
-    /// so it suits building a frame from many entities.
+    /// Lowest slot first.
     pub fn join<'w, A: Component, B: Component>(
         &'w self,
         mut f: impl FnMut(Entity, &'w A, Option<&'w B>),
     ) {
-        let Some(a) = self.storage::<A>() else {
-            return;
-        };
         let b = self.storage::<B>();
-        for (e, va) in a.entities.iter().zip(&a.data) {
-            f(*e, va, b.and_then(|b| b.slot(*e).map(|slot| &b.data[slot])));
-        }
+        self.view::<A>()
+            .for_each(|e, va| f(e, va, b.and_then(|b| b.get(e.index as usize))));
     }
 
     /// Calls `f` for every entity that has both an `A` and a `B`, with `B`
-    /// mutable. Runs straight over the packed arrays, so it's the fast path
-    /// for per-entity updates. The visit order is storage order, not entity
-    /// order: use it only when each entity's update doesn't read another's.
+    /// mutable, lowest slot first. Runs straight over the rows, so it's the
+    /// fast path for per-entity updates.
     pub fn join_mut<A: Component, B: Component>(&mut self, mut f: impl FnMut(Entity, &A, &mut B)) {
         assert_ne!(
             TypeId::of::<A>(),
             TypeId::of::<B>(),
             "join_mut needs two different components"
         );
+        self.note_move::<B>();
         // Take B's storage out of the map so A can be borrowed alongside it.
         let Some(mut boxed) = self.storages.remove(&TypeId::of::<B>()) else {
             return;
@@ -500,10 +652,12 @@ impl World {
             .downcast_mut::<Storage<B>>()
             .expect("storage type matches its TypeId");
         if let Some(a) = self.storage::<A>() {
-            for (e, va) in a.entities.iter().zip(&a.data) {
-                if let Some(slot) = b.slot(*e) {
-                    f(*e, va, &mut b.data[slot]);
-                }
+            for i in 0..a.has().len().min(b.has().len()) {
+                each(i, a.has()[i] & b.has()[i], |slot| {
+                    if let Some(e) = Entity::from_id(self.slots.ids[slot]) {
+                        f(e, a.at(slot), b.at_mut(slot));
+                    }
+                });
             }
         }
         self.storages.insert(TypeId::of::<B>(), boxed);
@@ -532,7 +686,7 @@ impl World {
         for e in self.entities() {
             let _ = writeln!(out, "entity {e}");
             for s in &storages {
-                if let Some(text) = s.debug_entity(e) {
+                if let Some(text) = s.debug(e.index as usize) {
                     let _ = writeln!(out, "  {} {text}", s.name());
                 }
             }
@@ -554,6 +708,20 @@ impl World {
         let mut h = Fnv(0xcbf2_9ce4_8422_2325);
         self.write_dump(&mut h);
         h.0
+    }
+
+    #[inline]
+    fn note_move<T: Component>(&mut self) {
+        if TypeId::of::<T>() == TypeId::of::<Position>() {
+            self.moves += 1;
+        }
+    }
+
+    fn storage_if_any<T: Component>(&mut self) -> Option<&mut Storage<T>> {
+        self.storages
+            .get_mut(&TypeId::of::<T>())?
+            .as_any_mut()
+            .downcast_mut()
     }
 
     fn storage<T: Component>(&self) -> Option<&Storage<T>> {

@@ -425,15 +425,11 @@ pub fn scene_frame_fit(
         dir,
         &mut images,
     );
-    let layered = !world
-        .entities_with::<noir_core::components::Layer>()
-        .is_empty();
+    let layers = world.view::<noir_core::components::Layer>();
+    let layered = !layers.is_empty();
     // Where an entity draws among its kind, given its sprite's bottom edge.
     let key = |e, bottom: f32| {
-        let l = world
-            .get::<noir_core::components::Layer>(e)
-            .copied()
-            .unwrap_or_default();
+        let l = layers.get(e).copied().unwrap_or_default();
         (l.order, if l.ysort { bottom } else { f32::NEG_INFINITY })
     };
     let by_key =
@@ -441,27 +437,30 @@ pub fn scene_frame_fit(
     // Draw-order keys, only when some entity has a Layer.
     let mut keys: Vec<(f32, f32)> = Vec::new();
     let first = sprites.len();
+    let positions = world.view::<Position>();
+    let anchors = world.view::<Anchor>();
+    let pictures = world.view::<noir_core::components::Image>();
+    let angles = world.view::<noir_core::components::Angle>();
     // An entity's sprite, `scale` times its size, centered on `at`.
     let mut make = |e, s: &SpriteComponent, at: [f32; 2], scale: f32| {
         let (w, h) = (s.w * scale, s.h * scale);
         let mut sprite = Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color));
-        if let Some(img) = world
-            .get::<noir_core::components::Image>(e)
-            .filter(|i| !i.file.is_empty())
-        {
+        if let Some(img) = pictures.get(e).filter(|i| !i.file.is_empty()) {
             sprite.texture = Some(image_in(&mut images, dir.join(&img.file)));
             sprite.uv = img.uv();
         }
-        if let Some(a) = world.get::<noir_core::components::Angle>(e) {
+        if let Some(a) = angles.get(e) {
             sprite.angle = a.0;
         }
         sprite
     };
-    for (e, s) in world.query::<SpriteComponent>() {
-        let Some(p) = world.get::<Position>(e) else {
+    let drawn = world.query::<SpriteComponent>();
+    sprites.reserve(drawn.len());
+    for (e, s) in drawn {
+        let Some(p) = positions.get(e) else {
             continue;
         };
-        if world.get::<Anchor>(e).is_some() {
+        if anchors.get(e).is_some() {
             continue;
         }
         let mut sprite = make(e, s, [p.x, p.y], 1.0);
@@ -490,10 +489,10 @@ pub fn scene_frame_fit(
     sprites.extend(widget_sprites(world));
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
-        if world.get::<Anchor>(e).is_some() {
+        if anchors.get(e).is_some() {
             continue;
         }
-        if let Some(p) = world.get::<Position>(e) {
+        if let Some(p) = positions.get(e) {
             sprites.extend(text(t, [p.x, p.y], 1.0, &mut glyphs));
         }
     }

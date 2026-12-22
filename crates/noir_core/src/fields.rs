@@ -2,7 +2,7 @@
 //! aren't Rust code, such as a game's `main.noira`.
 //!
 //! A [`Declared`] component is one a game file describes. Its values are
-//! packed one column per field, so a loop over one field touches nothing else.
+//! kept one column per field, so a loop over one field touches nothing else.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use crate::scene::{color_text, parse_color};
+use crate::storage::{has, mark, rows_for};
 use crate::{Entity, World};
 
 /// The value of one field.
@@ -138,7 +139,8 @@ pub fn intern(text: &str) -> &'static str {
     kept
 }
 
-/// One field's values for every entity that has the component.
+/// One field's values, by entity slot. Rows of entities without the
+/// component hold values that mean nothing.
 #[derive(Clone)]
 #[allow(missing_docs)] // named after the `FieldData` each one holds
 pub enum Column {
@@ -147,20 +149,8 @@ pub enum Column {
     Bool(Vec<bool>),
     Text(Vec<Rc<str>>),
     Color(Vec<[u8; 4]>),
-    Target(Vec<Option<Entity>>),
-}
-
-macro_rules! each_column {
-    ($column:expr, $values:ident => $body:expr) => {
-        match $column {
-            Column::Number($values) => $body,
-            Column::Whole($values) => $body,
-            Column::Bool($values) => $body,
-            Column::Text($values) => $body,
-            Column::Color($values) => $body,
-            Column::Target($values) => $body,
-        }
-    };
+    /// Each entity's [`Entity::id`], or 0 for none.
+    Target(Vec<u64>),
 }
 
 impl Column {
@@ -182,19 +172,26 @@ impl Column {
             Column::Bool(v) => FieldData::Bool(v[row]),
             Column::Text(v) => FieldData::Text(v[row].clone()),
             Column::Color(v) => FieldData::Color(v[row]),
-            Column::Target(v) => FieldData::Target(v[row]),
+            Column::Target(v) => FieldData::Target(Entity::from_id(v[row])),
         }
     }
 
-    /// Writes `row`, or adds it when it's one past the end. False if the
-    /// value is of another kind.
+    /// Makes room for `rows` rows.
+    fn grow(&mut self, rows: usize) {
+        match self {
+            Column::Number(v) => v.resize(rows, 0.0),
+            Column::Whole(v) => v.resize(rows, 0),
+            Column::Bool(v) => v.resize(rows, false),
+            Column::Text(v) => v.resize(rows, "".into()),
+            Column::Color(v) => v.resize(rows, [0; 4]),
+            Column::Target(v) => v.resize(rows, 0),
+        }
+    }
+
+    /// Writes `row`. False if the value is of another kind.
     fn put(&mut self, row: usize, value: FieldData) -> bool {
-        fn put<T>(v: &mut Vec<T>, row: usize, value: T) -> bool {
-            if row == v.len() {
-                v.push(value);
-            } else {
-                v[row] = value;
-            }
+        fn put<T>(v: &mut [T], row: usize, value: T) -> bool {
+            v[row] = value;
             true
         }
         match (self, value) {
@@ -203,20 +200,19 @@ impl Column {
             (Column::Bool(v), FieldData::Bool(x)) => put(v, row, x),
             (Column::Text(v), FieldData::Text(x)) => put(v, row, x),
             (Column::Color(v), FieldData::Color(x)) => put(v, row, x),
-            (Column::Target(v), FieldData::Target(x)) => put(v, row, x),
+            (Column::Target(v), FieldData::Target(x)) => put(v, row, x.map_or(0, Entity::id)),
             _ => false,
         }
     }
 }
 
-/// A component described by a game file, with its packed values.
+/// A component described by a game file, with its values by entity slot.
 #[derive(Clone)]
 pub struct Declared {
     name: &'static str,
     schema: Schema,
-    /// Where each entity slot's row is.
-    rows: Vec<Option<u32>>,
-    entities: Vec<Entity>,
+    /// A bit for each slot whose entity has it, as in [`crate::storage::Rows`].
+    has: Vec<u64>,
     columns: Vec<Column>,
 }
 
@@ -227,8 +223,7 @@ impl Declared {
             name,
             columns: schema.iter().map(|(_, d)| Column::new(d)).collect(),
             schema,
-            rows: Vec::new(),
-            entities: Vec::new(),
+            has: Vec::new(),
         }
     }
 
@@ -242,81 +237,74 @@ impl Declared {
         &self.schema
     }
 
-    /// The entities that have it, in the order of the columns' rows.
-    pub fn entities(&self) -> &[Entity] {
-        &self.entities
+    /// A bit for each slot whose entity has it, as in [`crate::storage::Rows`].
+    pub fn has(&self) -> &[u64] {
+        &self.has
     }
 
-    /// The packed values of each field.
+    /// The values of each field, 64 rows for each word of [`Declared::has`].
     pub fn columns(&self) -> &[Column] {
         &self.columns
     }
 
-    /// The packed values of each field, to change in place.
-    pub fn columns_mut(&mut self) -> &mut [Column] {
-        &mut self.columns
+    /// Moves the values out, without copying them, for rules compiled into
+    /// the game. Until [`Declared::put`] no entity has the component.
+    pub fn take(&mut self) -> (Vec<u64>, Vec<Column>) {
+        let none = self.schema.iter().map(|(_, d)| Column::new(d)).collect();
+        (
+            std::mem::take(&mut self.has),
+            std::mem::replace(&mut self.columns, none),
+        )
     }
 
-    /// `e`'s row in every column.
-    pub fn row(&self, e: Entity) -> Option<usize> {
-        let row = (*self.rows.get(e.index() as usize)?)? as usize;
-        (self.entities[row] == e).then_some(row)
+    /// Puts back what [`Declared::take`] gave, with what the rules changed.
+    pub fn put(&mut self, (has, columns): (Vec<u64>, Vec<Column>)) {
+        assert_eq!(columns.len(), self.schema.len(), "one column per field");
+        (self.has, self.columns) = (has, columns);
     }
 
-    /// The value of field number `field` on `e`.
-    pub fn get(&self, e: Entity, field: usize) -> Option<FieldData> {
-        Some(self.columns[field].get(self.row(e)?))
+    pub(crate) fn get(&self, slot: usize, field: usize) -> Option<FieldData> {
+        has(&self.has, slot).then(|| self.columns[field].get(slot))
     }
 
-    /// Changes field number `field` on `e`. False if `e` doesn't have the
-    /// component or the value is of another kind.
-    pub fn set(&mut self, e: Entity, field: usize, value: FieldData) -> bool {
-        self.row(e)
-            .is_some_and(|row| self.columns[field].put(row, value))
+    pub(crate) fn set(&mut self, slot: usize, field: usize, value: FieldData) -> bool {
+        has(&self.has, slot) && self.columns[field].put(slot, value)
     }
 
-    /// Every value `e` has, in field order.
-    pub fn values(&self, e: Entity) -> Option<Vec<FieldData>> {
-        let row = self.row(e)?;
-        Some(self.columns.iter().map(|c| c.get(row)).collect())
-    }
-
-    /// Gives `e` the component, or replaces its values.
+    /// Gives the entity in `slot` the component, or replaces its values.
     ///
     /// # Panics
     ///
     /// If `values` doesn't match the schema in number and kinds.
-    pub(crate) fn insert(&mut self, e: Entity, values: Vec<FieldData>) {
+    pub(crate) fn insert(&mut self, slot: usize, values: Vec<FieldData>) {
         assert_eq!(values.len(), self.columns.len(), "one value per field");
-        let row = self.row(e).unwrap_or_else(|| {
-            let i = e.index() as usize;
-            if self.rows.len() <= i {
-                self.rows.resize(i + 1, None);
+        if self.has.len() <= slot / 64 {
+            self.has.resize(slot / 64 + 1, 0);
+            for column in &mut self.columns {
+                column.grow(rows_for(slot));
             }
-            self.rows[i] = Some(self.entities.len() as u32);
-            self.entities.push(e);
-            self.entities.len() - 1
-        });
+        }
+        mark(&mut self.has, slot, true);
         for (column, value) in self.columns.iter_mut().zip(values) {
-            assert!(column.put(row, value), "{}: wrong kind of value", self.name);
+            assert!(
+                column.put(slot, value),
+                "{}: wrong kind of value",
+                self.name
+            );
         }
     }
 
-    pub(crate) fn remove(&mut self, e: Entity) {
-        let Some(row) = self.row(e) else { return };
-        self.rows[e.index() as usize] = None;
-        self.entities.swap_remove(row);
-        for column in &mut self.columns {
-            each_column!(column, v => { v.swap_remove(row); });
-        }
-        if let Some(moved) = self.entities.get(row) {
-            self.rows[moved.index() as usize] = Some(row as u32);
+    pub(crate) fn remove(&mut self, slot: usize) {
+        if has(&self.has, slot) {
+            mark(&mut self.has, slot, false);
         }
     }
 
     /// The component as `derive(Debug)` would print it.
-    pub(crate) fn debug(&self, e: Entity) -> Option<String> {
-        let row = self.row(e)?;
+    pub(crate) fn debug_text(&self, slot: usize) -> Option<String> {
+        if !has(&self.has, slot) {
+            return None;
+        }
         if self.columns.is_empty() {
             return Some(self.name.into());
         }
@@ -324,7 +312,7 @@ impl Declared {
             .schema
             .iter()
             .zip(&self.columns)
-            .map(|((name, _), c)| format!("{name}: {:?}", c.get(row)))
+            .map(|((name, _), c)| format!("{name}: {:?}", c.get(slot)))
             .collect();
         Some(format!("{} {{ {} }}", self.name, fields.join(", ")))
     }
@@ -384,8 +372,9 @@ Enemy speed=12.5 angry=true
         let mut s = load(SCENE, &reg, 1).unwrap();
         let prey = find(&s.world, "prey").unwrap();
         let hunter = find(&s.world, "hunter").unwrap();
-        let hunters = s.world.declared_named("Hunter").unwrap();
-        assert_eq!(hunters.get(hunter, 0), Some(FieldData::Target(Some(prey))));
+        let hunters = s.world.declared_place("Hunter").unwrap();
+        let target = s.world.declared_value(hunters, hunter, 0);
+        assert_eq!(target, Some(FieldData::Target(Some(prey))));
         let dump = s.world.dump();
         let line = "Enemy Enemy { speed: 12.5, every: 90, angry: true, tag: \"a\", tint: [255, 0, 0, 255] }";
         assert!(dump.contains(line), "{dump}");
@@ -425,10 +414,14 @@ Enemy speed=12.5 angry=true
         }
         w.despawn(all[1]);
         let new = w.spawn();
-        let hp = w.declared_named("Hp").unwrap();
-        assert_eq!((hp.get(all[1], 0), hp.get(new, 0)), (None, None));
-        assert_eq!(hp.get(all[3], 0), Some(FieldData::Number(3.0)));
-        assert_eq!(hp.entities().len(), 3);
+        let hp = |e| w.declared_value(0, e, 0);
+        assert_eq!((hp(all[1]), hp(new)), (None, None));
+        assert_eq!(hp(all[3]), Some(FieldData::Number(3.0)));
+        assert_eq!(w.declared_entities(0), [all[0], all[2], all[3]]);
+        // An old handle doesn't read what the slot's next entity has.
+        w.insert_declared(new, "Hp", vec![FieldData::Number(9.0)]);
+        assert_eq!(w.declared_value(0, all[1], 0), None);
+        assert!(!w.set_declared_value(0, all[1], 0, FieldData::Number(1.0)));
     }
 
     #[test]

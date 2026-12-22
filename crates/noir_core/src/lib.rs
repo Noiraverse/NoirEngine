@@ -52,6 +52,7 @@ pub mod sample;
 pub mod scene;
 mod schedule;
 pub mod space;
+pub mod storage;
 pub mod tilemap;
 pub mod touch;
 pub mod ui;
@@ -61,7 +62,7 @@ pub mod fields;
 
 pub use rng::Rng;
 pub use schedule::{FIXED_DT, Profile, Schedule, System, Timing};
-pub use world::{Component, Entity, World};
+pub use world::{Component, Entity, Slots, View, World};
 
 /// Everything a game crate usually needs: `use noir_core::prelude::*;`.
 pub mod prelude {

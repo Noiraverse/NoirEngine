@@ -15,7 +15,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | gltf | 1.4.1 | MIT OR Apache-2.0 | Reading glTF 3D models |
 | hound | 3.5.1 | Apache-2.0 | Reading WAV files |
 | lewton | 0.10.2 | MIT OR Apache-2.0 | Reading Ogg Vorbis files |
-| noira | 0.0.10 | Apache-2.0 | Running game rules written in Noira |
+| noira | 0.0.11 | Apache-2.0 | Running game rules written in Noira |
 | png | 0.18.1 | MIT OR Apache-2.0 | Reading images and writing screenshots |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
 | rapier2d | 0.36.1 | Apache-2.0 | 2D physics, with its enhanced-determinism feature |
@@ -173,7 +173,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | nix | 0.31.4 | MIT |
-| noira | 0.0.10 | Apache-2.0 |
+| noira | 0.0.11 | Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 |

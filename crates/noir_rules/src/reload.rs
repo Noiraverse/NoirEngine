@@ -165,8 +165,9 @@ mod tests {
     }
 
     fn enemy(w: &World, e: Entity, field: &str) -> Option<FieldData> {
-        let d = w.declared_named("Enemy")?;
-        d.get(e, d.schema().iter().position(|(n, _)| *n == field)?)
+        let d = w.declared_place("Enemy")?;
+        let mut schema = w.declared()[d].schema().iter();
+        w.declared_value(d, e, schema.position(|(n, _)| *n == field)?)
     }
 
     #[test]
@@ -178,9 +179,8 @@ mod tests {
         let spawned = w.spawn();
         let v = [5.0, 30.0, 1.0].map(FieldData::Number).to_vec();
         w.insert_declared(spawned, "Enemy", v);
-        w.declared_named_mut("Enemy")
-            .unwrap()
-            .set(a, 0, FieldData::Number(2.0));
+        let enemy_place = w.declared_place("Enemy").unwrap();
+        w.set_declared_value(enemy_place, a, 0, FieldData::Number(2.0));
 
         let edited = "[a]\nPosition x=7 y=8\nSprite w=6 h=4\nEnemy hp=20\n[b]\nPosition\nEnemy\n[h]\nHunter target=a\n[new]\nPosition x=3\n";
         let (new, _, new_start) = load_with("hp=5 speed=60 tag=x armor=1", edited);
@@ -197,8 +197,9 @@ mod tests {
         }
         assert!(find(&w, "gone").is_none() && find(&w, "new").is_some());
         let h = find(&w, "h").unwrap();
-        let hunters = w.declared_named("Hunter").unwrap();
-        assert_eq!(hunters.get(h, 0), Some(FieldData::Target(Some(a))));
+        let hunters = w.declared_place("Hunter").unwrap();
+        let target = w.declared_value(hunters, h, 0);
+        assert_eq!(target, Some(FieldData::Target(Some(a))));
     }
 
     #[test]
@@ -208,9 +209,8 @@ mod tests {
         w.get_mut::<Position>(find(&w, "a").unwrap()).unwrap().x = 0.1;
         let gone = w.spawn();
         let h = find(&w, "h").unwrap();
-        w.declared_named_mut("Hunter")
-            .unwrap()
-            .set(h, 0, FieldData::Target(Some(gone)));
+        let hunters = w.declared_place("Hunter").unwrap();
+        w.set_declared_value(hunters, h, 0, FieldData::Target(Some(gone)));
         w.despawn(gone);
         let before = w.dump();
         let (new, _, new_start) = load_with("hp=5", scene);

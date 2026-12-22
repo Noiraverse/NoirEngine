@@ -332,6 +332,9 @@ macro_rules! scene_component {
         $vis struct $name { $(#[doc = concat!("Scene field `", stringify!($field), "`, default `", stringify!($def), "`.")] pub $field: $ty),* }
         impl $crate::Component for $name {
             const NAME: &'static str = stringify!($name);
+            fn blank() -> Option<Self> {
+                Some(Self::default())
+            }
         }
         impl Default for $name {
             fn default() -> Self {
@@ -608,20 +611,16 @@ impl ByName {
     pub fn has(&self, w: &World, e: Entity) -> bool {
         match self {
             ByName::Rust(t) => (t.0.has)(w, e),
-            ByName::Declared(n) => w.declared_named(n).is_some_and(|d| d.row(e).is_some()),
+            ByName::Declared(n) => w.declared_place(n).is_some_and(|d| w.has_declared(d, e)),
         }
     }
     /// The entities that have it, sorted.
     pub fn entities(&self, w: &World) -> Vec<Entity> {
         match self {
             ByName::Rust(t) => (t.0.entities)(w),
-            ByName::Declared(n) => {
-                let mut all = w
-                    .declared_named(n)
-                    .map_or(Vec::new(), |d| d.entities().to_vec());
-                all.sort_unstable();
-                all
-            }
+            ByName::Declared(n) => w
+                .declared_place(n)
+                .map_or(Vec::new(), |d| w.declared_entities(d)),
         }
     }
     /// The value of a field on `e`.
@@ -629,9 +628,12 @@ impl ByName {
         match self {
             ByName::Rust(t) => (t.0.get)(w, e, field),
             ByName::Declared(n) => {
-                let d = w.declared_named(n)?;
-                let i = d.schema().iter().position(|(name, _)| *name == field)?;
-                d.get(e, i)
+                let place = w.declared_place(n)?;
+                let i = w.declared()[place]
+                    .schema()
+                    .iter()
+                    .position(|(name, _)| *name == field)?;
+                w.declared_value(place, e, i)
             }
         }
     }
@@ -646,18 +648,19 @@ impl ByName {
         match self {
             ByName::Rust(t) => (t.0.set)(w, e, field, value),
             ByName::Declared(n) => {
-                let d = w
-                    .declared_named_mut(n)
+                let place = w
+                    .declared_place(n)
                     .ok_or_else(|| format!("`{n}` is not declared."))?;
-                let i = d.schema().iter().position(|(name, _)| *name == field);
+                let schema = w.declared()[place].schema();
+                let i = schema.iter().position(|(name, _)| *name == field);
                 let i = i.ok_or_else(|| no_field(n, field))?;
-                if d.row(e).is_none() {
+                if !w.has_declared(place, e) {
                     return Err(format!("it has no `{n}`."));
                 }
-                if d.set(e, i, value.clone()) {
+                if w.set_declared_value(place, e, i, value.clone()) {
                     Ok(())
                 } else {
-                    Err(wrong_kind(d.schema().clone(), field))
+                    Err(wrong_kind(w.declared()[place].schema().clone(), field))
                 }
             }
         }
@@ -694,8 +697,8 @@ impl ByName {
         match self {
             ByName::Rust(t) => (t.0.remove)(w, e),
             ByName::Declared(n) => {
-                if let Some(d) = w.declared_named_mut(n) {
-                    d.remove(e);
+                if let Some(place) = w.declared_place(n) {
+                    w.remove_declared(place, e);
                 }
             }
         }
@@ -725,8 +728,8 @@ fn resolve(world: &mut World, here: &[Entity]) -> Option<(&'static str, String)>
             .find(named)
             .copied()
             .or_else(|| find(world, &id));
-        if let Some(d) = world.declared_named_mut(component) {
-            d.set(e, field, FieldData::Target(target));
+        if let Some(place) = world.declared_place(component) {
+            world.set_declared_value(place, e, field, FieldData::Target(target));
         }
         if target.is_none() && lost.is_none() {
             lost = Some((component, id));
@@ -915,13 +918,17 @@ impl Registry {
                 Ok(())
             }),
             write: Box::new(move |w, e| {
-                let d = w.declared_named(name)?;
+                let place = w.declared_place(name)?;
+                let schema = w.declared()[place].schema();
                 let text = |v: FieldData| match v {
                     FieldData::Target(t) => fields::target_text(w, t),
                     v => v.text(),
                 };
-                let values = d.values(e)?.into_iter().map(text);
-                Some(d.schema().iter().map(|(n, _)| *n).zip(values).collect())
+                let field = |(i, (n, _)): (usize, &(&'static str, _))| {
+                    Some((*n, text(w.declared_value(place, e, i)?)))
+                };
+                w.has_declared(place, e)
+                    .then(|| schema.iter().enumerate().filter_map(field).collect())
             }),
             by_name: ByName::Declared(name),
             declared: Some(schema),
@@ -1646,7 +1653,7 @@ pub fn save_game(scene: &Scene, registry: &Registry) -> String {
         "save frame={} seed={} rng={state},{inc} slots={} free={}\n",
         w.frame(),
         w.seed(),
-        list(generations),
+        list(&generations),
         list(free)
     );
     for s in &registry.states {

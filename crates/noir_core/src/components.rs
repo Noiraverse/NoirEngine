@@ -17,6 +17,9 @@ pub struct Position {
 }
 impl Component for Position {
     const NAME: &'static str = "Position";
+    fn blank() -> Option<Self> {
+        Some(Position { x: 0.0, y: 0.0 })
+    }
 }
 
 /// World units per second.
@@ -29,6 +32,9 @@ pub struct Velocity {
 }
 impl Component for Velocity {
     const NAME: &'static str = "Velocity";
+    fn blank() -> Option<Self> {
+        Some(Velocity { x: 0.0, y: 0.0 })
+    }
 }
 
 /// A solid rectangle centered on the entity's [`Position`].
@@ -43,6 +49,13 @@ pub struct Sprite {
 }
 impl Component for Sprite {
     const NAME: &'static str = "Sprite";
+    fn blank() -> Option<Self> {
+        Some(Sprite {
+            w: 0.0,
+            h: 0.0,
+            color: [0; 4],
+        })
+    }
 }
 
 /// Rotation in radians, positive turning +x toward +y. Sprites draw
@@ -52,6 +65,9 @@ impl Component for Sprite {
 pub struct Angle(pub f32);
 impl Component for Angle {
     const NAME: &'static str = "Angle";
+    fn blank() -> Option<Self> {
+        Some(Angle(0.0))
+    }
 }
 
 crate::scene_component! {
@@ -188,6 +204,14 @@ impl fmt::Debug for Text {
 }
 impl Component for Text {
     const NAME: &'static str = "Text";
+    fn blank() -> Option<Self> {
+        Some(Text {
+            text: String::new(),
+            size: 0.0,
+            color: [0; 4],
+            font: String::new(),
+        })
+    }
 }
 
 /// The stable id an entity has in its scene file, such as `paddle_left`.
@@ -195,6 +219,9 @@ impl Component for Text {
 pub struct Name(pub String);
 impl Component for Name {
     const NAME: &'static str = "Name";
+    fn blank() -> Option<Self> {
+        Some(Name(String::new()))
+    }
 }
 
 crate::scene_component! {

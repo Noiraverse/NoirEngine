@@ -115,7 +115,7 @@ impl<'a> Engine<'a> {
     fn read(&self, e: Entity, component: usize, field: usize) -> Option<FieldData> {
         let c = &self.components[component];
         match &c.how {
-            How::Declared(i) => self.world.declared()[*i].get(e, field),
+            How::Declared(i) => self.world.declared_value(*i, e, field),
             How::Rust(t) => t.get(self.world, e, c.schema[field].0),
         }
     }
@@ -130,7 +130,7 @@ impl<'a> Engine<'a> {
         let c = &self.components[component];
         match &c.how {
             How::Declared(i) => {
-                if self.world.declared_mut()[*i].set(e, field, value.clone()) {
+                if self.world.set_declared_value(*i, e, field, value.clone()) {
                     Ok(())
                 } else {
                     Err(format!("it has no `{}`.", c.name))
@@ -143,7 +143,7 @@ impl<'a> Engine<'a> {
     fn note_slots(&mut self) {
         if self.slots.is_none() {
             let (generations, free) = self.world.slots();
-            self.slots = Some((generations.to_vec(), free.to_vec()));
+            self.slots = Some((generations, free.to_vec()));
         }
     }
 
@@ -170,12 +170,11 @@ impl<'a> Engine<'a> {
 
 /// An entity as rules carry it. 0 is no entity.
 pub(crate) fn thing(e: Entity) -> u64 {
-    u64::from(e.generation()) << 32 | (u64::from(e.index()) + 1)
+    e.id()
 }
 
 pub(crate) fn entity(thing: u64) -> Option<Entity> {
-    let index = (thing as u32).checked_sub(1)?;
-    Some(Entity::from_parts(index, (thing >> 32) as u32))
+    Entity::from_id(thing)
 }
 
 fn value(data: FieldData) -> Value {
@@ -216,12 +215,11 @@ impl Host for Engine<'_> {
     }
 
     fn all(&self, component: usize) -> Vec<u64> {
-        let mut all = match &self.components[component].how {
-            How::Declared(i) => self.world.declared()[*i].entities().to_vec(),
+        // Lowest slot first is part of the language, and how both give them.
+        let all = match &self.components[component].how {
+            How::Declared(i) => self.world.declared_entities(*i),
             How::Rust(t) => t.entities(self.world),
         };
-        // Lowest slot first is part of the language.
-        all.sort_unstable();
         all.into_iter().map(thing).collect()
     }
 

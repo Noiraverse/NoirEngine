@@ -57,6 +57,15 @@ pub struct Mesh {
 
 impl Component for Mesh {
     const NAME: &'static str = "Mesh";
+    fn blank() -> Option<Self> {
+        Some(Mesh {
+            shape: String::new(),
+            file: String::new(),
+            color: [0; 4],
+            metallic: None,
+            roughness: None,
+        })
+    }
 }
 
 impl SceneComponent for Mesh {

@@ -56,6 +56,12 @@ pub struct Body {
 }
 impl Component for Body {
     const NAME: &'static str = "Body";
+    fn blank() -> Option<Self> {
+        Some(Body {
+            kind: BodyKind::Fixed,
+            fixed_rotation: false,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,6 +98,9 @@ pub struct Collider {
 }
 impl Component for Collider {
     const NAME: &'static str = "Collider";
+    fn blank() -> Option<Self> {
+        Some(Collider::ball(0.0))
+    }
 }
 
 impl Collider {

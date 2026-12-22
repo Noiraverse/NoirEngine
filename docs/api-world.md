@@ -15,12 +15,13 @@ A game's systems work on the `World`: its entities, their components, resources 
 | `world.is_alive(e) -> bool` | Whether `e` is still there. |
 | `world.entities_with::<T>() -> Vec<Entity>` | Entities that have a `T`, sorted. Collect first, then change things freely. |
 | `world.query::<T>() -> Vec<(Entity, &T)>` | Every entity with a `T` and its value, sorted. |
-| `world.join_mut::<A, B>(\|e, a, b\| ...)` | Every entity with both, `B` mutable. The fast path; storage order. |
-| `world.join::<A, B>(\|e, a, b\| ...)` | Every entity with an `A`, and its `B` as an `Option`. Read-only; storage order. |
+| `world.join_mut::<A, B>(\|e, a, b\| ...)` | Every entity with both, `B` mutable. The fast path, sorted. |
+| `world.join::<A, B>(\|e, a, b\| ...)` | Every entity with an `A`, and its `B` as an `Option`. Read-only, sorted. |
+| `world.view::<T>()` | Looks up many entities' `T` in a loop: `view.get(e)` is `world.get(e)` without finding `T` each time. |
 | `find(world, "ball") -> Option<Entity>` | The entity with that scene id. |
 | `set_text(world, "score", "SCORE 3")` | Sets the `Text` of the entity with that scene id. |
 
-`join_mut` is about 25 times faster than looking up each entity, but it visits entities in storage order. When one entity's update reads another's, or the order changes the result, use `entities_with` with `get` and `get_mut` so every run gives the same state hash:
+`join_mut` is several times faster than looking up each entity. When an update needs more than the two components, or adds and removes things, use `entities_with` with `get` and `get_mut`. Both go in the same order on every run, lowest entity number first:
 
 ```rust
 use noir_core::prelude::*;
@@ -39,6 +40,8 @@ fn fall(world: &mut World) {
     }
 }
 ```
+
+A component made with `scene_component!` is stored for speed. If you write `impl Component` yourself, add `fn blank() -> Option<Self>` that returns any value, and loops over it run at the same speed.
 
 ## Changes that wait
 

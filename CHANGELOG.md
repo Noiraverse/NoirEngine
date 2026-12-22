@@ -2,6 +2,17 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.151
+
+The engine stores components in a new way, so games with many things run faster. State hashes, replays and scene files don't change.
+
+- Looking up an entity's component takes less than half the time, and listing 10,000 sprites to draw about a fifth, measured on one computer against v0.0.150.
+- `join` and `join_mut` now go in the same order as everything else, lowest entity number first.
+- `world.view::<T>()` looks up one component of many entities faster.
+- A small component that few of many entities have can use more memory than before: up to 64 bytes for each entity. Larger ones only use what they need.
+- Code that calls `World::slots`, or the row methods of `Declared`, needs a small change: `slots` returns the generations as a new list, and declared values are read through `World`.
+- Noira is now 0.0.11.
+
 ## v0.0.150
 
 Games can have their rules in [Noira](https://github.com/kynthesis/Noira) instead of Rust ([docs](docs/noira.md)). State hashes and replays don't change.
