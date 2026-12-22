@@ -124,12 +124,8 @@ impl Mcp {
             "noir_screenshot" => {
                 if args["path"].is_null() {
                     self.shots += 1;
-                    let path = std::env::temp_dir().join(format!(
-                        "noir-mcp-{}-{}.png",
-                        std::process::id(),
-                        self.shots
-                    ));
-                    json!({ "cmd": "screenshot", "path": path.display().to_string() })
+                    let name = format!("noir-mcp-{}-{}.png", std::process::id(), self.shots);
+                    json!({ "cmd": "screenshot", "path": name })
                 } else {
                     forward("screenshot")
                 }

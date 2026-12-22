@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.99
+
+The control channel can't be used to write files elsewhere or be driven from a web page. A `screenshot` request now names a file inside `noir-shots` in the system temp folder, and the reply gives its full path. An absolute path or one with `..` is refused, so a client can no longer overwrite a game's images or any other PNG. A connection whose first line is an HTTP request, as a web page's `fetch` to the port sends, is closed before any line of it runs. A request line over 1 MB closes the connection instead of growing memory. The `core.control` exam item tries all three.
+
 ## v0.0.98
 
 A scene can only read files inside its own folder. Image, tilemap, font, mesh, sky and LOD paths, includes, and the buffer and image files a `.gltf` names must be relative paths with no `..`, drive or leading `/`. Anything else is an error when the scene loads, before the file is opened. Before, a downloaded scene, prefab or model could read any file the player could, through paths like `../../secret` or `C:/Users/...`. The `core.errors` exam item tries six such paths and needs all six refused.

@@ -39,7 +39,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `core.determinism` | Same seed, same state hash, on every machine | pass |
 | `core.replay` | Recorded inputs replay; a changed input is caught at the right frame | pass |
-| `core.control` | A driven session equals the same inputs replayed | pass |
+| `core.control` | A driven session equals the same inputs replayed | pass (screenshot paths outside their folder, a web page's POST and a line over 1 MB are refused) |
 | `core.screenshot` | Headless screenshots, same pixels for the same state | pass |
 | `core.hot_reload` | Scene edits reload live; a broken edit keeps the old scene and says why | pass (an edit to the scene and an edit to a prefab it includes each reload it; a broken edit keeps the old scene and names line 3) |
 | `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass (and scenes that name a file outside their folder, through `..`, an absolute path, an include or a glTF buffer, are refused) |

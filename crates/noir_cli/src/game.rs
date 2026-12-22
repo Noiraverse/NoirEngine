@@ -70,6 +70,13 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "quit",
 ];
 
+/// Where control-channel screenshots go: `noir-shots` in the system's
+/// temp folder. A client names a file inside it, never a path elsewhere,
+/// so it can't overwrite a game's images or other files.
+pub fn shots_dir() -> PathBuf {
+    std::env::temp_dir().join("noir-shots")
+}
+
 /// Where a player's rebound keys are saved, beside the scene.
 pub const BINDINGS_FILE: &str = "bindings.txt";
 
@@ -861,20 +868,23 @@ impl<'a> Game<'a> {
                 Ok(json!({ "frame": frame, "entities": entities }))
             }
             "screenshot" => {
-                let path = req["path"]
+                let name = req["path"]
                     .as_str()
                     .filter(|p| p.to_ascii_lowercase().ends_with(".png"))
                     .ok_or("`screenshot` needs a `path` ending in `.png`.")?;
-                let shot = take_shot(
-                    &mut self.offscreen,
-                    &self.content,
-                    &self.world,
-                    Path::new(path),
-                )
-                .map_err(|(_, e)| e)?;
+                scene::inside_folder(name).map_err(|e| {
+                    format!("screenshot {e} Give a name such as `shot.png`; it is saved in the screenshots folder.")
+                })?;
+                let path = shots_dir().join(name);
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
+                }
+                let shot = take_shot(&mut self.offscreen, &self.content, &self.world, &path)
+                    .map_err(|(_, e)| e)?;
                 let reply = json!({
                     "frame": shot.frame,
-                    "path": path,
+                    "path": path.display().to_string(),
                     "width": SHOT_SIZE.0,
                     "height": SHOT_SIZE.1,
                     "pixel_hash": format!("{:016x}", shot.pixel_hash),

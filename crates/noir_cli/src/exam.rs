@@ -783,6 +783,19 @@ fn control_check(_: &Ctx, _: &str) -> Outcome {
             return fail("", format!("request {req} failed"));
         }
     }
+    for bad in [
+        r#"{"cmd":"screenshot","path":"C:/Windows/x.png"}"#,
+        r#"{"cmd":"screenshot","path":"../x.png"}"#,
+        r#"{"cmd":"screenshot","path":"/tmp/x.png"}"#,
+    ] {
+        let reply = g.handle(bad);
+        if reply["ok"] != json!(false) || !reply.to_string().contains("leaves") {
+            return fail("", format!("{bad} must be refused, got {reply}"));
+        }
+    }
+    if let Err(e) = control_guards() {
+        return fail("", e);
+    }
     let driven = g.world.state_hash();
     let replayed = {
         let mut w = sample::world(42);
@@ -797,13 +810,61 @@ fn control_check(_: &Ctx, _: &str) -> Outcome {
         w.state_hash()
     };
     if driven == replayed {
-        pass(format!("press R at frame 100: {driven:016x} both ways"))
+        pass(format!(
+            "press R at frame 100: {driven:016x} both ways; screenshots outside their folder, a web page's POST and an endless line are refused"
+        ))
     } else {
         fail(
             "",
             format!("driven {driven:016x} vs replayed {replayed:016x}"),
         )
     }
+}
+
+/// A web page's POST to the control port, whose body is a valid request,
+/// must close the connection without running it, and a line longer than
+/// the limit must be refused, not buffered.
+fn control_guards() -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::{Arc, Mutex};
+    let listener = crate::control::bind("127.0.0.1:0".parse().expect("an address"))?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let seen = ran.clone();
+    crate::control::serve(listener, move |inc| {
+        seen.lock().unwrap().push(inc.line.clone());
+        inc.reply.send(r#"{"ok":true}"#.into()).is_ok()
+    });
+    let talk = |payload: &[u8]| -> Result<String, String> {
+        let mut s = std::net::TcpStream::connect(addr).map_err(|e| e.to_string())?;
+        s.set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| e.to_string())?;
+        // A refused write is fine: the server may close mid-way.
+        let _ = s.write_all(payload);
+        let _ = s.shutdown(std::net::Shutdown::Write);
+        let mut out = String::new();
+        let _ = BufReader::new(s).read_line(&mut out);
+        Ok(out)
+    };
+    let post = "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n\r\n{\"cmd\":\"quit\"}\n";
+    let reply = talk(post.as_bytes())?;
+    let long = talk(&vec![b'x'; crate::control::MAX_LINE + 10])?;
+    let ok = talk(b"{\"cmd\":\"state\"}\n")?;
+    let ran = ran.lock().unwrap().clone();
+    if !reply.is_empty() || ran.iter().any(|l| l.contains("quit")) {
+        return Err(format!(
+            "a web page's POST got through: {reply:?}, ran {ran:?}"
+        ));
+    }
+    if !long.contains("over") || ran.iter().any(|l| l.starts_with('x')) {
+        return Err(format!("an over-long line wasn't refused: {long:?}"));
+    }
+    if !ok.contains("true") || ran.len() != 1 {
+        return Err(format!(
+            "a plain request failed after them: {ok:?}, ran {ran:?}"
+        ));
+    }
+    Ok(())
 }
 
 fn gpu() -> Result<Offscreen, Outcome> {

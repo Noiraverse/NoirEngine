@@ -89,7 +89,7 @@ cargo run -p noir_cli -- run --headless --replay run.txt
 
 ## Driving a game from an agent
 
-`--control ADDR` lets a script or AI agent drive a running game over TCP. It listens only on loopback addresses such as `127.0.0.1:7777`, since there's no password. Port 0 picks a free port, and the address is logged as the `control` event.
+`--control ADDR` lets a script or AI agent drive a running game over TCP. It listens only on loopback addresses such as `127.0.0.1:7777`, since there's no password. Port 0 picks a free port, and the address is logged as the `control` event. A connection that starts like an HTTP request, as a web page's `fetch` to the port would, is closed before any of it runs, and a request line over 1 MB closes the connection too.
 
 ```sh
 noir run --headless --control 127.0.0.1:7777 --seed 42 --record run.txt
@@ -105,7 +105,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
 | `{"cmd":"query","component":"Position"}` | Entities with that component and their values |
-| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG and returns its pixel hash |
+| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in `noir-shots` in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |
 | `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
 | `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
 

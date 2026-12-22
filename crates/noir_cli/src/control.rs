@@ -4,7 +4,7 @@
 //! Requests go to the game's thread through `deliver`, so the game only
 //! changes between frames, never in the middle of one.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::sync::mpsc;
 
@@ -42,6 +42,21 @@ pub fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     })
 }
 
+/// The longest request line, in bytes. A longer one closes the connection,
+/// so a client can't fill memory with a line that never ends.
+pub const MAX_LINE: usize = 1 << 20;
+
+/// True for an HTTP request line, such as a web page's `fetch` to the
+/// port. The connection is closed before any line of it runs, since a
+/// page's body lines would otherwise reach the game.
+fn is_http(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let method = words.next().unwrap_or("");
+    method.bytes().all(|b| b.is_ascii_uppercase())
+        && !method.is_empty()
+        && words.nth(1).is_some_and(|v| v.starts_with("HTTP/"))
+}
+
 /// Serves clients on a background thread. `deliver` hands each request to
 /// the game and returns false once the game is gone.
 pub fn serve(listener: TcpListener, deliver: impl Fn(Incoming) -> bool + Send + 'static) {
@@ -51,8 +66,27 @@ pub fn serve(listener: TcpListener, deliver: impl Fn(Incoming) -> bool + Send + 
             let Ok(mut writer) = stream.try_clone() else {
                 continue;
             };
-            for line in BufReader::new(stream).lines() {
-                let Ok(line) = line else { break };
+            let mut reader = BufReader::new(stream);
+            loop {
+                let mut buf = Vec::new();
+                match (&mut reader)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_until(b'\n', &mut buf)
+                {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if buf.len() > MAX_LINE {
+                    let _ = writeln!(
+                        writer,
+                        r#"{{"ok":false,"error":"a request line is over {MAX_LINE} bytes; closing."}}"#
+                    );
+                    break;
+                }
+                let line = String::from_utf8_lossy(&buf).trim_end().to_string();
+                if is_http(&line) {
+                    break;
+                }
                 if line.trim().is_empty() {
                     continue;
                 }
@@ -77,6 +111,14 @@ fn ended() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_request_lines_are_spotted() {
+        assert!(is_http("POST / HTTP/1.1"));
+        assert!(is_http("GET /x?y=1 HTTP/1.0"));
+        assert!(!is_http(r#"{"cmd":"step"}"#));
+        assert!(!is_http("step HTTP/1.1"));
+    }
 
     #[test]
     fn only_loopback_is_allowed() {
