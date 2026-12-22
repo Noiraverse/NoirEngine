@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.170
+
+- Dependabot leaves bincode alone. It is no longer maintained, and moving to version 2 needs code changes in how saved games are written.
+
 ## v0.0.169
 
 - Games in Noira count exactly past 16,777,216 too, live and exported, with `add` and `set` on a `Counter`. Reading `score.value` in the rules still gives the nearest number that a plain 32-bit one can hold.
