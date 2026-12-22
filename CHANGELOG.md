@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.106
+
+A new page, `docs/feature-comparison.md`, compares NoirEngine's features with Godot, Bevy, Fyrox, Unity, Unreal, GameMaker, Defold and Phaser. It covers 2D, 3D, building a game, platforms, and AI agents and testing, and it shows what NoirEngine lacks as well as what it has.
+
 ## v0.0.105
 
 Every chart says which way is better in a blue badge at the top right, "↓ Lower is better" or "↑ Higher is better". The winning bar is green and tagged "★ best", every one of them on a tie. NoirEngine's bar keeps a bold label and an orange outline, so it stands out whether it wins or not. The README and comparison tables put the same arrow after each metric's name and mark the best value in each row in bold with a ★.
