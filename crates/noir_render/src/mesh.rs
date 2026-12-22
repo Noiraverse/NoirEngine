@@ -41,6 +41,8 @@ pub struct MeshInstance {
     /// Off screen, but inside a shadow cascade, so it is drawn only into
     /// the shadow map and its shadow can still fall on screen.
     pub shadow_only: bool,
+    /// The shadow cascades it can cast into, one bit each.
+    pub casts: u8,
 }
 
 /// Which animation a skinned model plays, and how far in.
@@ -82,6 +84,9 @@ pub struct Frame3d {
 
 /// How many cascades the sun's shadow map has.
 pub const CASCADES: usize = 3;
+
+/// [`MeshInstance::casts`] of a mesh that can cast into every cascade.
+pub(crate) const ALL_CASCADES: u8 = (1 << CASCADES) - 1;
 
 /// The sun's shadow cascades: near ones are sharp, far ones cover more.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -678,6 +683,8 @@ impl MeshPass {
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
         let mut data = std::mem::take(&mut self.data);
         data.clear();
+        // Each instance's `casts`, in the order they're drawn.
+        let mut casts: Vec<u8> = Vec::with_capacity(all.len());
         for run in &runs {
             let model = models.get(mesh(run.start)).copied().flatten();
             let skin = model
@@ -685,6 +692,7 @@ impl MeshPass {
                 .filter(|s| s.joint_count() > 0);
             data.extend(run.clone().map(|k| {
                 let i = nth(k);
+                casts.push(i.casts);
                 // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
                 let joint_base = skin.map_or(u32::MAX, |skin| {
                     let base = palette.len() as u32;
@@ -763,6 +771,28 @@ impl MeshPass {
                 }),
             }
         }
+        // What each cascade draws: a mesh and a run of the instance buffer.
+        let mut shadows: [Vec<(usize, Range<u32>)>; CASCADES] = Default::default();
+        for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
+            let (start, end) = (runs[0].start, runs[runs.len() - 1].end);
+            for (cascade, draws) in shadows.iter_mut().enumerate() {
+                let casts = |k: &usize| casts[*k] >> cascade & 1 == 1;
+                let count = (start..end).filter(casts).count();
+                let range = if count * 2 > end - start {
+                    start..end
+                } else {
+                    // Few of them cast here, so copying those costs less than drawing all.
+                    let from = data.len();
+                    for k in (start..end).filter(casts) {
+                        data.push(data[k]);
+                    }
+                    from..data.len()
+                };
+                if count > 0 {
+                    draws.push((mesh(start), range.start as u32..range.end as u32));
+                }
+            }
+        }
         for b in &batches {
             self.pipelines.entry(b.kind).or_insert_with(|| {
                 mesh_pipeline(
@@ -807,7 +837,9 @@ impl MeshPass {
         }
 
         if let Some(s) = &frame.shadows {
-            for ((view, buffer, group), m) in self.cascades.iter().zip(&s.view_proj) {
+            for (((view, buffer, group), m), draws) in
+                self.cascades.iter().zip(&s.view_proj).zip(&shadows)
+            {
                 queue.write_buffer(buffer, 0, bytemuck::cast_slice(m));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("shadow cascade"),
@@ -827,12 +859,11 @@ impl MeshPass {
                 pass.set_bind_group(0, group, &[]);
                 pass.set_bind_group(1, &self.joint_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
-                    let (start, end) = (runs[0].start as u32, runs[runs.len() - 1].end as u32);
-                    if let Some(m) = models.get(mesh(runs[0].start)).copied().flatten() {
+                for (mesh, instances) in draws {
+                    if let Some(m) = models.get(*mesh).copied().flatten() {
                         pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
                         m.bind(&mut pass);
-                        pass.draw_indexed(0..m.count, 0, start..end);
+                        pass.draw_indexed(0..m.count, 0, instances.clone());
                     }
                 }
             }

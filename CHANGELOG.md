@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.173
+
+- Objects are drawn into the sun's shadow maps only where their shadows can land. Before, everything on screen was drawn into all three. On a PC with a Radeon Pro WX 2100, those three passes took 11.5 of the 28.7 ms of a frame with 100,000 shapes, none of which cast a visible shadow. Pictures stay the same.
+
 ## v0.0.172
 
 - Sprites go to the graphics card the way they did before v0.0.171. The reused upload memory saved nothing on a Radeon Pro WX 2100 or an Intel UHD 770, so it's gone again.

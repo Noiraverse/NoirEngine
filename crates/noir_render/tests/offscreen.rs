@@ -56,3 +56,66 @@ fn same_state_gives_same_pixels() {
     let other = pixel_hash(&o.render(&sample_frame(&sample::run(7, 31))).unwrap());
     assert_ne!(a, other, "a frame later should look different");
 }
+
+/// Leaving objects out of the shadow cascades they can't reach changes no pixel,
+/// wherever the camera and the sun are.
+#[test]
+fn shadows_need_only_the_objects_near_them() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(mut gpu) = offscreen() else { return };
+    let mut rng = noir_core::Rng::new(7);
+    let (mut copied, mut whole, mut shaded) = (0, 0, 0);
+    for round in 0..12 {
+        // Tight worlds cast into every cascade, wide ones hardly into any.
+        let wide = [15.0, 60.0, 250.0][round % 3];
+        let mut r = |low: f32, high: f32| rng.range_f32(low, high);
+        let mut text = format!(
+            "noir-scene 1\nview 320 180\nclear #203040\n[camera]\nCamera3d x={} y={} z={} tx={} ty=0 tz={}\n[sun]\nSun x={} y=-1 z={}\n[floor]\nTransform y=-1 scale={}\nMesh shape=plane\n",
+            r(-9.0, 9.0),
+            r(2.0, 25.0),
+            r(5.0, 25.0),
+            r(-9.0, 9.0),
+            r(-9.0, 4.0),
+            r(-1.5, 1.5),
+            r(-1.5, 1.5),
+            wide * 2.0,
+        );
+        for i in 0..400 {
+            text += &format!(
+                "[m{i}]\nTransform x={} y={} z={} scale={} yaw={} pitch={}\nScale x={}\nMesh shape={}\n",
+                r(-wide, wide),
+                r(0.0, 12.0),
+                r(-wide, wide),
+                r(0.2, 3.0),
+                r(0.0, 360.0),
+                r(0.0, 360.0),
+                r(-2.0, 2.0),
+                ["cube", "sphere", "plane"][i % 3],
+            );
+        }
+        let scene = noir_core::scene::load(&text, &noir_core::scene::Registry::new(), 0).unwrap();
+        let mut frame = noir_render::scene_frame(&scene.world, scene.view, scene.clear);
+        let picture = gpu.render(&frame).unwrap();
+        let meshes = &mut frame.scene3d.as_mut().unwrap().instances;
+        for cascade in 0..3 {
+            match meshes
+                .iter()
+                .filter(|m| m.casts >> cascade & 1 == 1)
+                .count()
+            {
+                n if n * 2 > meshes.len() => whole += 1,
+                n if n > 0 => copied += 1,
+                _ => {}
+            }
+        }
+        meshes.iter_mut().for_each(|m| m.casts = 0b111);
+        assert!(picture == gpu.render(&frame).unwrap(), "round {round}");
+        let meshes = &mut frame.scene3d.as_mut().unwrap().instances;
+        meshes.iter_mut().for_each(|m| m.casts = 0);
+        shaded += usize::from(picture != gpu.render(&frame).unwrap());
+    }
+    assert!(
+        copied > 3 && whole > 3 && shaded > 8,
+        "{copied} {whole} {shaded}"
+    );
+}

@@ -714,19 +714,37 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     let shadows = sun
         .shadows
         .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
-    // Each cascade's rows and their lengths, worked out once for all meshes.
-    let casts: Vec<[(glam::Vec4, f32); 3]> = shadows
-        .iter()
-        .flat_map(|s| s.view_proj.map(|m| Mat4::from_cols_array_2d(&m)))
-        .map(|m| [0, 1, 2].map(|i| (m.row(i), m.row(i).truncate().length())))
-        .collect();
-    // Whether a sphere at `c` of radius `r` touches a cascade's light-space
-    // box: x and y in -1..1, depth in 0..1, each widened by the radius.
-    let in_box = |rows: &[(glam::Vec4, f32); 3], c: glam::Vec4, r: f32| {
-        rows.iter().zip([-1.0, -1.0, 0.0]).all(|((row, len), lo)| {
-            let (d, pad) = (row.dot(c), r * len);
-            d >= lo - pad && d <= 1.0 + pad
+    // One plane per light-space axis, x, y and depth, for all cascades at once:
+    // each has its four numbers, then the length of the first three.
+    let axes_of = |s: &mesh::Shadows| {
+        [0, 1, 2].map(|axis| {
+            let rows = s.view_proj.map(|m| Mat4::from_cols_array_2d(&m).row(axis));
+            let part = |f: fn(glam::Vec4) -> f32| Vec3::from(rows.map(f));
+            [
+                part(|r| r.x),
+                part(|r| r.y),
+                part(|r| r.z),
+                part(|r| r.w),
+                part(|r| r.truncate().length()),
+            ]
+            .map(glam::Vec3A::from)
         })
+    };
+    let boxes = shadows.as_ref().map(axes_of);
+    // The cascades whose light-space box a sphere at `c` of radius `r` touches,
+    // one bit each: x and y in -1..1, depth in 0..1, each widened by the radius.
+    let casts_into = |c: Vec3, r: f32| {
+        let Some(boxes) = &boxes else { return 0 };
+        let mut bits = mesh::ALL_CASCADES;
+        for ([x, y, z, w, len], low) in boxes.iter().zip([-1.0, -1.0, 0.0]) {
+            let (d, pad) = (*x * c.x + *y * c.y + *z * c.z + *w, *len * r);
+            let inside = d.cmpge(low - pad) & d.cmple(1.0 + pad);
+            bits &= inside.bitmask() as u8;
+            if bits == 0 {
+                break;
+            }
+        }
+        bits
     };
     // Whether sunlight carries a shadow inward through each plane.
     let inward = planes.map(|p| p.truncate().dot(-toward) > 0.0);
@@ -771,9 +789,12 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             None => [1.0; 3],
         };
         let mut shadow_only = false;
+        // A model file's size isn't known here, so it may cast into any of them.
+        let mut casts = mesh::ALL_CASCADES;
         if let Some(radius) = radius {
             let c = Vec3::new(t.x, t.y, t.z).extend(1.0);
             let r = radius * t.scale.abs() * axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+            casts = casts_into(c.truncate(), r);
             if planes.iter().any(|p| p.dot(c) < -r) {
                 // Off screen: still a caster if, swept along the sunlight,
                 // it can reach the view, and it lies in a cascade's box.
@@ -781,7 +802,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
                     .iter()
                     .zip(inward)
                     .all(|(p, inward)| inward || p.dot(c) >= -r);
-                if !(reaches && casts.iter().any(|m| in_box(m, c, r))) {
+                if !reaches || casts == 0 {
                     return;
                 }
                 shadow_only = true;
@@ -807,6 +828,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
             pose,
             shadow_only,
+            casts,
         });
     });
     let meshes = keys
