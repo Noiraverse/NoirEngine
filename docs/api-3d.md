@@ -17,7 +17,7 @@ Mesh shape=cube color=#d06040
 
 | Component | Fields | Default |
 |---|---|---|
-| `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
+| `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees, at the scene's `view` shape; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
 | `Transform` | `x`, `y`, `z`: position; `yaw`, `pitch`, `roll`: degrees, applied in that order (yaw turns about Y); `scale`: uniform | 0; 0; 1 |
 | `Scale` | `x`, `y`, `z`: stretch the mesh along its own axes before it turns, on top of `Transform scale`. Lighting stays right on stretched faces. It doesn't change a `Collider3d`, which has its own size | 1, 1, 1 |
 | `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1 | cube, none, white; the model's own, or 0 and 1 for shapes |
@@ -42,7 +42,9 @@ A system can switch clips by changing `clip` and setting `time` back to 0. Joint
 
 ## Materials
 
-Surfaces use the glTF metallic-roughness model: `metallic=1` reflects in its own color (gold, copper), `metallic=0` is paint or plastic with a white sheen, and `roughness` runs from mirror-sharp highlights (near 0) to matte (1). glTF models bring their own metallic and roughness factors; setting them on the `Mesh` overrides the whole model. Reflections come from the `Sky`, so metals look best under one. Textures on models are not read yet.
+Surfaces use the glTF metallic-roughness model: `metallic=1` reflects in its own color (gold, copper), `metallic=0` is paint or plastic with a white sheen, and `roughness` runs from mirror-sharp highlights (near 0) to matte (1). glTF models bring their own metallic and roughness factors; setting them on the `Mesh` overrides the whole model. Reflections come from the `Sky`, so metals look best under one.
+
+A `color` with alpha below 255 (`#0000ff60`) makes the whole mesh see-through. See-through meshes draw after the solid ones, from the farthest to the nearest, so their order in the file doesn't matter. The order goes by the middle of each mesh, so two that cross each other, or one inside another, can still blend the wrong way round. They cast full shadows.
 
 ## Sky
 
@@ -68,7 +70,9 @@ Surfaces use the glTF metallic-roughness model: `metallic=1` reflects in its own
 
 The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`). Point and spot lights don't cast shadows yet.
 
-The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
+A window of any shape shows everything the scene's `view` shape would: a wider one shows more at the sides, a taller one more above and below.
+
+The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Solid meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
 
 `Lod distance=20 shape=cube` (or `file=models/rock_low.glb`) next to a `Mesh` draws that cheaper mesh instead once the camera is more than `distance` away.
 
@@ -101,6 +105,10 @@ A game can also set `Camera3d` fields itself every frame.
 
 ## glTF models
 
-`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color. A PNG or JPEG base color texture is sampled per pixel, with mipmaps, so a low-poly model keeps its texture detail. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color times any vertex colors. A PNG or JPEG base color texture is sampled per pixel, with mipmaps and the wrap and filter modes the file asks for, so a low-poly model keeps its texture detail and pixel art stays sharp. A mesh without normals gets flat faces.
+
+Materials can be `doubleSided`, cut out by alpha (`MASK`) or see-through (`BLEND`). Cut-out parts still cast the shadow of their whole shape. In a file with a skin, a mesh without one follows its node, so a sword under a hand joint moves with the hand. Saving the model file while the game runs swaps it in; after editing a texture or `.bin` beside it, save the model too.
+
+The loader reads `KHR_texture_transform` and `KHR_mesh_quantization`. It accepts `KHR_materials_unlit`, but lights those models like any other. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
 
 Not yet: normal maps, and textures other than the base color.

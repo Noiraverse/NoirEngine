@@ -327,7 +327,9 @@ pub fn take_shot(
         *offscreen = Some(Offscreen::new(SHOT_SIZE.0, SHOT_SIZE.1).map_err(gpu)?);
     }
     let o = offscreen.as_mut().expect("opened above");
-    let px = o.render(&content.frame(world)).map_err(gpu)?;
+    let px = o
+        .render(&content.frame_at(world, SHOT_SIZE.0 as f32 / SHOT_SIZE.1 as f32))
+        .map_err(gpu)?;
     write_png(path, SHOT_SIZE.0, SHOT_SIZE.1, &px).map_err(|e| (2, e.0))?;
     Ok(Shot {
         frame: world.frame(),

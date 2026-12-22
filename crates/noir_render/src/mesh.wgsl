@@ -118,28 +118,41 @@ struct Out {
     @location(2) world: vec3<f32>,
     @location(3) mr: vec2<f32>,
     @location(4) uv: vec2<f32>,
+    // The mesh's own alpha, apart from the instance's in `color`.
+    @location(5) alpha: f32,
+    @location(6) @interpolate(flat) cutoff: f32,
 };
 
 @vertex
 fn vs_main(v: In) -> Out {
-    return vertex(v, IDENTITY);
+    return vertex(v, v.pos, v.normal);
 }
 
 @vertex
 fn vs_skinned(v: In, s: SkinIn) -> Out {
-    return vertex(v, skin(v.joint_base, s));
+    let m = skin(v.joint_base, s);
+    let a = m[0].xyz; let b = m[1].xyz; let c = m[2].xyz;
+    // The inverse transpose up to scale, so stretched or mirrored joints keep normals square to faces.
+    let turn = mat3x3<f32>(cross(b, c), cross(c, a), cross(a, b));
+    let n = turn * v.normal * select(1.0, -1.0, dot(a, turn[0]) < 0.0);
+    return vertex(v, (m * vec4<f32>(v.pos, 1.0)).xyz, n);
 }
 
-fn vertex(v: In, sk: mat4x4<f32>) -> Out {
+fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {
     // Built here rather than on the CPU: 100,000 matrices a frame is GPU work.
     let r = rotation(v.rot);
-    let world = r * ((sk * vec4<f32>(v.pos, 1.0)).xyz * v.axes * v.at.w) + v.at.xyz;
+    let world = r * (pos * v.axes * v.at.w) + v.at.xyz;
     var out: Out;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
-    // shortcut: joints with non-uniform scale bend normals slightly wrong; use the inverse transpose if a model needs it.
-    // Dividing by the per-axis scale keeps normals square to stretched faces.
-    out.normal = r * ((sk * vec4<f32>(v.normal, 0.0)).xyz / v.axes);
-    out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
+    // Each axis times the other two scales is dividing by its own, up to
+    // scale, but a flat mesh (scale 0) doesn't divide by zero. That keeps
+    // normals square to stretched faces.
+    let s = v.axes;
+    let flip = select(1.0, -1.0, s.x * s.y * s.z * v.at.w < 0.0);
+    out.normal = r * (normal * s.yzx * s.zxy) * flip;
+    out.color = vec4<f32>(v.color.rgb * v.tint.rgb, v.color.a);
+    out.alpha = v.tint.a;
+    out.cutoff = v.cutoff;
     out.world = world;
     out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));
     out.uv = v.uv;
@@ -168,10 +181,18 @@ fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, c_diff: vec3<f3
 }
 
 @fragment
-fn fs_main(v: Out) -> @location(0) vec4<f32> {
-    let n = normalize(v.normal);
+fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let texel = textureSample(base_tex, base_sampler, v.uv);
+    var alpha = v.color.a;
+    if (v.cutoff == 0.0) {
+        alpha *= v.alpha * texel.a;
+    } else if (v.alpha * texel.a < v.cutoff) {
+        discard;
+    }
+    // The back of a double-sided face is lit as its own side.
+    let n = normalize(v.normal) * select(-1.0, 1.0, front);
     let view = normalize(g.eye.xyz - v.world);
-    let base = v.color.rgb * textureSample(base_tex, base_sampler, v.uv).rgb;
+    let base = v.color.rgb * texel.rgb;
     let metallic = clamp(v.mr.x, 0.0, 1.0);
     let rough = clamp(v.mr.y, 0.03, 1.0);
     let a = rough * rough;
@@ -205,5 +226,5 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let n_v = max(dot(n, view), 0.0);
     let f_amb = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - n_v, 5.0);
     color += (c_diff * ambient(n) + f_amb * env) * g.light.w;
-    return vec4<f32>(color, v.color.a);
+    return vec4<f32>(color, alpha);
 }

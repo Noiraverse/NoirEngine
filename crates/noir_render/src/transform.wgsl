@@ -3,10 +3,12 @@
 struct In {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    @location(7) tint: vec3<f32>,
+    @location(7) tint: vec4<f32>,
     // Metallic and roughness from the mesh, and from the instance (below 0: use the mesh's).
     @location(8) mr: vec2<f32>,
     @location(11) uv: vec2<f32>,
+    // glTF alpha mode: below 0 opaque, 0 blended, above 0 cut out below it.
+    @location(13) cutoff: f32,
     // Translation and uniform scale.
     @location(2) at: vec4<f32>,
     // Per-axis scale, on top of the uniform one.
@@ -46,10 +48,10 @@ fn joint(i: u32) -> mat4x4<f32> {
         textureLoad(joints, at + vec2<u32>(2u, 0u), 0), textureLoad(joints, at + vec2<u32>(3u, 0u), 0));
 }
 
-// The skinning matrix for a vertex: its joints' matrices blended by weight.
 const IDENTITY = mat4x4<f32>(vec4<f32>(1.0, 0.0, 0.0, 0.0), vec4<f32>(0.0, 1.0, 0.0, 0.0),
     vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.0, 0.0, 0.0, 1.0));
 
+// The skinning matrix for a vertex: its joints' matrices blended by weight.
 fn skin(b: u32, s: SkinIn) -> mat4x4<f32> {
     if (b == 0xffffffffu || dot(s.weights, vec4<f32>(1.0)) <= 0.0) {
         return IDENTITY;

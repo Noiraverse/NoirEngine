@@ -52,7 +52,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
     // Each vertex's texel, so the mean color includes the textures.
     let mut texels = vec![[1.0; 3]; vertices.len()];
     for p in &model.parts {
-        if let Some(img) = p.image.and_then(|i| model.images[i].as_ref()) {
+        if let Some(img) = p.look.texture.and_then(|(i, _)| model.images[i].as_ref()) {
             for k in p.vertices.clone() {
                 texels[k as usize] = gltf_mesh::texel(img, vertices[k as usize].uv);
             }
@@ -317,9 +317,13 @@ pub fn scene_frame_fit(
     use noir_core::components::Anchor;
     let mut images: Vec<PathBuf> = Vec::new();
     let mut glyphs: Vec<ttf::Glyph> = Vec::new();
-    // A Text's sprites, `scale` times its size: its font if it names one
+    let camera = camera2d(world, view, aspect);
+    // The view fitted to the screen's shape, and how much of it the camera shows.
+    let screen = fit(view, aspect);
+    let scale = camera.view_size[0] / screen[0];
+    // A Text's sprites, `size` times its own size: its font if it names one
     // that can be read, else the pixel font.
-    let text = |t: &TextComponent, at: [f32; 2], scale: f32, glyphs: &mut Vec<ttf::Glyph>| {
+    let text = |t: &TextComponent, at: [f32; 2], size: f32, glyphs: &mut Vec<ttf::Glyph>| {
         let color = linear(t.color);
         (!t.font.is_empty())
             .then(|| {
@@ -327,15 +331,15 @@ pub fn scene_frame_fit(
                     &dir.join(&t.font),
                     &t.text,
                     at,
-                    t.size * scale,
+                    t.size * size,
+                    1.0 / scale,
                     color,
                     glyphs,
                 )
             })
             .flatten()
-            .unwrap_or_else(|| font::text_sprites(&t.text, at, t.size * scale, color))
+            .unwrap_or_else(|| font::text_sprites(&t.text, at, t.size * size, color))
     };
-    let camera = camera2d(world, view, aspect);
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
         world,
@@ -349,6 +353,16 @@ pub fn scene_frame_fit(
     let layered = !world
         .entities_with::<noir_core::components::Layer>()
         .is_empty();
+    // Where an entity draws among its kind, given its sprite's bottom edge.
+    let key = |e, bottom: f32| {
+        let l = world
+            .get::<noir_core::components::Layer>(e)
+            .copied()
+            .unwrap_or_default();
+        (l.order, if l.ysort { bottom } else { f32::NEG_INFINITY })
+    };
+    let by_key =
+        |a: &(f32, f32), b: &(f32, f32)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
     // Draw-order keys, only when some entity has a Layer.
     let mut keys: Vec<(f32, f32)> = Vec::new();
     let first = sprites.len();
@@ -383,29 +397,14 @@ pub fn scene_frame_fit(
         let mut sprite = make(e, s, [p.x, p.y], 1.0);
         sprite.lit = true;
         if layered {
-            let l = world
-                .get::<noir_core::components::Layer>(e)
-                .copied()
-                .unwrap_or_default();
-            keys.push((
-                l.order,
-                if l.ysort {
-                    p.y + s.h / 2.0
-                } else {
-                    f32::NEG_INFINITY
-                },
-            ));
+            keys.push(key(e, p.y + s.h / 2.0));
         }
         sprites.push(sprite);
     }
     if layered {
         // Stable, so equal keys keep entity order.
         let mut order: Vec<usize> = (0..keys.len()).collect();
-        order.sort_by(|&a, &b| {
-            keys[a]
-                .partial_cmp(&keys[b])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        order.sort_by(|&a, &b| by_key(&keys[a], &keys[b]));
         let drawn: Vec<Sprite> = sprites.drain(first..).collect();
         sprites.extend(order.into_iter().map(|i| drawn[i]));
     }
@@ -428,19 +427,32 @@ pub fn scene_frame_fit(
             sprites.extend(text(t, [p.x, p.y], 1.0, &mut glyphs));
         }
     }
-    // Anchored entities draw last, over everything, placed on the screen:
-    // the view fitted to the screen's shape, mapped onto the camera.
-    let screen = fit(view, aspect);
-    let scale = camera.view_size[0] / screen[0];
+    // Anchored entities draw last, over everything, placed on the screen.
     let origin = [
         camera.center[0] - camera.view_size[0] / 2.0,
         camera.center[1] - camera.view_size[1] / 2.0,
     ];
-    for (e, a) in world.query::<Anchor>() {
-        let at = [
-            origin[0] + (a.x * screen[0] + a.dx) * scale,
-            origin[1] + (a.y * screen[1] + a.dy) * scale,
-        ];
+    let mut anchored: Vec<_> = world
+        .query::<Anchor>()
+        .into_iter()
+        .map(|(e, a)| {
+            let at = [
+                origin[0] + (a.x * screen[0] + a.dx) * scale,
+                origin[1] + (a.y * screen[1] + a.dy) * scale,
+            ];
+            (e, at)
+        })
+        .collect();
+    if layered {
+        let bottom = |e, at: [f32; 2]| {
+            at[1]
+                + world
+                    .get::<SpriteComponent>(e)
+                    .map_or(0.0, |s| s.h * scale / 2.0)
+        };
+        anchored.sort_by(|a, b| by_key(&key(a.0, bottom(a.0, a.1)), &key(b.0, bottom(b.0, b.1))));
+    }
+    for (e, at) in anchored {
         if let Some(s) = world.get::<SpriteComponent>(e) {
             sprites.push(make(e, s, at, scale));
         }
@@ -454,24 +466,35 @@ pub fn scene_frame_fit(
         sprites,
         images,
         glyphs,
-        scene3d: scene3d(world, view, dir),
+        scene3d: scene3d(world, view, aspect, dir),
         lights2d: lights2d(world, camera.center),
     }
 }
 
-/// The 3D part of a scene, if it has a `Camera3d`.
-fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
+/// The 3D part of a scene, if it has a `Camera3d`, for a screen whose width
+/// over height is `aspect`. A screen wider than `view` shows more at the
+/// sides, a narrower one more above and below, so nothing is cut or stretched.
+fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
     use noir_core::space::{
         Camera3d, Light, Lod, Mesh, Post, Scale, Skeleton, Sky, Sun, Transform,
     };
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
-    let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
-    let look = Mat4::look_at_rh(
-        Vec3::new(cam.x, cam.y, cam.z),
-        Vec3::new(cam.tx, cam.ty, cam.tz),
-        Vec3::Y,
-    );
+    let screen = fit(view, aspect);
+    let aspect = screen[0] / screen[1];
+    let fov = 2.0 * ((cam.fov.to_radians() / 2.0).tan() * screen[1] / view[1]).atan();
+    let proj = Mat4::perspective_rh(fov, aspect, cam.near, cam.far);
+    let look = {
+        let eye = Vec3::new(cam.x, cam.y, cam.z);
+        let ahead = (Vec3::new(cam.tx, cam.ty, cam.tz) - eye).normalize_or(Vec3::NEG_Z);
+        // Straight down or up, the top of the screen is where a camera tilted there from facing -Z has it.
+        let up = if ahead.x.hypot(ahead.z) < 1e-5 {
+            Vec3::Z * ahead.y.signum()
+        } else {
+            Vec3::Y
+        };
+        Mat4::look_to_rh(eye, ahead, up)
+    };
     let sun = world
         .query::<Sun>()
         .into_iter()
@@ -524,7 +547,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     .map(|p| p / p.truncate().length());
     let shadows = sun
         .shadows
-        .then(|| shadow_cascades(cam, view[0] / view[1], look, -toward));
+        .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
     let casts: Vec<Mat4> = shadows
         .iter()
         .flat_map(|s| s.view_proj.map(|m| Mat4::from_cols_array_2d(&m)))
@@ -662,6 +685,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
 /// distance from the camera picks it.
 fn shadow_cascades(
     cam: &noir_core::space::Camera3d,
+    fov: f32,
     aspect: f32,
     look: glam::Mat4,
     shine: glam::Vec3,
@@ -671,7 +695,7 @@ fn shadow_cascades(
     let reach = cam.far.min(100.0);
     let splits = [reach * 0.1, reach * 0.3, reach];
     let to_world = look.inverse();
-    let tan_y = (cam.fov.to_radians() / 2.0).tan();
+    let tan_y = (fov / 2.0).tan();
     let tan_x = tan_y * aspect;
     let up = if shine.y.abs() > 0.99 {
         Vec3::Z
@@ -1036,6 +1060,8 @@ pub struct Renderer {
     atlas: Atlas,
     /// Set when an image was read since the atlas was built.
     atlas_stale: bool,
+    /// Frames drawn so far, to tell which glyphs are still in use.
+    frames: u64,
     batches_drawn: usize,
     /// Last frame's sprite binds and instance data, kept so each frame reuses the memory.
     scratch: (Vec<Bind>, Vec<Instance>),
@@ -1050,10 +1076,15 @@ struct LoadedImage {
     pixels: Option<(u32, u32, Vec<u8>)>,
     /// Its own texture, for an image the atlas has no room for.
     own: Option<wgpu::BindGroup>,
+    /// For a glyph, the last frame that drew it.
+    drawn: Option<u64>,
 }
 
 struct Atlas {
     group: wgpu::BindGroup,
+    texture: wgpu::Texture,
+    side: u32,
+    shelf: Shelf,
     /// Each packed image's `[u0, v0, u1, v1]` in the atlas.
     rects: HashMap<PathBuf, [f32; 4]>,
     /// The white texel's center, as a zero-size rectangle; `None` if a
@@ -1078,37 +1109,68 @@ enum Bind {
     Texture(usize),
 }
 
-/// Shelf-packs boxes of `sizes` into a `side` x `side` square, tallest
-/// first. Gives each box's top-left corner, or `None` where it didn't fit.
-fn pack(sizes: &[[u32; 2]], side: u32) -> Vec<Option<[u32; 2]>> {
+/// Fills a square with rows of boxes, left to right and top to bottom.
+#[derive(Debug, Clone, Copy, Default)]
+struct Shelf {
+    x: u32,
+    y: u32,
+    /// Height of the row being filled.
+    row: u32,
+}
+
+impl Shelf {
+    /// The top-left corner of a new `w` by `h` box, or `None` if it doesn't fit.
+    fn add(&mut self, [w, h]: [u32; 2], side: u32) -> Option<[u32; 2]> {
+        if w > side {
+            return None;
+        }
+        if self.x + w > side {
+            (self.x, self.y, self.row) = (0, self.y + self.row, 0);
+        }
+        if self.y + h > side {
+            return None;
+        }
+        let at = [self.x, self.y];
+        self.x += w;
+        self.row = self.row.max(h);
+        Some(at)
+    }
+}
+
+/// Packs boxes of `sizes` into a `side` x `side` square, tallest first.
+/// Gives each box's top-left corner, or `None` where it didn't fit, and the
+/// room left over.
+fn pack(sizes: &[[u32; 2]], side: u32) -> (Vec<Option<[u32; 2]>>, Shelf) {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(sizes[i][1]));
     let mut out = vec![None; sizes.len()];
-    let (mut x, mut y, mut row) = (0, 0, 0);
+    let mut shelf = Shelf::default();
     for i in order {
-        let [w, h] = sizes[i];
-        if w > side {
-            continue;
-        }
-        if x + w > side {
-            (x, y, row) = (0, y + row, 0);
-        }
-        if y + h > side {
-            continue;
-        }
-        out[i] = Some([x, y]);
-        x += w;
-        row = row.max(h);
+        out[i] = shelf.add(sizes[i], side);
+    }
+    (out, shelf)
+}
+
+/// The image with a one-pixel border copied from its edge.
+fn bordered(w: u32, h: u32, src: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(((w + 2) * (h + 2) * 4) as usize);
+    let row = (w * 4) as usize;
+    for y in 0..h + 2 {
+        let y = y.saturating_sub(1).min(h - 1) as usize;
+        let line = &src[y * row..(y + 1) * row];
+        out.extend_from_slice(&line[..4]);
+        out.extend_from_slice(line);
+        out.extend_from_slice(&line[row - 4..]);
     }
     out
 }
 
 impl Atlas {
     /// Packs `images` (path, width, height, RGBA) and a white texel into the
-    /// smallest square that holds them all, up to `max_side`. Each image gets
-    /// a one-pixel border copied from its edge, so nearest sampling at a
-    /// sprite's edge never picks up a neighbour. Returns the atlas and the
-    /// images that didn't fit.
+    /// smallest square that holds them all, up to `max_side`, or twice that
+    /// with `roomy`. Each image gets a one-pixel border copied from its edge,
+    /// so nearest sampling at a sprite's edge never picks up a neighbour.
+    /// Returns the atlas and the images that didn't fit.
     fn build<'a>(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1116,6 +1178,7 @@ impl Atlas {
         sampler: &wgpu::Sampler,
         images: &[(&'a PathBuf, u32, u32, &[u8])],
         max_side: u32,
+        roomy: bool,
     ) -> (Atlas, Vec<&'a PathBuf>) {
         const WHITE: [u8; 4] = [255; 4];
         let (fw, fh, font_px) = font::sheet();
@@ -1123,59 +1186,95 @@ impl Atlas {
         sizes.push([fw + 2, fh + 2]);
         sizes.push([3, 3]);
         let mut side = 64;
-        let mut spots = pack(&sizes, side);
+        let (mut spots, mut shelf) = pack(&sizes, side);
         while spots.iter().any(Option::is_none) && side < max_side {
             side = (side * 2).min(max_side);
-            spots = pack(&sizes, side);
+            (spots, shelf) = pack(&sizes, side);
+        }
+        if roomy && side < max_side {
+            side = (side * 2).min(max_side);
+            (spots, shelf) = pack(&sizes, side);
         }
         let mut pixels = vec![0u8; (side * side * 4) as usize];
         let mut blit = |[x, y]: [u32; 2], w: u32, h: u32, src: &[u8]| {
-            for py in 0..h + 2 {
-                let sy = py.saturating_sub(1).min(h - 1);
-                for px in 0..w + 2 {
-                    let sx = px.saturating_sub(1).min(w - 1);
-                    let s = ((sy * w + sx) * 4) as usize;
-                    let d = (((y + py) * side + x + px) * 4) as usize;
-                    pixels[d..d + 4].copy_from_slice(&src[s..s + 4]);
-                }
+            let row = ((w + 2) * 4) as usize;
+            for (line, y) in bordered(w, h, src).chunks_exact(row).zip(y..) {
+                let d = ((y * side + x) * 4) as usize;
+                pixels[d..d + row].copy_from_slice(line);
             }
         };
-        let f = side as f32;
         let mut rects = HashMap::new();
         let mut left = Vec::new();
         for (spot, (path, w, h, src)) in spots.iter().zip(images) {
             match spot {
                 Some(at) => {
                     blit(*at, *w, *h, src);
-                    let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
-                    rects.insert(
-                        (*path).clone(),
-                        [x / f, y / f, (x + *w as f32) / f, (y + *h as f32) / f],
-                    );
+                    rects.insert((*path).clone(), Atlas::rect(*at, *w, *h, side));
                 }
                 None => left.push(*path),
             }
         }
         let font = spots[spots.len() - 2].map(|at| {
             blit(at, fw, fh, &font_px);
-            let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
-            [x / f, y / f, (x + fw as f32) / f, (y + fh as f32) / f]
+            Atlas::rect(at, fw, fh, side)
         });
         let white = spots.last().copied().flatten().map(|at| {
             blit(at, 1, 1, &WHITE);
+            let f = side as f32;
             let (cx, cy) = ((at[0] as f32 + 1.5) / f, (at[1] as f32 + 1.5) / f);
             [cx, cy, cx, cy]
         });
-        let group = texture_group(device, queue, layout, sampler, side, side, &pixels);
+        let texture = sprite_texture(device, queue, side, side, &pixels);
         (
             Atlas {
-                group,
+                group: bind_texture(device, layout, sampler, &texture),
+                texture,
+                side,
+                shelf,
                 rects,
                 white,
                 font,
             },
             left,
         )
+    }
+
+    /// Adds one image to the room left over; `false` if there isn't enough.
+    fn add(&mut self, queue: &wgpu::Queue, path: &Path, w: u32, h: u32, src: &[u8]) -> bool {
+        let Some(at) = self.shelf.add([w + 2, h + 2], self.side) else {
+            return false;
+        };
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d {
+                    x: at[0],
+                    y: at[1],
+                    z: 0,
+                },
+                ..self.texture.as_image_copy()
+            },
+            &bordered(w, h, src),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some((w + 2) * 4),
+                rows_per_image: Some(h + 2),
+            },
+            wgpu::Extent3d {
+                width: w + 2,
+                height: h + 2,
+                depth_or_array_layers: 1,
+            },
+        );
+        let rect = Atlas::rect(at, w, h, self.side);
+        self.rects.insert(path.to_path_buf(), rect);
+        true
+    }
+
+    /// Where an image packed at `at` is, inside its border.
+    fn rect(at: [u32; 2], w: u32, h: u32, side: u32) -> [f32; 4] {
+        let f = side as f32;
+        let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
+        [x / f, y / f, (x + w as f32) / f, (y + h as f32) / f]
     }
 
     /// `uv` within an image, moved to where that image sits in the atlas.
@@ -1290,12 +1389,13 @@ impl Renderer {
             ..Default::default()
         });
         let capacity = 256;
-        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 1024);
+        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 1024, false);
         let (fw, fh, font_px) = font::sheet();
         let font = texture_group(device, queue, &texture_layout, &sampler, fw, fh, &font_px);
         Renderer {
             atlas,
             atlas_stale: false,
+            frames: 0,
             batches_drawn: 0,
             scratch: Default::default(),
             pipeline,
@@ -1462,6 +1562,8 @@ impl Renderer {
     }
 
     /// Reads new or edited image files, then rebuilds the atlas if any were.
+    /// A new glyph goes into the room the atlas has left, so text that grows
+    /// doesn't upload the whole atlas every frame.
     fn load_images(
         &mut self,
         device: &wgpu::Device,
@@ -1469,16 +1571,33 @@ impl Renderer {
         paths: &[PathBuf],
         glyphs: &[ttf::Glyph],
     ) {
+        /// Glyphs not drawn for this many frames make way when the atlas fills up.
+        const KEPT: u64 = 120;
+        self.frames += 1;
+        let mut full = false;
         for g in glyphs {
             let key = g.key();
-            if let std::collections::hash_map::Entry::Vacant(e) = self.images.entry(key) {
-                e.insert(LoadedImage {
-                    modified: None,
-                    pixels: ttf::rasterize(g),
-                    own: None,
-                });
-                self.atlas_stale = true;
+            if let Some(img) = self.images.get_mut(&key) {
+                img.drawn = Some(self.frames);
+                continue;
             }
+            let pixels = ttf::rasterize(g);
+            if let Some((w, h, px)) = &pixels {
+                full |= !self.atlas.add(queue, &key, *w, *h, px);
+            }
+            let img = LoadedImage {
+                modified: None,
+                pixels,
+                own: None,
+                drawn: Some(self.frames),
+            };
+            self.images.insert(key, img);
+        }
+        if full {
+            self.atlas_stale = true;
+            let now = self.frames;
+            self.images
+                .retain(|_, i| i.drawn.is_none_or(|d| now - d < KEPT));
         }
         for path in paths {
             // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
@@ -1504,6 +1623,7 @@ impl Renderer {
                 modified,
                 pixels,
                 own: None,
+                drawn: None,
             };
             self.images.insert(path.clone(), img);
             self.atlas_stale = true;
@@ -1526,6 +1646,7 @@ impl Renderer {
             &self.sampler,
             &packed,
             max_side,
+            full,
         );
         let left: Vec<PathBuf> = left.into_iter().cloned().collect();
         self.atlas = atlas;
@@ -1607,6 +1728,17 @@ fn texture_group(
     height: u32,
     rgba: &[u8],
 ) -> wgpu::BindGroup {
+    let texture = sprite_texture(device, queue, width, height, rgba);
+    bind_texture(device, layout, sampler, &texture)
+}
+
+fn sprite_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> wgpu::Texture {
     assert_eq!(rgba.len(), (width * height * 4) as usize, "texture size");
     let size = wgpu::Extent3d {
         width,
@@ -1634,6 +1766,15 @@ fn texture_group(
         },
         size,
     );
+    texture
+}
+
+fn bind_texture(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
     let view = texture.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("sprite texture"),
@@ -1872,10 +2013,22 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RenderError> {
     let info = reader
         .next_frame(&mut rgba)
         .map_err(|e| err(&format!("{e} (the file may be cut short or damaged)")))?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return Err(RenderError("cannot read PNG: expected 8-bit color".into()));
-    }
     rgba.truncate(info.buffer_size());
+    match (info.color_type, info.bit_depth) {
+        (png::ColorType::Rgba, png::BitDepth::Eight) => {}
+        // Black-and-white files, whatever their bit depth, expand to this.
+        (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => {
+            rgba = rgba
+                .chunks(2)
+                .flat_map(|c| [c[0], c[0], c[0], c[1]])
+                .collect();
+        }
+        (color, depth) => {
+            return Err(RenderError(format!(
+                "cannot read PNG: {color:?} at {depth:?} bits isn't supported"
+            )));
+        }
+    }
     Ok((info.width, info.height, rgba))
 }
 
@@ -1900,7 +2053,7 @@ mod tests {
     #[test]
     fn pack_places_tallest_first_without_overlap() {
         let sizes = [[10, 4], [30, 20], [40, 12], [3, 3]];
-        let spots = pack(&sizes, 64);
+        let (spots, _) = pack(&sizes, 64);
         assert_eq!(spots[1], Some([0, 0]));
         assert_eq!(
             spots[2],
@@ -1921,7 +2074,7 @@ mod tests {
                 assert!(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]);
             }
         }
-        assert_eq!(pack(&[[65, 1]], 64), vec![None]);
+        assert_eq!(pack(&[[65, 1]], 64).0, vec![None]);
     }
 
     #[test]

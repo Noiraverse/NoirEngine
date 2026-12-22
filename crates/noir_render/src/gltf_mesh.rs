@@ -2,13 +2,16 @@
 //! `.glb`) into one triangle mesh: every primitive of every node in the
 //! default scene, with node transforms baked in and each material's base
 //! color and metallic-roughness stored per vertex. The first skin and all
-//! animations are kept for skinned playback. Each primitive's PNG or JPEG
-//! base color texture is kept with the run of triangles that uses it.
+//! animations are kept for skinned playback; a mesh without a skin in such a
+//! file rides on its node. Each primitive's PNG or JPEG base color texture,
+//! its sampler and its material's sides and alpha mode are kept with the run
+//! of triangles that uses them.
 
 use std::ops::Range;
 use std::path::Path;
 
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
+use gltf::accessor::Item;
 
 use crate::mesh::{SkinVertex, Vertex};
 
@@ -146,8 +149,65 @@ pub(crate) struct Model {
 pub(crate) struct Part {
     pub(crate) vertices: Range<u32>,
     pub(crate) indices: Range<u32>,
-    /// Index into [`Model::images`], or `None` for untextured.
-    pub(crate) image: Option<usize>,
+    pub(crate) look: Look,
+    /// Middle of the part's bounding box, for sorting see-through parts.
+    pub(crate) center: Vec3,
+}
+
+/// What a part needs from the renderer besides its vertices.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Look {
+    /// Index into [`Model::images`] and how to sample it, or `None` for untextured.
+    pub(crate) texture: Option<(usize, Sampler)>,
+    /// Drawn from behind too.
+    pub(crate) double_sided: bool,
+    /// See-through, so drawn after everything solid.
+    pub(crate) blend: bool,
+}
+
+/// A glTF sampler: how a texture repeats and filters. The default is
+/// glTF's: repeat, linear, mipmapped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Sampler {
+    pub(crate) wrap: [wgpu::AddressMode; 2],
+    /// Square texels up close, and from afar.
+    pub(crate) nearest: [bool; 2],
+    pub(crate) mipmaps: bool,
+}
+
+impl Default for Sampler {
+    fn default() -> Self {
+        Sampler {
+            wrap: [wgpu::AddressMode::Repeat; 2],
+            nearest: [false; 2],
+            mipmaps: true,
+        }
+    }
+}
+
+impl Sampler {
+    fn read(s: &gltf::texture::Sampler) -> Sampler {
+        use gltf::texture::{MagFilter, MinFilter, WrappingMode};
+        let wrap = |w| match w {
+            WrappingMode::ClampToEdge => wgpu::AddressMode::ClampToEdge,
+            WrappingMode::MirroredRepeat => wgpu::AddressMode::MirrorRepeat,
+            WrappingMode::Repeat => wgpu::AddressMode::Repeat,
+        };
+        let min = s.min_filter().unwrap_or(MinFilter::LinearMipmapLinear);
+        Sampler {
+            wrap: [wrap(s.wrap_s()), wrap(s.wrap_t())],
+            nearest: [
+                s.mag_filter() == Some(MagFilter::Nearest),
+                matches!(
+                    min,
+                    MinFilter::Nearest
+                        | MinFilter::NearestMipmapNearest
+                        | MinFilter::NearestMipmapLinear
+                ),
+            ],
+            mipmaps: !matches!(min, MinFilter::Nearest | MinFilter::Linear),
+        }
+    }
 }
 
 impl Model {
@@ -156,7 +216,8 @@ impl Model {
         let parts = vec![Part {
             vertices: 0..vertices.len() as u32,
             indices: 0..indices.len() as u32,
-            image: None,
+            look: Look::default(),
+            center: Vec3::ZERO,
         }];
         Model {
             vertices,
@@ -170,13 +231,27 @@ impl Model {
 
 pub(crate) fn load(path: &Path) -> Result<Model, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let doc = gltf::Gltf::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let gltf::Gltf { document, blob } =
+        gltf::Gltf::from_slice_without_validation(&bytes).map_err(|e| e.to_string())?;
+    // Compression and texture formats we can't decode would load as garbage or nothing.
+    let mut json = document.into_json();
+    if let Some(ext) = json
+        .extensions_required
+        .iter()
+        .find(|e| !SUPPORTED.contains(&e.as_str()))
+    {
+        return Err(format!(
+            "it needs the glTF extension {ext}, which NoirEngine doesn't read. Export it without that extension."
+        ));
+    }
+    // The gltf crate refuses the ones we do read ourselves, so they go before it checks the file.
+    json.extensions_required.clear();
+    let doc = gltf::Document::from_json(json).map_err(|e| e.to_string())?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let buffers = doc
         .buffers()
         .map(|b| match b.source() {
-            gltf::buffer::Source::Bin => doc
-                .blob
+            gltf::buffer::Source::Bin => blob
                 .clone()
                 .ok_or_else(|| "the .glb has no binary chunk".to_string()),
             gltf::buffer::Source::Uri(uri) => match uri.strip_prefix("data:") {
@@ -187,107 +262,202 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
             },
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // Compression and texture formats we can't decode would load as garbage or nothing.
-    if let Some(ext) = doc.extensions_required().find(|e| !SUPPORTED.contains(e)) {
-        return Err(format!(
-            "it needs the glTF extension {ext}, which NoirEngine doesn't read. Export it without that extension."
-        ));
-    }
+    let parents = parents(&doc)?;
     // Each image decoded on first use; the inner `None` marks one we can't read.
     let mut images: Vec<Option<Option<Pixels>>> = vec![None; doc.images().len()];
     let scene = doc
         .default_scene()
         .or_else(|| doc.scenes().next())
         .ok_or("the file has no scene")?;
+    let mut skin = doc
+        .nodes()
+        .any(|n| n.skin().is_some() && n.mesh().is_some())
+        .then(|| read_skin(&doc, &buffers, &parents))
+        .flatten();
+    let skin_joints = skin.as_ref().map_or(0, Skin::joint_count);
     let (mut vertices, mut indices, mut skin_vertices) = (Vec::new(), Vec::new(), Vec::new());
     let mut parts: Vec<Part> = Vec::new();
     let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((node, parent)) = stack.pop() {
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        stack.extend(node.children().map(|c| (c, world)));
+        let Some(mesh) = node.mesh() else {
+            continue;
+        };
         // A skinned mesh's own node transform is ignored (glTF 2.0, 3.7.3): its joints place it.
         let skinned = node.skin().is_some();
-        let world_m = if skinned { Mat4::IDENTITY } else { world };
-        let normal_m = Mat3::from_mat4(world_m).inverse().transpose();
-        if let Some(mesh) = node.mesh() {
-            for prim in mesh.primitives() {
-                if prim.mode() != gltf::mesh::Mode::Triangles {
-                    continue;
-                }
-                let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-                let Some(positions) = reader.read_positions() else {
-                    continue;
-                };
-                let positions: Vec<[f32; 3]> = positions.collect();
-                let normals: Vec<[f32; 3]> = reader
-                    .read_normals()
-                    .map_or_else(|| vec![[0.0, 1.0, 0.0]; positions.len()], Iterator::collect);
-                let pbr = prim.material().pbr_metallic_roughness();
-                let [r, g, b, _] = pbr.base_color_factor();
-                let texture = pbr.base_color_texture().and_then(|info| {
-                    let uvs: Vec<[f32; 2]> = reader
-                        .read_tex_coords(info.tex_coord())?
-                        .into_f32()
-                        .collect();
-                    let image = info.texture().source();
-                    let slot = &mut images[image.index()];
-                    slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir))
-                        .as_ref()?;
-                    Some((image.index(), uvs))
-                });
-                let mr = [pbr.metallic_factor(), pbr.roughness_factor()];
-                let base = vertices.len() as u32;
-                let first_index = indices.len() as u32;
-                let joints: Vec<[u32; 4]> = match reader.read_joints(0).filter(|_| skinned) {
-                    Some(j) => j.into_u16().map(|j| j.map(u32::from)).collect(),
-                    None => vec![[0; 4]; positions.len()],
-                };
-                let weights: Vec<[f32; 4]> = match reader.read_weights(0).filter(|_| skinned) {
-                    Some(w) => w.into_f32().collect(),
-                    None => vec![[0.0; 4]; positions.len()],
-                };
-                for (k, (p, n)) in positions.iter().zip(&normals).enumerate() {
-                    vertices.push(Vertex {
-                        pos: world_m.transform_point3(Vec3::from(*p)).into(),
-                        normal: (normal_m * Vec3::from(*n)).normalize_or_zero().into(),
-                        color: [r, g, b],
-                        mr,
-                        uv: texture
-                            .as_ref()
-                            .and_then(|(_, uvs)| uvs.get(k).copied())
-                            .unwrap_or_default(),
-                    });
-                    skin_vertices.push(SkinVertex {
-                        joints: joints.get(k).copied().unwrap_or_default(),
-                        weights: weights.get(k).copied().unwrap_or_default(),
-                    });
-                }
-                match reader.read_indices() {
-                    Some(i) => indices.extend(i.into_u32().map(|i| base + i)),
-                    None => indices.extend(base..base + positions.len() as u32),
-                }
-                let image = texture.map(|(i, _)| i);
-                let (v_end, i_end) = (vertices.len() as u32, indices.len() as u32);
-                match parts.last_mut() {
-                    // Neighbors with the same texture draw as one.
-                    Some(p) if p.image == image => {
-                        p.vertices.end = v_end;
-                        p.indices.end = i_end;
+        // Beside a skin, any other mesh gets a joint of its own that follows its node,
+        // so a sword held by a hand moves with it.
+        let rigid = match &mut skin {
+            Some(s) if !skinned => {
+                s.joints.push(node.index());
+                s.inverse_bind.push(Mat4::IDENTITY);
+                Some(s.joints.len() as u32 - 1)
+            }
+            _ => None,
+        };
+        let world_m = if skinned || rigid.is_some() {
+            Mat4::IDENTITY
+        } else {
+            world
+        };
+        let normal_m = normal_matrix(Mat3::from_mat4(world_m));
+        // A mirrored node turns its triangles inside out; swapping two corners turns them back.
+        let mirrored = !skinned && world.determinant() < 0.0;
+        for prim in mesh.primitives() {
+            if prim.mode() != gltf::mesh::Mode::Triangles {
+                continue;
+            }
+            let get = |b: gltf::Buffer| buffers.get(b.index()).map(Vec::as_slice);
+            let reader = prim.reader(get);
+            let Some(positions) = prim
+                .get(&gltf::Semantic::Positions)
+                .and_then(|a| vectors::<3>(a, &buffers))
+            else {
+                continue;
+            };
+            let count = positions.len();
+            let mut corners: Vec<u32> = match reader.read_indices() {
+                Some(i) => i.into_u32().collect(),
+                None => (0..count as u32).collect(),
+            };
+            if let Some(i) = corners.iter().find(|i| **i as usize >= count) {
+                return Err(format!(
+                    "a triangle uses vertex {i}, but its mesh has only {count}. Export it again."
+                ));
+            }
+            corners.truncate(corners.len() / 3 * 3);
+            if mirrored {
+                corners.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+            }
+            let normals = prim
+                .get(&gltf::Semantic::Normals)
+                .and_then(|a| vectors::<3>(a, &buffers))
+                .filter(|n| n.len() == count);
+            let material = prim.material();
+            let pbr = material.pbr_metallic_roughness();
+            let texture = pbr.base_color_texture().and_then(|info| {
+                let transform = info.texture_transform();
+                let set = transform
+                    .as_ref()
+                    .and_then(gltf::texture::TextureTransform::tex_coord)
+                    .unwrap_or(info.tex_coord());
+                let mut uvs = vectors::<2>(prim.get(&gltf::Semantic::TexCoords(set))?, &buffers)?;
+                if let Some(t) = transform {
+                    let ([sx, sy], [dx, dy]) = (t.scale(), t.offset());
+                    let (sin, cos) = t.rotation().sin_cos();
+                    for uv in &mut uvs {
+                        let (u, v) = (uv[0] * sx, uv[1] * sy);
+                        *uv = [cos * u + sin * v + dx, cos * v - sin * u + dy];
                     }
-                    _ => parts.push(Part {
+                }
+                let texture = info.texture();
+                let image = texture.source();
+                let slot = &mut images[image.index()];
+                slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir))
+                    .as_ref()?;
+                Some((image.index(), Sampler::read(&texture.sampler()), uvs))
+            });
+            let tint = pbr.base_color_factor();
+            let colors: Vec<[f32; 4]> = reader
+                .read_colors(0)
+                .map_or_else(Vec::new, |c| c.into_rgba_f32().collect());
+            let mr = [pbr.metallic_factor(), pbr.roughness_factor()];
+            let cutoff = match material.alpha_mode() {
+                gltf::material::AlphaMode::Opaque => -1.0,
+                // A cutoff of 0 keeps everything, so it is as good as opaque.
+                gltf::material::AlphaMode::Mask => match material.alpha_cutoff() {
+                    Some(c) if c <= 0.0 => -1.0,
+                    c => c.unwrap_or(0.5),
+                },
+                gltf::material::AlphaMode::Blend => 0.0,
+            };
+            let joints: Vec<[u32; 4]> = match reader.read_joints(0).filter(|_| skinned) {
+                Some(j) => j.into_u16().map(|j| j.map(u32::from)).collect(),
+                None => vec![[rigid.unwrap_or(0), 0, 0, 0]; count],
+            };
+            let weights: Vec<[f32; 4]> = match reader.read_weights(0).filter(|_| skinned) {
+                Some(w) => w.into_f32().collect(),
+                None => vec![[f32::from(u8::from(rigid.is_some())), 0.0, 0.0, 0.0]; count],
+            };
+            if skinned
+                && skin_joints > 0
+                && joints
+                    .iter()
+                    .zip(&weights)
+                    .any(|(j, w)| (0..4).any(|i| w[i] > 0.0 && j[i] as usize >= skin_joints))
+            {
+                return Err(format!(
+                    "a vertex names a joint past the first skin's {skin_joints}. Export it with one skin."
+                ));
+            }
+            let vertex = |k: usize, normal: Vec3| {
+                let c = colors.get(k).copied().unwrap_or([1.0; 4]);
+                Vertex {
+                    pos: world_m.transform_point3(Vec3::from(positions[k])).into(),
+                    normal: (normal_m * normal).normalize_or_zero().into(),
+                    color: std::array::from_fn(|i| tint[i] * c[i]),
+                    mr,
+                    uv: texture
+                        .as_ref()
+                        .and_then(|(_, _, uvs)| uvs.get(k).copied())
+                        .unwrap_or_default(),
+                    cutoff,
+                }
+            };
+            let bones = |k: usize| SkinVertex {
+                joints: joints.get(k).copied().unwrap_or_default(),
+                weights: weights.get(k).copied().unwrap_or_default(),
+            };
+            let base = vertices.len() as u32;
+            let first_index = indices.len() as u32;
+            if let Some(normals) = &normals {
+                vertices.extend((0..count).map(|k| vertex(k, normals[k].into())));
+                skin_vertices.extend((0..count).map(bones));
+                indices.extend(corners.iter().map(|i| base + i));
+            } else {
+                // Without normals glTF asks for flat faces, so each triangle gets corners of its own.
+                for t in corners.chunks_exact(3) {
+                    let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(positions[t[i] as usize]));
+                    let n = (b - a).cross(c - a) * if mirrored { -1.0 } else { 1.0 };
+                    vertices.extend(t.iter().map(|&k| vertex(k as usize, n)));
+                    skin_vertices.extend(t.iter().map(|&k| bones(k as usize)));
+                }
+                indices.extend(base..vertices.len() as u32);
+            }
+            let look = Look {
+                texture: texture.map(|(i, s, _)| (i, s)),
+                double_sided: material.double_sided(),
+                blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
+            };
+            let (v_end, i_end) = (vertices.len() as u32, indices.len() as u32);
+            match parts.last_mut() {
+                // Neighbors that look the same draw as one, except see-through ones, which sort one by one.
+                Some(p) if p.look == look && !look.blend => {
+                    p.vertices.end = v_end;
+                    p.indices.end = i_end;
+                }
+                _ => {
+                    // Joints move a part, so its node's place at rest stands in for where it is.
+                    let place = if skinned { Mat4::IDENTITY } else { world };
+                    let (lo, hi) = positions
+                        .iter()
+                        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                            (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p)))
+                        });
+                    parts.push(Part {
                         vertices: base..v_end,
                         indices: first_index..i_end,
-                        image,
-                    }),
+                        look,
+                        center: place.transform_point3((lo + hi) / 2.0),
+                    });
                 }
             }
         }
-        stack.extend(node.children().map(|c| (c, world)));
     }
     if indices.is_empty() {
         return Err("the file has no triangles".into());
     }
-    let skin =
-        read_skin(&doc, &buffers).filter(|_| skin_vertices.iter().any(|s| s.weights != [0.0; 4]));
     Ok(Model {
         vertices,
         indices,
@@ -297,18 +467,95 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
     })
 }
 
+/// Each node's parent. A node that is its own ancestor, or has two parents,
+/// is an error: walking such a file would never end.
+fn parents(doc: &gltf::Document) -> Result<Vec<Option<usize>>, String> {
+    let mut parents = vec![None; doc.nodes().len()];
+    for n in doc.nodes() {
+        for c in n.children() {
+            if parents[c.index()].replace(n.index()).is_some() {
+                return Err(format!("its node {} has two parents", c.index()));
+            }
+        }
+    }
+    for start in 0..parents.len() {
+        let mut up = parents[start];
+        for _ in 0..parents.len() {
+            up = up.and_then(|i| parents[i]);
+        }
+        if up.is_some() {
+            return Err(format!("its node {start} is inside itself"));
+        }
+    }
+    Ok(parents)
+}
+
+/// Turns normals the way `m` turns surfaces: the inverse transpose, scaled
+/// by the determinant's size, so a flattened axis gives no infinities.
+fn normal_matrix(m: Mat3) -> Mat3 {
+    let c = Mat3::from_cols(
+        m.y_axis.cross(m.z_axis),
+        m.z_axis.cross(m.x_axis),
+        m.x_axis.cross(m.y_axis),
+    );
+    if m.determinant() < 0.0 { -c } else { c }
+}
+
+/// An accessor's vectors, from floats or `KHR_mesh_quantization` integers.
+fn vectors<const N: usize>(a: gltf::Accessor, buffers: &[Vec<u8>]) -> Option<Vec<[f32; N]>>
+where
+    [f32; N]: Item,
+    [i8; N]: Item,
+    [u8; N]: Item,
+    [i16; N]: Item,
+    [u16; N]: Item,
+{
+    use gltf::accessor::DataType;
+    if a.dimensions().multiplicity() != N || a.count() == 0 {
+        return None;
+    }
+    match a.data_type() {
+        DataType::F32 => scaled::<f32, N>(a, buffers, 1.0),
+        DataType::I8 => scaled::<i8, N>(a, buffers, 127.0),
+        DataType::U8 => scaled::<u8, N>(a, buffers, 255.0),
+        DataType::I16 => scaled::<i16, N>(a, buffers, 32767.0),
+        DataType::U16 => scaled::<u16, N>(a, buffers, 65535.0),
+        DataType::U32 => None,
+    }
+}
+
+/// The accessor's values, divided by `max` if it says they are normalized.
+fn scaled<T: Into<f32>, const N: usize>(
+    a: gltf::Accessor,
+    buffers: &[Vec<u8>],
+    max: f32,
+) -> Option<Vec<[f32; N]>>
+where
+    [T; N]: Item,
+{
+    let normalized = a.normalized();
+    let values =
+        gltf::accessor::Iter::<[T; N]>::new(a, |b| buffers.get(b.index()).map(Vec::as_slice))?;
+    let value = |c: T| {
+        let c: f32 = c.into();
+        // The lowest signed value is one past -max.
+        if normalized { (c / max).max(-1.0) } else { c }
+    };
+    Some(values.map(|v| v.map(value)).collect())
+}
+
 /// Width, height and RGBA bytes.
 pub(crate) type Pixels = (u32, u32, Vec<u8>);
 
-/// Required glTF extensions that change nothing we read.
+/// Required glTF extensions a model still draws right with, or close to it.
+// shortcut: `KHR_materials_unlit` models are lit like any other; add an unlit flag per part when a game needs flat ones.
 const SUPPORTED: [&str; 3] = [
     "KHR_materials_unlit",
     "KHR_texture_transform",
     "KHR_mesh_quantization",
 ];
 
-/// An image's RGBA pixels, or `None` if it isn't a PNG we can read.
-// shortcut: PNG only, and sampled per vertex, so detail between vertices is lost; add UVs and per-material textures to the mesh pass when a game needs sharp model textures.
+/// An image's RGBA pixels, or `None` if it isn't a PNG or JPEG we can read.
 fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<Pixels> {
     let bytes = match image.source() {
         gltf::image::Source::View { view, .. } => {
@@ -386,31 +633,30 @@ pub(crate) fn texel((w, h, rgba): &Pixels, uv: [f32; 2]) -> [f32; 3] {
 }
 
 // shortcut: only the file's first skin is played; give each skinned mesh its own when a model needs several.
-fn read_skin(doc: &gltf::Gltf, buffers: &[Vec<u8>]) -> Option<Skin> {
+fn read_skin(doc: &gltf::Document, buffers: &[Vec<u8>], parents: &[Option<usize>]) -> Option<Skin> {
     let skin = doc.skins().next()?;
     let get = |b: gltf::Buffer| buffers.get(b.index()).map(Vec::as_slice);
-    let mut nodes: Vec<Node> = doc
+    let nodes: Vec<Node> = doc
         .nodes()
         .map(|n| {
             let (t, r, s) = n.transform().decomposed();
             Node {
-                parent: None,
+                parent: parents[n.index()],
                 t: t.into(),
                 r: Quat::from_array(r),
                 s: s.into(),
             }
         })
         .collect();
-    for n in doc.nodes() {
-        for c in n.children() {
-            nodes[c.index()].parent = Some(n.index());
-        }
-    }
     let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
-    let inverse_bind = match skin.reader(get).read_inverse_bind_matrices() {
-        Some(m) => m.map(|m| Mat4::from_cols_array_2d(&m)).collect(),
-        None => vec![Mat4::IDENTITY; joints.len()],
-    };
+    let mut inverse_bind: Vec<Mat4> = skin
+        .reader(get)
+        .read_inverse_bind_matrices()
+        .map_or_else(Vec::new, |m| {
+            m.map(|m| Mat4::from_cols_array_2d(&m)).collect()
+        });
+    // One per joint, whatever the file has.
+    inverse_bind.resize(joints.len(), Mat4::IDENTITY);
     let clips = doc
         .animations()
         .enumerate()

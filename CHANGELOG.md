@@ -2,6 +2,33 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.117
+
+Rendering fixes, from the bug council and the v0.0.94 review.
+
+3D scenes:
+
+- A window that isn't the shape of `view` shows more of the scene instead of stretching it (RENDER-1).
+- A camera can look straight down or up. It used to draw nothing (RENDER-2). The arena game's golden image for frame 0 had recorded that empty view, and now shows the floor.
+- See-through meshes show what is behind them, whatever the order in the scene file (RENDER-3).
+- A mesh with a negative `Scale` is no longer drawn inside out (RENDER-6), and one with a scale of 0 is lit like any other (CODE-16).
+- Saving a sky image or a model swaps it in while the game runs (RENDER-15).
+
+glTF models:
+
+- A sword or hat attached to a joint moves with it (RENDER-4).
+- Vertex colors, double-sided, cut-out and see-through materials, texture transforms, and wrap and filter modes are read (RENDER-8, 9, 11, 12, 16).
+- Models without normals get flat faces instead of being lit as if every face pointed up (RENDER-7).
+- Files that require `KHR_mesh_quantization` or `KHR_texture_transform` load (RENDER-10).
+- A file with looped nodes or triangles that use missing vertices gets an error (CODE-19). Looped nodes used to hang the game.
+
+2D and screenshots:
+
+- Black-and-white PNGs load (RENDER-5).
+- TrueType text stays sharp when the camera zooms, and text that grows or shrinks no longer stalls the game (RENDER-13, RENDER-17).
+- `Layer` works on anchored sprites (RENDER-14).
+- Screenshots of a scene that isn't 16:9 show it the way a 16:9 window would, not squashed (RENDER-18).
+
 ## v0.0.116
 
 A [roadmap](docs/roadmap.md) for after the bug fixes: faster rebuilds, more safety checks, a step-by-step move to Rattle, then optional graphics work (temporal anti-aliasing, DLSS and FSR upscaling, ray tracing). A new [docs index](docs/README.md) links every page.

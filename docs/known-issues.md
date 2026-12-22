@@ -9,6 +9,11 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 - The web and Android players don't load includes, tilemaps or sound. A web export of a scene that uses `include` shows a black page.
 - The scene example in [api.md](api.md) doesn't load as written, because comments must be on their own line.
 
+## 3D drawing
+
+- See-through meshes that cross or surround each other can blend in the wrong order, and cut-out textures cast the shadow of their whole shape.
+- Only a glTF file's first skin is used, and `KHR_materials_unlit` models are lit.
+
 ## Physics and replays
 
 - Bodies that start inside each other shoot apart, sometimes far enough to slide off the edge of a floor.

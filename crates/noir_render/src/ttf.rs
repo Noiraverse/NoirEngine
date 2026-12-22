@@ -13,9 +13,12 @@ use crate::{Sprite, TextureId, font};
 /// The em size in world units is `size` times this, so `size=1` gives
 /// text about the height of the pixel font's.
 pub const EM_PER_SIZE: f32 = 8.0;
-/// Glyphs are rasterized at this many pixels per world unit.
+/// Glyphs are rasterized at this many pixels per world unit, times the camera's zoom.
 // shortcut: assumes about 2 screen pixels per world unit (a 320x180 view in a 640x360 window); rasterize per output size if text looks soft or blocky.
 pub const PX_PER_UNIT: f32 = 2.0;
+
+/// The largest em, in pixels, a glyph is rasterized at; bigger text is stretched.
+const MAX_PX: f32 = 512.0;
 
 /// Glyph ids start here, below the font sheet and image ids.
 pub(crate) const GLYPH_BASE: usize = 1 << 29;
@@ -74,19 +77,21 @@ pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 /// Sprites for `text` in `font`, centered on `center`, `size` as in
-/// `Text`. Each glyph is pushed to `glyphs`; a sprite's texture is
+/// `Text`, for a camera zoomed in `zoom` times. Each glyph is pushed to `glyphs`; a sprite's texture is
 /// `GLYPH_BASE` plus its index there. `None` if the font can't be read.
+#[allow(clippy::too_many_arguments)]
 pub fn text_sprites(
     font_path: &Path,
     text: &str,
     center: [f32; 2],
     size: f32,
+    zoom: f32,
     color: [f32; 4],
     glyphs: &mut Vec<Glyph>,
 ) -> Option<Vec<Sprite>> {
     let font = load(font_path).ok()?;
     let em = size * EM_PER_SIZE;
-    let px = (em * PX_PER_UNIT).round().max(4.0) as u32;
+    let px = (em * zoom * PX_PER_UNIT).round().clamp(4.0, MAX_PX) as u32;
     // World units per raster pixel.
     let unit = em / px as f32;
     let line = font.horizontal_line_metrics(px as f32);

@@ -6,6 +6,9 @@ use std::path::PathBuf;
 
 use bytemuck::{Pod, Zeroable};
 
+use glam::{Mat3, Vec3};
+
+use crate::gltf_mesh::{Look, Sampler};
 use crate::sky::{Sky, SkyImage};
 
 /// Which mesh an instance draws.
@@ -100,12 +103,14 @@ pub const SHADOW_SIZE: u32 = 2048;
 pub(crate) struct Vertex {
     pub(crate) pos: [f32; 3],
     pub(crate) normal: [f32; 3],
-    /// Linear RGB, multiplied by the instance color: a glTF material's base color.
-    pub(crate) color: [f32; 3],
+    /// Linear RGBA, multiplied by the instance color: a glTF material's base color times its vertex color.
+    pub(crate) color: [f32; 4],
     /// Metallic and roughness, unless the instance sets its own.
     pub(crate) mr: [f32; 2],
     /// Where the base color texture is sampled.
     pub(crate) uv: [f32; 2],
+    /// Below 0: alpha is ignored. 0: it blends. Above: pixels under it are cut out.
+    pub(crate) cutoff: f32,
 }
 
 /// Skinned models only: the four joints that move a vertex, and how much.
@@ -169,18 +174,55 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
-    /// Index runs and their base color texture; `None` draws with white.
-    parts: Vec<(std::ops::Range<u32>, Option<wgpu::BindGroup>)>,
+    parts: Vec<GpuPart>,
     skin: Option<(crate::gltf_mesh::Skin, wgpu::Buffer)>,
+}
+
+struct GpuPart {
+    indices: std::ops::Range<u32>,
+    look: Look,
+    center: Vec3,
+    /// Its base color texture; `None` draws with white.
+    texture: Option<wgpu::BindGroup>,
+}
+
+/// What sets one mesh pipeline apart from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Kind {
+    skinned: bool,
+    /// An odd number of negative scales, which turns front faces clockwise.
+    mirrored: bool,
+    double_sided: bool,
+    blend: bool,
+    /// For the HDR target with 4x MSAA.
+    hdr: bool,
+}
+
+/// One draw call: a mesh part and a run of the instance buffer.
+struct Batch {
+    kind: Kind,
+    mesh: usize,
+    part: usize,
+    instances: std::ops::Range<u32>,
+}
+
+/// When a file was last saved; `None` for a built-in shape or a missing file.
+type Saved = Option<std::time::SystemTime>;
+
+fn saved(path: &std::path::Path) -> Saved {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub(crate) struct MeshPass {
-    /// Plain and skinned variants of the mesh and shadow pipelines.
-    pipeline: [wgpu::RenderPipeline; 2],
+    /// Mesh pipelines, each made when a frame first needs it.
+    pipelines: HashMap<Kind, wgpu::RenderPipeline>,
+    /// Plain and skinned.
     shadow_pipeline: [wgpu::RenderPipeline; 2],
-    sky_pipeline: wgpu::RenderPipeline,
+    /// For the plain target, and for the HDR one once a scene asks for post effects.
+    sky_pipeline: [Option<wgpu::RenderPipeline>; 2],
+    format: wgpu::TextureFormat,
     /// Joint matrices of this frame's skinned instances, bound as group 1.
     /// One matrix per 4 texels, [`JOINTS_PER_ROW`] to a row (WebGL2 has no storage buffers).
     joints: wgpu::Texture,
@@ -189,19 +231,15 @@ pub(crate) struct MeshPass {
     joint_group: wgpu::BindGroup,
     /// Group 2: a mesh part's base color texture and its sampler.
     texture_layout: wgpu::BindGroupLayout,
-    texture_sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
-    /// Mesh and sky pipelines for the HDR target with 4x MSAA, made when
-    /// a scene first asks for post effects.
-    hdr_pipelines: Option<([wgpu::RenderPipeline; 2], wgpu::RenderPipeline)>,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     shadow_view: wgpu::TextureView,
     shadow_sampler: wgpu::Sampler,
     sky_sampler: wgpu::Sampler,
-    /// The sky image now bound, by path: its pixels, or `None` if it failed to load.
-    sky_image: Option<(PathBuf, Option<SkyImage>)>,
+    /// The sky image now bound, by path and when it was saved: its pixels, or `None` if it failed to load.
+    sky_image: Option<(PathBuf, Saved, Option<SkyImage>)>,
     /// The last sky's irradiance coefficients, kept while the sky is unchanged.
     sky_light: Option<(Sky, [[f32; 4]; 9])>,
     /// One layer view, uniform buffer and bind group per cascade.
@@ -210,7 +248,8 @@ pub(crate) struct MeshPass {
     group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: u64,
-    meshes: HashMap<MeshSource, Option<GpuMesh>>,
+    /// Every mesh read so far, and when its file was saved.
+    meshes: HashMap<MeshSource, (Saved, Option<GpuMesh>)>,
     /// The depth buffer, with the size and sample count it was made for.
     depth: Option<(wgpu::TextureView, [u32; 2], u32)>,
 }
@@ -399,22 +438,11 @@ impl MeshPass {
                 },
             ],
         });
-        // glTF's default sampler: repeat, linear, mipmapped.
-        let texture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("mesh texture"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
         let white = texture_group(
             device,
-            queue,
             &texture_layout,
-            &texture_sampler,
-            (1, 1, vec![255; 4]),
+            &texture_view(device, queue, (1, 1, vec![255; 4])),
+            &Sampler::default(),
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
@@ -455,20 +483,17 @@ impl MeshPass {
             &blank,
             &sky_sampler,
         );
-        let (pipeline, sky_pipeline) =
-            scene_pipelines(device, &shader, &pipeline_layout, format, 1);
         MeshPass {
-            pipeline,
+            pipelines: HashMap::new(),
             shadow_pipeline,
-            sky_pipeline,
+            sky_pipeline: [None, None],
+            format,
             joints,
             joint_rows: 1,
             joint_layout,
             joint_group,
             texture_layout,
-            texture_sampler,
             white,
-            hdr_pipelines: None,
             shader,
             pipeline_layout,
             cascades,
@@ -503,14 +528,12 @@ impl MeshPass {
         let size = target.texture().size();
         let size = [size.width, size.height];
         let samples = target.texture().sample_count();
-        if resolve.is_some() && self.hdr_pipelines.is_none() {
-            self.hdr_pipelines = Some(scene_pipelines(
-                device,
-                &self.shader,
-                &self.pipeline_layout,
-                crate::post::HDR,
-                samples,
-            ));
+        let hdr = resolve.is_some();
+        let format = if hdr { crate::post::HDR } else { self.format };
+        if frame.sky.is_some() {
+            self.sky_pipeline[usize::from(hdr)].get_or_insert_with(|| {
+                sky_pipeline(device, &self.shader, &self.pipeline_layout, format, samples)
+            });
         }
         if self
             .depth
@@ -535,20 +558,17 @@ impl MeshPass {
             self.depth = Some((texture.create_view(&Default::default()), size, samples));
         }
         for source in &frame.meshes {
-            if !self.meshes.contains_key(source) {
+            // shortcut: one file stat per model per frame, and only of the model itself; an edited texture or .bin beside it shows once the model is saved too.
+            let now = match source {
+                MeshSource::File(p) => saved(p),
+                MeshSource::Shape(_) => None,
+            };
+            if self.meshes.get(source).is_none_or(|(at, _)| *at != now) {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
-                    .map(|m| {
-                        upload(
-                            device,
-                            queue,
-                            &self.texture_layout,
-                            &self.texture_sampler,
-                            m,
-                        )
-                    });
-                self.meshes.insert(source.clone(), mesh);
+                    .map(|m| upload(device, queue, &self.texture_layout, m));
+                self.meshes.insert(source.clone(), (now, mesh));
             }
         }
 
@@ -576,7 +596,7 @@ impl MeshPass {
                     sh: [[0.0; 4]; 9],
                 };
                 if let Some(sky) = &frame.sky {
-                    let mode = if self.sky_image.as_ref().is_some_and(|(_, i)| i.is_some()) {
+                    let mode = if self.sky_image.as_ref().is_some_and(|(_, _, i)| i.is_some()) {
                         2.0
                     } else {
                         1.0
@@ -592,19 +612,24 @@ impl MeshPass {
                 g
             }),
         );
-        // Group instances by mesh so each mesh is one draw call.
+        // Group instances by mesh and by how they draw, so each group is one draw call per part.
+        let group = |i: &MeshInstance| (i.mesh, i.shadow_only, i.see_through(), i.mirrored());
         let mut order: Vec<&MeshInstance> = frame.instances.iter().collect();
-        // Shadow-only instances last within each mesh, so the main pass can stop before them.
-        order.sort_by_key(|i| (i.mesh, i.shadow_only));
+        order.sort_by_key(|i| group(i));
+        let models: Vec<Option<&GpuMesh>> = frame
+            .meshes
+            .iter()
+            .map(|k| self.meshes.get(k)?.1.as_ref())
+            .collect();
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
-        let data: Vec<Instance> = order
+        let mut data: Vec<Instance> = order
             .iter()
             .map(|i| {
                 let pose = frame.poses.get(i.pose as usize);
-                let skin = frame
-                    .meshes
+                let skin = models
                     .get(i.mesh)
-                    .and_then(|k| self.meshes.get(k)?.as_ref())
+                    .copied()
+                    .flatten()
                     .and_then(|m| Some(&m.skin.as_ref()?.0));
                 // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
                 let joint_base = match (skin, pose) {
@@ -628,6 +653,79 @@ impl MeshPass {
                 }
             })
             .collect();
+        let kind = |i: &MeshInstance, m: &GpuMesh, p: &GpuPart, blend| Kind {
+            skinned: m.skin.is_some(),
+            mirrored: i.mirrored(),
+            double_sided: p.look.double_sided,
+            blend,
+            hdr,
+        };
+        // Solid parts draw first, in any order, since depth sorts them out.
+        let mut batches: Vec<Batch> = Vec::new();
+        // Then see-through ones from the farthest to the nearest: distance, instance, part.
+        let mut glass: Vec<(f32, usize, usize)> = Vec::new();
+        let eye = Vec3::from(frame.eye);
+        let mut start = 0;
+        for run in order.chunk_by(|a, b| group(a) == group(b)) {
+            let (first, instances) = (run[0], start..start + run.len());
+            start = instances.end;
+            let Some(m) = models.get(first.mesh).copied().flatten() else {
+                continue;
+            };
+            if first.shadow_only {
+                continue;
+            }
+            for (part, p) in m.parts.iter().enumerate() {
+                if first.see_through() || p.look.blend {
+                    glass.extend(
+                        instances
+                            .clone()
+                            .map(|k| (order[k].place(p.center).distance_squared(eye), k, part)),
+                    );
+                } else {
+                    batches.push(Batch {
+                        kind: kind(first, m, p, false),
+                        mesh: first.mesh,
+                        part,
+                        instances: instances.start as u32..instances.end as u32,
+                    });
+                }
+            }
+        }
+        // shortcut: sorted by each part's middle, so see-through parts that cross or surround each other can still blend in the wrong order.
+        glass.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let solid = batches.len();
+        for (_, k, part) in glass {
+            let (i, at) = (order[k], data.len() as u32);
+            let Some(m) = models[i.mesh] else {
+                continue;
+            };
+            data.push(data[k]);
+            let kind = kind(i, m, &m.parts[part], true);
+            match batches[solid..].last_mut() {
+                Some(b) if (b.kind, b.mesh, b.part) == (kind, i.mesh, part) => {
+                    b.instances.end = at + 1;
+                }
+                _ => batches.push(Batch {
+                    kind,
+                    mesh: i.mesh,
+                    part,
+                    instances: at..at + 1,
+                }),
+            }
+        }
+        for b in &batches {
+            self.pipelines.entry(b.kind).or_insert_with(|| {
+                mesh_pipeline(
+                    device,
+                    &self.shader,
+                    &self.pipeline_layout,
+                    format,
+                    samples,
+                    b.kind,
+                )
+            });
+        }
         let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
         if rows > self.joint_rows {
             self.joint_rows = rows.next_power_of_two();
@@ -679,7 +777,17 @@ impl MeshPass {
                 });
                 pass.set_bind_group(0, group, &[]);
                 pass.set_bind_group(1, &self.joint_group, &[]);
-                self.draw_instances(&mut pass, frame, &order, &self.shadow_pipeline, false);
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                let mut start = 0;
+                for run in order.chunk_by(|a, b| a.mesh == b.mesh) {
+                    let end = start + run.len() as u32;
+                    if let Some(m) = models.get(run[0].mesh).copied().flatten() {
+                        pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
+                        m.bind(&mut pass);
+                        pass.draw_indexed(0..m.count, 0, start..end);
+                    }
+                    start = end;
+                }
             }
         }
 
@@ -714,25 +822,39 @@ impl MeshPass {
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &self.joint_group, &[]);
         pass.set_bind_group(2, &self.white, &[]);
-        let (mesh, sky) = match (&self.hdr_pipelines, resolve) {
-            (Some((m, s)), Some(_)) => (m, s),
-            _ => (&self.pipeline, &self.sky_pipeline),
-        };
-        if frame.sky.is_some() {
+        if frame.sky.is_some()
+            && let Some(sky) = &self.sky_pipeline[usize::from(hdr)]
+        {
             pass.set_pipeline(sky);
             pass.draw(0..3, 0..1);
         }
-        self.draw_instances(&mut pass, frame, &order, mesh, true);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let (mut pipeline, mut mesh) = (None, None);
+        for b in &batches {
+            let Some(m) = models[b.mesh] else {
+                continue;
+            };
+            if pipeline.replace(b.kind) != Some(b.kind) {
+                pass.set_pipeline(&self.pipelines[&b.kind]);
+            }
+            if mesh.replace(b.mesh) != Some(b.mesh) {
+                m.bind(&mut pass);
+            }
+            let p = &m.parts[b.part];
+            pass.set_bind_group(2, p.texture.as_ref().unwrap_or(&self.white), &[]);
+            pass.draw_indexed(p.indices.clone(), 0, b.instances.clone());
+        }
     }
 
-    /// Loads a new sky image and rebinds it, and recomputes the sky's light
+    /// Loads a new or edited sky image and rebinds it, and recomputes the sky's light
     /// when the sky changed.
     fn prepare_sky(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sky: Option<&Sky>) {
         let Some(sky) = sky else {
             return;
         };
         let path = sky.image.clone();
-        if self.sky_image.as_ref().map(|(p, _)| p) != path.as_ref() {
+        let now = path.as_deref().and_then(saved);
+        if self.sky_image.as_ref().map(|(p, at, _)| (p, *at)) != path.as_ref().map(|p| (p, now)) {
             let loaded = path.as_ref().and_then(|p| {
                 let png = std::fs::read(p)
                     .map_err(|e| e.to_string())
@@ -769,113 +891,116 @@ impl MeshPass {
                     })
                     .collect(),
             });
-            self.sky_image = path.map(|p| (p, image));
+            self.sky_image = path.map(|p| (p, now, image));
             self.sky_light = None;
         }
         if self.sky_light.as_ref().is_none_or(|(s, _)| s != sky) {
-            let sh = match self.sky_image.as_ref().and_then(|(_, i)| i.as_ref()) {
+            let sh = match self.sky_image.as_ref().and_then(|(_, _, i)| i.as_ref()) {
                 Some(img) => crate::sky::irradiance(|d| crate::sky::sample(img, d)),
                 None => crate::sky::irradiance(|d| crate::sky::gradient(sky, d)),
             };
             self.sky_light = Some((sky.clone(), sh));
         }
     }
+}
 
-    /// One draw call per mesh, or with `textured` one per textured part,
-    /// over the instance buffer sorted by mesh.
-    fn draw_instances(
-        &self,
-        pass: &mut wgpu::RenderPass,
-        frame: &Frame3d,
-        order: &[&MeshInstance],
-        pipelines: &[wgpu::RenderPipeline; 2],
-        textured: bool,
-    ) {
-        pass.set_vertex_buffer(1, self.instances.slice(..));
-        let mut current = None;
-        let mut start = 0;
-        while start < order.len() {
-            let mesh = order[start].mesh;
-            let end = start + order[start..].iter().take_while(|i| i.mesh == mesh).count();
-            let shown = start
-                + order[start..end]
-                    .iter()
-                    .take_while(|i| !i.shadow_only)
-                    .count();
-            if let Some(Some(m)) = frame.meshes.get(mesh).and_then(|s| self.meshes.get(s)) {
-                let skinned = m.skin.is_some();
-                if current != Some(skinned) {
-                    pass.set_pipeline(&pipelines[usize::from(skinned)]);
-                    current = Some(skinned);
-                }
-                if let Some((_, s)) = &m.skin {
-                    pass.set_vertex_buffer(2, s.slice(..));
-                }
-                pass.set_vertex_buffer(0, m.vertices.slice(..));
-                pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-                if textured {
-                    let instances = start as u32..shown as u32;
-                    for (range, group) in m.parts.iter().filter(|_| shown > start) {
-                        pass.set_bind_group(2, group.as_ref().unwrap_or(&self.white), &[]);
-                        pass.draw_indexed(range.clone(), 0, instances.clone());
-                    }
-                } else {
-                    pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
-                }
-            }
-            start = end;
-        }
+impl MeshInstance {
+    /// Whether it draws in the sorted, blended pass.
+    fn see_through(&self) -> bool {
+        self.color[3] < 1.0
+    }
+
+    fn mirrored(&self) -> bool {
+        self.axes[0] * self.axes[1] * self.axes[2] * self.at[3] < 0.0
+    }
+
+    /// Where a point of its mesh is in the world, as transform.wgsl has it.
+    fn place(&self, p: Vec3) -> Vec3 {
+        let [yaw, pitch, roll] = self.rot;
+        let turn = Mat3::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll);
+        turn * (p * Vec3::from(self.axes) * self.at[3])
+            + Vec3::new(self.at[0], self.at[1], self.at[2])
     }
 }
 
-/// The sky and mesh pipelines for one color format and sample count.
-fn scene_pipelines(
+impl GpuMesh {
+    /// Binds its vertices, joints and indices, for drawing instances of it.
+    fn bind(&self, pass: &mut wgpu::RenderPass) {
+        if let Some((_, s)) = &self.skin {
+            pass.set_vertex_buffer(2, s.slice(..));
+        }
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+    }
+}
+
+/// A mesh pipeline for one color format and sample count.
+fn mesh_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
     samples: u32,
-) -> ([wgpu::RenderPipeline; 2], wgpu::RenderPipeline) {
-    let mesh = [false, true].map(|skinned| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
-                compilation_options: Default::default(),
-                buffers: &vertex_layouts(skinned),
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
+    kind: Kind,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("mesh"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(if kind.skinned {
+                "vs_skinned"
+            } else {
+                "vs_main"
             }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                ..Default::default()
+            compilation_options: Default::default(),
+            buffers: &vertex_layouts(kind.skinned),
+        },
+        primitive: wgpu::PrimitiveState {
+            front_face: if kind.mirrored {
+                wgpu::FrontFace::Cw
+            } else {
+                wgpu::FrontFace::Ccw
             },
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    });
-    let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            cull_mode: (!kind.double_sided).then_some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            // See-through surfaces don't hide what is behind them.
+            depth_write_enabled: Some(!kind.blend),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: kind.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The pipeline that fills the background with the sky.
+fn sky_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sky"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -908,12 +1033,11 @@ fn scene_pipelines(
         }),
         multiview_mask: None,
         cache: None,
-    });
-    (mesh, sky)
+    })
 }
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-    0 => Float32x3, 1 => Float32x3, 7 => Float32x3, 8 => Float32x2, 11 => Float32x2
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x3, 7 => Float32x4, 8 => Float32x2, 11 => Float32x2, 13 => Float32
 ];
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
@@ -1057,15 +1181,13 @@ fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     })
 }
 
-/// A base color texture with its mip chain, bound with `sampler`. Levels
-/// over the device's size limit are left out.
-fn texture_group(
+/// A base color texture with its mip chain. Levels over the device's size
+/// limit are left out.
+fn texture_view(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     image: crate::gltf_mesh::Pixels,
-) -> wgpu::BindGroup {
+) -> wgpu::TextureView {
     let max = device.limits().max_texture_dimension_2d;
     let levels: Vec<_> = mips(image)
         .into_iter()
@@ -1108,19 +1230,44 @@ fn texture_group(
             },
         );
     }
+    texture.create_view(&Default::default())
+}
+
+/// A base color texture bound with the sampler its glTF asks for.
+fn texture_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+    sampler: &Sampler,
+) -> wgpu::BindGroup {
+    let filter = |nearest| {
+        if nearest {
+            wgpu::FilterMode::Nearest
+        } else {
+            wgpu::FilterMode::Linear
+        }
+    };
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("mesh texture"),
+        address_mode_u: sampler.wrap[0],
+        address_mode_v: sampler.wrap[1],
+        mag_filter: filter(sampler.nearest[0]),
+        min_filter: filter(sampler.nearest[1]),
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        lod_max_clamp: if sampler.mipmaps { 32.0 } else { 0.0 },
+        ..Default::default()
+    });
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("mesh texture"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(
-                    &texture.create_view(&Default::default()),
-                ),
+                resource: wgpu::BindingResource::TextureView(view),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::Sampler(&sampler),
             },
         ],
     })
@@ -1160,7 +1307,6 @@ fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     model: crate::gltf_mesh::Model,
 ) -> GpuMesh {
     use wgpu::util::DeviceExt;
@@ -1172,17 +1318,24 @@ fn upload(
         mut images,
     } = model;
     // Each image is uploaded once, however many parts use it.
-    let mut groups: HashMap<usize, wgpu::BindGroup> = HashMap::new();
+    let mut views: HashMap<usize, wgpu::TextureView> = HashMap::new();
+    let mut groups: HashMap<(usize, Sampler), wgpu::BindGroup> = HashMap::new();
     let parts = parts
         .into_iter()
-        .map(|p| {
-            let group = p.image.and_then(|i| {
+        .map(|p| GpuPart {
+            texture: p.look.texture.and_then(|(i, sampler)| {
                 if let Some(img) = images.get_mut(i).and_then(Option::take) {
-                    groups.insert(i, texture_group(device, queue, layout, sampler, img));
+                    views.insert(i, texture_view(device, queue, img));
                 }
-                groups.get(&i).cloned()
-            });
-            (p.indices, group)
+                let view = views.get(&i)?;
+                let group = groups
+                    .entry((i, sampler))
+                    .or_insert_with(|| texture_group(device, layout, view, &sampler));
+                Some(group.clone())
+            }),
+            indices: p.indices,
+            look: p.look,
+            center: p.center,
         })
         .collect();
     GpuMesh {
@@ -1241,9 +1394,10 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     v.push(Vertex {
                         pos,
                         normal: n,
-                        color: [1.0; 3],
+                        color: [1.0; 4],
                         mr: [0.0, 1.0],
                         uv: [0.0; 2],
+                        cutoff: -1.0,
                     });
                 }
                 i.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -1254,9 +1408,10 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                 v.push(Vertex {
                     pos: [x, 0.0, z],
                     normal: [0.0, 1.0, 0.0],
-                    color: [1.0; 3],
+                    color: [1.0; 4],
                     mr: [0.0, 1.0],
                     uv: [0.0; 2],
+                    cutoff: -1.0,
                 });
             }
             i.extend([0, 1, 2, 0, 2, 3]);
@@ -1271,9 +1426,10 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     v.push(Vertex {
                         pos: n.map(|c| c * 0.5),
                         normal: n,
-                        color: [1.0; 3],
+                        color: [1.0; 4],
                         mr: [0.0, 1.0],
                         uv: [0.0; 2],
+                        cutoff: -1.0,
                     });
                 }
             }
