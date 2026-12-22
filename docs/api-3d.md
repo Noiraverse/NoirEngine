@@ -19,6 +19,7 @@ Mesh shape=cube color=#d06040
 |---|---|---|
 | `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
 | `Transform` | `x`, `y`, `z`: position; `yaw`, `pitch`, `roll`: degrees, applied in that order (yaw turns about Y); `scale`: uniform | 0; 0; 1 |
+| `Scale` | `x`, `y`, `z`: stretch the mesh along its own axes before it turns, on top of `Transform scale`. Lighting stays right on stretched faces. It doesn't change a `Collider3d`, which has its own size | 1, 1, 1 |
 | `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1 | cube, none, white; the model's own, or 0 and 1 for shapes |
 | `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows | -0.4, -1, -0.6; 0.3; true |
 

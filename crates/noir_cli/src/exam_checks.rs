@@ -1392,16 +1392,48 @@ pub fn meshes(_: &Ctx, _: &str) -> Outcome {
     let near = (0..320).filter(|&x| red(x)).count();
     let far = (320..640).filter(|&x| red(x)).count();
     let ratio = near as f32 / far.max(1) as f32;
+    let stretched = match stretched_cube(&mut o) {
+        Ok(s) => s,
+        Err(e) => return fail("", e),
+    };
     let metric = format!(
-        "near square {near} px wide, far square {far} px wide (ratio {ratio:.2}, perspective says 2)"
+        "near square {near} px wide, far square {far} px wide (ratio {ratio:.2}, perspective says 2); a cube with `Scale x=3 z=5` looks {:.2} times as wide as tall (3 expected)",
+        stretched
     );
     if near == 0 || far == 0 {
         fail(metric, "both squares must draw red.")
     } else if (ratio - 2.0).abs() > 0.1 {
         fail(metric, "the far square should look half as wide.")
+    } else if (stretched - 3.0).abs() > 0.1 {
+        fail(metric, "`Scale` must stretch a mesh along each axis.")
     } else {
         pass(metric)
     }
+}
+
+/// A red cube stretched 3 times along x and 5 along z, seen face-on from
+/// far down the z axis through a narrow view: the width of its
+/// front face over its height.
+fn stretched_cube(o: &mut noir_render::Offscreen) -> Result<f32, String> {
+    let dir = temp("stretch");
+    let path = dir.join("main.scene");
+    std::fs::write(
+        &path,
+        "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=40 tx=0 ty=0 tz=0 fov=10\n[sun]\nSun x=0 y=0 z=-1 ambient=0.5 shadows=false\n[box]\nTransform scale=1.5\nScale x=3 z=5\nMesh shape=cube color=#ff0000\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let (content, world) = game::read_scene(&path, 0)?;
+    let px = o.render(&content.frame(&world)).map_err(|e| e.0)?;
+    let red = |x: usize, y: usize| {
+        let p = &px[(y * 640 + x) * 4..][..3];
+        p[0] > 100 && p[0] > 2 * p[1] && p[0] > 2 * p[2]
+    };
+    let wide = (0..640).filter(|&x| red(x, 180)).count();
+    let tall = (0..360).filter(|&y| red(320, y)).count();
+    if tall == 0 {
+        return Err("the stretched cube didn't draw.".into());
+    }
+    Ok(wide as f32 / tall as f32)
 }
 
 /// Drives an orbit camera (following an entity) and a first-person camera

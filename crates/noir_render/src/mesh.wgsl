@@ -133,11 +133,12 @@ fn vs_skinned(v: In, s: SkinIn) -> Out {
 fn vertex(v: In, sk: mat4x4<f32>) -> Out {
     // Built here rather than on the CPU: 100,000 matrices a frame is GPU work.
     let r = rotation(v.rot);
-    let world = r * ((sk * vec4<f32>(v.pos, 1.0)).xyz * v.at.w) + v.at.xyz;
+    let world = r * ((sk * vec4<f32>(v.pos, 1.0)).xyz * v.axes * v.at.w) + v.at.xyz;
     var out: Out;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     // shortcut: joints with non-uniform scale bend normals slightly wrong; use the inverse transpose if a model needs it.
-    out.normal = r * (sk * vec4<f32>(v.normal, 0.0)).xyz;
+    // Dividing by the per-axis scale keeps normals square to stretched faces.
+    out.normal = r * ((sk * vec4<f32>(v.normal, 0.0)).xyz / v.axes);
     out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
     out.world = world;
     out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));

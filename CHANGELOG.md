@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.93
+
+A new `Scale` component stretches a 3D mesh along its own x, y and z axes, on top of `Transform scale`. Normals are corrected so stretched faces light properly, and culling allows for the largest axis. `Scale` is a separate component rather than new `Transform` fields, so existing scenes and their recorded replays keep their state hashes. The `3d.meshes` exam item checks that a cube with `Scale x=3 z=5` draws three times as wide as tall.
+
 ## v0.0.92
 
 Meshes outside the camera's view still cast shadows when their shadow can reach the screen, so shadows no longer pop in at the screen edge. A culled mesh is kept as a shadow-only caster if, swept along the sunlight, it can reach the view and it lies inside a shadow cascade's box. The main pass skips those meshes and the shadow pass draws them. The `3d.culling` exam item now puts a cube above and behind the camera and checks that its shadow darkens the middle of the picture.

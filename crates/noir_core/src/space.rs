@@ -14,6 +14,13 @@ crate::scene_component! {
 }
 
 crate::scene_component! {
+    /// Stretches a 3D entity's mesh along its own x, y and z axes (before
+    /// it turns), on top of the `Transform`'s uniform `scale`.
+    #[derive(Copy)]
+    pub struct Scale { x: f32 = 1.0, y: f32 = 1.0, z: f32 = 1.0 }
+}
+
+crate::scene_component! {
     /// The scene's camera: it sits at (`x`, `y`, `z`) and looks at
     /// (`tx`, `ty`, `tz`). `fov` is the vertical field of view in degrees.
     #[derive(Copy)]

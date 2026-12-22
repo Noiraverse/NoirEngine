@@ -24,6 +24,8 @@ pub struct MeshInstance {
     pub mesh: usize,
     /// Position, then uniform scale.
     pub at: [f32; 4],
+    /// Scale along the mesh's own x, y and z, times the uniform one.
+    pub axes: [f32; 3],
     /// Yaw, pitch and roll in radians, applied in that order.
     pub rot: [f32; 3],
     /// Linear RGBA.
@@ -118,6 +120,7 @@ pub(crate) struct SkinVertex {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Instance {
     at: [f32; 4],
+    axes: [f32; 3],
     rot: [f32; 3],
     color: [f32; 4],
     pbr: [f32; 2],
@@ -617,6 +620,7 @@ impl MeshPass {
                 };
                 Instance {
                     at: i.at,
+                    axes: i.axes,
                     rot: i.rot,
                     color: i.color,
                     pbr: i.pbr,
@@ -913,8 +917,8 @@ const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
 ];
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
-    2 => Float32x4, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2, 6 => Uint32
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    2 => Float32x4, 12 => Float32x3, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2, 6 => Uint32
 ];
 
 /// Mesh vertices, instances, and for skinned pipelines the joints and weights.

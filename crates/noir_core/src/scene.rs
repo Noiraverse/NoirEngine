@@ -392,6 +392,7 @@ impl Registry {
             .register::<crate::components::Animation>()
             .register::<crate::particles::Emitter>()
             .register::<crate::space::Transform>()
+            .register::<crate::space::Scale>()
             .register::<crate::space::Mesh>()
             .register::<crate::space::Camera3d>()
             .register::<crate::space::Sun>()

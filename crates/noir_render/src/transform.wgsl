@@ -9,6 +9,8 @@ struct In {
     @location(11) uv: vec2<f32>,
     // Translation and uniform scale.
     @location(2) at: vec4<f32>,
+    // Per-axis scale, on top of the uniform one.
+    @location(12) axes: vec3<f32>,
     // Yaw, pitch and roll in radians.
     @location(3) rot: vec3<f32>,
     @location(4) color: vec4<f32>,

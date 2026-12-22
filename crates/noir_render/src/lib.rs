@@ -462,7 +462,9 @@ pub fn scene_frame_fit(
 /// The 3D part of a scene, if it has a `Camera3d`.
 fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     use glam::{Mat4, Vec3};
-    use noir_core::space::{Camera3d, Light, Lod, Mesh, Post, Skeleton, Sky, Sun, Transform};
+    use noir_core::space::{
+        Camera3d, Light, Lod, Mesh, Post, Scale, Skeleton, Sky, Sun, Transform,
+    };
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let proj = Mat4::perspective_rh(cam.fov.to_radians(), view[0] / view[1], cam.near, cam.far);
     let look = Mat4::look_at_rh(
@@ -543,6 +545,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
     let eye = Vec3::new(cam.x, cam.y, cam.z);
     let lods = !world.entities_with::<Lod>().is_empty();
     let skeletons = !world.entities_with::<Skeleton>().is_empty();
+    let scales = !world.entities_with::<Scale>().is_empty();
     world.join::<Mesh, Transform>(|e, m, t| {
         let t = t.copied().unwrap_or_default();
         let (shape, file) = match lods.then(|| world.get::<Lod>(e)).flatten() {
@@ -559,10 +562,14 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             (true, "plane") => Some(0.708),
             _ => None,
         };
+        let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
+            Some(s) => [s.x, s.y, s.z],
+            None => [1.0; 3],
+        };
         let mut shadow_only = false;
         if let Some(radius) = radius {
             let c = Vec3::new(t.x, t.y, t.z).extend(1.0);
-            let r = radius * t.scale.abs();
+            let r = radius * t.scale.abs() * axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
             if planes.iter().any(|p| p.dot(c) < -r) {
                 // Off screen: still a caster if, swept along the sunlight,
                 // it can reach the view, and it lies in a cascade's box.
@@ -598,6 +605,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         instances.push(MeshInstance {
             mesh,
             at: [t.x, t.y, t.z, t.scale],
+            axes,
             rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
             color: linear(m.color),
             pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
