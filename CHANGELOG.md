@@ -8,6 +8,16 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.136
+
+Fixes for the Android player, found on a real phone:
+
+- Android could start the game again in the same process, after Back or a settings change, and the player crashed. winit allows one event loop per process. The player now ends its process when the game ends, and if Android starts it in an old process anyway it exits cleanly instead of panicking. The activity also handles every settings change itself (dark mode, font size, language, a keyboard plugged in and others), so those no longer restart it.
+- Letter and digit keys work. The phone's keyboard app takes their press and passes on only the release, so a release with no press before it now counts as a tap: the press on that step, the release on the next.
+- Back leaves the game. winit marked it handled, so it did nothing.
+- The game runs full screen, so the status bar no longer covers the HUD.
+- The screen stays on while a game plays.
+
 ## v0.0.135
 
 - Web and Android exports load included scenes and tilemap files. `noir export --web` and `--android` build every `.scene` and `.txt` file beside `main.scene` into the player, which had no game folder to read them from. A scene that used `include` used to show a black page while the export reported success. A file the scene names that isn't there is now an error naming it (TEST-4). Sounds, images, fonts and models are still missing from those exports.

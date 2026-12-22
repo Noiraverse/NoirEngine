@@ -1226,9 +1226,11 @@ target_sdk_version = 35
 
 [package.metadata.android.application]
 label = "{name}"
+theme = "@android:style/Theme.NoTitleBar.Fullscreen"
 
 [package.metadata.android.application.activity]
-config_changes = "orientation|screenSize|keyboardHidden"
+# The player handles these itself; any other change would restart the activity.
+config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
 
 [workspace]
 "#,

@@ -101,6 +101,10 @@ pub struct Game {
     /// A scene's `bind` lines: each action and its key labels.
     binds: Vec<(String, Vec<String>)>,
     pending: Vec<String>,
+    /// Releases queued for the step after their press.
+    release_next: Vec<String>,
+    /// Keys down now, to tell a lone release from a normal one.
+    held: Vec<KeyCode>,
     /// The window's title, from the scene's `window` line.
     title: String,
 }
@@ -114,6 +118,8 @@ impl Game {
             scene: None,
             binds: Vec::new(),
             pending: Vec::new(),
+            release_next: Vec::new(),
+            held: Vec::new(),
             title: scene::WindowSettings::default().title,
         }
     }
@@ -158,6 +164,8 @@ impl Game {
             scene: Some((s.view, s.clear)),
             binds: s.binds,
             pending: Vec::new(),
+            release_next: Vec::new(),
+            held: Vec::new(),
             title: s.window.title,
         })
     }
@@ -167,12 +175,38 @@ impl Game {
         self.world.set_actions(std::mem::take(&mut self.pending));
         self.schedule.run_frame(&mut self.world);
         self.world.set_actions(Vec::new());
+        self.pending.append(&mut self.release_next);
         if self.world.frame().is_multiple_of(60) {
             log(&format!(
                 "frame {} hash {:016x}",
                 self.world.frame(),
                 self.world.state_hash()
             ));
+        }
+    }
+
+    /// A key went down or up: queues the actions a scene binds to it. A
+    /// release with no press before it is a tap: Android's keyboard app
+    /// takes the press of letter and digit keys and passes on only the
+    /// release, so the press is queued now and the release a step later.
+    fn key(&mut self, code: KeyCode, down: bool) {
+        let tap = !down && !self.held.contains(&code);
+        self.held.retain(|k| *k != code);
+        if down {
+            self.held.push(code);
+        }
+        let Some(label) = key_label(code) else { return };
+        for (action, keys) in &self.binds {
+            if keys.contains(&label) {
+                if down || tap {
+                    self.pending.push(action.clone());
+                }
+                if tap {
+                    self.release_next.push(format!("{action}:up"));
+                } else if !down {
+                    self.pending.push(format!("{action}:up"));
+                }
+            }
         }
     }
 
@@ -342,21 +376,6 @@ impl App {
             self.game.pending.push(action.to_string());
         }
     }
-
-    /// A key went down or up: queues the actions a scene binds to it.
-    fn key(&mut self, code: KeyCode, down: bool) {
-        let Some(label) = key_label(code) else { return };
-        for (action, keys) in &self.game.binds {
-            if keys.contains(&label) {
-                let a = if down {
-                    action.clone()
-                } else {
-                    format!("{action}:up")
-                };
-                self.game.pending.push(a);
-            }
-        }
-    }
 }
 
 impl ApplicationHandler<Result<Gfx, String>> for App {
@@ -410,12 +429,22 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
             }
+            // Back leaves the game, as in other Android apps.
+            #[cfg(target_os = "android")]
+            WindowEvent::KeyboardInput { event, .. }
+                if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack) =>
+            {
+                if event.state == ElementState::Released {
+                    event_loop.exit();
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
                 if self.game.scene.is_some() {
-                    self.key(code, event.state == ElementState::Pressed);
+                    self.game.key(code, event.state == ElementState::Pressed);
                 } else if event.state == ElementState::Pressed
                     && let Some(a) = key_action(code)
                 {
@@ -492,6 +521,13 @@ fn android_main(android: winit::platform::android::activity::AndroidApp) {
 pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
     use std::io::Read;
     use winit::platform::android::EventLoopBuilderExtAndroid;
+    use winit::platform::android::activity::WindowManagerFlags;
+    // Full screen so the status bar doesn't cover the HUD, and the screen
+    // stays on while a game plays with no touches.
+    android.set_window_flags(
+        WindowManagerFlags::FULLSCREEN | WindowManagerFlags::KEEP_SCREEN_ON,
+        WindowManagerFlags::empty(),
+    );
     let mut text = String::new();
     let scene = android
         .asset_manager()
@@ -505,19 +541,42 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
         }),
         None => Game::sample(42),
     };
-    let event_loop = EventLoop::with_user_event()
+    let event_loop = match EventLoop::with_user_event()
         .with_android_app(android)
         .build()
-        .expect("Android always has an event loop");
+    {
+        Ok(l) => l,
+        // winit makes one event loop per process, and Android may start the
+        // activity again in a process whose game has ended. Ending the process
+        // lets the next launch start clean, where a panic was a crash.
+        Err(e) => {
+            log(&format!("cannot start again in this process: {e}"));
+            std::process::exit(0);
+        }
+    };
     let mut app = app(&event_loop, game);
     if let Err(e) = event_loop.run_app(&mut app) {
         log(&format!("the event loop failed: {e}"));
     }
+    std::process::exit(0);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_key_release_is_a_tap() {
+        let mut g = Game::scene_with("noir-scene 1\nbind jump J\n", 1, &[]).unwrap();
+        g.key(KeyCode::KeyJ, false);
+        assert_eq!(g.pending, ["jump"]);
+        g.step();
+        assert_eq!(g.pending, ["jump:up"]);
+        g.step();
+        g.key(KeyCode::KeyJ, true);
+        g.key(KeyCode::KeyJ, false);
+        assert_eq!(g.pending, ["jump", "jump:up"]);
+    }
 
     #[test]
     fn scenes_use_the_files_built_in() {
