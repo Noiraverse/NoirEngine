@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.104
+
+The engine comparison now covers six engines, with charts. Unity 6.7 and Unreal 5.9 joined Godot, Bevy and Fyrox, and NoirEngine was measured again at v0.0.99 on a quiet machine. `docs/bench/results.json` holds every number with versions and machine specs, and `tools/bench_charts.py` draws one SVG chart per metric into `docs/bench/charts/`. NoirEngine uses the least memory, starts fastest and ships the smallest Windows export, but builds from scratch more slowly than Unity or Unreal, and Unity's web build and script rebuild beat it.
+
+The README is shorter: what the engine is, the games, the comparison charts, a diagram and the install steps. The command details, control channel, MCP, web and Android builds and the exam scorecard moved to `docs/guide.md`, with the bench numbers there updated to this version's exam run.
+
 ## v0.0.103
 
 Anyone can install the engine from the README. The quick start now covers getting the code, installing the `noir` command and playing the sample. Notes about the development PC and its tools are gone from the docs, and the Rattle build asks for your own checkout path. Android exports use the package name `noirengine.game.NAME` instead of one with the maintainer's name, so an exported game installs as a new app beside an older export.

@@ -1,0 +1,104 @@
+"""Turns docs/bench/results.json into one SVG bar chart per metric in
+docs/bench/charts/. Run: python tools/bench_charts.py
+
+Bars are sorted best first. NoirEngine gets the accent color, every other
+engine a muted color that stays the same in every chart. A metric whose
+values span more than 10x uses a log axis, and says so. Backgrounds are
+transparent and text is mid-gray, so the charts read on GitHub's light
+and dark themes alike."""
+import json
+import math
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "docs", "bench", "results.json")
+OUT = os.path.join(ROOT, "docs", "bench", "charts")
+
+ACCENT = "#f2711c"
+MUTED = ["#5b8fb9", "#8a7fb8", "#5fa58a", "#b58d5a", "#a86a8a", "#7a8c99", "#9aa25a", "#6a9aa8"]
+TEXT = "#8b949e"
+GRID = "#8b949e"
+
+
+def fmt(v):
+    if v >= 1000 and v == int(v):
+        return f"{int(v):,}"
+    if v >= 100:
+        return f"{v:,.0f}"
+    if v >= 10:
+        return f"{v:.1f}".rstrip("0").rstrip(".")
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def chart(metric, engines, colors):
+    vals = [(k, v) for k, v in metric["values"].items() if isinstance(v, (int, float))]
+    missing = [k for k, v in metric["values"].items() if not isinstance(v, (int, float))]
+    lower = metric["better"] == "lower"
+    vals.sort(key=lambda kv: kv[1], reverse=not lower)
+    lo, hi = min(v for _, v in vals), max(v for _, v in vals)
+    log = lo > 0 and hi / lo > 10
+    left, width, bar, gap, top = 170, 460, 22, 8, 58
+    rows = len(vals) + len(missing)
+    height = top + rows * (bar + gap) + 34
+
+    def x(v):
+        if log:
+            a, b = math.log10(lo) - 0.3, math.log10(hi)
+            return left + max(4, (math.log10(v) - a) / (b - a) * width)
+        return left + max(2, v / hi * width)
+
+    unit = metric["unit"]
+    sub = f"{unit}, {'lower' if lower else 'higher'} is better" + (", log scale" if log else "")
+    s = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + width + 110}" height="{height}" '
+        f'viewBox="0 0 {left + width + 110} {height}" font-family="Segoe UI, Helvetica, Arial, sans-serif">',
+        f'<title>{esc(metric["title"])} ({esc(sub)})</title>',
+        f'<text x="10" y="22" font-size="16" font-weight="600" fill="{TEXT}">{esc(metric["title"])}</text>',
+        f'<text x="10" y="42" font-size="12" fill="{TEXT}">{esc(sub)}</text>',
+    ]
+    y = top
+    for k, v in vals:
+        name = engines[k]["name"]
+        weight = "700" if k == "noir" else "400"
+        s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" font-weight="{weight}" fill="{TEXT}">{esc(name)}</text>')
+        s.append(f'<rect x="{left}" y="{y}" width="{x(v) - left:.1f}" height="{bar}" rx="3" fill="{colors[k]}"/>')
+        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{weight}" fill="{TEXT}">{esc(fmt(v))}</text>')
+        y += bar + gap
+    for k in missing:
+        s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" fill="{TEXT}">{esc(engines[k]["name"])}</text>')
+        why = metric["values"][k] or "n/a"
+        s.append(f'<text x="{left + 6}" y="{y + bar * 0.7}" font-size="12" font-style="italic" fill="{TEXT}">{esc(str(why))}</text>')
+        y += bar + gap
+    s.append(f'<line x1="{left}" y1="{top - 4}" x2="{left}" y2="{y - gap + 4}" stroke="{GRID}" stroke-opacity="0.5"/>')
+    s.append("</svg>")
+    return "\n".join(s) + "\n"
+
+
+def main():
+    data = json.load(open(DATA, encoding="utf-8"))
+    engines = data["engines"]
+    colors, i = {}, 0
+    for k in engines:
+        if k == "noir":
+            colors[k] = ACCENT
+        else:
+            colors[k] = MUTED[i % len(MUTED)]
+            i += 1
+    os.makedirs(OUT, exist_ok=True)
+    made = []
+    for m in data["metrics"]:
+        if not any(isinstance(v, (int, float)) for v in m["values"].values()):
+            continue
+        path = os.path.join(OUT, f'{m["id"]}.svg')
+        open(path, "w", encoding="utf-8", newline="\n").write(chart(m, engines, colors))
+        made.append(m["id"])
+    print(f"{len(made)} charts in {os.path.relpath(OUT, ROOT)}: {', '.join(made)}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

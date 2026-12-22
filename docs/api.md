@@ -11,7 +11,7 @@ This is the short version. Everything here is checked by tests in the repository
 | `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in while the game keeps running. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
-| `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See the README. |
+| `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
 | `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
 | `noir exam` | Prints the scorecard. |

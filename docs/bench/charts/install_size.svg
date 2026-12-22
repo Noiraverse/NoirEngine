@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="272" viewBox="0 0 740 272" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Install size (editor or toolchain) (GB, lower is better, log scale)</title>
+<text x="10" y="22" font-size="16" font-weight="600" fill="#8b949e">Install size (editor or toolchain)</text>
+<text x="10" y="42" font-size="12" fill="#8b949e">GB, lower is better, log scale</text>
+<text x="162" y="73.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Godot 4.8</text>
+<rect x="170" y="58" width="85.1" height="22" rx="3" fill="#5b8fb9"/>
+<text x="261.1" y="73.4" font-size="12" font-weight="400" fill="#8b949e">1.5</text>
+<text x="162" y="103.4" font-size="13" text-anchor="end" font-weight="700" fill="#8b949e">NoirEngine v0.0.99</text>
+<rect x="170" y="88" width="108.3" height="22" rx="3" fill="#f2711c"/>
+<text x="284.3" y="103.4" font-size="12" font-weight="700" fill="#8b949e">1.81</text>
+<text x="162" y="133.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Fyrox 1.0.1</text>
+<rect x="170" y="118" width="108.3" height="22" rx="3" fill="#5fa58a"/>
+<text x="284.3" y="133.4" font-size="12" font-weight="400" fill="#8b949e">1.81</text>
+<text x="162" y="163.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Bevy 0.20.1</text>
+<rect x="170" y="148" width="109.7" height="22" rx="3" fill="#8a7fb8"/>
+<text x="285.7" y="163.4" font-size="12" font-weight="400" fill="#8b949e">1.83</text>
+<text x="162" y="193.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Unity 6.7 (6000.7.1f1)</text>
+<rect x="170" y="178" width="363.9" height="22" rx="3" fill="#b58d5a"/>
+<text x="539.9" y="193.4" font-size="12" font-weight="400" fill="#8b949e">14.4</text>
+<text x="162" y="223.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Unreal 5.9.0</text>
+<rect x="170" y="208" width="460.0" height="22" rx="3" fill="#a86a8a"/>
+<text x="636.0" y="223.4" font-size="12" font-weight="400" fill="#8b949e">31.4</text>
+<line x1="170" y1="54" x2="170" y2="234" stroke="#8b949e" stroke-opacity="0.5"/>
+</svg>

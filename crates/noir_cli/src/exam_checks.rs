@@ -4802,7 +4802,7 @@ const DOCUMENTED_CRATES: [&str; 6] = [
 
 /// Every public item has docs: each library crate root denies
 /// `missing_docs`, so a build with an undocumented item fails. And the
-/// API guides (docs/api*.md, and the README's control-channel table that
+/// API guides (docs/api*.md, and the control-channel table in docs/guide.md that
 /// api.md points to) name every scene component, CLI command and
 /// control-channel command.
 pub fn agent_docs(ctx: &Ctx, _: &str) -> Outcome {
@@ -4822,7 +4822,7 @@ pub fn agent_docs(ctx: &Ctx, _: &str) -> Outcome {
         "docs/api-2d.md",
         "docs/api-3d.md",
         "docs/api-input.md",
-        "README.md",
+        "docs/guide.md",
     ] {
         match std::fs::read_to_string(root.join(f)) {
             Ok(s) => guide += &s,
