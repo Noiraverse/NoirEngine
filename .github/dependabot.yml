@@ -11,6 +11,9 @@ updates:
       - dependency-name: "noira"
       # Noira names the same exact version, and another one may round sin and cos differently.
       - dependency-name: "libm"
+      # Bincode is no longer maintained, and 3.0.0 is only a notice that stops the build.
+      - dependency-name: "bincode"
+        versions: [">=3"]
     groups:
       # On its own, because a new Rapier can change how recorded games play out.
       rapier:

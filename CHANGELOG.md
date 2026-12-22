@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.168
+
+- Dependabot no longer suggests bincode 3.0.0, which is only a notice that bincode is no longer maintained and does not build.
+
 ## v0.0.167
 
 - Dependabot now also keeps the GitHub Actions up to date, and looks once a month instead of every week. It leaves Noira and libm alone, because recorded games depend on their exact versions.
