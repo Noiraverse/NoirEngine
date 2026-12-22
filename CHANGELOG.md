@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.172
+
+- Sprites go to the graphics card the way they did before v0.0.171. The reused upload memory saved nothing on a Radeon Pro WX 2100 or an Intel UHD 770, so it's gone again.
+
 ## v0.0.171
 
 - On the desktop, sprites go to the graphics card through memory that is used again every frame. Handing over 10,000 of them takes about 0.022 ms of processor time where it took 0.036, measured on a cloud machine without a graphics card. The web version hands them over as before.
