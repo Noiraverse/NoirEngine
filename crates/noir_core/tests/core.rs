@@ -168,3 +168,10 @@ fn two_components_with_one_name_are_refused() {
     }
     noir_core::scene::Registry::new().register::<Position>();
 }
+
+#[test]
+fn the_prelude_has_angle() {
+    // NEW-1: games that rotate things had to import Angle on their own.
+    use noir_core::prelude::*;
+    assert_eq!(Angle(1.0).0, 1.0);
+}

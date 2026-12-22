@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.127
+
+- `Angle` is in the prelude with the other built-in components, so `use noir_core::prelude::*;` is enough to rotate things (NEW-1).
+- A replay may ask for at most 10,000,000 frames, about 46 hours at 60 fps. A file asking for more is refused when it loads, instead of keeping a run going for years (SEC-5).
+
 ## v0.0.126
 
 Fixes for saves, menus, particles and sound requests. State hashes and replays don't change.

@@ -57,7 +57,7 @@ pub use world::{Component, Entity, World};
 /// Everything a game crate usually needs: `use noir_core::prelude::*;`.
 pub mod prelude {
     pub use crate::audio::{play, play_music};
-    pub use crate::components::{Animation, Image, Name, Position, Sprite, Text, Velocity};
+    pub use crate::components::{Angle, Animation, Image, Name, Position, Sprite, Text, Velocity};
     pub use crate::input::{Input, Move};
     pub use crate::math;
     pub use crate::scene::{find, set_text};

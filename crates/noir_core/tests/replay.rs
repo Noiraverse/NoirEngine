@@ -186,3 +186,17 @@ fn checkpoints_off_the_grid_are_refused() {
     }
     assert!(Replay::parse(&format!("{base}checkpoint 120 0000000000000000\n")).is_ok());
 }
+
+#[test]
+fn huge_frame_counts_are_refused() {
+    // SEC-5: a replay with no limit on its length could keep a run going for years.
+    let err =
+        Replay::parse("noir-replay 1\nseed 0\nframes 18446744073709551615\ncheckpoint_every 60\n")
+            .unwrap_err();
+    assert!(err.contains("at most"), "{err}");
+    let most = format!(
+        "noir-replay 1\nseed 0\nframes {}\ncheckpoint_every 60\n",
+        replay::MAX_FRAMES
+    );
+    assert!(Replay::parse(&most).is_ok());
+}

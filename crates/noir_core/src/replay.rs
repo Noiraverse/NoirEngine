@@ -25,6 +25,9 @@ pub const HEADER: &str = "noir-replay 1";
 /// Checkpoint spacing used when a file or caller gives none.
 pub const DEFAULT_CHECKPOINT_EVERY: u64 = 60;
 
+/// The longest run a replay may ask for, so a bad file can't keep a run going for years (SEC-5).
+pub const MAX_FRAMES: u64 = 10_000_000;
+
 /// A parsed replay file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replay {
@@ -85,7 +88,13 @@ impl Replay {
                 }
                 "frames" => {
                     expect_len(2, "frames N")?;
-                    frames = Some(num(1, "a frame count")?);
+                    let n_frames = num(1, "a frame count")?;
+                    if n_frames > MAX_FRAMES {
+                        return Err(format!(
+                            "line {n}: frames {n_frames} is too long; a replay has at most {MAX_FRAMES} frames (about 46 hours at 60 fps)."
+                        ));
+                    }
+                    frames = Some(n_frames);
                 }
                 "checkpoint_every" => {
                     expect_len(2, "checkpoint_every N")?;
