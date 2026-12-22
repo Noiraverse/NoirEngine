@@ -2,9 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.101
+
+The repository no longer carries the maintainer's local tool settings. The engine doesn't use them, and nothing changes for games.
+
 ## v0.0.100
 
-The docs match the engine again. The README gives both recent exam scores with their versions, names the packages a Linux build needs (`libudev-dev` was missing), and links to a new list of known issues. The engine comparison no longer says there is no audio or UI, and it says which versions its numbers come from. Paths from the development PC are gone from the Rattle README and the Claude Code settings.
+The docs match the engine again. The README gives both recent exam scores with their versions, names the packages a Linux build needs (`libudev-dev` was missing), and links to a new list of known issues. The engine comparison no longer says there is no audio or UI, and it says which versions its numbers come from. Paths from the development PC are gone from the Rattle README and the development settings.
 
 ## v0.0.99
 
