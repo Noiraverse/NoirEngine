@@ -37,14 +37,7 @@ pub fn horde(world: &mut World) {
 
     grid.fill(&at, &enemies.has);
     grid.dead.clear();
-    for slot in slots(&shots.has) {
-        grid.hit(at.data[slot], &mut enemies.data);
-        let shot = &mut shots.data[slot];
-        shot.life -= 1.0;
-        if shot.life <= 0.0 {
-            grid.dead.push(slot);
-        }
-    }
+    grid.hit_all(&at, &mut shots, &mut enemies.data);
     let spent = grid.dead.len();
     for slot in slots(&enemies.has) {
         if enemies.data[slot].hp <= 0.0 {
@@ -142,65 +135,168 @@ fn walk_all(to: Position, at: &Rows<Position>, enemies: &Rows<Enemy>, v: &mut Ro
     }
 }
 
-/// Squares along each side of the grid. Places outside wrap around it.
-const SIDE: usize = 256;
+/// Squares across and down, with an empty border so that a square's neighbors
+/// always exist. Things outside count as in the nearest square.
+const WIDE: usize = 202;
+const HIGH: usize = 115;
 
 /// The enemies by the square they're in: those of square `s` are
-/// `items[starts[s]..starts[s + 1]]`.
+/// `starts[s]..starts[s + 1]` in the lists. Squares next to each other in a
+/// row are next to each other here, so three of them are one run.
 #[derive(Default)]
 struct Grid {
     starts: Vec<u32>,
-    /// Where each enemy is, and its slot.
-    items: Vec<(f32, f32, u32)>,
-    squares: Vec<u16>,
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+    slots: Vec<u32>,
+    squares: Vec<u32>,
     /// The slots of what dies this frame: shots, then enemies.
     dead: Vec<usize>,
 }
 
-fn square(x: f32, y: f32) -> (usize, usize) {
-    let place = |v: f32| (v / REACH).floor() as i32 as usize % SIDE;
-    (place(x), place(y))
+#[inline(always)]
+fn square(p: Position) -> usize {
+    let place = |v: f32, last: f32| (v * (1.0 / REACH) + 1.0).max(1.0).min(last) as i32;
+    (place(p.y, HIGH as f32 - 2.0) * WIDE as i32 + place(p.x, WIDE as f32 - 2.0)) as usize
 }
 
 impl Grid {
     fn fill(&mut self, at: &Rows<Position>, has: &[u64]) {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            #[target_feature(enable = "avx2,bmi1,popcnt")]
+            fn wide(grid: &mut Grid, at: &Rows<Position>, has: &[u64]) {
+                grid.fill_all(at, has);
+            }
+            // SAFETY: the processor has AVX2, and every such processor has the others.
+            return unsafe { wide(self, at, has) };
+        }
+        self.fill_all(at, has);
+    }
+
+    #[inline(always)]
+    fn fill_all(&mut self, at: &Rows<Position>, has: &[u64]) {
         self.starts.clear();
-        self.starts.resize(SIDE * SIDE + 1, 0);
-        self.squares.clear();
-        for slot in slots(has) {
-            let (x, y) = square(at.data[slot].x, at.data[slot].y);
-            let s = y * SIDE + x;
-            self.squares.push(s as u16);
-            self.starts[s] += 1;
+        self.starts.resize(WIDE * HIGH + 1, 0);
+        // A square for every row, also those without an enemy: whole blocks are quicker.
+        self.squares.resize(has.len() * 64, 0);
+        let blocks = self.squares.as_chunks_mut::<64>().0.iter_mut();
+        for ((squares, at), &has) in blocks.zip(at.data.as_chunks::<64>().0).zip(has) {
+            if has == 0 {
+                continue;
+            }
+            for i in 0..64 {
+                squares[i] = square(at[i]) as u32;
+            }
+            for i in slots(&[has]) {
+                self.starts[squares[i] as usize] += 1;
+            }
         }
         let mut end = 0;
         for start in &mut self.starts {
             end += *start;
             *start = end;
         }
-        self.items.resize(self.squares.len(), (0.0, 0.0, 0));
-        for (slot, &s) in slots(has).zip(&self.squares) {
-            let place = &mut self.starts[usize::from(s)];
+        // Eight spare places, so that a run can be read eight at a time.
+        let len = end as usize + 8;
+        self.xs.resize(len, 0.0);
+        self.ys.resize(len, 0.0);
+        self.slots.resize(len, 0);
+        for slot in slots(has) {
+            let place = &mut self.starts[self.squares[slot] as usize];
             *place -= 1;
-            let p = at.data[slot];
-            self.items[*place as usize] = (p.x, p.y, slot as u32);
+            let i = *place as usize;
+            self.xs[i] = at.data[slot].x;
+            self.ys[i] = at.data[slot].y;
+            self.slots[i] = slot as u32;
         }
     }
 
-    /// Hurts every enemy near `shot`.
-    fn hit(&self, shot: Position, enemies: &mut [Enemy]) {
-        let (x, y) = square(shot.x, shot.y);
-        for y in [y + SIDE - 1, y, y + 1] {
-            for x in [x + SIDE - 1, x, x + 1] {
-                let s = y % SIDE * SIDE + x % SIDE;
-                let (from, to) = (self.starts[s] as usize, self.starts[s + 1] as usize);
-                for &(ex, ey, slot) in &self.items[from..to] {
-                    let (dx, dy) = (ex - shot.x, ey - shot.y);
-                    if dx * dx + dy * dy < REACH * REACH {
+    /// Lets every shot hurt what is near it, and lists the spent ones.
+    fn hit_all(&mut self, at: &Rows<Position>, shots: &mut Rows<Shot>, enemies: &mut [Enemy]) {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            #[target_feature(enable = "avx2,bmi1,popcnt")]
+            fn wide(
+                grid: &mut Grid,
+                at: &Rows<Position>,
+                shots: &mut Rows<Shot>,
+                enemies: &mut [Enemy],
+            ) {
+                grid.each_shot(at, shots, enemies, |xs, ys, shot| near_wide(xs, ys, shot));
+            }
+            // SAFETY: the processor has AVX2, and every such processor has the others.
+            return unsafe { wide(self, at, shots, enemies) };
+        }
+        self.each_shot(at, shots, enemies, near);
+    }
+
+    #[inline(always)]
+    fn each_shot(
+        &mut self,
+        at: &Rows<Position>,
+        shots: &mut Rows<Shot>,
+        enemies: &mut [Enemy],
+        near: impl Fn(&[f32; 8], &[f32; 8], Position) -> u32,
+    ) {
+        for slot in slots(&shots.has) {
+            let at = at.data[slot];
+            let s = square(at);
+            for s in [s - WIDE - 1, s - 1, s + WIDE - 1] {
+                let (mut from, to) = (self.starts[s] as usize, self.starts[s + 3] as usize);
+                while from < to {
+                    let xs = self.xs[from..].first_chunk().expect("eight spare places");
+                    let ys = self.ys[from..].first_chunk().expect("eight spare places");
+                    let mut hits = near(xs, ys, at) & (0xff >> (8 - (to - from).min(8)));
+                    while hits != 0 {
+                        let slot = self.slots[from + hits.trailing_zeros() as usize];
                         enemies[slot as usize].hp -= 1.0;
+                        hits &= hits - 1;
                     }
+                    from += 8;
                 }
             }
+            let shot = &mut shots.data[slot];
+            shot.life -= 1.0;
+            if shot.life <= 0.0 {
+                self.dead.push(slot);
+            }
         }
+    }
+}
+
+/// Which of eight enemies are near `shot`, one bit for each.
+fn near(xs: &[f32; 8], ys: &[f32; 8], shot: Position) -> u32 {
+    (0..8).fold(0, |bits, i| {
+        let (dx, dy) = (xs[i] - shot.x, ys[i] - shot.y);
+        bits | u32::from(dx * dx + dy * dy < REACH * REACH) << i
+    })
+}
+
+/// [`near`] with AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[inline]
+fn near_wide(xs: &[f32; 8], ys: &[f32; 8], shot: Position) -> u32 {
+    use std::arch::x86_64::*;
+    // SAFETY: both hold eight numbers.
+    let (xs, ys) = unsafe { (_mm256_loadu_ps(xs.as_ptr()), _mm256_loadu_ps(ys.as_ptr())) };
+    let dx = _mm256_sub_ps(xs, _mm256_set1_ps(shot.x));
+    let dy = _mm256_sub_ps(ys, _mm256_set1_ps(shot.y));
+    let d = _mm256_add_ps(_mm256_mul_ps(dx, dx), _mm256_mul_ps(dy, dy));
+    let reach = _mm256_set1_ps(REACH * REACH);
+    _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_LT_OQ>(d, reach)) as u32
+}
+
+#[test]
+fn both_ways_find_the_same() {
+    let xs = [0.0, 7.9, 8.0, -7.9, 5.6, 5.7, 100.0, 3.0];
+    let ys = [0.0, 0.0, 0.0, 0.0, 5.6, 5.7, 0.0, -7.5];
+    let shot = Position { x: 0.0, y: 0.0 };
+    assert_eq!(near(&xs, &ys, shot), 0b0001_1011);
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: the processor has AVX2.
+        assert_eq!(unsafe { near_wide(&xs, &ys, shot) }, 0b0001_1011);
     }
 }

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.163
+
+- The benchmark of Noira against Rust now has better Rust versions, and its results are corrected. On a Windows PC with 10,000 enemies, Noira's rules are about 7 times faster than ordinary Rust in one game and 1.6 times faster in the other. Rust tuned by hand is the fastest in both. The page said before that Noira was 5 to 20 times faster than ordinary Rust and level with tuned Rust.
+
 ## v0.0.162
 
 - A game's Noira rules can be called `main.na`, `main.noi` or `main.noira`. `main.na` is now the usual name, and the examples use it. If a folder has more than one, the game plays by the first of them in that order, and `noir` warns about the one it ignores. Games with a `main.noira` work as before.
@@ -21,7 +25,7 @@ Each release of NoirEngine, newest first. Every commit to main is a release, and
 
 ## v0.0.159
 
-- A benchmark of Noira against Rust in the engine, in `bench/noira`: two games with 10,000 enemies, each written in Noira, in ordinary Rust and in tuned Rust. All three end in the same state. The Noira rules take about as long as the tuned Rust ones, and 5 to 20 times less than the ordinary ones. `python tools/bench_noira.py` runs it.
+- A benchmark of Noira against Rust in the engine, in `bench/noira`: two games with 10,000 enemies, each written in Noira, in ordinary Rust and in tuned Rust. All three end in the same state. (The first results were too kind to Noira. v0.0.163 corrects them.) `python tools/bench_noira.py` runs it.
 
 ## v0.0.158
 

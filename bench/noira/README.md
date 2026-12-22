@@ -13,21 +13,27 @@ python tools/bench_noira.py --window    # whole frames too, drawn in a window
 
 ## Results
 
-Milliseconds a frame for the rules alone, the median of 7 rounds of 600 frames. Lower is better.
+Milliseconds a frame for the rules alone. Lower is better.
 
-| Game | Noira | Rust | Rust, tuned |
-|---|---|---|---|
-| chase | 0.018 | 0.402 | 0.015 |
-| horde | 0.487 | 2.603 | 0.575 |
+| Game | Computer | Noira | Rust | Rust, tuned |
+|---|---|---|---|---|
+| chase | Windows PC | 0.007 | 0.05 | 0.005 |
+| horde | Windows PC | 0.20 | 0.32 | 0.14 |
+| chase | Linux cloud machine | 0.013 | 0.091 | 0.010 |
+| horde | Linux cloud machine | 0.426 | 0.649 | 0.281 |
 
-These are from a shared Linux cloud machine whose speed changes from minute to minute, so read them as rough: rounds of the same game differ by up to a factor of two. The gap between Noira and ordinary Rust is far larger than that. The one between Noira and tuned Rust isn't, so call those two equal.
+Noira is about 7 times faster than ordinary Rust in chase, and about 1.6 times faster in horde. Tuned Rust is the fastest in both.
+
+The Linux numbers are the median of 7 rounds of 600 frames on a shared machine whose speed changes over the day. The gaps were larger than the spread between rounds.
+
+The first version of this page said that Noira was 5 to 20 times faster than ordinary Rust and level with tuned Rust. The Rust versions could be written better, and these are the better ones.
 
 ## What is compared
 
 - **Noira** is `main.na`, exported with `noir export`. `noir run` reads the rules line by line instead, which is far slower, and this doesn't measure it.
-- **Rust** (`rust/src/plain.rs`) lists the entities and then reads and changes their components one by one. Its grid of enemies is a `HashMap`.
-- **Rust, tuned** (`rust/src/tuned.rs`) borrows whole component arrays, works on 64 entities at a time with AVX2, and keeps its grid in flat lists. It is twice as long as the ordinary version, and it has one `unsafe` call.
+- **Rust** (`rust/src/plain.rs`) uses the fast loops that the engine's docs name, `join` and `join_mut`, and keeps enemies in a plain grid of lists. It has no `unsafe` code.
+- **Rust, tuned** (`rust/src/tuned.rs`) borrows whole component arrays, works on many entities at a time with AVX2, and keeps its grid in flat lists. It is more than twice as long as the ordinary version and has some `unsafe` code. On a processor without AVX2 it does the same work with ordinary code, and ends in the same state.
 
-Noira does what the tuned version does, by itself. That is where its lead over ordinary Rust comes from, not from Rust being slow. All of them use the same engine, so moving, drawing and everything else takes the same time.
+Noira borrows whole arrays and uses AVX2 as the tuned version does, by itself. That is where its lead over ordinary Rust comes from, not from Rust being slow. All of them use the same engine, so moving, drawing and everything else takes the same time.
 
 With `--window`, every drawn frame plays one step. `step` is the whole step with the rules in it, `prepare` lists what to draw, `draw` hands it to the graphics card's driver, `submit` waits for the card if it's behind, and `frame` is the median time from one shown frame to the next.

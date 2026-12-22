@@ -1,7 +1,5 @@
-//! The games as the engine's docs teach it: list the entities, then read and
-//! change their components one by one.
-
-use std::collections::HashMap;
+//! The ordinary version again, still without `unsafe` or whole arrays, but
+//! with the faster calls the docs name and a flat grid instead of a `HashMap`.
 
 use noir_core::prelude::*;
 use noir_physics::arcade::count;
@@ -33,17 +31,19 @@ pub fn horde(world: &mut World) {
             spent += 1;
         }
     }
-    let mut kills = 0;
-    for e in world.entities_with::<Enemy>() {
-        if world.get::<Enemy>(e).is_some_and(|enemy| enemy.hp <= 0.0) {
-            world.despawn(e);
-            kills += 1;
+    let mut dead = Vec::new();
+    world.view::<Enemy>().for_each(|e, enemy| {
+        if enemy.hp <= 0.0 {
+            dead.push(e);
         }
+    });
+    for &e in &dead {
+        world.despawn(e);
     }
-    if kills > 0 {
-        count(world, "score", kills as f32);
+    if !dead.is_empty() {
+        count(world, "score", dead.len() as f32);
     }
-    for _ in 0..kills {
+    for _ in &dead {
         spawn_enemy(world);
     }
     for _ in 0..spent {
@@ -54,48 +54,73 @@ pub fn horde(world: &mut World) {
 /// Turns every enemy toward the player.
 fn walk(world: &mut World) {
     let to = player(world);
-    for e in world.entities_with::<Enemy>() {
-        let (Some(enemy), Some(at)) = (world.get::<Enemy>(e), world.get::<Position>(e)) else {
-            continue;
-        };
+    let mut speeds = Vec::new();
+    world.join::<Enemy, Position>(|_, enemy, at| {
+        let at = at.copied().unwrap_or(to);
         let (dx, dy) = (to.x - at.x, to.y - at.y);
         let far = (dx * dx + dy * dy).sqrt();
-        let v = if far > 4.0 {
+        speeds.push(if far > 4.0 {
             Velocity {
                 x: dx / far * enemy.speed,
                 y: dy / far * enemy.speed,
             }
         } else {
             Velocity { x: 0.0, y: 0.0 }
-        };
-        world.insert(e, v);
-    }
+        });
+    });
+    let mut speeds = speeds.into_iter();
+    world.join_mut::<Enemy, Velocity>(|_, _, v| {
+        if let Some(speed) = speeds.next() {
+            *v = speed;
+        }
+    });
 }
 
-/// Hurts every enemy near a shot. Enemies go in a grid first, so each shot
-/// only looks at the squares around it.
+/// Squares across and down. Things outside count as in the nearest one.
+const WIDE: usize = 200;
+const HIGH: usize = 113;
+
+fn square(p: &Position) -> (usize, usize) {
+    let place = |v: f32, last: usize| ((v / REACH) as usize).min(last);
+    (place(p.x, WIDE - 1), place(p.y, HIGH - 1))
+}
+
+/// The enemies in each square, kept so that its memory is used again.
+#[derive(Default)]
+struct Grid(Vec<Vec<(usize, Position)>>);
+
+/// Hurts every enemy near a shot.
 fn hit(world: &mut World) {
-    let square = |p: &Position| ((p.x / REACH).floor() as i32, (p.y / REACH).floor() as i32);
-    let mut grid: HashMap<(i32, i32), Vec<(Entity, Position)>> = HashMap::new();
-    for e in world.entities_with::<Enemy>() {
-        if let Some(p) = world.get::<Position>(e) {
-            grid.entry(square(p)).or_default().push((e, *p));
+    let mut grid = world.remove_resource::<Grid>().unwrap_or_default().0;
+    grid.resize(WIDE * HIGH, Vec::new());
+    grid.iter_mut().for_each(Vec::clear);
+    let mut hits = Vec::new();
+    world.join::<Enemy, Position>(|_, _, at| {
+        if let Some(at) = at {
+            let (x, y) = square(at);
+            grid[y * WIDE + x].push((hits.len(), *at));
         }
-    }
-    for e in world.entities_with::<Shot>() {
-        let Some(&shot) = world.get::<Position>(e) else {
-            continue;
-        };
-        let (x, y) = square(&shot);
-        for near in (x - 1..=x + 1).flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y))) {
-            for (enemy, at) in grid.get(&near).into_iter().flatten() {
-                let (dx, dy) = (at.x - shot.x, at.y - shot.y);
-                if dx * dx + dy * dy < REACH * REACH
-                    && let Some(enemy) = world.get_mut::<Enemy>(*enemy)
-                {
-                    enemy.hp -= 1.0;
+        hits.push(0);
+    });
+    world.join::<Shot, Position>(|_, _, shot| {
+        let Some(shot) = shot else { return };
+        let (x, y) = square(shot);
+        for y in y.saturating_sub(1)..=(y + 1).min(HIGH - 1) {
+            for x in x.saturating_sub(1)..=(x + 1).min(WIDE - 1) {
+                for (i, at) in &grid[y * WIDE + x] {
+                    let (dx, dy) = (at.x - shot.x, at.y - shot.y);
+                    if dx * dx + dy * dy < REACH * REACH {
+                        hits[*i] += 1;
+                    }
                 }
             }
         }
-    }
+    });
+    world.insert_resource(Grid(grid));
+    let mut hits = hits.into_iter();
+    world.join_mut::<Position, Enemy>(|_, _, enemy| {
+        for _ in 0..hits.next().unwrap_or(0) {
+            enemy.hp -= 1.0;
+        }
+    });
 }
