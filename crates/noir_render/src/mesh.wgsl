@@ -30,6 +30,9 @@ struct Globals {
     sky_ground: vec4<f32>,
     // Spherical-harmonic irradiance from the sky (sky.rs).
     sh: array<vec4<f32>, 9>,
+    // What each color byte is in linear light, 4 to a row, then as alpha.
+    // One array, because WebGL2 has no arrays of arrays.
+    tones: array<vec4<f32>, 128>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -139,6 +142,10 @@ struct Out {
     @location(7) @interpolate(flat) own_mr: vec2<f32>,
 };
 
+fn tone(table: u32, byte: u32) -> f32 {
+    return g.tones[table * 64u + byte / 4u][byte % 4u];
+}
+
 @vertex
 fn vs_main(v: In) -> Out {
     return vertex(v, v.pos, v.normal);
@@ -157,16 +164,18 @@ fn vs_skinned(v: In, s: SkinIn) -> Out {
 fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {
     // Built here rather than on the CPU: 100,000 matrices a frame is GPU work.
     let r = rotation(v.rot);
-    let world = r * (pos * v.axes * v.at.w) + v.at.xyz;
+    let world = r * (pos * v.scale) + v.at;
     var out: Out;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     // Each axis times the other two scales is dividing by its own, up to
     // scale, but a flat mesh (scale 0) doesn't divide by zero. That keeps
     // normals square to stretched faces.
-    let s = v.axes;
-    let flip = select(1.0, -1.0, s.x * s.y * s.z * v.at.w < 0.0);
+    let s = v.scale;
+    let flip = select(1.0, -1.0, s.x * s.y * s.z < 0.0);
     out.normal = r * (normal * s.yzx * s.zxy) * flip;
-    out.color = vec4<f32>(v.color.rgb * v.tint.rgb, v.color.a);
+    let c = v.color;
+    let linear = vec3<f32>(tone(0u, c.r), tone(0u, c.g), tone(0u, c.b));
+    out.color = vec4<f32>(linear * v.tint.rgb, tone(1u, c.a));
     out.alpha = v.tint.a;
     out.cutoff = v.cutoff;
     out.world = world;

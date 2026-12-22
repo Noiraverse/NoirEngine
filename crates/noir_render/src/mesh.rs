@@ -32,8 +32,8 @@ pub struct MeshInstance {
     pub axes: [f32; 3],
     /// Yaw, pitch and roll in radians, applied in that order.
     pub rot: [f32; 3],
-    /// Linear RGBA.
-    pub color: [f32; 4],
+    /// sRGB with straight alpha.
+    pub color: [u8; 4],
     /// Metallic and roughness; below 0 uses the mesh's own.
     pub pbr: [f32; 2],
     /// Index into [`Frame3d::poses`] for a skinned model, or `u32::MAX`.
@@ -130,11 +130,14 @@ pub(crate) struct SkinVertex {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Instance {
-    at: [f32; 4],
-    axes: [f32; 3],
+    at: [f32; 3],
+    /// Along the mesh's own x, y and z, with the uniform scale in it.
+    scale: [f32; 3],
     rot: [f32; 3],
-    color: [f32; 4],
-    pbr: [f32; 2],
+    /// sRGB; the shader looks it up in [`Globals::tones`].
+    color: [u8; 4],
+    /// -32767..32767 for -1..1.
+    pbr: [i16; 2],
     /// First of this instance's joint matrices, or `u32::MAX`.
     joint_base: u32,
 }
@@ -174,6 +177,8 @@ struct Globals {
     sky_horizon: [f32; 4],
     sky_ground: [f32; 4],
     sh: [[f32; 4]; 9],
+    /// What each color byte is in linear light, 4 to a row, then as alpha.
+    tones: [[[f32; 4]; 64]; 2],
 }
 
 struct GpuMesh {
@@ -253,6 +258,8 @@ pub(crate) struct MeshPass {
     /// One layer view, uniform buffer and bind group per cascade.
     cascades: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
     globals: wgpu::Buffer,
+    /// See [`Globals::tones`].
+    tones: [[[f32; 4]; 64]; 2],
     group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: u64,
@@ -523,6 +530,14 @@ impl MeshPass {
             sky_image: None,
             sky_light: None,
             globals,
+            tones: {
+                let tones = |channel: usize| {
+                    std::array::from_fn(|row| {
+                        std::array::from_fn(|i| crate::linear([(row * 4 + i) as u8; 4])[channel])
+                    })
+                };
+                [tones(0), tones(3)]
+            },
             group,
             instances: instance_buffer(device, 256),
             capacity: 256,
@@ -622,6 +637,7 @@ impl MeshPass {
                     sky_horizon: [0.0; 4],
                     sky_ground: [0.0; 4],
                     sh: [[0.0; 4]; 9],
+                    tones: self.tones,
                 };
                 if let Some(sky) = &frame.sky {
                     let mode = if self.sky_image.as_ref().is_some_and(|(_, _, i)| i.is_some()) {
@@ -702,12 +718,13 @@ impl MeshPass {
                     }
                     base
                 });
+                let [x, y, z, scale] = i.at;
                 Instance {
-                    at: i.at,
-                    axes: i.axes,
+                    at: [x, y, z],
+                    scale: i.axes.map(|a| a * scale),
                     rot: i.rot,
                     color: i.color,
-                    pbr: i.pbr,
+                    pbr: i.pbr.map(|v| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16),
                     joint_base,
                 }
             }));
@@ -987,7 +1004,7 @@ impl MeshPass {
 impl MeshInstance {
     /// Whether it draws in the sorted, blended pass.
     fn see_through(&self) -> bool {
-        self.color[3] < 1.0
+        self.color[3] < 255
     }
 
     fn mirrored(&self) -> bool {
@@ -1122,7 +1139,7 @@ const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-    2 => Float32x4, 12 => Float32x3, 3 => Float32x3, 4 => Float32x4, 5 => Float32x2, 6 => Uint32
+    2 => Float32x3, 12 => Float32x3, 3 => Float32x3, 4 => Uint8x4, 5 => Snorm16x2, 6 => Uint32
 ];
 
 /// Mesh vertices, instances, and for skinned pipelines the joints and weights.

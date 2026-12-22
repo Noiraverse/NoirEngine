@@ -9,13 +9,12 @@ struct In {
     @location(11) uv: vec2<f32>,
     // glTF alpha mode: below 0 opaque, 0 blended, above 0 cut out below it.
     @location(13) cutoff: f32,
-    // Translation and uniform scale.
-    @location(2) at: vec4<f32>,
-    // Per-axis scale, on top of the uniform one.
-    @location(12) axes: vec3<f32>,
+    @location(2) at: vec3<f32>,
+    @location(12) scale: vec3<f32>,
     // Yaw, pitch and roll in radians.
     @location(3) rot: vec3<f32>,
-    @location(4) color: vec4<f32>,
+    // sRGB, 0 to 255.
+    @location(4) color: vec4<u32>,
     @location(5) pbr: vec2<f32>,
     // First of this instance's joint matrices, or 0xffffffff when not skinned.
     @location(6) joint_base: u32,

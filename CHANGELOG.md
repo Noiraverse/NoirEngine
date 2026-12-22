@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.175
+
+- Each 3D object takes 48 bytes on its way to the graphics card, where it took 68. Handing over 100,000 mixed shapes takes about half as much processor time on a cloud machine. In 37 test pictures, 347 of 13 million pixels changed, each by 1 of 255.
+
 ## v0.0.174
 
 - Rules that look for nearby things are about 200 times faster in `noir run`, with Noira 0.0.37. In a test with 10,000 enemies and 2,500 shots, they went from 2,276 to 11 ms a frame on a cloud machine, and the game ends in the same state. Exported games are about as fast as before.

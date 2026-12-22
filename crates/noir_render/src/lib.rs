@@ -824,7 +824,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             at: [t.x, t.y, t.z, t.scale],
             axes,
             rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
-            color: linear(m.color),
+            color: m.color,
             pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
             pose,
             shadow_only,
