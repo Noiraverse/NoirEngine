@@ -243,7 +243,7 @@ mod control {
             Client(BufReader::new(s.try_clone().unwrap()), s)
         }
         fn send(&mut self, req: &str) -> String {
-            writeln!(self.1, "{req}").unwrap();
+            self.1.write_all(format!("{req}\n").as_bytes()).unwrap();
             let mut line = String::new();
             self.0.read_line(&mut line).unwrap();
             line
@@ -260,6 +260,25 @@ mod control {
             assert!(reply.contains("\"ok\":true"), "quit {i}: {reply:?}");
             assert!(child.wait().unwrap().success());
         }
+    }
+
+    #[test]
+    fn replies_come_back_at_once() {
+        // On Linux a reply sent in two pieces took 40 ms, which made a bot that steps frame by frame crawl.
+        let dir = temp_dir("quick_replies");
+        let (mut child, addr) = start(&dir, &["run", "--headless", "--control", "127.0.0.1:0"]);
+        let mut c = Client::new(&addr);
+        let mut times: Vec<_> = (0..101)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                c.send(r#"{"cmd":"step","frames":1}"#);
+                t.elapsed()
+            })
+            .collect();
+        times.sort();
+        assert!(times[50].as_millis() < 20, "half took over {:?}", times[50]);
+        c.send(r#"{"cmd":"quit"}"#);
+        assert!(child.wait().unwrap().success());
     }
 
     #[test]

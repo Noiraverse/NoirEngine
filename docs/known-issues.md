@@ -17,7 +17,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Physics and replays
 
 - Bodies that start inside each other shoot apart, sometimes far enough to slide off the edge of a floor.
-- Tall 2D stacks settle into each other: 10 boxes lose about 2% of their height and 30 lose about 6%.
+- Tall 2D stacks settle into each other: 10 boxes lose about 2% of their height and 30 lose about 6%. Making contacts stiffer stops that, but then a pile of balls bursts apart when it lands.
 - A 2D kinematic body that moves further than its own thickness in one frame can pass through a dynamic one without pushing it.
 - A replay recorded while a scene reloads doesn't match when played back.
 

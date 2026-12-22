@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.121
+
+The control channel answers in under a millisecond. On Linux each request took about 44 ms, because a reply went out in two pieces and the second waited for the client to acknowledge the first. A bot that steps a game frame by frame now runs over 100 times faster.
+
+The known issues page says why tall stacks still sink a little (TEST-10). Contacts stiff enough to stop it make a pile of 500 balls burst apart, and 18 of them left the exam's pit.
+
 ## v0.0.120
 
 `core.cross_os`, `platform.linux` and `platform.macos` count a passing CI run. On another OS, the exam asks GitHub's public Actions API for the CI run of the commit that's checked out and reads its jobs: `test (ubuntu-latest)`, `test (macos-latest)` and `same hashes on every OS`. With uncommitted changes, no CI run for the commit, or a run still going, an item fails as not run, so an old green run can't stand in for new code. The gates skip `core.cross_os`, because CI only runs after a push.

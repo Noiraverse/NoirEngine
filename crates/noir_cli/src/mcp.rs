@@ -264,7 +264,8 @@ impl Mcp {
             .conn
             .as_mut()
             .ok_or("no game is running; call noir_launch (or noir_connect) first.")?;
-        if let Err(e) = writeln!(conn.writer, "{req}") {
+        // In one write, as control.rs does, so the end of the line isn't held back.
+        if let Err(e) = conn.writer.write_all(format!("{req}\n").as_bytes()) {
             self.disconnect();
             return Err(format!("lost the game: {e}"));
         }

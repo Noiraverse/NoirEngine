@@ -103,7 +103,9 @@ pub fn serve(listener: TcpListener, deliver: impl Fn(Incoming) -> bool + Send + 
                 } else {
                     ended()
                 };
-                if writeln!(writer, "{reply}").is_err() {
+                // One write, not `writeln!`'s two: the second would sit up to
+                // 40 ms waiting for the client to acknowledge the first.
+                if writer.write_all(format!("{reply}\n").as_bytes()).is_err() {
                     break;
                 }
                 let _ = wtx.send(());
