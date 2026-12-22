@@ -70,7 +70,7 @@ A run whose files changed can't be recorded, because no replay could play it aga
 noir export examples/flappy --out flappy-dist
 ```
 
-Exported rules play exactly like the ones `noir run` reads, frame for frame, and they are far faster. In a test with 10,000 enemies chasing the player, they take 0.014 ms a frame instead of about 11.
+Exported rules play exactly like the ones `noir run` reads, frame for frame, and they are far faster. In a test with 10,000 enemies chasing the player, they take about 0.02 ms a frame instead of 7.
 
 [A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.6 to 7 times faster than ordinary Rust there, and slower than Rust tuned by hand.
 
@@ -81,6 +81,7 @@ Two things differ from `noir run`:
 
 ## What doesn't work yet
 
-- `noir run` plays the rules line by line, so a game with thousands of moving things can be slow until you export it.
+- `noir run` plays the rules line by line, so a game with tens of thousands of moving things can be slow until you export it. With 10,000 enemies and 2,500 shots that hit the ones near them, the rules take about 11 ms of the 16.7 in a frame on a cloud machine.
+- `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
 - Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.

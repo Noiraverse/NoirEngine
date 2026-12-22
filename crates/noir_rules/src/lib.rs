@@ -40,6 +40,24 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     noira::find_files(&dir.join("main"))
 }
 
+/// What to tell someone who plays or exports `path`, a game folder or a file
+/// in one, if its Noira file is a program that runs once and not a game.
+pub fn not_a_game(path: &Path) -> Option<String> {
+    let dir = match path.is_dir() {
+        true => path,
+        false => path.parent()?,
+    };
+    let rules = find(dir).into_iter().next();
+    let file = [Some(path.to_path_buf()), rules]
+        .into_iter()
+        .flatten()
+        .find(|f| std::fs::read_to_string(f).is_ok_and(|text| noira::is_program(&text)))?;
+    Some(format!(
+        "`{0}` is a program and not a game, because it has `fn main()`. Build it with `noira build {0}`.",
+        file.display()
+    ))
+}
+
 /// The rules a world plays by.
 struct Program {
     rules: Rules,

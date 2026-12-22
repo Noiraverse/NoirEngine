@@ -1092,6 +1092,10 @@ fn export_game(args: &[String]) -> ExitCode {
             }
         ))
     });
+    if let Some(e) = noir_rules::not_a_game(&game) {
+        eprintln!("error: {e}");
+        return ExitCode::from(2);
+    }
     if platform != "desktop" {
         return match export_player(&game, &out, platform) {
             Ok(json) => {

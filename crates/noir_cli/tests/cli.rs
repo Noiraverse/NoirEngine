@@ -563,3 +563,26 @@ fn a_reader_that_stops_early_does_not_stop_the_result() {
     assert_eq!(child.wait().unwrap().code(), Some(0));
     assert!(result(&dir).starts_with("{\"status\":\"pass\""));
 }
+
+#[test]
+fn a_noira_program_is_not_run_or_exported_as_a_game() {
+    let dir = temp_dir("program");
+    fs::create_dir(dir.join("tool")).unwrap();
+    fs::write(dir.join("tool/main.na"), "fn main()\n  print(1)\n").unwrap();
+    let says = |args: &[&str]| {
+        let out = noir(&dir, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let text = String::from_utf8_lossy(&out.stderr).replace('\\', "/");
+        assert!(
+            text.contains("tool/main.na` is a program and not a game"),
+            "{args:?}: {text}"
+        );
+    };
+    says(&["run", "--headless", "--scene", "tool"]);
+    says(&["run", "--headless", "--scene", "tool/main.na"]);
+    says(&["export", "tool"]);
+    says(&["export", "tool", "--web"]);
+    fs::write(dir.join("tool/main.scene"), "noir-scene 1\n").unwrap();
+    says(&["run", "--headless", "--scene", "tool"]);
+    says(&["run", "--headless", "--scene", "tool/main.scene"]);
+}

@@ -131,6 +131,11 @@ fn read_scene_tried(
     seed: u64,
     tried: &mut Vec<PathBuf>,
 ) -> Result<(Content, World), String> {
+    // A game with its rules compiled in plays by those.
+    let compiled = noir_core::rules::compiled().is_some();
+    if let Some(e) = noir_rules::not_a_game(path).filter(|_| !compiled) {
+        return Err(e);
+    }
     let path = if path.is_dir() {
         path.join("main.scene")
     } else {
@@ -156,8 +161,6 @@ fn read_scene_tried(
             .map_err(|e| format!("cannot read it next to the scene ({e})"))
     };
     let other = other_game(dir);
-    // A game with its rules compiled in plays by those.
-    let compiled = noir_core::rules::compiled().is_some();
     let found = match compiled {
         true => Vec::new(),
         false => noir_rules::find(dir),
