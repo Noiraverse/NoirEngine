@@ -40,8 +40,43 @@ struct VertexOut {
     @location(3) lit: f32,
 };
 
+// Row 0 turns a color byte into linear light (x) and alpha (y). From row 1 on,
+// each texel is the texture rectangle of one look.
+@group(2) @binding(0) var table: texture_2d<f32>;
+
+struct Quad {
+    @location(0) pos: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    // sRGB bytes.
+    @location(2) color: vec4<u32>,
+    @location(3) angle: f32,
+    @location(4) look: u32,
+};
+
+@vertex
+fn vs_quad(@builtin(vertex_index) vertex: u32, quad: Quad) -> VertexOut {
+    let c = quad.color;
+    var inst: Instance;
+    inst.pos = quad.pos;
+    inst.size = quad.size;
+    inst.color = vec4<f32>(
+        textureLoad(table, vec2<u32>(c.r, 0u), 0).x,
+        textureLoad(table, vec2<u32>(c.g, 0u), 0).x,
+        textureLoad(table, vec2<u32>(c.b, 0u), 0).x,
+        textureLoad(table, vec2<u32>(c.a, 0u), 0).y,
+    );
+    inst.uv = textureLoad(table, vec2<u32>(quad.look % 256u, 1u + quad.look / 256u), 0);
+    inst.angle = quad.angle;
+    inst.lit = 1.0;
+    return place(vertex, inst);
+}
+
 @vertex
 fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
+    return place(vertex, inst);
+}
+
+fn place(vertex: u32, inst: Instance) -> VertexOut {
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
     let half = inst.size * 0.5;
     let d = corner * inst.size - half;

@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::BuildHasherDefault;
 use std::path::{Path, PathBuf};
 
 use bytemuck::{Pod, Zeroable};
@@ -23,10 +24,12 @@ mod gltf_check;
 mod gltf_mesh;
 mod mesh;
 mod post;
+mod quads;
 mod sky;
 pub mod ttf;
 pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource, Pose};
 pub use post::Post;
+pub use quads::{Look, Quad, Quads};
 pub use sky::Sky;
 pub use wgpu;
 
@@ -166,6 +169,8 @@ pub struct Frame {
     pub camera: Camera2d,
     /// Drawn in order; later sprites cover earlier ones.
     pub sprites: Vec<Sprite>,
+    /// The scene's own sprites, drawn between two of `sprites`.
+    pub quads: Quads,
     /// PNG files the sprites use; [`image_texture`] makes their ids.
     pub images: Vec<PathBuf>,
     /// TrueType glyphs the sprites use; see [`ttf::text_sprites`].
@@ -243,6 +248,7 @@ pub fn sample_frame(world: &World) -> Frame {
             view_size: [BOUNDS.0, BOUNDS.1],
         },
         sprites,
+        quads: Quads::default(),
         images: Vec::new(),
         glyphs: Vec::new(),
         scene3d: None,
@@ -436,60 +442,68 @@ pub fn scene_frame_fit(
         |a: &(f32, f32), b: &(f32, f32)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
     // Draw-order keys, only when some entity has a Layer.
     let mut keys: Vec<(f32, f32)> = Vec::new();
-    let first = sprites.len();
     let positions = world.view::<Position>();
     let anchors = world.view::<Anchor>();
     let pictures = world.view::<noir_core::components::Image>();
     let angles = world.view::<noir_core::components::Angle>();
-    // The texture of each image file seen so far, and the last one, since
-    // neighbors often share it. Joining and comparing paths for every sprite
-    // took most of a frame's list.
-    let mut textures: HashMap<&str, TextureId> = HashMap::new();
-    let mut last: Option<(&str, TextureId)> = None;
-    // An entity's sprite, `scale` times its size, centered on `at`.
-    let mut make = |e, s: &SpriteComponent, at: [f32; 2], scale: f32| {
-        let (w, h) = (s.w * scale, s.h * scale);
-        let mut sprite = Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color));
-        if let Some(img) = pictures.get(e).filter(|i| !i.file.is_empty()) {
-            let file = img.file.as_str();
-            let texture = match last {
-                Some((f, t)) if f == file => t,
-                _ => *textures
-                    .entry(file)
-                    .or_insert_with(|| image_in(&mut images, dir.join(file))),
-            };
-            last = Some((file, texture));
-            sprite.texture = Some(texture);
-            sprite.uv = img.uv();
-        }
-        if let Some(a) = angles.get(e) {
-            sprite.angle = a.0;
-        }
-        sprite
-    };
-    let drawn = world.query::<SpriteComponent>();
-    sprites.reserve(drawn.len());
-    for (e, s) in drawn {
-        let Some(p) = positions.get(e) else {
-            continue;
+    // What each sprite shows: an image file and a cell of it. Each is worked
+    // out once, and the last one is kept, since neighbors often share it.
+    let mut looks: Vec<Look> = vec![(None, [0.0, 0.0, 1.0, 1.0])];
+    let mut seen: HashMap<(&str, [u32; 3]), u32, BuildHasherDefault<quads::LookHasher>> =
+        HashMap::default();
+    let mut last: ((&str, [u32; 3]), u32) = (("", [0; 3]), 0);
+    let plain = pictures.is_empty();
+    let mut look = |looks: &mut Vec<Look>, e| {
+        let Some(img) = (!plain)
+            .then(|| pictures.get(e))
+            .flatten()
+            .filter(|i| !i.file.is_empty())
+        else {
+            return 0;
         };
-        if anchors.get(e).is_some() {
-            continue;
+        let key = (img.file.as_str(), [img.cols, img.rows, img.cell]);
+        if last.0 != key {
+            let at = *seen.entry(key).or_insert_with(|| {
+                let texture = image_in(&mut images, dir.join(&img.file));
+                looks.push((Some(texture), img.uv()));
+                looks.len() as u32 - 1
+            });
+            last = (key, at);
         }
-        let mut sprite = make(e, s, [p.x, p.y], 1.0);
-        sprite.lit = true;
+        last.1
+    };
+    let drawn = world.view::<SpriteComponent>();
+    let mut list: Vec<Quad> = Vec::with_capacity(drawn.len());
+    let (turned, pinned) = (!angles.is_empty(), !anchors.is_empty());
+    drawn.for_each(|e, s| {
+        let Some(p) = positions.get(e) else {
+            return;
+        };
+        if pinned && anchors.get(e).is_some() {
+            return;
+        }
         if layered {
             keys.push(key(e, p.y + s.h / 2.0));
         }
-        sprites.push(sprite);
-    }
+        list.push(Quad {
+            pos: [p.x - s.w / 2.0, p.y - s.h / 2.0],
+            size: [s.w, s.h],
+            color: s.color,
+            angle: if turned {
+                angles.get(e).map_or(0.0, |a| a.0)
+            } else {
+                0.0
+            },
+            look: look(&mut looks, e),
+        });
+    });
     if layered {
         // Stable, so equal keys keep entity order.
         let mut order: Vec<usize> = (0..keys.len()).collect();
         order.sort_by(|&a, &b| by_key(&keys[a], &keys[b]));
-        let drawn: Vec<Sprite> = sprites.drain(first..).collect();
-        sprites.extend(order.into_iter().map(|i| drawn[i]));
+        list = order.into_iter().map(|i| list[i]).collect();
     }
+    let at = sprites.len();
     // Particles draw over sprites, centred on their point.
     for (_, em) in world.query::<noir_core::particles::Emitter>() {
         let h = em.size / 2.0;
@@ -536,7 +550,15 @@ pub fn scene_frame_fit(
     }
     for (e, at) in anchored {
         if let Some(s) = world.get::<SpriteComponent>(e) {
-            sprites.push(make(e, s, at, scale));
+            let (w, h) = (s.w * scale, s.h * scale);
+            let shown = look(&mut looks, e);
+            let (texture, uv) = looks[shown as usize];
+            sprites.push(Sprite {
+                texture,
+                uv,
+                angle: angles.get(e).map_or(0.0, |a| a.0),
+                ..Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color))
+            });
         }
         if let Some(t) = world.get::<TextComponent>(e) {
             sprites.extend(text(t, at, scale, &mut glyphs));
@@ -546,6 +568,7 @@ pub fn scene_frame_fit(
         clear: linear(clear),
         camera,
         sprites,
+        quads: Quads { at, list, looks },
         images,
         glyphs,
         scene3d: scene3d(world, view, aspect, dir),
@@ -1141,6 +1164,7 @@ struct Instance {
 /// share a texture.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    quads: quads::QuadPass,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
@@ -1439,40 +1463,23 @@ impl Renderer {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprite"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32, 5 => Float32
-                    ],
-                })],
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32, 5 => Float32
+        ];
+        let pipeline = sprite_pipeline(
+            device,
+            &shader,
+            &layout,
+            "vs_main",
+            wgpu::VertexBufferLayout {
+                array_stride: size_of::<Instance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &attributes,
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+            format,
+        );
+        let groups = [&camera_layout, &texture_layout];
+        let quads = quads::QuadPass::new(device, queue, &shader, groups, format);
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
             size: size_of::<Globals2d>() as u64,
@@ -1503,6 +1510,7 @@ impl Renderer {
             batches_drawn: 0,
             scratch: Default::default(),
             pipeline,
+            quads,
             camera_buffer,
             camera_group,
             white: texture_group(device, queue, &texture_layout, &sampler, 1, 1, &[255; 4]),
@@ -1514,7 +1522,7 @@ impl Renderer {
             meshes: None,
             post: None,
             images: HashMap::new(),
-            instances: instance_buffer(device, capacity),
+            instances: instance_buffer(device, capacity * size_of::<Instance>() as u64),
             capacity,
         }
     }
@@ -1575,7 +1583,7 @@ impl Renderer {
             .map(|i| self.place(frame, i))
             .collect();
         for s in &frame.sprites {
-            let (bind, uv) = self.bind(frame, &places, s);
+            let (bind, uv) = self.bind(frame, &places, s.texture, s.uv);
             binds.push(bind);
             data.push(Instance {
                 pos: s.pos,
@@ -1589,11 +1597,19 @@ impl Renderer {
         let needed = data.len() as u64;
         if needed > self.capacity {
             self.capacity = needed.next_power_of_two();
-            self.instances = instance_buffer(device, self.capacity);
+            self.instances = instance_buffer(device, self.capacity * size_of::<Instance>() as u64);
         }
         if !data.is_empty() {
             queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
         }
+
+        let (looks, rects): (Vec<Bind>, Vec<[f32; 4]>) = frame
+            .quads
+            .looks
+            .iter()
+            .map(|(texture, uv)| self.bind(frame, &places, *texture, *uv))
+            .unzip();
+        self.quads.upload(device, queue, &frame.quads.list, rects);
 
         let [r, g, b, a] = frame.clear.map(f64::from);
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
@@ -1641,26 +1657,50 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_group, &[]);
-        pass.set_vertex_buffer(0, self.instances.slice(..));
-        let runs = batches(&binds);
-        self.batches_drawn = runs.len();
-        for (bind, range) in runs {
-            let group = match bind {
-                Bind::Atlas => &self.atlas.group,
-                Bind::White => &self.white,
-                Bind::Font => &self.font,
-                Bind::Own(i) => self.images[&frame.images[i]]
-                    .own
-                    .as_ref()
-                    .unwrap_or(&self.white),
-                Bind::Texture(i) => &self.textures[i],
-            };
-            pass.set_bind_group(1, group, &[]);
-            pass.draw(0..4, range);
+        let group = |bind| match bind {
+            Bind::Atlas => &self.atlas.group,
+            Bind::White => &self.white,
+            Bind::Font => &self.font,
+            Bind::Own(i) => self.images[&frame.images[i]]
+                .own
+                .as_ref()
+                .unwrap_or(&self.white),
+            Bind::Texture(i) => &self.textures[i],
+        };
+        // The scene's sprites draw between the sprites under and over them.
+        let (under, over) = binds.split_at(frame.quads.at.min(binds.len()));
+        let middle = under.len() as u32;
+        let scene = if frame.quads.list.is_empty() {
+            Vec::new()
+        } else {
+            frame.quads.runs(&looks)
+        };
+        let mut drawn = 0;
+        for (runs, first, quads) in [
+            (batches(under.iter().copied()), 0, false),
+            (scene, 0, true),
+            (batches(over.iter().copied()), middle, false),
+        ] {
+            if runs.is_empty() {
+                continue;
+            }
+            if quads {
+                pass.set_pipeline(&self.quads.pipeline);
+                pass.set_vertex_buffer(0, self.quads.buffer.slice(..));
+                pass.set_bind_group(2, &self.quads.table, &[]);
+            } else {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_vertex_buffer(0, self.instances.slice(..));
+            }
+            drawn += runs.len();
+            for (bind, range) in runs {
+                pass.set_bind_group(1, group(bind), &[]);
+                pass.draw(0..4, first + range.start..first + range.end);
+            }
         }
         drop(pass);
+        self.batches_drawn = drawn;
         self.scratch = (binds, data);
     }
 
@@ -1776,7 +1816,6 @@ impl Renderer {
         }
     }
 
-    /// The texture a sprite draws with and its uv in that texture.
     /// How `frame.images[i]` is drawn, and its rectangle if it's in the
     /// atlas. `None` if the file couldn't be read.
     fn place(&self, frame: &Frame, i: usize) -> Option<Place> {
@@ -1788,46 +1827,55 @@ impl Renderer {
         own.then_some((Bind::Own(i), None))
     }
 
-    fn bind(&self, frame: &Frame, places: &[Option<Place>], s: &Sprite) -> (Bind, [f32; 4]) {
+    /// The texture a sprite draws with and its uv in that texture.
+    fn bind(
+        &self,
+        frame: &Frame,
+        places: &[Option<Place>],
+        texture: Option<TextureId>,
+        uv: [f32; 4],
+    ) -> (Bind, [f32; 4]) {
         let white = match self.atlas.white {
             Some(w) => (Bind::Atlas, w),
             None => (Bind::White, [0.0, 0.0, 1.0, 1.0]),
         };
-        match s.texture {
+        match texture {
             None => white,
             Some(t) if (ttf::GLYPH_BASE..font::FONT_TEXTURE.0).contains(&t.0) => {
                 let key = frame.glyphs[t.0 - ttf::GLYPH_BASE].key();
                 match self.atlas.rects.get(&key) {
-                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, s.uv)),
+                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, uv)),
                     // shortcut: a glyph that didn't fit the full atlas draws as a box; give glyphs their own page if that happens.
                     None => white,
                 }
             }
             Some(font::FONT_TEXTURE) => match self.atlas.font {
-                Some(rect) => (Bind::Atlas, Atlas::remap(rect, s.uv)),
-                None => (Bind::Font, s.uv),
+                Some(rect) => (Bind::Atlas, Atlas::remap(rect, uv)),
+                None => (Bind::Font, uv),
             },
             Some(t) if t.0 >= IMAGE_BASE => {
                 match places[t.0 - IMAGE_BASE] {
-                    Some((bind, Some(rect))) => (bind, Atlas::remap(rect, s.uv)),
-                    Some((bind, None)) => (bind, s.uv),
+                    Some((bind, Some(rect))) => (bind, Atlas::remap(rect, uv)),
+                    Some((bind, None)) => (bind, uv),
                     // The file could not be read: a plain sprite.
                     None => white,
                 }
             }
-            Some(t) => (Bind::Texture(t.0), s.uv),
+            Some(t) => (Bind::Texture(t.0), uv),
         }
     }
 }
 
 /// Splits a list into runs of equal keys, keeping order.
-fn batches<K: PartialEq + Copy>(keys: &[K]) -> Vec<(K, std::ops::Range<u32>)> {
+fn batches<K: PartialEq + Copy>(
+    keys: impl IntoIterator<Item = K>,
+) -> Vec<(K, std::ops::Range<u32>)> {
     let mut out: Vec<(K, std::ops::Range<u32>)> = Vec::new();
-    for (i, k) in keys.iter().enumerate() {
+    for (i, k) in keys.into_iter().enumerate() {
         let i = i as u32;
         match out.last_mut() {
-            Some((t, range)) if t == k => range.end = i + 1,
-            _ => out.push((*k, i..i + 1)),
+            Some((t, range)) if *t == k => range.end = i + 1,
+            _ => out.push((k, i..i + 1)),
         }
     }
     out
@@ -1907,10 +1955,49 @@ fn bind_texture(
     })
 }
 
-fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
+/// A pipeline that draws one quad per instance with `sprite.wgsl`.
+fn sprite_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    vertex: &str,
+    instances: wgpu::VertexBufferLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(vertex),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers: &[Some(instances)],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("sprite instances"),
-        size: capacity * size_of::<Instance>() as u64,
+        size,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
@@ -2183,7 +2270,7 @@ mod tests {
     #[test]
     fn batches_keep_order_and_split_on_texture_change() {
         let (a, t) = (Bind::Atlas, Bind::Texture(0));
-        let got = batches(&[a, a, t, a]);
+        let got = batches([a, a, t, a]);
         assert_eq!(got, vec![(a, 0..2), (t, 2..3), (a, 3..4)]);
     }
 

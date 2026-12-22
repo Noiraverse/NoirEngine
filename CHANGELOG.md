@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.155
+
+- A scene's sprites go to the graphics card straight from the engine's storage, at 28 bytes each where they took 56. With 15,000 sprites, preparing a frame takes about 0.3 ms instead of 0.5, and 1.3 instead of 1.8 when they have a `Layer`. Every pixel is the same as before.
+- For Rust code that builds or reads a `Frame`: the scene's sprites are now in `frame.quads`. Tiles, text, particles, buttons and anchored things are still in `frame.sprites`.
+
 ## v0.0.154
 
 - Moving things by their velocity is about 10 times faster, and more in a game that also has physics bodies.
