@@ -208,8 +208,9 @@ crate::scene_component! {
 impl Image {
     /// The picked cell as `[u_min, v_min, u_max, v_max]`.
     pub fn uv(&self) -> [f32; 4] {
-        let (cols, rows) = (self.cols.max(1), self.rows.max(1));
-        let cell = self.cell % (cols * rows);
+        // u64, so a huge sheet like 65536 x 65536 cells can't wrap to 0 (CODE-3).
+        let (cols, rows) = (u64::from(self.cols.max(1)), u64::from(self.rows.max(1)));
+        let cell = u64::from(self.cell) % (cols * rows);
         let (c, r) = ((cell % cols) as f32, (cell / cols) as f32);
         let (w, h) = (1.0 / cols as f32, 1.0 / rows as f32);
         [c * w, r * h, (c + 1.0) * w, (r + 1.0) * h]
@@ -234,5 +235,23 @@ pub fn animate(world: &mut World) {
         if let Some(img) = world.get_mut::<Image>(e) {
             img.cell = cell;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huge_sheets_pick_a_cell() {
+        // CODE-3: cols * rows wrapped to 0 in u32 and divided by zero.
+        let img = Image {
+            file: String::new(),
+            cols: 65536,
+            rows: 65536,
+            cell: 3,
+        };
+        let [u0, v0, u1, _] = img.uv();
+        assert!(u1 > u0 && v0 == 0.0, "{:?}", img.uv());
     }
 }

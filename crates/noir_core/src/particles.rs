@@ -81,11 +81,28 @@ impl fmt::Debug for Emitter {
     }
 }
 
+/// The most particles one emitter keeps alive.
+pub const MAX_PARTICLES: usize = 250_000;
+/// The highest `rate` a scene file may ask for, in particles a second.
+pub const MAX_RATE: f32 = 1_000_000.0;
+
 impl SceneComponent for Emitter {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let rate = f.f32("rate", Some(30.0))?;
+        if !(0.0..=MAX_RATE).contains(&rate) {
+            return Err(format!(
+                "rate={rate} is out of range; use 0 to {MAX_RATE} particles a second."
+            ));
+        }
+        let burst = f.f32("burst", Some(0.0))?;
+        if !(0.0..=MAX_PARTICLES as f32).contains(&burst) {
+            return Err(format!(
+                "burst={burst} is out of range; use 0 to {MAX_PARTICLES}."
+            ));
+        }
         Ok(Emitter {
-            rate: f.f32("rate", Some(30.0))?,
-            burst: f.f32("burst", Some(0.0))? as u32,
+            rate,
+            burst: burst as u32,
             life: f.f32("life", Some(1.0))?,
             speed: f.f32("speed", Some(40.0))?,
             jitter: f.f32("jitter", Some(0.0))?,
@@ -160,18 +177,50 @@ pub fn update(world: &mut World) {
             p.y += p.vy * FIXED_DT;
             p.age < life
         });
+        // Never more than MAX_PARTICLES alive, whatever rate and burst say (CODE-4).
+        let room = |em: &Emitter| MAX_PARTICLES.saturating_sub(em.particles.len());
         if !em.burst_done {
             em.burst_done = true;
-            for _ in 0..em.burst {
+            for _ in 0..(em.burst as usize).min(room(em)) {
                 em.spawn(at.x, at.y);
             }
         }
         if em.on {
             em.carry += em.rate * FIXED_DT;
-            while em.carry >= 1.0 {
-                em.carry -= 1.0;
-                em.spawn(at.x, at.y);
+            if em.carry >= 1.0 {
+                // Spawns the whole part at once; a huge rate used to loop for ever.
+                let n = (em.carry as usize).min(room(em));
+                em.carry = em.carry.fract();
+                for _ in 0..n {
+                    em.spawn(at.x, at.y);
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{Registry, load};
+
+    #[test]
+    fn huge_rates_and_bursts_are_refused_or_capped() {
+        // CODE-4: rate=1e30 looped for ever and a 5,000,000 burst ran out of memory.
+        let reg = Registry::new();
+        for bad in ["rate=1e30", "rate=-1", "burst=5000000"] {
+            let t = format!("noir-scene 1\n[a]\nPosition x=0 y=0\nEmitter {bad}\n");
+            assert!(load(&t, &reg, 0).is_err(), "{bad} loaded");
+        }
+        let t = "noir-scene 1\n[a]\nPosition x=0 y=0\nEmitter rate=10\n";
+        let mut s = load(t, &reg, 0).unwrap();
+        let e = crate::scene::find(&s.world, "a").unwrap();
+        s.world.get_mut::<Emitter>(e).unwrap().rate = 1e30;
+        update(&mut s.world);
+        update(&mut s.world);
+        assert_eq!(
+            s.world.get::<Emitter>(e).unwrap().particles.len(),
+            MAX_PARTICLES
+        );
     }
 }

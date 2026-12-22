@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.109
+
+Bad numbers in sound and scene files give an error instead of crashing or hanging the engine.
+
+- CODE-2: a WAV or Ogg file whose sample rate is outside 1,000 to 768,000 Hz is refused with a message. A rate of 0 used to panic with "capacity overflow", and a rate of a few Hz would have stretched a short file into gigabytes. A WAV that claims more than 32 bits per sample is refused too.
+- CODE-3: an `Image` sheet with a huge `cols` x `rows`, such as 65536 x 65536, picks its cell in 64-bit math. The product used to wrap to 0 and divide by zero.
+- CODE-4: `Emitter rate` must be 0 to 1,000,000 a second and `burst` 0 to 250,000. One emitter never keeps more than 250,000 particles alive, even when a game sets a bigger rate in code, and a frame's new particles are spawned in one step, so `rate=1e30` no longer loops for ever.
+
+Each one has a test that failed before the fix. Zero or negative physics values are still accepted and stay in the known issues.
+
 ## v0.0.108
 
 Saving no longer adds quotes to text fields (CODE-1). Text fields of components declared with `scene_component!` came back from every save with one more layer of quotes, and an empty field saved as `""` wrapped in more quotes, so some saved scenes would not load. The scene writer now quotes each value exactly once, for `save` and `save_game` alike. A new test saves and loads a scene three times and checks that the text stays the same.

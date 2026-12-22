@@ -95,6 +95,12 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
     let mut r =
         hound::WavReader::new(bytes).map_err(|e| format!("not a WAV file we can read: {e}"))?;
     let spec = r.spec();
+    if !(1..=32).contains(&spec.bits_per_sample) {
+        return Err(format!(
+            "the WAV file says {} bits per sample; 8 to 32 work.",
+            spec.bits_per_sample
+        ));
+    }
     let mono: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => r.samples::<f32>().collect::<Result<_, _>>(),
         hound::SampleFormat::Int => {
@@ -105,11 +111,7 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
         }
     }
     .map_err(|e| format!("the WAV data is damaged: {e}"))?;
-    Ok(to_clip(
-        &mono,
-        spec.channels.max(1) as usize,
-        spec.sample_rate,
-    ))
+    to_clip(&mono, spec.channels.max(1) as usize, spec.sample_rate)
 }
 
 /// Decodes an Ogg Vorbis file into a clip at the mixer's rate.
@@ -127,23 +129,30 @@ pub fn load_ogg(bytes: &[u8]) -> Result<Clip, String> {
     {
         samples.extend(packet.into_iter().map(|s| f32::from(s) / 32_768.0));
     }
-    Ok(to_clip(&samples, ch, rate))
+    to_clip(&samples, ch, rate)
 }
 
 /// Interleaved samples with `ch` channels at `rate` Hz, as a stereo clip
 /// at [`RATE`]. Mono plays on both sides; channels past two are dropped.
-fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Clip {
+/// A rate outside 1 kHz to 768 kHz is an error: 0 crashed the resampler, and
+/// a rate of a few Hz would stretch a short file into gigabytes (CODE-2).
+fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Result<Clip, String> {
+    if !(1_000..=768_000).contains(&rate) {
+        return Err(format!(
+            "the sound file says its sample rate is {rate} Hz; 1,000 to 768,000 Hz work."
+        ));
+    }
     let frames: Vec<[f32; 2]> = samples
         .chunks_exact(ch)
         .map(|f| if ch == 1 { [f[0], f[0]] } else { [f[0], f[1]] })
         .collect();
     if rate == RATE || frames.is_empty() {
-        return Clip(frames);
+        return Ok(Clip(frames));
     }
     // Linear resampling: plenty for game sound effects.
     let step = rate as f64 / RATE as f64;
     let n = (frames.len() as f64 / step) as usize;
-    Clip(
+    Ok(Clip(
         (0..n)
             .map(|i| {
                 let pos = i as f64 * step;
@@ -152,7 +161,7 @@ fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Clip {
                 [0, 1].map(|c| frames[a][c] + (frames[b][c] - frames[a][c]) * t)
             })
             .collect(),
-    )
+    ))
 }
 
 struct Voice {
@@ -410,6 +419,11 @@ mod tests {
         assert_eq!(clip.0.len(), 4800, "0.1 s at 48 kHz");
         assert!((clip.0[0][0] - 0.5).abs() < 1e-3 && clip.0[0][0] == clip.0[0][1]);
         assert!(load_wav(b"RIFF....nope").is_err());
+        // CODE-2: a 0 Hz header used to panic with "capacity overflow".
+        let mut zero = bytes.get_ref().clone();
+        zero[24..32].fill(0); // sample rate and byte rate
+        let err = load_wav(&zero).unwrap_err();
+        assert!(err.contains("0 Hz"), "{err}");
         let err = Mixer::new()
             .play(&req("boop", 1.0, 0.0, Bus::Sfx))
             .unwrap_err();
