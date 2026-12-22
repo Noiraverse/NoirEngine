@@ -172,3 +172,17 @@ fn live_actions_match_the_same_inputs_recorded() {
     assert_eq!(cps, runner.taken);
     assert_eq!(live.state_hash(), replayed.state_hash());
 }
+
+#[test]
+fn checkpoints_off_the_grid_are_refused() {
+    // CODE-5: these used to be skipped, so bogus hashes passed.
+    let base = "noir-replay 1\nseed 0\nframes 120\ncheckpoint_every 60\n";
+    for bad in [
+        "checkpoint 0 0000000000000000",
+        "checkpoint 61 0000000000000000",
+    ] {
+        let err = Replay::parse(&format!("{base}{bad}\n")).unwrap_err();
+        assert!(err.contains("not on the checkpoint grid"), "{err}");
+    }
+    assert!(Replay::parse(&format!("{base}checkpoint 120 0000000000000000\n")).is_ok());
+}

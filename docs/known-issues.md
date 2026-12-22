@@ -14,7 +14,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Physics and replays
 
 - Bodies that start out overlapping can be pushed through a fixed floor.
-- A replay checks only the checkpoints that fall on its regular interval. Any others are skipped without a warning.
 - A replay recorded while a scene reloads doesn't match when played back.
 
 ## Games and scripting

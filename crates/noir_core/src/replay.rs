@@ -130,12 +130,24 @@ impl Replay {
                 "checkpoint at frame {f} is past the end of the run ({frames} frames)."
             ));
         }
+        // Only grid frames are hashed, so any other checkpoint would never be checked (CODE-5).
+        let every = every.unwrap_or(DEFAULT_CHECKPOINT_EVERY);
+        if let Some((f, _)) = checkpoints
+            .iter()
+            .find(|(f, _)| *f == 0 || !f.is_multiple_of(every))
+        {
+            return Err(format!(
+                "checkpoint at frame {f} is not on the checkpoint grid; with checkpoint_every {every} they go on frames {every}, {}, {} and so on.",
+                2 * every,
+                3 * every
+            ));
+        }
         inputs.sort_by_key(|(f, _)| *f); // stable: same-frame inputs keep file order
         checkpoints.sort_by_key(|(f, _)| *f);
         Ok(Replay {
             seed,
             frames,
-            checkpoint_every: every.unwrap_or(DEFAULT_CHECKPOINT_EVERY),
+            checkpoint_every: every,
             inputs,
             checkpoints,
         })

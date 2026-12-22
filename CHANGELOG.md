@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.111
+
+A replay file whose checkpoints aren't on its `checkpoint_every` grid is refused with an error (CODE-5). A run hashes its state only on those frames, so a checkpoint at frame 0 or between grid frames was never compared, and a replay with made-up hashes there passed with exit 0. A new test checks both cases.
+
 ## v0.0.110
 
 Simulation trigonometry gives the same bits on every OS. CI on Linux replayed Pong and Breakout differently from Windows (Pong diverged at frame 2520, Breakout at 240), because `f32::sin` and `f32::cos` call the platform's math library, and each OS rounds a little differently. The new `noir_core::math` module (`sin`, `cos`, `atan2`, `hypot`, also in the prelude) uses the pure-Rust `libm` crate instead. The paddle bounce, particle spray, 3D camera controls and the Arena, Drift and Loop games now use it. On Windows every game replay still matches its recorded checkpoints.
