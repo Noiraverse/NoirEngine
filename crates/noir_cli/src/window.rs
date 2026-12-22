@@ -64,6 +64,9 @@ struct App<'a> {
     restore_at: Option<Instant>,
     /// Benchmark hook (`NOIR_BENCH_STATS`): gaps between presented frames.
     gaps: Option<Vec<Duration>>,
+    /// `NOIR_BENCH_STATS=steps`: every drawn frame plays one fixed step,
+    /// however long it took, so that a frame's times are for the same work.
+    one_step: bool,
     last_present: Option<Instant>,
     /// Benchmark hook: time spent simulating, gathering sprites, drawing, and submitting.
     split: [Duration; 4],
@@ -146,6 +149,7 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
             .and_then(|v| v.parse().ok()),
         restore_at: None,
         gaps: std::env::var_os("NOIR_BENCH_STATS").map(|_| Vec::new()),
+        one_step: std::env::var_os("NOIR_BENCH_STATS").is_some_and(|v| v == "steps"),
         last_present: None,
         split: Default::default(),
     };
@@ -282,7 +286,10 @@ impl App<'_> {
             self.play_sounds();
             return;
         }
-        self.behind = (self.behind + elapsed).min(MAX_CATCH_UP);
+        self.behind = match self.one_step {
+            true => STEP,
+            false => (self.behind + elapsed).min(MAX_CATCH_UP),
+        };
         while self.behind >= STEP && !self.game.done() {
             // The camera may have moved under a still mouse (PLAYBACK-3).
             self.update_pointer();

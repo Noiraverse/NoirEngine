@@ -1,0 +1,6 @@
+noir-scene 1
+view 320 180
+[player]
+Position x=160 y=90
+Velocity x=20 y=9
+Sprite w=4 h=4 color=#7fd1ae

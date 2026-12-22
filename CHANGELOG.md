@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.159
+
+- A benchmark of Noira against Rust in the engine, in `bench/noira`: two games with 10,000 enemies, each written in Noira, in ordinary Rust and in tuned Rust. All three end in the same state. The Noira rules take about as long as the tuned Rust ones, and 5 to 20 times less than the ordinary ones. `python tools/bench_noira.py` runs it.
+
 ## v0.0.158
 
 - `noir export mygame` works on Linux and macOS when the folder is given as a relative path. It stopped with "cannot start the exported game".

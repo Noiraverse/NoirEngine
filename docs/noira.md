@@ -70,6 +70,8 @@ noir export examples/flappy --out flappy-dist
 
 Exported rules play exactly like the ones `noir run` reads, frame for frame, and they are far faster. In a test with 10,000 enemies chasing the player, they take 0.014 ms a frame instead of about 11.
 
+[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are about as fast as Rust tuned by hand, and 5 to 20 times faster than ordinary Rust.
+
 Two things differ from `noir run`:
 
 - After a mistake that only shows during play, what the rules changed earlier in that event stays changed.

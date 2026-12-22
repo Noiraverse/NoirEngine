@@ -1,0 +1,13 @@
+[package]
+name = "noira-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+noir_cli = { path = "../../../crates/noir_cli" }
+noir_core = { path = "../../../crates/noir_core" }
+noir_physics = { path = "../../../crates/noir_physics" }
+
+# Built on its own, not with the engine.
+[workspace]

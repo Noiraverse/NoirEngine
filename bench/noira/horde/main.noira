@@ -1,0 +1,59 @@
+noira 1
+# 10,000 enemies walk toward the player through 2,500 flying shots. A shot
+# hurts every enemy near it. New ones replace the dead at the end of a frame.
+component Enemy speed=30 hp=3
+component Shot life=60
+
+fn enemy()
+  spawn
+    Position x=random(0, 1600) y=random(0, 900)
+    Velocity
+    Sprite w=4 h=4 color=#ff6060
+    Enemy speed=random(10, 40) hp=random(20, 60)
+
+fn shot(life)
+  spawn
+    Position x=random(0, 1600) y=random(0, 900)
+    Velocity x=random(-200, 200) y=random(-200, 200)
+    Sprite w=2 h=2 color=#ffe08a
+    Shot life=life
+
+on start
+  for i in 0..10000
+    enemy()
+  for i in 0..2500
+    shot(random(1, 60))
+
+on tick
+  for enemy in all Enemy
+    let dx = player.x - enemy.x
+    let dy = player.y - enemy.y
+    let far = sqrt(dx * dx + dy * dy)
+    if far > 4
+      enemy.vx = dx / far * enemy.speed
+      enemy.vy = dy / far * enemy.speed
+    else
+      enemy.vx = 0
+      enemy.vy = 0
+
+  let spent = 0
+  for shot in all Shot
+    for enemy in all Enemy near shot within 8
+      enemy.hp -= 1
+    shot.life -= 1
+    if shot.life <= 0
+      destroy(shot)
+      spent += 1
+
+  let kills = 0
+  for enemy in all Enemy
+    if enemy.hp <= 0
+      destroy(enemy)
+      kills += 1
+
+  if kills > 0
+    add(score, kills)
+  for i in 0..kills
+    enemy()
+  for i in 0..spent
+    shot(60)
