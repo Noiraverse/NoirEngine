@@ -6,7 +6,7 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 90/97** (v0.0.85, release build). See [The exam](#the-exam).
+**Exam score: 92/97** (v0.0.86, release build). See [The exam](#the-exam).
 
 ## Quick start
 
@@ -157,6 +157,8 @@ cargo apk run -p noir_player --lib --target aarch64-linux-android
 
 The player writes its state hashes to logcat under the tag `noir` (`adb logcat -s noir`).
 
+`noir export GAME --web` and `noir export GAME --android` package one game for those players: a folder with `index.html`, the player and the game's `main.scene`, ready to put on any static web host, or one APK for phones and the x86_64 emulator, signed with the SDK's debug key so it can be sideloaded. Export finds the SDK, the NDK and Android Studio's Java on its own when `ANDROID_HOME`, `ANDROID_NDK_ROOT` and `JAVA_HOME` aren't set. The players know only the built-in components, so for now this works for games without Rust components of their own, such as Breakout. A game with its own components exports to the desktop only.
+
 The physics tests pin one ball-pit hash, which every platform must reproduce. To check it under WebAssembly, run the tests through Node's WASI support:
 
 ```sh
@@ -192,7 +194,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)) |
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
-| platform | 2/6 | Windows, and the web build in a headless browser matching native state hashes; Linux, macOS, Android and export to come |
+| platform | 4/6 | Windows; the web build in a headless browser and the Android APK on the emulator, both matching native state hashes; and `noir export` for all three. Linux (waiting on the ALSA headers in WSL) and macOS to come |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
 | prod | 2/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`; a stability policy and a docs site to come |
 

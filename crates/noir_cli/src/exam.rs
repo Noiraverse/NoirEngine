@@ -483,6 +483,16 @@ fn items() -> Vec<Item> {
             "Games build for the web and run in a browser",
             checks::platform_web,
         ),
+        (
+            "platform.android",
+            "Games build an APK that runs on a device",
+            checks::platform_android,
+        ),
+        (
+            "platform.export",
+            "`noir export` packages a game for each platform",
+            checks::platform_export,
+        ),
     ] {
         v.push(Item {
             id,

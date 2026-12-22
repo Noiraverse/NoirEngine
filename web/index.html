@@ -12,11 +12,12 @@
 <body>
 <script type="module">
   // ?scene=games/pong.scene plays a scene file served next to this page;
-  // ?seed=7 changes the seed. Without them it plays the built-in sample.
+  // ?seed=7 changes the seed. Without them it plays main.scene beside the
+  // page, which `noir export --web` puts there, or the built-in sample.
   import init, { play } from "./pkg/noir_player.js";
   await init();
   const params = new URLSearchParams(location.search);
-  const path = params.get("scene");
+  const path = params.get("scene") ?? ((await fetch("main.scene")).ok ? "main.scene" : null);
   const scene = path ? await (await fetch(path)).text() : undefined;
   play(scene, BigInt(params.get("seed") ?? 42));
   // Keys go to the canvas, so focus it.

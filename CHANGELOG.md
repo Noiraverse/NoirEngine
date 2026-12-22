@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.86
+
+`noir export GAME --web` and `--android` package a game for the browser player or as an APK. The Android player now plays the `main.scene` inside its APK, and the web page plays the `main.scene` beside it when there's no `?scene=`. Two new exam items, `platform.android` and `platform.export`, check that Breakout's APK reaches the same state hash on the emulator as on Windows and that each export runs.
+
 ## v0.0.85
 
 Add `examples/`: 13 small scenes, one per feature, that between them use every built-in component. The exam now runs each one and fails if a component has no example.

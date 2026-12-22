@@ -46,7 +46,7 @@ const LOGO: &str = "   ▄▄ ████▄▄
 const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME
-       noir export GAME [--out DIR]
+       noir export GAME [--web | --android] [--out DIR]
        noir mcp
        noir exam [--only PREFIX]
 
@@ -786,19 +786,48 @@ fn new_game(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `noir export GAME [--out DIR]`: a release build plus its scene and sounds,
-/// in one folder that runs anywhere on this platform.
+/// `noir export GAME [--web | --android] [--out DIR]`: a release build plus
+/// its scene and assets, in one folder that runs anywhere on this platform,
+/// or the browser player or an Android APK with the game's scene inside.
 fn export_game(args: &[String]) -> ExitCode {
-    let (game, out) = match args {
-        [g] => (PathBuf::from(g), PathBuf::from(g).join("dist")),
-        [g, flag, o] if flag == "--out" => (PathBuf::from(g), PathBuf::from(o)),
-        _ => {
-            eprintln!(
-                "error: `noir export` takes a game folder and an optional `--out DIR`, e.g. `noir export games/pong`.\n\n{USAGE}"
-            );
-            return ExitCode::from(2);
+    let mut rest = args.iter();
+    let (mut game, mut out, mut platform, mut bad) = (None, None, "desktop", false);
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--out" => out = rest.next().map(PathBuf::from),
+            "--web" => platform = "web",
+            "--android" => platform = "android",
+            g if game.is_none() && !g.starts_with("--") => game = Some(PathBuf::from(g)),
+            _ => bad = true,
         }
+    }
+    let Some(game) = game.filter(|_| !bad) else {
+        eprintln!(
+            "error: `noir export` takes a game folder, then `--web` or `--android` for those platforms and an optional `--out DIR`, e.g. `noir export games/pong --web`.\n\n{USAGE}"
+        );
+        return ExitCode::from(2);
     };
+    let out = out.unwrap_or_else(|| {
+        game.join(format!(
+            "dist{}",
+            match platform {
+                "desktop" => String::new(),
+                p => format!("-{p}"),
+            }
+        ))
+    });
+    if platform != "desktop" {
+        return match export_player(&game, &out, platform) {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
     if !game.join("Cargo.toml").is_file() || !game.join("main.scene").is_file() {
         eprintln!(
             "error: `{}` needs a Cargo.toml and a main.scene. Make one with `noir new`.",
@@ -845,6 +874,128 @@ fn export_game(args: &[String]) -> ExitCode {
             "bytes": bytes, "secs": start.elapsed().as_secs_f64()})
     );
     ExitCode::SUCCESS
+}
+
+/// The engine's source tree, where the web and Android players are built.
+// shortcut: assumes this binary was built from a NoirEngine checkout that still exists; ship the players prebuilt once games live outside the repo.
+pub fn engine_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The Android SDK: `ANDROID_HOME`, or where Android Studio installs it.
+pub fn android_sdk() -> Option<PathBuf> {
+    std::env::var_os("ANDROID_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Android/Sdk")))
+        .or_else(|| std::env::var_os("HOME").map(|d| Path::new(&d).join("Android/Sdk")))
+        .filter(|p| p.is_dir())
+}
+
+/// `ANDROID_HOME`, `ANDROID_NDK_ROOT` and `JAVA_HOME` for cargo-apk, filled
+/// in from the SDK and Android Studio's own Java when they aren't set.
+fn android_env() -> Vec<(&'static str, PathBuf)> {
+    let mut env = Vec::new();
+    let Some(sdk) = android_sdk() else {
+        return env;
+    };
+    if std::env::var_os("ANDROID_NDK_ROOT").is_none() {
+        let newest = fs::read_dir(sdk.join("ndk"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .max();
+        if let Some(ndk) = newest {
+            env.push(("ANDROID_NDK_ROOT", ndk));
+        }
+    }
+    if std::env::var_os("JAVA_HOME").is_none() {
+        let jbr = Path::new(r"C:\Program Files\Android\Android Studio\jbr");
+        if jbr.is_dir() {
+            env.push(("JAVA_HOME", jbr.to_path_buf()));
+        }
+    }
+    env.push(("ANDROID_HOME", sdk));
+    env
+}
+
+/// Exports `game` for the browser or Android player into `out`. The players
+/// know only the built-in components, so a game with its own Rust ones
+/// can't go there yet.
+pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
+    let scene_file = game.join("main.scene");
+    let text = fs::read_to_string(&scene_file)
+        .map_err(|e| format!("cannot read `{}`: {e}", scene_file.display()))?;
+    let mut registry = Registry::new();
+    noir_physics::register(&mut registry);
+    noir_core::scene::load(&text, &registry, 42).map_err(|e| {
+        format!(
+            "the {platform} player can't load this scene: {e}. It knows only the built-in components, so games with their own Rust components export only to the desktop for now."
+        )
+    })?;
+    let start = std::time::Instant::now();
+    let root = engine_root();
+    let fail = |what: &str, o: std::io::Result<std::process::Output>| -> Result<(), String> {
+        match o {
+            Ok(o) if o.status.success() => Ok(()),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                let tail: Vec<&str> = err.lines().rev().take(4).collect();
+                Err(format!("{what} failed: {}", tail.join(" | ")))
+            }
+            Err(e) => Err(format!("cannot run {what}: {e}")),
+        }
+    };
+    let io = |e: std::io::Error| format!("cannot write `{}`: {e}", out.display());
+    fs::create_dir_all(out).map_err(io)?;
+    let file = if platform == "web" {
+        fail(
+            "tools/build-web.sh (it needs sh, the wasm32 target and wasm-bindgen-cli)",
+            std::process::Command::new("sh")
+                .arg(root.join("tools/build-web.sh"))
+                .output(),
+        )?;
+        fs::copy(root.join("web/index.html"), out.join("index.html")).map_err(io)?;
+        copy_dir(&root.join("web/pkg"), &out.join("pkg")).map_err(io)?;
+        fs::copy(&scene_file, out.join("main.scene")).map_err(io)?;
+        out.join("index.html")
+    } else {
+        let assets = root.join("crates/noir_player/assets");
+        fs::create_dir_all(&assets).map_err(io)?;
+        fs::copy(&scene_file, assets.join("main.scene")).map_err(io)?;
+        let mut cmd = std::process::Command::new("cargo");
+        cmd.current_dir(&root)
+            .args(["apk", "build", "-p", "noir_player", "--lib", "--release"]);
+        for (var, value) in android_env() {
+            cmd.env(var, value);
+        }
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+        if std::env::var_os("CARGO_APK_RELEASE_KEYSTORE").is_none()
+            && let Some(home) = home
+        {
+            // The SDK's debug key: fine for testing and sideloading, not for a store.
+            cmd.env(
+                "CARGO_APK_RELEASE_KEYSTORE",
+                Path::new(&home).join(".android/debug.keystore"),
+            )
+            .env("CARGO_APK_RELEASE_KEYSTORE_PASSWORD", "android");
+        }
+        let built = fail(
+            "cargo apk build (it needs cargo-apk, the Android SDK and NDK in ANDROID_HOME and ANDROID_NDK_ROOT, and JAVA_HOME for keytool)",
+            cmd.output(),
+        );
+        let _ = fs::remove_file(assets.join("main.scene"));
+        built?;
+        let name = game.file_name().unwrap_or_default().to_string_lossy();
+        let apk = out.join(format!("{name}.apk"));
+        fs::copy(root.join("target/release/apk/noirengine.apk"), &apk).map_err(io)?;
+        apk
+    };
+    Ok(
+        serde_json::json!({"event": "exported", "platform": platform,
+        "dir": out.display().to_string(), "file": file.display().to_string(),
+        "bytes": dir_size(out), "secs": start.elapsed().as_secs_f64()}),
+    )
 }
 
 /// Copies the files of `from` (one level, no subfolders) into `to`; a missing `from` is fine.

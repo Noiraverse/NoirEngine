@@ -4672,6 +4672,298 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
 /// exam game that uses only built-in components in a headless Chromium
 /// browser. Each must log the same state hash at frame 120 as the same
 /// scene run natively.
+/// The finished games the web and Android players can run (no Rust
+/// components of their own), with the hash a native run reaches at `frames`.
+fn player_games(ctx: &Ctx, frames: u64) -> Vec<(std::path::PathBuf, u64)> {
+    let mut registry = scene::Registry::new();
+    noir_physics::register(&mut registry);
+    let mut games = Vec::new();
+    for dir in finished_games(ctx) {
+        let Ok(text) = std::fs::read_to_string(dir.join("main.scene")) else {
+            continue;
+        };
+        let Ok(s) = scene::load(&text, &registry, 42) else {
+            continue;
+        };
+        let mut world = s.world;
+        let schedule = noir_physics::scene_schedule();
+        for _ in 0..frames {
+            schedule.run_frame(&mut world);
+        }
+        games.push((dir, world.state_hash()));
+    }
+    games
+}
+
+fn dir_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A slow check's result kept in `target/exam-NAME.txt`, for runs without
+/// its environment variable.
+fn kept(root: &Path, name: &str, var: &str, how: &str) -> Outcome {
+    match std::fs::read_to_string(root.join(format!("target/exam-{name}.txt"))) {
+        Ok(t) => {
+            let (status, metric) = t.trim().split_once(' ').unwrap_or((t.trim(), ""));
+            let metric = format!("{metric} (kept result)");
+            if status == "pass" {
+                pass(metric)
+            } else {
+                fail(metric, format!("run it again with {var}=1 once fixed."))
+            }
+        }
+        Err(_) => fail("", format!("not run yet. {how}")),
+    }
+}
+
+fn keep(root: &Path, name: &str, out: Outcome) -> Outcome {
+    let status = if out.pass { "pass" } else { "fail" };
+    let _ = std::fs::write(
+        root.join(format!("target/exam-{name}.txt")),
+        format!("{status} {}", out.metric),
+    );
+    out
+}
+
+/// Exports the games the player can run as an APK, plays each on a device
+/// or the emulator, and compares frame 120 hashes with a native run.
+pub fn platform_android(ctx: &Ctx, _: &str) -> Outcome {
+    // shortcut: like the soak, the kept result isn't redone when the engine changes; run it again before a release.
+    let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
+    if std::env::var_os("NOIR_ANDROID").is_none() {
+        return kept(
+            &root,
+            "android",
+            "NOIR_ANDROID",
+            "It boots the emulator and builds an APK, a few minutes: NOIR_ANDROID=1 noir exam --only platform.android",
+        );
+    }
+    let out = android_run(ctx);
+    keep(&root, "android", out)
+}
+
+fn android_run(ctx: &Ctx) -> Outcome {
+    const FRAMES: u64 = 120;
+    let Some(sdk) = crate::android_sdk() else {
+        return fail("", "no Android SDK: set ANDROID_HOME.");
+    };
+    let exe = |dir: &str, name: &str| {
+        let p = sdk.join(dir).join(name);
+        if cfg!(windows) {
+            p.with_extension("exe")
+        } else {
+            p
+        }
+    };
+    let adb = exe("platform-tools", "adb");
+    let adb_out = |args: &[&str]| {
+        Command::new(&adb)
+            .args(args)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
+    let has_device = |s: String| s.lines().skip(1).any(|l| l.trim_end().ends_with("device"));
+    let mut emulator = None;
+    if !has_device(adb_out(&["devices"])) {
+        let avds = Command::new(exe("emulator", "emulator"))
+            .arg("-list-avds")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let Some(avd) = avds
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("INFO"))
+        else {
+            return fail(
+                "",
+                "no Android device connected and no emulator image (AVD) to start.",
+            );
+        };
+        emulator = Command::new(exe("emulator", "emulator"))
+            .args([
+                "-avd",
+                avd,
+                "-no-window",
+                "-no-audio",
+                "-no-snapshot",
+                "-no-boot-anim",
+            ])
+            .args(["-gpu", "swiftshader_indirect"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok();
+        let start = Instant::now();
+        while adb_out(&["shell", "getprop", "sys.boot_completed"]).trim() != "1" {
+            if start.elapsed() > Duration::from_secs(300) {
+                return fail(
+                    "",
+                    format!("the `{avd}` emulator didn't boot in 5 minutes."),
+                );
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    }
+    let mut matched = Vec::new();
+    let mut wrong = Vec::new();
+    let mut bytes = 0;
+    for (dir, want) in player_games(ctx, FRAMES) {
+        let name = dir_name(&dir);
+        let apk_dir = temp(&format!("android-{name}"));
+        let file = match crate::export_player(&dir, &apk_dir, "android") {
+            Ok(j) => {
+                bytes = j["bytes"].as_u64().unwrap_or(0);
+                j["file"].as_str().unwrap_or_default().to_string()
+            }
+            Err(e) => {
+                wrong.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        if !adb_out(&["install", "-r", &file]).contains("Success") {
+            wrong.push(format!("{name}: `adb install` failed"));
+            continue;
+        }
+        adb_out(&["logcat", "-c"]);
+        adb_out(&[
+            "shell",
+            "am",
+            "start",
+            "-S",
+            "-n",
+            "com.kynthesis.noirengine/android.app.NativeActivity",
+        ]);
+        let marker = format!("frame {FRAMES} hash ");
+        let start = Instant::now();
+        let got = loop {
+            let log = adb_out(&["logcat", "-d", "-s", "noir"]);
+            if let Some(h) = log.lines().find_map(|l| l.split(&marker).nth(1)) {
+                break Some(h.trim().to_string());
+            }
+            if start.elapsed() > Duration::from_secs(90) {
+                break None;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        };
+        adb_out(&["shell", "am", "force-stop", "com.kynthesis.noirengine"]);
+        match got {
+            Some(h) if h == format!("{want:016x}") => matched.push(name),
+            Some(h) => wrong.push(format!("{name}: device hash {h}, native {want:016x}")),
+            None => wrong.push(format!("{name}: no frame {FRAMES} hash in logcat")),
+        }
+    }
+    if emulator.is_some() {
+        adb_out(&["emu", "kill"]);
+    }
+    let metric = format!(
+        "{} APK ({:.1} MB) matched the native frame {FRAMES} hash: {}",
+        if matched.len() == 1 {
+            "1 game's"
+        } else {
+            "the games'"
+        },
+        bytes as f64 / 1e6,
+        if matched.is_empty() {
+            "none".to_string()
+        } else {
+            matched.join(", ")
+        }
+    );
+    if wrong.is_empty() && !matched.is_empty() {
+        pass(metric)
+    } else if matched.is_empty() && wrong.is_empty() {
+        fail(
+            metric,
+            "no finished game uses only built-in components, so none can run in the player.",
+        )
+    } else {
+        fail(metric, wrong.join("; "))
+    }
+}
+
+/// `noir export` for each platform: the desktop folder runs, the web export
+/// plays its game in a browser with no URL parameters, and the Android
+/// export passed `platform.android` (its kept result).
+pub fn platform_export(ctx: &Ctx, _: &str) -> Outcome {
+    const FRAMES: u64 = 120;
+    let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let Some((game, want)) = player_games(ctx, FRAMES).into_iter().next() else {
+        return fail(
+            "",
+            "no finished game uses only built-in components, so none can go to the web or Android.",
+        );
+    };
+    let name = dir_name(&game);
+    let mut problems = Vec::new();
+    // Desktop: the exported executable plays its scene headless.
+    let Ok(noir) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let desk = temp("export-desktop");
+    let exported = Command::new(&noir)
+        .arg("export")
+        .arg(&game)
+        .arg("--out")
+        .arg(&desk)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let exe = desk.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    let runs = exported
+        && Command::new(&exe)
+            .args(["run", "--headless", "--frames", "10"])
+            .current_dir(&desk)
+            .output()
+            .is_ok_and(|o| o.status.success());
+    if !runs {
+        problems.push(format!("the desktop export of {name} didn't run"));
+    }
+    // Web: the exported folder, served alone, plays main.scene.
+    let web = temp("export-web");
+    match crate::export_player(&game, &web, "web") {
+        Err(e) => problems.push(format!("web: {e}")),
+        Ok(_) => match find_browser() {
+            None => problems.push("no Edge or Chrome to run the web export in".into()),
+            Some(browser) => {
+                let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                match serve_files(web.clone(), stop.clone()) {
+                    Err(e) => problems.push(format!("cannot serve the web export: {e}")),
+                    Ok(port) => {
+                        let marker = format!("frame {FRAMES} hash");
+                        let url = format!("http://127.0.0.1:{port}/index.html");
+                        let lines =
+                            browser_console(&browser, &url, &marker, Duration::from_secs(60));
+                        let got = lines
+                            .iter()
+                            .any(|l| l.contains(&format!("{marker} {want:016x}")));
+                        if !got {
+                            problems.push(format!("the web export didn't reach the native hash {want:016x} at frame {FRAMES}"));
+                        }
+                    }
+                }
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+    }
+    // Android: building and running an APK is slow, so platform.android does it.
+    let android = kept(&root, "android", "NOIR_ANDROID", "");
+    if !android.pass {
+        problems.push("the Android export hasn't passed platform.android yet".into());
+    }
+    let metric = format!(
+        "{name} exports for the desktop, the web and Android (Android: {})",
+        android.metric
+    );
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
 pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
     let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
     let Some(browser) = find_browser() else {
@@ -4709,32 +5001,14 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
         String::new(),
         sample::run(42, FRAMES).state_hash(),
     )];
-    let mut registry = scene::Registry::new();
-    noir_physics::register(&mut registry);
-    for dir in finished_games(ctx) {
+    for (dir, hash) in player_games(ctx, FRAMES) {
         let file = dir.join("main.scene");
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            continue;
-        };
-        // Games with their own Rust components need their own build, not the player.
-        let Ok(s) = scene::load(&text, &registry, 42) else {
-            continue;
-        };
-        let mut world = s.world;
-        let schedule = noir_physics::scene_schedule();
-        for _ in 0..FRAMES {
-            schedule.run_frame(&mut world);
-        }
         let rel = file
             .strip_prefix(&root)
             .unwrap_or(&file)
             .to_string_lossy()
             .replace('\\', "/");
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        runs.push((name, format!("scene=../{rel}&"), world.state_hash()));
+        runs.push((dir_name(&dir), format!("scene=../{rel}&"), hash));
     }
     let mut wrong = Vec::new();
     let mut matched = Vec::new();

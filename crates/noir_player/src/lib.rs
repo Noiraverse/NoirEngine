@@ -335,16 +335,31 @@ pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Android entry point; plays the built-in sample.
+/// Android entry point. It plays `main.scene` from the APK's assets, which
+/// `noir export --android` puts there, or the built-in sample without one.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(android: winit::platform::android::activity::AndroidApp) {
+    use std::io::Read;
     use winit::platform::android::EventLoopBuilderExtAndroid;
+    let mut text = String::new();
+    let scene = android
+        .asset_manager()
+        .open(c"main.scene")
+        .and_then(|mut a| a.read_to_string(&mut text).ok())
+        .map(|_| text);
+    let game = match scene {
+        Some(text) => Game::scene(&text, 42).unwrap_or_else(|e| {
+            log(&format!("main.scene: {e}"));
+            Game::sample(42)
+        }),
+        None => Game::sample(42),
+    };
     let event_loop = EventLoop::with_user_event()
         .with_android_app(android)
         .build()
         .expect("Android always has an event loop");
-    let mut app = app(&event_loop, Game::sample(42));
+    let mut app = app(&event_loop, game);
     if let Err(e) = event_loop.run_app(&mut app) {
         log(&format!("the event loop failed: {e}"));
     }

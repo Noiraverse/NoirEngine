@@ -187,8 +187,8 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `platform.linux` | `noir run` and the exam work on Linux | fail |
 | `platform.macos` | `noir run` and the exam work on macOS | fail |
 | `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player, and headless Edge or Chrome plays the sample and each exam game made only of built-in components; their frame-120 state hashes match native runs) |
-| `platform.android` | Games build an APK that runs on a device | not built |
-| `platform.export` | `noir export` packages a game for each platform | Windows only; web and Android to come |
+| `platform.android` | Games build an APK that runs on a device | pass (Breakout's APK, 12.0 MB, reaches the native frame 120 hash on the Android 37 emulator; it runs with `NOIR_ANDROID=1`, and other runs report the kept result) |
+| `platform.export` | `noir export` packages a game for each platform | pass (Breakout exports for the desktop and runs, its web export plays in Edge with no URL parameters and matches the native hash, and its Android export is the one `platform.android` ran) |
 
 #### games
 

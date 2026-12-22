@@ -30,16 +30,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "`noir run` and the exam work on macOS",
         "a Mac to build and test on",
     ),
-    (
-        "platform.android",
-        "Games build an APK that runs on a device",
-        "the Android build",
-    ),
-    (
-        "platform.export",
-        "`noir export` packages a game for each platform",
-        "exports for the web and Android (Windows works: `noir export`)",
-    ),
     // 3D games
     // Production
     (

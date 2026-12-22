@@ -33,6 +33,10 @@ ndk-sys = "0.6"
 [package.metadata.android]
 package = "com.kynthesis.noirengine"
 apk_name = "noirengine"
+# `noir export --android` copies the game's main.scene here before building.
+assets = "assets"
+# Phones, and the x86_64 emulator the exam runs.
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
