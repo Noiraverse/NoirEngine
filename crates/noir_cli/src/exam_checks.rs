@@ -5189,7 +5189,8 @@ const GLTF_SAMPLES: [&str; 7] = [
 
 /// Loads each Khronos sample model, then draws it framed by its bounds:
 /// it must cover at least 1% of the frame. The Duck's texture must turn
-/// it yellow, which shows textures are read. A Draco-compressed box must
+/// it yellow, which shows textures are read, and CesiumMan and the
+/// DamagedHelmet must lose their white, which shows JPEGs are. A Draco-compressed box must
 /// fail with an error naming the extension.
 pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
     let root = ctx.games.parent().unwrap_or(Path::new("."));
@@ -5262,6 +5263,13 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
                 share * 100.0
             ));
             continue;
+        }
+        // Their base color textures are JPEGs; untextured they'd stay white.
+        if matches!(name, "CesiumMan" | "DamagedHelmet") && sum.color.iter().any(|c| *c > 0.9) {
+            wrong.push(format!(
+                "{name} is still white (mean color {:?}), so its JPEG texture wasn't read",
+                sum.color
+            ));
         }
         if name == "Duck"
             && !(sum.color[0] > 2.0 * sum.color[2] && sum.color[1] > 1.5 * sum.color[2])

@@ -148,7 +148,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `assets.png` | PNG images load with clear errors for bad files | pass (a good PNG loads; a renamed JPEG, a cut-off file, an empty file and a 5000-pixel-wide image each stop the load with an error naming the file and the fault) |
-| `assets.gltf` | glTF 2.0 sample models load | pass (Box, BoxTextured, Duck, CesiumMan, Fox, BrainStem and DamagedHelmet from `sh tools/fetch-gltf-samples.sh` each load and cover at least 1% of a framed shot, skinned ones in their rest pose; the Duck's PNG texture turns it yellow; a Draco-compressed box fails naming `KHR_draco_mesh_compression`) |
+| `assets.gltf` | glTF 2.0 sample models load | pass (Box, BoxTextured, Duck, CesiumMan, Fox, BrainStem and DamagedHelmet from `sh tools/fetch-gltf-samples.sh` each load and cover at least 1% of a framed shot, skinned ones in their rest pose; the Duck's PNG texture turns it yellow, and the JPEG textures of CesiumMan and the DamagedHelmet take away their white; a Draco-compressed box fails naming `KHR_draco_mesh_compression`) |
 | `assets.audio` | WAV and OGG files load | pass (a WAV and a 440 Hz Ogg Vorbis tone load from `sounds/` and play; the Ogg decodes to 0.50 s at 439 Hz, and a cut-off Ogg is an error naming the file) |
 | `assets.hot_reload` | Images and sounds reload when their files change | pass (a PNG saved blue draws blue on the next frame and a WAV saved longer plays longer, with the scene still running) |
 

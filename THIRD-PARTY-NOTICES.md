@@ -27,6 +27,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | web-time | 1.1.0 | MIT OR Apache-2.0 | A clock that works in the browser |
 | wgpu | 31.0.1 | MIT OR Apache-2.0 | GPU rendering (Direct3D 12, Vulkan, Metal, OpenGL on other platforms) |
 | winit | 0.30.13 | Apache-2.0 | Windows, keyboard and touch input |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | Reading JPEG textures in glTF models |
 
 ## Every crate in the build
 
@@ -370,3 +371,5 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
+| zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib |

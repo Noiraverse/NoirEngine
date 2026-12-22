@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.88
+
+glTF models read JPEG base color textures as well as PNG ones, so CesiumMan and the DamagedHelmet draw in their own colors. The decoder is zune-jpeg.
+
 ## v0.0.87
 
 Web and Android exports now include the game's own Rust code, so all 11 exam games export, not just Breakout. Scenes in the players also take the keys their `bind` lines name. The exam plays every game in the browser and on the emulator and compares state hashes with the desktop build. On Android it only ever installs onto an emulator, never a connected phone.

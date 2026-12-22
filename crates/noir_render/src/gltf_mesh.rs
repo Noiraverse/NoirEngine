@@ -261,7 +261,25 @@ fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<
             None => std::fs::read(dir.join(percent_decode(uri))).ok()?,
         },
     };
-    crate::decode_png(&bytes).ok()
+    // JPEG starts FF D8; anything else is tried as PNG.
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        decode_jpeg(&bytes)
+    } else {
+        crate::decode_png(&bytes).ok()
+    }
+}
+
+/// A JPEG as RGBA bytes.
+fn decode_jpeg(bytes: &[u8]) -> Option<Pixels> {
+    use zune_jpeg::zune_core::{
+        bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
+    };
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut d = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let rgba = d.decode().ok()?;
+    let info = d.info()?;
+    let (w, h) = (u32::from(info.width), u32::from(info.height));
+    (rgba.len() == (w * h * 4) as usize).then_some((w, h, rgba))
 }
 
 /// `%20` and friends in a relative URI.
