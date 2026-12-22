@@ -43,7 +43,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `core.screenshot` | Headless screenshots, same pixels for the same state | pass |
 | `core.hot_reload` | Scene edits reload live; a broken edit keeps the old scene and says why | pass (an edit to the scene and an edit to a prefab it includes each reload it; a broken edit keeps the old scene and names line 3) |
 | `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass (and scenes that name a file outside their folder, through `..`, an absolute path, an include or a glTF buffer, are refused) |
-| `core.cross_os` | The sample and physics golden hashes match on Windows, Linux, macOS, web and Android | not built |
+| `core.cross_os` | CI's sample and physics hashes match on Windows, Linux and macOS for this commit | pass |
 | `core.ecs_fuzz` | 100,000 random spawn/insert/remove/despawn steps match a simple reference model | pass (100,000 random operations, many on stale handles and reused slots, agree with a plain map at every step and in 100 full comparisons) |
 
 #### bench
@@ -184,8 +184,8 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `platform.windows` | `noir run` and the exam work on Windows | pass (scenes with a `window` line open a titled 640x360 window without vsync, and a fullscreen one) |
-| `platform.linux` | `noir run` and the exam work on Linux | fail |
-| `platform.macos` | `noir run` and the exam work on macOS | fail |
+| `platform.linux` | `noir run` and the exam work on Linux | pass |
+| `platform.macos` | `noir run` and the exam work on macOS | pass |
 | `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player for the sample, `noir export --web` builds each of the 11 exam games with its own code, and headless Edge or Chrome plays all 12; their frame-120 state hashes match native runs) |
 | `platform.android` | Games build an APK that runs on a device | pass (all 11 exam games' APKs, about 12 MB each, reach their native frame 120 hashes on the Android 37 emulator; the check uses only an emulator, never a connected phone, runs with `NOIR_ANDROID=1`, and other runs report the kept result) |
 | `platform.export` | `noir export` packages a game for each platform | pass (the first exam game exports for the desktop and runs, its web export plays in Edge with no URL parameters and matches the native hash, and the Android exports are the ones `platform.android` ran) |

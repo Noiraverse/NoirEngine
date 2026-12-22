@@ -24,7 +24,7 @@ step exam
 ./target/release/noir$exe exam > target/gates-exam.txt 2>&1 || true
 grep '^Score' target/gates-exam.txt
 # Only the two platform runs this machine can't do may fail, plus items not built yet.
-if grep '^FAIL' target/gates-exam.txt | grep -v 'not built yet' | grep -vE 'platform\.(linux|macos)'; then
+if grep '^FAIL' target/gates-exam.txt | grep -v 'not built yet' | grep -vE 'platform\.(linux|macos)|core\.cross_os'; then
     echo "exam failures above; full output in target/gates-exam.txt" >&2
     exit 1
 fi

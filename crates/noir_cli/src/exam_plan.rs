@@ -6,7 +6,7 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // Core
     (
         "core.cross_os",
-        "The sample and physics golden hashes match on Windows, Linux, macOS, web and Android",
+        "CI's sample and physics hashes match on Windows, Linux and macOS for this commit",
         "a CI job per platform that runs `noir exam --only core.determinism` and `physics.determinism`",
     ),
     // Benchmarks

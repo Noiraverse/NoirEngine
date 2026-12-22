@@ -533,10 +533,14 @@ fn items() -> Vec<Item> {
             run: planned,
         });
     }
-    // Linux and macOS pass when the exam runs there.
+    // Linux and macOS pass when the exam runs there, or when CI passed them for this commit.
     for item in &mut v {
         if ["platform.linux", "platform.macos"].contains(&item.id) {
             item.run = checks::platform;
+            item.planned = None;
+        }
+        if item.id == "core.cross_os" {
+            item.run = checks::cross_os;
             item.planned = None;
         }
     }

@@ -848,11 +848,88 @@ pub fn platform(_: &Ctx, id: &str) -> Outcome {
     } else if want == here {
         pass(format!("the exam is running on {here}"))
     } else {
-        fail(
-            "",
-            format!("run `noir exam` on {want} to check it (this run is on {here})."),
-        )
+        let job = match want {
+            "linux" => "test (ubuntu-latest)",
+            "macos" => "test (macos-latest)",
+            _ => "test (windows-latest)",
+        };
+        ci_job(job)
     }
+}
+
+/// Passes when CI's job that compares the sample and physics hashes from
+/// Windows, Linux and macOS passed for this commit.
+pub fn cross_os(_: &Ctx, _: &str) -> Outcome {
+    ci_job("same hashes on every OS")
+}
+
+/// Passes when the CI job `name` passed for the commit checked out here.
+/// Without a finished CI run for this exact commit it fails as not run, so
+/// an old green run can't stand in for new code.
+fn ci_job(name: &str) -> Outcome {
+    match ci_jobs() {
+        Err(e) => fail("", e),
+        Ok((sha, jobs)) => match jobs.iter().find(|(n, _)| n == name) {
+            Some((_, c)) if c == "success" => pass(format!("CI passed `{name}` for commit {sha}")),
+            Some((_, c)) => fail("", format!("CI's `{name}` ended `{c}` for commit {sha}.")),
+            None => fail("", format!("CI ran no `{name}` job for commit {sha}.")),
+        },
+    }
+}
+
+/// The short commit and each CI job's name and conclusion, from the public
+/// GitHub Actions API (no token needed for a public repository).
+fn ci_jobs() -> Result<(String, Vec<(String, String)>), String> {
+    let run = |cmd: &str, args: &[&str]| {
+        Command::new(cmd)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    let sha = run("git", &["rev-parse", "HEAD"]).ok_or("not run: this isn't a git checkout.")?;
+    let short = sha[..sha.len().min(10)].to_string();
+    if run("git", &["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty())
+    {
+        return Err(format!(
+            "not run: there are uncommitted changes, and CI results are only for commits (HEAD is {short})."
+        ));
+    }
+    let get = |url: &str| {
+        run(
+            "curl",
+            &["-sfL", "-H", "Accept: application/vnd.github+json", url],
+        )
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+        .ok_or_else(|| format!("not run: cannot read CI results from GitHub ({url})."))
+    };
+    let repo = env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/");
+    let runs = get(&format!(
+        "https://api.github.com/repos/{repo}/actions/runs?head_sha={sha}"
+    ))?;
+    let Some(ci) = runs["workflow_runs"]
+        .as_array()
+        .and_then(|r| r.iter().find(|r| r["name"] == "CI"))
+    else {
+        return Err(format!(
+            "not run: CI hasn't run for commit {short}. Push it first."
+        ));
+    };
+    if ci["status"] != "completed" {
+        return Err(format!("not run: CI for commit {short} is still running."));
+    }
+    let jobs = get(ci["jobs_url"].as_str().unwrap_or_default())?;
+    let jobs = jobs["jobs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|j| {
+            let s = |k: &str| j[k].as_str().unwrap_or("").to_string();
+            (s("name"), s("conclusion"))
+        })
+        .collect();
+    Ok((short, jobs))
 }
 
 fn sfx(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {
