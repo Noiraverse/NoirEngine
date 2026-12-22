@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.119
+
+The new rendering tests open one GPU device at a time. On Linux in CI the test program crashed while many devices were open at once, which a game never does.
+
 ## v0.0.118
 
 The glTF loader passes the stricter lints in Rust 1.100, which failed CI on v0.0.117. Nothing else changes.

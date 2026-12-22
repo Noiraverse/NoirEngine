@@ -3,7 +3,9 @@
 //! `tests/models` are cubes and squares with one glTF feature each, and
 //! `test.ttf` has only a square A and a tall B.
 
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use noir_core::scene::{self, Registry};
 use noir_render::{Frame, Offscreen, scene_frame_fit};
@@ -11,9 +13,31 @@ use noir_render::{Frame, Offscreen, scene_frame_fit};
 const CAMERA: &str = "noir-scene 1\nclear #203040\n[camera]\nCamera3d x=0 y=0 z=4 fov=50\n\
                       [sun]\nSun x=-0.3 y=-1 z=-0.6 ambient=0.25\n";
 
-fn offscreen(w: u32, h: u32) -> Option<Offscreen> {
+/// Held by a test while it has a GPU device open. With many devices starting
+/// and stopping at once, this file crashed (SIGSEGV) under CI's newer lavapipe,
+/// and a game only ever has one.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// A renderer, and the lock, which is let go after the renderer is dropped.
+struct Gpu(Offscreen, #[allow(dead_code)] MutexGuard<'static, ()>);
+
+impl Deref for Gpu {
+    type Target = Offscreen;
+    fn deref(&self) -> &Offscreen {
+        &self.0
+    }
+}
+
+impl DerefMut for Gpu {
+    fn deref_mut(&mut self) -> &mut Offscreen {
+        &mut self.0
+    }
+}
+
+fn offscreen(w: u32, h: u32) -> Option<Gpu> {
+    let lock = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     match Offscreen::new(w, h) {
-        Ok(o) => Some(o),
+        Ok(o) => Some(Gpu(o, lock)),
         Err(e) => {
             assert!(e.0.contains("WARP") && e.0.contains("lavapipe"), "{e}");
             eprintln!("skipped: {e}");
@@ -385,7 +409,7 @@ fn truetype_text_is_as_sharp_when_the_camera_zooms() {
 /// the way match those of a renderer that never saw the smaller sizes.
 #[test]
 fn growing_text_draws_the_same_as_new_text() {
-    let (Some(mut o), Some(mut fresh)) = (offscreen(640, 360), offscreen(640, 360)) else {
+    let Some(mut o) = offscreen(640, 360) else {
         return;
     };
     let scene = |size: f32| {
@@ -399,8 +423,8 @@ fn growing_text_draws_the_same_as_new_text() {
         let text = scene(1.0 + i as f32 * 0.1);
         let grown = draw(&mut o, &text);
         if i % 53 == 0 || i == 159 {
-            assert!(grown.0 == draw(&mut fresh, &text).0, "step {i} differs");
-            fresh = offscreen(640, 360).unwrap();
+            let new = draw(&mut Offscreen::new(640, 360).unwrap(), &text);
+            assert!(grown.0 == new.0, "step {i} differs");
         }
     }
 }
