@@ -2,6 +2,7 @@
 
 - [Guide](guide.md): running games, scenes, screenshots, replays, the control channel, MCP, web and Android builds, and the repo layout
 - [API for agents](api.md), with [the World and Rust API](api-world.md), [2D](api-2d.md), [3D](api-3d.md) and [input](api-input.md)
+- [Games in Noira](noira.md): rules without Rust code, reloaded as you save
 - [The exam](exam.md): every check and its pass bar
 - [Checking the engine's code](testing.md): fuzzing, proofs and memory safety
 - [Engine comparison](engine-comparison.md), [feature tables](feature-comparison.md) and [what a game costs an agent](agent-cost.md)

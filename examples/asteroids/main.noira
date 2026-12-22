@@ -1,0 +1,131 @@
+noira 1
+# Drift: turn, thrust and shoot to break every rock. Big rocks split into two medium ones, and those into
+# two small ones. Everything wraps around the screen edges. A small orange dot shows where the ship points.
+
+component Ship angle=0 turn=4 thrust=160 safe:whole=90 over=false spawned=false
+component Rock size=16
+component Bullet life:whole=50
+
+on tick
+  if ship.over
+    if play_again()
+      restart()
+    return
+  if not ship.spawned
+    ship.spawned = true
+    for i in 0..4
+      let x = 290
+      let y = 150
+      if i % 2 == 0
+        x = 30
+      if i < 2
+        y = 30
+      spawn_rock(x, y, 16)
+
+  # Turn, thrust with a little drag, and wrap everything around the edges.
+  if held("right") and not held("left")
+    ship.angle += ship.turn / 60
+  if held("left") and not held("right")
+    ship.angle -= ship.turn / 60
+  let dir_x = sin(ship.angle)
+  let dir_y = -cos(ship.angle)
+  let push = 0
+  if held("thrust")
+    push = ship.thrust / 60
+  ship.vx = (ship.vx + dir_x * push) * 0.99
+  ship.vy = (ship.vy + dir_y * push) * 0.99
+  for thing in all Velocity
+    # All of it leaves the screen before it comes in on the other side.
+    let half = thing.w / 2
+    thing.x = wrap(thing.x + half, 320 + 2 * half) - half
+    thing.y = wrap(thing.y + half, 180 + 2 * half) - half
+  point_nose(dir_x, dir_y)
+  if pressed("fire") and count(all Bullet) < 4
+    spawn
+      Position x=ship.x + dir_x * 6 y=ship.y + dir_y * 6
+      Velocity x=ship.vx + dir_x * 220 y=ship.vy + dir_y * 220
+      Sprite w=2 h=2 color=#fff080
+      Bullet
+    play("blip", 0.25)
+
+  let rocks = all Rock
+  for bullet in all Bullet
+    bullet.life -= 1
+    if bullet.life == 0
+      destroy(bullet)
+      continue
+    for rock in rocks
+      if touching(rock, bullet, 1)
+        let x = rock.x
+        let y = rock.y
+        let size = rock.size
+        destroy(rock)
+        destroy(bullet)
+        add(score, (20 - size) * 5)
+        play("hit", 0.4)
+        if size > 6
+          spawn_rock(x, y, size - 5)
+          spawn_rock(x, y, size - 5)
+        break
+  if count(all Rock) == 0
+    end("FIELD CLEAR")
+    return
+
+  # A crash costs a life. The new ship can't be hit for a while.
+  ship.safe = max(ship.safe - 1, 0)
+  if ship.safe > 0
+    return
+  for rock in all Rock
+    if touching(rock, ship, 4)
+      play("explosion", 0.6)
+      ship.x = 160
+      ship.y = 90
+      ship.vx = 0
+      ship.vy = 0
+      ship.safe = 90
+      point_nose(dir_x, dir_y)
+      if add(lives, -1) <= 0
+        end("GAME OVER")
+      return
+
+fn restart()
+  clear(all Rock)
+  clear(all Bullet)
+  set(score, 0)
+  set(lives, 3)
+  show(banner, "")
+  ship.angle = 0
+  ship.safe = 90
+  ship.over = false
+  ship.spawned = false
+
+fn end(text)
+  ship.over = true
+  stop(banner, text)
+
+# Goes around from 0 to `size`.
+fn wrap(at, size)
+  let rest = at % size
+  if rest < 0
+    return rest + size
+  return rest
+
+# Puts the dot in front of the ship.
+fn point_nose(dir_x, dir_y)
+  nose.x = ship.x + dir_x * 7
+  nose.y = ship.y + dir_y * 7
+
+# Whether something that reaches `r` to each side overlaps the rock.
+fn touching(rock, thing, r)
+  let reach = rock.size / 2 + r
+  return abs(rock.x - thing.x) < reach and abs(rock.y - thing.y) < reach
+
+# A rock that heads off in a random direction. Smaller ones are faster.
+fn spawn_rock(x, y, size)
+  let angle = random(0, 6.2831855)
+  let speed = random(15, 25) * 16 / size
+  spawn
+    Position x=x y=y
+    Velocity x=cos(angle) * speed y=sin(angle) * speed
+    Sprite w=size h=size color=#9a8f80
+    Rock size=size

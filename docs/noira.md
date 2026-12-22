@@ -1,0 +1,67 @@
+# Games in Noira
+
+[Noira](https://github.com/kynthesis/Noira) is a small language for game rules. Put a `main.noira` next to a game's `main.scene`, and `noir run` plays by it. There is no Rust code to write and nothing to compile:
+
+```sh
+noir run --scene examples/flappy
+```
+
+`examples/flappy`, `examples/swarm` and `examples/asteroids` are complete games. Each one matches the recording of the same game in Rust, hash for hash.
+
+Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
+
+## What it looks like
+
+The scene says what is there:
+
+```text
+noir-scene 1
+[player]
+Position x=160 y=90
+Velocity
+Sprite w=8 h=8 color=#7fd1ae
+Move
+[enemy]
+Position x=20 y=20
+Velocity
+Sprite w=8 h=8 color=#ff6060
+```
+
+`main.noira` says what happens:
+
+```
+noira 1
+
+on tick
+  let dx = player.x - enemy.x
+  let dy = player.y - enemy.y
+  let far = hypot(dx, dy)
+  if far > 4
+    enemy.vx = dx / far * 30
+    enemy.vy = dy / far * 30
+```
+
+- `on start` runs once, `on tick` every frame before motion and physics, and `on late` after physics.
+- Rules can read and change any engine component. Fields have the names they have in a scene file, such as `crate.Body.kind = "fixed"`. `x y`, `vx vy` and `w h` belong to `Position`, `Velocity` and `Sprite`. For those fields of other components, write the component too, as in `crate.Transform.x`.
+- `component Enemy hp=3` declares a component of the game's own. The scene can then use it, and saves, replays and `query` include it.
+- `play("coin", 0.4)` plays a sound at that volume.
+
+## While you edit
+
+Save either file and the running game picks it up. What play has changed stays, such as a score or a position. What is still at its starting value follows the file, so a new `speed=60` works at once.
+
+If a file has a mistake, the game goes on with the version it had, and the log says where the mistake is and often how to fix it:
+
+```text
+main.noira:15:21: `bird` has no field `impulze`. Did you mean `impulse`?
+```
+
+Some mistakes only show during play, such as an index past the end of a list. The rules undo what they did in that event, and the game stops with the message on screen until you save a fix. Without a window, `noir run` ends with exit code 2.
+
+A run whose files changed can't be recorded, because no replay could play it again from the start.
+
+## What doesn't work yet
+
+- `noir export` leaves `main.noira` out, so there are no exports of Noira games.
+- Rules run line by line, which is slower than Rust. Noira can compile a game too, but not inside NoirEngine yet.
+- Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.

@@ -712,8 +712,21 @@ pub fn scene_schedule_with(
     systems: &[(&'static str, noir_core::System)],
     late: &[(&'static str, noir_core::System)],
 ) -> noir_core::Schedule {
+    scene_schedule_starting(&[], systems, late)
+}
+
+/// [`scene_schedule_with`], with `first` right after input and before
+/// steering.
+pub fn scene_schedule_starting(
+    first: &[(&'static str, noir_core::System)],
+    systems: &[(&'static str, noir_core::System)],
+    late: &[(&'static str, noir_core::System)],
+) -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
     s.add_system("input", noir_core::input::update);
+    for (name, f) in first {
+        s.add_system(name, *f);
+    }
     s.add_system("steer", noir_core::input::steer);
     s.add_system("ui", noir_core::ui::update);
     for (name, f) in systems {

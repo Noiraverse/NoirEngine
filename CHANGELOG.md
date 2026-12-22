@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.150
+
+Games can have their rules in [Noira](https://github.com/kynthesis/Noira) instead of Rust ([docs](docs/noira.md)). State hashes and replays don't change.
+
+- `noir run` plays by the `main.noira` next to a game's scene. The rules can use every engine component, and drawing, sound, physics, input and replays work as in a Rust game.
+- An edit to the rules or the scene reaches the running game as you save it, and the game goes on from where it was. Games without a `main.noira` still start over when their scene changes.
+- A mistake is reported with its line and column. One that only shows during play stops the game with the message on screen until it's fixed.
+- `examples/flappy`, `examples/swarm` and `examples/asteroids` are Noira versions of three Rust games, and they match those games' recordings at every checkpoint.
+- Noira games can't be exported yet, and their rules run slower than Rust.
+
 ## v0.0.149
 
 Groundwork for games whose rules are written in [Noira](https://github.com/kynthesis/Noira). You can't run one yet. State hashes and replays don't change.

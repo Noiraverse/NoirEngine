@@ -1,0 +1,42 @@
+noir-scene 1
+# Swarm: shoot down the whole wave before it lands.
+# A/D or Left/Right move, Space or W fires. 3 lives.
+window title=Swarm
+view 320 180
+clear #0b0d1a
+bind left A Left
+bind right D Right
+bind fire Space W Up
+
+[ship]
+Position x=160 y=168
+Velocity
+Sprite w=14 h=6 color=#7fd1ae
+Move up= down= speed=140
+Clamp min_x=10 max_x=310
+
+[swarm]
+Swarm
+
+[ground]
+Position x=160 y=176
+Sprite w=320 h=2 color=#3b4a6b
+
+[score]
+Position x=50 y=8
+Text text="SCORE 0"
+Counter label="SCORE "
+
+[lives]
+Position x=280 y=8
+Text text="LIVES 3"
+Counter value=3 label="LIVES "
+
+[banner]
+Position x=160 y=100
+Text text=""
+
+[again]
+Position x=160 y=120
+Text text=""
+Again action=fire text="FIRE TO PLAY AGAIN"

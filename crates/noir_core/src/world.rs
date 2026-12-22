@@ -18,7 +18,8 @@ impl Entity {
     pub fn index(self) -> u32 {
         self.index
     }
-    pub(crate) fn from_parts(index: u32, generation: u32) -> Self {
+    /// The handle with these numbers, whether or not such an entity exists.
+    pub fn from_parts(index: u32, generation: u32) -> Self {
         Entity { index, generation }
     }
     /// How many times the slot was reused; tells old handles from new ones.
@@ -284,6 +285,27 @@ impl World {
         Ok(live)
     }
 
+    /// Takes entities' slots back to what [`World::slots`] gave earlier, to
+    /// undo spawns and despawns. Take the components off what was spawned
+    /// with [`World::strip`] first, then give back what was despawned.
+    pub fn rewind_slots(&mut self, generations: Vec<u32>, free: Vec<u32>) {
+        self.alive = vec![true; generations.len()];
+        for &i in &free {
+            self.alive[i as usize] = false;
+        }
+        (self.generations, self.free) = (generations, free);
+    }
+
+    /// Removes all of `e`'s components and leaves the entity.
+    pub fn strip(&mut self, e: Entity) {
+        for storage in self.storages.values_mut() {
+            storage.remove_entity(e);
+        }
+        for declared in &mut self.declared {
+            declared.remove(e);
+        }
+    }
+
     pub(crate) fn advance_frame(&mut self) {
         self.frame += 1;
     }
@@ -312,12 +334,7 @@ impl World {
         if !self.is_alive(e) {
             return false;
         }
-        for storage in self.storages.values_mut() {
-            storage.remove_entity(e);
-        }
-        for declared in &mut self.declared {
-            declared.remove(e);
-        }
+        self.strip(e);
         let i = e.index as usize;
         self.alive[i] = false;
         self.generations[i] = self.generations[i].wrapping_add(1);
@@ -357,6 +374,12 @@ impl World {
         &self.declared
     }
 
+    /// Every component that a game file describes, to change its values. Their
+    /// order never changes, so a place in this list can be kept.
+    pub fn declared_mut(&mut self) -> &mut [Declared] {
+        &mut self.declared
+    }
+
     /// The component that a game file describes as `name`.
     pub fn declared_named(&self, name: &str) -> Option<&Declared> {
         self.declared.iter().find(|d| d.name() == name)
@@ -375,6 +398,11 @@ impl World {
             Some(d) => *d = Declared::new(name, schema.clone()),
             None => self.declared.push(Declared::new(name, schema.clone())),
         }
+    }
+
+    /// Forgets every declared component and its values.
+    pub fn undeclare_all(&mut self) {
+        self.declared.clear();
     }
 
     /// Gives `e` a declared component with these values, one per field.

@@ -212,5 +212,5 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `prod.semver` | A written API stability policy and semver from 1.0 | not built |
 | `prod.changelog` | A changelog entry for every release | pass (every `vX.Y.Z:` commit in the git history has a `## vX.Y.Z` entry in CHANGELOG.md) |
-| `prod.examples` | A runnable example for every feature | pass (13 scenes in `examples/` use all 39 built-in components, and each runs 120 frames headless) |
+| `prod.examples` | A runnable example for every feature | pass (19 scenes in `examples/` use every built-in component, and each runs 120 frames headless) |
 | `prod.agent_docs` | The docs work as written: every scene and replay example loads, every Rust example compiles, every component, control command and prelude item is named, and docs/README.md links every page | pass (13 pages, 3 scene and replay examples, 6 Rust examples built as one crate against the engine) |

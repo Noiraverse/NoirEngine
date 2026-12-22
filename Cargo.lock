@@ -1384,6 +1384,7 @@ dependencies = [
  "noir_core",
  "noir_physics",
  "noir_render",
+ "noir_rules",
  "serde_json",
  "winit",
 ]
@@ -1437,6 +1438,24 @@ dependencies = [
  "pollster",
  "wgpu",
  "zune-jpeg",
+]
+
+[[package]]
+name = "noir_rules"
+version = "0.0.1"
+dependencies = [
+ "noir_core",
+ "noir_physics",
+ "noira",
+]
+
+[[package]]
+name = "noira"
+version = "0.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97e09036e2933cacb1e10ace24a7b277a22bd080ef0b8de4d7eb36743b93c7f0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

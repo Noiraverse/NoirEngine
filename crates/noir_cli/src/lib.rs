@@ -468,7 +468,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             checkpoints: Vec::new(),
         },
     };
-    let (content, world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
+    let (content, mut world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
         Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
         // Benchmark hook: `NOIR_BENCH_BOXES=N` starts the sample with N boxes.
         None => match std::env::var("NOIR_BENCH_BOXES")
@@ -560,12 +560,19 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         }
         None => None,
     };
+    if opts.headless {
+        noir_rules::quit_on_error(&mut world);
+    }
+    let rules_failed = |world: &World| noir_rules::error(world).map(|e| fail(2, e));
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() && with.is_none()
     {
         report.frames = Some(rec.frames);
         let (world, checkpoints) = headless(&content, world, &rec, &opts, log, report)?;
         let end = world.frame();
         report.frames = Some(end);
+        if let Some(f) = rules_failed(&world) {
+            return Err(f);
+        }
         // A game that quits early must not pass checks it never got to.
         if let Some((f, _)) = rec.checkpoints.iter().find(|(f, _)| *f > end) {
             report.checkpoints = checkpoints;
@@ -653,6 +660,15 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
                 ));
             }
             _ => {}
+        }
+        if let Some(f) = rules_failed(&session.world) {
+            return Err(f);
+        }
+        if session.edited && opts.record.is_some() {
+            return Err(fail(
+                2,
+                "nothing was recorded: the game's files changed while it ran, so a recording couldn't play it again. Record a run without edits.",
+            ));
         }
         if let Some(d) = session.divergence {
             report.checkpoints = d.checkpoints.clone();

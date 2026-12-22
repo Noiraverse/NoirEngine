@@ -702,6 +702,39 @@ impl ByName {
     }
 }
 
+/// An entity's components, taken down by [`Registry::keep`].
+pub struct Kept {
+    /// Its id or name.
+    pub name: Option<Name>,
+    /// Each component with its fields.
+    pub components: Vec<(&'static str, FieldTexts)>,
+}
+
+/// A component's fields as a scene file writes them.
+pub type FieldTexts = Vec<(&'static str, String)>;
+
+/// Points targets at the entities they name, those in `here` first. Returns
+/// the first one that names nothing: its component and the id.
+fn resolve(world: &mut World, here: &[Entity]) -> Option<(&'static str, String)> {
+    let mut lost = None;
+    let targets = world.remove_resource::<Unresolved>();
+    for (e, component, field, id) in targets.unwrap_or_default().0 {
+        let named = |e: &&Entity| world.get::<Name>(**e).is_some_and(|n| n.0 == id);
+        let target = here
+            .iter()
+            .find(named)
+            .copied()
+            .or_else(|| find(world, &id));
+        if let Some(d) = world.declared_named_mut(component) {
+            d.set(e, field, FieldData::Target(target));
+        }
+        if target.is_none() && lost.is_none() {
+            lost = Some((component, id));
+        }
+    }
+    lost
+}
+
 /// Targets that a file names, to look up once all its entities exist.
 #[derive(Default)]
 struct Unresolved(Vec<(Entity, &'static str, usize, String)>);
@@ -907,6 +940,14 @@ impl Registry {
         self.entries.iter().map(|e| (e.name, schema(e))).collect()
     }
 
+    /// [`Registry::schemas`] without the components that a game file describes.
+    pub fn engine_schemas(&self) -> Vec<(&'static str, Schema)> {
+        let all = self.schemas().into_iter().zip(&self.entries);
+        all.filter(|(_, e)| e.declared.is_none())
+            .map(|(s, _)| s)
+            .collect()
+    }
+
     /// The component called `name`, to use its fields by name.
     pub fn by_name(&self, name: &str) -> Option<ByName> {
         self.entries
@@ -917,7 +958,7 @@ impl Registry {
 
     /// Declares every described component in `world`, also those no entity
     /// of its scene has.
-    fn declare_in(&self, world: &mut World) {
+    pub fn declare_in(&self, world: &mut World) {
         for e in &self.entries {
             if let Some(schema) = &e.declared {
                 world.declare(e.name, schema);
@@ -968,6 +1009,54 @@ impl Registry {
         name: &str,
     ) -> Option<Vec<(&'static str, String)>> {
         (self.entries.iter().find(|x| x.name == name)?.write)(world, e)
+    }
+
+    /// Every component of `e` with its fields as a save writes them, to give
+    /// back with [`Registry::restore`]. A target is written by slot, so it
+    /// still finds its entity.
+    pub fn keep(&self, world: &World, e: Entity) -> Kept {
+        let fields = |x: &Entry| Some((x.name, (x.write)(world, e)?));
+        Kept {
+            name: world.get::<Name>(e).cloned(),
+            components: self.entries.iter().filter_map(fields).collect(),
+        }
+    }
+
+    /// Gives `e` the components that [`Registry::keep`] took down.
+    pub fn restore(&self, world: &mut World, e: Entity, kept: Kept) {
+        if let Some(name) = kept.name {
+            world.insert(e, name);
+        }
+        for (name, fields) in kept.components {
+            self.read(world, e, name, fields)
+                .expect("a component reads what it wrote");
+        }
+        resolve(world, &[]);
+    }
+
+    /// Gives `e` the component called `name`, from fields as a scene file
+    /// writes them. Call [`Registry::find_targets`] after the last one.
+    pub fn read(
+        &self,
+        world: &mut World,
+        e: Entity,
+        name: &str,
+        fields: FieldTexts,
+    ) -> Result<(), String> {
+        let entry = self.entries.iter().find(|x| x.name == name);
+        let entry = entry.ok_or_else(|| format!("unknown component `{name}`."))?;
+        let pairs = fields
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        let mut f = Fields::from_pairs(pairs);
+        (entry.load)(world, e, &mut f)?;
+        f.finish(name)
+    }
+
+    /// Points the targets that [`Registry::read`] found at the entities they name.
+    pub fn find_targets(&self, world: &mut World) {
+        resolve(world, &[]);
     }
 
     /// Every registered component name, in registration order.
@@ -1510,24 +1599,17 @@ fn load_inner(
         });
     }
     // An included file's targets are looked up by the file that includes it.
-    let targets = scene.world.remove_resource::<Unresolved>();
-    for (e, component, field, id) in targets.unwrap_or_default().0 {
-        let named = |e: &&Entity| scene.world.get::<Name>(**e).is_some_and(|n| n.0 == id);
-        let here = entities.iter().find(named).copied();
-        let target = here.or_else(|| find(&scene.world, &id));
-        if target.is_none() && chain.is_empty() {
-            let line = text.lines().position(|l| {
-                let mut words = l.split_whitespace();
-                words.next() == Some(component) && words.any(|w| w.ends_with(&format!("={id}")))
-            });
-            return Err(SceneError {
-                line: line.map_or(1, |i| i + 1),
-                message: format!("{component}: no entity `{id}` in this scene."),
-            });
-        }
-        if let Some(d) = scene.world.declared_named_mut(component) {
-            d.set(e, field, FieldData::Target(target));
-        }
+    if let Some((component, id)) = resolve(&mut scene.world, &entities)
+        && chain.is_empty()
+    {
+        let line = text.lines().position(|l| {
+            let mut words = l.split_whitespace();
+            words.next() == Some(component) && words.any(|w| w.ends_with(&format!("={id}")))
+        });
+        return Err(SceneError {
+            line: line.map_or(1, |i| i + 1),
+            message: format!("{component}: no entity `{id}` in this scene."),
+        });
     }
     scene.world.insert_resource(ViewSize(scene.view));
     scene.world.insert_resource(ClearColor(scene.clear));

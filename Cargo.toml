@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["games/*", "crates/noir_core", "crates/noir_physics", "crates/noir_audio", "crates/noir_render", "crates/noir_cli", "crates/noir_player"]
+members = ["games/*", "crates/noir_core", "crates/noir_physics", "crates/noir_rules", "crates/noir_audio", "crates/noir_render", "crates/noir_cli", "crates/noir_player"]
 
 [workspace.package]
 version = "0.0.1"

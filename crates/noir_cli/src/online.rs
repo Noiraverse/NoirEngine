@@ -573,6 +573,7 @@ mod tests {
             clear: s.clear,
             path: PathBuf::from("none/main.scene"),
             files: Vec::new(),
+            rules: false,
         };
         (content, s.world)
     }

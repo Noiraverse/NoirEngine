@@ -35,6 +35,8 @@ pub enum Content {
         /// The scene file and each file it includes, with their modified
         /// times, so an edit to any of them reloads the scene.
         files: Vec<(PathBuf, Option<SystemTime>)>,
+        /// Whether a `main.noira` next to it has the game's rules.
+        rules: bool,
     },
 }
 
@@ -153,7 +155,23 @@ fn read_scene_tried(
             .map_err(|e| format!("cannot read it next to the scene ({e})"))
     };
     let other = other_game(dir);
-    let mut s = scene::load_with(&text, &registry(), seed, &include).map_err(|e| {
+    let rules_file = dir.join(noir_rules::FILE);
+    let rules = if rules_file.is_file() {
+        included.borrow_mut().push(rules_file.clone());
+        let text = std::fs::read_to_string(&rules_file)
+            .map_err(|e| format!("cannot read `{}`: {e}.", rules_file.display()))?;
+        Some(text)
+    } else {
+        None
+    };
+    let registry = || -> Result<Registry, String> {
+        let mut r = registry();
+        if let Some(rules) = &rules {
+            noir_rules::declare(rules, &mut r)?;
+        }
+        Ok(r)
+    };
+    let mut s = scene::load_with(&text, &registry()?, seed, &include).map_err(|e| {
         match other
             .as_deref()
             .filter(|_| e.to_string().contains("unknown component"))
@@ -195,10 +213,14 @@ fn read_scene_tried(
     };
     let root = dir.to_path_buf();
     s.world.insert_resource(
-        SceneFiles::new(registry(), read)
+        SceneFiles::new(registry()?, read)
             .check(move |w| check_files(w, &root))
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
+    if let Some(rules) = &rules {
+        let others = other_scenes(dir, &path, &registry()?);
+        noir_rules::install(rules, registry()?, &mut s.world, &others)?;
+    }
     let mut files = included.into_inner().clone();
     files.sort();
     files.dedup();
@@ -215,8 +237,47 @@ fn read_scene_tried(
         clear: s.clear,
         binds: s.binds,
         window: s.window,
+        rules: rules.is_some(),
     };
     Ok((content, s.world))
+}
+
+/// The game's other scenes, for checking what rules may find in its levels
+/// and prefabs. One that doesn't load is skipped: the game says why when it
+/// uses it.
+fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let (path, name) = (entry.path(), entry.file_name());
+            let skip = ["target", "dist", "golden", "build"]
+                .iter()
+                .any(|n| name == *n);
+            match entry.file_type() {
+                Ok(t) if t.is_dir() && !skip => folders.push(path),
+                Ok(t)
+                    if t.is_file()
+                        && path != main
+                        && path.extension().is_some_and(|x| x == "scene") =>
+                {
+                    found.push(path);
+                }
+                _ => {}
+            }
+        }
+    }
+    found.sort();
+    let load = |file: &PathBuf| {
+        let text = std::fs::read_to_string(file).ok()?;
+        let folder = file.parent()?;
+        let include = |f: &str| {
+            scene::inside_folder(f)?;
+            std::fs::read_to_string(folder.join(f)).map_err(|e| e.to_string())
+        };
+        Some(scene::load_with(&text, registry, 0, &include).ok()?.world)
+    };
+    found.iter().filter_map(load).collect()
 }
 
 /// Finds missing and broken files that a scene in `dir` names, so they stop
@@ -301,9 +362,16 @@ impl Content {
     pub fn schedule(&self) -> Schedule {
         match self {
             Content::Sample => sample::schedule(),
-            Content::Scene { .. } => {
+            Content::Scene { rules, .. } => {
                 let def = crate::game_def();
-                noir_physics::scene_schedule_with(&def.systems, &def.late_systems)
+                let (mut systems, mut late) = (def.systems.clone(), def.late_systems.clone());
+                if !rules {
+                    return noir_physics::scene_schedule_with(&systems, &late);
+                }
+                systems.push(("rules", noir_rules::tick));
+                late.push(("rules_late", noir_rules::late));
+                let first = [("rules_start", noir_rules::start as noir_core::System)];
+                noir_physics::scene_schedule_starting(&first, &systems, &late)
             }
         }
     }
@@ -575,6 +643,9 @@ pub struct Session {
     /// The scene reloaded during the run, so the recording covers only the
     /// run since then, from frame 0 of the reloaded scene.
     pub reloaded: bool,
+    /// Its files changed during the run and the game went on with them, so no
+    /// recording can play it again from the start.
+    pub edited: bool,
     /// How long each system took, if anyone asked.
     pub profile: Option<Profile>,
     /// How an online game ended.
@@ -601,6 +672,7 @@ pub struct Game<'a> {
     /// The newest WAV's modified time in `sounds/`, and when it was checked.
     sounds_seen: (Vec<SoundFile>, Option<std::time::Instant>),
     reloaded: bool,
+    edited: bool,
     /// The actions each held key or button started, by its label.
     held: std::collections::HashMap<String, Vec<String>>,
     /// A headless game run by a control client: it moves only with `step`.
@@ -638,6 +710,7 @@ impl<'a> Game<'a> {
             release_next: Vec::new(),
             sounds_seen: (Vec::new(), None),
             reloaded: false,
+            edited: false,
             held: Default::default(),
             headless: false,
             touches: Touches::default(),
@@ -666,6 +739,9 @@ impl<'a> Game<'a> {
         let mut f = self.content.frame_at(&self.world, size[0] / size[1]);
         if self.touches.seen {
             noir_render::draw_touch_controls(&mut f, &self.controls(size), &self.touches, size);
+        }
+        if let Some(e) = noir_rules::error(&self.world) {
+            noir_render::draw_notice(&mut f, e);
         }
         match self.link() {
             Some(Link::Waiting(500..)) => {
@@ -746,7 +822,8 @@ impl<'a> Game<'a> {
     /// Runs one frame with the queued live inputs. Returns false if it
     /// didn't: the game is over, or the other computer isn't ready.
     pub fn step(&mut self) -> bool {
-        if self.done() {
+        // Rules with a mistake wait for an edit that fixes it.
+        if self.done() || noir_rules::error(&self.world).is_some() {
             return false;
         }
         let frame = self.world.frame();
@@ -761,6 +838,12 @@ impl<'a> Game<'a> {
             .extend(live.iter().map(|a| (frame, a.clone())));
         if let Err(d) = self.runner.step(&mut self.world, &self.schedule, live) {
             self.divergence = Some(d);
+        }
+        if let Some(e) = noir_rules::error(&self.world) {
+            eprintln!(
+                "{{\"event\":\"rules_error\",\"frame\":{frame},\"reason\":{}}}",
+                json!(e)
+            );
         }
         self.pending.append(&mut self.release_next);
         if let Some(o) = &mut self.online {
@@ -812,8 +895,19 @@ impl<'a> Game<'a> {
                 }
             }
         }
-        Some(read.map(|(content, world)| {
+        Some(read.map(|(content, mut world)| {
+            let schedule = content.schedule();
             self.content = content;
+            if noir_rules::installed(&world) && noir_rules::installed(&self.world) {
+                // The game goes on from here, with the edit in it.
+                match self.carry_on(world) {
+                    Ok(()) => return path.display().to_string(),
+                    Err(fresh) => world = *fresh,
+                }
+            }
+            if noir_rules::installed(&world) != noir_rules::installed(&self.world) {
+                self.schedule = schedule;
+            }
             self.world = world;
             self.sounds_sent = 0;
             // The new world starts at frame 0, so a recording starts over
@@ -829,8 +923,33 @@ impl<'a> Game<'a> {
             self.pending.extend(self.touches.held().map(String::from));
             self.divergence = None;
             self.reloaded = true;
+            self.edited = false;
             path.display().to_string()
         }))
+    }
+
+    /// Moves the running game to `fresh`, its changed files just loaded.
+    /// Gives a new game back if the running one can't go on with them.
+    fn carry_on(&mut self, fresh: World) -> Result<(), Box<World>> {
+        let Content::Scene { path, .. } = &self.content else {
+            return Err(Box::new(fresh));
+        };
+        let path = path.clone();
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let done = noir_rules::carry_on(&mut self.world, fresh).and_then(|()| {
+            noir_core::tilemap::read_files(&mut self.world, dir).map_err(|e| e.to_string())
+        });
+        match done {
+            Ok(()) => {
+                self.edited = true;
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("{{\"event\":\"restarted\",\"reason\":{}}}", json!(e));
+                let (_, world) = read_scene(&path, self.world.seed()).expect("it just loaded");
+                Err(Box::new(world))
+            }
+        }
     }
 
     /// A key went down or up. Returns what it did, if anything.
@@ -980,6 +1099,7 @@ impl<'a> Game<'a> {
             divergence: self.divergence,
             shots: self.shots,
             reloaded: self.reloaded,
+            edited: self.edited,
             profile: self.schedule.profile(),
         }
     }
@@ -1175,7 +1295,11 @@ impl<'a> Game<'a> {
                 Ok(v)
             }
             "query" => {
-                let reg = registry();
+                let mut reg = registry();
+                for d in self.world.declared() {
+                    // It took the name when the game loaded, so it still can.
+                    let _ = reg.declare(d.name(), d.schema().clone());
+                }
                 let names = reg.names();
                 let name = req["component"]
                     .as_str()
@@ -1287,6 +1411,9 @@ impl<'a> Game<'a> {
         });
         if let Some(d) = &self.divergence {
             v["diverged_at"] = json!(d.frame);
+        }
+        if let Some(e) = noir_rules::error(&self.world) {
+            v["rules_error"] = json!(e);
         }
         Ok(v)
     }
@@ -1551,5 +1678,124 @@ mod tests {
                 .unwrap()
                 .contains("pause")
         );
+    }
+
+    /// A folder with a game in Noira, and the game loaded from it.
+    fn noira(name: &str, scene: &str, rules: &str) -> (PathBuf, Game<'static>) {
+        let dir = std::env::temp_dir().join(format!("noir-noira-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.scene"), format!("noir-scene 1\n{scene}")).unwrap();
+        std::fs::write(dir.join("main.noira"), format!("noira 1\n{rules}")).unwrap();
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let game = Game::new(content, world, None, &[], 60, &[], false);
+        (dir, game)
+    }
+
+    /// Saves `rules` with a modified time that differs from the last one.
+    fn save_rules(dir: &Path, rules: &str, second: u64) {
+        let file = dir.join("main.noira");
+        std::fs::write(&file, format!("noira 1\n{rules}")).unwrap();
+        let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + second);
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(time).unwrap();
+    }
+
+    #[test]
+    fn games_in_noira_match_the_recordings_of_the_rust_ones() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (example, game) in [
+            ("flappy", "flappy"),
+            ("swarm", "invaders"),
+            ("asteroids", "asteroids"),
+        ] {
+            let text =
+                std::fs::read_to_string(root.join(format!("games/{game}/exam.replay"))).unwrap();
+            let r = noir_core::replay::Replay::parse(&text).unwrap();
+            let (content, mut world) =
+                read_scene(&root.join("examples").join(example), r.seed).unwrap();
+            assert!(!r.checkpoints.is_empty() && noir_rules::installed(&world));
+            let played = noir_core::replay::run(
+                &mut world,
+                &content.schedule(),
+                r.frames,
+                &r.inputs,
+                r.checkpoint_every,
+                &r.checkpoints,
+            );
+            assert_eq!(noir_rules::error(&world), None, "{example}");
+            assert!(played.is_ok(), "{example}: {played:?}");
+        }
+    }
+
+    #[test]
+    fn a_noira_game_goes_on_through_edits_and_mistakes() {
+        let scene = "[a]\nPosition\n[score]\nText text=\"\"\nCounter\n";
+        let rules = "component Walk step=1\non start\n  spawn\n    Walk\non tick\n  for w in all Walk\n    a.x += w.step\n  add(score, 1)\n";
+        let (dir, mut g) = noira("edit", scene, rules);
+        let x = |g: &Game| {
+            let a = noir_core::scene::find(&g.world, "a").unwrap();
+            g.world.get::<Position>(a).unwrap().x
+        };
+        for _ in 0..10 {
+            assert!(g.step());
+        }
+        assert_eq!(x(&g), 10.0);
+
+        // The new step reaches what was spawned, and nothing starts over.
+        save_rules(&dir, &rules.replace("step=1", "step=5"), 1);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(g.step());
+        assert_eq!((x(&g), g.world.frame()), (15.0, 11));
+
+        // A mistake the checker finds leaves the game as it was.
+        save_rules(&dir, &rules.replace("w.step", "w.stop"), 2);
+        let e = g.reload_if_changed().unwrap().unwrap_err();
+        assert!(
+            e.contains("main.noira:8:") && e.contains("Did you mean `step`"),
+            "{e}"
+        );
+        assert!(g.step());
+        assert_eq!(x(&g), 20.0);
+
+        // One that shows during play undoes its event and stops the game until a fix.
+        save_rules(&dir, &format!("{rules}  let l = [1]\n  a.x = l[3]\n"), 3);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        g.step();
+        let e = noir_rules::error(&g.world).unwrap();
+        assert!(e.starts_with("main.noira:11:"), "{e}");
+        assert_eq!((x(&g), g.step()), (20.0, false));
+        assert!(g.handle(r#"{"cmd":"state"}"#)["rules_error"].is_string());
+        save_rules(&dir, rules, 4);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(g.step());
+        assert_eq!(x(&g), 21.0);
+        assert!(g.into_session().edited);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noira_rules_use_physics_and_other_engine_components() {
+        let scene = "[floor]\nPosition x=50 y=100\nBody kind=fixed\nCollider w=100 h=10\n[fire]\nPosition\nEmitter\n";
+        let rules = "component Crate n=0\non start\n  spawn\n    Position x=50 y=10\n    Body\n    Collider shape=\"ball\" r=5\n    Crate\n  fire.on = false\non late\n  for c in all Crate\n    if c.y > 85\n      c.n = 1\n";
+        let (dir, mut g) = noira("physics", scene, rules);
+        for _ in 0..240 {
+            assert!(g.step());
+        }
+        let r = g.handle(r#"{"cmd":"query","component":"Crate"}"#);
+        assert_eq!(r["entities"][0]["n"], 1.0, "{r}");
+        let r = g.handle(r#"{"cmd":"query","component":"Emitter"}"#);
+        assert_eq!(r["entities"][0]["on"], false, "{r}");
+
+        // A value the engine refuses is a mistake at its line.
+        save_rules(&dir, &rules.replace("c.n = 1", "c.r = -1"), 1);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        g.step();
+        let e = noir_rules::error(&g.world).unwrap_or("none");
+        assert!(
+            e.starts_with("main.noira:13:") && e.contains("above 0"),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

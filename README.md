@@ -120,7 +120,7 @@ NoirEngine is lean at runtime: the most sprites at 60 fps (about 3.9 times Bevy,
 ```mermaid
 flowchart LR
     A[AI agent] -->|MCP or JSON over TCP| B[noir CLI]
-    A -->|writes| C[Scene files<br/>and Rust game code]
+    A -->|writes| C[Scene files<br/>and Noira or Rust rules]
     B --> D[Engine crates<br/>ECS, physics, audio, render]
     C --> D
     D --> E[Desktop]
@@ -129,7 +129,7 @@ flowchart LR
     B -->|replays, state hashes,<br/>screenshots, exam| A
 ```
 
-A game is a folder: a text `main.scene` plus, if it needs one, a small Rust crate with its own systems. Every run is deterministic, so the same seed and inputs give the same state hash on every machine. The agent checks its work with headless runs, replays and screenshots instead of looking at a window.
+A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `main.noira` in [Noira](docs/noira.md) or a small Rust crate. Every run is deterministic, so the same seed and inputs give the same state hash on every machine. The agent checks its work with headless runs, replays and screenshots instead of looking at a window.
 
 ## Quick start
 
@@ -164,6 +164,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 - [Guide](docs/guide.md): running games, scenes, screenshots, replays, the control channel, MCP, web and Android builds, and the repo layout
 - [API for agents](docs/api.md), with [2D](docs/api-2d.md), [3D](docs/api-3d.md) and [input](docs/api-input.md)
+- [Games in Noira](docs/noira.md): rules without Rust code, reloaded as you save
 - [The exam](docs/exam.md): every check and its pass bar
 - [Engine comparison](docs/engine-comparison.md) and [what a game costs an agent](docs/agent-cost.md)
 - [Known issues](docs/known-issues.md), the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md)

@@ -1,0 +1,15 @@
+[package]
+name = "noir_rules"
+description = "Runs a game's Noira rules on NoirEngine's world."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+noir_core = { path = "../noir_core" }
+# One exact version: recorded games depend on how it runs.
+noira = "=0.0.10"
+
+[dev-dependencies]
+noir_physics = { path = "../noir_physics" }
