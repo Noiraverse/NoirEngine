@@ -930,6 +930,14 @@ fn engine_crates() -> PathBuf {
     }
 }
 
+/// Added to `noir_cli` in the Cargo.toml of a new game: a `noir` built without
+/// sound and gamepads makes games that build without their packages too.
+const NO_DEFAULTS: &str = if cfg!(all(feature = "sound", feature = "gamepad")) {
+    ""
+} else {
+    ", default-features = false"
+};
+
 /// Cargo.toml for a new game in `dir`. Inside the engine's `games` folder
 /// the game joins the engine workspace and uses relative paths; anywhere
 /// else it is its own workspace and points at this engine checkout.
@@ -953,8 +961,9 @@ fn starter_manifest(name: &str, dir: &std::path::Path) -> String {
         }
     };
     let mut toml = format!(
-        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nnoir_cli = {{ path = \"{}\" }}\nnoir_core = {{ path = \"{}\" }}\nnoir_physics = {{ path = \"{}\" }}\n",
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nnoir_cli = {{ path = \"{}\"{} }}\nnoir_core = {{ path = \"{}\" }}\nnoir_physics = {{ path = \"{}\" }}\n",
         at("noir_cli"),
+        NO_DEFAULTS,
         at("noir_core"),
         at("noir_physics")
     );
@@ -1018,7 +1027,8 @@ fn new_game(args: &[String]) -> ExitCode {
          the scene alone, no code: noir run --scene {path}"
     );
     // The first build fails without these on Linux, so say so before it starts.
-    let missing = cfg!(target_os = "linux")
+    let missing = NO_DEFAULTS.is_empty()
+        && cfg!(target_os = "linux")
         && !std::process::Command::new("pkg-config")
             .args(["--exists", "alsa", "libudev"])
             .status()
@@ -1453,7 +1463,7 @@ dead_code = "allow"
 unused_imports = "allow"
 
 [dependencies]
-noir_cli = {{ path = "{cli}" }}
+noir_cli = {{ path = "{cli}"{NO_DEFAULTS} }}
 noir_core = {{ path = "{core}" }}
 noir_physics = {{ path = "{physics}" }}
 

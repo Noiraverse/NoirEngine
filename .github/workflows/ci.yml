@@ -62,6 +62,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Clippy without sound and gamepads
+        if: runner.os == 'Linux'
+        run: cargo clippy -p noir_cli --no-default-features -- -D warnings
+
       - name: Tests
         run: cargo test --workspace -q
 

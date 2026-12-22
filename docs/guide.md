@@ -10,6 +10,8 @@ You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows
 sudo apt install pkg-config libasound2-dev libudev-dev
 ```
 
+If you can't install them, or the machine has no sound or gamepads, build without both: add `--no-default-features` to the `cargo install` line below. Everything else works the same, screenshots, replays, exams and web exports included. Games made with that `noir` build without the packages too. To get sound and gamepads back in such a game later, remove `default-features = false` from its `Cargo.toml`.
+
 Get the engine and install the `noir` command:
 
 ```sh

@@ -45,10 +45,13 @@ struct App<'a> {
     last: Instant,
     behind: Duration,
     /// Gamepads; `None` when the system has no gamepad support.
+    #[cfg(feature = "gamepad")]
     pads: Option<gilrs::Gilrs>,
+    #[cfg(feature = "gamepad")]
     /// Each stick's last axes, as gilrs reports them (y up).
     sticks: [[f32; 2]; 2],
     /// Each pad's buttons held now, by label.
+    #[cfg(feature = "gamepad")]
     pad_held: std::collections::HashMap<gilrs::GamepadId, Vec<&'static str>>,
     /// The mouse's last pixel position, and the world position last queued.
     cursor: Option<[f32; 2]>,
@@ -67,6 +70,7 @@ struct App<'a> {
 }
 
 /// A gamepad button's `bind` label.
+#[cfg(feature = "gamepad")]
 fn pad_label(b: gilrs::Button) -> Option<&'static str> {
     use gilrs::Button::*;
     Some(match b {
@@ -113,6 +117,11 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
             )
         })
         .ok();
+    #[cfg(not(feature = "gamepad"))]
+    eprintln!(
+        "{}",
+        serde_json::json!({"event": "gamepad_off", "reason": "this build has no gamepad support. Build noir_cli with its `gamepad` feature, which is on by default, to use one."})
+    );
     let mut app = App {
         gfx: None,
         audio,
@@ -121,8 +130,11 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         error: None,
         last: Instant::now(),
         behind: Duration::ZERO,
+        #[cfg(feature = "gamepad")]
         pads: gilrs::Gilrs::new().ok(),
+        #[cfg(feature = "gamepad")]
         sticks: [[0.0; 2]; 2],
+        #[cfg(feature = "gamepad")]
         pad_held: Default::default(),
         cursor: None,
         pointer: None,
@@ -183,6 +195,7 @@ impl App<'_> {
         }
     }
 
+    #[cfg(feature = "gamepad")]
     /// Turns gamepad events into button labels and stick moves.
     fn poll_pads(&mut self) {
         let Some(pads) = &mut self.pads else { return };
@@ -233,6 +246,7 @@ impl App<'_> {
 
     /// Runs as many fixed steps as real time calls for.
     fn tick(&mut self) {
+        #[cfg(feature = "gamepad")]
         self.poll_pads();
         let now = Instant::now();
         let elapsed = now - self.last;

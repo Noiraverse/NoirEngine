@@ -361,6 +361,7 @@ fn limit(x: f32) -> f32 {
 
 mod headers;
 
+#[cfg_attr(not(feature = "device"), path = "no_output.rs")]
 mod output;
 pub use output::Output;
 

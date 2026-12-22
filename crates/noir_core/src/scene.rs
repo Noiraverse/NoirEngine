@@ -1816,8 +1816,8 @@ pub fn motion_except(world: &mut World, skip: &[u64]) {
         p.x += v.x * FIXED_DT;
         p.y += v.y * FIXED_DT;
     };
-    let rows = p.data.chunks_exact_mut(64).zip(v.data.chunks_exact(64));
-    for (i, (ps, vs)) in rows.enumerate() {
+    let (ps, vs) = (p.data.as_chunks_mut::<64>().0, v.data.as_chunks::<64>().0);
+    for (i, (ps, vs)) in ps.iter_mut().zip(vs).enumerate() {
         let moves = p.has[i] & v.has[i] & !skip.get(i).copied().unwrap_or(0);
         if moves == u64::MAX {
             // All 64, so the compiler can do several at once.

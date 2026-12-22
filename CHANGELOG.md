@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.156
+
+- NoirEngine builds on Linux without the sound and gamepad packages: add `--no-default-features` to `cargo install`. The window then runs without sound and gamepads and says so when it starts. Everything else works, and games made with `noir new` build without the packages too.
+- When a game's build stops because those packages are missing, `noir exam` and `noir export` name the line that installs them.
+
 ## v0.0.155
 
 - A scene's sprites go to the graphics card straight from the engine's storage, at 28 bytes each where they took 56. With 15,000 sprites, preparing a frame takes about 0.3 ms instead of 0.5, and 1.3 instead of 1.8 when they have a `Layer`. Every pixel is the same as before.

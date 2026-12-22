@@ -1182,6 +1182,19 @@ pub fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
     build_in(dir, None)
 }
 
+/// What to do about a build that stopped for want of the Linux sound or gamepad
+/// headers, or nothing for any other error.
+fn missing_packages(err: &str) -> &'static str {
+    let stopped = ["alsa-sys", "libudev-sys"]
+        .iter()
+        .any(|c| err.contains(&format!("custom build command for `{c}")));
+    if stopped {
+        " / Sound and gamepads need two system packages: on Debian or Ubuntu, run `sudo apt install pkg-config libasound2-dev libudev-dev`. To build without them, add `default-features = false` to `noir_cli` in the game's Cargo.toml."
+    } else {
+        ""
+    }
+}
+
 /// [`build_game`], with cargo's files in `target` if it's given.
 pub(crate) fn build_in(dir: &Path, target: Option<&Path>) -> Result<PathBuf, String> {
     let mut cargo = std::process::Command::new("cargo");
@@ -1223,8 +1236,9 @@ pub(crate) fn build_in(dir: &Path, target: Option<&Path>) -> Result<PathBuf, Str
             let err = String::from_utf8_lossy(&out.stderr);
             let tail: Vec<&str> = err.lines().rev().take(6).collect();
             Err(format!(
-                "the game doesn't build: {}",
-                tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+                "the game doesn't build: {}{}",
+                tail.into_iter().rev().collect::<Vec<_>>().join(" / "),
+                missing_packages(&err)
             ))
         }
     }
