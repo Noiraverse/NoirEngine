@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.102
+
+Scene paths follow the same rules on every OS. On Linux and macOS, `..\secret.txt`, `C:/Windows/x.png` and `\\server\share` used to pass the check, because there a backslash isn't a separator and a drive letter is just part of a name. A game folder moves between machines, so the check now treats `\` as a separator and refuses any `:` everywhere. The two `noir_cli` tests that failed on Linux pass again.
+
 ## v0.0.101
 
 The repository no longer carries the maintainer's local tool settings. The engine doesn't use them, and nothing changes for games.

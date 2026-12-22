@@ -34,5 +34,5 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Platforms and measurements
 
-- Development and testing happen on Windows. On Linux the engine builds and the examples run, but at v0.0.99 two tests failed because Windows-style paths aren't refused there. macOS is untested.
+- Development and testing happen on Windows. On Linux the engine builds and the examples run. macOS is untested.
 - Some speed and size numbers in the README are from older versions. The review measured a 15.6 MB binary and clean builds of 121 to 123 s, against the 14.0 MB and 114 s listed.

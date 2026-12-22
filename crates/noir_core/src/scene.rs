@@ -481,11 +481,13 @@ impl Default for WindowSettings {
 /// scene, prefab or model then can't read files elsewhere on the disk.
 // shortcut: lexical only, so a symlink inside the game folder can still point out; canonicalize if games ever ship symlinks.
 pub fn inside_folder(file: &str) -> Result<(), String> {
-    use std::path::{Component, Path};
-    let ok = Path::new(file)
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    if ok && !file.starts_with(['/', '\\']) {
+    // The same rules on every OS: a game folder moves between machines, so `\\` is a
+    // separator and drive letters (`C:`) and UNC paths (`\\\\server`) are refused on Linux too.
+    let ok = !file.is_empty()
+        && !file.starts_with(['/', '\\'])
+        && !file.contains(':')
+        && file.split(['/', '\\']).all(|part| part != "..");
+    if ok {
         Ok(())
     } else {
         Err(format!(
@@ -1089,8 +1091,14 @@ Sprite w=160 h=2
         for bad in ["../a.png", "a/../../b", "/etc/passwd", "\\x"] {
             assert!(inside_folder(bad).is_err(), "{bad}");
         }
-        #[cfg(windows)]
-        for bad in ["C:/x.png", "C:x.png", "\\\\server\\s\\x", "..\\a.png"] {
+        for bad in [
+            "C:/x.png",
+            "C:x.png",
+            "\\\\server\\s\\x",
+            "..\\a.png",
+            "a\\..\\..\\b",
+            "",
+        ] {
             assert!(inside_folder(bad).is_err(), "{bad}");
         }
     }
