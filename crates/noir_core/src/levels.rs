@@ -1,0 +1,456 @@
+//! Other scene files while a game runs: [`change_scene`] switches to another
+//! level, and [`spawn_prefab`] adds what a file describes to this one.
+//!
+//! ```no_run
+//! use noir_core::levels::{change_scene, spawn_prefab};
+//! use noir_core::prelude::*;
+//!
+//! fn door(world: &mut World) {
+//!     if world.actions().iter().any(|a| a == "enter")
+//!         && let Err(e) = change_scene(world, "levels/two.scene")
+//!     {
+//!         eprintln!("{e}");
+//!     }
+//! }
+//!
+//! fn shoot(world: &mut World) {
+//!     let bullet = spawn_prefab(world, "bullet.scene", 40.0, 20.0).unwrap();
+//!     world.insert(bullet, Velocity { x: 200.0, y: 0.0 });
+//! }
+//! ```
+//!
+//! Both work inside the same [`World`]: the frame count, the random numbers
+//! and a recording all go on, so a replay plays through every level.
+//!
+//! Whoever runs the game says where files come from, with a [`SceneFiles`]
+//! resource. `noir run` and the players do; a test adds its own.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use crate::components::{Name, Position};
+use crate::scene::{self, Registry, ViewSize};
+use crate::space::Transform;
+use crate::tilemap::Tilemap;
+use crate::{Entity, World};
+
+crate::scene_component! {
+    /// Keeps this entity when [`change_scene`] switches levels, with
+    /// everything on it: the player, the score, the inventory. If the new
+    /// scene has an entity with the same id, the kept one stays and the
+    /// scene's is dropped, so each level can still be played on its own.
+    pub struct Keep {}
+}
+
+/// The scene file being played, set by [`change_scene`]; a game still in its
+/// first scene has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentScene(pub String);
+
+type Read = Rc<dyn Fn(&str) -> Result<String, String>>;
+type Check = Rc<dyn Fn(&World) -> Result<(), String>>;
+
+/// Where [`change_scene`] and [`spawn_prefab`] get their files: a world
+/// resource. Files are read once and kept, so spawning a prefab every frame
+/// doesn't touch the disk.
+#[derive(Clone)]
+pub struct SceneFiles {
+    registry: Rc<Registry>,
+    read: Read,
+    check: Option<Check>,
+    actions: Option<Vec<String>>,
+    texts: Rc<RefCell<HashMap<String, String>>>,
+    /// Prefabs that loaded once, so they will again.
+    good: Rc<RefCell<HashSet<String>>>,
+}
+
+impl SceneFiles {
+    /// Files read with `read`, which takes a path relative to the game's
+    /// main scene, with components from `registry`.
+    pub fn new(
+        registry: Registry,
+        read: impl Fn(&str) -> Result<String, String> + 'static,
+    ) -> Self {
+        SceneFiles {
+            registry: Rc::new(registry),
+            read: Rc::new(read),
+            check: None,
+            actions: None,
+            texts: Rc::default(),
+            good: Rc::default(),
+        }
+    }
+
+    /// Runs `check` on every scene and prefab before it's first used, such
+    /// as to look for its images.
+    pub fn check(mut self, check: impl Fn(&World) -> Result<(), String> + 'static) -> Self {
+        self.check = Some(Rc::new(check));
+        self
+    }
+
+    /// The actions the main scene binds. A level that binds any other is an
+    /// error, because the keys come from the main scene.
+    pub fn actions(mut self, actions: Vec<String>) -> Self {
+        self.actions = Some(actions);
+        self
+    }
+
+    /// Every file read so far, relative to the main scene, so a host can
+    /// watch them for edits.
+    pub fn files(&self) -> Vec<String> {
+        let mut files: Vec<String> = self.texts.borrow().keys().cloned().collect();
+        files.sort();
+        files
+    }
+
+    fn text(&self, file: &str) -> Result<String, String> {
+        if let Some(t) = self.texts.borrow().get(file) {
+            return Ok(t.clone());
+        }
+        scene::inside_folder(file)?;
+        let text = (self.read)(file)?;
+        self.texts.borrow_mut().insert(file.into(), text.clone());
+        Ok(text)
+    }
+
+    /// Adds the entities in `file` to `world`.
+    fn load(&self, world: World, file: &str) -> Result<scene::Added, String> {
+        let text = self.text(file)?;
+        let folder = scene::folder(file);
+        let include = |f: &str| self.text(&format!("{folder}{f}"));
+        let mut added = scene::load_into(world, &text, &self.registry, &include, folder)
+            .map_err(|e| format!("in `{file}`, {e}"))?;
+        for e in &added.entities {
+            if let Some(t) = added.scene.world.get_mut::<Tilemap>(*e) {
+                let map = self
+                    .text(&t.file)
+                    .map_err(|e| format!("in `{file}`, tilemap `{}`: {e}", t.file))?;
+                t.fill(&map);
+            }
+        }
+        Ok(added)
+    }
+
+    /// Loads `file` into an empty world, to find its mistakes while the game
+    /// can still go on without it. `names` are ids it may attach things to.
+    fn try_out(&self, file: &str, names: &HashSet<String>) -> Result<scene::Added, String> {
+        let added = self.load(World::new(0), file)?;
+        added
+            .check_parents(|id| names.contains(id))
+            .map_err(|e| format!("in `{file}`, {e}"))?;
+        if let Some(check) = &self.check {
+            check(&added.scene.world).map_err(|e| format!("in `{file}`, {e}"))?;
+        }
+        Ok(added)
+    }
+}
+
+fn files(world: &World) -> Result<SceneFiles, String> {
+    world.resource::<SceneFiles>().cloned().ok_or_else(|| {
+        "nothing says where this world's scene files are. `noir run` does; a test must insert a `SceneFiles` resource.".into()
+    })
+}
+
+/// Switches to another scene file, named relative to the game's main scene.
+///
+/// The file is checked now, and an error leaves the game as it was. The
+/// switch comes when the current system ends: every entity without a
+/// [`Keep`] goes, and the new scene's arrive. `view` and `clear` change with
+/// the scene. Keys and the window stay as the main scene set them.
+pub fn change_scene(world: &mut World, file: &str) -> Result<(), String> {
+    let files = files(world)?;
+    let kept: HashSet<String> = kept_names(world).into_iter().map(|(_, n)| n).collect();
+    let new = files.try_out(file, &kept)?;
+    if let Some(actions) = &files.actions
+        && let Some((a, _)) = new.scene.binds.iter().find(|(a, _)| !actions.contains(a))
+    {
+        return Err(format!(
+            "in `{file}`, action `{a}` isn't bound in the game's main scene. Add its `bind` line there: keys come from the main scene."
+        ));
+    }
+    let file = file.to_string();
+    world.defer(move |w| switch(w, &files, &file));
+    Ok(())
+}
+
+fn kept_names(world: &World) -> Vec<(Entity, String)> {
+    world
+        .query::<Keep>()
+        .into_iter()
+        .filter_map(|(e, _)| Some((e, world.get::<Name>(e)?.0.clone())))
+        .collect()
+}
+
+fn switch(world: &mut World, files: &SceneFiles, file: &str) {
+    for e in world.entities() {
+        if world.get::<Keep>(e).is_none() {
+            world.despawn(e);
+        }
+    }
+    let kept: HashSet<String> = kept_names(world).into_iter().map(|(_, n)| n).collect();
+    let live = std::mem::replace(world, World::new(0));
+    let added = files
+        .load(live, file)
+        .expect("change_scene loaded the same text");
+    *world = added.scene.world;
+    for e in added.entities {
+        if world.get::<Name>(e).is_some_and(|n| kept.contains(&n.0)) {
+            world.despawn(e);
+        }
+    }
+    world.insert_resource(CurrentScene(file.into()));
+    crate::attach::attach(world);
+    crate::space::cameras(world);
+}
+
+/// Adds the entities in a scene file to the running game and returns the
+/// first one, moved to (`x`, `y`). `file` is relative to the main scene.
+///
+/// The file is an ordinary scene, so it can hold several entities; attach
+/// the others to the first with a `Parent` and they come along. Each gets
+/// its id plus a number, such as `tank_12_0`, so many copies can live side by
+/// side, and links between them (`Parent of=tank`) follow the new ids. The
+/// file's own `view`, `clear` and `bind` lines don't count.
+pub fn spawn_prefab(world: &mut World, file: &str, x: f32, y: f32) -> Result<Entity, String> {
+    spawn(world, file, |w, e| w.insert(e, Position { x, y }))
+}
+
+/// [`spawn_prefab`] in 3D: puts the first entity's `Transform` at
+/// (`x`, `y`, `z`) and keeps its rotation and scale.
+pub fn spawn_prefab_3d(
+    world: &mut World,
+    file: &str,
+    [x, y, z]: [f32; 3],
+) -> Result<Entity, String> {
+    spawn(world, file, |w, e| {
+        let t = w.get::<Transform>(e).copied().unwrap_or_default();
+        w.insert(e, Transform { x, y, z, ..t });
+    })
+}
+
+fn spawn(
+    world: &mut World,
+    file: &str,
+    place: impl Fn(&mut World, Entity),
+) -> Result<Entity, String> {
+    let files = files(world)?;
+    if !files.good.borrow().contains(file) {
+        let names = world
+            .query::<Name>()
+            .into_iter()
+            .map(|(_, n)| n.0.clone())
+            .collect();
+        let added = files.try_out(file, &names)?;
+        if added.entities.is_empty() {
+            return Err(format!("`{file}` has no entity to spawn."));
+        }
+        files.good.borrow_mut().insert(file.into());
+    }
+    let view = world.resource::<ViewSize>().copied();
+    let clear = world.resource::<scene::ClearColor>().copied();
+    let live = std::mem::replace(world, World::new(0));
+    let added = files.load(live, file).expect("the same text loaded before");
+    let missing = added.check_parents(|_| false).err();
+    *world = added.scene.world;
+    match view {
+        Some(v) => world.insert_resource(v),
+        None => drop(world.remove_resource::<ViewSize>()),
+    }
+    match clear {
+        Some(c) => world.insert_resource(c),
+        None => drop(world.remove_resource::<scene::ClearColor>()),
+    }
+    if let Some(e) = missing {
+        for e in added.entities {
+            world.despawn(e);
+        }
+        return Err(format!("in `{file}`, {e}"));
+    }
+    let root = added.entities[0];
+    let ids: HashMap<String, String> = added
+        .entities
+        .iter()
+        .filter_map(|e| world.get::<Name>(*e))
+        .map(|n| {
+            let new = format!("{}_{}_{}", n.0, root.index(), root.generation());
+            (n.0.clone(), new)
+        })
+        .collect();
+    for e in &added.entities {
+        if let Some(n) = world.get_mut::<Name>(*e)
+            && let Some(new) = ids.get(&n.0)
+        {
+            n.0 = new.clone();
+        }
+        files.registry.relink(world, *e, &ids);
+    }
+    place(world, root);
+    crate::attach::attach(world);
+    Ok(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::attach::Parent;
+    use crate::components::{Camera2d, Image};
+    use crate::scene::find;
+
+    const FILES: [(&str, &str); 9] = [
+        (
+            "main.scene",
+            "noir-scene 1\nview 320 180\nbind go G\n[score]\nText text=0\nKeep\n[hero]\nPosition x=5 y=6\nKeep\n[rock]\nPosition\n",
+        ),
+        (
+            "levels/two.scene",
+            "noir-scene 1\nview 100 50\nclear #ff0000\nbind go H\n[hero]\nPosition x=99 y=99\n[tree]\ninclude tree.scene\n\
+             [hat]\nParent of=hero y=-4\n[map]\nPosition\nTilemap file=two.txt legend=\"=#ffffff\" solid==\n",
+        ),
+        (
+            "levels/tree.scene",
+            "noir-scene 1\n[t]\nPosition x=1 y=2\nImage file=tree.png\n",
+        ),
+        ("levels/two.txt", "..\n==\n"),
+        (
+            "tank.scene",
+            "noir-scene 1\nview 9 9\n[tank]\nPosition\nSprite w=8 h=8\n[turret]\nParent of=tank y=-6\n[eye]\nCamera2d target=turret\n",
+        ),
+        ("bad.scene", "noir-scene 1\n[a]\nPosition x=oops\n"),
+        ("keys.scene", "noir-scene 1\nbind fly F\n[a]\nPosition\n"),
+        ("bar.scene", "noir-scene 1\n[bar]\nParent of=hero\n"),
+        (
+            "saved.scene",
+            "noir-scene 1\nsave frame=0 seed=0 rng=1,1 slots= free=\n",
+        ),
+    ];
+
+    fn game() -> World {
+        let read = |f: &str| {
+            FILES
+                .iter()
+                .find(|(n, _)| *n == f)
+                .map(|(_, t)| t.to_string())
+                .ok_or(format!("no `{f}`"))
+        };
+        let mut w = scene::load(FILES[0].1, &Registry::new(), 3).unwrap().world;
+        w.insert_resource(SceneFiles::new(Registry::new(), read).actions(vec!["go".into()]));
+        w
+    }
+
+    #[test]
+    fn a_level_replaces_all_but_kept_entities() {
+        let mut w = game();
+        let hero = find(&w, "hero").unwrap();
+        w.insert(hero, Position { x: 50.0, y: 40.0 });
+        let rng = w.rng.state();
+        w.advance_frame();
+        change_scene(&mut w, "levels/two.scene").unwrap();
+        assert!(find(&w, "rock").is_some(), "waits for the system to end");
+        w.apply_deferred();
+        assert!(find(&w, "rock").is_none());
+        assert_eq!(find(&w, "hero"), Some(hero));
+        assert_eq!(
+            *w.get::<Position>(hero).unwrap(),
+            Position { x: 50.0, y: 40.0 }
+        );
+        let hat = find(&w, "hat").unwrap();
+        assert_eq!(
+            *w.get::<Position>(hat).unwrap(),
+            Position { x: 50.0, y: 36.0 }
+        );
+        // Files named by a level in a folder are found in that folder.
+        let tree = find(&w, "tree").unwrap();
+        assert_eq!(w.get::<Image>(tree).unwrap().file, "levels/tree.png");
+        assert!(crate::tilemap::solid(&w, 4.0, 12.0, 2.0, 2.0));
+        assert_eq!(w.resource::<ViewSize>().unwrap().0, [100.0, 50.0]);
+        assert_eq!(
+            w.resource::<scene::ClearColor>().unwrap().0,
+            [255, 0, 0, 255]
+        );
+        assert_eq!((w.frame(), w.seed(), w.rng.state()), (1, 3, rng));
+        assert_eq!(
+            w.query::<Name>()
+                .iter()
+                .filter(|(_, n)| n.0 == "hero")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_bad_level_leaves_the_game_alone() {
+        let mut w = game();
+        let before = w.state_hash();
+        for (file, why) in [
+            ("bad.scene", "line 3"),
+            ("none.scene", "no `none.scene`"),
+            ("../x.scene", "leaves the game's folder"),
+            ("keys.scene", "action `fly`"),
+            ("saved.scene", "save"),
+        ] {
+            let e = change_scene(&mut w, file).unwrap_err();
+            assert!(e.contains(why), "{file}: {e}");
+            w.apply_deferred();
+            assert_eq!(w.state_hash(), before);
+        }
+        assert!(spawn_prefab(&mut w, "bad.scene", 0.0, 0.0).is_err());
+        assert_eq!(w.state_hash(), before);
+        let e = change_scene(&mut World::new(0), "bad.scene").unwrap_err();
+        assert!(e.contains("SceneFiles"), "{e}");
+    }
+
+    #[test]
+    fn prefabs_spawn_side_by_side() {
+        let mut w = game();
+        let a = spawn_prefab(&mut w, "tank.scene", 10.0, 20.0).unwrap();
+        let b = spawn_prefab(&mut w, "tank.scene", 70.0, 20.0).unwrap();
+        let turrets: Vec<_> = w
+            .query::<Parent>()
+            .into_iter()
+            .map(|(e, p)| (find(&w, &p.of).unwrap(), *w.get::<Position>(e).unwrap()))
+            .collect();
+        assert_eq!(
+            turrets,
+            [
+                (a, Position { x: 10.0, y: 14.0 }),
+                (b, Position { x: 70.0, y: 14.0 })
+            ]
+        );
+        for (_, c) in w.query::<Camera2d>() {
+            assert!(find(&w, &c.target).is_some(), "{}", c.target);
+        }
+        assert_eq!(w.resource::<ViewSize>().unwrap().0, [320.0, 180.0]);
+        w.despawn(a);
+        crate::attach::attach(&mut w);
+        assert_eq!(w.query::<Parent>().len(), 1);
+        // A prefab can hang on something already in the game, while it's there.
+        spawn_prefab(&mut w, "bar.scene", 0.0, 0.0).unwrap();
+        w.despawn(find(&w, "hero").unwrap());
+        crate::attach::attach(&mut w);
+        let n = w.len();
+        assert!(spawn_prefab(&mut w, "bar.scene", 0.0, 0.0).is_err());
+        assert_eq!(w.len(), n);
+    }
+
+    #[test]
+    fn a_save_keeps_spawned_prefabs_attached() {
+        let mut s = scene::load(FILES[0].1, &Registry::new(), 3).unwrap();
+        s.world = game();
+        spawn_prefab(&mut s.world, "tank.scene", 10.0, 20.0).unwrap();
+        change_scene(&mut s.world, "levels/two.scene").unwrap();
+        s.world.apply_deferred();
+        spawn_prefab(&mut s.world, "tank.scene", 30.0, 20.0).unwrap();
+        let reg = Registry::new();
+        let text = scene::save_game(&s, &reg);
+        let mut again = scene::load(&text, &reg, 0).unwrap();
+        let map = find(&again.world, "map").unwrap();
+        again
+            .world
+            .get_mut::<Tilemap>(map)
+            .unwrap()
+            .fill(FILES[3].1);
+        assert_eq!(again.world.state_hash(), s.world.state_hash());
+        assert_eq!((again.view, again.clear), ([100.0, 50.0], [255, 0, 0, 255]));
+    }
+}

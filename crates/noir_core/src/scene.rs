@@ -23,6 +23,7 @@
 //! A [`Registry`] lists the components a file may use. It starts with the
 //! built-ins (`Position`, `Velocity`, `Sprite`); games register their own.
 
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::components::{Name, Position, Sprite, Text, Velocity};
@@ -236,6 +237,7 @@ macro_rules! scene_component {
             }
         }
         impl $crate::scene::SceneComponent for $name {
+            #[allow(unused_variables)] // a component with no fields
             fn from_fields(f: &mut $crate::scene::Fields) -> Result<Self, String> {
                 Ok(Self { $($field: $crate::scene::FieldValue::read(f, stringify!($field), $crate::scene::IntoField::into_field($def))?),* })
             }
@@ -359,7 +361,12 @@ fn write_one<T: SceneComponent>(w: &World, e: Entity) -> Option<Vec<(&'static st
 pub struct Registry {
     entries: Vec<Entry>,
     states: Vec<State>,
+    links: Vec<Link>,
 }
+
+/// Rewrites one component's link to another entity's id, by a map from old
+/// ids to new.
+type Link = Box<dyn Fn(&mut World, Entity, &HashMap<String, String>)>;
 
 /// World state outside components, such as a physics solver's, that a
 /// save game must carry: `write` gives it as one line of text (no
@@ -382,6 +389,7 @@ impl Registry {
         let mut r = Registry {
             entries: Vec::new(),
             states: Vec::new(),
+            links: Vec::new(),
         };
         r.register::<Position>()
             .register::<Velocity>()
@@ -412,7 +420,14 @@ impl Registry {
             .register::<crate::space::Post>()
             .register::<crate::space::Orbit>()
             .register::<crate::space::FirstPerson>()
-            .register::<crate::space::Skeleton>();
+            .register::<crate::space::Skeleton>()
+            .register::<crate::touch::TouchButton>()
+            .register::<crate::touch::TouchPad>()
+            .register::<crate::attach::Parent>()
+            .register::<crate::levels::Keep>()
+            .register_link::<crate::attach::Parent>(|p| &mut p.of)
+            .register_link::<crate::components::Camera2d>(|c| &mut c.target)
+            .register_link::<crate::space::Orbit>(|o| &mut o.follow);
         r
     }
 
@@ -451,6 +466,27 @@ impl Registry {
         self.states.retain(|s| s.name != name);
         self.states.push(State { name, write, read });
         self
+    }
+
+    /// Says that a field of `T` holds another entity's scene id. When a
+    /// prefab spawns, its entities get new ids and such fields follow them.
+    pub fn register_link<T: Component>(&mut self, field: fn(&mut T) -> &mut String) -> &mut Self {
+        self.links.push(Box::new(move |w, e, ids| {
+            if let Some(c) = w.get_mut::<T>(e) {
+                let id = field(c);
+                if let Some(new) = ids.get(id) {
+                    *id = new.clone();
+                }
+            }
+        }));
+        self
+    }
+
+    /// Points `e`'s links at the new ids.
+    pub(crate) fn relink(&self, world: &mut World, e: Entity, ids: &HashMap<String, String>) {
+        for link in &self.links {
+            link(world, e, ids);
+        }
     }
 
     /// The fields of `e`'s component called `name`, as a scene file writes
@@ -535,6 +571,11 @@ pub fn inside_folder(file: &str) -> Result<(), String> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewSize(pub [f32; 2]);
 
+/// The scene's `clear` setting as a world resource, so it changes with the
+/// scene being played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClearColor(pub [u8; 4]);
+
 /// View size when a scene has no `view` line.
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
 /// Background when a scene has no `clear` line.
@@ -555,11 +596,90 @@ pub fn load_with(
     seed: u64,
     include: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Scene, SceneError> {
-    let (mut scene, _) = load_inner(text, registry, seed, include, &[])?;
+    let added = load_inner(text, registry, World::new(seed), true, include, &[], "")?;
+    if !added.is_save {
+        added.check_parents(|_| false)?;
+    }
+    let is_save = added.is_save;
+    let mut scene = added.scene;
+    if !is_save {
+        crate::attach::attach(&mut scene.world);
+    }
     // Aim Orbit and FirstPerson cameras now, so frame 0 isn't drawn looking
     // at the origin. With no input this moves nothing, and every step aims them again.
     crate::space::cameras(&mut scene.world);
     Ok(scene)
+}
+
+/// Adds `text`'s entities to a world that already has some. Paths in it are
+/// relative to `folder`. An error loses the world, so try the text on an
+/// empty one first.
+pub(crate) fn load_into(
+    world: World,
+    text: &str,
+    registry: &Registry,
+    include: &dyn Fn(&str) -> Result<String, String>,
+    folder: &str,
+) -> Result<Added, SceneError> {
+    load_inner(text, registry, world, false, include, &[], folder)
+}
+
+/// What loading a scene's text gave.
+pub(crate) struct Added {
+    /// The world it was loaded into, and its settings.
+    pub(crate) scene: Scene,
+    /// The entities it added, in file order.
+    pub(crate) entities: Vec<Entity>,
+    /// The line of each `Parent`.
+    parents: Vec<(usize, Entity)>,
+    first: Prefab,
+    is_save: bool,
+}
+
+impl Added {
+    /// Checks that every parent is in the world, or is an id `known` says will be.
+    pub(crate) fn check_parents(&self, known: impl Fn(&str) -> bool) -> Result<(), SceneError> {
+        if self.parents.is_empty() {
+            return Ok(());
+        }
+        let w = &self.scene.world;
+        let ids: std::collections::HashSet<&str> = w
+            .query::<Name>()
+            .into_iter()
+            .map(|(_, n)| n.0.as_str())
+            .collect();
+        for (line, e) in &self.parents {
+            let of = &w.get::<crate::attach::Parent>(*e).expect("it loaded").of;
+            if !ids.contains(of.as_str()) && !known(of) {
+                return Err(SceneError {
+                    line: *line,
+                    message: format!("Parent: no entity `{of}` in this scene. Check `of=`."),
+                });
+            }
+        }
+        let looped = crate::attach::looped(w);
+        match self.parents.iter().find(|(_, e)| Some(*e) == looped) {
+            Some((line, _)) => Err(SceneError {
+                line: *line,
+                message: "Parent: these parents form a loop, so none of them has a place.".into(),
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The folder part of a path, with its last separator: `levels/`, or nothing.
+pub(crate) fn folder(file: &str) -> &str {
+    file.rfind(['/', '\\']).map_or("", |i| &file[..=i])
+}
+
+/// Makes the files that `pairs` name relative to `folder`'s parent.
+fn rebase(pairs: &mut [(String, String)], folder: &str) {
+    for (k, v) in pairs.iter_mut() {
+        if !folder.is_empty() && matches!(k.as_str(), "file" | "font" | "image") && !v.is_empty() {
+            *v = format!("{folder}{v}");
+        }
+    }
 }
 
 /// Each component of a scene's first entity, with the fields its lines
@@ -572,13 +692,18 @@ const MAX_INCLUDE_DEPTH: usize = 8;
 fn load_inner(
     text: &str,
     registry: &Registry,
-    seed: u64,
+    world: World,
+    // Whether `world` is new, so a `save` may fill it.
+    fresh: bool,
     include: &dyn Fn(&str) -> Result<String, String>,
     // The files being included, outermost first, to catch a loop.
     chain: &[&str],
-) -> Result<(Scene, Prefab), SceneError> {
+    folder_of: &str,
+) -> Result<Added, SceneError> {
+    let mut entities = Vec::new();
+    let mut parents = Vec::new();
     let mut scene = Scene {
-        world: World::new(seed),
+        world,
         view: DEFAULT_VIEW,
         clear: DEFAULT_CLEAR,
         binds: Vec::new(),
@@ -632,6 +757,7 @@ fn load_inner(
                     [name] => scene.world.insert(e, Name(name.clone())),
                     _ => return Err(err(format!("`{line}` needs one name in quotes."))),
                 }
+                entities.push(e);
                 current = Some((e, Vec::new()));
                 base.clear();
                 continue;
@@ -645,6 +771,7 @@ fn load_inner(
             ids.push(id.to_string());
             let e = next(&mut saved, &mut scene.world)?;
             scene.world.insert(e, Name(id.to_string()));
+            entities.push(e);
             current = Some((e, Vec::new()));
             base.clear();
             continue;
@@ -664,6 +791,12 @@ fn load_inner(
                             err(format!("view height must be a positive number, got `{h}`."))
                         })?,
                     ];
+                }
+                ("save", _) if !fresh => {
+                    return Err(err(
+                        "a save game can't be a level or a prefab; load it as the main scene."
+                            .into(),
+                    ));
                 }
                 ("save", pairs) => {
                     if saved.is_some() || !ids.is_empty() {
@@ -807,23 +940,18 @@ fn load_inner(
             }
             let text = include(file).map_err(|m| err(format!("include `{file}`: {m}")))?;
             // A prefab's own includes and files are relative to the prefab (TEST-2).
-            let folder = file.rfind(['/', '\\']).map_or("", |i| &file[..=i]);
+            let folder = folder(file);
             let nested = |f: &str| include(&format!("{folder}{f}"));
-            let (prefab, mut parts) = load_inner(&text, registry, 0, &nested, &chain)
+            let prefab = load_inner(&text, registry, World::new(0), true, &nested, &chain, "")
                 .map_err(|m| err(format!("in `{file}`, {m}")))?;
-            if !folder.is_empty() {
-                for (_, pairs) in &mut parts {
-                    for (k, v) in pairs.iter_mut() {
-                        if k == "file" && !v.is_empty() {
-                            *v = format!("{folder}{v}");
-                        }
-                    }
-                }
-            }
-            if prefab.world.entities().is_empty() {
+            if prefab.scene.world.entities().is_empty() {
                 return Err(err(format!("`{file}` has no entity to include.")));
             }
-            for (name, pairs) in parts {
+            for (name, mut pairs) in prefab.first {
+                rebase(&mut pairs, folder);
+                if name == "Parent" {
+                    parents.push((i + 1, *e));
+                }
                 let entry = registry
                     .entries
                     .iter()
@@ -834,6 +962,7 @@ fn load_inner(
                     any_number: saved.is_some(),
                     pairs: pairs.clone(),
                 };
+                rebase(&mut f.pairs, folder_of);
                 (entry.load)(&mut scene.world, *e, &mut f)
                     .map_err(|m| err(format!("{name}: {m}")))?;
                 if ids.len() + usize::from(saved.is_some()) <= 1 {
@@ -857,6 +986,10 @@ fn load_inner(
             return Err(err(format!("`{word}` appears twice on this entity.")));
         }
         seen.push(entry.name);
+        if entry.name == "Parent" {
+            parents.retain(|(_, child)| child != e);
+            parents.push((i + 1, *e));
+        }
         let mut pairs = Vec::new();
         for kv in rest {
             let (k, v) = kv
@@ -887,6 +1020,7 @@ fn load_inner(
             used,
             any_number: saved.is_some(),
         };
+        rebase(&mut fields.pairs, folder_of);
         (entry.load)(&mut scene.world, *e, &mut fields).map_err(|m| err(format!("{word}: {m}")))?;
         fields.finish(word).map_err(err)?;
     }
@@ -896,6 +1030,7 @@ fn load_inner(
             message: format!("empty file; it must start with `{HEADER}`."),
         });
     }
+    let is_save = saved.is_some();
     if saved.is_some_and(|live| !live.is_empty()) {
         return Err(SceneError {
             line: text.lines().count(),
@@ -903,13 +1038,20 @@ fn load_inner(
         });
     }
     scene.world.insert_resource(ViewSize(scene.view));
+    scene.world.insert_resource(ClearColor(scene.clear));
     for (line, s, data) in states {
         (s.read)(&mut scene.world, data).map_err(|message| SceneError {
             line,
             message: format!("state {}: {message}", s.name),
         })?;
     }
-    Ok((scene, first))
+    Ok(Added {
+        scene,
+        entities,
+        parents,
+        first,
+        is_save,
+    })
 }
 
 /// Writes the whole running world as scene text: every live entity, named
@@ -922,7 +1064,10 @@ pub fn save_game(scene: &Scene, registry: &Registry) -> String {
     let (generations, free) = w.slots();
     let list = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let [state, inc] = w.rng.state();
-    let mut out = save_head(scene);
+    // A game that changed levels shows the new one's view and background.
+    let view = w.resource::<ViewSize>().map_or(scene.view, |v| v.0);
+    let clear = w.resource::<ClearColor>().map_or(scene.clear, |c| c.0);
+    let mut out = save_head(scene, view, clear);
     out += &format!(
         "save frame={} seed={} rng={state},{inc} slots={} free={}\n",
         w.frame(),
@@ -955,12 +1100,12 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn save_head(scene: &Scene) -> String {
+fn save_head(scene: &Scene, view: [f32; 2], clear: [u8; 4]) -> String {
     let mut out = format!(
         "{HEADER}\nview {} {}\nclear {}\n",
-        scene.view[0],
-        scene.view[1],
-        color_text(scene.clear)
+        view[0],
+        view[1],
+        color_text(clear)
     );
     let w = &scene.window;
     if *w != WindowSettings::default() {
@@ -997,7 +1142,7 @@ fn entity_lines(world: &World, e: Entity, registry: &Registry) -> String {
 /// the result gives the same world, as long as names are scene ids used once
 /// and numbers are finite, as in any scene file. [`save_game`] takes any world.
 pub fn save(scene: &Scene, registry: &Registry) -> String {
-    let mut out = save_head(scene);
+    let mut out = save_head(scene, scene.view, scene.clear);
     for e in scene.world.entities() {
         let Some(Name(id)) = scene.world.get::<Name>(e) else {
             continue;

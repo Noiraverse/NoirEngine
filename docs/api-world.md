@@ -66,6 +66,43 @@ fn scatter(world: &mut World) {
 }
 ```
 
+## Levels and prefabs
+
+| Call | What it does |
+|---|---|
+| `change_scene(world, "levels/two.scene") -> Result<(), String>` | Switches to another scene file when the current system ends. A file with a mistake is an error, and the game goes on where it was. |
+| `spawn_prefab(world, "bullet.scene", x, y) -> Result<Entity, String>` | Adds a scene file's entities to the game and returns the first, placed at (`x`, `y`). |
+| `spawn_prefab_3d(world, "crate.scene", [x, y, z])` | The same, placing a `Transform`. |
+
+```rust
+use noir_core::prelude::*;
+
+fn door(world: &mut World) {
+    let entered = world
+        .resource::<noir_core::input::Input>()
+        .is_some_and(|i| i.pressed("enter"));
+    if entered && let Err(e) = change_scene(world, "levels/two.scene") {
+        eprintln!("{e}");
+    }
+}
+
+fn shoot(world: &mut World) {
+    if let Ok(bullet) = spawn_prefab(world, "bullet.scene", 40.0, 20.0) {
+        world.insert(bullet, Velocity { x: 200.0, y: 0.0 });
+    }
+}
+```
+
+Paths are relative to the main scene. Files that a level names, such as its tilemap, are relative to the level's own folder.
+
+Switching levels removes every entity except those with a `Keep` component: give one to the player and the score. If the new scene has an entity with a kept one's id, the kept one stays. That way each level can hold its own `[hero]` and still be played alone. `view` and `clear` follow the level. Key bindings and the window come from the main scene, so a level that binds an action the main scene lacks is an error. The frame count, the random numbers and a recording carry on, so one replay covers a whole game.
+
+A prefab is an ordinary scene file. Attach its other entities to the first with [`Parent`](api-2d.md#attaching-entities) and they move together. Each spawned entity's id gets a number added, such as `tank_12_0`, and links inside the prefab follow. Files are read once, so spawning often is cheap.
+
+In a window, saving a level or prefab the game has used restarts the game at its main scene, with the new file. To work on one level, play it alone with `noir run --scene`.
+
+`noir run` and the web and Android players set this up. A test that calls these functions inserts a `noir_core::levels::SceneFiles` resource first, with a `Registry` and a function that reads a file.
+
 ## Loading and saving scenes
 
 ```rust

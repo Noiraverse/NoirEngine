@@ -94,6 +94,8 @@ Options for run:
                           address is logged). Headless, the game then runs
                           only when told to `step`.
   --dump                  Print the final world state as text
+  --profile               Time every system: prints a table, slowest first, and
+                          adds it to the result JSON
   --log FILE              Write JSON log lines to FILE instead of stderr
   --result FILE           Where to write the result JSON (default noir-result.json)
   -h, --help              Show this help
@@ -112,6 +114,7 @@ struct RunArgs {
     replay: Option<PathBuf>,
     record: Option<PathBuf>,
     dump: bool,
+    profile: bool,
     log: Option<PathBuf>,
     result: Option<PathBuf>,
     screenshots: Vec<(u64, PathBuf)>,
@@ -141,6 +144,7 @@ struct Report {
     checkpoints: Vec<(u64, u64)>,
     screenshots: Vec<Shot>,
     sounds: Vec<noir_core::audio::PlaySound>,
+    profile: Option<noir_core::Profile>,
 }
 
 /// JSON-lines logger writing to stderr or a file.
@@ -214,7 +218,7 @@ fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
         })
         .collect();
     format!(
-        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}],\"screenshots\":[{}],\"sounds\":[{}]}}\n",
+        "{{\"status\":{},\"exit_code\":{code},\"reason\":{},\"seed\":{},\"frames\":{},\"final_hash\":{},\"checkpoints\":[{}],\"screenshots\":[{}],\"sounds\":[{}]{}}}\n",
         json_str(if code == 0 { "pass" } else { "fail" }),
         reason.map_or("null".into(), json_str),
         json_opt(report.seed),
@@ -222,7 +226,11 @@ fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
         report.final_hash.map_or("null".into(), hex),
         checkpoints.join(","),
         shots.join(","),
-        sounds.join(",")
+        sounds.join(","),
+        report.profile.as_ref().map_or(String::new(), |p| format!(
+            ",\"profile\":{}",
+            game::profile_json(p)
+        ))
     )
 }
 
@@ -517,7 +525,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     let mut mixer = content.mixer().map_err(|e| fail(2, e))?;
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
         report.frames = Some(rec.frames);
-        let (world, checkpoints) = headless(&content, world, &rec, &opts.screenshots, log, report)?;
+        let (world, checkpoints) = headless(&content, world, &rec, &opts, log, report)?;
         let end = world.frame();
         report.frames = Some(end);
         // A game that quits early must not pass checks it never got to.
@@ -559,7 +567,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         } else {
             opts.frames.map(|_| rec.frames)
         };
-        let game = Game::new(
+        let mut game = Game::new(
             content,
             world,
             limit,
@@ -568,12 +576,16 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             &rec.checkpoints,
             opts.headless,
         );
+        if opts.profile {
+            game.measure();
+        }
         let session = match listener {
             Some(l) if opts.headless => controlled(game, l),
             l => window::play(game, l).map_err(|e| fail(3, e))?,
         };
         let frames = session.world.frame();
         report.frames = Some(frames);
+        report.profile = session.profile.filter(|_| opts.profile);
         for shot in session.shots {
             log.event(
                 "screenshot",
@@ -643,7 +655,39 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         let _ = out.write_all(world.dump().as_bytes());
     }
     let _ = writeln!(out, "hash {:016x}", world.state_hash());
+    if let Some(p) = &report.profile {
+        let _ = write!(out, "{}", profile_table(p));
+    }
     Ok(())
+}
+
+/// `--profile`'s table: every system, slowest first.
+fn profile_table(p: &noir_core::Profile) -> String {
+    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+    let frames = p.frames.max(1) as f64;
+    let mut systems: Vec<_> = p.systems.iter().collect();
+    systems.sort_by_key(|t| std::cmp::Reverse(t.total));
+    let all: std::time::Duration = systems.iter().map(|t| t.total).sum();
+    let mut out = format!(
+        "{} frames, {:.3} ms each in systems (60 a second leaves 16.7 ms)\n{:<16} {:>9} {:>6} {:>9}  at frame\n",
+        p.frames,
+        ms(all) / frames,
+        "system",
+        "avg ms",
+        "share",
+        "worst ms"
+    );
+    for t in systems {
+        let share = 100.0 * t.total.as_secs_f64() / all.as_secs_f64().max(1e-12);
+        out += &format!(
+            "{:<16} {:>9.3} {share:>5.0}% {:>9.3}  {}\n",
+            t.name,
+            ms(t.total) / frames,
+            ms(t.worst),
+            t.worst_frame
+        );
+    }
+    out
 }
 
 /// Checks that a file can be written at `path` before a long run, without
@@ -699,7 +743,7 @@ fn headless(
     content: &Content,
     mut world: World,
     rec: &Replay,
-    shots: &[(u64, PathBuf)],
+    opts: &RunArgs,
     log: &mut Log,
     report: &mut Report,
 ) -> Result<(World, Vec<(u64, u64)>), Failure> {
@@ -707,7 +751,7 @@ fn headless(
     let mut offscreen = None;
     let mut error = None;
     let mut shoot = |world: &World| {
-        for (_, path) in shots.iter().filter(|(f, _)| *f == world.frame()) {
+        for (_, path) in opts.screenshots.iter().filter(|(f, _)| *f == world.frame()) {
             if error.is_some() {
                 return;
             }
@@ -733,9 +777,13 @@ fn headless(
     };
     shoot(&world);
     let frames = rec.frames - world.frame();
+    let mut schedule = content.schedule();
+    if opts.profile {
+        schedule.measure();
+    }
     let outcome = replay::run_observed(
         &mut world,
-        &content.schedule(),
+        &schedule,
         frames,
         &rec.inputs,
         rec.checkpoint_every,
@@ -745,6 +793,7 @@ fn headless(
     if let Some(f) = error {
         return Err(f);
     }
+    report.profile = schedule.profile();
     match outcome {
         Ok(checkpoints) => Ok((world, checkpoints)),
         Err(d) => {
@@ -1440,6 +1489,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
         match arg.as_str() {
             "--headless" => out.headless = true,
             "--dump" => out.dump = true,
+            "--profile" => out.profile = true,
             "--frames" => out.frames = Some(number(value()?)?),
             "--seed" => out.seed = Some(number(value()?)?),
             "--checkpoint-every" => {

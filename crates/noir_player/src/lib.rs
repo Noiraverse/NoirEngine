@@ -4,7 +4,7 @@
 //! reaches the same state hashes here as on the desktop. In the browser it
 //! draws with WebGPU, or WebGL2 where WebGPU is missing.
 //!
-//! Input: a scene's `bind` keys. The sample takes keys R, S and D, or a tap
+//! Input: a scene's `bind` keys, and the touch controls made from them. The sample takes keys R, S and D, or a tap
 //! on the left, middle or right third of the screen, for its `reverse`,
 //! `spawn` and `despawn`.
 //!
@@ -21,6 +21,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use noir_core::levels::SceneFiles;
+use noir_core::touch::{self, Act, Phase, Touches};
 use noir_core::{Schedule, World, sample, scene};
 use noir_render::{Frame, Gpu, Renderer, sample_frame, wgpu};
 #[cfg(target_arch = "wasm32")]
@@ -123,6 +125,8 @@ pub struct Game {
     held: Vec<KeyCode>,
     /// The window's title, from the scene's `window` line.
     title: String,
+    /// The fingers on the screen.
+    touches: Touches,
 }
 
 impl Game {
@@ -137,6 +141,7 @@ impl Game {
             release_next: Vec::new(),
             held: Vec::new(),
             title: scene::WindowSettings::default().title,
+            touches: Touches::default(),
         }
     }
 
@@ -147,9 +152,13 @@ impl Game {
     }
 
     /// Like [`Game::scene`], with `files` for its includes and tilemaps.
-    fn scene_with(text: &str, seed: u64, files: &[(&str, &str)]) -> Result<Self, String> {
+    fn scene_with(
+        text: &str,
+        seed: u64,
+        files: &'static [(&'static str, &'static str)],
+    ) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
-        let read = |name: &str| find_file(files, name);
+        let read = move |name: &str| find_file(files, name);
         let mut registry = scene::Registry::new();
         noir_physics::register(&mut registry);
         for add in &def.components {
@@ -166,6 +175,12 @@ impl Game {
                     .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
             }
         }
+        let mut touches = Touches::default();
+        // A phone has no keys, so its controls show from the start. Elsewhere they wait for a touch.
+        touches.seen = cfg!(target_os = "android");
+        let actions = s.binds.iter().map(|(a, _)| a.clone()).collect();
+        s.world
+            .insert_resource(SceneFiles::new(registry, read).actions(actions));
         Ok(Game {
             world: s.world,
             schedule: noir_physics::scene_schedule_with(&def.systems, &def.late_systems),
@@ -175,6 +190,7 @@ impl Game {
             release_next: Vec::new(),
             held: Vec::new(),
             title: s.window.title,
+            touches,
         })
     }
 
@@ -235,6 +251,18 @@ impl Game {
         self.pending.push(format!("pointer:{x:.2},{y:.2}"));
     }
 
+    /// Finger `id` came down, slid or lifted at pixel `at` of a `size` screen.
+    fn touch(&mut self, id: u64, phase: Phase, at: [f32; 2], size: [f32; 2]) {
+        let controls = touch::controls(&self.world, &self.binds, size);
+        for act in self.touches.touch(&controls, id, phase, at) {
+            match act {
+                Act::Action(a) => self.pending.push(a),
+                Act::Pointer(at) => self.pointer(at, size),
+                Act::Click(down) => self.button("MouseLeft", down, false),
+            }
+        }
+    }
+
     /// The game asked to quit.
     fn quit(&self) -> bool {
         self.world.resource::<noir_core::input::Quit>().is_some()
@@ -250,13 +278,16 @@ impl Game {
                 f.camera.view_size = noir_render::fit(f.camera.view_size, aspect);
                 f
             }
-            Some((view, clear)) => noir_render::scene_frame_fit(
-                &self.world,
-                view,
-                clear,
-                std::path::Path::new("."),
-                aspect,
-            ),
+            Some((view, clear)) => {
+                let dir = std::path::Path::new(".");
+                let mut f = noir_render::scene_frame_fit(&self.world, view, clear, dir, aspect);
+                if self.touches.seen {
+                    let size = [width, height].map(|v| v.max(1) as f32);
+                    let controls = touch::controls(&self.world, &self.binds, size);
+                    noir_render::draw_touch_controls(&mut f, &controls, &self.touches, size);
+                }
+                f
+            }
         }
     }
 }
@@ -401,10 +432,7 @@ impl App {
     }
 
     fn queue(&mut self, action: &str) {
-        // shortcut: taps drive only the sample; scenes get keys, so phones need a keyboard until touch controls exist.
-        if self.game.scene.is_none() {
-            self.game.pending.push(action.to_string());
-        }
+        self.game.pending.push(action.to_string());
     }
 }
 
@@ -502,6 +530,18 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     let size = [gfx.config.width as f32, gfx.config.height as f32];
                     self.game
                         .pointer([position.x as f32, position.y as f32], size);
+                }
+            }
+            WindowEvent::Touch(t) if self.game.scene.is_some() => {
+                if let Some(gfx) = &self.gfx {
+                    let phase = match t.phase {
+                        TouchPhase::Started => Phase::Start,
+                        TouchPhase::Moved => Phase::Move,
+                        TouchPhase::Ended | TouchPhase::Cancelled => Phase::End,
+                    };
+                    let size = [gfx.config.width as f32, gfx.config.height as f32];
+                    let at = [t.location.x as f32, t.location.y as f32];
+                    self.game.touch(t.id, phase, at, size);
                 }
             }
             WindowEvent::Touch(t) if t.phase == TouchPhase::Started => {
@@ -651,13 +691,13 @@ mod tests {
     #[test]
     fn scenes_use_the_files_built_in() {
         // TEST-4: includes and tilemaps gave a black page on the web.
-        let files = [
+        const FILES: &[(&str, &str)] = &[
             ("enemy.scene", "noir-scene 1\n[enemy]\nPosition x=5\n"),
             ("levels/one.txt", "##\n.#\n"),
         ];
         let text =
             "noir-scene 1\n[a]\ninclude enemy.scene\n[map]\nTilemap file=levels/one.txt solid=#\n";
-        let g = Game::scene_with(text, 1, &files).unwrap();
+        let g = Game::scene_with(text, 1, FILES).unwrap();
         let a = scene::find(&g.world, "a").unwrap();
         assert_eq!(
             g.world.get::<noir_core::components::Position>(a).unwrap().x,
@@ -666,8 +706,32 @@ mod tests {
         let map = scene::find(&g.world, "map").unwrap();
         let t = g.world.get::<noir_core::tilemap::Tilemap>(map).unwrap();
         assert_eq!(t.rows.len(), 2);
-        let err = Game::scene_with(text, 1, &files[..1]).err().unwrap();
+        let err = Game::scene_with(text, 1, &FILES[..1]).err().unwrap();
         assert!(err.contains("levels/one.txt"), "{err}");
+    }
+
+    #[test]
+    fn fingers_play_and_levels_come_from_the_export() {
+        const FILES: &[(&str, &str)] = &[
+            (
+                "levels/two.scene",
+                "noir-scene 1\n[map]\nPosition\nTilemap file=two.txt solid=#\n",
+            ),
+            ("levels/two.txt", "##\n"),
+        ];
+        let text = "noir-scene 1\nbind left A\nbind right D\nbind jump Space\n[a]\nPosition\n";
+        let mut g = Game::scene_with(text, 1, FILES).unwrap();
+        let screen = [800.0, 400.0];
+        let controls = touch::controls(&g.world, &g.binds, screen);
+        let jump = controls.last().unwrap().center;
+        g.touch(1, Phase::Start, jump, screen);
+        g.touch(1, Phase::End, jump, screen);
+        assert_eq!(g.pending, ["jump", "jump:up"]);
+        noir_core::levels::change_scene(&mut g.world, "levels/two.scene").unwrap();
+        g.step();
+        assert!(scene::find(&g.world, "a").is_none());
+        assert!(noir_core::tilemap::solid(&g.world, 4.0, 4.0, 2.0, 2.0));
+        assert!(noir_core::levels::change_scene(&mut g.world, "levels/three.scene").is_err());
     }
 
     #[test]

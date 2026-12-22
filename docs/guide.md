@@ -111,6 +111,8 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 | `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
 | `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. |
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
+| `{"cmd":"touch","phase":"start","x":590,"y":310}` | A finger comes down (`start`), slides (`move`) or lifts (`end`), in pixels of a 640x360 screenshot ([touch](api-input.md#touch)) |
+| `{"cmd":"profile"}` | Average and longest time of each system, slowest first. The first call starts the timing |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
 | `{"cmd":"query","component":"Text"}` | Every entity with that component, built-in or the game's own: its `entity`, its scene `id` and its fields as a scene file names them |
 | `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |

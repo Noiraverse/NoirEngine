@@ -7,6 +7,8 @@
 //!   after each system.
 //! - [`replay`] feeds per-frame input from text and checks state-hash checkpoints.
 //! - [`scene`] loads and saves plain-text scene files with stable entity ids.
+//! - [`levels`] switches scenes and spawns prefabs while a game runs, and
+//!   [`attach`] fixes entities to each other.
 //! - [`World::dump`] and [`World::state_hash`] give a stable text view and hash
 //!   of the whole state, for tests, diffs and headless runs.
 //!
@@ -35,10 +37,13 @@
 
 #![deny(missing_docs)]
 
+pub mod attach;
 pub mod audio;
 pub mod components;
 pub mod input;
+pub mod levels;
 pub mod math;
+pub mod nav;
 pub mod particles;
 pub mod replay;
 mod rng;
@@ -47,11 +52,12 @@ pub mod scene;
 mod schedule;
 pub mod space;
 pub mod tilemap;
+pub mod touch;
 pub mod ui;
 mod world;
 
 pub use rng::Rng;
-pub use schedule::{FIXED_DT, Schedule, System};
+pub use schedule::{FIXED_DT, Profile, Schedule, System, Timing};
 pub use world::{Component, Entity, World};
 
 /// Everything a game crate usually needs: `use noir_core::prelude::*;`.
@@ -59,6 +65,7 @@ pub mod prelude {
     pub use crate::audio::{play, play_music};
     pub use crate::components::{Angle, Animation, Image, Name, Position, Sprite, Text, Velocity};
     pub use crate::input::{Input, Move};
+    pub use crate::levels::{change_scene, spawn_prefab, spawn_prefab_3d};
     pub use crate::math;
     pub use crate::scene::{find, set_text};
     pub use crate::{Component, Entity, FIXED_DT, World, scene_component};

@@ -37,9 +37,23 @@ struct Globals {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 @group(0) @binding(3) var sky_image: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
-// The mesh part's base color texture; white for untextured parts.
+// The mesh part's textures, each white where it has none: base color,
+// roughness (green) and metallic (blue), normals, emitted light, and how much
+// sky light gets in (red).
 @group(2) @binding(0) var base_tex: texture_2d<f32>;
-@group(2) @binding(1) var base_sampler: sampler;
+@group(2) @binding(1) var rough_tex: texture_2d<f32>;
+@group(2) @binding(2) var normal_tex: texture_2d<f32>;
+@group(2) @binding(3) var emissive_tex: texture_2d<f32>;
+@group(2) @binding(4) var occlusion_tex: texture_2d<f32>;
+@group(2) @binding(5) var map_sampler: sampler;
+
+struct Material {
+    // rgb: emitted light; w: how far the normal map bends the surface.
+    emissive: vec4<f32>,
+    // x: how much the occlusion map counts; y: 1 with a normal map; z: 1 when unlit.
+    more: vec4<f32>,
+};
+@group(2) @binding(6) var<uniform> material: Material;
 
 const PI: f32 = 3.14159265;
 
@@ -121,6 +135,8 @@ struct Out {
     // The mesh's own alpha, apart from the instance's in `color`.
     @location(5) alpha: f32,
     @location(6) @interpolate(flat) cutoff: f32,
+    // 1 where metallic and roughness are the mesh's own, so its map counts.
+    @location(7) @interpolate(flat) own_mr: vec2<f32>,
 };
 
 @vertex
@@ -155,6 +171,7 @@ fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {
     out.cutoff = v.cutoff;
     out.world = world;
     out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));
+    out.own_mr = select(vec2<f32>(1.0), vec2<f32>(0.0), v.pbr >= vec2<f32>(0.0));
     out.uv = v.uv;
     return out;
 }
@@ -180,9 +197,39 @@ fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, c_diff: vec3<f3
     return ((vec3<f32>(1.0) - f) * c_diff + PI * f * d * vis) * n_l;
 }
 
+// `n` bent by the normal map. The directions its x and y point in come from
+// how the texture lies on the triangle on screen, so models need no tangents.
+fn bumped(n: vec3<f32>, world: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let px = dpdx(world);
+    let py = dpdy(world);
+    let ux = dpdx(uv);
+    let uy = dpdy(uv);
+    let texel = textureSample(normal_tex, map_sampler, uv).xyz * 2.0 - 1.0;
+    let side = select(-1.0, 1.0, ux.x * uy.y - uy.x * ux.y >= 0.0);
+    var t = (px * uy.y - py * ux.y) * side;
+    // The image's y points up, and v goes down.
+    var b = (px * uy.x - py * ux.x) * side;
+    t -= n * dot(n, t);
+    b -= n * dot(n, b);
+    let lengths = vec2<f32>(length(t), length(b));
+    if (min(lengths.x, lengths.y) <= 0.0) {
+        return n;
+    }
+    let bend = texel.xy * material.emissive.w;
+    return normalize(t / lengths.x * bend.x + b / lengths.y * bend.y + n * max(texel.z, 1e-3));
+}
+
 @fragment
 fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let texel = textureSample(base_tex, base_sampler, v.uv);
+    let texel = textureSample(base_tex, map_sampler, v.uv);
+    let rough_metal = textureSample(rough_tex, map_sampler, v.uv).bg;
+    let glow = textureSample(emissive_tex, map_sampler, v.uv).rgb * material.emissive.rgb;
+    let open = mix(1.0, textureSample(occlusion_tex, map_sampler, v.uv).r, material.more.x);
+    let face = normalize(v.normal);
+    var bent = face;
+    if (material.more.y > 0.5) {
+        bent = bumped(face, v.world, v.uv);
+    }
     var alpha = v.color.a;
     if (v.cutoff == 0.0) {
         alpha *= v.alpha * texel.a;
@@ -190,18 +237,23 @@ fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>
         discard;
     }
     // The back of a double-sided face is lit as its own side.
-    let n = normalize(v.normal) * select(-1.0, 1.0, front);
+    let side = select(-1.0, 1.0, front);
+    let n = bent * side;
     let view = normalize(g.eye.xyz - v.world);
     let base = v.color.rgb * texel.rgb;
-    let metallic = clamp(v.mr.x, 0.0, 1.0);
-    let rough = clamp(v.mr.y, 0.03, 1.0);
+    if (material.more.z > 0.5) {
+        return vec4<f32>(base, alpha);
+    }
+    let mr = v.mr * mix(vec2<f32>(1.0), rough_metal, v.own_mr);
+    let metallic = clamp(mr.x, 0.0, 1.0);
+    let rough = clamp(mr.y, 0.03, 1.0);
     let a = rough * rough;
     let f0 = mix(vec3<f32>(0.04), base, metallic);
     let c_diff = base * (1.0 - metallic);
     var color = vec3<f32>(0.0);
     let sun = brdf(n, view, g.light.xyz, f0, c_diff, a);
     if (any(sun > vec3<f32>(0.0))) {
-        color += sun * (1.0 - g.light.w) * sunlight(v.world, n);
+        color += sun * (1.0 - g.light.w) * sunlight(v.world, face * side);
     }
     for (var i = 0u; i < g.count.x; i++) {
         let l = g.lights[i];
@@ -225,6 +277,6 @@ fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>
     }
     let n_v = max(dot(n, view), 0.0);
     let f_amb = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - n_v, 5.0);
-    color += (c_diff * ambient(n) + f_amb * env) * g.light.w;
-    return vec4<f32>(color, alpha);
+    color += (c_diff * ambient(n) + f_amb * env) * g.light.w * open;
+    return vec4<f32>(color + glow, alpha);
 }

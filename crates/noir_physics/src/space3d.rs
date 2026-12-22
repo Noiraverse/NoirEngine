@@ -5,16 +5,23 @@
 //! entities, pushes a `Transform` that game code moved into Rapier, steps
 //! by 1/60 s, and writes position and rotation back to `Transform` for
 //! bodies that move. `scale` is not read: size comes from the collider.
+//!
+//! [`Velocity3d`] and [`push`] set bodies moving, [`raycast`] and
+//! [`ballcast`] ask what is where, and the frame's touches join the 2D ones
+//! in [`Contacts`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Mutex;
 
 use noir_core::scene::{Fields, SceneComponent};
 use noir_core::space::Transform;
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier3d::glamx::EulerRot;
+use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
-use crate::{Body, BodyKind, not_negative, positive};
+use crate::{Body, BodyKind, Contact, Contacts, key, not_negative, positive};
 
 /// Earth gravity, in meters per second squared, pointing down.
 pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
@@ -39,7 +46,7 @@ pub enum Shape3d {
 }
 
 /// A 3D body's solid shape, centered on its `Transform`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Collider3d {
     /// The outline.
     pub shape: Shape3d,
@@ -49,15 +56,43 @@ pub struct Collider3d {
     pub friction: f32,
     /// Mass per unit volume.
     pub density: f32,
+    /// Reports contacts in [`Contacts`] but doesn't push anything: triggers,
+    /// goals, pickups.
+    pub sensor: bool,
 }
 impl Component for Collider3d {
     const NAME: &'static str = "Collider3d";
+}
+// Leaves `sensor` out of dumps while it's false, so state hashes from before it existed still match.
+impl fmt::Debug for Collider3d {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut d = f.debug_struct("Collider3d");
+        d.field("shape", &self.shape)
+            .field("restitution", &self.restitution)
+            .field("friction", &self.friction)
+            .field("density", &self.density);
+        if self.sensor {
+            d.field("sensor", &self.sensor);
+        }
+        d.finish()
+    }
+}
+
+noir_core::scene_component! {
+    /// How fast a 3D body moves, in meters per second. On a dynamic body,
+    /// setting it sets the body moving and [`step`] writes the new speed back
+    /// every frame. A kinematic body moves by it. Optional: a body without
+    /// one falls and bounces just the same.
+    #[derive(Copy)]
+    pub struct Velocity3d { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0 }
 }
 
 struct Tracked {
     body: RigidBodyHandle,
     /// What `step` last wrote, so a move by game code is noticed.
     at: Transform,
+    /// The velocity `step` last wrote, for an entity with a [`Velocity3d`].
+    vel: Option<Velocity3d>,
     /// The components Rapier's body was last matched to; `None` after a load.
     spec: Option<(Body, Collider3d)>,
 }
@@ -70,7 +105,15 @@ fn kind(k: BodyKind) -> RigidBodyType {
     }
 }
 
-fn collider(body: &Body, col: &Collider3d) -> Collider {
+fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
+    // Rapier skips pairs without a dynamic body unless asked, but a sensor should notice a kinematic player.
+    let types = if col.sensor {
+        ActiveCollisionTypes::default()
+            | ActiveCollisionTypes::KINEMATIC_FIXED
+            | ActiveCollisionTypes::KINEMATIC_KINEMATIC
+    } else {
+        ActiveCollisionTypes::default()
+    };
     match col.shape {
         Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
         Shape3d::Ball { r } => ColliderBuilder::ball(r),
@@ -83,11 +126,15 @@ fn collider(body: &Body, col: &Collider3d) -> Collider {
     } else {
         ActiveHooks::empty()
     })
+    .sensor(col.sensor)
+    .active_collision_types(types)
+    .active_events(ActiveEvents::COLLISION_EVENTS)
+    .user_data(key(e))
     .build()
 }
 
 /// Matches a live Rapier body to edited components, touching only what differs.
-fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d) {
+fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: &Collider3d) {
     let rb = &w.bodies[h];
     let (kind, locked) = (kind(body.kind), body.fixed_rotation);
     if rb.body_type() != kind || rb.is_rotation_locked() != [locked; 3] {
@@ -96,7 +143,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
         rb.lock_rotations(locked, true);
     }
     let c = w.bodies[h].colliders()[0];
-    let (old, new) = (&w.colliders[c], collider(body, col));
+    let (old, new) = (&w.colliders[c], collider(e, body, col));
     let size = |c: &Collider| {
         let s = c.shape();
         (
@@ -109,6 +156,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
         && !density
         && old.restitution() == new.restitution()
         && old.friction() == new.friction()
+        && old.is_sensor() == new.is_sensor()
         && old.active_hooks() == new.active_hooks()
     {
         return;
@@ -122,7 +170,9 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
     }
     old.set_restitution(new.restitution());
     old.set_friction(new.friction());
+    old.set_sensor(new.is_sensor());
     old.set_active_hooks(new.active_hooks());
+    old.set_active_collision_types(new.active_collision_types());
     w.wake_up(h, true);
 }
 
@@ -175,7 +225,74 @@ fn half_extents(c: &Collider) -> Option<Vector> {
     c.shape().as_cuboid().map(|b| b.half_extents)
 }
 
-/// The 3D physics system.
+#[derive(Default)]
+struct Collect(Mutex<Vec<(u128, u128, bool, bool)>>);
+
+impl EventHandler for Collect {
+    fn handle_collision_event(
+        &self,
+        _: &RigidBodySet,
+        cs: &ColliderSet,
+        event: CollisionEvent,
+        _: Option<&ContactPair>,
+    ) {
+        let data = |h| cs.get(h).map_or(u128::MAX, |c| c.user_data);
+        self.0.lock().expect("not poisoned").push((
+            data(event.collider1()),
+            data(event.collider2()),
+            event.started(),
+            event.sensor(),
+        ));
+    }
+    fn handle_contact_force_event(
+        &self,
+        _: Real,
+        _: &RigidBodySet,
+        _: &ColliderSet,
+        _: &ContactPair,
+        _: Real,
+    ) {
+    }
+    fn handle_soft_body_tear_event(&self, _: &SoftBodySet, _: &SoftBodyTearEvent) {}
+}
+
+/// The contacts that end because `gone` leaves the simulation, which Rapier
+/// can't report: by then it no longer has the colliders.
+fn ended_by_removal(p: &Physics3d, gone: &[Entity]) -> Vec<Contact> {
+    let entity: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for e in gone {
+        let h = p.world.bodies[p.tracked[e].body].colliders()[0];
+        let solid = p
+            .world
+            .contact_pairs_with(h)
+            .filter(|c| c.has_any_active_contact())
+            .map(|c| (c.collider1, c.collider2, false));
+        let sensed = p
+            .world
+            .intersection_pairs_with(h)
+            .filter(|(.., touching)| *touching)
+            .map(|(a, _, b, _, _)| (a, b, true));
+        for (c1, c2, sensor) in solid.chain(sensed) {
+            let who = |c: ColliderHandle| entity.get(&p.world.colliders[c].user_data).copied();
+            if let (Some(a), Some(b)) = (who(c1), who(c2))
+                && seen.insert((a.min(b), a.max(b)))
+            {
+                out.push(Contact {
+                    a,
+                    b,
+                    started: false,
+                    sensor,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The 3D physics system. Run it after [`crate::step`], whose [`Contacts`]
+/// it adds to.
 pub fn step(world: &mut World) {
     let mut p = world.remove_resource::<Physics3d>().unwrap_or_else(|| {
         let mut w = PhysicsWorld::new();
@@ -196,6 +313,11 @@ pub fn step(world: &mut World) {
                 || world.get::<Body>(*e).is_none()
         })
         .collect();
+    let mut contacts = if gone.is_empty() {
+        Vec::new()
+    } else {
+        ended_by_removal(&p, &gone)
+    };
     for e in gone {
         let t = p.tracked.remove(&e).expect("listed above");
         p.world.remove_body(t.body);
@@ -206,22 +328,28 @@ pub fn step(world: &mut World) {
         };
         let at = world.get::<Transform>(e).copied().unwrap_or_default();
         let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
+        let vel = world.get::<Velocity3d>(e).copied();
+        let speed = vel.map(|v| Vector::new(v.x, v.y, v.z));
         let Some(t) = p.tracked.get_mut(&e) else {
             let mut rb = RigidBodyBuilder::new(kind(body.kind)).pose(pose);
             if body.fixed_rotation {
                 rb = rb.lock_rotations();
             }
-            let (handle, _) = p.world.insert(rb.build(), collider(&body, &col));
+            if let Some(v) = speed.filter(|_| body.kind == BodyKind::Dynamic) {
+                rb = rb.linvel(v);
+            }
+            let (handle, _) = p.world.insert(rb.build(), collider(e, &body, &col));
             let t = Tracked {
                 body: handle,
                 at,
+                vel,
                 spec: Some((body, col)),
             };
             p.tracked.insert(e, t);
             continue;
         };
         if t.spec != Some((body, col)) {
-            refit(&mut p.world, t.body, &body, &col);
+            refit(&mut p.world, t.body, e, &body, &col);
             t.spec = Some((body, col));
         }
         if at != t.at {
@@ -233,8 +361,20 @@ pub fn step(world: &mut World) {
             }
             t.at = at;
         }
+        let rb = &mut p.world.bodies[t.body];
+        if let Some(v) = speed.filter(|_| rb.is_dynamic() && vel != t.vel) {
+            rb.set_linvel(v, true);
+        }
+        if let Some(v) = speed.filter(|v| rb.is_kinematic() && *v != Vector::ZERO) {
+            rb.set_next_kinematic_position(Pose::from_parts(
+                pose.translation + v * FIXED_DT,
+                pose.rotation,
+            ));
+        }
+        t.vel = vel;
     }
-    p.world.step_with_events(&NoGrazes, &());
+    let events = Collect::default();
+    p.world.step_with_events(&NoGrazes, &events);
     for (e, t) in p.tracked.iter_mut() {
         let rb = &p.world.bodies[t.body];
         if rb.is_fixed() {
@@ -252,8 +392,153 @@ pub fn step(world: &mut World) {
             scale: t.at.scale,
         };
         world.insert(*e, t.at);
+        if t.vel.is_some() && rb.is_dynamic() {
+            let [x, y, z] = rb.linvel().to_array();
+            let v = Velocity3d { x, y, z };
+            t.vel = Some(v);
+            world.insert(*e, v);
+        }
     }
+    let by_key: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
+    let changes = events.0.into_inner().expect("not poisoned");
+    contacts.extend(changes.into_iter().filter_map(|(a, b, started, sensor)| {
+        Some(Contact {
+            a: *by_key.get(&a)?,
+            b: *by_key.get(&b)?,
+            started,
+            sensor,
+        })
+    }));
+    // The 2D step starts the list afresh each frame; without it, do that here.
+    let mut all = world.remove_resource::<Contacts>().unwrap_or_default();
+    if world.resource::<crate::Physics>().is_none() {
+        all.0.clear();
+    }
+    all.0.extend(contacts);
+    world.insert_resource(all);
     world.insert_resource(p);
+}
+
+/// Kicks a dynamic body: adds `impulse` (kilogram meters per second) to its
+/// motion at once, so a heavier body gains less speed. Call it every frame
+/// with a small impulse for a steady force. Returns false, and does nothing,
+/// if `e` isn't a dynamic 3D body.
+pub fn push(world: &mut World, e: Entity, impulse: [f32; 3]) -> bool {
+    let (Some(body), Some(col)) = (world.get::<Body>(e).copied(), world.get::<Collider3d>(e))
+    else {
+        return false;
+    };
+    if body.kind != BodyKind::Dynamic {
+        return false;
+    }
+    let mass = collider(e, &body, col).mass();
+    let by = Vector::from(impulse);
+    if let Some(p) = world.resource_mut::<Physics3d>()
+        && let Some(t) = p.tracked.get(&e)
+    {
+        p.world.bodies[t.body].apply_impulse(by, true);
+    }
+    // A body made this frame isn't in Rapier yet, and starts with its `Velocity3d`.
+    let made = world
+        .resource::<Physics3d>()
+        .is_some_and(|p| p.tracked.contains_key(&e));
+    if !made {
+        let v = world.get::<Velocity3d>(e).copied().unwrap_or_default();
+        let dv = by / mass;
+        world.insert(
+            e,
+            Velocity3d {
+                x: v.x + dv.x,
+                y: v.y + dv.y,
+                z: v.z + dv.z,
+            },
+        );
+    }
+    true
+}
+
+/// How fast a 3D body is moving, in meters per second, with or without a
+/// [`Velocity3d`]. `None` before its first [`step`].
+pub fn velocity(world: &World, e: Entity) -> Option<[f32; 3]> {
+    let p = world.resource::<Physics3d>()?;
+    Some(p.world.bodies[p.tracked.get(&e)?.body].linvel().to_array())
+}
+
+/// The nearest collider a 3D cast reaches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit3d {
+    /// The entity whose collider was hit.
+    pub entity: Entity,
+    /// Where the cast touches the collider's surface.
+    pub point: [f32; 3],
+    /// The surface's outward normal there.
+    pub normal: [f32; 3],
+    /// How far along the cast, in meters.
+    pub distance: f32,
+}
+
+/// The first collider a ray from `from` along `dir` hits within `max`
+/// meters, as things stood after the last [`step`]. Sensors and the entity
+/// `skip`, such as the one that shoots, don't count. A ray starting inside a
+/// collider hits it at distance 0.
+pub fn raycast(
+    world: &World,
+    from: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+    skip: Option<Entity>,
+) -> Option<Hit3d> {
+    let p = world.resource::<Physics3d>()?;
+    let (o, d) = (Vector::from(from), Vector::from(dir).try_normalize()?);
+    let (h, i) = p
+        .world
+        .cast_ray_and_get_normal(&Ray::new(o, d), max, true, filter(p, skip))?;
+    Some(Hit3d {
+        entity: owner(p, h)?,
+        point: (o + d * i.time_of_impact).to_array(),
+        normal: i.normal.to_array(),
+        distance: i.time_of_impact,
+    })
+}
+
+/// [`raycast`] with a ball of radius `r` swept along the ray, for things
+/// with a width. `distance` is how far the ball's center moved.
+pub fn ballcast(
+    world: &World,
+    from: [f32; 3],
+    r: f32,
+    dir: [f32; 3],
+    max: f32,
+    skip: Option<Entity>,
+) -> Option<Hit3d> {
+    let p = world.resource::<Physics3d>()?;
+    let (o, d) = (Vector::from(from), Vector::from(dir).try_normalize()?);
+    let (h, i) = p.world.cast_shape(
+        &Pose::from_translation(o),
+        d,
+        &rapier3d::parry::shape::Ball::new(r),
+        ShapeCastOptions::with_max_time_of_impact(max),
+        filter(p, skip),
+    )?;
+    Some(Hit3d {
+        entity: owner(p, h)?,
+        point: i.witness1.to_array(),
+        normal: i.normal1.to_array(),
+        distance: i.time_of_impact,
+    })
+}
+
+fn filter(p: &Physics3d, skip: Option<Entity>) -> QueryFilter<'static> {
+    let f = QueryFilter::default().exclude_sensors();
+    match skip.and_then(|e| p.tracked.get(&e)) {
+        Some(t) => f.exclude_rigid_body(t.body),
+        None => f,
+    }
+}
+
+fn owner(p: &Physics3d, h: ColliderHandle) -> Option<Entity> {
+    let data = p.world.colliders.get(h)?.user_data;
+    p.tracked.keys().copied().find(|e| key(*e) == data)
 }
 
 /// The 3D solver's state for a save game: Rapier's world, so moving
@@ -327,6 +612,7 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             Tracked {
                 body,
                 at,
+                vel: world.get::<Velocity3d>(e).copied(),
                 spec: None,
             },
         );
@@ -366,6 +652,7 @@ impl SceneComponent for Collider3d {
             restitution: not_negative("restitution", f.f32("restitution", Some(0.0))?)?,
             friction: not_negative("friction", f.f32("friction", Some(0.5))?)?,
             density: positive("density", f.f32("density", Some(1.0))?)?,
+            sensor: f.bool("sensor", false)?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
@@ -383,6 +670,9 @@ impl SceneComponent for Collider3d {
             ("friction", self.friction.to_string()),
             ("density", self.density.to_string()),
         ]);
+        if self.sensor {
+            v.push(("sensor", "true".into()));
+        }
         v
     }
 }
@@ -419,6 +709,7 @@ pub mod bench {
             restitution: 0.0,
             friction: 0.5,
             density: 1.0,
+            sensor: false,
         }
     }
 
@@ -545,6 +836,108 @@ mod tests {
                 "frame {f} after load"
             );
         }
+    }
+
+    fn scene(text: &str) -> noir_core::scene::Scene {
+        let mut r = noir_core::scene::Registry::new();
+        crate::register(&mut r);
+        noir_core::scene::load(&format!("noir-scene 1\n{text}"), &r, 0).unwrap()
+    }
+
+    const FLOOR: &str =
+        "[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=40 h=1 d=40 friction=0\n";
+
+    #[test]
+    fn pushes_and_velocities_move_bodies() {
+        let mut s = scene(&format!(
+            "{FLOOR}[light]\nTransform y=0.5\nBody\nCollider3d friction=0\n\
+             [heavy]\nTransform y=0.5 z=5\nBody\nCollider3d friction=0 density=4\n\
+             [thrown]\nTransform y=9 z=9\nBody\nCollider3d\nVelocity3d x=3\n\
+             [lift]\nTransform z=-9\nBody kind=kinematic\nCollider3d\nVelocity3d y=2\n"
+        ));
+        let (sched, w) = (crate::scene_schedule(), &mut s.world);
+        let id = |w: &World, n: &str| noir_core::scene::find(w, n).unwrap();
+        let (light, heavy) = (id(w, "light"), id(w, "heavy"));
+        // One is pushed before its first step, one after.
+        assert!(push(w, light, [4.0, 0.0, 0.0]));
+        sched.run_frame(w);
+        assert!(push(w, heavy, [4.0, 0.0, 0.0]));
+        let floor = id(w, "floor");
+        assert!(!push(w, floor, [1.0; 3]), "a fixed body can't be pushed");
+        sched.run_frames(w, 59);
+        let speed = |w: &World, e| velocity(w, e).unwrap()[0];
+        assert!((speed(w, light) - 4.0).abs() < 0.05, "{}", speed(w, light));
+        assert!((speed(w, heavy) - 1.0).abs() < 0.05, "{}", speed(w, heavy));
+        let at = |w: &World, n: &str| *w.get::<Transform>(id(w, n)).unwrap();
+        assert!(
+            (at(w, "thrown").x - 3.0).abs() < 0.05,
+            "{:?}",
+            at(w, "thrown")
+        );
+        assert!((at(w, "lift").y - 2.0).abs() < 0.05, "{:?}", at(w, "lift"));
+        let falling = *w.get::<Velocity3d>(id(w, "thrown")).unwrap();
+        assert!((falling.y + 9.81).abs() < 0.2, "{falling:?}");
+    }
+
+    #[test]
+    fn casts_find_the_nearest_solid_thing() {
+        let mut s = scene(&format!(
+            "{FLOOR}[box]\nTransform x=5 y=1\nBody kind=fixed\nCollider3d w=2 h=2 d=2\n\
+             [zone]\nTransform x=2 y=1\nBody kind=fixed\nCollider3d sensor=true\n"
+        ));
+        let w = &mut s.world;
+        let id = |w: &World, n: &str| noir_core::scene::find(w, n).unwrap();
+        crate::scene_schedule().run_frame(w);
+        let hit = raycast(w, [0.0, 1.0, 0.0], [9.0, 0.0, 0.0], 50.0, None).unwrap();
+        assert_eq!(hit.entity, id(w, "box"));
+        assert!((hit.distance - 4.0).abs() < 1e-4 && (hit.point[0] - 4.0).abs() < 1e-4);
+        assert!((hit.normal[0] + 1.0).abs() < 1e-4, "{hit:?}");
+        let wide = ballcast(w, [0.0, 1.0, 0.0], 0.5, [1.0, 0.0, 0.0], 50.0, None).unwrap();
+        assert!((wide.distance - 3.5).abs() < 1e-2, "{wide:?}");
+        let skip = Some(id(w, "box"));
+        assert_eq!(
+            raycast(w, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 50.0, skip),
+            None
+        );
+        assert_eq!(
+            raycast(w, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 3.0, None),
+            None
+        );
+        assert_eq!(raycast(w, [0.0, 1.0, 0.0], [0.0; 3], 3.0, None), None);
+    }
+
+    #[test]
+    fn contacts_start_and_end() {
+        let mut s = scene(&format!(
+            "{FLOOR}[ball]\nTransform y=3\nBody\nCollider3d shape=ball\n\
+             [gate]\nTransform y=2\nBody kind=fixed\nCollider3d h=0.2 sensor=true\n"
+        ));
+        let (sched, w) = (crate::scene_schedule(), &mut s.world);
+        let id = |w: &World, n: &str| noir_core::scene::find(w, n).unwrap();
+        let (ball, gate, floor) = (id(w, "ball"), id(w, "gate"), id(w, "floor"));
+        let mut seen = Vec::new();
+        let mut watch = |w: &World| {
+            for c in &w.resource::<Contacts>().unwrap().0 {
+                let other = if c.a == ball { c.b } else { c.a };
+                seen.push((other, c.started, c.sensor));
+            }
+        };
+        for _ in 0..120 {
+            sched.run_frame(w);
+            watch(w);
+        }
+        w.despawn(ball);
+        sched.run_frame(w);
+        watch(w);
+        assert_eq!(
+            seen,
+            [
+                (gate, true, true),
+                (gate, false, true),
+                (floor, true, false),
+                (floor, false, false)
+            ]
+        );
     }
 
     #[test]

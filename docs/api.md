@@ -80,12 +80,12 @@ An entity needs `Position`, `Body` and `Collider` to take part, and leaves the s
 
 1. `input` and `steer` read the keys and set `Move` velocities.
 2. The game's own systems.
-3. `clamp` applies `Clamp` limits.
+3. `seek` steers every [`Seek`](api-2d.md#finding-a-way), then `clamp` applies `Clamp` limits.
 4. `motion` moves entities that have a `Velocity` and no `Body`.
 5. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
 6. `hit_sounds` plays each new solid contact's `HitSound`.
-7. `bounce` runs the arcade pieces below.
-8. The game's late systems.
+7. `bounce` runs the arcade pieces below, then `attach` puts every [`Parent`](api-2d.md#attaching-entities)'s child in its place.
+8. The game's late systems, then `attach` again.
 
 Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
 
@@ -157,4 +157,4 @@ For `noir exam`, a game in `games/NAME` adds two files. `exam.replay` is a recor
 
 ## World
 
-A system is a `fn(&mut World)`. `world.spawn()`, `insert(e, c)`, `get::<T>(e)`, `get_mut`, `remove`, `despawn(e)`, `entities_with::<T>()` (sorted), `query::<T>()`, `join_mut::<A, B>(|e, a, b| ...)` (fast, storage order), `defer(|w| ...)`, resources and `world.rng`, the seeded random generator every game must use, are in [api-world.md](api-world.md), with loading and saving scenes from Rust.
+A system is a `fn(&mut World)`. `world.spawn()`, `insert(e, c)`, `get::<T>(e)`, `get_mut`, `remove`, `despawn(e)`, `entities_with::<T>()` (sorted), `query::<T>()`, `join_mut::<A, B>(|e, a, b| ...)` (fast, storage order), `defer(|w| ...)`, resources and `world.rng`, the seeded random generator every game must use, are in [api-world.md](api-world.md), with loading and saving scenes from Rust. So are `change_scene`, which switches levels and leaves entities that have a `Keep` component, and `spawn_prefab`, which adds a scene file's entities to the running game.

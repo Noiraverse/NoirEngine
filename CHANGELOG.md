@@ -2,6 +2,20 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.143
+
+Most of the gaps in the [feature tables](docs/feature-comparison.md) are filled. State hashes and replays don't change.
+
+- `change_scene` switches levels while a game runs, and `spawn_prefab` adds what a scene file describes. `Keep` carries an entity, such as the player, from one level to the next. One replay covers the whole game ([docs](docs/api-world.md#levels-and-prefabs)).
+- `Parent` fixes an entity to another one, in 2D and 3D ([docs](docs/api-2d.md#attaching-entities)).
+- Touch controls on the web, on Android and on Windows touch screens. They are made from the game's `bind` lines, or placed with `TouchPad` and `TouchButton` ([docs](docs/api-input.md#touch)). Not tried on a real phone yet.
+- `Seek` walks an entity around walls to a target, and `nav::path` finds the way for your own code ([docs](docs/api-2d.md#finding-a-way)).
+- Tilemaps draw pictures from a sheet with `image=`.
+- 3D physics: `Velocity3d`, `push`, `raycast`, `ballcast`, sensors and contact events ([docs](docs/api-3d.md#physics)).
+- glTF models use their normal, metallic-roughness, occlusion and emissive textures, and unlit models are no longer lit.
+- `noir run --profile` and the control channel's `profile` say how long each system takes.
+- The new example `examples/chase` shows most of this in one scene.
+
 ## v0.0.142
 
 Input and live-reload fixes:

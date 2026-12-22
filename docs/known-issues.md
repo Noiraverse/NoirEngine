@@ -11,7 +11,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## 3D drawing
 
 - See-through meshes that cross or surround each other can blend in the wrong order, and cut-out textures cast the shadow of their whole shape.
-- Only a glTF file's first skin is used, and `KHR_materials_unlit` models are lit.
+- Only a glTF file's first skin is used.
 
 ## Physics and replays
 
@@ -26,12 +26,11 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Not built yet
 
-- Switching scenes, or spawning prefabs while a game runs
-- Parent and child entities
-- A character controller, and contacts, sensors and raycasts in 3D
-- Pushing a 3D body from game code with a force or an impulse. Games move 3D balls with their own code for now.
-- Images on tilemaps, which draw colored squares for now
-- An inspector, debug drawing and a profiler
+- A character controller and joints in 3D
+- Pathfinding in 3D, or around anything but solid tiles
+- Bounced light, and shadows from 2D lights
+- Online multiplayer
+- An inspector, debug drawing, and GPU times in the profiler
 
 ## Platforms and measurements
 

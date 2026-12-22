@@ -5,7 +5,8 @@
 //! animations are kept for skinned playback; a mesh without a skin in such a
 //! file rides on its node. Each primitive's PNG or JPEG base color texture,
 //! its sampler and its material's sides and alpha mode are kept with the run
-//! of triangles that uses them.
+//! of triangles that uses them, along with its metallic-roughness, normal,
+//! emissive and occlusion textures.
 
 use std::ops::Range;
 use std::path::Path;
@@ -157,13 +158,31 @@ pub(crate) struct Part {
 /// What a part needs from the renderer besides its vertices.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Look {
-    /// Index into [`Model::images`] and how to sample it, or `None` for untextured.
-    pub(crate) texture: Option<(usize, Sampler)>,
+    /// Indices into [`Model::images`]: base color, roughness (green) and
+    /// metallic (blue), normals, emitted light, and occlusion (red).
+    pub(crate) maps: [Option<usize>; 5],
+    /// How to sample them all.
+    // shortcut: the first map's sampler; one each if a model ever mixes pixel art with smooth maps.
+    pub(crate) sampler: Sampler,
+    /// Linear light the surface gives off, multiplied by its map.
+    pub(crate) emissive: [f32; 3],
+    /// How far the normal map bends the surface.
+    pub(crate) bump: f32,
+    /// How much of the occlusion map counts, 0 to 1.
+    pub(crate) occlusion: f32,
+    /// Drawn in its flat color, whatever the light.
+    pub(crate) unlit: bool,
     /// Drawn from behind too.
     pub(crate) double_sided: bool,
     /// See-through, so drawn after everything solid.
     pub(crate) blend: bool,
 }
+
+/// Places in [`Look::maps`].
+pub(crate) const BASE_MAP: usize = 0;
+/// Which way the surface leans, as bytes of x, y and z.
+pub(crate) const NORMAL_MAP: usize = 2;
+pub(crate) const EMISSIVE_MAP: usize = 3;
 
 /// A glTF sampler: how a texture repeats and filters. The default is
 /// glTF's: repeat, linear, mipmapped.
@@ -236,7 +255,7 @@ impl Model {
         assert!(i.is_multiple_of(3));
         for p in &self.parts {
             assert!(p.vertices.end as usize <= v && p.indices.end as usize <= i);
-            if let Some((image, _)) = p.look.texture {
+            for image in p.look.maps.into_iter().flatten() {
                 assert!(self.images[image].is_some());
             }
         }
@@ -396,28 +415,63 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 .filter(|n| n.len() == count);
             let material = prim.material();
             let pbr = material.pbr_metallic_roughness();
-            let texture = pbr.base_color_texture().and_then(|info| {
-                let transform = info.texture_transform();
-                let set = transform
-                    .as_ref()
-                    .and_then(gltf::texture::TextureTransform::tex_coord)
-                    .unwrap_or(info.tex_coord());
-                let mut uvs = vectors::<2>(prim.get(&gltf::Semantic::TexCoords(set))?, &buffers)?;
-                if let Some(t) = transform {
-                    let ([sx, sy], [dx, dy]) = (t.scale(), t.offset());
-                    let (sin, cos) = t.rotation().sin_cos();
-                    for uv in &mut uvs {
-                        let (u, v) = (uv[0] * sx, uv[1] * sy);
-                        *uv = [cos * u + sin * v + dx, cos * v - sin * u + dy];
-                    }
+            let (normal, occlusion) = (material.normal_texture(), material.occlusion_texture());
+            let mut look = Look {
+                double_sided: material.double_sided(),
+                blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
+                emissive: material
+                    .emissive_factor()
+                    .map(|c| c * material.emissive_strength().unwrap_or(1.0)),
+                bump: normal.as_ref().map_or(1.0, |n| n.scale()),
+                occlusion: occlusion.as_ref().map_or(1.0, |o| o.strength()),
+                unlit: material.unlit(),
+                ..Look::default()
+            };
+            // The gltf crate doesn't say how the last two are moved, so they go along with the rest.
+            let wanted = [
+                pbr.base_color_texture().map(mapped),
+                pbr.metallic_roughness_texture().map(mapped),
+                normal.map(|n| (n.texture(), n.tex_coord(), None)),
+                material.emissive_texture().map(mapped),
+                occlusion.map(|o| (o.texture(), o.tex_coord(), None)),
+            ];
+            // A vertex has one place in its textures: the first one's. A map laid out
+            // some other way, such as baked light with its own, is left out.
+            let mut layout = None;
+            let mut uvs = Vec::new();
+            for (map, wanted) in wanted.into_iter().enumerate() {
+                let Some((texture, set, moved)) = wanted else {
+                    continue;
+                };
+                if layout.is_some_and(|(s, m)| s != set || moved.is_some_and(|t| t != m)) {
+                    continue;
                 }
-                let texture = info.texture();
                 let image = texture.source();
                 let slot = &mut images[image.index()];
-                slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir))
-                    .as_ref()?;
-                Some((image.index(), Sampler::read(&texture.sampler()), uvs))
-            });
+                if slot
+                    .get_or_insert_with(|| image_pixels(&image, &buffers, dir))
+                    .is_none()
+                {
+                    continue;
+                }
+                if layout.is_none() {
+                    let read = prim
+                        .get(&gltf::Semantic::TexCoords(set))
+                        .and_then(|a| vectors::<2>(a, &buffers));
+                    let Some(read) = read else { continue };
+                    uvs = read;
+                    if let Some(([sx, sy], [dx, dy], turn)) = moved.flatten() {
+                        let (sin, cos) = turn.sin_cos();
+                        for uv in &mut uvs {
+                            let (u, v) = (uv[0] * sx, uv[1] * sy);
+                            *uv = [cos * u + sin * v + dx, cos * v - sin * u + dy];
+                        }
+                    }
+                    layout = Some((set, moved.flatten()));
+                    look.sampler = Sampler::read(&texture.sampler());
+                }
+                look.maps[map] = Some(image.index());
+            }
             let tint = pbr.base_color_factor();
             let colors: Vec<[f32; 4]> = reader
                 .read_colors(0)
@@ -460,10 +514,7 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                     normal: (normal_m * normal).normalize_or_zero().into(),
                     color: std::array::from_fn(|i| tint[i] * c[i]),
                     mr,
-                    uv: texture
-                        .as_ref()
-                        .and_then(|(_, _, uvs)| uvs.get(k).copied())
-                        .unwrap_or_default(),
+                    uv: uvs.get(k).copied().unwrap_or_default(),
                     cutoff,
                 }
             };
@@ -483,11 +534,6 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 }
                 indices.extend(base..vertices.len() as u32);
             }
-            let look = Look {
-                texture: texture.map(|(i, s, _)| (i, s)),
-                double_sided: material.double_sided(),
-                blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
-            };
             let (v_end, i_end) = (vertices.len() as u32, indices.len() as u32);
             match parts.last_mut() {
                 // Neighbors that look the same draw as one, except see-through ones, which sort one by one.
@@ -523,6 +569,20 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
         parts,
         images: images.into_iter().map(Option::flatten).collect(),
     })
+}
+
+/// A texture's scale, offset and turn, from `KHR_texture_transform`.
+type Moved = ([f32; 2], [f32; 2], f32);
+
+/// A material's texture, the set of coordinates it uses, and how they're moved.
+fn mapped(info: gltf::texture::Info) -> (gltf::Texture, u32, Option<Option<Moved>>) {
+    let t = info.texture_transform();
+    let set = t
+        .as_ref()
+        .and_then(gltf::texture::TextureTransform::tex_coord)
+        .unwrap_or(info.tex_coord());
+    let t = t.map(|t| (t.scale(), t.offset(), t.rotation()));
+    (info.texture(), set, Some(t))
 }
 
 /// Each node's parent. A node that is its own ancestor, or has two parents,
@@ -606,9 +666,9 @@ where
 pub(crate) type Pixels = (u32, u32, Vec<u8>);
 
 /// Required glTF extensions a model still draws right with, or close to it.
-// shortcut: `KHR_materials_unlit` models are lit like any other; add an unlit flag per part when a game needs flat ones.
-const SUPPORTED: [&str; 3] = [
+const SUPPORTED: [&str; 4] = [
     "KHR_materials_unlit",
+    "KHR_materials_emissive_strength",
     "KHR_texture_transform",
     "KHR_mesh_quantization",
 ];

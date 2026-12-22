@@ -6,11 +6,12 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use noir_core::touch::Phase;
 use noir_render::wgpu;
 use noir_render::{Gpu, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Fullscreen, Icon, Window, WindowId};
@@ -335,9 +336,9 @@ impl App<'_> {
         };
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
-        let aspect = gfx.config.width.max(1) as f32 / gfx.config.height.max(1) as f32;
         let t = Instant::now();
-        let frame = self.game.content.frame_at(&self.game.world, aspect);
+        let size = [gfx.config.width, gfx.config.height].map(|v| v.max(1) as f32);
+        let frame = self.game.frame_for(size);
         self.split[1] += t.elapsed();
         let t = Instant::now();
         gfx.renderer
@@ -527,6 +528,20 @@ impl ApplicationHandler<Incoming> for App<'_> {
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some([position.x as f32, position.y as f32]);
                 self.update_pointer();
+            }
+            WindowEvent::Touch(t) => {
+                if let Some(gfx) = &self.gfx {
+                    let phase = match t.phase {
+                        TouchPhase::Started => Phase::Start,
+                        TouchPhase::Moved => Phase::Move,
+                        TouchPhase::Ended | TouchPhase::Cancelled => Phase::End,
+                    };
+                    let size = [gfx.config.width as f32, gfx.config.height as f32];
+                    let at = [t.location.x as f32, t.location.y as f32];
+                    self.game.touch(t.id, phase, at, size);
+                    // The mouse is where the finger was now, not where it last moved itself.
+                    self.cursor = None;
+                }
             }
             WindowEvent::RedrawRequested => {
                 let t = Instant::now();

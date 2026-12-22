@@ -92,7 +92,33 @@ Body
 Collider3d
 ```
 
-`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction` and `density`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform. Not yet: 3D contacts, sensors, joints and velocity components.
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction`, `density` and `sensor`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
+
+A `Velocity3d x=0 y=0 z=-5` starts a body moving, in meters a second. Setting it from code changes a dynamic body's speed, and every frame it holds the body's real one. A kinematic body moves by it. Bodies work without one.
+
+From code, in `noir_physics::space3d`:
+
+- `push(world, e, [x, y, z])` kicks a dynamic body with an impulse in kilogram meters per second, so a heavy body gains less speed. Call it each frame with a small impulse for a steady force. It returns `false` if `e` isn't a dynamic 3D body.
+- `velocity(world, e)` is the speed of any 3D body, with or without a `Velocity3d`.
+- `raycast(world, from, dir, max, skip)` returns the nearest collider as a `Hit3d` (`entity`, `point`, `normal`, `distance`). `skip` is an entity to look past, usually the one that shoots. Sensors don't count.
+- `ballcast(world, from, r, dir, max, skip)` does the same with a ball of radius `r`.
+
+3D touches are in the same `noir_physics::Contacts` resource as the 2D ones, and a `Collider3d` with `sensor=true` reports them without pushing anything:
+
+```rust
+use noir_core::prelude::*;
+use noir_physics::{Contacts, space3d};
+
+fn jump_pad(world: &mut World) {
+    let Some(pad) = find(world, "pad") else { return };
+    let on = world.resource::<Contacts>().map_or(Vec::new(), |c| c.started_with(pad));
+    for e in on {
+        space3d::push(world, e, [0.0, 6.0, 0.0]);
+    }
+}
+```
+
+To fix one 3D entity to another, such as a gun to a hand, use [`Parent`](api-2d.md#attaching-entities). Not yet: 3D joints and a character controller.
 
 ## Moving the camera
 
@@ -109,6 +135,6 @@ A game can also set `Camera3d` fields itself every frame.
 
 Materials can be `doubleSided`, cut out by alpha (`MASK`) or see-through (`BLEND`). Cut-out parts still cast the shadow of their whole shape. In a file with a skin, a mesh without one follows its node, so a sword under a hand joint moves with the hand. Saving the model file while the game runs swaps it in; after editing a texture or `.bin` beside it, save the model too.
 
-The loader reads `KHR_texture_transform` and `KHR_mesh_quantization`. It accepts `KHR_materials_unlit`, but lights those models like any other. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+The loader reads `KHR_texture_transform` and `KHR_mesh_quantization`. `KHR_materials_unlit` models show their colors without lighting, and `KHR_materials_emissive_strength` makes glowing parts brighter. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
 
-Not yet: normal maps, and textures other than the base color.
+Normal, metallic-roughness, occlusion and emissive textures are used too. A glowing part doesn't light what's around it, but it blooms with `Post`. One of these textures that uses another UV set or texture transform than the base color is left out.

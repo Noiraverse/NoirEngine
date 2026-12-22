@@ -7,10 +7,12 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use noir_core::levels::SceneFiles;
 use noir_core::replay::{Divergence, Runner};
 use noir_core::sample::{self, Position, Velocity};
 use noir_core::scene::{self, Registry};
-use noir_core::{Schedule, World};
+use noir_core::touch::{self, Act, Phase, Touches};
+use noir_core::{Profile, Schedule, World};
 use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame_fit, write_png};
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
@@ -57,6 +59,7 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "release",
     "pointer",
     "stick",
+    "touch",
     "spawn",
     "despawn",
     "step",
@@ -65,6 +68,7 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "resume",
     "state",
     "query",
+    "profile",
     "screenshot",
     "result",
     "quit",
@@ -182,61 +186,18 @@ fn read_scene_tried(
     }
     noir_core::tilemap::read_files(&mut s.world, dir)
         .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
-    let images = s
-        .world
-        .query::<noir_core::components::Image>()
-        .into_iter()
-        .map(|(_, i)| ("Image", i.file.clone()));
-    let meshes = s
-        .world
-        .query::<noir_core::space::Mesh>()
-        .into_iter()
-        .map(|(_, m)| ("Mesh", m.file.clone()));
-    let lods = s
-        .world
-        .query::<noir_core::space::Lod>()
-        .into_iter()
-        .map(|(_, l)| ("Lod", l.file.clone()));
-    let skies = s
-        .world
-        .query::<noir_core::space::Sky>()
-        .into_iter()
-        .map(|(_, k)| ("Sky", k.file.clone()));
-    let fonts = s
-        .world
-        .query::<noir_core::components::Text>()
-        .into_iter()
-        .map(|(_, t)| ("Text", t.font.clone()));
-    for (component, file) in images
-        .chain(meshes)
-        .chain(lods)
-        .chain(skies)
-        .chain(fonts)
-        .collect::<Vec<_>>()
-    {
-        if !file.is_empty() {
-            scene::inside_folder(&file)
-                .map_err(|e| format!("scene `{}`: {component} {e}", path.display()))?;
-        }
-        if !file.is_empty() && !dir.join(&file).is_file() {
-            return Err(format!(
-                "scene `{}`: no file `{file}` next to it. Check the `{component} {}=` path.",
-                path.display(),
-                if component == "Text" { "font" } else { "file" },
-            ));
-        }
-        // Decode images now, so a bad one stops the load with its name instead of drawing blank.
-        if component == "Image" {
-            std::fs::read(dir.join(&file))
-                .map_err(|e| e.to_string())
-                .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
-                .map_err(|e| format!("scene `{}`: image `{file}`: {e}.", path.display()))?;
-        }
-        if component == "Text" && !file.is_empty() {
-            noir_render::ttf::load(&dir.join(&file))
-                .map_err(|e| format!("scene `{}`: font `{file}`: {e}.", path.display()))?;
-        }
-    }
+    check_files(&s.world, dir).map_err(|e| format!("scene `{}`: {e}", path.display()))?;
+    let root = dir.to_path_buf();
+    let read = move |file: &str| {
+        std::fs::read_to_string(root.join(file))
+            .map_err(|e| format!("cannot read `{file}` in the game's folder: {e}."))
+    };
+    let root = dir.to_path_buf();
+    s.world.insert_resource(
+        SceneFiles::new(registry(), read)
+            .check(move |w| check_files(w, &root))
+            .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
+    );
     let mut files = included.into_inner().clone();
     files.sort();
     files.dedup();
@@ -257,6 +218,84 @@ fn read_scene_tried(
     Ok((content, s.world))
 }
 
+/// Finds missing and broken files that a scene in `dir` names, so they stop
+/// the load with their names instead of drawing blank.
+fn check_files(world: &World, dir: &Path) -> Result<(), String> {
+    use noir_core::{components, space, tilemap};
+    let images = world
+        .query::<components::Image>()
+        .into_iter()
+        .map(|(_, i)| ("Image", i.file.clone()));
+    let tiles = world
+        .query::<tilemap::Tilemap>()
+        .into_iter()
+        .map(|(_, t)| ("Tilemap", t.image.clone()));
+    let meshes = world
+        .query::<space::Mesh>()
+        .into_iter()
+        .map(|(_, m)| ("Mesh", m.file.clone()));
+    let lods = world
+        .query::<space::Lod>()
+        .into_iter()
+        .map(|(_, l)| ("Lod", l.file.clone()));
+    let skies = world
+        .query::<space::Sky>()
+        .into_iter()
+        .map(|(_, k)| ("Sky", k.file.clone()));
+    let fonts = world
+        .query::<components::Text>()
+        .into_iter()
+        .map(|(_, t)| ("Text", t.font.clone()));
+    let named: std::collections::BTreeSet<_> = images
+        .chain(tiles)
+        .chain(meshes)
+        .chain(lods)
+        .chain(skies)
+        .chain(fonts)
+        .filter(|(_, file)| !file.is_empty())
+        .collect();
+    for (component, file) in named {
+        scene::inside_folder(&file).map_err(|e| format!("{component} {e}"))?;
+        if !dir.join(&file).is_file() {
+            return Err(format!(
+                "no file `{file}` next to it. Check the `{component} {}=` path.",
+                match component {
+                    "Text" => "font",
+                    "Tilemap" => "image",
+                    _ => "file",
+                },
+            ));
+        }
+        if matches!(component, "Image" | "Tilemap") {
+            std::fs::read(dir.join(&file))
+                .map_err(|e| e.to_string())
+                .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
+                .map_err(|e| format!("image `{file}`: {e}."))?;
+        }
+        if component == "Text" {
+            noir_render::ttf::load(&dir.join(&file)).map_err(|e| format!("font `{file}`: {e}."))?;
+        }
+    }
+    Ok(())
+}
+
+/// A profile as JSON, for the `profile` command and the result file: each
+/// system's average and longest frame in milliseconds, slowest first.
+pub fn profile_json(p: &Profile) -> Value {
+    let ms = |d: std::time::Duration| (d.as_secs_f64() * 1e6).round() / 1e3;
+    let mut systems = p.systems.clone();
+    systems.sort_by_key(|t| std::cmp::Reverse(t.total));
+    let each = |t: &noir_core::Timing| {
+        json!({
+            "name": t.name,
+            "avg_ms": ms(t.total.div_f64(p.frames.max(1) as f64)),
+            "worst_ms": ms(t.worst),
+            "worst_frame": t.worst_frame,
+        })
+    };
+    json!({ "frames": p.frames, "systems": systems.iter().map(each).collect::<Vec<_>>() })
+}
+
 impl Content {
     pub fn schedule(&self) -> Schedule {
         match self {
@@ -270,7 +309,9 @@ impl Content {
 
     /// What to draw for `world`.
     pub fn frame(&self, world: &World) -> Frame {
-        let [w, h] = self.view();
+        // A level can change the view.
+        let level = world.resource::<scene::ViewSize>();
+        let [w, h] = level.map_or(self.view(), |v| v.0);
         self.frame_at(world, w / h)
     }
 
@@ -382,17 +423,26 @@ pub fn take_shot(
     world: &World,
     path: &Path,
 ) -> Result<Shot, (u8, String)> {
+    let frame = content.frame_at(world, SHOT_SIZE.0 as f32 / SHOT_SIZE.1 as f32);
+    shoot(offscreen, &frame, world.frame(), path)
+}
+
+/// [`take_shot`] of a frame that is ready to draw.
+fn shoot(
+    offscreen: &mut Option<Offscreen>,
+    picture: &Frame,
+    frame: u64,
+    path: &Path,
+) -> Result<Shot, (u8, String)> {
     let gpu = |e: noir_render::RenderError| (3, format!("cannot take screenshots: {e}"));
     if offscreen.is_none() {
         *offscreen = Some(Offscreen::new(SHOT_SIZE.0, SHOT_SIZE.1).map_err(gpu)?);
     }
     let o = offscreen.as_mut().expect("opened above");
-    let px = o
-        .render(&content.frame_at(world, SHOT_SIZE.0 as f32 / SHOT_SIZE.1 as f32))
-        .map_err(gpu)?;
+    let px = o.render(picture).map_err(gpu)?;
     write_png(path, SHOT_SIZE.0, SHOT_SIZE.1, &px).map_err(|e| (2, e.0))?;
     Ok(Shot {
-        frame: world.frame(),
+        frame,
         path: path.to_path_buf(),
         pixel_hash: pixel_hash(&px),
     })
@@ -524,6 +574,8 @@ pub struct Session {
     /// The scene reloaded during the run, so the recording covers only the
     /// run since then, from frame 0 of the reloaded scene.
     pub reloaded: bool,
+    /// How long each system took, if anyone asked.
+    pub profile: Option<Profile>,
 }
 
 pub struct Game<'a> {
@@ -550,6 +602,8 @@ pub struct Game<'a> {
     held: std::collections::HashMap<String, Vec<String>>,
     /// A headless game run by a control client: it moves only with `step`.
     pub headless: bool,
+    /// The fingers on a touch screen.
+    touches: Touches,
 }
 
 impl<'a> Game<'a> {
@@ -581,7 +635,59 @@ impl<'a> Game<'a> {
             reloaded: false,
             held: Default::default(),
             headless: false,
+            touches: Touches::default(),
         }
+    }
+
+    /// Times every system from now on.
+    pub fn measure(&mut self) {
+        self.schedule.measure();
+    }
+
+    /// The frame for a window `size` pixels big, with the touch controls
+    /// over it once someone has touched the screen.
+    pub fn frame_for(&self, size: [f32; 2]) -> Frame {
+        let mut f = self.content.frame_at(&self.world, size[0] / size[1]);
+        if self.touches.seen {
+            noir_render::draw_touch_controls(&mut f, &self.controls(size), &self.touches, size);
+        }
+        f
+    }
+
+    fn controls(&self, size: [f32; 2]) -> Vec<touch::Control> {
+        match &self.content {
+            Content::Sample => Vec::new(),
+            Content::Scene { binds, .. } => touch::controls(&self.world, binds, size),
+        }
+    }
+
+    /// Finger `id` came down, slid or lifted at pixel `at` of a window
+    /// `size` pixels big. Returns the actions it started or stopped.
+    pub fn touch(&mut self, id: u64, phase: Phase, at: [f32; 2], size: [f32; 2]) -> Vec<String> {
+        if let Content::Sample = self.content {
+            return Vec::new();
+        }
+        let controls = self.controls(size);
+        let mut did = Vec::new();
+        for act in self.touches.touch(&controls, id, phase, at) {
+            match act {
+                Act::Action(a) => {
+                    did.push(a.clone());
+                    self.pending.push(a);
+                }
+                Act::Pointer(at) => {
+                    let view = self.content.view();
+                    let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
+                    self.pointer(x, y);
+                }
+                Act::Click(down) => {
+                    if let Some(KeyEffect::Action(a)) = self.button("MouseLeft", down) {
+                        did.push(if down { a } else { format!("{a}:up") });
+                    }
+                }
+            }
+        }
+        did
     }
 
     /// Sounds requested since the last call, to hand to a mixer.
@@ -627,6 +733,17 @@ impl<'a> Game<'a> {
         let Content::Scene { path, files, .. } = &mut self.content else {
             return None;
         };
+        // Levels and prefabs join the list as the game first uses them.
+        if let Some(used) = self.world.resource::<SceneFiles>() {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            for f in used.files() {
+                let f = dir.join(f);
+                if !files.iter().any(|(w, _)| *w == f) {
+                    let m = modified(&f);
+                    files.push((f, m));
+                }
+            }
+        }
         let mut changed = false;
         for (file, seen) in files.iter_mut() {
             let now = modified(file);
@@ -662,6 +779,7 @@ impl<'a> Game<'a> {
             for actions in self.held.values() {
                 self.pending.extend(actions.iter().cloned());
             }
+            self.pending.extend(self.touches.held().map(String::from));
             self.divergence = None;
             self.reloaded = true;
             path.display().to_string()
@@ -814,6 +932,7 @@ impl<'a> Game<'a> {
             divergence: self.divergence,
             shots: self.shots,
             reloaded: self.reloaded,
+            profile: self.schedule.profile(),
         }
     }
 
@@ -908,6 +1027,36 @@ impl<'a> Game<'a> {
                 Ok(
                     json!({ "stick": if left { "left" } else { "right" }, "x": x, "y": y, "frame": frame }),
                 )
+            }
+            // A finger on a screen the size of a screenshot, so a client can aim by looking at one.
+            "touch" => {
+                let (Some(x), Some(y)) = (req["x"].as_f64(), req["y"].as_f64()) else {
+                    return Err(format!(
+                        "`touch` needs numbers `x` and `y`, in pixels of a {}x{} screenshot.",
+                        SHOT_SIZE.0, SHOT_SIZE.1
+                    ));
+                };
+                let phase = match req["phase"].as_str() {
+                    Some("start") => Phase::Start,
+                    Some("move") => Phase::Move,
+                    Some("end") => Phase::End,
+                    _ => return Err("`touch` needs `phase`: start, move or end.".into()),
+                };
+                if let Content::Sample = self.content {
+                    return Err("the sample has no touch controls; scenes do.".into());
+                }
+                let size = [SHOT_SIZE.0 as f32, SHOT_SIZE.1 as f32];
+                let id = req["finger"].as_u64().unwrap_or(0);
+                let did = self.touch(id, phase, [x as f32, y as f32], size);
+                Ok(json!({ "actions": did, "frame": frame }))
+            }
+            // The first call starts the clocks; later ones read them.
+            "profile" => {
+                let p = self.schedule.profile();
+                if p.is_none() || req["restart"].as_bool() == Some(true) {
+                    self.schedule.measure();
+                }
+                Ok(profile_json(&p.unwrap_or_default()))
             }
             "spawn" | "despawn" => {
                 self.queue(cmd, true)?;
@@ -1024,8 +1173,9 @@ impl<'a> Game<'a> {
                     std::fs::create_dir_all(dir)
                         .map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
                 }
-                let shot = take_shot(&mut self.offscreen, &self.content, &self.world, &path)
-                    .map_err(|(_, e)| e)?;
+                let picture = self.frame_for([SHOT_SIZE.0 as f32, SHOT_SIZE.1 as f32]);
+                let shot =
+                    shoot(&mut self.offscreen, &picture, frame, &path).map_err(|(_, e)| e)?;
                 let reply = json!({
                     "frame": shot.frame,
                     "path": path.display().to_string(),
@@ -1153,6 +1303,63 @@ mod tests {
         assert!(err.contains("cargo run --release -- run"), "{err}");
         std::fs::write(dir.join("main.scene"), "noir-scene 1\n[a]\nPosition\n").unwrap();
         assert!(read_scene(&dir, 1).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn levels_touch_and_the_profiler_work_in_a_running_game() {
+        let dir = std::env::temp_dir().join(format!("noir-levels-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("levels")).unwrap();
+        let write = |f: &str, text: &str| std::fs::write(dir.join(f), text).unwrap();
+        write(
+            "main.scene",
+            "noir-scene 1\nview 320 180\nbind left A\nbind right D\nbind jump Space\nbind fire MouseLeft\n[hero]\nPosition x=5\nKeep\n[one]\nPosition\n",
+        );
+        write(
+            "levels/two.scene",
+            "noir-scene 1\nview 100 50\n[two]\nPosition\n",
+        );
+        write(
+            "levels/bad.scene",
+            "noir-scene 1\n[x]\nPosition\nImage file=gone.png\n",
+        );
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 60, &[], true);
+        g.handle(r#"{"cmd":"profile"}"#);
+
+        // The jump button is in the bottom right corner; anywhere else is the mouse.
+        let r = g.handle(r#"{"cmd":"touch","phase":"start","x":590,"y":310}"#);
+        assert_eq!(r["actions"], json!(["jump"]), "{r}");
+        let r = g.handle(r#"{"cmd":"touch","phase":"start","finger":1,"x":320,"y":90}"#);
+        assert!(r["actions"].to_string().contains("fire"), "{r}");
+        assert!(g.pending.contains(&"pointer:160.00,45.00".to_string()));
+        let r = g.handle(r#"{"cmd":"touch","phase":"end","x":590,"y":310}"#);
+        assert_eq!(r["actions"], json!(["jump:up"]));
+        assert_eq!(g.handle(r#"{"cmd":"touch","x":1,"y":1}"#)["ok"], false);
+
+        // A level with a missing image is refused, and the game goes on.
+        let e = noir_core::levels::change_scene(&mut g.world, "levels/bad.scene").unwrap_err();
+        assert!(e.contains("levels/gone.png"), "{e}");
+        noir_core::levels::change_scene(&mut g.world, "levels/two.scene").unwrap();
+        g.step();
+        let has = |g: &Game, id: &str| scene::find(&g.world, id).is_some();
+        assert!(has(&g, "hero") && has(&g, "two") && !has(&g, "one"));
+        assert_eq!(g.content.frame(&g.world).camera.view_size, [100.0, 50.0]);
+
+        let r = g.handle(r#"{"cmd":"profile"}"#);
+        assert_eq!(r["frames"], 1);
+        assert!(r["systems"].to_string().contains("\"physics\""), "{r}");
+
+        // Saving a level the game has used reloads the game.
+        assert!(g.reload_if_changed().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write("levels/two.scene", "noir-scene 1\n[three]\nPosition\n");
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(has(&g, "one"), "it starts again at the main scene");
+        noir_core::levels::change_scene(&mut g.world, "levels/two.scene").unwrap();
+        g.step();
+        assert!(has(&g, "three"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

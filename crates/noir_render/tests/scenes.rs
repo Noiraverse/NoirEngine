@@ -428,3 +428,223 @@ fn growing_text_draws_the_same_as_new_text() {
         }
     }
 }
+
+#[test]
+fn tiles_draw_their_cell_of_the_sheet() {
+    let Some(mut gpu) = offscreen(640, 360) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("noir_tiles_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Two cells of 2x2 pixels: red over blue, then all white.
+    let (r, b, w) = ([255, 0, 0, 255], [0, 0, 255, 255], [255; 4]);
+    let px = [r, r, w, w, b, b, w, w].concat();
+    noir_render::write_png(&dir.join("sheet.png"), 4, 2, &px).unwrap();
+    let text = "noir-scene 1\nview 64 36\nclear #000000\n[m]\nPosition\n\
+                Tilemap file=m.txt tile=16 image=sheet.png cols=2 legend=\"=@0 #@1#00ff00 .#ffff00\"\n";
+    let mut s = scene::load(text, &Registry::new(), 0).unwrap();
+    let e = scene::find(&s.world, "m").unwrap();
+    let map = s.world.get_mut::<noir_core::tilemap::Tilemap>(e).unwrap();
+    map.fill("=#. =\n");
+    let f = scene_frame_fit(&s.world, s.view, s.clear, &dir, 16.0 / 9.0);
+    let shot = Shot(gpu.render(&f).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+    // A tile is 160 pixels wide here, so its image's rows are 80 tall.
+    for (x, y, want) in [
+        (2, 2, [255, 0, 0]),
+        (157, 77, [255, 0, 0]),
+        (157, 82, [0, 0, 255]),
+        (162, 2, [0, 255, 0]),
+        (317, 157, [0, 255, 0]),
+        (400, 80, [255, 255, 0]),
+        (500, 80, [0, 0, 0]),
+        (400, 200, [0, 0, 0]),
+    ] {
+        assert!(close(shot.at(x, y), want), "{x},{y}: {:?}", shot.at(x, y));
+    }
+}
+
+/// The square of `tex.gltf` under another material, with one-color images
+/// `a.png` and `b.png`, drawn under a sun from the upper right.
+struct Surface(PathBuf, String);
+
+impl Surface {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("noir_maps_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let square = std::fs::read_to_string(models().join("tex.gltf")).unwrap();
+        Surface(dir, square)
+    }
+
+    /// The middle pixel. `material` goes into the glTF, `images` are a's and b's colors.
+    fn draw(&self, o: &mut Offscreen, material: &str, images: [[u8; 3]; 2], more: &str) -> [u8; 3] {
+        let cut = |s: &str, from: &str, to: &str, new: &str| {
+            let i = s.find(from).unwrap();
+            let j = i + s[i..].find(to).unwrap();
+            format!("{}{new}{}", &s[..i], &s[j..])
+        };
+        for (name, [r, g, b]) in ["a.png", "b.png"].iter().zip(images) {
+            noir_render::write_png(&self.0.join(name), 1, 1, &[r, g, b, 255]).unwrap();
+        }
+        let s = cut(
+            &self.1,
+            "\"images\"",
+            "\"materials\"",
+            "\"images\": [{\"uri\": \"a.png\"}, {\"uri\": \"b.png\"}], \"textures\": [{\"source\": 0}, {\"source\": 1}], ",
+        );
+        let s = cut(
+            &s,
+            "\"materials\"",
+            "\"buffers\"",
+            &format!("\"materials\": [{{{material}}}], "),
+        );
+        // A name of its own each time, because the renderer keeps what it has read.
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::fs::write(self.0.join(format!("{n}.gltf")), s).unwrap();
+        let scene = format!(
+            "noir-scene 1\nclear #000000\n[c]\nCamera3d x=0 y=0 z=2 fov=50\n[sun]\nSun x=-0.6 y=-0.3 z=-0.7 ambient=0.2 shadows=false\n[m]\n{}\n",
+            more.replace("MODEL", &format!("Mesh file={n}.gltf"))
+        );
+        Shot(o.render(&frame(&scene, &self.0, 16.0 / 9.0)).unwrap()).at(320, 180)
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+const WHITE: [[u8; 3]; 2] = [[255; 3]; 2];
+const MATTE: &str = "\"pbrMetallicRoughness\": {\"metallicFactor\": 0}";
+
+#[test]
+fn a_normal_map_shades_like_a_turned_surface() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    let s = Surface::new();
+    let bumpy = format!("{MATTE}, \"normalTexture\": {{\"index\": 0}}");
+    // Texels leaning 45 degrees right, up and left, and how far a flat square must turn to match.
+    for (texel, model, turned) in [
+        ([128, 128, 255], "Transform\nMODEL", "Transform"),
+        ([218, 128, 218], "Transform\nMODEL", "Transform yaw=45"),
+        ([128, 218, 218], "Transform\nMODEL", "Transform pitch=-45"),
+        ([38, 128, 218], "Transform\nMODEL", "Transform yaw=-45"),
+        // Seen in a mirror, a lean to the right is one to the left.
+        (
+            [218, 128, 218],
+            "Transform\nScale x=-1\nMODEL",
+            "Transform yaw=-45",
+        ),
+        // Turned on its side, right becomes up.
+        (
+            [218, 128, 218],
+            "Transform roll=90\nMODEL",
+            "Transform pitch=-45",
+        ),
+    ] {
+        let got = s.draw(&mut o, &bumpy, [texel, [0; 3]], model);
+        let want = s.draw(&mut o, MATTE, WHITE, &format!("{turned}\nMODEL"));
+        assert!(
+            close(got, want),
+            "{texel:?} {model}: {got:?}, want {want:?}"
+        );
+    }
+}
+
+#[test]
+fn materials_use_every_map() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    let s = Surface::new();
+    let plain = "Transform\nMODEL";
+    // Roughness 0.5 in green and metal in blue, against the same numbers on the Mesh.
+    let rough = "\"pbrMetallicRoughness\": {\"metallicRoughnessTexture\": {\"index\": 0}, \"baseColorTexture\": {\"index\": 1}}";
+    let gold = [[0, 128, 255], [255, 200, 80]];
+    let got = s.draw(&mut o, rough, gold, plain);
+    let same = "Transform\nMODEL metallic=1 roughness=0.502";
+    let want = s.draw(
+        &mut o,
+        "\"pbrMetallicRoughness\": {\"baseColorTexture\": {\"index\": 1}}",
+        gold,
+        same,
+    );
+    assert!(close(got, want), "{got:?}, want {want:?}");
+    let over = s.draw(
+        &mut o,
+        rough,
+        gold,
+        "Transform\nMODEL metallic=0 roughness=1",
+    );
+    assert!(!close(got, over), "the Mesh's own numbers win: {over:?}");
+    // On black, only the glow is left.
+    let glow = "\"pbrMetallicRoughness\": {\"baseColorFactor\": [0,0,0,1], \"metallicFactor\": 0}, \"emissiveFactor\": [1,1,0], \"emissiveTexture\": {\"index\": 0}";
+    let got = s.draw(&mut o, glow, [[200, 90, 250], [0; 3]], plain);
+    let dark = s.draw(&mut o, glow, [[0; 3]; 2], plain);
+    assert!(
+        got[0].abs_diff(200) < 12 && got[1].abs_diff(90) < 12,
+        "{got:?}"
+    );
+    assert_eq!(got[2], dark[2], "blue's factor is 0");
+    // Occlusion takes away sky light only.
+    let shade = format!("{MATTE}, \"occlusionTexture\": {{\"index\": 0}}");
+    let (open, shut) = (
+        s.draw(&mut o, &shade, WHITE, plain),
+        s.draw(&mut o, &shade, [[0; 3]; 2], plain),
+    );
+    assert!(shut[0] > 60 && open[0] > shut[0] + 5, "{open:?} {shut:?}");
+    // Unlit keeps its color, whatever the sun does.
+    let flat = format!("{MATTE}, \"extensions\": {{\"KHR_materials_unlit\": {{}}}}").replace(
+        "\"metallicFactor\": 0",
+        "\"metallicFactor\": 0, \"baseColorTexture\": {\"index\": 0}",
+    );
+    let got = s.draw(&mut o, &flat, [[30, 180, 90], [0; 3]], plain);
+    assert!(close(got, [30, 180, 90]), "{got:?}");
+}
+
+#[test]
+fn touch_controls_sit_over_the_scene_and_light_up() {
+    use noir_core::touch::{Phase, Touches, controls};
+    let Some(mut gpu) = offscreen(640, 360) else {
+        return;
+    };
+    let s = scene::load(
+        "noir-scene 1\nview 320 180\nclear #000000\nbind left A\nbind right D\nbind jump Space\n[hero]\nPosition x=160 y=90\nSprite w=20 h=20 color=#ff0000\n",
+        &Registry::new(),
+        0,
+    )
+    .unwrap();
+    let screen = [640.0, 360.0];
+    let pads = controls(&s.world, &s.binds, screen);
+    let mut fingers = Touches::default();
+    let shoot = |fingers: &Touches, gpu: &mut Gpu| {
+        let mut f = scene_frame_fit(&s.world, s.view, s.clear, Path::new("."), 640.0 / 360.0);
+        noir_render::draw_touch_controls(&mut f, &pads, fingers, screen);
+        Shot(gpu.render(&f).unwrap())
+    };
+    // The middle of the pad's right arm, and a corner of the jump button.
+    let [px, py] = pads[0].center;
+    let arm = [(px + pads[0].r * 0.66) as usize, py as usize];
+    let [bx, by] = pads[1].center;
+    let button = [
+        (bx - pads[1].r * 0.8) as usize,
+        (by - pads[1].r * 0.8) as usize,
+    ];
+
+    let idle = shoot(&fingers, &mut gpu);
+    let dim = idle.at(arm[0], arm[1])[0];
+    assert!(dim > 20 && idle.at(button[0], button[1])[0] > 20);
+    assert!(idle.at(320, 180)[0] > 200, "the hero is hidden");
+    assert_eq!(idle.at(320, 300), [0, 0, 0], "nothing between the controls");
+
+    fingers.touch(&pads, 1, Phase::Start, [arm[0] as f32, arm[1] as f32]);
+    let held = shoot(&fingers, &mut gpu);
+    assert!(
+        held.at(arm[0], arm[1])[0] > dim + 40,
+        "the held arm is brighter"
+    );
+    assert_eq!(held.at(button[0], button[1]), idle.at(button[0], button[1]));
+}

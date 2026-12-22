@@ -8,7 +8,7 @@ use bytemuck::{Pod, Zeroable};
 
 use glam::{Mat3, Vec3};
 
-use crate::gltf_mesh::{Look, Sampler};
+use crate::gltf_mesh::{BASE_MAP, EMISSIVE_MAP, Look, NORMAL_MAP};
 use crate::sky::{Sky, SkyImage};
 
 /// Which mesh an instance draws.
@@ -182,8 +182,8 @@ struct GpuPart {
     indices: std::ops::Range<u32>,
     look: Look,
     center: Vec3,
-    /// Its base color texture; `None` draws with white.
-    texture: Option<wgpu::BindGroup>,
+    /// Its textures and material; `None` draws in its vertex colors alone.
+    material: Option<wgpu::BindGroup>,
 }
 
 /// What sets one mesh pipeline apart from another.
@@ -229,9 +229,11 @@ pub(crate) struct MeshPass {
     joint_rows: u32,
     joint_layout: wgpu::BindGroupLayout,
     joint_group: wgpu::BindGroup,
-    /// Group 2: a mesh part's base color texture and its sampler.
-    texture_layout: wgpu::BindGroupLayout,
-    white: wgpu::BindGroup,
+    /// Group 2: a mesh part's textures, their sampler and its [`Material`].
+    material_layout: wgpu::BindGroupLayout,
+    /// Stands in for a texture a part doesn't have.
+    white: wgpu::TextureView,
+    plain: wgpu::BindGroup,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
@@ -417,36 +419,44 @@ impl MeshPass {
                 },
             ],
         });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("mesh texture"),
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let map = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mesh material"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+                entry(0, map),
+                entry(1, map),
+                entry(2, map),
+                entry(3, map),
+                entry(4, map),
+                entry(
+                    5,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    6,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                ),
             ],
         });
-        let white = texture_group(
-            device,
-            &texture_layout,
-            &texture_view(device, queue, (1, 1, vec![255; 4])),
-            &Sampler::default(),
-        );
+        let white = texture_view(device, queue, &(1, 1, vec![255; 4]), false);
+        let plain = material_group(device, &material_layout, [&white; 5], &Look::default());
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
-            bind_group_layouts: &[Some(&layout), Some(&joint_layout), Some(&texture_layout)],
+            bind_group_layouts: &[Some(&layout), Some(&joint_layout), Some(&material_layout)],
             immediate_size: 0,
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -492,8 +502,9 @@ impl MeshPass {
             joint_rows: 1,
             joint_layout,
             joint_group,
-            texture_layout,
+            material_layout,
             white,
+            plain,
             shader,
             pipeline_layout,
             cascades,
@@ -567,7 +578,7 @@ impl MeshPass {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
-                    .map(|m| upload(device, queue, &self.texture_layout, m));
+                    .map(|m| upload(device, queue, &self.material_layout, &self.white, m));
                 self.meshes.insert(source.clone(), (now, mesh));
             }
         }
@@ -821,7 +832,7 @@ impl MeshPass {
         });
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &self.joint_group, &[]);
-        pass.set_bind_group(2, &self.white, &[]);
+        pass.set_bind_group(2, &self.plain, &[]);
         if frame.sky.is_some()
             && let Some(sky) = &self.sky_pipeline[usize::from(hdr)]
         {
@@ -841,7 +852,7 @@ impl MeshPass {
                 m.bind(&mut pass);
             }
             let p = &m.parts[b.part];
-            pass.set_bind_group(2, p.texture.as_ref().unwrap_or(&self.white), &[]);
+            pass.set_bind_group(2, p.material.as_ref().unwrap_or(&self.plain), &[]);
             pass.draw_indexed(p.indices.clone(), 0, b.instances.clone());
         }
     }
@@ -1181,15 +1192,16 @@ fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     })
 }
 
-/// A base color texture with its mip chain. Levels over the device's size
-/// limit are left out.
+/// A mesh texture with its mip chain. Levels over the device's size limit are
+/// left out. `srgb` for colors, not for numbers such as roughness.
 fn texture_view(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    image: crate::gltf_mesh::Pixels,
+    image: &crate::gltf_mesh::Pixels,
+    srgb: bool,
 ) -> wgpu::TextureView {
     let max = device.limits().max_texture_dimension_2d;
-    let levels: Vec<_> = mips(image)
+    let levels: Vec<_> = mips(image.clone())
         .into_iter()
         .skip_while(|(w, h, _)| *w > max || *h > max)
         .collect();
@@ -1204,7 +1216,11 @@ fn texture_view(
         mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format: if srgb {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
@@ -1233,13 +1249,40 @@ fn texture_view(
     texture.create_view(&Default::default())
 }
 
-/// A base color texture bound with the sampler its glTF asks for.
-fn texture_group(
+/// What a part's surface is like, as mesh.wgsl has it.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Material {
+    /// Linear RGB, then how far the normal map bends the surface.
+    emissive: [f32; 4],
+    /// Occlusion strength, then 1 for a normal map, then 1 for unlit.
+    more: [f32; 4],
+}
+
+/// A part's textures, bound with the sampler its glTF asks for.
+fn material_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    view: &wgpu::TextureView,
-    sampler: &Sampler,
+    maps: [&wgpu::TextureView; 5],
+    look: &Look,
 ) -> wgpu::BindGroup {
+    use wgpu::util::DeviceExt;
+    let sampler = look.sampler;
+    let [r, g, b] = look.emissive;
+    let flag = |on: bool| f32::from(u8::from(on));
+    let material = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("mesh material"),
+        contents: bytemuck::bytes_of(&Material {
+            emissive: [r, g, b, look.bump],
+            more: [
+                look.occlusion,
+                flag(look.maps[NORMAL_MAP].is_some()),
+                flag(look.unlit),
+                0.0,
+            ],
+        }),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
     let filter = |nearest| {
         if nearest {
             wgpu::FilterMode::Nearest
@@ -1257,19 +1300,28 @@ fn texture_group(
         lod_max_clamp: if sampler.mipmaps { 32.0 } else { 0.0 },
         ..Default::default()
     });
+    let mut entries: Vec<_> = maps
+        .iter()
+        .zip(0..)
+        .map(|(view, binding)| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        })
+        .collect();
+    entries.extend([
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: wgpu::BindingResource::Sampler(&sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: material.as_entire_binding(),
+        },
+    ]);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("mesh texture"),
+        label: Some("mesh material"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
-        ],
+        entries: &entries,
     })
 }
 
@@ -1307,6 +1359,7 @@ fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
+    white: &wgpu::TextureView,
     model: crate::gltf_mesh::Model,
 ) -> GpuMesh {
     use wgpu::util::DeviceExt;
@@ -1315,23 +1368,39 @@ fn upload(
         indices,
         skin,
         parts,
-        mut images,
+        images,
     } = model;
-    // Each image is uploaded once, however many parts use it.
-    let mut views: HashMap<usize, wgpu::TextureView> = HashMap::new();
-    let mut groups: HashMap<(usize, Sampler), wgpu::BindGroup> = HashMap::new();
+    // Each image is uploaded once as colors and once as numbers, however many parts use it.
+    let mut views: HashMap<(usize, bool), wgpu::TextureView> = HashMap::new();
+    for p in &parts {
+        for (map, i) in p.look.maps.iter().enumerate() {
+            let srgb = matches!(map, BASE_MAP | EMISSIVE_MAP);
+            if let Some(i) = *i
+                && let Some(Some(img)) = images.get(i)
+            {
+                views
+                    .entry((i, srgb))
+                    .or_insert_with(|| texture_view(device, queue, img, srgb));
+            }
+        }
+    }
     let parts = parts
         .into_iter()
         .map(|p| GpuPart {
-            texture: p.look.texture.and_then(|(i, sampler)| {
-                if let Some(img) = images.get_mut(i).and_then(Option::take) {
-                    views.insert(i, texture_view(device, queue, img));
-                }
-                let view = views.get(&i)?;
-                let group = groups
-                    .entry((i, sampler))
-                    .or_insert_with(|| texture_group(device, layout, view, &sampler));
-                Some(group.clone())
+            material: (p.look
+                != Look {
+                    double_sided: p.look.double_sided,
+                    blend: p.look.blend,
+                    ..Look::default()
+                })
+            .then(|| {
+                let maps = std::array::from_fn(|map| {
+                    let srgb = matches!(map, BASE_MAP | EMISSIVE_MAP);
+                    p.look.maps[map]
+                        .and_then(|i| views.get(&(i, srgb)))
+                        .unwrap_or(white)
+                });
+                material_group(device, layout, maps, &p.look)
             }),
             indices: p.indices,
             look: p.look,

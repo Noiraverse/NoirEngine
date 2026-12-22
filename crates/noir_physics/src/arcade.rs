@@ -21,7 +21,7 @@ use noir_core::components::{Position, Text, Velocity};
 use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
-use noir_core::{Component, Entity, World, scene_component};
+use noir_core::{Component, Entity, FIXED_DT, World, scene_component};
 
 use crate::{Body, BodyKind, Collider, Contacts, Shape};
 
@@ -100,6 +100,18 @@ scene_component! {
     }
 }
 
+scene_component! {
+    /// Walks to the entity named `target` at `speed` units a second, around
+    /// the solid tiles of the scene's `Tilemap`, by setting this entity's
+    /// `Velocity`. It stops `stop` units away, or when there is no way
+    /// there. Its size is its `Collider`'s, or its `Sprite`'s. It looks for a
+    /// new way every `every` frames, and when it gets to (`x`, `y`), the
+    /// point it's walking to; `tick` counts them. `stuck` is true while
+    /// there is no way.
+    pub struct Seek { target: String = "", speed: f32 = 40.0, stop: f32 = 0.0, every: u32 = 15,
+                      x: f32 = 0.0, y: f32 = 0.0, tick: u32 = 0, stuck: bool = false }
+}
+
 /// Adds the arcade components to a scene registry.
 pub fn register(r: &mut Registry) -> &mut Registry {
     r.register::<Bouncer>()
@@ -108,6 +120,56 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<Counter>()
         .register::<Again>()
         .register::<Clamp>()
+        .register::<Seek>()
+        .register_link::<Seek>(|s| &mut s.target)
+        .register_link::<Scorer>(|s| &mut s.counter)
+}
+
+/// Before physics: walks every [`Seek`] toward its target.
+pub fn seek(world: &mut World) {
+    use noir_core::components::Sprite;
+    for e in world.entities_with::<Seek>() {
+        let mut s = world.get::<Seek>(e).cloned().expect("listed above");
+        let Some(at) = world.get::<Position>(e).copied() else {
+            continue;
+        };
+        let size = match (world.get::<Collider>(e), world.get::<Sprite>(e)) {
+            (Some(c), _) => match c.shape {
+                Shape::Box { w, h } => [w, h],
+                Shape::Ball { r } => [2.0 * r; 2],
+            },
+            (None, Some(s)) => [s.w, s.h],
+            (None, None) => [0.0; 2],
+        };
+        let goal = noir_core::scene::find(world, &s.target).and_then(|t| world.get::<Position>(t));
+        let near = |x: f32, y: f32| math::hypot(x - at.x, y - at.y);
+        let v = match goal.copied() {
+            Some(g) if near(g.x, g.y) > s.stop => {
+                let step = s.speed * FIXED_DT;
+                if s.tick == 0 || (!s.stuck && near(s.x, s.y) < step) {
+                    let way = noir_core::nav::path(world, [at.x, at.y], [g.x, g.y], size);
+                    // No way: stand still, and look again next time.
+                    s.stuck = way.is_none();
+                    [s.x, s.y] = way.map_or([at.x, at.y], |p| p[0]);
+                    s.tick = 0;
+                }
+                let d = near(s.x, s.y);
+                // The last step lands on the point instead of passing it.
+                let k = s.speed.min(d / FIXED_DT) / d.max(1e-6);
+                s.tick = (s.tick + 1) % s.every.max(1);
+                Velocity {
+                    x: (s.x - at.x) * k,
+                    y: (s.y - at.y) * k,
+                }
+            }
+            _ => {
+                s.tick = 0;
+                Velocity { x: 0.0, y: 0.0 }
+            }
+        };
+        world.insert(e, v);
+        world.insert(e, s);
+    }
 }
 
 /// Before physics: [`Clamp`] limits.
@@ -462,5 +524,51 @@ mod tests {
         let edge = aim(&w, pad, &p, Position { x: 20.0, y: -5.0 }).unwrap();
         assert!(edge[0] > 0.8 && edge[1] < 0.0, "{edge:?}");
         w.despawn(pad);
+    }
+
+    #[test]
+    fn a_seeker_walks_around_walls_to_its_target() {
+        let mut w = scene(
+            "noir-scene 1\n[map]\nPosition\nTilemap file=m.txt tile=10 solid=#\n\
+             [cat]\nPosition x=25 y=25\nBody fixed_rotation=true\nCollider w=8 h=8\nSeek target=mouse speed=60 stop=2\n\
+             [mouse]\nPosition x=45 y=25\n",
+        );
+        w.insert_resource(crate::Gravity([0.0, 0.0]));
+        let (map, cat, mouse) = (
+            find(&w, "map").unwrap(),
+            find(&w, "cat").unwrap(),
+            find(&w, "mouse").unwrap(),
+        );
+        let tiles = |w: &mut World, text: &str| {
+            w.get_mut::<noir_core::tilemap::Tilemap>(map)
+                .unwrap()
+                .fill(text);
+        };
+        tiles(&mut w, ".......\n.###...\n...#...\n.###...\n.......\n");
+        let sched = crate::scene_schedule();
+        let gap = |w: &World| {
+            let (a, b) = (
+                w.get::<Position>(cat).unwrap(),
+                w.get::<Position>(mouse).unwrap(),
+            );
+            math::hypot(a.x - b.x, a.y - b.y)
+        };
+        for _ in 0..240 {
+            sched.run_frame(&mut w);
+            let p = *w.get::<Position>(cat).unwrap();
+            assert!(
+                !noir_core::tilemap::solid(&w, p.x, p.y, 7.9, 7.9),
+                "in a wall at {p:?}"
+            );
+        }
+        assert!(gap(&w) <= 2.0, "{}", w.dump());
+        // Walled in, it waits; once a door opens it goes on.
+        tiles(&mut w, "...#...\n...#...\n...#...\n...#...\n...#...\n");
+        w.insert(mouse, Position { x: 5.0, y: 5.0 });
+        sched.run_frames(&mut w, 60);
+        assert!(w.get::<Seek>(cat).unwrap().stuck && gap(&w) > 20.0);
+        tiles(&mut w, "...#...\n...#...\n...#...\n.......\n...#...\n");
+        sched.run_frames(&mut w, 200);
+        assert!(gap(&w) <= 2.0, "{}", w.dump());
     }
 }

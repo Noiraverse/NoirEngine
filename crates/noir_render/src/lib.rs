@@ -53,7 +53,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
     // Each vertex's texel, so the mean color includes the textures.
     let mut texels = vec![[1.0; 3]; vertices.len()];
     for p in &model.parts {
-        if let Some(img) = p.look.texture.and_then(|(i, _)| model.images[i].as_ref()) {
+        if let Some(img) = p.look.maps[gltf_mesh::BASE_MAP].and_then(|i| model.images[i].as_ref()) {
             for k in p.vertices.clone() {
                 texels[k as usize] = gltf_mesh::texel(img, vertices[k as usize].uv);
             }
@@ -291,10 +291,65 @@ pub fn fit(view: [f32; 2], aspect: f32) -> [f32; 2] {
     }
 }
 
+/// Draws touch controls over a frame meant for a screen `size` pixels big.
+/// The ones a finger holds are brighter.
+pub fn draw_touch_controls(
+    frame: &mut Frame,
+    controls: &[noir_core::touch::Control],
+    touches: &noir_core::touch::Touches,
+    size: [f32; 2],
+) {
+    use noir_core::touch::Press;
+    let Camera2d { center, view_size } = frame.camera;
+    let unit = view_size[0] / size[0].max(1.0);
+    let place = |p: [f32; 2]| {
+        [0, 1].map(|i| center[i] - view_size[i] / 2.0 + p[i] * view_size[i] / size[i].max(1.0))
+    };
+    let tint = |held: bool| [1.0, 1.0, 1.0, if held { 0.5 } else { 0.18 }];
+    for c in controls {
+        let [x, y] = place(c.center);
+        let r = c.r * unit;
+        let mut square = |x: f32, y: f32, r: f32, held| {
+            let s = Sprite::rect([x - r, y - r], [2.0 * r; 2], tint(held));
+            frame.sprites.push(s);
+        };
+        match &c.press {
+            Press::Pad(ways) => {
+                // A cross: one square for each way it goes, a third of the pad wide.
+                let r = r / 3.0;
+                for (action, [dx, dy]) in
+                    ways.iter()
+                        .zip([[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]])
+                {
+                    if !action.is_empty() {
+                        square(
+                            x + dx * r * 2.0,
+                            y + dy * r * 2.0,
+                            r * 0.94,
+                            touches.holds(action),
+                        );
+                    }
+                }
+                square(x, y, r * 0.4, false);
+            }
+            Press::Button(action, label) => {
+                square(x, y, r, touches.holds(action));
+                let label = label.replace('_', " ");
+                let wide = font::measure(&label).0.max(12) as f32;
+                let text = font::text_sprites(&label, [x, y], r * 1.6 / wide, [1.0, 1.0, 1.0, 0.8]);
+                frame.sprites.extend(text);
+            }
+        }
+    }
+}
+
 /// The world point under pixel `at` of a screen `size` pixels big, for a
 /// scene with this `view`: the inverse of how [`scene_frame_fit`] draws,
 /// with the widened or taller view, the camera and its zoom.
 pub fn screen_to_world(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 2]) -> [f32; 2] {
+    let view = world
+        .resource::<noir_core::scene::ViewSize>()
+        .map_or(view, |v| v.0);
     let size = size.map(|s| s.max(1.0));
     let c = camera2d(world, view, size[0] / size[1]);
     [0, 1].map(|i| c.center[i] + (at[i] / size[i] - 0.5) * c.view_size[i])
@@ -316,6 +371,10 @@ pub fn scene_frame_fit(
     aspect: f32,
 ) -> Frame {
     use noir_core::components::Anchor;
+    use noir_core::scene::{ClearColor, ViewSize};
+    // A game that switched scenes shows the new one's view and background.
+    let view = world.resource::<ViewSize>().map_or(view, |v| v.0);
+    let clear = world.resource::<ClearColor>().map_or(clear, |c| c.0);
     let mut images: Vec<PathBuf> = Vec::new();
     let mut glyphs: Vec<ttf::Glyph> = Vec::new();
     let camera = camera2d(world, view, aspect);
@@ -350,6 +409,8 @@ pub fn scene_frame_fit(
             camera.center[0] + half[0],
             camera.center[1] + half[1],
         ],
+        dir,
+        &mut images,
     );
     let layered = !world
         .entities_with::<noir_core::components::Layer>()
@@ -375,12 +436,7 @@ pub fn scene_frame_fit(
             .get::<noir_core::components::Image>(e)
             .filter(|i| !i.file.is_empty())
         {
-            let path = dir.join(&img.file);
-            let i = images.iter().position(|p| *p == path).unwrap_or_else(|| {
-                images.push(path);
-                images.len() - 1
-            });
-            sprite.texture = Some(image_texture(i));
+            sprite.texture = Some(image_in(&mut images, dir.join(&img.file)));
             sprite.uv = img.uv();
         }
         if let Some(a) = world.get::<noir_core::components::Angle>(e) {
@@ -867,14 +923,24 @@ fn camera2d(world: &World, view: [f32; 2], aspect: f32) -> Camera2d {
     }
 }
 
+/// The texture of the image at `path`, added to the frame's list if it's new.
+fn image_in(images: &mut Vec<PathBuf>, path: PathBuf) -> TextureId {
+    let i = images.iter().position(|p| *p == path).unwrap_or_else(|| {
+        images.push(path);
+        images.len() - 1
+    });
+    image_texture(i)
+}
+
 /// Tile sprites inside the visible rectangle `[left, top, right, bottom]`.
-fn tiles(world: &World, view: [f32; 4]) -> Vec<Sprite> {
+fn tiles(world: &World, view: [f32; 4], dir: &Path, images: &mut Vec<PathBuf>) -> Vec<Sprite> {
     let mut out = Vec::new();
     for (e, t) in world.query::<noir_core::tilemap::Tilemap>() {
         let o = world
             .get::<Position>(e)
             .copied()
             .unwrap_or(Position { x: 0.0, y: 0.0 });
+        let texture = (!t.image.is_empty()).then(|| image_in(images, dir.join(&t.image)));
         let range = |origin: f32, lo: f32, hi: f32, n: usize| {
             let first = ((lo - origin) / t.tile).floor().max(0.0) as usize;
             let last = (((hi - origin) / t.tile).ceil().max(0.0) as usize).min(n);
@@ -885,10 +951,19 @@ fn tiles(world: &World, view: [f32; 4]) -> Vec<Sprite> {
             for c in range(o.x, view[0], view[2], row.len()) {
                 if let Some(color) = t.color(row[c]) {
                     let at = [o.x + c as f32 * t.tile, o.y + r as f32 * t.tile];
-                    out.push(Sprite {
-                        lit: true,
-                        ..Sprite::rect(at, [t.tile, t.tile], linear(color))
-                    });
+                    let mut tile = Sprite::rect(at, [t.tile, t.tile], linear(color));
+                    tile.lit = true;
+                    if let (Some(texture), Some(cell)) = (texture, t.cell(row[c])) {
+                        tile.texture = Some(texture);
+                        tile.uv = noir_core::components::Image {
+                            file: String::new(),
+                            cols: t.cols,
+                            rows: t.sheet_rows,
+                            cell,
+                        }
+                        .uv();
+                    }
+                    out.push(tile);
                 }
             }
         }

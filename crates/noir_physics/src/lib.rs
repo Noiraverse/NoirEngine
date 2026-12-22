@@ -517,7 +517,9 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<Collider>()
         .register::<HitSound>()
         .register::<space3d::Collider3d>()
+        .register::<space3d::Velocity3d>()
         .register::<joints::Joint>()
+        .register_link::<joints::Joint>(|j| &mut j.to)
         .register_state("physics", save_state, load_state)
         .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
@@ -687,12 +689,14 @@ pub fn scene_schedule_with(
     for (name, f) in systems {
         s.add_system(name, *f);
     }
+    s.add_system("seek", arcade::seek);
     s.add_system("clamp", arcade::clamp);
     s.add_system("motion", motion);
     s.add_system("physics", step);
     s.add_system("physics3d", space3d::step);
     s.add_system("hit_sounds", hit_sounds);
     s.add_system("bounce", arcade::bounce);
+    s.add_system("attach", noir_core::attach::attach);
     s.add_system("animate", noir_core::components::animate);
     s.add_system("particles", noir_core::particles::update);
     s.add_system("cameras", noir_core::space::cameras);
@@ -700,6 +704,10 @@ pub fn scene_schedule_with(
     s.add_system("skeletons", noir_core::space::skeletons);
     for (name, f) in late {
         s.add_system(name, *f);
+    }
+    if !late.is_empty() {
+        // Again, for a game that moves parents at the very end.
+        s.add_system("attach_late", noir_core::attach::attach);
     }
     s
 }

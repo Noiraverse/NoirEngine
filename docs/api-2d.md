@@ -114,5 +114,57 @@ Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
 - `tile`: tile size in world units (default 8).
 - `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
 - `solid`: the characters that block movement.
+- `image`, `cols`, `rows`: a sheet of tile pictures, `cols` by `rows` equal cells. A legend entry then picks a cell with `@`, counting from 0 along each row: `=@3` draws cell 3, and `=@3#ff8080` tints it. Entries with only a color still draw plain squares.
+
+```
+[ground]
+Position x=0 y=0
+Tilemap file=levels/one.txt tile=8 image=images/tiles.png cols=4 rows=2 legend="=@0 ^@5 ~#3050a0" solid="="
+```
 
 Tiles draw under sprites, and only the tiles inside the view are drawn. For collision, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
+
+## Finding a way
+
+`Seek` walks an entity to another one, around solid tiles, by setting its `Velocity`. It needs no code:
+
+```
+[ghost]
+Position x=20 y=20
+Sprite w=6 h=6 color=#e05a5a
+Seek target=hero speed=40 stop=8
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `target` | the scene id to walk to | empty: stand still |
+| `speed` | units a second | 40 |
+| `stop` | how near is near enough | 0 |
+| `every` | frames between looking for a new way | 15 |
+
+The entity's `Collider` size, or its `Sprite` size without one, decides which gaps it fits through. `stuck` is true while there is no way to the target. `x`, `y` and `tick` hold where it is heading.
+
+From code, `noir_core::nav::path(world, from, to, size)` returns the points to walk through, or `None` when there is no way, and `nav::clear(world, from, to, size)` says whether a straight line is free. With a size of `[0.0, 0.0]` that is a line of sight. Both look only at the solid tiles of tilemaps. Bodies and sprites don't block a path, and there is no pathfinding in 3D.
+
+## Attaching entities
+
+`Parent` fixes an entity to another one:
+
+```
+[tank]
+Position x=100 y=80
+Sprite w=16 h=10
+[turret]
+Parent of=tank y=-6
+Sprite w=4 h=10
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `of` | the parent's scene id | required |
+| `x`, `y`, `z` | the offset from the parent, turning with it | 0 |
+| `deg` | in 2D, the child's own turn relative to the parent, in degrees | 0 |
+| `yaw`, `pitch`, `roll` | the same in 3D, where the parent has a `Transform` | 0 |
+| `turn` | `false` follows without turning, for a health bar or a name | `true` |
+
+The child keeps a normal `Position` (or `Transform`) in world units, set after everything has moved. Move it by changing its `Parent` offset, because a change to its `Position` is overwritten. A child can be a parent too. Despawning a parent despawns its children, and removing the `Parent` component lets a child go. A child with a `Body` should be `kinematic`.

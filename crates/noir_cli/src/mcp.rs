@@ -168,6 +168,8 @@ impl Mcp {
             "noir_hold" => forward("hold"),
             "noir_release" => forward("release"),
             "noir_pointer" => forward("pointer"),
+            "noir_touch" => forward("touch"),
+            "noir_profile" => forward("profile"),
             "noir_step" => forward("step"),
             "noir_pause" => forward("pause"),
             "noir_resume" => forward("resume"),
@@ -413,6 +415,24 @@ fn tools() -> Vec<Value> {
                 "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
                 "required": ["x", "y"]
             }),
+        ),
+        tool(
+            "noir_touch",
+            "Put a finger on the screen, slide it or lift it, in pixels of a 640x360 screenshot. The game's touch controls show in screenshots after the first touch. Scenes only.",
+            &json!({
+                "type": "object",
+                "properties": {
+                    "phase": { "enum": ["start", "move", "end"] },
+                    "x": { "type": "number" }, "y": { "type": "number" },
+                    "finger": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["phase", "x", "y"]
+            }),
+        ),
+        tool(
+            "noir_profile",
+            "How long each system takes, slowest first. The first call starts the timing; call it again after some frames. `restart` starts over after answering.",
+            &json!({ "type": "object", "properties": { "restart": { "type": "boolean" } } }),
         ),
         tool(
             "noir_step",

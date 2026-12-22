@@ -1,6 +1,6 @@
 # Features next to other engines
 
-What NoirEngine v0.0.105 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
+What NoirEngine v0.0.143 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
 
 **How to read the tables**
 
@@ -17,7 +17,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 
 | Engine | Good for | Cost and license | You write | Visual editor |
 |---|---|---|---|---|
-| **NoirEngine 0.0.105** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Rust and text scenes | None, by design |
+| **NoirEngine 0.0.143** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Rust and text scenes | None, by design |
 | **Godot 4.8** | 2D and 3D games of most sizes | Free, MIT | GDScript, C#, C++ | Yes |
 | **Bevy 0.20** | Rust programmers who want full control | Free, MIT or Apache-2.0 | Rust | No |
 | **Fyrox 1.0** | Rust games made with an editor | Free, MIT | Rust | Yes |
@@ -32,12 +32,12 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
 | Sprites and sprite sheets | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tilemaps | 🟡 | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tilemaps | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 2D lights | ✅ | ✅ | ❌ | ✅ | ✅ | 🟡 | ❌ | ✅ | ✅ |
 | Particles | ✅ | ✅ | 🧩 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 2D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 
-- **NoirEngine:** tilemaps draw colored squares, not tile images. Its 2D lights don't cast shadows.
+- **NoirEngine:** its 2D lights don't cast shadows.
 - **Bevy:** it draws tilemap chunks, but reading map files and tile collision are up to you.
 - **Unreal:** 2D sprites live in a 3D world, so they use the 3D lights and the 3D physics.
 - **GameMaker:** 2D lighting means writing your own shader.
@@ -47,12 +47,12 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
 | Loads 3D models | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ❌ |
-| Realistic (PBR) materials | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Realistic (PBR) materials | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Skinned character animation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Bounced light (global illumination) | ❌ | ✅ | 🟡 | 🟡 | ✅ | ✅ | ❌ | ❌ | ❌ |
 | 3D physics | 🟡 | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 
-- **NoirEngine:** models keep only their base color texture, so there are no normal maps. 3D bodies fall, stack and collide, but there are no 3D raycasts, sensors or contact events yet.
+- **NoirEngine:** 3D physics has pushes, raycasts, sensors and contact events, but no joints and no ready-made character controller.
 - **Bevy and Fyrox:** both use light baked in advance. Bevy also has a ray-traced option, Solari.
 - **GameMaker:** 3D works, but you build the meshes and shaders yourself.
 - **Phaser:** 4.3 has a small retro 3D world made of built-in shapes, with no model files or physics.
@@ -61,16 +61,16 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
-| Switch levels while playing | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Spawn a saved object (prefab) while playing | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Attach objects to each other | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ |
+| Switch levels while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Spawn a saved object (prefab) while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| Attach objects to each other | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ |
 | Menus and UI | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Gamepad | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Touch | ❌ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Pathfinding | ❌ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Touch | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Pathfinding | 🟡 | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Online multiplayer | ❌ | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Prefabs work inside scene files, but a running game can't spawn one.
+- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in a browser that imitates a phone, not yet on a real one.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
@@ -88,7 +88,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | iPhone and iPad | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Consoles | ❌ | 🟡 | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web and Android exports leave out sounds, images, fonts and models for now, and phones need a keyboard.
+- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web and Android exports leave out sounds, images, fonts and models for now.
 - **Godot:** console versions go through partner companies for now. The Godot Foundation expects to offer its own tools in 2027.
 - **Fyrox:** its docs say iOS might compile but hasn't been tested.
 - **Unreal:** web export is new in 5.9 and experimental. It needs a source build and a C++ project.
@@ -102,11 +102,11 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Runs without a window | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Official MCP server | ✅ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |
 | Replays a recorded game and checks it plays out the same | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Profiler | ❌ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Profiler | 🟡 | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
 MCP is the standard way for an AI agent to use another program.
 
-- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows, Linux and the web.
+- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows, Linux and the web. Its profiler times each system, but not the GPU.
 - **Bevy and Defold:** neither has an official MCP server, but both let an outside program inspect a running game and send it input.
 - **Unity and Unreal:** the MCP servers are in beta (Unity) and experimental (Unreal), and work through the editor.
 - **GameMaker:** the new command-line tool connects to MCP and has Claude Code built in.
@@ -115,7 +115,7 @@ MCP is the standard way for an AI agent to use another program.
 
 ## What this means
 
-NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. It is behind on everyday game-building. Switching levels, spawning prefabs, attaching objects, touch and complete web exports are standard in most of the other engines and missing here.
+NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. It is still behind on complete web and Android exports, bounced light, online multiplayer, iPhones and consoles.
 
 If you're choosing an engine today for a game you plan to sell, one of the other eight is the safer pick.
 
