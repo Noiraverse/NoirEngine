@@ -12,7 +12,9 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Physics and replays
 
-- Bodies that start out overlapping can be pushed through a fixed floor.
+- Bodies that start inside each other shoot apart, sometimes far enough to slide off the edge of a floor.
+- Tall 2D stacks settle into each other: 10 boxes lose about 2% of their height and 30 lose about 6%.
+- A 2D kinematic body that moves further than its own thickness in one frame can pass through a dynamic one without pushing it.
 - A replay recorded while a scene reloads doesn't match when played back.
 
 ## Games and scripting

@@ -165,6 +165,15 @@ struct Tracked {
     spec: Option<(Body, Collider)>,
 }
 
+/// Only characters need [`NoGrazes`]: a box free to turn rolls over a seam.
+fn hooks(body: &Body) -> ActiveHooks {
+    if body.kind == BodyKind::Dynamic && body.fixed_rotation {
+        ActiveHooks::MODIFY_SOLVER_CONTACTS
+    } else {
+        ActiveHooks::empty()
+    }
+}
+
 impl BodyKind {
     fn rapier(self) -> RigidBodyType {
         match self {
@@ -175,7 +184,7 @@ impl BodyKind {
     }
 }
 
-fn collider(e: Entity, col: &Collider) -> rapier2d::prelude::Collider {
+fn collider(e: Entity, body: &Body, col: &Collider) -> rapier2d::prelude::Collider {
     // Rapier skips pairs without a dynamic body unless asked, but a sensor should notice a kinematic player.
     let types = if col.sensor {
         ActiveCollisionTypes::default()
@@ -193,6 +202,7 @@ fn collider(e: Entity, col: &Collider) -> rapier2d::prelude::Collider {
     .density(col.density)
     .sensor(col.sensor)
     .active_collision_types(types)
+    .active_hooks(hooks(body))
     .active_events(ActiveEvents::COLLISION_EVENTS)
     .user_data(key(e))
     .build()
@@ -208,7 +218,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         rb.lock_rotations(locked, true);
     }
     let c = w.bodies[h].colliders()[0];
-    let (old, new) = (&w.colliders[c], collider(e, col));
+    let (old, new) = (&w.colliders[c], collider(e, body, col));
     let size = |c: &rapier2d::prelude::Collider| {
         let s = c.shape();
         (
@@ -222,6 +232,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         && old.restitution() == new.restitution()
         && old.friction() == new.friction()
         && old.is_sensor() == new.is_sensor()
+        && old.active_hooks() == new.active_hooks()
     {
         return;
     }
@@ -235,6 +246,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     old.set_restitution(new.restitution());
     old.set_friction(new.friction());
     old.set_sensor(new.is_sensor());
+    old.set_active_hooks(new.active_hooks());
     old.set_active_collision_types(new.active_collision_types());
     w.wake_up(h, true);
 }
@@ -323,6 +335,40 @@ impl EventHandler for Collect {
     fn handle_soft_body_tear_event(&self, _: &SoftBodySet, _: &SoftBodyTearEvent) {}
 }
 
+/// How little two boxes may overlap sideways before their contact counts as a
+/// graze, in world units.
+const GRAZE: f32 = 0.3;
+
+/// Drops a contact that only catches a corner. A box resting on flush tiles sinks
+/// a hair into them, so the next tile's side looks like a wall to run into.
+struct NoGrazes;
+
+impl PhysicsHooks for NoGrazes {
+    fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
+        let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
+        let (Some(ha), Some(hb)) = (half_extents(a), half_extents(b)) else {
+            return;
+        };
+        let apart = b.translation() - a.translation();
+        let (ra, rb) = (a.rotation(), b.rotation());
+        let Some(m) = c.rigid_mut() else {
+            return;
+        };
+        let n = *m.normal;
+        let grazes = |t: Vector| {
+            let reach = |r: Rotation, h: Vector| (r.inverse() * t).abs().dot(h);
+            reach(ra, ha) + reach(rb, hb) - apart.dot(t).abs() < GRAZE
+        };
+        if grazes(Vector::new(-n.y, n.x)) {
+            m.solver_contacts.clear();
+        }
+    }
+}
+
+fn half_extents(c: &rapier2d::prelude::Collider) -> Option<Vector> {
+    c.shape().as_cuboid().map(|b| b.half_extents)
+}
+
 /// The physics system. Add it to the schedule once, after game logic.
 pub fn step(world: &mut World) {
     let mut p = world.remove_resource::<Physics>().unwrap_or_else(|| {
@@ -383,7 +429,7 @@ pub fn step(world: &mut World) {
             if body.fixed_rotation {
                 rb = rb.lock_rotations();
             }
-            let (handle, _) = p.world.insert(rb.build(), collider(e, &col));
+            let (handle, _) = p.world.insert(rb.build(), collider(e, &body, &col));
             let t = Tracked {
                 body: handle,
                 pos,
@@ -414,7 +460,7 @@ pub fn step(world: &mut World) {
 
     joints::sync(&mut p, world);
     let events = Collect::default();
-    p.world.step_with_events(&(), &events);
+    p.world.step_with_events(&NoGrazes, &events);
 
     for (e, t) in p.tracked.iter_mut() {
         let rb = &p.world.bodies[t.body];

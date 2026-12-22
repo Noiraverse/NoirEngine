@@ -70,7 +70,7 @@ fn kind(k: BodyKind) -> RigidBodyType {
     }
 }
 
-fn collider(col: &Collider3d) -> Collider {
+fn collider(body: &Body, col: &Collider3d) -> Collider {
     match col.shape {
         Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
         Shape3d::Ball { r } => ColliderBuilder::ball(r),
@@ -78,6 +78,11 @@ fn collider(col: &Collider3d) -> Collider {
     .restitution(col.restitution)
     .friction(col.friction)
     .density(col.density)
+    .active_hooks(if body.kind == BodyKind::Dynamic && body.fixed_rotation {
+        ActiveHooks::MODIFY_SOLVER_CONTACTS
+    } else {
+        ActiveHooks::empty()
+    })
     .build()
 }
 
@@ -91,7 +96,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
         rb.lock_rotations(locked, true);
     }
     let c = w.bodies[h].colliders()[0];
-    let (old, new) = (&w.colliders[c], collider(col));
+    let (old, new) = (&w.colliders[c], collider(body, col));
     let size = |c: &Collider| {
         let s = c.shape();
         (
@@ -104,6 +109,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
         && !density
         && old.restitution() == new.restitution()
         && old.friction() == new.friction()
+        && old.active_hooks() == new.active_hooks()
     {
         return;
     }
@@ -116,6 +122,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d
     }
     old.set_restitution(new.restitution());
     old.set_friction(new.friction());
+    old.set_active_hooks(new.active_hooks());
     w.wake_up(h, true);
 }
 
@@ -131,6 +138,41 @@ fn rotation(t: &Transform) -> Rotation {
         t.pitch.to_radians(),
         t.roll.to_radians(),
     )
+}
+
+/// How little two boxes may overlap sideways before their contact counts as a
+/// graze, in world units.
+const GRAZE: f32 = 0.03;
+
+/// Drops a contact that only catches a corner. A box resting on flush tiles sinks
+/// a hair into them, so the next tile's side looks like a wall to run into.
+struct NoGrazes;
+
+impl PhysicsHooks for NoGrazes {
+    fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
+        let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
+        let (Some(ha), Some(hb)) = (half_extents(a), half_extents(b)) else {
+            return;
+        };
+        let apart = b.translation() - a.translation();
+        let (ra, rb) = (a.rotation(), b.rotation());
+        let Some(m) = c.rigid_mut() else {
+            return;
+        };
+        let n = *m.normal;
+        let grazes = |t: Vector| {
+            let reach = |r: Rotation, h: Vector| (r.inverse() * t).abs().dot(h);
+            reach(ra, ha) + reach(rb, hb) - apart.dot(t).abs() < GRAZE
+        };
+        let t = n.any_orthonormal_vector();
+        if grazes(t) || grazes(n.cross(t)) {
+            m.solver_contacts.clear();
+        }
+    }
+}
+
+fn half_extents(c: &Collider) -> Option<Vector> {
+    c.shape().as_cuboid().map(|b| b.half_extents)
 }
 
 /// The 3D physics system.
@@ -169,7 +211,7 @@ pub fn step(world: &mut World) {
             if body.fixed_rotation {
                 rb = rb.lock_rotations();
             }
-            let (handle, _) = p.world.insert(rb.build(), collider(&col));
+            let (handle, _) = p.world.insert(rb.build(), collider(&body, &col));
             let t = Tracked {
                 body: handle,
                 at,
@@ -192,7 +234,7 @@ pub fn step(world: &mut World) {
             t.at = at;
         }
     }
-    p.world.step();
+    p.world.step_with_events(&NoGrazes, &());
     for (e, t) in p.tracked.iter_mut() {
         let rb = &p.world.bodies[t.body];
         if rb.is_fixed() {

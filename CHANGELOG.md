@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.113
+
+A character slides over flush floor tiles instead of jamming on the seams (PHYSICS-2), in 2D and 3D. A `fixed_rotation` box sinks a hair into the floor, so the next tile's side used to act like a wall. Contacts that only catch such a corner are now dropped, and real walls and ledges still stop it.
+
+The known issues page is clearer about overlapping bodies. They aren't pushed through a fixed floor, as the earlier review said (TEST-6): they shoot apart and can slide off its edge. Two smaller physics limits from that review are now listed too, sinking stacks (TEST-10) and very fast kinematic bodies (TEST-23).
+
 ## v0.0.112
 
 2D and 3D bodies follow what the game does to them. This fixes the first batch of physics bugs from the new bug hunt.

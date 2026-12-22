@@ -463,3 +463,90 @@ fn bad_physics_values_are_errors() {
         );
     }
 }
+
+#[test]
+fn box_slides_over_flush_tiles() {
+    for (tile, size) in [(16, 12), (8, 8), (32, 24)] {
+        let mut t = String::new();
+        for i in 0..60 {
+            t += &format!(
+                "[t{i}]\nPosition x={} y=100\nBody kind=fixed\nCollider w={tile} h={tile} friction=0\n",
+                i * tile
+            );
+        }
+        t += &format!(
+            "[pl]\nPosition x=10 y={}\nBody fixed_rotation=true\nCollider w={size} h={size} friction=0\n",
+            100 - tile / 2 - size / 2
+        );
+        let mut s = sc(&t);
+        let w = &mut s.world;
+        let e = id(w, "pl");
+        for _ in 0..200 {
+            let y = w.get::<Velocity>(e).map_or(0., |v| v.y);
+            w.insert(e, Velocity { x: 100., y });
+            run(w, 1);
+        }
+        assert!(
+            p(w, "pl").x > 330.,
+            "tile {tile} box {size}: expected x about 343, got {}",
+            p(w, "pl").x
+        );
+    }
+}
+
+#[test]
+fn cube_pushed_over_flush_tiles_3d() {
+    let end = |tiles: bool| {
+        let mut t = String::new();
+        if tiles {
+            for i in 0..30 {
+                t += &format!("[t{i}]\nTransform x={i}\nBody kind=fixed\nCollider3d friction=0\n");
+            }
+        } else {
+            t += "[t]\nTransform x=15\nBody kind=fixed\nCollider3d w=40 friction=0\n";
+        }
+        t += "[pl]\nTransform x=1.1 y=0.9\nBody fixed_rotation=true\nCollider3d w=0.8 h=0.8 d=0.8 friction=0\n[push]\nTransform x=0 y=1\nBody kind=kinematic\nCollider3d w=0.5 h=0.5 d=0.5 friction=0\n";
+        let mut s = sc(&t);
+        let w = &mut s.world;
+        let e = id(w, "push");
+        for i in 0..200 {
+            w.insert(
+                e,
+                Transform {
+                    x: 0.05 * i as f32,
+                    y: 1.,
+                    ..Transform::default()
+                },
+            );
+            run(w, 1);
+        }
+        w.get::<Transform>(id(w, "pl")).unwrap().x
+    };
+    let (one, tiled) = (end(false), end(true));
+    assert!(
+        (one - tiled).abs() < 1.,
+        "one floor: x={one}, flush tiles: x={tiled}"
+    );
+}
+
+/// The corner rule for seams must not let a character sink through a real edge or wall.
+#[test]
+fn characters_still_hit_walls_and_ledges() {
+    let mut s = sc(
+        "[floor]\nPosition x=0 y=100\nBody kind=fixed\nCollider w=400 h=20 friction=0\n[wall]\nPosition x=60 y=80\nBody kind=fixed\nCollider w=10 h=40\n[step]\nPosition x=-60 y=88\nBody kind=fixed\nCollider w=10 h=4\n[pl]\nPosition x=0 y=84\nBody fixed_rotation=true\nCollider w=12 h=12 friction=0\n",
+    );
+    let w = &mut s.world;
+    let e = id(w, "pl");
+    for (vx, stop) in [(100.0, 49.0), (-100.0, -49.0)] {
+        for _ in 0..120 {
+            let y = w.get::<Velocity>(e).map_or(0.0, |v| v.y);
+            w.insert(e, Velocity { x: vx, y });
+            run(w, 1);
+        }
+        let at = p(w, "pl");
+        assert!(
+            (at.x - stop).abs() < 0.5 && (at.y - 84.0).abs() < 0.5,
+            "{at:?}"
+        );
+    }
+}
