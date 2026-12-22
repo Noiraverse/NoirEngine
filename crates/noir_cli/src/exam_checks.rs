@@ -4490,33 +4490,23 @@ pub fn ui_layout(_: &Ctx, _: &str) -> Outcome {
 /// minutes 5 to 15. The result is kept in `target/exam-soak.txt`, which
 /// later exams report.
 pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
-    // shortcut: the kept result names the version it ran on but isn't redone when the engine changes; run it again before a release.
+    // The kept result expires after KEPT_COMMITS commits (JUDGE-3), so run it again before then.
     let root = match ctx.games.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => std::path::Path::new("."),
     };
-    let cache = root.join("target/exam-soak.txt");
     let minutes: u64 = match std::env::var("NOIR_SOAK") {
         Ok(v) => match v.trim().parse::<u64>() {
             Ok(1) | Err(_) => 60,
             Ok(m) => m,
         },
         Err(_) => {
-            return match std::fs::read_to_string(&cache) {
-                Ok(t) => {
-                    let (status, metric) = t.trim().split_once(' ').unwrap_or((t.trim(), ""));
-                    let metric = format!("{metric} (kept result)");
-                    if status == "pass" {
-                        pass(metric)
-                    } else {
-                        fail(metric, "run it again with NOIR_SOAK=1 once fixed.")
-                    }
-                }
-                Err(_) => fail(
-                    "",
-                    "not run yet. It takes an hour: NOIR_SOAK=1 noir exam --only stability.soak",
-                ),
-            };
+            return kept(
+                root,
+                "soak",
+                "NOIR_SOAK",
+                "It takes an hour: NOIR_SOAK=1 noir exam --only stability.soak",
+            );
         }
     };
     if crate::alloc::live_bytes() == 0 {
@@ -4576,9 +4566,14 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
         avg(late)
     );
     let ok = minutes >= 60 && growth.abs() <= 1.0 && avg(late) <= avg(early) * 1.25 + 0.5;
-    let _ = std::fs::write(
-        &cache,
-        format!("{} {metric}", if ok { "pass" } else { "fail" }),
+    keep(
+        root,
+        "soak",
+        if ok {
+            pass(metric.clone())
+        } else {
+            fail(metric.clone(), "")
+        },
     );
     if ok {
         pass(metric)
@@ -5195,26 +5190,70 @@ fn dir_name(dir: &Path) -> String {
 
 /// A slow check's result kept in `target/exam-NAME.txt`, for runs without
 /// its environment variable.
+/// How many commits old a kept result may be before it has to run again (JUDGE-3).
+const KEPT_COMMITS: u64 = 50;
+
+/// `git` in `root`, its trimmed output if it succeeded.
+fn git_in(root: &Path, args: &[&str]) -> Option<String> {
+    // The exam's root is "" when it runs from the engine folder.
+    let root = if root.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        root
+    };
+    Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// A result `keep` saved, if it ran on this commit or one at most
+/// `KEPT_COMMITS` before it. Older results, and ones with no commit, fail.
 fn kept(root: &Path, name: &str, var: &str, how: &str) -> Outcome {
-    match std::fs::read_to_string(root.join(format!("target/exam-{name}.txt"))) {
-        Ok(t) => {
-            let (status, metric) = t.trim().split_once(' ').unwrap_or((t.trim(), ""));
-            let metric = format!("{metric} (kept result)");
-            if status == "pass" {
-                pass(metric)
-            } else {
-                fail(metric, format!("run it again with {var}=1 once fixed."))
-            }
-        }
-        Err(_) => fail("", format!("not run yet. {how}")),
+    let Ok(t) = std::fs::read_to_string(root.join(format!("target/exam-{name}.txt"))) else {
+        return fail("", format!("not run yet. {how}"));
+    };
+    let mut parts = t.trim().splitn(3, ' ');
+    let (status, commit, metric) = (
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+        parts.next().unwrap_or(""),
+    );
+    let again = format!("run it again with {var}=1.");
+    let age = commit
+        .strip_prefix("commit=")
+        .filter(|c| !c.is_empty())
+        .and_then(|c| git_in(root, &["rev-list", "--count", &format!("{c}..HEAD")]))
+        .and_then(|n| n.parse::<u64>().ok());
+    let Some(age) = age else {
+        return fail(
+            format!("{commit} {metric}"),
+            format!("the kept result names no commit this checkout has; {again}"),
+        );
+    };
+    let metric = format!("{metric} (kept result, {age} commits old)");
+    if age > KEPT_COMMITS {
+        fail(
+            metric,
+            format!("kept results expire after {KEPT_COMMITS} commits; {again}"),
+        )
+    } else if status == "pass" {
+        pass(metric)
+    } else {
+        fail(metric, again)
     }
 }
 
+/// Saves `out` with the commit it ran on, for `kept`.
 fn keep(root: &Path, name: &str, out: Outcome) -> Outcome {
     let status = if out.pass { "pass" } else { "fail" };
+    let commit = git_in(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
     let _ = std::fs::write(
         root.join(format!("target/exam-{name}.txt")),
-        format!("{status} {}", out.metric),
+        format!("{status} commit={commit} {}", out.metric),
     );
     out
 }
@@ -5222,7 +5261,7 @@ fn keep(root: &Path, name: &str, out: Outcome) -> Outcome {
 /// Exports the games the player can run as an APK, plays each on a device
 /// or the emulator, and compares frame 120 hashes with a native run.
 pub fn platform_android(ctx: &Ctx, _: &str) -> Outcome {
-    // shortcut: like the soak, the kept result isn't redone when the engine changes; run it again before a release.
+    // Like the soak, the kept result expires after KEPT_COMMITS commits (JUDGE-3).
     let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
     if std::env::var_os("NOIR_ANDROID").is_none() {
         return kept(
@@ -6105,6 +6144,34 @@ pub fn agent_docs_pages(ctx: &Ctx, _: &str) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_results_need_a_recent_commit() {
+        // JUDGE-3: a result with no commit, or one from long ago, passed forever.
+        let root = std::env::temp_dir().join(format!("noir-kept-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("target")).unwrap();
+        let file = root.join("target/exam-judge3.txt");
+        std::fs::write(&file, "pass 11 of 11 games matched").unwrap();
+        assert!(
+            !kept(&root, "judge3", "X", "").pass,
+            "a result with no commit"
+        );
+        std::fs::write(&file, "pass commit=0123abc 11 of 11 games matched").unwrap();
+        assert!(
+            !kept(&root, "judge3", "X", "").pass,
+            "a commit this checkout lacks"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        // In the engine's own checkout, a result kept now passes.
+        let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let saved = std::fs::read_to_string(engine.join("target/exam-judge3.txt")).ok();
+        keep(&engine, "judge3", pass("fresh"));
+        let now = kept(&engine, "judge3", "X", "");
+        let _ = std::fs::remove_file(engine.join("target/exam-judge3.txt"));
+        assert!(saved.is_none());
+        assert!(now.pass, "{}", now.metric);
+        assert!(now.metric.contains("0 commits old"), "{}", now.metric);
+    }
 
     #[test]
     fn a_games_lines_count_subfolders() {

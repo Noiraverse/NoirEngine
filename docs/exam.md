@@ -176,7 +176,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `stability.fuzz` | 20,000 mutated scene and replay files: no panics | pass |
-| `stability.soak` | A one-hour run keeps memory flat and frame time steady | pass (run with `NOIR_SOAK=1`; other runs report the kept result. 60 minutes, 4.4 million frames of spawning, despawning, physics and drawing: heap 2.57 MB at minute 5 and at the end, +0.03%; p99 frame time 2.10 ms early, 2.02 ms late) |
+| `stability.soak` | A one-hour run keeps memory flat and frame time steady | pass (run with `NOIR_SOAK=1`; other runs report the kept result while it's at most 50 commits old. 60 minutes, 4.4 million frames of spawning, despawning, physics and drawing: heap 2.57 MB at minute 5 and at the end, +0.03%; p99 frame time 2.10 ms early, 2.02 ms late) |
 | `stability.gpu_loss` | Losing the GPU or minimizing the window recovers without a crash | pass (offscreen, drawing after the device is destroyed returns an error and `recover` draws the same frame again; in a window, `NOIR_LOSE_GPU_AT=30` and `NOIR_MINIMIZE_AT=30` each lose the GPU or minimize for half a second, and the game recovers and runs to frame 120) |
 
 #### platform
@@ -187,7 +187,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `platform.linux` | `noir run` and the exam work on Linux | pass |
 | `platform.macos` | `noir run` and the exam work on macOS | pass |
 | `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player for the sample, `noir export --web` builds each of the 11 exam games with its own code, and headless Edge or Chrome plays all 12; their frame-120 state hashes match native runs) |
-| `platform.android` | Games build an APK that runs on a device | pass (all 11 exam games' APKs, about 12 MB each, reach their native frame 120 hashes on the Android 37 emulator; the check uses only an emulator, never a connected phone, runs with `NOIR_ANDROID=1`, and other runs report the kept result) |
+| `platform.android` | Games build an APK that runs on a device | pass (all 11 exam games' APKs, about 12 MB each, reach their native frame 120 hashes on the Android 37 emulator; the check uses only an emulator, never a connected phone, runs with `NOIR_ANDROID=1`, and other runs report the kept result while it's at most 50 commits old) |
 | `platform.export` | `noir export` packages a game for each platform | pass (the first exam game exports for the desktop and runs, its web export plays in Edge with no URL parameters and matches the native hash, and the Android exports are the ones `platform.android` ran) |
 
 #### games

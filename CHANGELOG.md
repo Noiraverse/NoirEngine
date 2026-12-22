@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.134
+
+- The exam's kept results expire. The one-hour soak and the Android run save their result with the commit they ran on. Other exam runs count that result only while it's at most 50 commits old, and fail with "run it again" after that. A result with no commit, from before this change, fails too. Before, a pass from long ago counted forever (JUDGE-3).
+
 ## v0.0.133
 
 - A recording made while the scene reloads now plays back. A reload starts a new world at frame 0, so the recording starts over with it: it holds the run since the last reload, against the scene as it was saved. Before, inputs and checkpoints from the old world stayed in the file, and playback diverged (TEST-7).
