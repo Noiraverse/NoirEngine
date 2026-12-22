@@ -441,12 +441,25 @@ pub fn scene_frame_fit(
     let anchors = world.view::<Anchor>();
     let pictures = world.view::<noir_core::components::Image>();
     let angles = world.view::<noir_core::components::Angle>();
+    // The texture of each image file seen so far, and the last one, since
+    // neighbors often share it. Joining and comparing paths for every sprite
+    // took most of a frame's list.
+    let mut textures: HashMap<&str, TextureId> = HashMap::new();
+    let mut last: Option<(&str, TextureId)> = None;
     // An entity's sprite, `scale` times its size, centered on `at`.
     let mut make = |e, s: &SpriteComponent, at: [f32; 2], scale: f32| {
         let (w, h) = (s.w * scale, s.h * scale);
         let mut sprite = Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color));
         if let Some(img) = pictures.get(e).filter(|i| !i.file.is_empty()) {
-            sprite.texture = Some(image_in(&mut images, dir.join(&img.file)));
+            let file = img.file.as_str();
+            let texture = match last {
+                Some((f, t)) if f == file => t,
+                _ => *textures
+                    .entry(file)
+                    .or_insert_with(|| image_in(&mut images, dir.join(file))),
+            };
+            last = Some((file, texture));
+            sprite.texture = Some(texture);
             sprite.uv = img.uv();
         }
         if let Some(a) = angles.get(e) {
@@ -1182,6 +1195,9 @@ struct Atlas {
     font: Option<[f32; 4]>,
 }
 
+/// How an image is drawn, and its rectangle if it's in the atlas.
+type Place = (Bind, Option<[f32; 4]>);
+
 /// Which texture a sprite draws with; sprites in a row with the same one
 /// draw in one batch.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1554,8 +1570,12 @@ impl Renderer {
         let (mut binds, mut data) = std::mem::take(&mut self.scratch);
         binds.clear();
         data.clear();
+        // Where each of the frame's images is, found once for all its sprites.
+        let places: Vec<_> = (0..frame.images.len())
+            .map(|i| self.place(frame, i))
+            .collect();
         for s in &frame.sprites {
-            let (bind, uv) = self.bind(frame, s);
+            let (bind, uv) = self.bind(frame, &places, s);
             binds.push(bind);
             data.push(Instance {
                 pos: s.pos,
@@ -1757,7 +1777,18 @@ impl Renderer {
     }
 
     /// The texture a sprite draws with and its uv in that texture.
-    fn bind(&self, frame: &Frame, s: &Sprite) -> (Bind, [f32; 4]) {
+    /// How `frame.images[i]` is drawn, and its rectangle if it's in the
+    /// atlas. `None` if the file couldn't be read.
+    fn place(&self, frame: &Frame, i: usize) -> Option<Place> {
+        let path = &frame.images[i];
+        if let Some(rect) = self.atlas.rects.get(path) {
+            return Some((Bind::Atlas, Some(*rect)));
+        }
+        let own = self.images.get(path)?.own.is_some();
+        own.then_some((Bind::Own(i), None))
+    }
+
+    fn bind(&self, frame: &Frame, places: &[Option<Place>], s: &Sprite) -> (Bind, [f32; 4]) {
         let white = match self.atlas.white {
             Some(w) => (Bind::Atlas, w),
             None => (Bind::White, [0.0, 0.0, 1.0, 1.0]),
@@ -1777,13 +1808,9 @@ impl Renderer {
                 None => (Bind::Font, s.uv),
             },
             Some(t) if t.0 >= IMAGE_BASE => {
-                let i = t.0 - IMAGE_BASE;
-                let path = &frame.images[i];
-                match self.atlas.rects.get(path) {
-                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, s.uv)),
-                    None if self.images.get(path).is_some_and(|img| img.own.is_some()) => {
-                        (Bind::Own(i), s.uv)
-                    }
+                match places[t.0 - IMAGE_BASE] {
+                    Some((bind, Some(rect))) => (bind, Atlas::remap(rect, s.uv)),
+                    Some((bind, None)) => (bind, s.uv),
                     // The file could not be read: a plain sprite.
                     None => white,
                 }

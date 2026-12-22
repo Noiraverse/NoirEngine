@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.152
+
+- Sprites with images are quicker to draw. Listing 10,000 of them that share 8 image files takes about a fifth of the time it did.
+- Games exported to the web or Android no longer stutter once a second when they have many things in play. The player worked out the state hash every 60 frames, only to log it. It now does so once, at frame 120.
+
 ## v0.0.151
 
 The engine stores components in a new way, so games with many things run faster. State hashes, replays and scene files don't change.

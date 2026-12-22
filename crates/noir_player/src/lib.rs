@@ -67,6 +67,9 @@ pub fn read_file(path: &str) -> Result<String, String> {
     find_file(files::built_in(), path)
 }
 
+/// The frame whose state hash the player logs.
+const HASH_FRAME: u64 = 120;
+
 fn find_file(files: &[(&str, &[u8])], name: &str) -> Result<String, String> {
     scene::inside_folder(name)?;
     let bytes = files::find(files, std::path::Path::new(name))
@@ -265,7 +268,9 @@ impl Game {
         self.schedule.run_frame(&mut self.world);
         self.world.set_actions(Vec::new());
         self.pending.append(&mut self.release_next);
-        if self.world.frame().is_multiple_of(60) {
+        // Once, for checking that this build plays like a native one. Hashing
+        // a big world takes a good part of a frame, so doing it often stutters.
+        if self.world.frame() == HASH_FRAME {
             log(&format!(
                 "frame {} hash {:016x}",
                 self.world.frame(),
