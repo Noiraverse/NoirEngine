@@ -27,7 +27,7 @@ fn compiled_rules_run_in_their_places_and_stop_at_a_mistake() {
             Ok(())
         },
         late: |w| match w.frame() {
-            2 => Err("main.noira:3:5: too far.".into()),
+            2 => Err("main.na:3:5: too far.".into()),
             _ => Ok(()),
         },
     });
@@ -47,7 +47,7 @@ fn compiled_rules_run_in_their_places_and_stop_at_a_mistake() {
     for _ in 0..3 {
         schedule.run_frame(&mut w);
     }
-    assert_eq!(rules::error(&w), Some("main.noira:3:5: too far."));
+    assert_eq!(rules::error(&w), Some("main.na:3:5: too far."));
     assert!(w.resource::<Quit>().is_some());
     // The start once, and a tick in each of the 3 frames before it stopped.
     let a = noir_core::scene::find(&w, "a").unwrap();

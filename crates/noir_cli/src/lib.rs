@@ -1106,12 +1106,12 @@ fn export_game(args: &[String]) -> ExitCode {
     }
     // The check at the end runs the game from another folder.
     let out = std::path::absolute(&out).unwrap_or(out);
-    let noira = game.join(noir_rules::FILE).is_file();
+    let noira = noir_rules::find(&game).0.is_some();
     if !(noira || game.join("Cargo.toml").is_file()) || !game.join("main.scene").is_file() {
         eprintln!(
             "error: `{}` needs a main.scene, and a Cargo.toml or a {}. Make one with `noir new`.",
             game.display(),
-            noir_rules::FILE
+            noir_rules::FILES[0]
         );
         return ExitCode::from(2);
     }
@@ -1264,23 +1264,23 @@ fn crate_name(game: &Path) -> String {
         .unwrap_or_else(|| "game".into())
 }
 
-/// The rules in `game`'s `main.noira` as a Rust module, or nothing if it has
+/// The rules in `game`'s Noira file as a Rust module, or nothing if it has
 /// none.
 fn compiled_rules(game: &Path) -> std::io::Result<String> {
-    if !game.join(noir_rules::FILE).is_file() {
+    if noir_rules::find(game).0.is_none() {
         return Ok(String::new());
     }
     let rules = game::read_scene(game, 0).and_then(|(_, world)| noir_rules::compile(&world));
     rules.map_err(|mut e| {
         // Only the game's own build knows what its Rust code registers.
         if game.join("src/main.rs").is_file() && e.contains("component") {
-            e += " A game with a main.noira can't be exported if its scene or rules use a component added in Rust. Declare it in main.noira instead.";
+            e += " A game with a main.na can't be exported if its scene or rules use a component added in Rust. Declare it in main.na instead.";
         }
         std::io::Error::other(e)
     })
 }
 
-/// Builds a game with a `main.noira` for this computer and returns the
+/// Builds a game with a Noira file for this computer and returns the
 /// executable. Its rules are compiled, with the game's `src/main.rs` if it
 /// has one, in a generated crate in `target/player/GAME-desktop`.
 fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
@@ -1297,12 +1297,12 @@ fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
 /// in `target/player/GAME`, where the player stands in for `noir_cli`.
 pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
     let scene_file = game.join("main.scene");
-    let code = game.join("src/main.rs").is_file() || game.join(noir_rules::FILE).is_file();
+    let code = game.join("src/main.rs").is_file() || noir_rules::find(game).0.is_some();
     if !scene_file.is_file() || !code {
         return Err(format!(
             "`{}` needs a main.scene, and a src/main.rs or a {}. Make one with `noir new`.",
             game.display(),
-            noir_rules::FILE
+            noir_rules::FILES[0]
         ));
     }
     let start = std::time::Instant::now();
@@ -1661,7 +1661,20 @@ fn dev_file(name: &str) -> bool {
         .map(|e| e.to_string_lossy().to_ascii_lowercase());
     matches!(
         ext.as_deref(),
-        Some("replay" | "goal" | "noira" | "rs" | "py" | "sh" | "ps1" | "bat" | "cmd" | "md")
+        Some(
+            "replay"
+                | "goal"
+                | "na"
+                | "noi"
+                | "noira"
+                | "rs"
+                | "py"
+                | "sh"
+                | "ps1"
+                | "bat"
+                | "cmd"
+                | "md"
+        )
     )
 }
 

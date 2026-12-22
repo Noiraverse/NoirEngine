@@ -1,6 +1,6 @@
 //! A game's rules that were compiled into it.
 //!
-//! `noir export` turns a game's `main.noira` into Rust and calls [`set`]
+//! `noir export` turns a game's `main.na` into Rust and calls [`set`]
 //! before the game starts. Its scene then plays by these rules, in the same
 //! places of a frame where `noir run` runs the file itself.
 

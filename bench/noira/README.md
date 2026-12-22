@@ -24,7 +24,7 @@ These are from a shared Linux cloud machine whose speed changes from minute to m
 
 ## What is compared
 
-- **Noira** is `main.noira`, exported with `noir export`. `noir run` reads the rules line by line instead, which is far slower, and this doesn't measure it.
+- **Noira** is `main.na`, exported with `noir export`. `noir run` reads the rules line by line instead, which is far slower, and this doesn't measure it.
 - **Rust** (`rust/src/plain.rs`) lists the entities and then reads and changes their components one by one. Its grid of enemies is a `HashMap`.
 - **Rust, tuned** (`rust/src/tuned.rs`) borrows whole component arrays, works on 64 entities at a time with AVX2, and keeps its grid in flat lists. It is twice as long as the ordinary version, and it has one `unsafe` call.
 

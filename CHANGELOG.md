@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.162
+
+- A game's Noira rules can be called `main.na`, `main.noi` or `main.noira`. `main.na` is now the usual name, and the examples use it. If a folder has more than one, the game plays by the first of them in that order, and `noir` warns about the one it ignores. Games with a `main.noira` work as before.
+- Mistakes in the rules start with the file's real name, such as `main.noi:3:10`.
+
 ## v0.0.161
 
 - Preparing plain sprites takes far less time: about 0.02 to 0.03 ms for 10,000 of them where it took about 0.1, measured on a cloud machine.

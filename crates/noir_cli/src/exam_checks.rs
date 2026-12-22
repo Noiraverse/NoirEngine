@@ -457,7 +457,7 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
-/// Each example with a `main.noira`, and the exam game in Rust that it copies.
+/// Each example with a `main.na`, and the exam game in Rust that it copies.
 pub const NOIRA_GAMES: [(&str, &str); 3] = [
     ("flappy", "flappy"),
     ("swarm", "invaders"),

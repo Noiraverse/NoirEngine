@@ -1,5 +1,5 @@
 //! Components and fields picked by name while the game runs, for rules that
-//! aren't Rust code, such as a game's `main.noira`.
+//! aren't Rust code, such as a game's `main.na`.
 //!
 //! A [`Declared`] component is one a game file describes. Its values are
 //! kept one column per field, so a loop over one field touches nothing else.

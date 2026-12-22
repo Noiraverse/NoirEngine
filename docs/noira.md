@@ -1,12 +1,14 @@
 # Games in Noira
 
-[Noira](https://github.com/kynthesis/Noira) is a small language for game rules. Put a `main.noira` next to a game's `main.scene`, and `noir run` plays by it. There is no Rust code to write and nothing to compile:
+[Noira](https://github.com/kynthesis/Noira) is a small language for game rules. Put a `main.na` next to a game's `main.scene`, and `noir run` plays by it. There is no Rust code to write and nothing to compile:
 
 ```sh
 noir run --scene examples/flappy
 ```
 
 `examples/flappy`, `examples/swarm` and `examples/asteroids` are complete games. Each one matches the recording of the same game in Rust, hash for hash.
+
+The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
 Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
 
@@ -27,7 +29,7 @@ Velocity
 Sprite w=8 h=8 color=#ff6060
 ```
 
-`main.noira` says what happens:
+`main.na` says what happens:
 
 ```
 noira 1
@@ -53,7 +55,7 @@ Save either file and the running game picks it up. What play has changed stays, 
 If a file has a mistake, the game goes on with the version it had, and the log says where the mistake is and often how to fix it:
 
 ```text
-main.noira:15:21: `bird` has no field `impulze`. Did you mean `impulse`?
+main.na:15:21: `bird` has no field `impulze`. Did you mean `impulse`?
 ```
 
 Some mistakes only show during play, such as an index past the end of a list. The rules undo what they did in that event, and the game stops with the message on screen until you save a fix. Without a window, `noir run` ends with exit code 2.
@@ -75,7 +77,7 @@ Exported rules play exactly like the ones `noir run` reads, frame for frame, and
 Two things differ from `noir run`:
 
 - After a mistake that only shows during play, what the rules changed earlier in that event stays changed.
-- A game can also have Rust code in `src/main.rs`. Its scene and rules can't use components which that code adds. Declare them in `main.noira` instead, and the Rust code can still read them.
+- A game can also have Rust code in `src/main.rs`. Its scene and rules can't use components which that code adds. Declare them in `main.na` instead, and the Rust code can still read them.
 
 ## What doesn't work yet
 

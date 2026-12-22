@@ -1,6 +1,6 @@
 //! The benchmark's two games in Rust, once as a careful programmer would write
 //! them from the engine's docs ([`plain`]) and once tuned for speed ([`tuned`]).
-//! Both do exactly what the `main.noira` next to the scene does, so all three
+//! Both do exactly what the `main.na` next to the scene does, so all three
 //! end in the same state.
 
 use noir_core::prelude::*;
@@ -21,7 +21,7 @@ scene_component! {
 pub const REACH: f32 = 8.0;
 
 /// Starts the game with `system` as its rules. `NAME.scene` is a copy of the
-/// Noira game's scene, because a folder with a `main.noira` plays by that.
+/// Noira game's scene, because a folder with a `main.na` plays by that.
 pub fn play(name: &str, system: fn(&mut World)) -> std::process::ExitCode {
     let scene = format!("{}/{name}.scene", env!("CARGO_MANIFEST_DIR"));
     noir_cli::GameDef::new()

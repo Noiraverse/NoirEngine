@@ -214,7 +214,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `crates/noir_cli`: the `noir` command-line tool, the window player, the control channel and the MCP server. It is also a library: a game crate hands it its systems with `GameDef`.
 - `games/pong`: Pong, first to 5 against the computer. Play it with `cargo run --release -p pong -- run` (W/S or the arrow keys), or double-click the built `pong.exe`. Its `exam.replay` is a full match that a bot won over the control channel.
 - `games/breakout`: Breakout, 60 bricks and 3 lives. A/D or the arrow keys. Its `exam.replay` is a bot clearing the wall without losing a life.
-- `crates/noir_rules`: runs a game's `main.noira` on the engine's world, and carries a running game over an edit.
+- `crates/noir_rules`: runs a game's `main.na` on the engine's world, and carries a running game over an edit.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
 - `examples/`: small scenes, one or more per feature, and three games in Noira (see above).

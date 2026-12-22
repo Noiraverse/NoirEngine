@@ -35,7 +35,7 @@ pub enum Content {
         /// The scene file and each file it includes, with their modified
         /// times, so an edit to any of them reloads the scene.
         files: Vec<(PathBuf, Option<SystemTime>)>,
-        /// Whether the game has rules in Noira: a `main.noira` next to the
+        /// Whether the game has rules in Noira: a `main.na` next to the
         /// scene, or rules compiled in.
         rules: bool,
     },
@@ -156,22 +156,38 @@ fn read_scene_tried(
             .map_err(|e| format!("cannot read it next to the scene ({e})"))
     };
     let other = other_game(dir);
-    let rules_file = dir.join(noir_rules::FILE);
     // A game with its rules compiled in plays by those.
     let compiled = noir_core::rules::compiled().is_some();
-    let rules = if !compiled && rules_file.is_file() {
-        included.borrow_mut().push(rules_file.clone());
-        let text = std::fs::read_to_string(&rules_file)
-            .map_err(|e| format!("cannot read `{}`: {e}.", rules_file.display()))?;
-        Some(text)
-    } else {
-        None
+    let (rules_file, passed_over) = match compiled {
+        true => (None, Vec::new()),
+        false => noir_rules::find(dir),
     };
+    let rules = match &rules_file {
+        Some(file) => {
+            // Each name, because a new file can take the place of this one.
+            let names = noir_rules::FILES.iter().map(|f| dir.join(f));
+            included.borrow_mut().extend(names);
+            let text = std::fs::read_to_string(file)
+                .map_err(|e| format!("cannot read `{}`: {e}.", file.display()))?;
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            Some((name, text))
+        }
+        None => None,
+    };
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let (Some((name, _)), false) = (&rules, passed_over.is_empty())
+        && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        let ignored = passed_over.join("` and `");
+        eprintln!(
+            "warning: `{ignored}` is ignored, because the game plays by `{name}`. Delete the one you don't need."
+        );
+    }
     let registry = || -> Result<Registry, String> {
         let mut r = registry();
         noir_core::rules::declare(&mut r)?;
-        if let Some(rules) = &rules {
-            noir_rules::declare(rules, &mut r)?;
+        if let Some((file, rules)) = &rules {
+            noir_rules::declare(file, rules, &mut r)?;
         }
         Ok(r)
     };
@@ -221,9 +237,9 @@ fn read_scene_tried(
             .check(move |w| check_files(w, &root))
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
-    if let Some(rules) = &rules {
+    if let Some((file, rules)) = &rules {
         let others = other_scenes(dir, &path, &registry()?);
-        noir_rules::install(rules, registry()?, &mut s.world, &others)?;
+        noir_rules::install(file, rules, registry()?, &mut s.world, &others)?;
     }
     let mut files = included.into_inner().clone();
     files.sort();
@@ -1697,7 +1713,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.scene"), format!("noir-scene 1\n{scene}")).unwrap();
-        std::fs::write(dir.join("main.noira"), format!("noira 1\n{rules}")).unwrap();
+        std::fs::write(dir.join("main.na"), format!("noira 1\n{rules}")).unwrap();
         let (content, world) = read_scene(&dir, 1).unwrap();
         let game = Game::new(content, world, None, &[], 60, &[], false);
         (dir, game)
@@ -1705,7 +1721,7 @@ mod tests {
 
     /// Saves `rules` with a modified time that differs from the last one.
     fn save_rules(dir: &Path, rules: &str, second: u64) {
-        let file = dir.join("main.noira");
+        let file = dir.join("main.na");
         std::fs::write(&file, format!("noira 1\n{rules}")).unwrap();
         let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + second);
         let f = std::fs::File::options().write(true).open(&file).unwrap();
@@ -1759,7 +1775,7 @@ mod tests {
         save_rules(&dir, &rules.replace("w.step", "w.stop"), 2);
         let e = g.reload_if_changed().unwrap().unwrap_err();
         assert!(
-            e.contains("main.noira:8:") && e.contains("Did you mean `step`"),
+            e.contains("main.na:8:") && e.contains("Did you mean `step`"),
             "{e}"
         );
         assert!(g.step());
@@ -1770,7 +1786,7 @@ mod tests {
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap();
-        assert!(e.starts_with("main.noira:11:"), "{e}");
+        assert!(e.starts_with("main.na:11:"), "{e}");
         assert_eq!((x(&g), g.step()), (20.0, false));
         assert!(g.handle(r#"{"cmd":"state"}"#)["rules_error"].is_string());
         save_rules(&dir, rules, 4);
@@ -1778,6 +1794,37 @@ mod tests {
         assert!(g.step());
         assert_eq!(x(&g), 21.0);
         assert!(g.into_session().edited);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rules_can_have_three_names_and_the_first_wins() {
+        let rules = |step| format!("on tick\n  a.x += {step}\n");
+        let (dir, mut g) = noira("names", "[a]\nPosition\n", &rules(1));
+        let moved = |g: &mut Game| {
+            let x = |g: &Game| {
+                let a = noir_core::scene::find(&g.world, "a").unwrap();
+                g.world.get::<Position>(a).unwrap().x
+            };
+            let from = x(g);
+            assert!(g.step());
+            x(g) - from
+        };
+        assert_eq!(moved(&mut g), 1.0);
+        // Renamed while the game runs.
+        std::fs::rename(dir.join("main.na"), dir.join("main.noira")).unwrap();
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert_eq!(moved(&mut g), 1.0);
+        // A name earlier in the order takes over, and mistakes name it.
+        for (file, step) in [("main.noi", 2), ("main.na", 3)] {
+            std::fs::write(dir.join(file), format!("noira 1\n{}", rules(step))).unwrap();
+            assert!(matches!(g.reload_if_changed(), Some(Ok(_))), "{file}");
+            assert_eq!(moved(&mut g), step as f32);
+        }
+        std::fs::remove_file(dir.join("main.na")).unwrap();
+        std::fs::write(dir.join("main.noi"), "noira 1\non tick\n  b.x = 1\n").unwrap();
+        let e = read_scene(&dir, 1).err().unwrap();
+        assert!(e.starts_with("main.noi:3:"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1799,10 +1846,7 @@ mod tests {
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap_or("none");
-        assert!(
-            e.starts_with("main.noira:13:") && e.contains("above 0"),
-            "{e}"
-        );
+        assert!(e.starts_with("main.na:13:") && e.contains("above 0"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

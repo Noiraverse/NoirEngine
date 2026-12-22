@@ -129,7 +129,7 @@ flowchart LR
     B -->|replays, state hashes,<br/>screenshots, exam| A
 ```
 
-A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `main.noira` in [Noira](docs/noira.md) or a small Rust crate. Every run is deterministic, so the same seed and inputs give the same state hash on every machine. The agent checks its work with headless runs, replays and screenshots instead of looking at a window.
+A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `main.na` in [Noira](docs/noira.md) or a small Rust crate. Every run is deterministic, so the same seed and inputs give the same state hash on every machine. The agent checks its work with headless runs, replays and screenshots instead of looking at a window.
 
 ## Quick start
 

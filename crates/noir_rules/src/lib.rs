@@ -1,6 +1,6 @@
 //! Runs a game's rules, written in Noira, on NoirEngine's world.
 //!
-//! A game folder with a [`FILE`] next to its scene plays by it. The world
+//! A game folder with one of [`FILES`] next to its scene plays by it. The world
 //! holds all of the game's state, components the file declares included, so
 //! drawing, physics, saves and replays work as they do for a Rust game.
 //!
@@ -15,6 +15,7 @@ mod reload;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use noir_core::fields::{FieldData, Schema, intern};
 use noir_core::levels::SceneFiles;
@@ -25,12 +26,23 @@ use host::{Component, Engine};
 use noira::{Error, Event, FieldDefault, Rules, SceneComponent, SceneEntity};
 use reload::Start;
 
-/// The file with a game's rules, next to its `main.scene`.
-pub const FILE: &str = "main.noira";
+/// The names a game's rules can have, next to its `main.scene`. The first
+/// one there is what the game plays by.
+pub const FILES: [&str; 3] = ["main.na", "main.noi", "main.noira"];
+
+/// The rules in the game folder `dir`, if it has any, and the files there
+/// that are passed over because of [`FILES`]' order.
+pub fn find(dir: &Path) -> (Option<PathBuf>, Vec<&'static str>) {
+    let mut there = FILES.into_iter().filter(|f| dir.join(f).is_file());
+    let first = there.next().map(|f| dir.join(f));
+    (first, there.collect())
+}
 
 /// The rules a world plays by.
 struct Program {
     rules: Rules,
+    /// The name of the file they're from, for its mistakes.
+    file: String,
     registry: Registry,
     components: Vec<Component>,
     names: RefCell<HashMap<String, Entity>>,
@@ -40,14 +52,15 @@ struct Program {
     quit_on_error: bool,
 }
 
-fn list(errors: &[Error]) -> String {
-    let lines: Vec<String> = errors.iter().map(|e| format!("{FILE}:{e}")).collect();
+fn list(file: &str, errors: &[Error]) -> String {
+    let lines: Vec<String> = errors.iter().map(|e| format!("{file}:{e}")).collect();
     lines.join("\n")
 }
 
-/// Adds the components that the rules in `source` declare to `registry`.
-pub fn declare(source: &str, registry: &mut Registry) -> Result<(), String> {
-    for c in noira::declared(source).map_err(|e| list(&[e]))? {
+/// Adds the components that the rules in `source`, the text of `file`,
+/// declare to `registry`.
+pub fn declare(file: &str, source: &str, registry: &mut Registry) -> Result<(), String> {
+    for c in noira::declared(source).map_err(|e| list(file, &[e]))? {
         let field = |(name, kind)| {
             let default = match kind {
                 FieldDefault::Number(n) => FieldData::Number(n),
@@ -65,7 +78,7 @@ pub fn declare(source: &str, registry: &mut Registry) -> Result<(), String> {
             .map(|f| field((f.name.as_str(), f.default.clone())));
         registry
             .declare(&c.name, fields.collect())
-            .map_err(|e| format!("{FILE}: {e}"))?;
+            .map_err(|e| format!("{file}: {e}"))?;
     }
     Ok(())
 }
@@ -107,6 +120,7 @@ fn entities(registry: &Registry, world: &World) -> Vec<SceneEntity> {
 }
 
 fn check(
+    file: &str,
     source: &str,
     registry: &Registry,
     world: &World,
@@ -115,7 +129,7 @@ fn check(
     let scene = entities(registry, world);
     let others: Vec<_> = others.iter().flat_map(|w| entities(registry, w)).collect();
     let engine = engine_components(registry);
-    noira::check_with(source, &scene, &others, &engine).map_err(|e| list(&e))
+    noira::check_with(source, &scene, &others, &engine).map_err(|e| list(file, &e))
 }
 
 /// The rules that `world` plays by as a Rust module to build into a game:
@@ -123,24 +137,26 @@ fn check(
 pub fn compile(world: &World) -> Result<String, String> {
     let p = world
         .resource::<Program>()
-        .ok_or_else(|| format!("this game has no {FILE}."))?;
-    let body = noira::compile_module(&p.rules).map_err(|e| format!("{FILE}:{e}"))?;
+        .ok_or_else(|| format!("this game has no {}.", FILES[0]))?;
+    let body = noira::compile_module(&p.rules).map_err(|e| format!("{}:{e}", p.file))?;
     Ok(module::wrap(&body, &p.registry))
 }
 
-/// Checks the rules in `source` against `world`, a scene just loaded with
+/// Checks the rules in `source`, the text of `file`, against `world`, a scene just loaded with
 /// `registry`, and makes it play by them. `others` are worlds of the game's
 /// other scenes, its levels and prefabs. The error lists every mistake with
 /// its file, line and column.
 pub fn install(
+    file: &str,
     source: &str,
     registry: Registry,
     world: &mut World,
     others: &[World],
 ) -> Result<(), String> {
-    let rules = check(source, &registry, world, others)?;
+    let rules = check(file, source, &registry, world, others)?;
     world.insert_resource(Program {
         rules,
+        file: file.into(),
         components: host::components(&registry, world),
         start: Start::of(&registry, world),
         registry,
@@ -212,7 +228,7 @@ fn run(world: &mut World, event: Event) {
         let mut engine = Engine::new(world, &p.registry, &p.components, &p.names);
         if let Err(e) = p.rules.run(event, &mut engine) {
             engine.undo();
-            p.error = Some(format!("{FILE}:{e}"));
+            p.error = Some(format!("{}:{e}", p.file));
             if p.quit_on_error {
                 world.insert_resource(noir_core::input::Quit);
             }
