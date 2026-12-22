@@ -67,9 +67,9 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Gamepad | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Touch | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Pathfinding | 🟡 | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Online multiplayer | ❌ | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
+| Online multiplayer | 🟡 | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one.
+- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
@@ -114,7 +114,7 @@ MCP is the standard way for an AI agent to use another program.
 
 ## What this means
 
-NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. It is still behind on bounced light, online multiplayer, iPhones and consoles.
+NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. Online play has started, for two computers. It is still behind on bounced light, bigger online games, iPhones and consoles.
 
 If you're choosing an engine today for a game you plan to sell, one of the other eight is the safer pick.
 

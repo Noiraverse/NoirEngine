@@ -23,6 +23,7 @@ mod exam_checks;
 mod exam_plan;
 mod game;
 mod mcp;
+mod online;
 mod window;
 
 /// The text of a file in the running scene's folder, by its path there
@@ -93,6 +94,10 @@ Options for run:
                           as 127.0.0.1:7777 (port 0 picks a free one; the
                           address is logged). Headless, the game then runs
                           only when told to `step`.
+  --host PORT             Play a two-player game with another computer: wait
+                          for it on PORT (7878 is usual), then start
+  --join ADDRESS          Play with the computer that hosts at ADDRESS, such as
+                          192.168.1.20 or 192.168.1.20:7878
   --dump                  Print the final world state as text
   --profile               Time every system: prints a table, slowest first, and
                           adds it to the result JSON
@@ -100,7 +105,8 @@ Options for run:
   --result FILE           Where to write the result JSON (default noir-result.json)
   -h, --help              Show this help
 
-Exit codes: 0 pass, 1 replay diverged, 2 bad usage or bad input file,
+Exit codes: 0 pass, 1 replay or online game diverged, 2 bad usage, bad input
+file or no connection to the other player,
 3 no window or GPU available.";
 
 const DEFAULT_RESULT: &str = "noir-result.json";
@@ -120,6 +126,8 @@ struct RunArgs {
     screenshots: Vec<(u64, PathBuf)>,
     control: Option<SocketAddr>,
     scene: Option<PathBuf>,
+    host: Option<u16>,
+    join: Option<String>,
 }
 
 /// Why a run failed, with the exit code to use.
@@ -427,6 +435,15 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     if let Some(path) = &opts.record {
         check_writable(path)?;
     }
+    // The guest needs the host's seed before it can load the game.
+    let mut peer = match &opts.join {
+        Some(a) => {
+            let addrs = online::parse_join(a).map_err(|e| fail(2, e))?;
+            log.event("joining", &[("addr", json_str(a))]);
+            Some(online::join(&addrs).map_err(|e| fail(2, e))?)
+        }
+        None => None,
+    };
     let mut rec = match &opts.replay {
         Some(path) => {
             let text = fs::read_to_string(path).map_err(|e| {
@@ -442,7 +459,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
                 .map_err(|e| fail(2, format!("replay file `{}`: {e}", path.display())))?
         }
         None => Replay {
-            seed: opts.seed.unwrap_or(0),
+            seed: peer.as_ref().map_or(opts.seed.unwrap_or(0), |p| p.seed),
             frames: opts.frames.unwrap_or(600),
             checkpoint_every: opts
                 .checkpoint_every
@@ -523,7 +540,28 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
 
     // Loaded up front so a bad sound file fails the run before it starts.
     let mut mixer = content.mixer().map_err(|e| fail(2, e))?;
-    let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
+    if let Some(port) = opts.host {
+        online::for_two(&content.actions()).map_err(|e| fail(2, e))?;
+        let listener = online::listen(port).map_err(|e| fail(2, e))?;
+        let port = listener.local_addr().map_or(port, |a| a.port());
+        let ip = online::local_ip().unwrap_or_else(|| "127.0.0.1".into());
+        log.event("hosting", &[("join", json_str(&format!("{ip}:{port}")))]);
+        let dropped = |why: &str| log.event("caller_dropped", &[("reason", json_str(why))]);
+        peer = Some(online::host(&listener, rec.seed, dropped).map_err(|e| fail(2, e))?);
+    }
+    let with = match peer {
+        Some(p) => {
+            let o = p
+                .start(&world, &content.actions())
+                .map_err(|e| fail(2, e))?;
+            let (player, delay) = (o.player.to_string(), o.delay().to_string());
+            log.event("online", &[("player", player), ("delay_frames", delay)]);
+            Some(o)
+        }
+        None => None,
+    };
+    let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() && with.is_none()
+    {
         report.frames = Some(rec.frames);
         let (world, checkpoints) = headless(&content, world, &rec, &opts, log, report)?;
         let end = world.frame();
@@ -562,7 +600,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         };
         // A replay plays to its end; otherwise `--frames` is an optional
         // limit. A headless controlled game runs only when stepped.
-        let limit = if opts.replay.is_some() {
+        let limit = if opts.replay.is_some() || (opts.headless && with.is_some()) {
             Some(rec.frames)
         } else {
             opts.frames.map(|_| rec.frames)
@@ -574,13 +612,17 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             &rec.inputs,
             rec.checkpoint_every,
             &rec.checkpoints,
-            opts.headless,
+            opts.headless && with.is_none(),
         );
+        if let Some(o) = with {
+            game.play_online(o);
+        }
         if opts.profile {
             game.measure();
         }
         let session = match listener {
             Some(l) if opts.headless => controlled(game, l),
+            None if opts.headless => unattended(game),
             l => window::play(game, l).map_err(|e| fail(3, e))?,
         };
         let frames = session.world.frame();
@@ -596,6 +638,21 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
                 ],
             );
             report.screenshots.push(shot);
+        }
+        match session.link {
+            Some(online::Link::Left) => log.event("player_left", &[("frame", frames.to_string())]),
+            Some(online::Link::Drifted(f)) => {
+                report.checkpoints = session.checkpoints;
+                return Err(fail(
+                    1,
+                    format!(
+                        "the two computers' games no longer matched at frame {f}. Both need the same \
+                         build. If they have it, game code used something that differs between \
+                         computers, such as the clock or the order of a HashMap."
+                    ),
+                ));
+            }
+            _ => {}
         }
         if let Some(d) = session.divergence {
             report.checkpoints = d.checkpoints.clone();
@@ -1516,6 +1573,17 @@ fn controlled(mut game: Game<'_>, listener: TcpListener) -> game::Session {
     game.into_session()
 }
 
+/// Runs an online game without a window, as fast as the other side lets it.
+fn unattended(mut game: Game<'_>) -> game::Session {
+    use online::Link::{Drifted, Left};
+    while !game.done() && !matches!(game.link(), Some(Left | Drifted(_))) {
+        if !game.step() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    game.into_session()
+}
+
 fn diverged(d: &Divergence) -> Failure {
     fail(
         1,
@@ -1571,6 +1639,13 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "--log" => out.log = Some(value()?.into()),
             "--result" => out.result = Some(value()?.into()),
             "--control" => out.control = Some(control::parse_addr(value()?)?),
+            "--host" => {
+                let v = value()?;
+                out.host = Some(v.parse().map_err(|_| {
+                    format!("`--host` needs a port from 0 to 65535, such as 7878, got `{v}`.")
+                })?);
+            }
+            "--join" => out.join = Some(value()?.clone()),
             "--scene" => out.scene = Some(value()?.into()),
             "--screenshot" => {
                 let v = value()?;
@@ -1591,6 +1666,30 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             other => {
                 return Err(format!("unknown option `{other}`. See the options below."));
             }
+        }
+    }
+    if out.host.is_some() && out.join.is_some() {
+        return Err(
+            "`--host` and `--join` can't be combined: one player hosts, the other joins.".into(),
+        );
+    }
+    if out.host.is_some() || out.join.is_some() {
+        for (flag, set) in [
+            ("--replay", out.replay.is_some()),
+            ("--control", out.control.is_some()),
+            ("--screenshot", !out.screenshots.is_empty()),
+        ] {
+            if set {
+                return Err(format!(
+                    "`{flag}` can't be used in an online game. Remove it, or remove `--host` or `--join`."
+                ));
+            }
+        }
+        if out.join.is_some() && out.seed.is_some() {
+            return Err(
+                "`--seed` can't be used with `--join`: the host's seed counts. Remove `--seed`."
+                    .into(),
+            );
         }
     }
     if out.control.is_some() && !out.screenshots.is_empty() {

@@ -2,6 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.148
+
+Two computers can play one game over a network. State hashes and replays don't change.
+
+- `noir run --host PORT` waits for another player and `noir run --join ADDRESS` joins them. Any game whose actions start with `p1_` and `p2_` works, with no other change ([docs](docs/api-input.md#two-players-on-one-computer-or-two)).
+- Only the players' actions cross the network. The two games compare state hashes once a second and stop if they no longer match.
+- The game says when it's waiting for the other player, and when they have left.
+- `examples/volley` is a small game for two, on one keyboard or two computers.
+
 ## v0.0.147
 
 3D bodies can be joined, and characters can walk. That completes the 3D physics row of the [feature table](docs/feature-comparison.md). State hashes and replays don't change.

@@ -270,10 +270,15 @@ impl App<'_> {
         }
         self.behind = (self.behind + elapsed).min(MAX_CATCH_UP);
         while self.behind >= STEP && !self.game.done() {
-            self.behind -= STEP;
             // The camera may have moved under a still mouse (PLAYBACK-3).
             self.update_pointer();
-            self.game.step();
+            if !self.game.step() {
+                // Waiting for the other computer: try this frame again at the
+                // next refresh, and don't rush through the time spent waiting.
+                self.behind = STEP;
+                break;
+            }
+            self.behind -= STEP;
         }
         self.play_sounds();
     }

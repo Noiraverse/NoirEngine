@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::online::{Link, Online};
 use noir_core::levels::SceneFiles;
 use noir_core::replay::{Divergence, Runner};
 use noir_core::sample::{self, Position, Velocity};
@@ -576,6 +577,8 @@ pub struct Session {
     pub reloaded: bool,
     /// How long each system took, if anyone asked.
     pub profile: Option<Profile>,
+    /// How an online game ended.
+    pub link: Option<Link>,
 }
 
 pub struct Game<'a> {
@@ -604,6 +607,8 @@ pub struct Game<'a> {
     pub headless: bool,
     /// The fingers on a touch screen.
     touches: Touches,
+    /// The other computer, in an online game.
+    online: Option<Online>,
 }
 
 impl<'a> Game<'a> {
@@ -636,7 +641,18 @@ impl<'a> Game<'a> {
             held: Default::default(),
             headless: false,
             touches: Touches::default(),
+            online: None,
         }
+    }
+
+    /// Plays with another computer from here on.
+    pub fn play_online(&mut self, with: Online) {
+        self.online = Some(with);
+    }
+
+    /// How things stand with the other computer; `None` when playing alone.
+    pub fn link(&self) -> Option<Link> {
+        self.online.as_ref().map(Online::link)
     }
 
     /// Times every system from now on.
@@ -651,13 +667,29 @@ impl<'a> Game<'a> {
         if self.touches.seen {
             noir_render::draw_touch_controls(&mut f, &self.controls(size), &self.touches, size);
         }
+        match self.link() {
+            Some(Link::Waiting(500..)) => {
+                noir_render::draw_notice(&mut f, "WAITING FOR THE OTHER PLAYER");
+            }
+            Some(Link::Left) => noir_render::draw_notice(&mut f, "THE OTHER PLAYER LEFT"),
+            Some(Link::Drifted(_)) => {
+                noir_render::draw_notice(&mut f, "THE TWO GAMES NO LONGER MATCH");
+            }
+            _ => {}
+        }
         f
     }
 
     fn controls(&self, size: [f32; 2]) -> Vec<touch::Control> {
         match &self.content {
             Content::Sample => Vec::new(),
-            Content::Scene { binds, .. } => touch::controls(&self.world, binds, size),
+            Content::Scene { binds, .. } => match &self.online {
+                Some(o) => {
+                    let own = crate::online::own_binds(binds, o.player);
+                    touch::controls(&self.world, &own, size)
+                }
+                None => touch::controls(&self.world, binds, size),
+            },
         }
     }
 
@@ -711,25 +743,40 @@ impl<'a> Game<'a> {
             || self.limit.is_some_and(|n| self.world.frame() >= n)
     }
 
-    /// Runs one frame with the queued live inputs.
-    pub fn step(&mut self) {
+    /// Runs one frame with the queued live inputs. Returns false if it
+    /// didn't: the game is over, or the other computer isn't ready.
+    pub fn step(&mut self) -> bool {
         if self.done() {
-            return;
+            return false;
         }
-        let live = std::mem::take(&mut self.pending);
         let frame = self.world.frame();
+        let live = match &mut self.online {
+            None => std::mem::take(&mut self.pending),
+            Some(o) => match o.exchange(frame, &mut self.pending, &self.content.actions()) {
+                Some(both) => both,
+                None => return false,
+            },
+        };
         self.live_inputs
             .extend(live.iter().map(|a| (frame, a.clone())));
         if let Err(d) = self.runner.step(&mut self.world, &self.schedule, live) {
             self.divergence = Some(d);
         }
         self.pending.append(&mut self.release_next);
+        if let Some(o) = &mut self.online {
+            o.stepped(&self.world);
+        }
+        true
     }
 
     /// Reloads a scene when it or a file it includes changed on disk,
     /// keeping the frame count at zero again. Returns what happened, for
     /// the log; `None` when nothing changed.
     pub fn reload_if_changed(&mut self) -> Option<Result<String, String>> {
+        // The other computer wouldn't get the edit.
+        if self.online.is_some() {
+            return None;
+        }
         let Content::Scene { path, files, .. } = &mut self.content else {
             return None;
         };
@@ -926,6 +973,7 @@ impl<'a> Game<'a> {
 
     pub fn into_session(self) -> Session {
         Session {
+            link: self.link(),
             world: self.world,
             checkpoints: self.runner.taken,
             live_inputs: self.live_inputs,

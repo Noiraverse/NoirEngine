@@ -1,0 +1,85 @@
+noir-scene 1
+# Volley: two players bat a ball over a net, first to 5. Letting it land on
+# your side gives the other a point.
+# On one keyboard: A/D move the left bat, Left/Right the right one.
+# On two computers, either pair of keys moves your own bat:
+#   noir run --scene examples/volley --host 7878
+#   noir run --scene examples/volley --join ADDRESS
+# Shows: p1_ and p2_ actions, for one keyboard or online play.
+window title=Volley
+view 320 180
+clear #14182a
+bind p1_left A
+bind p1_right D
+bind p2_left Left
+bind p2_right Right
+
+[p1]
+Position x=80 y=158
+Sprite w=36 h=5 color=#f2d16b
+Body kind=kinematic
+Collider w=36 h=5 friction=0
+Move left=p1_left right=p1_right up= down= speed=190
+Clamp min_x=22 max_x=136
+Paddle angle=40
+HitSound sound=blip volume=0.4
+[p2]
+Position x=240 y=158
+Sprite w=36 h=5 color=#6bc8f2
+Body kind=kinematic
+Collider w=36 h=5 friction=0
+Move left=p2_left right=p2_right up= down= speed=190
+Clamp min_x=184 max_x=298
+Paddle angle=40
+HitSound sound=blip volume=0.4
+
+[ball]
+Position x=80 y=60
+Velocity y=1
+Sprite w=8 h=8 color=#ffffff
+Body fixed_rotation=true
+Collider shape=ball r=4 restitution=1 friction=0
+Bouncer speed=170 grow=1.03 max=260 home_x=160 home_y=30
+
+[net]
+Position x=160 y=150
+Sprite w=4 h=60 color=#8890b0
+Body kind=fixed
+Collider w=4 h=60 friction=0
+[left_wall]
+Position x=1 y=90
+Sprite w=2 h=180 color=#3c4a6b
+Body kind=fixed
+Collider w=2 h=180 friction=0
+[right_wall]
+Position x=319 y=90
+Sprite w=2 h=180 color=#3c4a6b
+Body kind=fixed
+Collider w=2 h=180 friction=0
+[roof]
+Position x=160 y=1
+Sprite w=320 h=2 color=#3c4a6b
+Body kind=fixed
+Collider w=320 h=2 friction=0
+
+[left_floor]
+Position x=79 y=178
+Sprite w=158 h=6 color=#6b5a2a
+Body kind=fixed
+Collider w=158 h=6 sensor=true
+Scorer counter=score2 reset=true serve_x=0.7 serve_y=-0.7
+[right_floor]
+Position x=241 y=178
+Sprite w=158 h=6 color=#2a566b
+Body kind=fixed
+Collider w=158 h=6 sensor=true
+Scorer counter=score1 reset=true serve_x=-0.7 serve_y=-0.7
+
+[score1]
+Position x=80 y=20
+Text text=0 size=2 color=#f2d16b
+Counter end_at=5 end_text="5 - YOU WIN"
+[score2]
+Position x=240 y=20
+Text text=0 size=2 color=#6bc8f2
+Counter end_at=5 end_text="5 - YOU WIN"

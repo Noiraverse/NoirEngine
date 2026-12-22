@@ -343,6 +343,19 @@ pub fn draw_touch_controls(
     }
 }
 
+/// Draws a line of `text` on a dark band across the middle of the view, over
+/// everything else.
+pub fn draw_notice(frame: &mut Frame, text: &str) {
+    let Camera2d { center, view_size } = frame.camera;
+    let scale = view_size[0] * 0.6 / font::measure(text).0.max(1) as f32;
+    let tall = scale * 16.0;
+    let corner = [center[0] - view_size[0] / 2.0, center[1] - tall / 2.0];
+    let band = Sprite::rect(corner, [view_size[0], tall], [0.0, 0.0, 0.0, 0.75]);
+    frame.sprites.push(band);
+    let letters = font::text_sprites(text, center, scale, [1.0; 4]);
+    frame.sprites.extend(letters);
+}
+
 /// The world point under pixel `at` of a screen `size` pixels big, for a
 /// scene with this `view`: the inverse of how [`scene_frame_fit`] draws,
 /// with the widened or taller view, the camera and its zoom.
