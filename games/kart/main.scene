@@ -205,9 +205,9 @@ Anchor x=0 y=0 dx=36 dy=8
 Text text="LAPS 0"
 Counter label="LAPS "
 [banner]
-Anchor x=0.5 y=0.5
+Anchor x=0.5 y=0.18
 Text text="" size=2
 [again]
-Anchor x=0.5 y=0.5 dy=24
+Anchor x=0.5 y=0.18 dy=24
 Text text=""
 Again action=gas text="ACCELERATE TO RACE AGAIN" wait=90

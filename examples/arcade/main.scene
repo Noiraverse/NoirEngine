@@ -2,7 +2,7 @@ noir-scene 1
 # The ready-made arcade pieces: a ball that keeps its speed, a paddle,
 # bricks that score and a counter. A/D or arrows move the paddle.
 # Run: noir run --scene examples/arcade
-# Shows: Bouncer, Paddle, Scorer, Counter, Clamp, Move. Gravity stays on, so
+# Shows: Bouncer, Paddle, Scorer, Counter, Again, Clamp, Move. Gravity stays on, so
 # the ball arcs; Breakout turns it off in code.
 view 320 180
 clear #101018
@@ -62,3 +62,9 @@ Scorer counter=score despawn=true
 Position x=40 y=10
 Text text="SCORE 0"
 Counter label="SCORE " end_at=3 end_text="CLEARED"
+# A game's code calls arcade::play_again each frame to show this once the
+# counter ends and to start a new round; `noir run` alone only loads it.
+[again]
+Position x=160 y=100
+Text text=""
+Again action="left right" text="LEFT OR RIGHT TO PLAY AGAIN"

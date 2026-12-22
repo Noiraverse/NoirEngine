@@ -61,12 +61,16 @@ Scorer counter=left_score reset=true serve_x=1 serve_y=-0.35
 [left_score]
 Position x=90 y=16
 Text text=0 size=2 color=#e8e8f0
-Counter end_at=5 end_text="YOU WIN"
+Counter end_at=5 end_text=5
 
 [right_score]
 Position x=230 y=16
 Text text=0 size=2 color=#e8e8f0
-Counter end_at=5 end_text="CPU WINS"
+Counter end_at=5 end_text=5
+
+[banner]
+Position x=160 y=60
+Text text="" size=2 color=#e8e8f0
 
 [again]
 Position x=160 y=120

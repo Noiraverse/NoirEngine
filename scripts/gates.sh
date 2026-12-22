@@ -23,6 +23,14 @@ cargo build --release -q
 step exam
 ./target/release/noir$exe exam > target/gates-exam.txt 2>&1 || true
 grep '^Score' target/gates-exam.txt
+# The README's score must match this run; CI items still waiting count as passes.
+score=$(grep '^Score' target/gates-exam.txt | sed -E 's|Score: ([0-9]+)/([0-9]+).*|\1 \2|')
+pending=$(grep -c '^FAIL .*not run:' target/gates-exam.txt || true)
+want="$(( ${score% *} + pending )) / ${score#* }"
+if ! grep -q "\*\*\[$want\]" README.md; then
+    echo "README.md's exam score is stale: this run scores $want. Update the table near the top." >&2
+    exit 1
+fi
 # Only the two platform runs this machine can't do may fail, plus items not built yet.
 if grep '^FAIL' target/gates-exam.txt | grep -v 'not built yet' | grep -vE 'platform\.(linux|macos)|core\.cross_os'; then
     echo "exam failures above; full output in target/gates-exam.txt" >&2

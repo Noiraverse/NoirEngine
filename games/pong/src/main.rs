@@ -6,7 +6,7 @@
 
 use noir_core::prelude::*;
 use noir_physics::Gravity;
-use noir_physics::arcade::{Bouncer, game_over, play_again, serve, set_count};
+use noir_physics::arcade::{Bouncer, Counter, game_over, play_again, serve, set_count};
 
 scene_component! {
     /// A paddle the computer moves toward the ball, no faster than `speed`.
@@ -36,6 +36,18 @@ fn cpu(world: &mut World) {
                 p.y = 90.0;
             }
         }
+    }
+    // The winner goes above the middle, so both final scores stay in place.
+    let won = find(world, "left_score")
+        .and_then(|e| world.get::<Counter>(e))
+        .is_some_and(|c| c.value >= c.end_at);
+    let banner = match (game_over(world), won) {
+        (false, _) => "",
+        (true, true) => "YOU WIN",
+        (true, false) => "CPU WINS",
+    };
+    if let Some(t) = find(world, "banner").and_then(|e| world.get_mut::<Text>(e)) {
+        t.text = banner.to_string();
     }
     let ball = world.entities_with::<Bouncer>().first().copied();
     let ball = ball.and_then(|b| {

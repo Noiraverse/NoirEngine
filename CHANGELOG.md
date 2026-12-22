@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.125
+
+- The arcade example uses `Again`, so every built-in component appears in an example again (`prod.examples`).
+- End-of-game messages no longer cover the player. Loop's FINISH and Block Hop's YOU MADE IT sit in the upper part of the screen. Pong shows YOU WIN or CPU WINS in a banner above the middle, so both final scores stay where they are. Those three replays are re-recorded with the same inputs, and their last goldens show the new layout.
+- The README's exam score is current (95 of 97), and the docs say what Linux and macOS support means: CI builds and tests both without a window, and their hashes match Windows. The feature tables mark macOS as partly supported.
+- The gates fail when the README's exam score doesn't match the exam they just ran. Items that wait on CI for an uncommitted change count as passing.
+- The [roadmap](docs/roadmap.md) has a mobile section: touch controls, the assets web and Android exports still leave out, then iPhone and iPad.
+
 ## v0.0.124
 
 Fixes for the example games.
@@ -21,14 +29,14 @@ All 11 exam replays are new recordings. The bots that played Pong, Breakout, Dri
 
 ## v0.0.123
 
+Two commits carry this number: e6112f1, the state hash changes, and 593764b, the sound fixes.
+
 The state hash covers more of the state, so all pinned hashes and the 11 exam replays change once.
 
 - The hash includes the random number generator's state, and each tilemap's legend, solid characters and a short hash of its tiles. Two runs that drew different random numbers, or changed one tile, used to hash the same (CORE-7).
 - Two component types with the same name are refused when the second is registered, instead of one silently replacing the other. The state dump also breaks a tie between equal names by the full type name, so the hash can't depend on registration order (CORE-2).
 
 The 11 exam replays are re-recorded with the same inputs, and only their checkpoint hashes changed. Every game still reaches its goal on the same frame. The seed-42 sample hash is now `0a142e7d1d8679a8`, the exam's ball pit is `210dc089904c9872`, and the physics crate's pinned 100-ball hash is `a1bdd7cb1b8e1332`.
-
-## v0.0.123
 
 Sound fixes, each with a test that failed before.
 

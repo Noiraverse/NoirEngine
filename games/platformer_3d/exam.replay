@@ -130,8 +130,8 @@ input 260 up:up
 input 261 up
 input 262 up:up
 input 262 right:up
-checkpoint 60 44a773ed09548d8e
-checkpoint 120 8f9dc0df94b5be48
-checkpoint 180 4ca577b90422e91e
-checkpoint 240 712273f7b581e426
-checkpoint 300 04f02fec1e015dab
+checkpoint 60 097f8d0aa7af2efc
+checkpoint 120 dc8ec442c3278346
+checkpoint 180 63e6d4eef5e3424c
+checkpoint 240 d83021fa619aa294
+checkpoint 300 6b38c25966403c8b

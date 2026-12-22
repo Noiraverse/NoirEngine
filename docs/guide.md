@@ -181,7 +181,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 
 | Category | Score | What's in it |
 |---|---|---|
-| core | 7/8 | determinism, replay, control channel, screenshots, live reload, error messages, ECS model test; cross-OS CI still to come |
+| core | 8/8 | determinism, replay, control channel, screenshots, live reload, error messages, ECS model test, and matching hashes on Windows, Linux and macOS in CI |
 | bench | 12/12 | 100,000 moving entities (0.28 ms a frame), 10,000 sprites over 8 images in one draw call, 20,000 text glyphs (1.7 ms a frame), 2,000 physics boxes (3.1 ms a step), flat memory over 10,000 spawn and despawn cycles, a clean release build of a game (115 s), 100,000 particles (6.4 ms a frame), frame time (p99 2.3 ms with 10,000 sprites), startup (18 ms), binary size (16.3 MB), export (0.6 s, 16.3 MB), a game window's first frame (about 0.51 s) |
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |
@@ -195,7 +195,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [agent-cost.md](agent-cost.md)) |
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
-| platform | 4/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; and `noir export` for all three. Full exam runs on Linux and macOS to come |
+| platform | 6/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; `noir export` for all three; and Linux and macOS, built and tested in CI without a window |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
 | prod | 2/4 | a [changelog](../CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`; a stability policy and a docs site to come |
 

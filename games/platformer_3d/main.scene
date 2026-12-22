@@ -53,9 +53,9 @@ Anchor x=0 y=0 dx=40 dy=8
 Text text="FALLS 0"
 Counter label="FALLS "
 [banner]
-Anchor x=0.5 y=0.5
+Anchor x=0.5 y=0.18
 Text text="" size=2
 [again]
-Anchor x=0.5 y=0.5 dy=24
+Anchor x=0.5 y=0.18 dy=24
 Text text=""
 Again action=jump text="JUMP TO PLAY AGAIN"

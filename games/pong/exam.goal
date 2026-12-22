@@ -1,3 +1,2 @@
-# You beat the computer: the left counter reached 5 and shows YOU WIN.
-Counter Counter { value: 5.0, label: "", end_at: 5.0, end_text: "YOU WIN" }
+# You beat the computer: the left score reached 5 and the banner shows YOU WIN.
 Text Text { text: "YOU WIN", size: 2.0, color: [232, 232, 240, 255] }
