@@ -6,7 +6,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Files and saves
 
-- The web and Android players don't load includes, tilemaps or sound. A web export of a scene that uses `include` shows a black page.
+- The web and Android players don't play sounds or draw images, fonts or models yet.
 
 ## 3D drawing
 

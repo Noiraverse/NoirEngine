@@ -48,6 +48,16 @@ pub struct GameDef {
 
 static GAME: OnceLock<GameDef> = OnceLock::new();
 
+/// The text files beside `main.scene` (included scenes and tilemaps), as
+/// `noir export` builds them into the player: `(path, text)`.
+static FILES: OnceLock<&'static [(&'static str, &'static str)]> = OnceLock::new();
+
+/// Gives the player the files `main.scene` may name. `noir export` calls it
+/// before the player starts, since a page or an APK has no game folder (TEST-4).
+pub fn set_files(files: &'static [(&'static str, &'static str)]) {
+    let _ = FILES.set(files);
+}
+
 impl GameDef {
     /// A game with no additions yet.
     pub fn new() -> Self {
@@ -111,13 +121,29 @@ impl Game {
     /// A game from a scene file's text, made with `seed`, plus the game's
     /// own components and systems when its code is built in.
     pub fn scene(text: &str, seed: u64) -> Result<Self, String> {
+        Self::scene_with(text, seed, FILES.get().copied().unwrap_or(&[]))
+    }
+
+    /// Like [`Game::scene`], with `files` for its includes and tilemaps.
+    fn scene_with(text: &str, seed: u64, files: &[(&str, &str)]) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
+        let read = |name: &str| {
+            scene::inside_folder(name)?;
+            files
+                .iter()
+                .find(|(path, _)| *path == name)
+                .map(|(_, text)| text.to_string())
+                .ok_or_else(|| format!("`{name}` isn't in the export. Keep it beside main.scene."))
+        };
         let mut registry = scene::Registry::new();
         noir_physics::register(&mut registry);
         for add in &def.components {
             add(&mut registry);
         }
-        let mut s = scene::load(text, &registry, seed).map_err(|e| format!("scene {e}"))?;
+        let mut s =
+            scene::load_with(text, &registry, seed, &read).map_err(|e| format!("scene {e}"))?;
+        noir_core::tilemap::read_files_with(&mut s.world, &read)
+            .map_err(|e| format!("scene {e}"))?;
         if !noir_core::ui::widgets(&s.world).is_empty() {
             for (action, keys) in noir_core::ui::DEFAULT_BINDS {
                 if !s.binds.iter().any(|(a, _)| a == action) {
@@ -492,6 +518,28 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenes_use_the_files_built_in() {
+        // TEST-4: includes and tilemaps gave a black page on the web.
+        let files = [
+            ("enemy.scene", "noir-scene 1\n[enemy]\nPosition x=5\n"),
+            ("levels/one.txt", "##\n.#\n"),
+        ];
+        let text =
+            "noir-scene 1\n[a]\ninclude enemy.scene\n[map]\nTilemap file=levels/one.txt solid=#\n";
+        let g = Game::scene_with(text, 1, &files).unwrap();
+        let a = scene::find(&g.world, "a").unwrap();
+        assert_eq!(
+            g.world.get::<noir_core::components::Position>(a).unwrap().x,
+            5.0
+        );
+        let map = scene::find(&g.world, "map").unwrap();
+        let t = g.world.get::<noir_core::tilemap::Tilemap>(map).unwrap();
+        assert_eq!(t.rows.len(), 2);
+        let err = Game::scene_with(text, 1, &files[..1]).err().unwrap();
+        assert!(err.contains("levels/one.txt"), "{err}");
+    }
 
     #[test]
     fn key_labels_match_bind_names() {

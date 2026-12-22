@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.135
+
+- Web and Android exports load included scenes and tilemap files. `noir export --web` and `--android` build every `.scene` and `.txt` file beside `main.scene` into the player, which had no game folder to read them from. A scene that used `include` used to show a black page while the export reported success. A file the scene names that isn't there is now an error naming it (TEST-4). Sounds, images, fonts and models are still missing from those exports.
+
 ## v0.0.134
 
 - The exam's kept results expire. The one-hour soak and the Android run save their result with the commit they ran on. Other exam runs count that result only while it's at most 50 commits old, and fail with "run it again" after that. A result with no commit, from before this change, fails too. Before, a pass from long ago counted forever (JUDGE-3).

@@ -140,6 +140,23 @@ impl Tilemap {
 /// Reads the file of every tilemap in `world`, relative to `dir`. A map
 /// whose tiles changed before it was saved keeps the tiles from the save.
 pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
+    read_files_with(world, &|file| {
+        let path = dir.join(file);
+        std::fs::read_to_string(&path).map_err(|err| {
+            format!(
+                "cannot read tilemap `{}`: {err}. Check `file=`.",
+                path.display()
+            )
+        })
+    })
+}
+
+/// Like [`read_files`], with `read` giving a file's text by its scene path,
+/// for players that carry their files inside the program.
+pub fn read_files_with(
+    world: &mut World,
+    read: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<(), String> {
     for (e, _) in world
         .query::<Tilemap>()
         .into_iter()
@@ -148,13 +165,7 @@ pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
     {
         let t = world.get_mut::<Tilemap>(e).unwrap();
         crate::scene::inside_folder(&t.file).map_err(|m| format!("Tilemap {m}"))?;
-        let path = dir.join(&t.file);
-        let text = std::fs::read_to_string(&path).map_err(|err| {
-            format!(
-                "cannot read tilemap `{}`: {err}. Check `file=`.",
-                path.display()
-            )
-        })?;
+        let text = read(&t.file)?;
         // Some editors start a UTF-8 file with a byte-order mark, which isn't a tile.
         let text = text.trim_start_matches('\u{feff}');
         t.original = text.lines().map(|l| l.chars().collect()).collect();
