@@ -6,11 +6,17 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 **Status:** early development. The core is pre-release and its API will change.
 
-**Exam score: 92/97** (v0.0.86, release build). See [The exam](#the-exam).
+**Exam score:** 92/97 at v0.0.86. A run at v0.0.94, on a PC busy with other work, scored 89/97. Both are release builds on Windows. See [The exam](#the-exam).
+
+**Known issues:** [docs/known-issues.md](docs/known-issues.md) lists the main bugs and gaps.
 
 ## Quick start
 
-Requires a recent stable Rust toolchain.
+Requires a recent stable Rust toolchain. On Debian or Ubuntu, install the sound and gamepad headers first, or the build stops:
+
+```sh
+sudo apt install pkg-config libasound2-dev libudev-dev
+```
 
 ```sh
 cargo run -p noir_cli -- run --seed 42
@@ -45,7 +51,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 `noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir export pong` builds it in release mode and copies the executable, `main.scene` and `sounds/` into `pong/dist`, ready to zip and hand to someone. `noir run --scene pong` plays the scene alone, and `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
-`bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. On Linux, sound needs the ALSA headers to build (`sudo apt install libasound2-dev`). Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
+`bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
 `examples/` holds one small scene per feature, 13 in all, and together they use every built-in component. Each one runs with `noir run --scene examples/NAME`, and its first lines say what it shows and which keys it uses: `sprites`, `physics`, `arcade`, `camera`, `lights`, `particles`, `tilemap`, `sprite_sheet`, `menu`, `scene3d`, `physics3d`, `walk` and `skinned`.
 

@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/Levi/.local/bin/graphify.EXE hook-guard search",
+            "command": "PATH=\"$HOME/.local/bin:$PATH\"; if command -v graphify >/dev/null 2>&1; then graphify hook-guard search; fi",
             "timeout": 10
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/Levi/.local/bin/graphify.EXE hook-guard read",
+            "command": "PATH=\"$HOME/.local/bin:$PATH\"; if command -v graphify >/dev/null 2>&1; then graphify hook-guard read; fi",
             "timeout": 10
           }
         ]
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/Levi/.local/bin/graphify.EXE hook-guard compact",
+            "command": "PATH=\"$HOME/.local/bin:$PATH\"; if command -v graphify >/dev/null 2>&1; then graphify hook-guard compact; fi",
             "timeout": 10
           }
         ]

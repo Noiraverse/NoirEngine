@@ -1,9 +1,11 @@
 # NoirEngine vs other engines
 
-The same exam items, run on the same machine. Godot's test projects live outside this repo in `Reference/godot-exam/`. Each one does what the matching `noir exam` item does.
+The same exam items, run on the same machine. Each engine's test project does what the matching `noir exam` item does. The projects for the other engines aren't in this repo, so these results can't be reproduced from it yet.
+
+The numbers come from old NoirEngine versions, v0.0.14 and v0.0.31, and are due to be measured again.
 
 Machine: Windows 11, NVIDIA GeForce RTX 4070 Ti SUPER (Vulkan).
-Versions: NoirEngine v0.0.14 (release build), Godot 4.8-stable (commit 6b1d9928d), Bevy 0.20.1 with Avian 0.8.0 for physics, Fyrox 1.0.1. Measured 2026-12-21. The test projects for the other engines live outside this repo in `Reference/godot-exam/` and `Reference/engine-exam/`.
+Versions: NoirEngine v0.0.14 (release build), Godot 4.8-stable (commit 6b1d9928d), Bevy 0.20.1 with Avian 0.8.0 for physics, Fyrox 1.0.1. Measured 2026-12-21.
 
 Godot ran from two copies of the same build: the official zip from GitHub (`4.8.stable.official`) and the Steam copy (`4.8.stable.steam`). Both gave the same results and the same physics hashes, with timings within a few percent of each other. The table shows the zip copy's timings.
 
@@ -18,7 +20,7 @@ Godot ran from two copies of the same build: the official zip from GitHub (`4.8.
 | physics.determinism: same hash on repeat runs | pass, and the same on Windows debug, Windows release and Linux | same hash twice on this machine | same hash twice on this machine | not run |
 | core.determinism: engine-level state hash | yes | no | no | no |
 | text.render | pass | not run | not run | not run |
-| games.* | not built yet | not run | not run | not run |
+| games.* | 11 games built since this run | not run | not run | not run |
 
 Each engine ran the same scene, the way a user of that engine would usually write it:
 - Godot: GDScript for the box updates, Godot Physics 2D with default settings (Jolt is 3D only). Godot's stacks might hold with tuned solver settings, but these are the defaults a new project gets.
@@ -58,7 +60,7 @@ Notes on what each number means:
 |---|---|---|
 | Scenes | Plain text, one line per component, stable ids, live reload | `.tscn` text scenes and a visual editor |
 | 2D physics | Rapier, deterministic across machines; bodies, box and ball colliders, sensors, contact events | Built in (Godot Physics 2D) |
-| Text and UI | Built-in 5x7 pixel font for scores and labels; no UI widgets yet | Full UI system and fonts |
-| Audio | None yet | Built in, with buses |
+| Text and UI | Built-in 5x7 pixel font, TrueType fonts, and three widgets: buttons, sliders and lists | Full UI system and fonts |
+| Audio | Effects, looping music, WAV and Ogg Vorbis files, built-in synth sounds, volume, pan, and effects and music buses | Built in, with buses |
 | Tooling for agents | No prompts, JSON logs, result file, replays with state hashes, control channel, MCP server, `noir exam` | CLI, headless mode and editor plugins; no built-in replay, state hash or agent control channel |
 | Editor | None by design | Full editor |

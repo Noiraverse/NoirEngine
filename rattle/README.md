@@ -34,10 +34,10 @@ Writing it took four compile rounds. Rattle caught one real difference on the fi
 
 ## Running it
 
-Rattle runs only on x86-64 Linux, so this goes in the `noir-build` WSL instance. You need the Rattle compiler, built from the checkout at `/home/noir/ref/rattle` (the path is set in `MODULE.bazel`). It is built there now. A fresh bootstrap took 5 hours on this PC, with WSL's memory raised to 28 GB in `.wslconfig`. This Ubuntu ships uutils coreutils, so the build ran with the GNU tools first on `PATH`.
+Rattle runs only on x86-64 Linux, so on Windows use WSL. You need the Rattle compiler, built from a checkout of its repository. Set the path to yours in `MODULE.bazel`. A fresh bootstrap took 5 hours on this PC, with WSL's memory raised to 28 GB in `.wslconfig`. This Ubuntu ships uutils coreutils, so the build ran with the GNU tools first on `PATH`.
 
 ```sh
-cd /mnt/c/Users/Levi/Dev/NoirEngine/rattle
+cd rattle
 bazel build //rules         # proves the rules
 bazel run -c opt //host:compare
 ```
@@ -46,4 +46,3 @@ bazel run -c opt //host:compare
 
 - A Rust program that calls into Rattle gets no whole-program verdict. Each Rattle function is proved against its contract, but nothing checks that the Rust caller keeps its side.
 - Windows and macOS builds can't include Rattle code, so every Rattle module keeps a Rust twin, and the engine ships the Rust one.
-- Background and sources are in `C:\Users\Levi\Dev\Reference\notes\rattle-interop.md`.
