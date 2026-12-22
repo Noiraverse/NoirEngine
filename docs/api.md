@@ -167,7 +167,7 @@ let text_again = scene::save(&s, &reg);     // loads back to the same world
 let snapshot = scene::save_game(&s, &reg);  // mid-play save; scene::load continues it exactly
 ```
 
-`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
+`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
 
 A custom component implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`). See `crates/noir_core/src/components.rs` for examples.
 

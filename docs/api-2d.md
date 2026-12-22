@@ -88,7 +88,7 @@ Emitter rate=60 life=0.8 speed=50 angle=-90 spread=60 gravity=120 start=#ffd060 
 | Field | Meaning | Default |
 |---|---|---|
 | `rate` | new particles per second | 30 |
-| `burst` | particles made at once on the first frame | 0 |
+| `burst` | particles made at once on the first frame it is on | 0 |
 | `life` | seconds each particle lives | 1 |
 | `speed`, `jitter` | starting speed; `jitter` 0.5 varies it by up to half | 40, 0 |
 | `angle`, `spread` | direction in degrees (0 right, -90 up) and the cone around it | -90, 360 |

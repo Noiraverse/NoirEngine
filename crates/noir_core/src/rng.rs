@@ -47,7 +47,13 @@ impl Rng {
 
     /// Uniform `f32` in `[min, max)`.
     pub fn range_f32(&mut self, min: f32, max: f32) -> f32 {
-        min + (max - min) * self.next_f32()
+        let v = min + (max - min) * self.next_f32();
+        // Rounding can reach `max`, which is outside the range.
+        if v >= max && max > min {
+            max.next_down()
+        } else {
+            v
+        }
     }
 }
 
@@ -63,6 +69,17 @@ mod tests {
             assert_eq!(a.next_u32(), b.next_u32());
         }
         assert_ne!(Rng::new(7).next_u32(), Rng::new(8).next_u32());
+    }
+
+    #[test]
+    fn a_range_never_returns_its_upper_bound() {
+        // CORE-12: about one draw in 200,000 rounded up to 101.
+        let mut r = Rng::new(1);
+        for _ in 0..3_000_000 {
+            let x = r.range_f32(100.0, 101.0);
+            assert!((100.0..101.0).contains(&x), "{x}");
+        }
+        assert_eq!(r.range_f32(3.0, 3.0), 3.0);
     }
 
     #[test]

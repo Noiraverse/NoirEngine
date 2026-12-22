@@ -2,6 +2,19 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.126
+
+Fixes for saves, menus, particles and sound requests. State hashes and replays don't change.
+
+- `save_game` always writes a file that loads. Two entities with one name, names like `Enemy 1`, line breaks in text, and infinite or NaN numbers used to save and then fail to load (CORE-4). Quoted text in a scene can now hold a line break as `\n`.
+- Tiles changed during play stay changed after loading a save (CORE-5).
+- Every `Angle` comes back exactly. About 1 in 12 changed by a rounding step before, which changed the state hash (CORE-8).
+- Saves keep an emitter's `seed` and where it had got to, so a finished burst no longer goes off again on load (CORE-11, PLAYBACK-12).
+- An `Emitter` with `on=false` holds its burst until it is turned on (PLAYBACK-13).
+- A slider follows the mouse from the press until the button is let go, so a quick drag reaches the end and never changes the slider next to it (PLAYBACK-5). A click on overlapping widgets goes to the one on top (PLAYBACK-8).
+- `Rng::range_f32` never returns its upper bound (CORE-12).
+- A sound with a NaN volume or pan is silent or centered. It used to garble everything playing with it and make the result file invalid JSON (PLAYBACK-20, TOOLS-15).
+
 ## v0.0.125
 
 - The arcade example uses `Again`, so every built-in component appears in an example again (`prod.examples`).

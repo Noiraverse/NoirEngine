@@ -13,7 +13,9 @@
 //! | `ui_ok` | Enter, Space, PadA | press the focused button |
 //! | `ui_click` | MouseLeft | press a button, pick a list item, or set a slider where the pointer is |
 //!
-//! Moving the mouse over a widget focuses it. Mouse hits use the widget's
+//! Moving the mouse over a widget focuses it, and where widgets overlap the
+//! one on top gets the mouse. A slider that was pressed follows the pointer
+//! until the button is let go, wherever it moves. Mouse hits use the widget's
 //! `Position` and the pointer, both in world units, so keep menus where
 //! the camera has them (no moving camera, or an anchored one: not yet).
 
@@ -58,6 +60,8 @@ pub struct Focus {
     /// The focused widget, if any.
     pub entity: Option<Entity>,
     pointer: Option<[f32; 2]>,
+    /// The slider the mouse pressed and still holds.
+    held: Option<Entity>,
 }
 
 /// The actions widgets use and their default keys.
@@ -122,11 +126,17 @@ pub fn update(world: &mut World) {
     let moved = input.pointer.is_some() && input.pointer != focus.pointer;
     focus.pointer = input.pointer;
     let hit = input.pointer.and_then(|p| {
+        // The last one is drawn on top.
         all.iter()
-            .position(|e| bounds(world, *e).is_some_and(|r| inside(r, p)))
+            .rposition(|e| bounds(world, *e).is_some_and(|r| inside(r, p)))
             .map(|i| (i, p))
     });
-    if let Some((i, p)) = hit {
+    if !input.held("ui_click") || focus.held.is_some_and(|e| !all.contains(&e)) {
+        focus.held = None;
+    }
+    if focus.held.is_none()
+        && let Some((i, p)) = hit
+    {
         if moved || input.pressed("ui_click") {
             at = i;
         }
@@ -142,14 +152,17 @@ pub fn update(world: &mut World) {
                 let row = ((p[1] - r[1]) / l.h.max(1e-3)) as u32;
                 l.selected = row.min(l.rows().len().saturating_sub(1) as u32);
             }
+            if world.get::<Slider>(e).is_some() {
+                focus.held = Some(e);
+            }
         }
-        if input.held("ui_click")
-            && let Some(r) = bounds(world, e)
-            && let Some(s) = world.get_mut::<Slider>(e)
-        {
-            let t = ((p[0] - r[0]) / (r[2] - r[0]).max(1e-3)).clamp(0.0, 1.0);
-            s.value = s.min + t * (s.max - s.min);
-        }
+    }
+    if let (Some(e), Some(p)) = (focus.held, input.pointer)
+        && let Some(r) = bounds(world, e)
+        && let Some(s) = world.get_mut::<Slider>(e)
+    {
+        let t = ((p[0] - r[0]) / (r[2] - r[0]).max(1e-3)).clamp(0.0, 1.0);
+        s.value = s.min + t * (s.max - s.min);
     }
 
     // Keys and the gamepad.
@@ -195,6 +208,43 @@ mod tests {
         w.set_actions(actions.iter().map(|s| s.to_string()).collect());
         crate::input::update(w);
         update(w);
+    }
+
+    fn put<T: crate::Component>(w: &mut World, y: f32, widget: T) -> Entity {
+        let e = w.spawn();
+        w.insert(e, Position { x: 100.0, y });
+        w.insert(e, widget);
+        e
+    }
+
+    #[test]
+    fn a_slider_keeps_the_drag_until_the_button_is_let_go() {
+        // PLAYBACK-5. The sliders run from x 60 to 140.
+        let mut w = World::new(0);
+        let a = put(&mut w, 50.0, Slider::default());
+        let b = put(&mut w, 60.0, Slider::default());
+        let value = |w: &World, e| w.get::<Slider>(e).unwrap().value;
+        frame(&mut w, &["pointer:70,50", "ui_click"]);
+        frame(&mut w, &["pointer:120,60"]);
+        assert_eq!((value(&w, a), value(&w, b)), (0.75, 0.5));
+        frame(&mut w, &["pointer:190,50"]);
+        assert_eq!(value(&w, a), 1.0, "past the end");
+        frame(&mut w, &["ui_click:up", "pointer:80,50"]);
+        assert_eq!(value(&w, a), 1.0, "let go");
+        frame(&mut w, &["pointer:10,10", "ui_click"]);
+        frame(&mut w, &["pointer:70,50"]);
+        assert_eq!(value(&w, a), 1.0, "pressed somewhere else");
+    }
+
+    #[test]
+    fn a_click_goes_to_the_widget_on_top() {
+        // PLAYBACK-8: later widgets draw over earlier ones.
+        let mut w = World::new(0);
+        let under = put(&mut w, 50.0, Button::default());
+        let top = put(&mut w, 52.0, Button::default());
+        frame(&mut w, &["pointer:100,51", "ui_click"]);
+        let clicks = |e| w.get::<Button>(e).unwrap().clicks;
+        assert_eq!((clicks(under), clicks(top)), (0, 1));
     }
 
     #[test]

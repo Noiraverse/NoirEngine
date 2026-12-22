@@ -52,6 +52,8 @@ impl std::error::Error for SceneError {}
 pub struct Fields {
     pairs: Vec<(String, String)>,
     used: Vec<bool>,
+    /// Take infinity and NaN, which a running game can hold and a save must keep.
+    any_number: bool,
 }
 
 impl Fields {
@@ -88,11 +90,12 @@ impl Fields {
 
     /// A number; `default` of `None` makes the field required.
     pub fn f32(&mut self, key: &str, default: Option<f32>) -> Result<f32, String> {
+        let any = self.any_number;
         match self.take(key) {
             Some(v) => v
                 .parse::<f32>()
                 .ok()
-                .filter(|n| n.is_finite())
+                .filter(|n| n.is_finite() || any)
                 .ok_or_else(|| format!("`{key}` must be a number, got `{v}`.")),
             None => default.ok_or_else(|| format!("missing `{key}=`.")),
         }
@@ -316,10 +319,19 @@ impl SceneComponent for Sprite {
 
 impl SceneComponent for crate::components::Angle {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        if f.has("rad") {
+            return Ok(Self(f.f32("rad", None)?));
+        }
         Ok(Self(f.f32("deg", Some(0.0))?.to_radians()))
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
-        vec![("deg", self.0.to_degrees().to_string())]
+        // Degrees read better, but not every angle survives the trip there and back.
+        let deg = self.0.to_degrees();
+        if deg.to_radians().to_bits() == self.0.to_bits() {
+            vec![("deg", deg.to_string())]
+        } else {
+            vec![("rad", self.0.to_string())]
+        }
     }
 }
 
@@ -598,17 +610,22 @@ fn load_inner(
                     }),
                     None => Ok(w.spawn()),
                 };
-            if id == "~" && saved.is_some() {
+            // In a save, `[~]` has no name and `[~"Enemy 1"]` one that a scene couldn't
+            // give it: any text, and as many times as the game used it.
+            if let Some(name) = id.strip_prefix('~')
+                && saved.is_some()
+            {
                 let e = next(&mut saved, &mut scene.world)?;
+                match tokenize(name).map_err(err)?.as_slice() {
+                    [] => {}
+                    [name] => scene.world.insert(e, Name(name.clone())),
+                    _ => return Err(err(format!("`{line}` needs one name in quotes."))),
+                }
                 current = Some((e, Vec::new()));
                 base.clear();
                 continue;
             }
-            if id.is_empty()
-                || !id
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            {
+            if !valid_id(id) {
                 return Err(err(format!("id `{id}` may only use a-z, 0-9 and _.")));
             }
             if ids.iter().any(|x| x == id) {
@@ -691,12 +708,14 @@ fn load_inner(
                     let mut f = Fields {
                         pairs: vec![("clear".into(), (*c).into())],
                         used: vec![false],
+                        any_number: saved.is_some(),
                     };
                     scene.clear = f.color("clear", None).map_err(err)?;
                 }
                 ("window", pairs) => {
                     let mut f = Fields {
                         used: vec![false; pairs.len()],
+                        any_number: saved.is_some(),
                         pairs: pairs
                             .iter()
                             .map(|p| {
@@ -801,6 +820,7 @@ fn load_inner(
                     .expect("it loaded");
                 let mut f = Fields {
                     used: vec![false; pairs.len()],
+                    any_number: saved.is_some(),
                     pairs: pairs.clone(),
                 };
                 (entry.load)(&mut scene.world, *e, &mut f)
@@ -851,7 +871,11 @@ fn load_inner(
             first.push((entry.name, pairs.clone()));
         }
         let used = vec![false; pairs.len()];
-        let mut fields = Fields { pairs, used };
+        let mut fields = Fields {
+            pairs,
+            used,
+            any_number: saved.is_some(),
+        };
         (entry.load)(&mut scene.world, *e, &mut fields).map_err(|m| err(format!("{word}: {m}")))?;
         fields.finish(word).map_err(err)?;
     }
@@ -900,14 +924,24 @@ pub fn save_game(scene: &Scene, registry: &Registry) -> String {
             out += &format!("state {} {data}\n", s.name);
         }
     }
+    let mut used = std::collections::HashSet::new();
     for e in w.entities() {
         match w.get::<Name>(e) {
-            Some(Name(id)) => out += &format!("\n[{id}]\n"),
+            Some(Name(id)) if valid_id(id) && used.insert(id) => out += &format!("\n[{id}]\n"),
+            Some(Name(id)) => out += &format!("\n[~{}]\n", quote(id)),
             None => out += "\n[~]\n",
         }
         out += &entity_lines(w, e, registry);
     }
     out
+}
+
+/// Whether a scene may name an entity `id`.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn save_head(scene: &Scene) -> String {
@@ -949,7 +983,8 @@ fn entity_lines(world: &World, e: Entity, registry: &Registry) -> String {
 }
 
 /// Writes every named entity back as scene text, in entity order. Loading
-/// the result gives the same world.
+/// the result gives the same world, as long as names are scene ids used once
+/// and numbers are finite, as in any scene file. [`save_game`] takes any world.
 pub fn save(scene: &Scene, registry: &Registry) -> String {
     let mut out = save_head(scene);
     for e in scene.world.entities() {
@@ -962,15 +997,20 @@ pub fn save(scene: &Scene, registry: &Registry) -> String {
     out
 }
 
-/// Splits a line on whitespace; `"..."` keeps spaces, with `\"` and `\\`
-/// inside.
+/// Splits a line on whitespace; `"..."` keeps spaces, with `\"`, `\\`
+/// and `\n` (a line break) inside.
 fn tokenize(line: &str) -> Result<Vec<String>, String> {
     let (mut out, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         match c {
             '"' => (quoted, any) = (!quoted, true),
-            '\\' if quoted => cur.push(chars.next().ok_or("a line can't end with `\\`.")?),
+            '\\' if quoted => cur.push(match chars.next() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some(c) => c,
+                None => return Err("a line can't end with `\\`.".into()),
+            }),
             c if c.is_whitespace() && !quoted => {
                 if any || !cur.is_empty() {
                     out.push(std::mem::take(&mut cur));
@@ -998,7 +1038,13 @@ fn quote(v: &str) -> String {
     {
         return v.to_string();
     }
-    format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
+    format!(
+        "\"{}\"",
+        v.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+    )
 }
 
 /// The entity whose scene id is `id`.
@@ -1268,5 +1314,35 @@ Sprite w=160 h=2
         assert_eq!(a.world.spawn(), b.world.spawn());
         let bad = text.replacen("free=", "free=0,", 1);
         assert!(load(&bad, &reg, 0).is_err());
+    }
+
+    #[test]
+    fn a_save_loads_whatever_the_game_put_in_it() {
+        // CORE-4 and CORE-8: each of these saved, then failed to load or changed the hash.
+        let reg = Registry::new();
+        let mut s = load("noir-scene 1\n[hud]\nText text=\"\"\n", &reg, 0).unwrap();
+        set_text(&mut s.world, "hud", "GAME OVER\nPRESS \"FIRE\" \\ n\r");
+        for name in ["bullet", "bullet", "hud", "Enemy 1", "", "a]b \"c\"\n"] {
+            let e = s.world.spawn();
+            s.world.insert(e, Name(name.into()));
+        }
+        for x in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+            let e = s.world.spawn();
+            s.world.insert(e, Position { x, y: -0.0 });
+        }
+        for i in 0..360 {
+            let e = s.world.spawn();
+            s.world
+                .insert(e, crate::components::Angle(i as f32 * 0.0173));
+        }
+        let text = save_game(&s, &reg);
+        let again = load(&text, &reg, 0).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(again.world.dump(), s.world.dump());
+        assert_eq!(save_game(&again, &reg), text);
+        // A scene file still refuses them.
+        for bad in ["[a]\nPosition x=inf", "[~]", "[~\"b\"]"] {
+            let t = format!("noir-scene 1\n{bad}\n");
+            assert!(load(&t, &reg, 0).is_err(), "{bad} loaded");
+        }
     }
 }

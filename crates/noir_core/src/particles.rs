@@ -37,7 +37,7 @@ pub struct Particle {
 pub struct Emitter {
     /// New particles per second.
     pub rate: f32,
-    /// Particles made at once on the first frame.
+    /// Particles made at once on the first frame it is `on`.
     pub burst: u32,
     /// Seconds each particle lives.
     pub life: f32,
@@ -61,6 +61,7 @@ pub struct Emitter {
     pub on: bool,
     /// The live particles, oldest first.
     pub particles: Vec<Particle>,
+    seed: u64,
     carry: f32,
     burst_done: bool,
     rng: Rng,
@@ -101,6 +102,16 @@ impl SceneComponent for Emitter {
                 "burst={burst} is out of range; use 0 to {MAX_PARTICLES}."
             ));
         }
+        let seed = f.f32("seed", Some(1.0))? as u64;
+        // Where a saved emitter left off; a scene's author never writes these.
+        let mut rng = Rng::new(seed);
+        if f.has("rng") {
+            let state = f.text("rng", None)?;
+            let state = state
+                .parse()
+                .map_err(|_| format!("`rng` must be a whole number, got `{state}`."))?;
+            rng = Rng::from_state([state, rng.state()[1]]);
+        }
         Ok(Emitter {
             rate,
             burst: burst as u32,
@@ -115,16 +126,19 @@ impl SceneComponent for Emitter {
             end: f.color("end", Some([255, 255, 255, 0]))?,
             on: f.bool("on", true)?,
             particles: Vec::new(),
-            carry: 0.0,
-            burst_done: false,
-            rng: Rng::new(f.f32("seed", Some(1.0))? as u64),
+            seed,
+            carry: f.f32("carry", Some(0.0))?.clamp(0.0, 1.0),
+            burst_done: f.bool("burst_done", false)?,
+            rng,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
         let n = |v: f32| v.to_string();
-        vec![
-            ("rate", n(self.rate)),
-            ("burst", self.burst.to_string()),
+        // Game code can set more than a scene may ask for.
+        let rate = if self.rate.is_nan() { 0.0 } else { self.rate };
+        let mut v = vec![
+            ("rate", n(rate.clamp(0.0, MAX_RATE))),
+            ("burst", self.burst.min(MAX_PARTICLES as u32).to_string()),
             ("life", n(self.life)),
             ("speed", n(self.speed)),
             ("jitter", n(self.jitter)),
@@ -135,7 +149,20 @@ impl SceneComponent for Emitter {
             ("start", color_text(self.start)),
             ("end", color_text(self.end)),
             ("on", self.on.to_string()),
-        ]
+        ];
+        if self.seed != 1 {
+            v.push(("seed", self.seed.to_string()));
+        }
+        if self.rng.state() != Rng::new(self.seed).state() {
+            v.push(("rng", self.rng.state()[0].to_string()));
+        }
+        if self.carry != 0.0 {
+            v.push(("carry", n(self.carry)));
+        }
+        if self.burst_done && self.burst > 0 {
+            v.push(("burst_done", "true".into()));
+        }
+        v
     }
 }
 
@@ -180,7 +207,7 @@ pub fn update(world: &mut World) {
         });
         // Never more than MAX_PARTICLES alive, whatever rate and burst say (CODE-4).
         let room = |em: &Emitter| MAX_PARTICLES.saturating_sub(em.particles.len());
-        if !em.burst_done {
+        if em.on && !em.burst_done {
             em.burst_done = true;
             for _ in 0..(em.burst as usize).min(room(em)) {
                 em.spawn(at.x, at.y);
@@ -204,6 +231,49 @@ pub fn update(world: &mut World) {
 mod tests {
     use super::*;
     use crate::scene::{Registry, load};
+
+    fn emitter(fields: &str) -> crate::scene::Scene {
+        let t = format!("noir-scene 1\n[e]\nPosition x=5 y=5\nEmitter {fields}\n");
+        load(&t, &Registry::new(), 0).unwrap()
+    }
+    fn particles(s: &crate::scene::Scene) -> Vec<Particle> {
+        s.world.query::<Emitter>()[0].1.particles.clone()
+    }
+
+    #[test]
+    fn a_saved_emitter_carries_on() {
+        // CORE-11 and PLAYBACK-12: the seed was lost and a finished burst fired again.
+        let reg = Registry::new();
+        let mut a = emitter("rate=45 burst=5 life=0.2 seed=7");
+        let fresh = crate::scene::save(&a, &reg);
+        assert!(
+            fresh.contains("seed=7") && !fresh.contains("burst_done"),
+            "{fresh}"
+        );
+        for _ in 0..61 {
+            update(&mut a.world);
+        }
+        let mut b = load(&crate::scene::save_game(&a, &reg), &reg, 0).unwrap();
+        // The live ones aren't saved, so compare once they have died.
+        for _ in 0..20 {
+            update(&mut a.world);
+            update(&mut b.world);
+        }
+        assert!(!particles(&a).is_empty());
+        assert_eq!(particles(&a), particles(&b));
+    }
+
+    #[test]
+    fn an_emitter_that_is_off_keeps_its_burst() {
+        // PLAYBACK-13: the burst fired with `on=false`.
+        let mut s = emitter("rate=0 burst=50 on=false");
+        update(&mut s.world);
+        assert!(particles(&s).is_empty());
+        let e = crate::scene::find(&s.world, "e").unwrap();
+        s.world.get_mut::<Emitter>(e).unwrap().on = true;
+        update(&mut s.world);
+        assert_eq!(particles(&s).len(), 50);
+    }
 
     #[test]
     fn huge_rates_and_bursts_are_refused_or_capped() {

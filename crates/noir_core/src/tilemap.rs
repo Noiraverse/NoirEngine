@@ -32,6 +32,10 @@ pub struct Tilemap {
     pub solid: String,
     /// The file's rows, filled by [`read_files`].
     pub rows: Vec<Vec<char>>,
+    /// The rows as the file has them, so a save can tell what play changed.
+    pub original: Vec<Vec<char>>,
+    /// `rows` came from a save, so [`read_files`] leaves them.
+    pub kept: bool,
 }
 
 impl Component for Tilemap {
@@ -81,12 +85,20 @@ impl SceneComponent for Tilemap {
         if tile <= 0.0 {
             return Err(format!("`tile` must be above 0, got `{tile}`."));
         }
+        // Only a save has `tiles`: every row, each ended by a line break.
+        let kept = f.has("tiles");
+        let rows = f.text("tiles", Some(""))?;
         Ok(Tilemap {
             file: f.text("file", None)?,
             tile,
             legend,
             solid: f.text("solid", Some(""))?,
-            rows: Vec::new(),
+            rows: rows
+                .split_terminator('\n')
+                .map(|l| l.chars().collect())
+                .collect(),
+            original: Vec::new(),
+            kept,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
@@ -95,12 +107,17 @@ impl SceneComponent for Tilemap {
             .iter()
             .map(|(c, col)| format!("{c}{}", color_text(*col)))
             .collect();
-        vec![
+        let mut v = vec![
             ("file", self.file.clone()),
             ("tile", self.tile.to_string()),
             ("legend", legend.join(" ")),
             ("solid", self.solid.clone()),
-        ]
+        ];
+        if self.kept || self.rows != self.original {
+            let rows = self.rows.iter().map(|r| r.iter().chain(['\n'].iter()));
+            v.push(("tiles", rows.flatten().collect()));
+        }
+        v
     }
 }
 
@@ -120,7 +137,8 @@ impl Tilemap {
     }
 }
 
-/// Reads the file of every tilemap in `world`, relative to `dir`.
+/// Reads the file of every tilemap in `world`, relative to `dir`. A map
+/// whose tiles changed before it was saved keeps the tiles from the save.
 pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
     for (e, _) in world
         .query::<Tilemap>()
@@ -139,7 +157,10 @@ pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
         })?;
         // Some editors start a UTF-8 file with a byte-order mark, which isn't a tile.
         let text = text.trim_start_matches('\u{feff}');
-        t.rows = text.lines().map(|l| l.chars().collect()).collect();
+        t.original = text.lines().map(|l| l.chars().collect()).collect();
+        if !t.kept {
+            t.rows = t.original.clone();
+        }
     }
     Ok(())
 }
@@ -201,6 +222,18 @@ mod tests {
             saved.contains("Tilemap file=m.txt tile=4 legend=\"=#ffffff ^#ff0000\" solid=="),
             "{saved}"
         );
+        // CORE-5: a dug tile used to come back after loading a save.
+        let reg = crate::scene::Registry::new();
+        let e = crate::scene::find(w, "map").unwrap();
+        assert!(!crate::scene::save_game(&s, &reg).contains("tiles="));
+        s.world.get_mut::<Tilemap>(e).unwrap().rows[1][1] = '.';
+        let text = crate::scene::save_game(&s, &reg);
+        let mut again = crate::scene::load(&text, &reg, 0).unwrap();
+        assert_eq!(again.world.state_hash(), s.world.state_hash());
+        read_files(&mut again.world, &dir).unwrap();
+        assert_eq!(again.world.state_hash(), s.world.state_hash());
+        assert!(!solid(&again.world, 16.0, 6.0, 1.0, 1.0));
+        assert_eq!(crate::scene::save_game(&again, &reg), text);
         std::fs::remove_dir_all(dir).ok();
     }
 }

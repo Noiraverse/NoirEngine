@@ -47,11 +47,13 @@ pub struct SoundLog(pub Vec<PlaySound>);
 
 fn push(world: &mut World, sound: &str, volume: f32, pan: f32, bus: Bus) {
     let frame = world.frame();
+    // `clamp` keeps NaN, which would garble everything playing with this sound.
+    let known = |v: f32| if v.is_finite() { v } else { 0.0 };
     let entry = PlaySound {
         frame,
         sound: sound.to_string(),
-        volume: volume.clamp(0.0, 1.0),
-        pan: pan.clamp(-1.0, 1.0),
+        volume: known(volume).clamp(0.0, 1.0),
+        pan: known(pan).clamp(-1.0, 1.0),
         bus,
     };
     match world.resource_mut::<SoundLog>() {
@@ -90,5 +92,8 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!((l[0].frame, l[0].volume, l[0].pan), (0, 1.0, -1.0));
         assert_eq!((l[1].frame, l[1].bus), (1, Bus::Music));
+        // PLAYBACK-20: a speed divided by a zero maximum is silent, not NaN.
+        play(&mut w, "hit", f32::NAN, f32::NAN);
+        assert_eq!((log(&w)[2].volume, log(&w)[2].pan), (0.0, 0.0));
     }
 }

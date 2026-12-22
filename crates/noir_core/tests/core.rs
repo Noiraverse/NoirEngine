@@ -151,6 +151,7 @@ fn the_state_hash_covers_the_rng_and_tiles() {
                 legend: vec![('#', [255; 4])],
                 solid: "#".into(),
                 rows: rows.lines().map(|l| l.chars().collect()).collect(),
+                ..Default::default()
             },
         );
         w.state_hash()
