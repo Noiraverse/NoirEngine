@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.171
+
+- On the desktop, sprites go to the graphics card through memory that is used again every frame. Handing over 10,000 of them takes about 0.022 ms of processor time where it took 0.036, measured on a cloud machine without a graphics card. The web version hands them over as before.
+
 ## v0.0.170
 
 - Dependabot leaves bincode alone. It is no longer maintained, and moving to version 2 needs code changes in how saved games are written.
@@ -27,7 +31,7 @@ Each release of NoirEngine, newest first. Every commit to main is a release, and
 
 ## v0.0.165
 
-- Small spheres are drawn with fewer triangles: 960 when their radius on screen is under 12 pixels, and 224 under 3 pixels, where it was always about 4,000. Larger ones look exactly as before. In a test full of small spheres, at most about 1 pixel in 2,000 changes by an amount you could notice, and nothing jumps as a sphere comes closer.
+- Small spheres are drawn with fewer triangles: 960 when their radius on screen is under 12 pixels, and 224 under 3 pixels, where it was always about 4,000. Larger ones look exactly as before. The pixels that change are on the edges of small spheres: about 1 in 2,000 in one test scene, and 3 in 1,000 in another with 100,000 tiny cubes, spheres and planes. Nothing jumps as a sphere comes closer.
 
 ## v0.0.164
 

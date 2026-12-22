@@ -1677,7 +1677,8 @@ impl Renderer {
             .iter()
             .map(|(texture, uv)| self.bind(frame, &places, *texture, *uv))
             .unzip();
-        self.quads.upload(device, queue, &frame.quads.list, rects);
+        self.quads
+            .upload(device, queue, encoder, &frame.quads.list, rects);
 
         let [r, g, b, a] = frame.clear.map(f64::from);
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });

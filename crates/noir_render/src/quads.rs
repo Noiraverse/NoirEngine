@@ -92,6 +92,10 @@ pub(crate) struct QuadPass {
     texture: wgpu::Texture,
     /// What the table holds after its first row, to skip equal uploads.
     rects: Vec<[f32; 4]>,
+    /// Memory that sprites go to the graphics card through, used again once
+    /// it's done with it. A browser has no such memory to share.
+    #[cfg(not(target_arch = "wasm32"))]
+    belt: wgpu::util::StagingBelt,
 }
 
 impl QuadPass {
@@ -146,6 +150,8 @@ impl QuadPass {
             layout,
             texture,
             rects: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            belt: belt(device, capacity),
         }
     }
 
@@ -154,6 +160,7 @@ impl QuadPass {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
         list: &[Quad],
         rects: Vec<[f32; 4]>,
     ) {
@@ -161,9 +168,23 @@ impl QuadPass {
         if needed > self.capacity {
             self.capacity = needed.next_power_of_two();
             self.buffer = crate::instance_buffer(device, self.capacity * size_of::<Quad>() as u64);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.belt = belt(device, self.capacity);
+            }
         }
-        if !list.is_empty() {
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(list));
+        let bytes: &[u8] = bytemuck::cast_slice(list);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(size) = wgpu::BufferSize::new(bytes.len() as u64) {
+            self.belt
+                .write_buffer(encoder, &self.buffer, 0, size)
+                .copy_from_slice(bytes);
+            self.belt.finish_and_recall_on_submit(encoder);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if !bytes.is_empty() {
+            let _ = encoder;
+            queue.write_buffer(&self.buffer, 0, bytes);
         }
         if rects == self.rects {
             return;
@@ -180,6 +201,11 @@ impl QuadPass {
         write_rows(queue, &self.texture, 1, &texels);
         self.rects = rects;
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn belt(device: &wgpu::Device, sprites: u64) -> wgpu::util::StagingBelt {
+    wgpu::util::StagingBelt::new(device.clone(), sprites * size_of::<Quad>() as u64)
 }
 
 /// A table texture with its first row filled in.
