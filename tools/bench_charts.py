@@ -1,8 +1,10 @@
 """Turns docs/bench/results.json into one SVG bar chart per metric in
 docs/bench/charts/. Run: python tools/bench_charts.py
 
-Bars are sorted best first. NoirEngine gets the accent color, every other
-engine a muted color that stays the same in every chart. A metric whose
+Bars are sorted best first. The winning bar (every one, on a tie) is green
+with a "\u2605 best" tag. NoirEngine has a bold label and an orange outline,
+and an orange fill when it doesn't win; every other engine keeps one muted
+color in every chart. A metric whose
 values span more than 10x uses a log axis, and says so. Backgrounds are
 transparent and text is mid-gray, so the charts read on GitHub's light
 and dark themes alike."""
@@ -16,8 +18,10 @@ DATA = os.path.join(ROOT, "docs", "bench", "results.json")
 OUT = os.path.join(ROOT, "docs", "bench", "charts")
 
 ACCENT = "#f2711c"
-MUTED = ["#5b8fb9", "#8a7fb8", "#5fa58a", "#b58d5a", "#a86a8a", "#7a8c99", "#9aa25a", "#6a9aa8"]
+MUTED = ["#5b8fb9", "#8a7fb8", "#8f8a6a", "#b58d5a", "#a86a8a", "#7a8c99", "#7f7fa0", "#6a9aa8"]
 TEXT = "#8b949e"
+BADGE = "#1f6feb"
+BEST = "#2da44e"
 GRID = "#8b949e"
 
 
@@ -42,7 +46,7 @@ def chart(metric, engines, colors):
     vals.sort(key=lambda kv: kv[1], reverse=not lower)
     lo, hi = min(v for _, v in vals), max(v for _, v in vals)
     log = lo > 0 and hi / lo > 10
-    left, width, bar, gap, top = 170, 460, 22, 8, 58
+    left, width, bar, gap, top = 170, 420, 22, 8, 58
     rows = len(vals) + len(missing)
     height = top + rows * (bar + gap) + 34
 
@@ -53,21 +57,29 @@ def chart(metric, engines, colors):
         return left + max(2, v / hi * width)
 
     unit = metric["unit"]
-    sub = f"{unit}, {'lower' if lower else 'higher'} is better" + (", log scale" if log else "")
+    sub = unit + (", log scale" if log else "")
+    badge = "\u2193 Lower is better" if lower else "\u2191 Higher is better"
     s = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{left + width + 110}" height="{height}" '
         f'viewBox="0 0 {left + width + 110} {height}" font-family="Segoe UI, Helvetica, Arial, sans-serif">',
-        f'<title>{esc(metric["title"])} ({esc(sub)})</title>',
+        f'<title>{esc(metric["title"])} ({esc(sub)}; {badge})</title>',
         f'<text x="10" y="22" font-size="16" font-weight="600" fill="{TEXT}">{esc(metric["title"])}</text>',
         f'<text x="10" y="42" font-size="12" fill="{TEXT}">{esc(sub)}</text>',
+        # The badge: white text on a solid fill reads the same on light and dark pages.
+        f'<rect x="{left + width + 110 - 196}" y="8" width="186" height="28" rx="14" fill="{BADGE}"/>',
+        f'<text x="{left + width + 110 - 103}" y="27" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">{badge}</text>',
     ]
     y = top
     for k, v in vals:
         name = engines[k]["name"]
         weight = "700" if k == "noir" else "400"
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" font-weight="{weight}" fill="{TEXT}">{esc(name)}</text>')
-        s.append(f'<rect x="{left}" y="{y}" width="{x(v) - left:.1f}" height="{bar}" rx="3" fill="{colors[k]}"/>')
-        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{weight}" fill="{TEXT}">{esc(fmt(v))}</text>')
+        best = v == vals[0][1]  # ties all win
+        fill = BEST if best else colors[k]
+        outline = f' stroke="{ACCENT}" stroke-width="3"' if k == "noir" else ""
+        s.append(f'<rect x="{left}" y="{y}" width="{x(v) - left:.1f}" height="{bar}" rx="3" fill="{fill}"{outline}/>')
+        label = fmt(v) + ("  \u2605 best" if best else "")
+        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{"700" if best or k == "noir" else "400"}" fill="{BEST if best else TEXT}">{esc(label)}</text>')
         y += bar + gap
     for k in missing:
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" fill="{TEXT}">{esc(engines[k]["name"])}</text>')

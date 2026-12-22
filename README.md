@@ -38,15 +38,17 @@ The same tests ran in six engines on one PC. NoirEngine is the orange bar; the b
 
 ![Rebuild after a one-line change](docs/bench/charts/incremental_build.svg)
 
+↓ lower is better, ↑ higher is better, **★** best in the row.
+
 | | NoirEngine | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
 |---|---|---|---|---|---|---|
-| Sprites at 60 fps | **64,000** | 16,000 | **64,000** | 2,000 | 32,000 | **64,000** |
-| Physics step, ball pit | **0.35 ms** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
-| Start to first frame | **0.55 s** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
-| Memory | **148 MB** | 469 MB | 779 MB | 260 MB | 1,025 MB | 1,172 MB |
-| Windows export | **17.1 MB** | 99.7 MB | 84 MB | 43.9 MB | 91.6 MB | 444 MB |
-| Cold build | 116 s | no build | 489 s | 250 s | **6.9 s** | 96 s |
-| Rebuild after a change | 2.8 s | no build | 11.6 s | 6.9 s | **1.6 s** | 9.9 s |
+| Sprites at 60 fps ↑ | **64,000 ★** | 16,000 | **64,000 ★** | 2,000 | 32,000 | **64,000 ★** |
+| Physics step, ball pit ↓ | **0.35 ms ★** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
+| Start to first frame ↓ | **0.55 s ★** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
+| Memory ↓ | **148 MB ★** | 469 MB | 779 MB | 260 MB | 1,025 MB | 1,172 MB |
+| Windows export ↓ | **17.1 MB ★** | 99.7 MB | 84 MB | 43.9 MB | 91.6 MB | 444 MB |
+| Cold build ↓ | 116 s | no build | 489 s | 250 s | **6.9 s ★** | 96 s |
+| Rebuild after a change ↓ | 2.8 s | no build | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
 
 NoirEngine is lean at runtime: least memory, quickest start, smallest export and the fastest physics step. It is slow to build from scratch, because each game compiles the engine from source, and Unity rebuilds a script faster. [The full comparison](docs/engine-comparison.md) has twelve charts, the physics stability results and how everything was measured.
 

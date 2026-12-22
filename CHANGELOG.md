@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.105
+
+Every chart says which way is better in a blue badge at the top right, "↓ Lower is better" or "↑ Higher is better". The winning bar is green and tagged "★ best", every one of them on a tie. NoirEngine's bar keeps a bold label and an orange outline, so it stands out whether it wins or not. The README and comparison tables put the same arrow after each metric's name and mark the best value in each row in bold with a ★.
+
+A CI workflow builds and tests the engine on Linux, macOS and Windows on every push to main. Each runner runs the exam's determinism, replay, physics, platform and game items, records the seed-42 and ball-pit hashes, and a last job checks that all three OSes reached the same ones. The runners have no GPU: Linux uses Mesa's lavapipe, Windows uses WARP and macOS uses the runner's Metal device.
+
 ## v0.0.104
 
 The engine comparison now covers six engines, with charts. Unity 6.7 and Unreal 5.9 joined Godot, Bevy and Fyrox, and NoirEngine was measured again at v0.0.99 on a quiet machine. `docs/bench/results.json` holds every number with versions and machine specs, and `tools/bench_charts.py` draws one SVG chart per metric into `docs/bench/charts/`. NoirEngine uses the least memory, starts fastest and ships the smallest Windows export, but builds from scratch more slowly than Unity or Unreal, and Unity's web build and script rebuild beat it.

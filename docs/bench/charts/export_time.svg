@@ -1,24 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="740" height="272" viewBox="0 0 740 272" font-family="Segoe UI, Helvetica, Arial, sans-serif">
-<title>Export time (desktop) (seconds, lower is better, log scale)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="272" viewBox="0 0 700 272" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Export time (desktop) (seconds, log scale; ↓ Lower is better)</title>
 <text x="10" y="22" font-size="16" font-weight="600" fill="#8b949e">Export time (desktop)</text>
-<text x="10" y="42" font-size="12" fill="#8b949e">seconds, lower is better, log scale</text>
+<text x="10" y="42" font-size="12" fill="#8b949e">seconds, log scale</text>
+<rect x="504" y="8" width="186" height="28" rx="14" fill="#1f6feb"/>
+<text x="597" y="27" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">↓ Lower is better</text>
 <text x="162" y="73.4" font-size="13" text-anchor="end" font-weight="700" fill="#8b949e">NoirEngine v0.0.99</text>
-<rect x="170" y="58" width="47.4" height="22" rx="3" fill="#f2711c"/>
-<text x="223.4" y="73.4" font-size="12" font-weight="700" fill="#8b949e">0.57</text>
+<rect x="170" y="58" width="43.3" height="22" rx="3" fill="#2da44e" stroke="#f2711c" stroke-width="3"/>
+<text x="219.3" y="73.4" font-size="12" font-weight="700" fill="#2da44e">0.57  ★ best</text>
 <text x="162" y="103.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Godot 4.8</text>
-<rect x="170" y="88" width="203.1" height="22" rx="3" fill="#5b8fb9"/>
-<text x="379.1" y="103.4" font-size="12" font-weight="400" fill="#8b949e">5.5</text>
+<rect x="170" y="88" width="185.4" height="22" rx="3" fill="#5b8fb9"/>
+<text x="361.4" y="103.4" font-size="12" font-weight="400" fill="#8b949e">5.5</text>
 <text x="162" y="133.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Fyrox 1.0.1</text>
-<rect x="170" y="118" width="218.6" height="22" rx="3" fill="#5fa58a"/>
-<text x="394.6" y="133.4" font-size="12" font-weight="400" fill="#8b949e">6.9</text>
+<rect x="170" y="118" width="199.6" height="22" rx="3" fill="#8f8a6a"/>
+<text x="375.6" y="133.4" font-size="12" font-weight="400" fill="#8b949e">6.9</text>
 <text x="162" y="163.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Bevy 0.20.1</text>
-<rect x="170" y="148" width="255.5" height="22" rx="3" fill="#8a7fb8"/>
-<text x="431.5" y="163.4" font-size="12" font-weight="400" fill="#8b949e">11.8</text>
+<rect x="170" y="148" width="233.3" height="22" rx="3" fill="#8a7fb8"/>
+<text x="409.3" y="163.4" font-size="12" font-weight="400" fill="#8b949e">11.8</text>
 <text x="162" y="193.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Unity 6.7 (6000.7.1f1)</text>
-<rect x="170" y="178" width="353.1" height="22" rx="3" fill="#b58d5a"/>
-<text x="529.1" y="193.4" font-size="12" font-weight="400" fill="#8b949e">48.9</text>
+<rect x="170" y="178" width="322.4" height="22" rx="3" fill="#b58d5a"/>
+<text x="498.4" y="193.4" font-size="12" font-weight="400" fill="#8b949e">48.9</text>
 <text x="162" y="223.4" font-size="13" text-anchor="end" font-weight="400" fill="#8b949e">Unreal 5.9.0</text>
-<rect x="170" y="208" width="460.0" height="22" rx="3" fill="#a86a8a"/>
-<text x="636.0" y="223.4" font-size="12" font-weight="400" fill="#8b949e">232</text>
+<rect x="170" y="208" width="420.0" height="22" rx="3" fill="#a86a8a"/>
+<text x="596.0" y="223.4" font-size="12" font-weight="400" fill="#8b949e">232</text>
 <line x1="170" y1="54" x2="170" y2="234" stroke="#8b949e" stroke-opacity="0.5"/>
 </svg>

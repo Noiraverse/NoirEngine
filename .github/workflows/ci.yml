@@ -1,0 +1,101 @@
+# Builds and tests NoirEngine on Linux, macOS and Windows, then checks that
+# all three reach the same state hashes.
+#
+# GPU: the runners have no hardware GPU. Linux uses Mesa's lavapipe (a
+# software Vulkan driver, installed below), Windows uses WARP, the software
+# adapter built into Direct3D 12, and macOS uses the runner's Metal device.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux packages (sound, gamepad, software Vulkan)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace -q
+
+      - name: Release build
+        run: cargo build --release -q
+
+      - name: Exam on this OS
+        run: |
+          noir=./target/release/noir
+          os=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
+          for only in core.determinism core.replay physics "platform.$os" games; do
+            echo "== noir exam --only $only"
+            $noir exam --only "$only" --result "exam-$only.json"
+          done
+
+      - name: Record hashes
+        run: |
+          noir=./target/release/noir
+          {
+            echo "sample $($noir run --headless --frames 600 --seed 42 2>/dev/null | grep '^hash' | cut -d' ' -f2)"
+            grep -o '"metric": *"ball pit x 300 frames: [0-9a-f]*"' exam-physics.json | grep -o '[0-9a-f]\{16\}' | sed 's/^/ball_pit /'
+          } > hashes.txt
+          cat hashes.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            hashes.txt
+            exam-*.json
+
+  cross-os:
+    name: same hashes on every OS
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Compare
+        run: |
+          for f in results-*/hashes.txt; do echo "== $f"; cat "$f"; done
+          first=results-ubuntu-latest/hashes.txt
+          test -s "$first"
+          for f in results-*/hashes.txt; do
+            diff -u "$first" "$f"
+          done
+          echo "all three OSes reach the same hashes"
