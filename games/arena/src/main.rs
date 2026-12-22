@@ -132,7 +132,7 @@ fn fight(world: &mut World) {
             b.bite += 1;
             if b.bite >= BITE {
                 b.bite = 0;
-                play(world, "hurt", 0.5, 0.0);
+                play(world, "hit", 0.5, 0.0);
                 hp = count(world, "health", -1.0).unwrap_or(0.0);
                 if hp <= 0.0 {
                     set_text(world, "banner", "GAME OVER");

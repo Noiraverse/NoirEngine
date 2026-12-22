@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.137
+
+- Ring (games/arena) plays the built-in `hit` sound when an enemy bites the player. It asked for `hurt`, which isn't a sound, so the bite was silent.
+
 ## v0.0.136
 
 Fixes for the Android player, found on a real phone:
