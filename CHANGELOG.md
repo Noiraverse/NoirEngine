@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.116
+
+A [roadmap](docs/roadmap.md) for after the bug fixes: faster rebuilds, more safety checks, a step-by-step move to Rattle, then optional graphics work (temporal anti-aliasing, DLSS and FSR upscaling, ray tracing). A new [docs index](docs/README.md) links every page.
+
 ## v0.0.115
 
 The quit reply over the control channel always arrives. A game started with `--control` could exit before its server thread had written the reply to `quit`, so the client saw a closed connection or, on Windows, a reset. That made CI fail at random on macOS and Windows. The game now waits, for up to two seconds, until the reply is written (TOOLS-4). A new test quits 200 games in a row and checks every reply.

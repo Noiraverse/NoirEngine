@@ -116,7 +116,7 @@ Sprite w=6 h=6 color=#f2d16b
 - [API for agents](docs/api.md), with [2D](docs/api-2d.md), [3D](docs/api-3d.md) and [input](docs/api-input.md)
 - [The exam](docs/exam.md): every check and its pass bar
 - [Engine comparison](docs/engine-comparison.md) and [what a game costs an agent](docs/agent-cost.md)
-- [Known issues](docs/known-issues.md) and the [changelog](CHANGELOG.md)
+- [Known issues](docs/known-issues.md), the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md)
 
 ## License
 
