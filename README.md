@@ -169,6 +169,10 @@ Sprite w=6 h=6 color=#f2d16b
 - [Engine comparison](docs/engine-comparison.md) and [what a game costs an agent](docs/agent-cost.md)
 - [Known issues](docs/known-issues.md), the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md)
 
+## Sponsor
+
+If NoirEngine is useful to you, you can [sponsor its development on GitHub](https://github.com/sponsors/kynthesis).
+
 ## License
 
 Apache License, Version 2.0. Unless you explicitly state otherwise, any contribution you submit is licensed under the same terms, without any additional terms. Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.
