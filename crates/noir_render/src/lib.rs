@@ -290,6 +290,15 @@ pub fn fit(view: [f32; 2], aspect: f32) -> [f32; 2] {
     }
 }
 
+/// The world point under pixel `at` of a screen `size` pixels big, for a
+/// scene with this `view`: the inverse of how [`scene_frame_fit`] draws,
+/// with the widened or taller view, the camera and its zoom.
+pub fn screen_to_world(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 2]) -> [f32; 2] {
+    let size = size.map(|s| s.max(1.0));
+    let c = camera2d(world, view, size[0] / size[1]);
+    [0, 1].map(|i| c.center[i] + (at[i] / size[i] - 0.5) * c.view_size[i])
+}
+
 /// [`scene_frame`] for a scene in `dir`, which `Image` files are relative to.
 pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
     scene_frame_fit(world, view, clear, dir, view[0] / view[1])

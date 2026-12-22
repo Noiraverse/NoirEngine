@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.90
+
+The mouse position now follows a scene's `Camera2d`. It used to ignore the camera's position and zoom, so with a camera the pointer could miss what was drawn under it by 20 world units or more. `noir_render::screen_to_world` does the mapping, and the window uses it. The `input.mouse` exam item now draws a target with a zoomed, offset camera in 640x360, 1200x300 and 300x600 windows and checks that its pixels map back to its world position.
+
 ## v0.0.89
 
 glTF base color textures are sampled per pixel, with mipmaps, instead of once per vertex. A low-poly model such as the 12-triangle BoxTextured now shows its whole texture rather than a blur of corner colors. Each run of triangles that shares a texture draws with it, and textures too big for the GPU start at the first mip level that fits. The glTF exam item checks that BoxTextured shows its logo's edges.

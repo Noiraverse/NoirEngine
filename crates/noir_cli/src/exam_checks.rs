@@ -842,7 +842,9 @@ pub fn keyboard(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
-/// The mouse position and buttons reach the game in world units and replay.
+/// The mouse position and buttons reach the game in world units and replay,
+/// and a pixel maps back to the world point drawn there in a wide, a tall
+/// and a 16:9 window, with a zoomed camera.
 pub fn mouse(_: &Ctx, _: &str) -> Outcome {
     let reqs = [
         r#"{"cmd":"pointer","x":12.5,"y":40}"#,
@@ -860,19 +862,72 @@ pub fn mouse(_: &Ctx, _: &str) -> Outcome {
         && seen[0].pressed("fire")
         && seen[1].released("fire")
         && live.state_hash() == replayed.state_hash();
+    let mapped = match pointer_shapes() {
+        Ok(m) => m,
+        Err(e) => return fail("", e),
+    };
     let metric = format!(
-        "pointer {:?}, click pressed then released: {}",
+        "pointer {:?}, click pressed then released: {}; the drawn target maps back to within {:.2} world units in {}",
         seen.first().and_then(|i| i.pointer),
-        ok
+        ok,
+        mapped.0,
+        mapped.1.join(", ")
     );
-    if ok {
+    if ok && mapped.0 <= 1.0 {
         pass(metric)
     } else {
         fail(
             metric,
-            "the pointer and MouseLeft must reach Input and replay.",
+            "the pointer and MouseLeft must reach Input and replay, and the pixel under a sprite must map to its world position in any window shape.",
         )
     }
+}
+
+/// Draws a yellow target with a zoomed, offset camera in windows of three
+/// shapes, finds it in each picture, and maps its middle pixel back to the
+/// world the way a window maps the cursor. The worst miss, in world units.
+fn pointer_shapes() -> Result<(f32, Vec<String>), String> {
+    let dir = temp("pointer");
+    let path = dir.join("main.scene");
+    let target = [160.0, 100.0];
+    std::fs::write(
+        &path,
+        format!(
+            "noir-scene 1\nview 320 180\nclear #000000\n[camera]\nCamera2d x=150 y=90 zoom=2\n[target]\nPosition x={} y={}\nSprite w=6 h=6 color=#ffcc00\n",
+            target[0], target[1]
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let (content, world) = game::read_scene(&path, 0)?;
+    let mut worst = 0.0f32;
+    let mut shapes = Vec::new();
+    for (w, h) in [(640u32, 360u32), (1200, 300), (300, 600)] {
+        let mut off = noir_render::Offscreen::new(w, h).map_err(|e| e.0)?;
+        let px = off
+            .render(&content.frame_at(&world, w as f32 / h as f32))
+            .map_err(|e| e.0)?;
+        let (mut sum, mut n) = ([0.0f32; 2], 0.0f32);
+        for (i, p) in px.chunks(4).enumerate() {
+            if p[0] > 200 && p[1] > 150 && p[2] < 80 {
+                sum[0] += (i as u32 % w) as f32 + 0.5;
+                sum[1] += (i as u32 / w) as f32 + 0.5;
+                n += 1.0;
+            }
+        }
+        if n == 0.0 {
+            return Err(format!("the target isn't drawn in a {w}x{h} window."));
+        }
+        let at = noir_render::screen_to_world(
+            &world,
+            content.view(),
+            [w as f32, h as f32],
+            sum.map(|s| s / n),
+        );
+        let miss = (at[0] - target[0]).hypot(at[1] - target[1]);
+        worst = worst.max(miss);
+        shapes.push(format!("{w}x{h}"));
+    }
+    Ok((worst, shapes))
 }
 
 /// Writes a 256x256 tile file, loads it through a scene, draws the whole map
