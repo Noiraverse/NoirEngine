@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.167
+
+- Dependabot now also keeps the GitHub Actions up to date, and looks once a month instead of every week. It leaves Noira and libm alone, because recorded games depend on their exact versions.
+
 ## v0.0.166
 
 - The GitHub page has a Sponsor button, and the README links to it, for anyone who wants to support NoirEngine.
