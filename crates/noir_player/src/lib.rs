@@ -176,7 +176,8 @@ fn key_label(code: KeyCode) -> Option<String> {
         "AltLeft" | "AltRight" => "Alt",
         "NumpadEnter" => "Enter",
         "NumpadDecimal" => "Delete",
-        "Space" | "Enter" | "Tab" | "Backspace" | "Delete" | "Escape" => name.as_str(),
+        "Space" | "Enter" | "Tab" | "Backspace" | "Delete" | "Escape" | "F1" | "F2" | "F3"
+        | "F4" | "F5" | "F6" | "F7" | "F8" | "F9" | "F10" | "F11" | "F12" => name.as_str(),
         n => n
             .strip_prefix("Key")
             .or_else(|| n.strip_prefix("Digit"))
@@ -496,7 +497,8 @@ mod tests {
         assert_eq!(label(KeyCode::ArrowLeft).as_deref(), Some("Left"));
         assert_eq!(label(KeyCode::ShiftRight).as_deref(), Some("Shift"));
         assert_eq!(label(KeyCode::Space).as_deref(), Some("Space"));
-        assert_eq!(label(KeyCode::F1), None);
+        assert_eq!(label(KeyCode::F1).as_deref(), Some("F1"));
+        assert_eq!(label(KeyCode::F13), None);
     }
 
     #[test]

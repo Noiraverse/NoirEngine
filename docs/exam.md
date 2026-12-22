@@ -130,7 +130,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `input.keyboard` | Keys bound in the scene reach game logic as actions (press, hold, release) and replay | pass |
+| `input.keyboard` | Keys bound in the scene reach game logic as actions (press, hold, release) and replay | pass (Escape and F1 bound to actions act without quitting, `Quit` ends the game, and an unbound Escape still quits) |
 | `input.mouse` | Mouse position in world units and mouse buttons reach game logic and replay | pass (a sprite drawn with a zoomed, offset camera in 640x360, 1200x300 and 300x600 windows maps from its pixels back to its world position, within a world unit, the way the window maps the cursor) |
 | `input.gamepad` | Gamepad buttons and sticks, recorded in replays | pass (PadA fires its action, the left stick steers a `Move` paddle at half speed to the expected spot, and the recording replays to the same hash; the window reads real pads with gilrs) |
 | `input.rebinding` | Players rebind actions; the bindings save and load | pass (a rebind from the game and one over the control channel both act at once and come back when the scene loads again; a bad bindings file is a clear error, and a stale one still loads) |

@@ -335,7 +335,7 @@ pub fn key_effect(code: KeyCode) -> Option<KeyEffect> {
 
 /// Every key a scene can bind, by the label `bind` uses. Left and right
 /// Shift, Ctrl and Alt share one label.
-const KEYS: [(&str, KeyCode); 54] = [
+const KEYS: [(&str, KeyCode); 66] = [
     ("A", KeyCode::KeyA),
     ("B", KeyCode::KeyB),
     ("C", KeyCode::KeyC),
@@ -388,6 +388,18 @@ const KEYS: [(&str, KeyCode); 54] = [
     ("Alt", KeyCode::AltLeft),
     ("Alt", KeyCode::AltRight),
     ("Escape", KeyCode::Escape),
+    ("F1", KeyCode::F1),
+    ("F2", KeyCode::F2),
+    ("F3", KeyCode::F3),
+    ("F4", KeyCode::F4),
+    ("F5", KeyCode::F5),
+    ("F6", KeyCode::F6),
+    ("F7", KeyCode::F7),
+    ("F8", KeyCode::F8),
+    ("F9", KeyCode::F9),
+    ("F10", KeyCode::F10),
+    ("F11", KeyCode::F11),
+    ("F12", KeyCode::F12),
     ("Enter", KeyCode::NumpadEnter),
     ("Delete", KeyCode::NumpadDecimal),
 ];
@@ -410,7 +422,7 @@ pub fn parse_key(name: &str) -> Result<KeyCode, String> {
         .map(|(_, c)| *c)
         .ok_or_else(|| {
             format!(
-                "unknown key `{name}`. Keys are A-Z, 0-9, Escape and {}. The sample uses R (reverse), S (spawn), D (despawn) and Escape (quit).",
+                "unknown key `{name}`. Keys are A-Z, 0-9, Escape, F1-F12 and {}. The sample uses R (reverse), S (spawn), D (despawn) and Escape (quit).",
                 noir_core::input::NAMED_KEYS[..11].join(", ")
             )
         })
@@ -489,8 +501,10 @@ impl<'a> Game<'a> {
     }
 
     /// True once the game has quit, diverged or reached its frame limit.
+    /// Game code quits by inserting [`noir_core::input::Quit`].
     pub fn done(&self) -> bool {
         self.quit
+            || self.world.resource::<noir_core::input::Quit>().is_some()
             || self.divergence.is_some()
             || self.limit.is_some_and(|n| self.world.frame() >= n)
     }
@@ -592,8 +606,9 @@ impl<'a> Game<'a> {
 
     /// A key or mouse button, by its `bind` label, went down or up in a
     /// scene. Each action bound to it starts (`jump`) or stops (`jump:up`).
+    /// Escape quits unless the scene binds it.
     pub fn button(&mut self, label: &str, down: bool) -> Option<KeyEffect> {
-        if label == "Escape" {
+        if label == "Escape" && self.content.bound(label).is_empty() {
             self.quit |= down;
             return down.then_some(KeyEffect::Quit);
         }

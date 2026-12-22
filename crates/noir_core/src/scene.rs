@@ -637,7 +637,7 @@ fn load_inner(
                         .map(|k| {
                             crate::input::key_name(k).ok_or_else(|| {
                                 err(format!(
-                                    "unknown key `{k}`. Keys are A-Z, 0-9 and {}. Escape always quits.",
+                                    "unknown key `{k}`. Keys are A-Z, 0-9 and {}.",
                                     crate::input::NAMED_KEYS.join(", ")
                                 ))
                             })
@@ -923,11 +923,11 @@ mod tests {
         );
         let again = load(&save(&s, &Registry::new()), &Registry::new(), 0).unwrap();
         assert_eq!(again.binds, s.binds);
-        let Err(e) = load("noir-scene 1\nbind jump Escape", &Registry::new(), 0) else {
+        let Err(e) = load("noir-scene 1\nbind jump F13", &Registry::new(), 0) else {
             panic!()
         };
         assert!(
-            e.to_string().contains("line 2") && e.to_string().contains("Escape always quits"),
+            e.to_string().contains("line 2") && e.to_string().contains("Escape, F1"),
             "{e}"
         );
         let Err(e) = load("noir-scene 1\nbind Jump W", &Registry::new(), 0) else {

@@ -13,7 +13,7 @@ bind jump Space W
 bind fire MouseLeft
 ```
 
-Keys are `A`-`Z`, `0`-`9`, `Space`, `Enter`, `Tab`, `Backspace`, `Delete`, `Left`, `Right`, `Up`, `Down`, `Shift`, `Ctrl`, `Alt`, `MouseLeft`, `MouseRight` and `MouseMiddle`. Gamepad buttons go by position, so `PadA` is the bottom face button on any pad: `PadA`, `PadB`, `PadX`, `PadY`, `PadLB`, `PadRB`, `PadLT`, `PadRT`, `PadStart`, `PadSelect`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`, `PadL3` and `PadR3`. Escape always quits. Action names use lowercase letters, digits and `_`.
+Keys are `A`-`Z`, `0`-`9`, `Space`, `Enter`, `Tab`, `Backspace`, `Delete`, `Escape`, `F1`-`F12`, `Left`, `Right`, `Up`, `Down`, `Shift`, `Ctrl`, `Alt`, `MouseLeft`, `MouseRight` and `MouseMiddle`. Gamepad buttons go by position, so `PadA` is the bottom face button on any pad: `PadA`, `PadB`, `PadX`, `PadY`, `PadLB`, `PadRB`, `PadLT`, `PadRT`, `PadStart`, `PadSelect`, `PadUp`, `PadDown`, `PadLeft`, `PadRight`, `PadL3` and `PadR3`. Escape quits the game unless the scene binds it, so `bind pause Escape` gives a game its own pause menu. Game code then quits with `world.insert_resource(noir_core::input::Quit)`. Action names use lowercase letters, digits and `_`.
 
 Each frame turns into action strings that replays record: `jump` when a bound key goes down, `jump:up` when it comes up, and `pointer:X,Y` when the mouse moves (in world units). The first system of every scene, `noir_core::input::update`, keeps the `Input` resource:
 

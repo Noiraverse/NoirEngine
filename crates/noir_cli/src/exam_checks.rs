@@ -833,8 +833,43 @@ fn drive(
     Ok((session.world, r.world, seen))
 }
 
+/// Escape and F1 bound to actions act and don't quit; game code quits
+/// through the `Quit` resource; Escape quits a scene that doesn't bind it.
+/// Returns what went wrong, if anything.
+fn escape_keys() -> Result<(), String> {
+    use winit::keyboard::KeyCode;
+    let game_for = |text: &str| -> Result<Game<'static>, String> {
+        let path = temp("escape").join("main.scene");
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        let (content, world) = game::read_scene(&path, 0)?;
+        Ok(Game::new(content, world, None, &[], 60, &[], true))
+    };
+    let mut g = game_for("noir-scene 1\nbind pause Escape\nbind help F1\n[a]\nPosition\n")?;
+    g.key(KeyCode::Escape, true);
+    g.key(KeyCode::F1, true);
+    g.step();
+    let input = g.world.resource::<noir_core::input::Input>().cloned();
+    let acted = input.is_some_and(|i| i.pressed("pause") && i.pressed("help"));
+    if !acted || g.done() {
+        return Err(format!(
+            "with Escape and F1 bound, they must act and not quit (acted {acted}, quit {}).",
+            g.done()
+        ));
+    }
+    g.world.insert_resource(noir_core::input::Quit);
+    if !g.done() {
+        return Err("inserting `Quit` must end the game.".into());
+    }
+    let mut g = game_for("noir-scene 1\n[a]\nPosition\n")?;
+    g.key(KeyCode::Escape, true);
+    if !g.done() {
+        return Err("Escape must quit a scene that doesn't bind it.".into());
+    }
+    Ok(())
+}
+
 /// Held keys steer, a tap is pressed for one frame, and the recorded
-/// inputs replay to the same state.
+/// inputs replay to the same state. Escape and F-keys bind like other keys.
 pub fn keyboard(_: &Ctx, _: &str) -> Outcome {
     let reqs = [
         r#"{"cmd":"hold","key":"Left"}"#,
@@ -853,8 +888,11 @@ pub fn keyboard(_: &Ctx, _: &str) -> Outcome {
     let paddle = scene::find(&live, "paddle").unwrap();
     let x = live.get::<Position>(paddle).unwrap().x;
     let tap = seen.len() == 2 && seen[0].pressed("jump") && !seen[1].held("jump");
+    if let Err(e) = escape_keys() {
+        return fail("", e);
+    }
     let metric = format!(
-        "held Left 30 frames and Right 10: paddle x {x:.1} (expected 140.0); Space tap {}; replay {}",
+        "held Left 30 frames and Right 10: paddle x {x:.1} (expected 140.0); Space tap {}; bound Escape and F1 act without quitting; replay {}",
         if tap { "lasted one frame" } else { "wrong" },
         if live.state_hash() == replayed.state_hash() {
             "matches"

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.96
+
+Games can bind Escape and F1 to F12. A scene that says `bind pause Escape` gets a `pause` action on Escape, so it can open its own pause menu or ask before quitting. Escape still quits a scene that doesn't bind it. Game code ends the game by inserting the new `noir_core::input::Quit` resource. The `input.keyboard` exam item checks all three cases.
+
 ## v0.0.95
 
 3D save games keep their motion. `save_game` now writes the 3D solver's state as well as the 2D one, so a cube saved in mid-fall or mid-tumble keeps its velocity and lands the same way after loading. Before, every 3D body restarted at rest and a loaded game went off course on its first frame. The `scenes.save_game` exam item now also saves a 3D scene mid-fall and checks that it still matches 240 frames on.

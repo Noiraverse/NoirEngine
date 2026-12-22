@@ -79,8 +79,8 @@ fn pad_label(b: gilrs::Button) -> Option<&'static str> {
     })
 }
 
-/// Opens a window and plays until it is closed, Escape is pressed, the
-/// game quits or diverges, or its frame limit is reached.
+/// Opens a window and plays until it is closed, an unbound Escape is
+/// pressed, the game quits or diverges, or its frame limit is reached.
 pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, String> {
     let event_loop = EventLoop::<Incoming>::with_user_event()
         .build()

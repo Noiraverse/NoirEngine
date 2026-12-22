@@ -19,9 +19,9 @@ use crate::components::Velocity;
 use crate::scene::{Fields, SceneComponent};
 use crate::{Component, World};
 
-/// Key names `bind` accepts, besides `A`-`Z` and `0`-`9`. Escape is not
-/// here: it always quits.
-pub const NAMED_KEYS: [&str; 31] = [
+/// Key names `bind` accepts, besides `A`-`Z` and `0`-`9`. Escape quits
+/// unless the scene binds it to an action.
+pub const NAMED_KEYS: [&str; 44] = [
     "Space",
     "Enter",
     "Tab",
@@ -37,6 +37,19 @@ pub const NAMED_KEYS: [&str; 31] = [
     "MouseRight",
     "MouseMiddle",
     "Delete",
+    "Escape",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
     // Gamepad buttons, by position: A is the bottom face button on any pad.
     "PadA",
     "PadB",
@@ -85,6 +98,12 @@ pub fn valid_action(name: &str) -> bool {
 /// saves the bindings to `bindings.txt` beside the scene.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rebind(pub String);
+
+/// A resource game code inserts to end the game, as Escape does when the
+/// scene doesn't bind it: `world.insert_resource(Quit)`. A game that binds
+/// Escape to a pause menu uses this for its "quit" choice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quit;
 
 /// Each action and the keys bound to it, as a scene's `bind` lines give.
 pub type Bindings = Vec<(String, Vec<String>)>;
@@ -311,7 +330,9 @@ mod tests {
         assert_eq!(key_name("space").as_deref(), Some("Space"));
         assert_eq!(key_name("w").as_deref(), Some("W"));
         assert_eq!(key_name("7").as_deref(), Some("7"));
-        assert_eq!(key_name("Escape"), None);
+        assert_eq!(key_name("escape").as_deref(), Some("Escape"));
+        assert_eq!(key_name("f12").as_deref(), Some("F12"));
+        assert_eq!(key_name("F13"), None);
         assert!(valid_action("move_left2") && !valid_action("Left") && !valid_action(""));
         assert_eq!(parse_pointer("pointer:1,nan"), None);
     }
