@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.165
+
+- Small spheres are drawn with fewer triangles: 960 when their radius on screen is under 12 pixels, and 224 under 3 pixels, where it was always about 4,000. Larger ones look exactly as before. In a test full of small spheres, at most about 1 pixel in 2,000 changes by an amount you could notice, and nothing jumps as a sphere comes closer.
+
 ## v0.0.164
 
 - A `Counter` keeps whole numbers exactly past 16,777,216 when Rust code counts with `count` and `set_count`, which now also take an `f64` or a `u32`. Rules in Noira still round past that. Below it, every counter shows, saves and hashes as before.

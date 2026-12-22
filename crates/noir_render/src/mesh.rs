@@ -572,7 +572,15 @@ impl MeshPass {
             });
             self.depth = Some((texture.create_view(&Default::default()), size, samples));
         }
-        for source in &frame.meshes {
+        // Spheres also come with less detail, for small ones on screen.
+        let sphere = MeshSource::Shape("sphere".into());
+        let sphere = frame.meshes.iter().position(|m| *m == sphere);
+        let mut sources: Vec<&MeshSource> = frame.meshes.iter().collect();
+        let coarser = COARSE.map(|(name, _)| MeshSource::Shape(name.into()));
+        if sphere.is_some() {
+            sources.extend(&coarser);
+        }
+        for &source in &sources {
             // shortcut: one file stat per model per frame, and only of the model itself; an edited texture or .bin beside it shows once the model is saved too.
             let now = match source {
                 MeshSource::File(p) => saved(p),
@@ -627,36 +635,51 @@ impl MeshPass {
                 g
             }),
         );
-        // Group instances by mesh and by how they draw, so each group is one draw call per part.
-        let group = |i: &MeshInstance| (i.mesh, i.shadow_only, i.see_through(), i.mirrored());
-        // Usually they already are, and then nothing has to move.
+        // Which of `sources` each instance draws, if that isn't always its own mesh.
         let all = &frame.instances;
-        let mut order: Vec<u32> = Vec::new();
-        if !all.is_sorted_by_key(group) {
-            order.extend(0..all.len() as u32);
-            order.sort_by_key(|&i| group(&all[i as usize]));
-        }
-        let nth = |k: usize| match order.get(k) {
-            Some(&i) => &all[i as usize],
-            None => &all[k],
+        let drawn: Vec<u32> = sphere.map_or(Vec::new(), |sphere| {
+            let radius = radius_on_screen(frame, size[1] as f32);
+            let pick = |i: &MeshInstance| {
+                if i.mesh != sphere {
+                    return i.mesh as u32;
+                }
+                let r = radius(i);
+                let level = COARSE.iter().rposition(|(_, below)| r < *below);
+                level.map_or(sphere, |l| frame.meshes.len() + l) as u32
+            };
+            all.iter().map(pick).collect()
+        });
+        let mesh = |i: usize| drawn.get(i).map_or(all[i].mesh, |m| *m as usize);
+        // Group instances by mesh and by how they draw, so each group is one draw call per part.
+        let group = |i: usize| {
+            let a = &all[i];
+            (mesh(i), a.shadow_only, a.see_through(), a.mirrored())
         };
+        // Usually they already are, and then nothing has to move.
+        let mut order: Vec<u32> = Vec::new();
+        if !(0..all.len()).is_sorted_by_key(group) {
+            order.extend(0..all.len() as u32);
+            order.sort_by_key(|&i| group(i as usize));
+        }
+        let at = |k: usize| order.get(k).map_or(k, |i| *i as usize);
+        let nth = |k: usize| &all[at(k)];
+        let mesh = |k: usize| mesh(at(k));
         let mut runs: Vec<Range<usize>> = Vec::new();
         for k in 0..all.len() {
             match runs.last_mut() {
-                Some(run) if group(nth(k)) == group(nth(run.start)) => run.end = k + 1,
+                Some(run) if group(at(k)) == group(at(run.start)) => run.end = k + 1,
                 _ => runs.push(k..k + 1),
             }
         }
-        let models: Vec<Option<&GpuMesh>> = frame
-            .meshes
+        let models: Vec<Option<&GpuMesh>> = sources
             .iter()
-            .map(|k| self.meshes.get(k)?.1.as_ref())
+            .map(|k| self.meshes.get(*k)?.1.as_ref())
             .collect();
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
         let mut data = std::mem::take(&mut self.data);
         data.clear();
         for run in &runs {
-            let model = models.get(nth(run.start).mesh).copied().flatten();
+            let model = models.get(mesh(run.start)).copied().flatten();
             let skin = model
                 .and_then(|m| Some(&m.skin.as_ref()?.0))
                 .filter(|s| s.joint_count() > 0);
@@ -695,7 +718,7 @@ impl MeshPass {
         let eye = Vec3::from(frame.eye);
         for instances in runs.iter().cloned() {
             let first = nth(instances.start);
-            let Some(m) = models.get(first.mesh).copied().flatten() else {
+            let Some(m) = models.get(mesh(instances.start)).copied().flatten() else {
                 continue;
             };
             if first.shadow_only {
@@ -711,7 +734,7 @@ impl MeshPass {
                 } else {
                     batches.push(Batch {
                         kind: kind(first, m, p, false),
-                        mesh: first.mesh,
+                        mesh: mesh(instances.start),
                         part,
                         instances: instances.start as u32..instances.end as u32,
                     });
@@ -722,19 +745,19 @@ impl MeshPass {
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         let solid = batches.len();
         for (_, k, part) in glass {
-            let (i, at) = (nth(k), data.len() as u32);
-            let Some(m) = models[i.mesh] else {
+            let (i, mesh, at) = (nth(k), mesh(k), data.len() as u32);
+            let Some(m) = models[mesh] else {
                 continue;
             };
             data.push(data[k]);
             let kind = kind(i, m, &m.parts[part], true);
             match batches[solid..].last_mut() {
-                Some(b) if (b.kind, b.mesh, b.part) == (kind, i.mesh, part) => {
+                Some(b) if (b.kind, b.mesh, b.part) == (kind, mesh, part) => {
                     b.instances.end = at + 1;
                 }
                 _ => batches.push(Batch {
                     kind,
-                    mesh: i.mesh,
+                    mesh,
                     part,
                     instances: at..at + 1,
                 }),
@@ -804,9 +827,9 @@ impl MeshPass {
                 pass.set_bind_group(0, group, &[]);
                 pass.set_bind_group(1, &self.joint_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                for runs in runs.chunk_by(|a, b| nth(a.start).mesh == nth(b.start).mesh) {
+                for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
                     let (start, end) = (runs[0].start as u32, runs[runs.len() - 1].end as u32);
-                    if let Some(m) = models.get(nth(runs[0].start).mesh).copied().flatten() {
+                    if let Some(m) = models.get(mesh(runs[0].start)).copied().flatten() {
                         pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
                         m.bind(&mut pass);
                         pass.draw_indexed(0..m.count, 0, start..end);
@@ -1446,6 +1469,35 @@ fn upload(
     }
 }
 
+/// Built-in spheres with fewer triangles, and the radius on screen in pixels
+/// below which each stands in for the full one. There its outline is less
+/// than a tenth of a pixel off.
+const COARSE: [(&str, f32); 2] = [("sphere 16", 12.0), ("sphere 8", 3.0)];
+
+/// Gives how many pixels wide a sphere's radius is, on a screen `height`
+/// pixels high. A stretched one counts as its longest side.
+fn radius_on_screen(frame: &Frame3d, height: f32) -> impl Fn(&MeshInstance) -> f32 {
+    let view_proj = glam::Mat4::from_cols_array_2d(&frame.view_proj);
+    let ahead = view_proj.row(3);
+    let zoom = view_proj.row(1).truncate().length() * height / 2.0;
+    let eye = Vec3::from(frame.eye);
+    move |i| {
+        let [x, y, z, scale] = i.at;
+        let c = Vec3::new(x, y, z);
+        let r = 0.5 * scale.abs() * i.axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+        // What only casts a shadow can be behind the camera.
+        let far = match i.shadow_only {
+            true => c.distance(eye),
+            false => ahead.dot(c.extend(1.0)),
+        };
+        if far > r {
+            r * zoom / (far - r)
+        } else {
+            f32::INFINITY
+        }
+    }
+}
+
 fn load(source: &MeshSource) -> Result<crate::gltf_mesh::Model, String> {
     match source {
         MeshSource::Shape(s) => shape(s)
@@ -1500,8 +1552,13 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
             }
             i.extend([0, 1, 2, 0, 2, 3]);
         }
-        "sphere" => {
-            let (rings, segs) = (32u32, 64u32);
+        "sphere" | "sphere 16" | "sphere 8" => {
+            let rings = match name {
+                "sphere" => 32u32,
+                "sphere 16" => 16,
+                _ => 8,
+            };
+            let segs = rings * 2;
             for r in 0..=rings {
                 let phi = std::f32::consts::PI * r as f32 / rings as f32;
                 for s in 0..=segs {
@@ -1521,7 +1578,13 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                 for s in 0..segs {
                     let a = r * (segs + 1) + s;
                     let b = a + segs + 1;
-                    i.extend([a, b, a + 1, a + 1, b, b + 1]);
+                    // At a pole one of the two has no area.
+                    if r > 0 {
+                        i.extend([a, b, a + 1]);
+                    }
+                    if r + 1 < rings {
+                        i.extend([a + 1, b, b + 1]);
+                    }
                 }
             }
         }
@@ -1538,7 +1601,7 @@ mod tests {
     /// away from the centre.
     #[test]
     fn shapes_wind_outward() {
-        for name in ["cube", "sphere", "plane"] {
+        for name in ["cube", "sphere", "sphere 16", "sphere 8", "plane"] {
             let (v, i) = shape(name).unwrap();
             for t in i.chunks(3) {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|k| v[k as usize].pos);
@@ -1562,9 +1625,7 @@ mod tests {
                     centre
                 };
                 let dot = n[0] * out[0] + n[1] * out[1] + n[2] * out[2];
-                // Sphere poles make zero-area triangles; skip those.
-                let area = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-                assert!(area < 1e-6 || dot > 0.0, "{name} has an inward triangle");
+                assert!(dot > 0.0, "{name} has an inward or empty triangle");
             }
         }
     }
