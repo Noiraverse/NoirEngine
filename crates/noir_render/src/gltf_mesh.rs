@@ -2,9 +2,10 @@
 //! `.glb`) into one triangle mesh: every primitive of every node in the
 //! default scene, with node transforms baked in and each material's base
 //! color and metallic-roughness stored per vertex. The first skin and all
-//! animations are kept for skinned playback. A PNG base color texture is
-//! sampled at each vertex and folded into its color.
+//! animations are kept for skinned playback. Each primitive's PNG or JPEG
+//! base color texture is kept with the run of triangles that uses it.
 
+use std::ops::Range;
 use std::path::Path;
 
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
@@ -132,7 +133,40 @@ fn sample(ch: &Channel, t: f32) -> Vec4 {
 }
 
 /// The model's triangles, and its skeleton and per-vertex joints if it has one.
-pub(crate) type Model = (Vec<Vertex>, Vec<u32>, Option<(Skin, Vec<SkinVertex>)>);
+pub(crate) struct Model {
+    pub(crate) vertices: Vec<Vertex>,
+    pub(crate) indices: Vec<u32>,
+    pub(crate) skin: Option<(Skin, Vec<SkinVertex>)>,
+    /// Runs of vertices and triangles that share a base color texture.
+    pub(crate) parts: Vec<Part>,
+    /// The file's images by glTF index; `None` for one unused or unreadable.
+    pub(crate) images: Vec<Option<Pixels>>,
+}
+
+pub(crate) struct Part {
+    pub(crate) vertices: Range<u32>,
+    pub(crate) indices: Range<u32>,
+    /// Index into [`Model::images`], or `None` for untextured.
+    pub(crate) image: Option<usize>,
+}
+
+impl Model {
+    /// One untextured part, for the built-in shapes.
+    pub(crate) fn plain(vertices: Vec<Vertex>, indices: Vec<u32>) -> Model {
+        let parts = vec![Part {
+            vertices: 0..vertices.len() as u32,
+            indices: 0..indices.len() as u32,
+            image: None,
+        }];
+        Model {
+            vertices,
+            indices,
+            skin: None,
+            parts,
+            images: Vec::new(),
+        }
+    }
+}
 
 pub(crate) fn load(path: &Path) -> Result<Model, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -164,6 +198,7 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
         .or_else(|| doc.scenes().next())
         .ok_or("the file has no scene")?;
     let (mut vertices, mut indices, mut skin_vertices) = (Vec::new(), Vec::new(), Vec::new());
+    let mut parts: Vec<Part> = Vec::new();
     let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((node, parent)) = stack.pop() {
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
@@ -187,14 +222,19 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                 let pbr = prim.material().pbr_metallic_roughness();
                 let [r, g, b, _] = pbr.base_color_factor();
                 let texture = pbr.base_color_texture().and_then(|info| {
-                    let uvs = reader.read_tex_coords(info.tex_coord())?.into_f32();
+                    let uvs: Vec<[f32; 2]> = reader
+                        .read_tex_coords(info.tex_coord())?
+                        .into_f32()
+                        .collect();
                     let image = info.texture().source();
                     let slot = &mut images[image.index()];
-                    let pixels = slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir));
-                    pixels.as_ref().map(|p| (p, uvs.collect::<Vec<_>>()))
+                    slot.get_or_insert_with(|| image_pixels(&image, &buffers, dir))
+                        .as_ref()?;
+                    Some((image.index(), uvs))
                 });
                 let mr = [pbr.metallic_factor(), pbr.roughness_factor()];
                 let base = vertices.len() as u32;
+                let first_index = indices.len() as u32;
                 let joints: Vec<[u32; 4]> = match reader.read_joints(0).filter(|_| skinned) {
                     Some(j) => j.into_u16().map(|j| j.map(u32::from)).collect(),
                     None => vec![[0; 4]; positions.len()],
@@ -207,14 +247,12 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                     vertices.push(Vertex {
                         pos: world_m.transform_point3(Vec3::from(*p)).into(),
                         normal: (normal_m * Vec3::from(*n)).normalize_or_zero().into(),
-                        color: match &texture {
-                            Some((img, uvs)) => {
-                                let t = texel(img, uvs.get(k).copied().unwrap_or_default());
-                                [r * t[0], g * t[1], b * t[2]]
-                            }
-                            None => [r, g, b],
-                        },
+                        color: [r, g, b],
                         mr,
+                        uv: texture
+                            .as_ref()
+                            .and_then(|(_, uvs)| uvs.get(k).copied())
+                            .unwrap_or_default(),
                     });
                     skin_vertices.push(SkinVertex {
                         joints: joints.get(k).copied().unwrap_or_default(),
@@ -225,6 +263,20 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                     Some(i) => indices.extend(i.into_u32().map(|i| base + i)),
                     None => indices.extend(base..base + positions.len() as u32),
                 }
+                let image = texture.map(|(i, _)| i);
+                let (v_end, i_end) = (vertices.len() as u32, indices.len() as u32);
+                match parts.last_mut() {
+                    // Neighbors with the same texture draw as one.
+                    Some(p) if p.image == image => {
+                        p.vertices.end = v_end;
+                        p.indices.end = i_end;
+                    }
+                    _ => parts.push(Part {
+                        vertices: base..v_end,
+                        indices: first_index..i_end,
+                        image,
+                    }),
+                }
             }
         }
         stack.extend(node.children().map(|c| (c, world)));
@@ -234,11 +286,17 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
     }
     let skin =
         read_skin(&doc, &buffers).filter(|_| skin_vertices.iter().any(|s| s.weights != [0.0; 4]));
-    Ok((vertices, indices, skin.map(|s| (s, skin_vertices))))
+    Ok(Model {
+        vertices,
+        indices,
+        skin: skin.map(|s| (s, skin_vertices)),
+        parts,
+        images: images.into_iter().map(Option::flatten).collect(),
+    })
 }
 
 /// Width, height and RGBA bytes.
-type Pixels = (u32, u32, Vec<u8>);
+pub(crate) type Pixels = (u32, u32, Vec<u8>);
 
 /// Required glTF extensions that change nothing we read.
 const SUPPORTED: [&str; 3] = [
@@ -306,7 +364,7 @@ fn percent_decode(uri: &str) -> String {
 }
 
 /// The linear RGB of the texel at `uv`, wrapping like glTF's default sampler.
-fn texel((w, h, rgba): &Pixels, uv: [f32; 2]) -> [f32; 3] {
+pub(crate) fn texel((w, h, rgba): &Pixels, uv: [f32; 2]) -> [f32; 3] {
     let x = ((uv[0].rem_euclid(1.0) * *w as f32) as u32).min(w - 1);
     let y = ((uv[1].rem_euclid(1.0) * *h as f32) as u32).min(h - 1);
     let i = ((y * w + x) * 4) as usize;

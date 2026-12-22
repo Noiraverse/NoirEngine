@@ -99,6 +99,8 @@ pub(crate) struct Vertex {
     pub(crate) color: [f32; 3],
     /// Metallic and roughness, unless the instance sets its own.
     pub(crate) mr: [f32; 2],
+    /// Where the base color texture is sampled.
+    pub(crate) uv: [f32; 2],
 }
 
 /// Skinned models only: the four joints that move a vertex, and how much.
@@ -161,6 +163,8 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
+    /// Index runs and their base color texture; `None` draws with white.
+    parts: Vec<(std::ops::Range<u32>, Option<wgpu::BindGroup>)>,
     skin: Option<(crate::gltf_mesh::Skin, wgpu::Buffer)>,
 }
 
@@ -177,6 +181,10 @@ pub(crate) struct MeshPass {
     joint_rows: u32,
     joint_layout: wgpu::BindGroupLayout,
     joint_group: wgpu::BindGroup,
+    /// Group 2: a mesh part's base color texture and its sampler.
+    texture_layout: wgpu::BindGroupLayout,
+    texture_sampler: wgpu::Sampler,
+    white: wgpu::BindGroup,
     /// Mesh and sky pipelines for the HDR target with 4x MSAA, made when
     /// a scene first asks for post effects.
     hdr_pipelines: Option<([wgpu::RenderPipeline; 2], wgpu::RenderPipeline)>,
@@ -364,9 +372,47 @@ impl MeshPass {
                 },
             ],
         });
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mesh texture"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        // glTF's default sampler: repeat, linear, mipmapped.
+        let texture_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("mesh texture"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let white = texture_group(
+            device,
+            queue,
+            &texture_layout,
+            &texture_sampler,
+            (1, 1, vec![255; 4]),
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
-            bind_group_layouts: &[Some(&layout), Some(&joint_layout)],
+            bind_group_layouts: &[Some(&layout), Some(&joint_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -413,6 +459,9 @@ impl MeshPass {
             joint_rows: 1,
             joint_layout,
             joint_group,
+            texture_layout,
+            texture_sampler,
+            white,
             hdr_pipelines: None,
             shader,
             pipeline_layout,
@@ -484,7 +533,15 @@ impl MeshPass {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
-                    .map(|m| upload(device, m));
+                    .map(|m| {
+                        upload(
+                            device,
+                            queue,
+                            &self.texture_layout,
+                            &self.texture_sampler,
+                            m,
+                        )
+                    });
                 self.meshes.insert(source.clone(), mesh);
             }
         }
@@ -614,7 +671,7 @@ impl MeshPass {
                 });
                 pass.set_bind_group(0, group, &[]);
                 pass.set_bind_group(1, &self.joint_group, &[]);
-                self.draw_instances(&mut pass, frame, &order, &self.shadow_pipeline);
+                self.draw_instances(&mut pass, frame, &order, &self.shadow_pipeline, false);
             }
         }
 
@@ -648,6 +705,7 @@ impl MeshPass {
         });
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &self.joint_group, &[]);
+        pass.set_bind_group(2, &self.white, &[]);
         let (mesh, sky) = match (&self.hdr_pipelines, resolve) {
             (Some((m, s)), Some(_)) => (m, s),
             _ => (&self.pipeline, &self.sky_pipeline),
@@ -656,7 +714,7 @@ impl MeshPass {
             pass.set_pipeline(sky);
             pass.draw(0..3, 0..1);
         }
-        self.draw_instances(&mut pass, frame, &order, mesh);
+        self.draw_instances(&mut pass, frame, &order, mesh, true);
     }
 
     /// Loads a new sky image and rebinds it, and recomputes the sky's light
@@ -715,13 +773,15 @@ impl MeshPass {
         }
     }
 
-    /// One draw call per mesh, over the instance buffer sorted by mesh.
+    /// One draw call per mesh, or with `textured` one per textured part,
+    /// over the instance buffer sorted by mesh.
     fn draw_instances(
         &self,
         pass: &mut wgpu::RenderPass,
         frame: &Frame3d,
         order: &[&MeshInstance],
         pipelines: &[wgpu::RenderPipeline; 2],
+        textured: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut current = None;
@@ -740,7 +800,15 @@ impl MeshPass {
                 }
                 pass.set_vertex_buffer(0, m.vertices.slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
+                let instances = start as u32..end as u32;
+                if textured {
+                    for (range, group) in &m.parts {
+                        pass.set_bind_group(2, group.as_ref().unwrap_or(&self.white), &[]);
+                        pass.draw_indexed(range.clone(), 0, instances.clone());
+                    }
+                } else {
+                    pass.draw_indexed(0..m.count, 0, instances);
+                }
             }
             start = end;
         }
@@ -831,8 +899,9 @@ fn scene_pipelines(
     (mesh, sky)
 }
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 7 => Float32x3, 8 => Float32x2];
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x3, 7 => Float32x3, 8 => Float32x2, 11 => Float32x2
+];
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
@@ -975,9 +1044,136 @@ fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     })
 }
 
-fn upload(device: &wgpu::Device, (vertices, indices, skin): crate::gltf_mesh::Model) -> GpuMesh {
+/// A base color texture with its mip chain, bound with `sampler`. Levels
+/// over the device's size limit are left out.
+fn texture_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    image: crate::gltf_mesh::Pixels,
+) -> wgpu::BindGroup {
+    let max = device.limits().max_texture_dimension_2d;
+    let levels: Vec<_> = mips(image)
+        .into_iter()
+        .skip_while(|(w, h, _)| *w > max || *h > max)
+        .collect();
+    let (w, h, _) = levels[0];
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("mesh texture"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, (w, h, px)) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            px,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(*h),
+            },
+            wgpu::Extent3d {
+                width: *w,
+                height: *h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("mesh texture"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(
+                    &texture.create_view(&Default::default()),
+                ),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// The image and each half-size level below it, down to 1x1.
+// shortcut: averages the sRGB bytes rather than linear light, so distant texture detail comes out slightly dark; average in linear if that shows.
+fn mips(image: crate::gltf_mesh::Pixels) -> Vec<crate::gltf_mesh::Pixels> {
+    let mut out = vec![image];
+    loop {
+        let (w, h, px) = out.last().unwrap();
+        let (w, h) = (*w, *h);
+        if w == 1 && h == 1 {
+            return out;
+        }
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let sum: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .map(|(dx, dy)| {
+                            let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                            u32::from(px[((sy * w + sx) * 4 + c) as usize])
+                        })
+                        .sum();
+                    next[((y * nw + x) * 4 + c) as usize] = (sum / 4) as u8;
+                }
+            }
+        }
+        out.push((nw, nh, next));
+    }
+}
+
+fn upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    model: crate::gltf_mesh::Model,
+) -> GpuMesh {
     use wgpu::util::DeviceExt;
+    let crate::gltf_mesh::Model {
+        vertices,
+        indices,
+        skin,
+        parts,
+        mut images,
+    } = model;
+    // Each image is uploaded once, however many parts use it.
+    let mut groups: HashMap<usize, wgpu::BindGroup> = HashMap::new();
+    let parts = parts
+        .into_iter()
+        .map(|p| {
+            let group = p.image.and_then(|i| {
+                if let Some(img) = images.get_mut(i).and_then(Option::take) {
+                    groups.insert(i, texture_group(device, queue, layout, sampler, img));
+                }
+                groups.get(&i).cloned()
+            });
+            (p.indices, group)
+        })
+        .collect();
     GpuMesh {
+        parts,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&vertices),
@@ -1003,7 +1199,7 @@ fn upload(device: &wgpu::Device, (vertices, indices, skin): crate::gltf_mesh::Mo
 fn load(source: &MeshSource) -> Result<crate::gltf_mesh::Model, String> {
     match source {
         MeshSource::Shape(s) => shape(s)
-            .map(|(v, i)| (v, i, None))
+            .map(|(v, i)| crate::gltf_mesh::Model::plain(v, i))
             .ok_or_else(|| format!("no built-in shape `{s}`; use cube, sphere or plane")),
         MeshSource::File(p) => crate::gltf_mesh::load(p),
     }
@@ -1034,6 +1230,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         normal: n,
                         color: [1.0; 3],
                         mr: [0.0, 1.0],
+                        uv: [0.0; 2],
                     });
                 }
                 i.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -1046,6 +1243,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     normal: [0.0, 1.0, 0.0],
                     color: [1.0; 3],
                     mr: [0.0, 1.0],
+                    uv: [0.0; 2],
                 });
             }
             i.extend([0, 1, 2, 0, 2, 3]);
@@ -1062,6 +1260,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         normal: n,
                         color: [1.0; 3],
                         mr: [0.0, 1.0],
+                        uv: [0.0; 2],
                     });
                 }
             }

@@ -5175,6 +5175,27 @@ pub fn gpu_loss(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// The share of lit pixels whose right-hand neighbor differs sharply:
+/// texture detail drawn per pixel, which colors blended between
+/// vertices don't have.
+fn edge_share(px: &[u8], width: usize) -> f32 {
+    let (mut lit, mut edges) = (0, 0);
+    for row in px.chunks(width * 4) {
+        for pair in row.chunks(4).collect::<Vec<_>>().windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if a[..3].iter().all(|c| *c <= 8) || b[..3].iter().all(|c| *c <= 8) {
+                continue;
+            }
+            lit += 1;
+            let d: i32 = (0..3)
+                .map(|i| (i32::from(a[i]) - i32::from(b[i])).abs())
+                .sum();
+            edges += usize::from(d > 90);
+        }
+    }
+    edges as f32 / lit.max(1) as f32
+}
+
 /// Khronos glTF sample models the check loads, from
 /// `tools/fetch-gltf-samples.sh`.
 const GLTF_SAMPLES: [&str; 7] = [
@@ -5190,7 +5211,9 @@ const GLTF_SAMPLES: [&str; 7] = [
 /// Loads each Khronos sample model, then draws it framed by its bounds:
 /// it must cover at least 1% of the frame. The Duck's texture must turn
 /// it yellow, which shows textures are read, and CesiumMan and the
-/// DamagedHelmet must lose their white, which shows JPEGs are. A Draco-compressed box must
+/// DamagedHelmet must lose their white, which shows JPEGs are. The
+/// 12-triangle BoxTextured must show its logo's sharp edges, which only
+/// per-pixel sampling draws. A Draco-compressed box must
 /// fail with an error naming the extension.
 pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
     let root = ctx.games.parent().unwrap_or(Path::new("."));
@@ -5263,6 +5286,13 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
                 share * 100.0
             ));
             continue;
+        }
+        // 12 triangles: only a texture sampled per pixel shows its logo's edges.
+        if name == "BoxTextured" && edge_share(&px, 320) < 0.02 {
+            wrong.push(format!(
+                "BoxTextured shows no texture detail (edge share {:.3}), so textures aren't sampled per pixel",
+                edge_share(&px, 320)
+            ));
         }
         // Their base color textures are JPEGs; untextured they'd stay white.
         if matches!(name, "CesiumMan" | "DamagedHelmet") && sum.color.iter().any(|c| *c > 0.9) {

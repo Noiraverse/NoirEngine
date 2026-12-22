@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.89
+
+glTF base color textures are sampled per pixel, with mipmaps, instead of once per vertex. A low-poly model such as the 12-triangle BoxTextured now shows its whole texture rather than a blur of corner colors. Each run of triangles that shares a texture draws with it, and textures too big for the GPU start at the first mip level that fits. The glTF exam item checks that BoxTextured shows its logo's edges.
+
 ## v0.0.88
 
 glTF models read JPEG base color textures as well as PNG ones, so CesiumMan and the DamagedHelmet draw in their own colors. The decoder is zune-jpeg.

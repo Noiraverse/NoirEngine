@@ -37,6 +37,9 @@ struct Globals {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 @group(0) @binding(3) var sky_image: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
+// The mesh part's base color texture; white for untextured parts.
+@group(2) @binding(0) var base_tex: texture_2d<f32>;
+@group(2) @binding(1) var base_sampler: sampler;
 
 const PI: f32 = 3.14159265;
 
@@ -114,6 +117,7 @@ struct Out {
     @location(1) color: vec4<f32>,
     @location(2) world: vec3<f32>,
     @location(3) mr: vec2<f32>,
+    @location(4) uv: vec2<f32>,
 };
 
 @vertex
@@ -137,6 +141,7 @@ fn vertex(v: In, sk: mat4x4<f32>) -> Out {
     out.color = vec4<f32>(v.color.rgb * v.tint, v.color.a);
     out.world = world;
     out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));
+    out.uv = v.uv;
     return out;
 }
 
@@ -165,7 +170,7 @@ fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, f0: vec3<f32>, c_diff: vec3<f3
 fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let n = normalize(v.normal);
     let view = normalize(g.eye.xyz - v.world);
-    let base = v.color.rgb;
+    let base = v.color.rgb * textureSample(base_tex, base_sampler, v.uv).rgb;
     let metallic = clamp(v.mr.x, 0.0, 1.0);
     let rough = clamp(v.mr.y, 0.03, 1.0);
     let a = rough * rough;

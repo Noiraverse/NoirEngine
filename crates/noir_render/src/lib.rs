@@ -47,7 +47,17 @@ pub struct ModelSummary {
 /// Loads a glTF model the way `Mesh file=` does and sums it up. The error
 /// says why the file can't be drawn.
 pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
-    let (vertices, indices, skin) = gltf_mesh::load(path)?;
+    let model = gltf_mesh::load(path)?;
+    let (vertices, indices, skin) = (&model.vertices, &model.indices, &model.skin);
+    // Each vertex's texel, so the mean color includes the textures.
+    let mut texels = vec![[1.0; 3]; vertices.len()];
+    for p in &model.parts {
+        if let Some(img) = p.image.and_then(|i| model.images[i].as_ref()) {
+            for k in p.vertices.clone() {
+                texels[k as usize] = gltf_mesh::texel(img, vertices[k as usize].uv);
+            }
+        }
+    }
     // A skinned model is measured in its rest pose, as it is drawn.
     let mut palette = Vec::new();
     if let Some((s, _)) = &skin {
@@ -57,7 +67,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
     let mut max = [f32::MIN; 3];
     let mut color = [0.0; 3];
     for (k, v) in vertices.iter().enumerate() {
-        let pos = match &skin {
+        let pos = match skin {
             Some((_, sv)) if !palette.is_empty() => {
                 let sv = sv[k];
                 let p = glam::Vec4::from((glam::Vec3::from(v.pos), 1.0));
@@ -75,7 +85,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
         for i in 0..3 {
             min[i] = min[i].min(pos[i]);
             max[i] = max[i].max(pos[i]);
-            color[i] += v.color[i] / vertices.len() as f32;
+            color[i] += v.color[i] * texels[k][i] / vertices.len() as f32;
         }
     }
     Ok(ModelSummary {
