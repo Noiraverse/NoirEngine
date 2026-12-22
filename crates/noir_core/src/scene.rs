@@ -29,7 +29,7 @@ use std::fmt;
 use crate::components::{Name, Position, Sprite, Text, Velocity};
 use crate::fields::{self, FieldData, Schema};
 use crate::storage::slots;
-use crate::{Component, Entity, FIXED_DT, World};
+use crate::{Amount, Component, Entity, FIXED_DT, World};
 
 /// First line of every scene file.
 pub const HEADER: &str = "noir-scene 1";
@@ -111,6 +111,19 @@ impl Fields {
                 .ok_or_else(|| format!("`{key}` must be a number, got `{v}`.")),
             None => default.ok_or_else(|| format!("missing `{key}=`.")),
         }
+    }
+
+    /// A number that counts exactly, or `default` when it's missing.
+    pub fn amount(&mut self, key: &str, default: Amount) -> Result<Amount, String> {
+        let any = self.any_number;
+        let Some(v) = self.take(key) else {
+            return Ok(default);
+        };
+        v.parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite() || any)
+            .map(Amount::from)
+            .ok_or_else(|| format!("`{key}` must be a number, got `{v}`."))
     }
 
     /// An sRGB color, `#rrggbb` or `#rrggbbaa`.
@@ -275,6 +288,11 @@ impl<T: FieldValue> IntoField<T> for T {
         self
     }
 }
+impl IntoField<Amount> for f32 {
+    fn into_field(self) -> Amount {
+        self.into()
+    }
+}
 impl IntoField<String> for &str {
     fn into_field(self) -> String {
         self.to_string()
@@ -314,7 +332,7 @@ macro_rules! typed_fields {
 }
 
 /// Declares a component that scene files can use, with a default for each
-/// field. Field types: `f32`, `u32`, `bool`, `String`.
+/// field. Field types: `f32`, `u32`, `bool`, `String`, [`Amount`](crate::Amount).
 ///
 /// ```
 /// noir_core::scene_component! {

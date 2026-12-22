@@ -21,7 +21,7 @@ use noir_core::components::{Position, Text, Velocity};
 use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
-use noir_core::{Component, Entity, FIXED_DT, World, scene_component};
+use noir_core::{Amount, Component, Entity, FIXED_DT, World, scene_component};
 
 use crate::{Body, BodyKind, Collider, Contacts, Shape};
 
@@ -68,9 +68,9 @@ scene_component! {
     /// [`Bouncer`] stops: the game is over. A change that would step past
     /// `end_at`, up or down, stops on it.
     pub struct Counter {
-        value: f32 = 0.0,
+        value: Amount = 0.0,
         label: String = "",
-        end_at: f32 = -1.0,
+        end_at: Amount = -1.0,
         end_text: String = "",
     }
 }
@@ -345,9 +345,10 @@ fn score(world: &mut World, s: &Scorer) {
 
 /// Adds `n` to the [`Counter`] with scene id `id`, updates its text, and
 /// returns the new value (`None` if there is no such counter). The value
-/// stops at `end_at` rather than passing it.
-pub fn count(world: &mut World, id: &str, n: f32) -> Option<f32> {
-    let v = world.get::<Counter>(find(world, id)?)?.value + n;
+/// stops at `end_at` rather than passing it. Whole numbers count exactly far
+/// past 16,777,216, where the `f32` returned here starts to round.
+pub fn count(world: &mut World, id: &str, n: impl Into<Amount>) -> Option<f32> {
+    let v = world.get::<Counter>(find(world, id)?)?.value + n.into();
     set_count(world, id, v)
 }
 
@@ -408,7 +409,8 @@ pub fn serve(world: &mut World, speed: f32, x: f32, y: f32) {
 }
 
 /// Sets the [`Counter`] with scene id `id` to `value` and updates its text.
-pub fn set_count(world: &mut World, id: &str, value: f32) -> Option<f32> {
+pub fn set_count(world: &mut World, id: &str, value: impl Into<Amount>) -> Option<f32> {
+    let value = value.into();
     let e = find(world, id)?;
     let mut c = world.get::<Counter>(e).cloned()?;
     let passed =
@@ -428,7 +430,7 @@ pub fn set_count(world: &mut World, id: &str, value: f32) -> Option<f32> {
         t.text = text;
     }
     world.insert(e, c);
-    Some(value)
+    Some(value.into())
 }
 
 fn ended(world: &World, e: Entity) -> bool {
@@ -524,6 +526,34 @@ mod tests {
         let edge = aim(&w, pad, &p, Position { x: 20.0, y: -5.0 }).unwrap();
         assert!(edge[0] > 0.8 && edge[1] < 0.0, "{edge:?}");
         w.despawn(pad);
+    }
+
+    #[test]
+    fn a_counter_counts_past_what_an_f32_holds() {
+        let mut w = scene(
+            "noir-scene 1\n[score]\nText text=\"\"\nCounter value=16777215 label=\"SCORE \" end_at=16777219 end_text=WON\n",
+        );
+        let text = |w: &World| {
+            w.get::<Text>(find(w, "score").unwrap())
+                .unwrap()
+                .text
+                .clone()
+        };
+        for shown in ["SCORE 16777216", "SCORE 16777217", "SCORE 16777218"] {
+            count(&mut w, "score", 1.0_f32);
+            assert_eq!(text(&w), shown);
+            assert!(!game_over(&w));
+        }
+        let mut r = Registry::new();
+        crate::register(&mut r);
+        let saved = r.keep(&w, find(&w, "score").unwrap()).components;
+        assert!(format!("{saved:?}").contains("16777218"), "{saved:?}");
+        // One too many stops on the end.
+        count(&mut w, "score", 2_u32);
+        assert_eq!(text(&w), "WON");
+        assert!(game_over(&w));
+        assert_eq!(set_count(&mut w, "score", 0.1_f64), Some(0.1));
+        assert_eq!(text(&w), "SCORE 0.1");
     }
 
     #[test]

@@ -37,6 +37,7 @@
 
 #![deny(missing_docs)]
 
+mod amount;
 pub mod attach;
 pub mod audio;
 pub mod components;
@@ -64,6 +65,8 @@ pub mod fields;
 /// The math functions behind [`math`], for code that `noir export` generates.
 #[doc(hidden)]
 pub use libm;
+
+pub use amount::Amount;
 pub use rng::Rng;
 pub use schedule::{FIXED_DT, Profile, Schedule, System, Timing};
 pub use world::{Component, Entity, Slots, View, World};

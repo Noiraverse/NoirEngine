@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.164
+
+- A `Counter` keeps whole numbers exactly past 16,777,216 when Rust code counts with `count` and `set_count`, which now also take an `f64` or a `u32`. Rules in Noira still round past that. Below it, every counter shows, saves and hashes as before.
+- For Rust code that reads a `Counter`: `value` and `end_at` are now an `Amount`. Compare it with an `f32` as before, or turn it into a number with `f32::from(counter.value)`.
+- Noira is now 0.0.21, which makes compiled rules that search for things nearby faster.
+
 ## v0.0.163
 
 - The benchmark of Noira against Rust now has better Rust versions, and its results are corrected. On a Windows PC with 10,000 enemies, Noira's rules are about 7 times faster than ordinary Rust in one game and 1.6 times faster in the other. Rust tuned by hand is the fastest in both. The page said before that Noira was 5 to 20 times faster than ordinary Rust and level with tuned Rust.

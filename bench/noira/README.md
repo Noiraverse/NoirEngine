@@ -19,12 +19,12 @@ Milliseconds a frame for the rules alone. Lower is better.
 |---|---|---|---|---|
 | chase | Windows PC | 0.007 | 0.05 | 0.005 |
 | horde | Windows PC | 0.20 | 0.32 | 0.14 |
-| chase | Linux cloud machine | 0.013 | 0.091 | 0.010 |
-| horde | Linux cloud machine | 0.426 | 0.649 | 0.281 |
+| chase | Linux cloud machine | 0.013 | 0.096 | 0.010 |
+| horde | Linux cloud machine | 0.308 | 0.653 | 0.291 |
 
-Noira is about 7 times faster than ordinary Rust in chase, and about 1.6 times faster in horde. Tuned Rust is the fastest in both.
+Noira is about 7 times faster than ordinary Rust in chase, and about 2 times faster in horde (1.6 with Noira 0.0.18). Tuned Rust is the fastest in both.
 
-The Linux numbers are the median of 7 rounds of 600 frames on a shared machine whose speed changes over the day. The gaps were larger than the spread between rounds.
+The Linux numbers are with Noira 0.0.21, the median of 5 rounds of 600 frames on a shared machine whose speed changes over the day. The PC's are with Noira 0.0.18, whose search for nearby things was slower. That search takes most of the time in horde, where 0.0.18 took 0.426 on the Linux machine.
 
 The first version of this page said that Noira was 5 to 20 times faster than ordinary Rust and level with tuned Rust. The Rust versions could be written better, and these are the better ones.
 

@@ -50,7 +50,7 @@ fn fight(world: &mut World) {
     let Some(cam_e) = find(world, "camera") else {
         return;
     };
-    let value = |id| Some(world.get::<Counter>(find(world, id)?)?.value);
+    let value = |id| Some(f32::from(world.get::<Counter>(find(world, id)?)?.value));
     let (Some(hp), Some(left)) = (value("health"), value("left")) else {
         return;
     };
