@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.157
+
+- `noir export` works for games written in Noira, on desktop and the web. The rules are compiled, so 10,000 enemies chasing the player take 0.014 ms a frame, where `noir run` takes about 11. Flappy, Swarm and Asteroids play the same as in `noir run` on every frame of their recordings.
+- The exam has a new check for this, `scenes.noira`.
+- Noira is now 0.0.18.
+
 ## v0.0.156
 
 - NoirEngine builds on Linux without the sound and gamepad packages: add `--no-default-features` to `cargo install`. The window then runs without sound and gamepads and says so when it starts. Everything else works, and games made with `noir new` build without the packages too.

@@ -1248,8 +1248,14 @@ fn compiled_rules(game: &Path) -> std::io::Result<String> {
     if !game.join(noir_rules::FILE).is_file() {
         return Ok(String::new());
     }
-    let (_, world) = game::read_scene(game, 0).map_err(std::io::Error::other)?;
-    noir_rules::compile(&world).map_err(std::io::Error::other)
+    let rules = game::read_scene(game, 0).and_then(|(_, world)| noir_rules::compile(&world));
+    rules.map_err(|mut e| {
+        // Only the game's own build knows what its Rust code registers.
+        if game.join("src/main.rs").is_file() && e.contains("component") {
+            e += " A game with a main.noira can't be exported if its scene or rules use a component added in Rust. Declare it in main.noira instead.";
+        }
+        std::io::Error::other(e)
+    })
 }
 
 /// Builds a game with a `main.noira` for this computer and returns the

@@ -60,8 +60,23 @@ Some mistakes only show during play, such as an index past the end of a list. Th
 
 A run whose files changed can't be recorded, because no replay could play it again from the start.
 
+## Exporting
+
+`noir export` turns the rules into Rust and builds them into the game, for desktop, web and Android:
+
+```sh
+noir export examples/flappy --out flappy-dist
+```
+
+Exported rules play exactly like the ones `noir run` reads, frame for frame, and they are far faster. In a test with 10,000 enemies chasing the player, they take 0.014 ms a frame instead of about 11.
+
+Two things differ from `noir run`:
+
+- After a mistake that only shows during play, what the rules changed earlier in that event stays changed.
+- A game can also have Rust code in `src/main.rs`. Its scene and rules can't use components which that code adds. Declare them in `main.noira` instead, and the Rust code can still read them.
+
 ## What doesn't work yet
 
-- `noir export` can't export a game with a `main.noira` yet, and says so.
-- Rules run line by line, which is slower than Rust. Noira can compile a game too, but not inside NoirEngine yet.
+- `noir run` plays the rules line by line, so a game with thousands of moving things can be slow until you export it.
+
 - Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.

@@ -457,6 +457,60 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
     }
 }
 
+/// Each example with a `main.noira`, and the exam game in Rust that it copies.
+pub const NOIRA_GAMES: [(&str, &str); 3] = [
+    ("flappy", "flappy"),
+    ("swarm", "invaders"),
+    ("asteroids", "asteroids"),
+];
+
+/// Exports the games in Noira, whose rules are then compiled, and plays the
+/// recording of the same game in Rust with each.
+pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
+    let Ok(noir) = std::env::current_exe() else {
+        return fail("", "cannot find the noir binary");
+    };
+    let root = match ctx.games.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let mut checkpoints = 0;
+    for (example, game) in NOIRA_GAMES {
+        let out = temp(&format!("noira-{example}"));
+        let played = (|| {
+            let run = |c: &mut Command| {
+                let o = c.output().map_err(|e| e.to_string())?;
+                // Events, checkpoints among them, go to the error stream.
+                let text = String::from_utf8_lossy(&o.stderr).into_owned();
+                if o.status.success() {
+                    Ok(text)
+                } else {
+                    Err(text)
+                }
+            };
+            let from = root.join("examples").join(example);
+            let mut export = Command::new(&noir);
+            run(export.arg("export").arg(&from).arg("--out").arg(&out))?;
+            let replay = root.join("games").join(game).join("exam.replay");
+            let replay = replay.canonicalize().map_err(|e| e.to_string())?;
+            let exe = out.join(format!("{example}{}", std::env::consts::EXE_SUFFIX));
+            let args = ["run", "--headless", "--replay"];
+            run(Command::new(exe).args(args).arg(replay).current_dir(&out))
+        })();
+        let _ = std::fs::remove_dir_all(&out);
+        match played {
+            Ok(text) => checkpoints += text.matches("\"event\":\"checkpoint\"").count(),
+            Err(e) => return fail("", format!("{example}: {}", e.trim())),
+        }
+    }
+    let games = NOIRA_GAMES.len();
+    let metric = format!("{games} games, {checkpoints} state hashes");
+    if checkpoints < 30 {
+        return fail(metric, "the recordings should have more checkpoints.");
+    }
+    pass(metric)
+}
+
 /// Exports a copy of `game` with an image, a sound and a level in nested
 /// folders, then runs the export from another folder. The exam games have
 /// no asset folders, so without this an export that copied none passed (TOOLS-11).

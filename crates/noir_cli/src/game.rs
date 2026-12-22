@@ -1715,11 +1715,7 @@ mod tests {
     #[test]
     fn games_in_noira_match_the_recordings_of_the_rust_ones() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for (example, game) in [
-            ("flappy", "flappy"),
-            ("swarm", "invaders"),
-            ("asteroids", "asteroids"),
-        ] {
+        for (example, game) in crate::exam_checks::NOIRA_GAMES {
             let text =
                 std::fs::read_to_string(root.join(format!("games/{game}/exam.replay"))).unwrap();
             let r = noir_core::replay::Replay::parse(&text).unwrap();

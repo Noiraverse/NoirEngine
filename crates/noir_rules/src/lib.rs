@@ -124,10 +124,7 @@ pub fn compile(world: &World) -> Result<String, String> {
     let p = world
         .resource::<Program>()
         .ok_or_else(|| format!("this game has no {FILE}."))?;
-    // shortcut: Noira can't write this module yet, so it comes from a file; call Noira's own function once it has one.
-    let file = std::env::var("NOIR_RULES_BODY")
-        .map_err(|_| format!("a game with a {FILE} can't be exported yet. `noir run` plays it."))?;
-    let body = std::fs::read_to_string(&file).map_err(|e| format!("cannot read `{file}`: {e}."))?;
+    let body = noira::compile_module(&p.rules).map_err(|e| format!("{FILE}:{e}"))?;
     Ok(module::wrap(&body, &p.registry))
 }
 

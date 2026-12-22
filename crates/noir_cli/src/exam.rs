@@ -338,6 +338,11 @@ fn items() -> Vec<Item> {
             checks::save_game,
         ),
         (
+            "scenes.noira",
+            "Games in Noira, exported with compiled rules, match the recordings of the Rust ones",
+            checks::noira_exports,
+        ),
+        (
             "agent.mcp",
             "`noir mcp` does the MCP handshake and lists its tools",
             checks::mcp,
