@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.160
+
+- Scenes with many separate 3D meshes take less time to prepare. For 100,000 cubes, listing them takes about 4 ms where it took 15, and handing them to the graphics card about 7 where it took 11, measured on a cloud machine without a graphics card. The gain depends on the processor. The picture is the same as before.
+- The renderer's own drawing tests run one at a time, because one of them crashed once on Windows.
+
 ## v0.0.159
 
 - A benchmark of Noira against Rust in the engine, in `bench/noira`: two games with 10,000 enemies, each written in Noira, in ordinary Rust and in tuned Rust. All three end in the same state. The Noira rules take about as long as the tuned Rust ones, and 5 to 20 times less than the ordinary ones. `python tools/bench_noira.py` runs it.

@@ -4,8 +4,14 @@
 //! GPUs and drivers, so these tests compare renders with each other rather
 //! than with a hash pinned in the source.
 
+use std::sync::{Mutex, PoisonError};
+
 use noir_core::sample;
 use noir_render::{Offscreen, pixel_hash, sample_frame};
+
+/// Held by a test while it has a GPU device open, as in `scenes.rs`. This file
+/// crashed once in CI on Windows with a device open in each test at once.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn offscreen() -> Option<Offscreen> {
     match Offscreen::new(640, 360) {
@@ -20,6 +26,7 @@ fn offscreen() -> Option<Offscreen> {
 
 #[test]
 fn sample_frame_renders_boxes_on_the_background() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(mut o) = offscreen() else { return };
     let world = sample::run(42, 60);
     let px = o.render(&sample_frame(&world)).unwrap();
@@ -40,6 +47,7 @@ fn sample_frame_renders_boxes_on_the_background() {
 
 #[test]
 fn same_state_gives_same_pixels() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(mut o) = offscreen() else { return };
     let frame = sample_frame(&sample::run(7, 30));
     let a = pixel_hash(&o.render(&frame).unwrap());

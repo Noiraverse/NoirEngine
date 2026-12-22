@@ -2,6 +2,7 @@
 //! a sun with cascaded shadow maps, and point and spot lights.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 
 use bytemuck::{Pod, Zeroable};
@@ -203,7 +204,7 @@ struct Batch {
     kind: Kind,
     mesh: usize,
     part: usize,
-    instances: std::ops::Range<u32>,
+    instances: Range<u32>,
 }
 
 /// When a file was last saved; `None` for a built-in shape or a missing file.
@@ -250,6 +251,8 @@ pub(crate) struct MeshPass {
     group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: u64,
+    /// Last frame's instance data, kept so each frame reuses the memory.
+    data: Vec<Instance>,
     /// Every mesh read so far, and when its file was saved.
     meshes: HashMap<MeshSource, (Saved, Option<GpuMesh>)>,
     /// The depth buffer, with the size and sample count it was made for.
@@ -518,6 +521,7 @@ impl MeshPass {
             group,
             instances: instance_buffer(device, 256),
             capacity: 256,
+            data: Vec::new(),
             meshes: HashMap::new(),
             depth: None,
         }
@@ -625,35 +629,48 @@ impl MeshPass {
         );
         // Group instances by mesh and by how they draw, so each group is one draw call per part.
         let group = |i: &MeshInstance| (i.mesh, i.shadow_only, i.see_through(), i.mirrored());
-        let mut order: Vec<&MeshInstance> = frame.instances.iter().collect();
-        order.sort_by_key(|i| group(i));
+        // Usually they already are, and then nothing has to move.
+        let all = &frame.instances;
+        let mut order: Vec<u32> = Vec::new();
+        if !all.is_sorted_by_key(group) {
+            order.extend(0..all.len() as u32);
+            order.sort_by_key(|&i| group(&all[i as usize]));
+        }
+        let nth = |k: usize| match order.get(k) {
+            Some(&i) => &all[i as usize],
+            None => &all[k],
+        };
+        let mut runs: Vec<Range<usize>> = Vec::new();
+        for k in 0..all.len() {
+            match runs.last_mut() {
+                Some(run) if group(nth(k)) == group(nth(run.start)) => run.end = k + 1,
+                _ => runs.push(k..k + 1),
+            }
+        }
         let models: Vec<Option<&GpuMesh>> = frame
             .meshes
             .iter()
             .map(|k| self.meshes.get(k)?.1.as_ref())
             .collect();
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
-        let mut data: Vec<Instance> = order
-            .iter()
-            .map(|i| {
-                let pose = frame.poses.get(i.pose as usize);
-                let skin = models
-                    .get(i.mesh)
-                    .copied()
-                    .flatten()
-                    .and_then(|m| Some(&m.skin.as_ref()?.0));
+        let mut data = std::mem::take(&mut self.data);
+        data.clear();
+        for run in &runs {
+            let model = models.get(nth(run.start).mesh).copied().flatten();
+            let skin = model
+                .and_then(|m| Some(&m.skin.as_ref()?.0))
+                .filter(|s| s.joint_count() > 0);
+            data.extend(run.clone().map(|k| {
+                let i = nth(k);
                 // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
-                let joint_base = match (skin, pose) {
-                    (Some(skin), pose) if skin.joint_count() > 0 => {
-                        let base = palette.len() as u32;
-                        match pose {
-                            Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
-                            None => skin.rest_pose(&mut palette),
-                        }
-                        base
+                let joint_base = skin.map_or(u32::MAX, |skin| {
+                    let base = palette.len() as u32;
+                    match frame.poses.get(i.pose as usize) {
+                        Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
+                        None => skin.rest_pose(&mut palette),
                     }
-                    _ => u32::MAX,
-                };
+                    base
+                });
                 Instance {
                     at: i.at,
                     axes: i.axes,
@@ -662,8 +679,8 @@ impl MeshPass {
                     pbr: i.pbr,
                     joint_base,
                 }
-            })
-            .collect();
+            }));
+        }
         let kind = |i: &MeshInstance, m: &GpuMesh, p: &GpuPart, blend| Kind {
             skinned: m.skin.is_some(),
             mirrored: i.mirrored(),
@@ -676,10 +693,8 @@ impl MeshPass {
         // Then see-through ones from the farthest to the nearest: distance, instance, part.
         let mut glass: Vec<(f32, usize, usize)> = Vec::new();
         let eye = Vec3::from(frame.eye);
-        let mut start = 0;
-        for run in order.chunk_by(|a, b| group(a) == group(b)) {
-            let (first, instances) = (run[0], start..start + run.len());
-            start = instances.end;
+        for instances in runs.iter().cloned() {
+            let first = nth(instances.start);
             let Some(m) = models.get(first.mesh).copied().flatten() else {
                 continue;
             };
@@ -691,7 +706,7 @@ impl MeshPass {
                     glass.extend(
                         instances
                             .clone()
-                            .map(|k| (order[k].place(p.center).distance_squared(eye), k, part)),
+                            .map(|k| (nth(k).place(p.center).distance_squared(eye), k, part)),
                     );
                 } else {
                     batches.push(Batch {
@@ -707,7 +722,7 @@ impl MeshPass {
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         let solid = batches.len();
         for (_, k, part) in glass {
-            let (i, at) = (order[k], data.len() as u32);
+            let (i, at) = (nth(k), data.len() as u32);
             let Some(m) = models[i.mesh] else {
                 continue;
             };
@@ -789,15 +804,13 @@ impl MeshPass {
                 pass.set_bind_group(0, group, &[]);
                 pass.set_bind_group(1, &self.joint_group, &[]);
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                let mut start = 0;
-                for run in order.chunk_by(|a, b| a.mesh == b.mesh) {
-                    let end = start + run.len() as u32;
-                    if let Some(m) = models.get(run[0].mesh).copied().flatten() {
+                for runs in runs.chunk_by(|a, b| nth(a.start).mesh == nth(b.start).mesh) {
+                    let (start, end) = (runs[0].start as u32, runs[runs.len() - 1].end as u32);
+                    if let Some(m) = models.get(nth(runs[0].start).mesh).copied().flatten() {
                         pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
                         m.bind(&mut pass);
                         pass.draw_indexed(0..m.count, 0, start..end);
                     }
-                    start = end;
                 }
             }
         }
@@ -855,6 +868,8 @@ impl MeshPass {
             pass.set_bind_group(2, p.material.as_ref().unwrap_or(&self.plain), &[]);
             pass.draw_indexed(p.indices.clone(), 0, b.instances.clone());
         }
+        drop(pass);
+        self.data = data;
     }
 
     /// Loads a new or edited sky image and rebinds it, and recomputes the sky's light

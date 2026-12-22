@@ -585,6 +585,15 @@ pub fn scene_frame_fit(
     }
 }
 
+/// `a == b`, without comparing the bytes of two empty strings.
+///
+/// Most file names are empty. An empty `String` points at no real memory, and
+/// some C libraries read there with every byte masked out. That is allowed, but
+/// can take over 100 ns each time on processors with AVX-512.
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
+    a.len() == b.len() && (a.is_empty() || a == b)
+}
+
 /// The 3D part of a scene, if it has a `Camera3d`, for a screen whose width
 /// over height is `aspect`. A screen wider than `view` shows more at the
 /// sides, a narrower one more above and below, so nothing is cut or stretched.
@@ -662,22 +671,26 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     let shadows = sun
         .shadows
         .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
-    let casts: Vec<Mat4> = shadows
+    // Each cascade's rows and their lengths, worked out once for all meshes.
+    let casts: Vec<[(glam::Vec4, f32); 3]> = shadows
         .iter()
         .flat_map(|s| s.view_proj.map(|m| Mat4::from_cols_array_2d(&m)))
+        .map(|m| [0, 1, 2].map(|i| (m.row(i), m.row(i).truncate().length())))
         .collect();
     // Whether a sphere at `c` of radius `r` touches a cascade's light-space
     // box: x and y in -1..1, depth in 0..1, each widened by the radius.
-    let in_box = |m: &Mat4, c: glam::Vec4, r: f32| {
-        (0..3).all(|i| {
-            let (d, pad) = (m.row(i).dot(c), r * m.row(i).truncate().length());
-            let lo = if i == 2 { 0.0 } else { -1.0 };
+    let in_box = |rows: &[(glam::Vec4, f32); 3], c: glam::Vec4, r: f32| {
+        rows.iter().zip([-1.0, -1.0, 0.0]).all(|((row, len), lo)| {
+            let (d, pad) = (row.dot(c), r * len);
             d >= lo - pad && d <= 1.0 + pad
         })
     };
+    // Whether sunlight carries a shadow inward through each plane.
+    let inward = planes.map(|p| p.truncate().dot(-toward) > 0.0);
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
-    let mut instances = Vec::new();
+    let mut last: Option<((&str, &str), usize, Option<f32>)> = None;
+    let mut instances = Vec::with_capacity(world.view::<Mesh>().len());
     let mut poses = Vec::new();
     let eye = Vec3::new(cam.x, cam.y, cam.z);
     let lods = !world.entities_with::<Lod>().is_empty();
@@ -691,14 +704,25 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             }
             _ => (m.shape.as_str(), m.file.as_str()),
         };
-        // Bounding sphere of each built-in shape at scale 1.
-        // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
-        let radius = match (file.is_empty(), shape) {
-            (true, "cube") => Some(0.867),
-            (true, "sphere") => Some(0.5),
-            (true, "plane") => Some(0.708),
-            _ => None,
-        };
+        // Neighbors often share a mesh, so the last one is kept.
+        let key = (shape, file);
+        let same = |(s, f): &(&str, &str)| same_text(s, shape) && same_text(f, file);
+        if !last.as_ref().is_some_and(|(k, ..)| same(k)) {
+            let mesh = keys.iter().rposition(same).unwrap_or(keys.len());
+            if mesh == keys.len() {
+                keys.push(key);
+            }
+            // Bounding sphere of each built-in shape at scale 1.
+            // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
+            let radius = match (file.is_empty(), shape) {
+                (true, "cube") => Some(0.867),
+                (true, "sphere") => Some(0.5),
+                (true, "plane") => Some(0.708),
+                _ => None,
+            };
+            last = Some((key, mesh, radius));
+        }
+        let (_, mesh, radius) = last.expect("set above");
         let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
             Some(s) => [s.x, s.y, s.z],
             None => [1.0; 3],
@@ -710,24 +734,16 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             if planes.iter().any(|p| p.dot(c) < -r) {
                 // Off screen: still a caster if, swept along the sunlight,
                 // it can reach the view, and it lies in a cascade's box.
-                let shine = -toward;
                 let reaches = planes
                     .iter()
-                    .all(|p| p.dot(c) >= -r || p.truncate().dot(shine) > 0.0);
+                    .zip(inward)
+                    .all(|(p, inward)| inward || p.dot(c) >= -r);
                 if !(reaches && casts.iter().any(|m| in_box(m, c, r))) {
                     return;
                 }
                 shadow_only = true;
             }
         }
-        let key = (shape, file);
-        let mesh = match keys.iter().rposition(|k| *k == key) {
-            Some(i) => i,
-            None => {
-                keys.push(key);
-                keys.len() - 1
-            }
-        };
         let pose = match skeletons.then(|| world.get::<Skeleton>(e)).flatten() {
             Some(s) => {
                 poses.push(Pose {
