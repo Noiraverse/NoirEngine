@@ -360,7 +360,8 @@ mod control {
         assert!(
             rpc(&call("noir_press", r#"{"key":"S"}"#), true).contains(r#"\"action\":\"spawn\""#)
         );
-        assert!(rpc(&call("noir_quit", "{}"), true).contains("game exited with code 0"));
+        let quit = rpc(&call("noir_quit", "{}"), true);
+        assert!(quit.contains("game exited with code 0"), "{quit}");
         drop(input);
         assert!(mcp.wait().unwrap().success());
         assert!(result(&dir).contains("\"status\":\"pass\""));

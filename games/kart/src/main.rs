@@ -54,8 +54,8 @@ fn drive(world: &mut World) {
     // Steering bites in as the kart gets going, and flips in reverse.
     t.yaw += turn * k.steer * dt * (k.speed / 4.0).clamp(-1.0, 1.0);
     let yaw = t.yaw.to_radians();
-    t.x = (t.x - yaw.sin() * k.speed * dt).clamp(-30.0, 30.0);
-    t.z = (t.z - yaw.cos() * k.speed * dt).clamp(-30.0, 30.0);
+    t.x = (t.x - math::sin(yaw) * k.speed * dt).clamp(-30.0, 30.0);
+    t.z = (t.z - math::cos(yaw) * k.speed * dt).clamp(-30.0, 30.0);
 
     let gate = world
         .entities_with::<Gate>()
@@ -64,7 +64,7 @@ fn drive(world: &mut World) {
         .find_map(|g| world.get::<Transform>(g).copied());
     if let Some(g) = gate
         && !k.done
-        && (g.x - t.x).hypot(g.z - t.z) < GATE
+        && math::hypot(g.x - t.x, g.z - t.z) < GATE
     {
         let gates = world.entities_with::<Gate>().len() as u32;
         k.next = (k.next + 1) % gates;

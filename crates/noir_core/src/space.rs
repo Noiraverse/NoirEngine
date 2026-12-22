@@ -3,6 +3,7 @@
 //! the camera looks from its position toward its target.
 
 use crate::Component;
+use crate::math;
 use crate::scene::{Fields, SceneComponent, color_text};
 
 crate::scene_component! {
@@ -245,9 +246,9 @@ pub fn cameras(world: &mut crate::World) {
             (cam.tx, cam.ty, cam.tz) = (t.x, t.y, t.z);
         }
         let (yaw, pitch) = (o.yaw.to_radians(), o.pitch.to_radians());
-        cam.x = cam.tx + o.distance * pitch.cos() * yaw.sin();
-        cam.y = cam.ty + o.distance * pitch.sin();
-        cam.z = cam.tz + o.distance * pitch.cos() * yaw.cos();
+        cam.x = cam.tx + o.distance * math::cos(pitch) * math::sin(yaw);
+        cam.y = cam.ty + o.distance * math::sin(pitch);
+        cam.z = cam.tz + o.distance * math::cos(pitch) * math::cos(yaw);
         world.insert(e, o);
     }
     for e in world.entities_with::<FirstPerson>() {
@@ -259,11 +260,11 @@ pub fn cameras(world: &mut crate::World) {
             continue;
         };
         // Forward is (-sin yaw, 0, -cos yaw); right is (cos yaw, 0, -sin yaw).
-        cam.x += (-yaw.sin() * ahead + yaw.cos() * side) * f.speed * dt;
-        cam.z += (-yaw.cos() * ahead - yaw.sin() * side) * f.speed * dt;
-        cam.tx = cam.x - yaw.sin() * pitch.cos();
-        cam.ty = cam.y + pitch.sin();
-        cam.tz = cam.z - yaw.cos() * pitch.cos();
+        cam.x += (-math::sin(yaw) * ahead + math::cos(yaw) * side) * f.speed * dt;
+        cam.z += (-math::cos(yaw) * ahead - math::sin(yaw) * side) * f.speed * dt;
+        cam.tx = cam.x - math::sin(yaw) * math::cos(pitch);
+        cam.ty = cam.y + math::sin(pitch);
+        cam.tz = cam.z - math::cos(yaw) * math::cos(pitch);
         world.insert(e, f);
     }
 }

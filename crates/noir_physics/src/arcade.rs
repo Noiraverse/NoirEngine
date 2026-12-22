@@ -18,6 +18,7 @@
 //! ```
 
 use noir_core::components::{Position, Text, Velocity};
+use noir_core::math;
 use noir_core::scene::{Registry, find};
 use noir_core::{Entity, World, scene_component};
 
@@ -196,11 +197,11 @@ fn aim(world: &World, paddle: Entity, p: &Paddle, ball: Position) -> Option<[f32
     Some(if w >= h {
         let off = ((ball.x - pp.x) / (w / 2.0)).clamp(-1.0, 1.0);
         let up = if ball.y < pp.y { -1.0 } else { 1.0 };
-        [(off * max).sin(), up * (off * max).cos()]
+        [math::sin(off * max), up * math::cos(off * max)]
     } else {
         let off = ((ball.y - pp.y) / (h / 2.0)).clamp(-1.0, 1.0);
         let right = if ball.x < pp.x { -1.0 } else { 1.0 };
-        [right * (off * max).cos(), (off * max).sin()]
+        [right * math::cos(off * max), math::sin(off * max)]
     })
 }
 

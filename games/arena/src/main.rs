@@ -52,7 +52,7 @@ fn fight(world: &mut World) {
     (cam.tx, cam.tz) = (cam.tx + cx - cam.x, cam.tz + cz - cam.z);
     (cam.x, cam.z) = (cx, cz);
     let yaw = world.get::<FirstPerson>(cam_e).unwrap().yaw.to_radians();
-    let (fx, fz) = (-yaw.sin(), -yaw.cos());
+    let (fx, fz) = (-math::sin(yaw), -math::cos(yaw));
     let frame = world.frame();
 
     let fire = world.resource::<Input>().unwrap().held("fire");
@@ -84,11 +84,11 @@ fn fight(world: &mut World) {
         let speed = world.get::<Bot>(b).unwrap().speed;
         let t = world.get_mut::<Transform>(b).unwrap();
         let (dx, dz) = (cx - t.x, cz - t.z);
-        let d = dx.hypot(dz);
+        let d = math::hypot(dx, dz);
         if d > REACH {
             t.x += dx / d * speed / 60.0;
             t.z += dz / d * speed / 60.0;
-            t.yaw = dx.atan2(dz).to_degrees() + 180.0;
+            t.yaw = math::atan2(dx, dz).to_degrees() + 180.0;
         } else if frame.is_multiple_of(BITE) {
             play(world, "hurt", 0.5, 0.0);
             if count(world, "health", -1.0) == Some(0.0) {

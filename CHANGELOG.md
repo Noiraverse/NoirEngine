@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.110
+
+Simulation trigonometry gives the same bits on every OS. CI on Linux replayed Pong and Breakout differently from Windows (Pong diverged at frame 2520, Breakout at 240), because `f32::sin` and `f32::cos` call the platform's math library, and each OS rounds a little differently. The new `noir_core::math` module (`sin`, `cos`, `atan2`, `hypot`, also in the prelude) uses the pure-Rust `libm` crate instead. The paddle bounce, particle spray, 3D camera controls and the Arena, Drift and Loop games now use it. On Windows every game replay still matches its recorded checkpoints.
+
 ## v0.0.109
 
 Bad numbers in sound and scene files give an error instead of crashing or hanging the engine.

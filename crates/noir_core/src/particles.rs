@@ -10,6 +10,7 @@
 //! Particles live inside the emitter, not as entities, so 100,000 of them
 //! stay cheap. Each one fades from `start` to `end` color over its life.
 
+use crate::math;
 use std::fmt;
 
 use crate::components::Position;
@@ -154,8 +155,8 @@ impl Emitter {
         self.particles.push(Particle {
             x,
             y,
-            vx: a.cos() * s,
-            vy: a.sin() * s,
+            vx: math::cos(a) * s,
+            vy: math::sin(a) * s,
             age: 0.0,
         });
     }

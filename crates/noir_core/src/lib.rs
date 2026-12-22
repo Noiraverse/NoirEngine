@@ -38,6 +38,7 @@
 pub mod audio;
 pub mod components;
 pub mod input;
+pub mod math;
 pub mod particles;
 pub mod replay;
 mod rng;
@@ -58,6 +59,7 @@ pub mod prelude {
     pub use crate::audio::{play, play_music};
     pub use crate::components::{Animation, Image, Name, Position, Sprite, Text, Velocity};
     pub use crate::input::{Input, Move};
+    pub use crate::math;
     pub use crate::scene::{find, set_text};
     pub use crate::{Component, Entity, FIXED_DT, World, scene_component};
 }

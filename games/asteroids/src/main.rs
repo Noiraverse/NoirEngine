@@ -66,7 +66,7 @@ fn drift(world: &mut World) {
 
     // Fly: turn, thrust with a little drag, and wrap everything around the edges.
     s.angle += turn * s.turn / 60.0;
-    let dir = (s.angle.sin(), -s.angle.cos());
+    let dir = (math::sin(s.angle), -math::cos(s.angle));
     let mut v = *world.get::<Velocity>(ship).unwrap();
     let push = if thrust { s.thrust / 60.0 } else { 0.0 };
     (v.x, v.y) = ((v.x + dir.0 * push) * 0.99, (v.y + dir.1 * push) * 0.99);
@@ -191,8 +191,8 @@ fn spawn_rock(world: &mut World, x: f32, y: f32, size: f32) {
     world.insert(
         e,
         Velocity {
-            x: a.cos() * speed,
-            y: a.sin() * speed,
+            x: math::cos(a) * speed,
+            y: math::sin(a) * speed,
         },
     );
     world.insert(
