@@ -520,6 +520,22 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         r(3) - r(2),
     ]
     .map(|p| p / p.truncate().length());
+    let shadows = sun
+        .shadows
+        .then(|| shadow_cascades(cam, view[0] / view[1], look, -toward));
+    let casts: Vec<Mat4> = shadows
+        .iter()
+        .flat_map(|s| s.view_proj.map(|m| Mat4::from_cols_array_2d(&m)))
+        .collect();
+    // Whether a sphere at `c` of radius `r` touches a cascade's light-space
+    // box: x and y in -1..1, depth in 0..1, each widened by the radius.
+    let in_box = |m: &Mat4, c: glam::Vec4, r: f32| {
+        (0..3).all(|i| {
+            let (d, pad) = (m.row(i).dot(c), r * m.row(i).truncate().length());
+            let lo = if i == 2 { 0.0 } else { -1.0 };
+            d >= lo - pad && d <= 1.0 + pad
+        })
+    };
     // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
     let mut keys: Vec<(&str, &str)> = Vec::new();
     let mut instances = Vec::new();
@@ -537,17 +553,27 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
         };
         // Bounding sphere of each built-in shape at scale 1.
         // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
-        // shortcut: shadow casters outside the view are culled too, so their shadows can pop in at the screen edge; cull per cascade when that shows.
         let radius = match (file.is_empty(), shape) {
             (true, "cube") => Some(0.867),
             (true, "sphere") => Some(0.5),
             (true, "plane") => Some(0.708),
             _ => None,
         };
+        let mut shadow_only = false;
         if let Some(radius) = radius {
             let c = Vec3::new(t.x, t.y, t.z).extend(1.0);
-            if planes.iter().any(|p| p.dot(c) < -radius * t.scale.abs()) {
-                return;
+            let r = radius * t.scale.abs();
+            if planes.iter().any(|p| p.dot(c) < -r) {
+                // Off screen: still a caster if, swept along the sunlight,
+                // it can reach the view, and it lies in a cascade's box.
+                let shine = -toward;
+                let reaches = planes
+                    .iter()
+                    .all(|p| p.dot(c) >= -r || p.truncate().dot(shine) > 0.0);
+                if !(reaches && casts.iter().any(|m| in_box(m, c, r))) {
+                    return;
+                }
+                shadow_only = true;
             }
         }
         let key = (shape, file);
@@ -576,6 +602,7 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             color: linear(m.color),
             pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
             pose,
+            shadow_only,
         });
     });
     let meshes = keys
@@ -600,9 +627,6 @@ fn scene3d(world: &World, view: [f32; 2], dir: &Path) -> Option<Frame3d> {
             image: (!k.file.is_empty()).then(|| dir.join(&k.file)),
         }
     });
-    let shadows = sun
-        .shadows
-        .then(|| shadow_cascades(cam, view[0] / view[1], look, -toward));
     Some(Frame3d {
         view_proj: view_proj.to_cols_array_2d(),
         light: [toward.x, toward.y, toward.z, sun.ambient],

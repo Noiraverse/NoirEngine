@@ -1613,6 +1613,8 @@ pub fn lights(_: &Ctx, _: &str) -> Outcome {
 
 /// 10,000 cubes on a 100x100 grid, seen from its middle. Checks that most
 /// are culled and that every cube with a corner on screen is still drawn.
+/// Then a cube above and behind the camera, off screen, must still shadow
+/// the ground in the middle of the picture.
 pub fn culling(_: &Ctx, _: &str) -> Outcome {
     use noir_core::space::{Camera3d, Mesh, Transform};
     let mut w = noir_core::World::new(0);
@@ -1659,8 +1661,10 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
     let drawn: std::collections::HashSet<(i32, i32)> = f3
         .instances
         .iter()
+        .filter(|i| !i.shadow_only)
         .map(|i| (i.at[0] as i32, i.at[2] as i32))
         .collect();
+    let casters = f3.instances.iter().filter(|i| i.shadow_only).count();
     let m = f3.view_proj;
     let on_screen = |p: [f32; 3]| {
         let c: Vec<f32> = (0..4)
@@ -1681,13 +1685,23 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
             }
         }
     }
+    let shade = match offscreen_shadow() {
+        Ok(s) => s,
+        Err(e) => return fail("", e),
+    };
     let metric = format!(
-        "10,000 cubes: {} drawn, {visible} with a corner on screen, {lost} of those wrongly culled",
-        drawn.len()
+        "10,000 cubes: {} drawn, {casters} more only into the shadow map, {visible} with a corner on screen, {lost} of those wrongly culled; an off-screen cube darkens its shadow on screen to {:.0}% of the lit ground",
+        drawn.len(),
+        shade * 100.0
     );
     if lost > 0 {
         fail(metric, "culling removed cubes that are on screen.")
-    } else if drawn.len() > 5_000 {
+    } else if shade > 0.8 {
+        fail(
+            metric,
+            "a cube off screen must still cast its shadow onto the screen.",
+        )
+    } else if drawn.len() + casters > 5_000 {
         fail(
             metric,
             "most of the grid is off screen and should not be drawn.",
@@ -1695,6 +1709,30 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
     } else {
         pass(metric)
     }
+}
+
+/// The brightness of the picture's middle, with an off-screen cube straight
+/// above it under a noon sun, over the same pixel without the cube.
+fn offscreen_shadow() -> Result<f32, String> {
+    let dir = temp("offscreen_shadow");
+    let mut off = noir_render::Offscreen::new(160, 90).map_err(|e| e.0)?;
+    let mut middle = |cube: &str| -> Result<f32, String> {
+        let path = dir.join("main.scene");
+        std::fs::write(
+            &path,
+            format!(
+                "noir-scene 1\nclear #000000\n[camera]\nCamera3d x=0 y=10 z=10 tx=0 ty=0 tz=0\n[sun]\nSun x=0 y=-1 z=0.001 ambient=0.2\n[ground]\nTransform x=0 y=0 z=0 scale=40\nMesh shape=plane\n{cube}"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let (content, world) = game::read_scene(&path, 0)?;
+        let px = off.render(&content.frame(&world)).map_err(|e| e.0)?;
+        let i = (45 * 160 + 80) * 4;
+        Ok(px[i..i + 3].iter().map(|c| f32::from(*c)).sum())
+    };
+    let lit = middle("")?;
+    let shaded = middle("[cube]\nTransform x=0 y=30 z=0 scale=4\nMesh shape=cube\n")?;
+    Ok(shaded / lit.max(1.0))
 }
 
 /// A sphere with `Lod distance=20 shape=cube`, viewed from 10 m and then

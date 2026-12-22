@@ -32,6 +32,9 @@ pub struct MeshInstance {
     pub pbr: [f32; 2],
     /// Index into [`Frame3d::poses`] for a skinned model, or `u32::MAX`.
     pub pose: u32,
+    /// Off screen, but inside a shadow cascade, so it is drawn only into
+    /// the shadow map and its shadow can still fall on screen.
+    pub shadow_only: bool,
 }
 
 /// Which animation a skinned model plays, and how far in.
@@ -588,7 +591,8 @@ impl MeshPass {
         );
         // Group instances by mesh so each mesh is one draw call.
         let mut order: Vec<&MeshInstance> = frame.instances.iter().collect();
-        order.sort_by_key(|i| i.mesh);
+        // Shadow-only instances last within each mesh, so the main pass can stop before them.
+        order.sort_by_key(|i| (i.mesh, i.shadow_only));
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
         let data: Vec<Instance> = order
             .iter()
@@ -789,6 +793,11 @@ impl MeshPass {
         while start < order.len() {
             let mesh = order[start].mesh;
             let end = start + order[start..].iter().take_while(|i| i.mesh == mesh).count();
+            let shown = start
+                + order[start..end]
+                    .iter()
+                    .take_while(|i| !i.shadow_only)
+                    .count();
             if let Some(Some(m)) = frame.meshes.get(mesh).and_then(|s| self.meshes.get(s)) {
                 let skinned = m.skin.is_some();
                 if current != Some(skinned) {
@@ -800,14 +809,14 @@ impl MeshPass {
                 }
                 pass.set_vertex_buffer(0, m.vertices.slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-                let instances = start as u32..end as u32;
                 if textured {
-                    for (range, group) in &m.parts {
+                    let instances = start as u32..shown as u32;
+                    for (range, group) in m.parts.iter().filter(|_| shown > start) {
                         pass.set_bind_group(2, group.as_ref().unwrap_or(&self.white), &[]);
                         pass.draw_indexed(range.clone(), 0, instances.clone());
                     }
                 } else {
-                    pass.draw_indexed(0..m.count, 0, instances);
+                    pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
                 }
             }
             start = end;

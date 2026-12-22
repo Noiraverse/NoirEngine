@@ -111,7 +111,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `3d.shadows` | Shadow maps with cascades for the directional light | pass (cubes at 9, 21 and 58 m, one per cascade, each cast a shadow: floor 149 in shadow against 231 in sun) |
 | `3d.skybox` | Skybox and image-based lighting | pass (a blue-over-red gradient and a green-over-magenta image both show behind a white ball and tint its top and bottom to match) |
 | `3d.instancing` | 100,000 instanced cubes at 60 fps | pass (100,160 cubes, each its own entity, 6 to 9 ms a frame) |
-| `3d.culling` | Frustum culling: off-screen objects cost no draw calls | pass (of 10,000 cubes seen from the middle of their grid, 2,584 are drawn, and none of the 2,582 with a corner on screen is culled) |
+| `3d.culling` | Frustum culling: off-screen objects cost no draw calls | pass (of 10,000 cubes seen from the middle of their grid, 2,584 are drawn, 1,035 more go only into the shadow map, and none of the 2,582 with a corner on screen is culled; a cube above and behind the camera still shadows the ground in the middle of the picture, at 50% of its lit brightness) |
 | `3d.lod` | Level-of-detail switching by distance | pass (a sphere with a cube LOD at 20 m draws as a sphere from 10 m and as a cube from 30 m) |
 | `3d.skinning` | A skinned glTF model plays its animations | pass (a two-joint bar built in code: upright at the start, bent left or right by two clips, and halfway once a looping clip wraps) |
 | `3d.post` | HDR, tone mapping, bloom and anti-aliasing (FXAA or MSAA) | pass (two spheres lit 4x apart clip to 255 and 255 without it, 245 and 253 with; bloom lifts the background beside the bright one from 0 to 61; MSAA gives 20 colors around a tilted cube against 4) |
