@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.122
+
+3D cameras with `Orbit` or `FirstPerson` are aimed when the scene loads. Before, frame 0 was drawn before the first step had aimed them, so it looked from the camera straight at the origin: Ring showed only floor, and the kart and 3D platformer started at odd angles. Every step aims these cameras again, so state hashes and replays don't change. The frame-0 goldens for Ring, Kart and the 3D platformer are re-recorded, and they now show the arena, the track and the platforms.
+
 ## v0.0.121
 
 The control channel answers in under a millisecond. On Linux each request took about 44 ms, because a reply went out in two pieces and the second waited for the client to acknowledge the first. A bot that steps a game frame by frame now runs over 100 times faster.

@@ -518,7 +518,11 @@ pub fn load_with(
     seed: u64,
     include: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Scene, SceneError> {
-    load_inner(text, registry, seed, include, &[]).map(|(s, _)| s)
+    let (mut scene, _) = load_inner(text, registry, seed, include, &[])?;
+    // Aim Orbit and FirstPerson cameras now, so frame 0 isn't drawn looking
+    // at the origin. With no input this moves nothing, and every step aims them again.
+    crate::space::cameras(&mut scene.world);
+    Ok(scene)
 }
 
 /// Each component of a scene's first entity, with the fields its lines
@@ -1034,6 +1038,18 @@ mod tests {
             .get::<crate::components::Image>(find(&s.world, "a").unwrap())
             .unwrap();
         assert_eq!(img.file, "prefabs/parts/ship.png");
+    }
+
+    #[test]
+    fn first_person_cameras_are_aimed_on_load() {
+        // Frame 0 used to look from the camera straight down at the origin.
+        let t = "noir-scene 1\n[cam]\nCamera3d x=0 y=1.6 z=0\nFirstPerson\n";
+        let s = load(t, &Registry::new(), 0).unwrap();
+        let cam = s
+            .world
+            .get::<crate::space::Camera3d>(find(&s.world, "cam").unwrap())
+            .unwrap();
+        assert_eq!((cam.tx, cam.ty, cam.tz), (0.0, 1.6, -1.0));
     }
 
     #[test]
