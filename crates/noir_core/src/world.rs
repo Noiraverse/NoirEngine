@@ -176,6 +176,18 @@ impl<'w, T: Component> View<'w, T> {
         }
     }
 
+    /// The entity in `slot`, if there is one.
+    pub fn entity(&self, slot: usize) -> Option<Entity> {
+        Entity::from_id(*self.ids.get(slot)?)
+    }
+
+    /// Every value, at the row of its slot, when `T` has a row per slot (see
+    /// [`Rows`]). `None` when no entity has had one yet, and for components
+    /// that are stored packed. Read only the rows that [`View::has`] marks.
+    pub fn rows(&self) -> Option<&'w [T]> {
+        self.storage?.rows()
+    }
+
     /// How many entities have a `T`.
     pub fn len(&self) -> usize {
         self.storage.map_or(0, |s| count(s.has()))

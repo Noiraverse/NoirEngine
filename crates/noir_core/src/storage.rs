@@ -111,7 +111,7 @@ pub fn slots(words: &[u64]) -> impl Iterator<Item = usize> + '_ {
 
 /// The slots that word number `i` stands for, where `word` has a bit.
 #[inline]
-fn ones(i: usize, mut word: u64) -> impl Iterator<Item = usize> {
+pub fn ones(i: usize, mut word: u64) -> impl Iterator<Item = usize> {
     std::iter::from_fn(move || {
         (word != 0).then(|| {
             let bit = word.trailing_zeros() as usize;
@@ -187,6 +187,11 @@ impl<T: Component> Storage<T> {
 
     pub(crate) fn has(&self) -> &[u64] {
         &self.rows.has
+    }
+
+    /// All rows, if they are by slot.
+    pub(crate) fn rows(&self) -> Option<&[T]> {
+        self.packed.is_none().then_some(&self.rows.data)
     }
 
     /// The value of a slot whose bit is known to be set.

@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.161
+
+- Preparing plain sprites takes far less time: about 0.02 to 0.03 ms for 10,000 of them where it took about 0.1, measured on a cloud machine.
+- Sprites outside the camera's view aren't sent to the graphics card. In a world of 100,000 sprites with a few thousand in view, preparing a frame takes about a quarter of the time, and there is far less to draw. Their images still load at the start, so nothing waits when one scrolls into view.
+- For Rust code that reads a `Frame`: `frame.quads` holds only the sprites that can be seen.
+- New in `View`: `rows` reads a component's values straight from the storage, and `entity` gives the entity in a slot.
+
 ## v0.0.160
 
 - Scenes with many separate 3D meshes take less time to prepare. For 100,000 cubes, listing them takes about 4 ms where it took 15, and handing them to the graphics card about 7 where it took 11, measured on a cloud machine without a graphics card. The gain depends on the processor. The picture is the same as before.

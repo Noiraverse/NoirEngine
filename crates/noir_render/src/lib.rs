@@ -442,7 +442,7 @@ pub fn scene_frame_fit(
     let by_key =
         |a: &(f32, f32), b: &(f32, f32)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
     // Draw-order keys, only when some entity has a Layer.
-    let mut keys: Vec<(f32, f32)> = Vec::new();
+    let mut keys: Vec<(u64, u32)> = Vec::new();
     let positions = world.view::<Position>();
     let anchors = world.view::<Anchor>();
     let pictures = world.view::<noir_core::components::Image>();
@@ -483,34 +483,66 @@ pub fn scene_frame_fit(
     };
     let drawn = world.view::<SpriteComponent>();
     let mut list: Vec<Quad> = Vec::with_capacity(drawn.len());
-    let (turned, pinned) = (!angles.is_empty(), !anchors.is_empty());
-    drawn.for_each(|e, s| {
-        let Some(p) = positions.get(e) else {
-            return;
+    let quad = |p: &Position, s: &SpriteComponent| Quad {
+        pos: [p.x - s.w / 2.0, p.y - s.h / 2.0],
+        size: [s.w, s.h],
+        color: s.color,
+        angle: 0.0,
+        look: 0,
+    };
+    if let (Some(at), Some(sprites)) = (positions.rows(), drawn.rows()) {
+        // Whether a sprite can reach the screen at any angle, with some room
+        // for rounding. The rest aren't sent to the graphics card.
+        let reach = [0, 1].map(|i| half[i] * 1.001 + camera.center[i].abs() * 1e-6);
+        let on_screen = |p: &Position, s: &SpriteComponent| {
+            let r = (s.w.abs() + s.h.abs()) * 0.501;
+            let off = |at: f32, i: usize| (at - camera.center[i]).abs() > reach[i] + r;
+            !(off(p.x, 0) | off(p.y, 1))
         };
-        if pinned && anchors.get(e).is_some() {
-            return;
+        // By words of 64 slots. Most words hold only plain sprites, and a full
+        // one of those is a straight loop over the rows.
+        for (i, (s, p)) in drawn.has().iter().zip(positions.has()).enumerate() {
+            let has = |words: &[u64]| words.get(i).copied().unwrap_or(0);
+            let shown = s & p & !has(anchors.has());
+            let extra = shown & (has(angles.has()) | has(pictures.has()));
+            if shown == u64::MAX && extra == 0 && !layered {
+                let rows = i * 64..i * 64 + 64;
+                let pairs = at[rows.clone()].iter().zip(&sprites[rows]);
+                if pairs
+                    .clone()
+                    .fold(true, |all, (p, s)| all & on_screen(p, s))
+                {
+                    list.extend(pairs.map(|(p, s)| quad(p, s)));
+                } else {
+                    let seen = pairs.filter(|(p, s)| on_screen(p, s));
+                    list.extend(seen.map(|(p, s)| quad(p, s)));
+                }
+                continue;
+            }
+            for slot in noir_core::storage::ones(i, shown) {
+                let (p, s) = (&at[slot], &sprites[slot]);
+                let mut q = quad(p, s);
+                let special = layered || extra >> (slot % 64) & 1 == 1;
+                let e = special.then(|| drawn.entity(slot)).flatten();
+                if let Some(e) = e {
+                    q.angle = angles.get(e).map_or(0.0, |a| a.0);
+                    // Also off screen, so that its image is ready when it shows.
+                    q.look = look(&mut looks, e);
+                }
+                if !on_screen(p, s) {
+                    continue;
+                }
+                if let Some(e) = e.filter(|_| layered) {
+                    keys.push((sort_key(key(e, p.y + s.h / 2.0)), list.len() as u32));
+                }
+                list.push(q);
+            }
         }
-        if layered {
-            keys.push(key(e, p.y + s.h / 2.0));
-        }
-        list.push(Quad {
-            pos: [p.x - s.w / 2.0, p.y - s.h / 2.0],
-            size: [s.w, s.h],
-            color: s.color,
-            angle: if turned {
-                angles.get(e).map_or(0.0, |a| a.0)
-            } else {
-                0.0
-            },
-            look: look(&mut looks, e),
-        });
-    });
-    if layered {
-        // Stable, so equal keys keep entity order.
-        let mut order: Vec<usize> = (0..keys.len()).collect();
-        order.sort_by(|&a, &b| by_key(&keys[a], &keys[b]));
-        list = order.into_iter().map(|i| list[i]).collect();
+    }
+    // Equal keys keep entity order, because the sort is stable.
+    if !keys.is_sorted_by_key(|k| k.0) {
+        keys.sort_by_key(|k| k.0);
+        list = keys.iter().map(|k| list[k.1 as usize]).collect();
     }
     let at = sprites.len();
     // Particles draw over sprites, centred on their point.
@@ -583,6 +615,17 @@ pub fn scene_frame_fit(
         scene3d: scene3d(world, view, aspect, dir),
         lights2d: lights2d(world, camera.center),
     }
+}
+
+/// A number that sorts like the pair does.
+fn sort_key((a, b): (f32, f32)) -> u64 {
+    // Adding 0 makes -0 the same as 0. Then a float's bits sort like the
+    // float, once the sign bit is flipped, or every bit of a negative one.
+    let bits = |f: f32| {
+        let n = (f + 0.0).to_bits();
+        n ^ if n >> 31 == 1 { u32::MAX } else { 1 << 31 }
+    };
+    u64::from(bits(a)) << 32 | u64::from(bits(b))
 }
 
 /// `a == b`, without comparing the bytes of two empty strings.
@@ -2324,6 +2367,69 @@ mod tests {
             }
         }
         assert_eq!(pack(&[[65, 1]], 64).0, vec![None]);
+    }
+
+    #[test]
+    fn sprites_off_the_screen_are_left_out() {
+        use noir_core::components::{Angle, Image};
+        let mut w = World::new(1);
+        let mut add = |x: f32, y: f32, width: f32| {
+            let e = w.spawn();
+            w.insert(e, Position { x, y });
+            let color = [255; 4];
+            w.insert(
+                e,
+                SpriteComponent {
+                    w: width,
+                    h: 2.0,
+                    color,
+                },
+            );
+            e
+        };
+        // Two full words of slots: one all on screen, one half on it.
+        for i in 0..64 {
+            add(i as f32, 5.0, 2.0);
+        }
+        for i in 0..64 {
+            add(if i % 2 == 0 { 50.0 } else { 500.0 }, 5.0, 2.0);
+        }
+        // Its middle is off screen, but turned upright it reaches in.
+        let long = add(50.0, -20.0, 60.0);
+        let far = add(-900.0, 5.0, 2.0);
+        w.insert(long, Angle(std::f32::consts::FRAC_PI_2));
+        w.insert(
+            far,
+            Image {
+                file: "a.png".into(),
+                cols: 1,
+                rows: 1,
+                cell: 0,
+            },
+        );
+        let f = scene_frame(&w, [100.0, 100.0], [0; 4]);
+        assert_eq!(f.quads.list.len(), 64 + 32 + 1);
+        assert_eq!(f.images.len(), 1, "an image loads before it is on screen");
+    }
+
+    #[test]
+    fn sort_keys_sort_like_the_numbers() {
+        let n = [
+            f32::NEG_INFINITY,
+            -7.5,
+            -1.0,
+            -0.0,
+            0.0,
+            1e-9,
+            2.0,
+            f32::INFINITY,
+        ];
+        for a in n.iter().flat_map(|a| n.map(|b| (*a, b))) {
+            for b in n.iter().flat_map(|a| n.map(|b| (*a, b))) {
+                let keys = sort_key(a).cmp(&sort_key(b));
+                assert_eq!(Some(keys), a.partial_cmp(&b), "{a:?} {b:?}");
+            }
+        }
     }
 
     #[test]
