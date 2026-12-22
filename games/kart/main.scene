@@ -10,13 +10,13 @@ bind gas W Up
 bind brake S Down
 
 [camera]
-Camera3d fov=60 far=200
+Camera3d fov=60 far=600
 Orbit follow=kart distance=7 yaw=-90 pitch=18 left= right= up= down=
 [sun]
 Sun x=-0.4 y=-1 z=-0.3 ambient=0.4
 
 [grass]
-Transform scale=160
+Transform scale=1200
 Mesh shape=plane color=#4f8a3c
 
 [road0]
@@ -152,11 +152,11 @@ Transform x=16 z=0
 Gate order=0
 
 [post0a]
-Transform x=13.4 y=0.6 z=0 scale=0.4
+Transform x=13.4 y=0.4 z=0 scale=0.8
 Mesh color=#e0a030
 
 [post0b]
-Transform x=18.6 y=0.6 z=0 scale=0.4
+Transform x=18.6 y=0.4 z=0 scale=0.8
 Mesh color=#e0a030
 
 [gate1]
@@ -164,11 +164,11 @@ Transform x=0 z=-16
 Gate order=1
 
 [post1a]
-Transform x=0 y=0.6 z=-18.6 scale=0.4
+Transform x=0 y=0.4 z=-18.6 scale=0.8
 Mesh color=#e0a030
 
 [post1b]
-Transform x=0 y=0.6 z=-13.4 scale=0.4
+Transform x=0 y=0.4 z=-13.4 scale=0.8
 Mesh color=#e0a030
 
 [gate2]
@@ -176,11 +176,11 @@ Transform x=-16 z=0
 Gate order=2
 
 [post2a]
-Transform x=-18.6 y=0.6 z=0 scale=0.4
+Transform x=-18.6 y=0.4 z=0 scale=0.8
 Mesh color=#e0a030
 
 [post2b]
-Transform x=-13.4 y=0.6 z=0 scale=0.4
+Transform x=-13.4 y=0.4 z=0 scale=0.8
 Mesh color=#e0a030
 
 [gate3]
@@ -188,11 +188,11 @@ Transform x=0 z=16
 Gate order=3
 
 [post3a]
-Transform x=0 y=0.6 z=13.4 scale=0.4
+Transform x=0 y=0.4 z=13.4 scale=0.8
 Mesh color=#ffffff
 
 [post3b]
-Transform x=0 y=0.6 z=18.6 scale=0.4
+Transform x=0 y=0.4 z=18.6 scale=0.8
 Mesh color=#ffffff
 
 [kart]
@@ -207,3 +207,7 @@ Counter label="LAPS "
 [banner]
 Anchor x=0.5 y=0.5
 Text text="" size=2
+[again]
+Anchor x=0.5 y=0.5 dy=24
+Text text=""
+Again action=gas text="ACCELERATE TO RACE AGAIN" wait=90

@@ -3,7 +3,7 @@
 //! the run, and flying again starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{set_count, stop};
+use noir_physics::arcade::{clear, play_again, set_count, stop};
 
 scene_component! {
     /// The player. Zappers come every `every` units of travel.
@@ -31,17 +31,20 @@ fn runner(world: &mut World) {
     let Some(player) = find(world, "player") else {
         return;
     };
-    let mut j = world.get::<Jet>(player).cloned().unwrap();
-    let input = world.resource::<Input>().unwrap();
-    let (flying, started) = (input.held("fly"), input.pressed("fly"));
+    let (Some(mut j), Some(&(mut p)), Some(&(mut v))) = (
+        world.get::<Jet>(player).cloned(),
+        world.get::<Position>(player),
+        world.get::<Velocity>(player),
+    ) else {
+        return;
+    };
+    let flying = world.resource::<Input>().is_some_and(|i| i.held("fly"));
     if j.dead {
-        if started {
+        if play_again(world) {
             restart(world, player);
         }
         return;
     }
-    let mut p = *world.get::<Position>(player).unwrap();
-    let mut v = *world.get::<Velocity>(player).unwrap();
     let accel = if flying {
         j.gravity - j.thrust
     } else {
@@ -68,10 +71,9 @@ fn runner(world: &mut World) {
 
     let mut hit = false;
     for e in world.entities_with::<Zapper>() {
-        let (q, s) = (
-            *world.get::<Position>(e).unwrap(),
-            *world.get::<Sprite>(e).unwrap(),
-        );
+        let (Some(&q), Some(&s)) = (world.get::<Position>(e), world.get::<Sprite>(e)) else {
+            continue;
+        };
         world.insert(e, Velocity { x: -speed, y: 0.0 });
         if q.x < -40.0 {
             world.defer_despawn(e);
@@ -80,7 +82,7 @@ fn runner(world: &mut World) {
     }
     if hit {
         j.dead = true;
-        stop(world, "banner", "CRASHED - FLY TO RETRY");
+        stop(world, "banner", "CRASHED");
         play(world, "explosion", 0.6, 0.0);
     }
     world.insert(player, j);
@@ -110,13 +112,12 @@ fn spawn_zapper(world: &mut World, speed: f32) {
 }
 
 fn restart(world: &mut World, player: Entity) {
-    for e in world.entities_with::<Zapper>() {
-        world.despawn(e);
-    }
+    clear::<Zapper>(world);
     world.insert(player, Position { x: 60.0, y: 170.0 });
     world.insert(player, Velocity { x: 0.0, y: 0.0 });
-    let j = world.get_mut::<Jet>(player).unwrap();
-    (j.dead, j.travelled, j.next) = (false, 0.0, 0.0);
+    if let Some(j) = world.get_mut::<Jet>(player) {
+        (j.dead, j.travelled, j.next) = (false, 0.0, 0.0);
+    }
     set_count(world, "distance", 0.0);
     set_text(world, "banner", "");
 }

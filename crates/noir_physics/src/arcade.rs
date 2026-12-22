@@ -18,22 +18,26 @@
 //! ```
 
 use noir_core::components::{Position, Text, Velocity};
+use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
-use noir_core::{Entity, World, scene_component};
+use noir_core::{Component, Entity, World, scene_component};
 
-use crate::{Collider, Contacts, Shape};
+use crate::{Body, BodyKind, Collider, Contacts, Shape};
 
 scene_component! {
     /// A ball that keeps exactly `speed`. A [`Paddle`] hit aims it by where
     /// it landed and multiplies its speed by `grow`, up to `max`. A
-    /// [`Scorer`] with `reset` sends it back to (`home_x`, `home_y`).
+    /// [`Scorer`] with `reset` sends it back to (`home_x`, `home_y`). It
+    /// always rises or falls by at least `steep` degrees, so a ball between
+    /// two side walls can't get stuck going back and forth.
     pub struct Bouncer {
         speed: f32 = 120.0,
         grow: f32 = 1.0,
         max: f32 = 400.0,
         home_x: f32 = 0.0,
         home_y: f32 = 0.0,
+        steep: f32 = 0.0,
     }
 }
 
@@ -72,6 +76,20 @@ scene_component! {
 }
 
 scene_component! {
+    /// Offers another round once a game is over: [`play_again`] shows `text`
+    /// in the entity's `Text` after `wait` frames, then waits for `action`
+    /// (or any of several, separated by spaces). The wait keeps a key pressed
+    /// in the last moment of play from skipping the end screen. `ticks`
+    /// counts it; a scene that starts on its title screen sets it to `wait`.
+    pub struct Again {
+        action: String = "fire",
+        text: String = "PLAY AGAIN?",
+        wait: u32 = 45,
+        ticks: u32 = 0,
+    }
+}
+
+scene_component! {
     /// Keeps a moving entity's center inside these limits by cutting its
     /// velocity. Leave a limit out to let it go anywhere on that side.
     pub struct Clamp {
@@ -88,6 +106,7 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<Paddle>()
         .register::<Scorer>()
         .register::<Counter>()
+        .register::<Again>()
         .register::<Clamp>()
 }
 
@@ -136,7 +155,7 @@ pub fn bounce(world: &mut World) {
             if let Some(p) = world.get::<Paddle>(other).cloned()
                 && let Some(d) = aim(world, other, &p, pos)
             {
-                dir = d;
+                dir = off_the_wall(world, b, pos, d);
                 speed = (speed * bouncer.grow).min(bouncer.max);
             }
             if let Some(s) = world.get::<Scorer>(other).cloned() {
@@ -166,8 +185,15 @@ pub fn bounce(world: &mut World) {
                 },
             );
         }
+        let bouncer_steep = bouncer.steep.clamp(0.0, 90.0);
         world.insert(b, Bouncer { speed, ..bouncer });
         let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+        let least = len * math::sin(bouncer_steep.to_radians());
+        if dir[1].abs() < least {
+            dir[1] = if dir[1] < 0.0 { -least } else { least };
+            let across = (len * len - least * least).max(0.0).sqrt();
+            dir[0] = if dir[0] < 0.0 { -across } else { across };
+        }
         let v = if len > 0.0 {
             Velocity {
                 x: dir[0] / len * speed,
@@ -183,7 +209,8 @@ pub fn bounce(world: &mut World) {
     }
 }
 
-fn game_over(world: &World) -> bool {
+/// Whether any [`Counter`] has reached its `end_at`.
+pub fn game_over(world: &World) -> bool {
     world
         .entities_with::<Counter>()
         .iter()
@@ -217,6 +244,39 @@ fn aim(world: &World, paddle: Entity, p: &Paddle, ball: Position) -> Option<[f32
     })
 }
 
+/// `dir`, turned around on an axis where a wall is in the way. A paddle can
+/// aim a ball into the wall it already touches; that contact doesn't start
+/// again, so the wall would take the sideways speed instead of returning it,
+/// and the ball would climb and fall along the wall for good.
+fn off_the_wall(world: &World, ball: Entity, at: Position, mut dir: [f32; 2]) -> [f32; 2] {
+    let Some(&Collider {
+        shape: Shape::Ball { r },
+        ..
+    }) = world.get::<Collider>(ball)
+    else {
+        return dir;
+    };
+    for (e, c) in world.query::<Collider>() {
+        let (Shape::Box { w, h }, Some(q), Some(body)) =
+            (c.shape, world.get::<Position>(e), world.get::<Body>(e))
+        else {
+            continue;
+        };
+        if c.sensor || body.kind != BodyKind::Fixed {
+            continue;
+        }
+        let (dx, dy) = (q.x - at.x, q.y - at.y);
+        // Within a unit of the wall's face, and beside it, not past its end.
+        if dy.abs() < h / 2.0 && dx.abs() < w / 2.0 + r + 1.0 && dx * dir[0] > 0.0 {
+            dir[0] = -dir[0];
+        }
+        if dx.abs() < w / 2.0 && dy.abs() < h / 2.0 + r + 1.0 && dy * dir[1] > 0.0 {
+            dir[1] = -dir[1];
+        }
+    }
+    dir
+}
+
 fn score(world: &mut World, s: &Scorer) {
     count(world, &s.counter, s.add);
 }
@@ -236,6 +296,53 @@ pub fn stop(world: &mut World, banner: &str, text: &str) {
         world.insert(e, Velocity { x: 0.0, y: 0.0 });
     }
     noir_core::scene::set_text(world, banner, text);
+}
+
+/// Call it every frame while the game is over. Returns true on the frame the
+/// player asks for another round, through the scene's [`Again`]. The game
+/// then puts everything back itself.
+pub fn play_again(world: &mut World) -> bool {
+    let Some(e) = world.entities_with::<Again>().first().copied() else {
+        return false;
+    };
+    let Some(mut a) = world.get::<Again>(e).cloned() else {
+        return false;
+    };
+    let ready = a.ticks >= a.wait;
+    let asked = ready
+        && world
+            .resource::<Input>()
+            .is_some_and(|i| a.action.split_whitespace().any(|name| i.pressed(name)));
+    a.ticks = if asked { 0 } else { (a.ticks + 1).min(a.wait) };
+    let text = if a.ticks >= a.wait { &a.text } else { "" };
+    if let Some(t) = world.get_mut::<Text>(e) {
+        t.text = text.to_string();
+    }
+    world.insert(e, a);
+    asked
+}
+
+/// Removes every entity that has a `T`, such as last round's enemies.
+pub fn clear<T: Component>(world: &mut World) {
+    for e in world.entities_with::<T>() {
+        world.despawn(e);
+    }
+}
+
+/// Starts every [`Bouncer`] from its home at `speed`, heading (`x`, `y`).
+pub fn serve(world: &mut World, speed: f32, x: f32, y: f32) {
+    for b in world.entities_with::<Bouncer>() {
+        let Some(ball) = world.get_mut::<Bouncer>(b) else {
+            continue;
+        };
+        ball.speed = speed;
+        let home = Position {
+            x: ball.home_x,
+            y: ball.home_y,
+        };
+        world.insert(b, home);
+        world.insert(b, Velocity { x, y });
+    }
 }
 
 /// Sets the [`Counter`] with scene id `id` to `value` and updates its text.
@@ -297,6 +404,51 @@ mod tests {
             (0.0, 0.0),
             "the game is over, so the ball stopped"
         );
+    }
+
+    #[test]
+    fn a_steep_ball_never_flies_flat() {
+        let mut w = scene(
+            "noir-scene 1\n[ball]\nPosition\nVelocity x=-100 y=-1\nBody fixed_rotation=true\nCollider shape=ball r=3\nBouncer speed=100 steep=30\n",
+        );
+        w.insert_resource(Gravity([0.0, 0.0]));
+        crate::scene_schedule().run_frames(&mut w, 2);
+        let v = *w.get::<Velocity>(find(&w, "ball").unwrap()).unwrap();
+        assert!((v.y + 50.0).abs() < 0.01 && v.x < -86.0, "{v:?}");
+    }
+
+    #[test]
+    fn a_ball_aimed_into_the_wall_it_touches_comes_back() {
+        let mut w = scene(
+            "noir-scene 1\n[ball]\nPosition x=93.0002 y=-60\nVelocity y=100\nBody fixed_rotation=true\nCollider shape=ball r=3 restitution=1 friction=0\nBouncer speed=100\n\n[wall]\nPosition x=98 y=-100\nBody kind=fixed\nCollider w=4 h=400 friction=0\n\n[pad]\nPosition x=75 y=0\nBody kind=kinematic\nCollider w=40 h=6\nPaddle angle=60\n",
+        );
+        w.insert_resource(Gravity([0.0, 0.0]));
+        crate::scene_schedule().run_frames(&mut w, 45);
+        let v = *w.get::<Velocity>(find(&w, "ball").unwrap()).unwrap();
+        assert!(v.y < 0.0 && v.x < -20.0, "{v:?}");
+    }
+
+    #[test]
+    fn play_again_waits_then_takes_any_of_its_actions() {
+        let mut w = scene(
+            "noir-scene 1\n[again]\nText text=\"\"\nAgain action=\"up down\" text=GO wait=3\n",
+        );
+        let press = |w: &mut World, name: &str| {
+            w.set_actions(vec![name.to_string(), format!("{name}:up")]);
+            noir_core::input::update(w);
+        };
+        press(&mut w, "down");
+        for _ in 0..3 {
+            assert!(!play_again(&mut w), "too early");
+        }
+        let e = find(&w, "again").unwrap();
+        assert_eq!(w.get::<Text>(e).unwrap().text, "GO");
+        press(&mut w, "left");
+        assert!(!play_again(&mut w), "not one of its actions");
+        press(&mut w, "down");
+        assert!(play_again(&mut w));
+        assert_eq!(w.get::<Text>(e).unwrap().text, "");
+        assert!(!play_again(&mut w), "the wait starts over");
     }
 
     #[test]

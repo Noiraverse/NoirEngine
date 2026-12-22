@@ -75,3 +75,8 @@ Counter value=3 label="LIVES "
 [banner]
 Position x=160 y=100
 Text text=""
+
+[again]
+Position x=160 y=120
+Text text=""
+Again action="up down left right" text="HOP TO PLAY AGAIN"

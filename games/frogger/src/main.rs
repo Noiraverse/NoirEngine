@@ -3,7 +3,7 @@
 //! costs a life. After the game ends, any hop starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{count, set_count};
+use noir_physics::arcade::{count, play_again, set_count};
 
 scene_component! {
     /// A lane of cars (or logs, with `river`) spaced `gap` apart. The lane's
@@ -38,7 +38,7 @@ fn crossing(world: &mut World) {
     let Some(frog) = find(world, "frog") else {
         return;
     };
-    let input = world.resource::<Input>().unwrap();
+    let input = world.resource::<Input>().cloned().unwrap_or_default();
     let hop = [
         ("up", 0.0, -HOP),
         ("down", 0.0, HOP),
@@ -47,8 +47,27 @@ fn crossing(world: &mut World) {
     ]
     .into_iter()
     .find(|(a, ..)| input.pressed(a));
-    if world.get::<Frog>(frog).unwrap().over {
-        if hop.is_some() {
+    // Cars and logs wrap around, also behind the end screen.
+    let movers = world.entities_with::<Mover>();
+    for &e in &movers {
+        let (Some(m), Some(v), Some(p)) = (
+            world.get::<Mover>(e).cloned(),
+            world.get::<Velocity>(e).map(|v| v.x),
+            world.get_mut::<Position>(e),
+        ) else {
+            continue;
+        };
+        if v > 0.0 && p.x > 340.0 {
+            p.x -= m.span;
+        } else if v < 0.0 && p.x < -20.0 {
+            p.x += m.span;
+        }
+    }
+    let (Some(f), Some(&(mut p))) = (world.get::<Frog>(frog), world.get::<Position>(frog)) else {
+        return;
+    };
+    if f.over {
+        if play_again(world) {
             world.insert(frog, Frog { over: false });
             set_count(world, "home", 0.0);
             set_count(world, "lives", 3.0);
@@ -57,23 +76,10 @@ fn crossing(world: &mut World) {
         return;
     }
 
-    // Cars and logs wrap around; the frog hops, and rides whatever log it is on.
-    let movers = world.entities_with::<Mover>();
-    for &e in &movers {
-        let (m, v) = (
-            world.get::<Mover>(e).cloned().unwrap(),
-            world.get::<Velocity>(e).unwrap().x,
-        );
-        let p = world.get_mut::<Position>(e).unwrap();
-        if v > 0.0 && p.x > 340.0 {
-            p.x -= m.span;
-        } else if v < 0.0 && p.x < -20.0 {
-            p.x += m.span;
-        }
-    }
-    let mut p = *world.get::<Position>(frog).unwrap();
+    // The frog hops, and rides whatever log it is on. A hop stops at the
+    // sides of the screen; only a log can carry the frog off.
     if let Some((_, dx, dy)) = hop {
-        p.x += dx;
+        p.x = (p.x + dx).clamp(5.0, 315.0);
         p.y = (p.y + dy).min(START.y);
         play(world, "jump", 0.2, 0.0);
     }
@@ -82,18 +88,21 @@ fn crossing(world: &mut World) {
     let in_river = (50.0..95.0).contains(&p.y);
     let mut on_log = false;
     for &e in &movers {
-        let (q, s, m) = (
-            *world.get::<Position>(e).unwrap(),
-            *world.get::<Sprite>(e).unwrap(),
-            world.get::<Mover>(e).cloned().unwrap(),
-        );
+        let (Some(&q), Some(&s), Some(m), Some(v)) = (
+            world.get::<Position>(e),
+            world.get::<Sprite>(e),
+            world.get::<Mover>(e),
+            world.get::<Velocity>(e),
+        ) else {
+            continue;
+        };
         if (q.y - p.y).abs() > 4.0 {
             continue;
         }
         let over = (q.x - p.x).abs() < (s.w + 10.0) / 2.0 - if m.river { 6.0 } else { 0.0 };
         if m.river && over {
             on_log = true;
-            ride = world.get::<Velocity>(e).unwrap().x;
+            ride = v.x;
         }
         dead |= !m.river && over;
     }
@@ -126,11 +135,13 @@ fn end(world: &mut World, frog: Entity, text: &str) {
 /// little beyond, so the wrap is seamless.
 fn spawn_lanes(world: &mut World) {
     for lane in world.entities_with::<Lane>() {
-        let l = world.get::<Lane>(lane).cloned().unwrap();
-        let (y, look) = (
-            world.get::<Position>(lane).unwrap().y,
-            *world.get::<Sprite>(lane).unwrap(),
-        );
+        let (Some(l), Some(&Position { y, .. }), Some(&look)) = (
+            world.get::<Lane>(lane).cloned(),
+            world.get::<Position>(lane),
+            world.get::<Sprite>(lane),
+        ) else {
+            continue;
+        };
         let n = (360.0 / l.gap).ceil() as usize;
         for i in 0..n {
             let e = world.spawn();

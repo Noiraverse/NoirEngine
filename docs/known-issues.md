@@ -23,7 +23,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Games and scripting
 
-- In Ring, the FPS arena, firing works only on every 15th frame.
+- Some example games are thin: Ring and Drift are easy to win, Crossing's home row has no slots to fill, Runner has no finish line, and Loop has no rivals or timer.
 - The control channel's `query` reads only `Position` and `Velocity`, and it can't change values.
 - `Angle` isn't in the Rust prelude, although the docs say the built-in components are.
 

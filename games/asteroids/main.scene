@@ -32,3 +32,8 @@ Counter value=3 label="LIVES "
 [banner]
 Position x=160 y=60
 Text text=""
+
+[again]
+Position x=160 y=120
+Text text=""
+Again action=fire text="FIRE TO PLAY AGAIN"

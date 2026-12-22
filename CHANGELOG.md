@@ -2,6 +2,23 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.124
+
+Fixes for the example games.
+
+- Every game can be played again. Six of them stopped for good at the end screen: Pong, Breakout, Climb, Block Hop, Loop and Ring (PLAY-5). The prompt appears after a short wait, so a key pressed in the last moment no longer skips the end screen (PLAY-17). A new arcade piece, `Again`, does this for any game.
+- Ring's blaster fires on the frame you press, then every 15 frames while you hold. It used to fire only on frames that divide by 15 (PLAY-1). Health stops at 0 (PLAY-2), each bot bites on its own clock, and the bots no longer merge into one.
+- In Breakout the ball could slide up and down a side wall forever. The paddle had aimed it into a wall it already touched, and the wall took all its sideways speed. `Bouncer` balls now come back off that wall.
+- Breakout's ball stays below the score line (PLAY-15) and never flies almost flat (PLAY-16, the new `steep` field on `Bouncer`).
+- Pong's computer meets each ball off its middle by a new amount, so a rally can't repeat forever (PLAY-11). "YOU WIN" no longer runs into the score (PLAY-3).
+- In Block Hop, up moves away from the camera, and diagonals are no longer 41% faster (PLAY-9).
+- In Loop, a kart that strays too far goes back to its last gate instead of stopping at an invisible wall (PLAY-10). The gate posts stand on the ground, and the grass reaches the horizon (PLAY-19).
+- In Crossing, a hop stops at the side of the screen instead of costing a life (PLAY-8), and traffic keeps moving behind the end screen (PLAY-7).
+- In Drift, rocks and the ship leave the screen fully before they come in on the other side (PLAY-22), and the dot in front of the ship stays with it on the end screen (PLAY-6).
+- A new round of Swarm or Drift keeps the speeds set in the scene (PLAYBACK-9), and games skip an entity that is missing a component instead of crashing (CODE-12).
+
+All 11 exam replays are new recordings. The bots that played Pong, Breakout, Drift and Block Hop played again; the other seven use the same inputs as before.
+
 ## v0.0.123
 
 The state hash covers more of the state, so all pinned hashes and the 11 exam replays change once.

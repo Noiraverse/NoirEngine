@@ -24,8 +24,8 @@ input 241 turn_left
 input 284 fire
 input 286 fire:up
 input 286 turn_left:up
-checkpoint 60 4a2a41d25cda3e76
-checkpoint 120 179e420f84240adc
-checkpoint 180 c4f61a2bb405f300
-checkpoint 240 e263447e49c54ef9
-checkpoint 300 a334cb6b2c97e2cc
+checkpoint 60 f2e8f6bc1048ef16
+checkpoint 120 ccba2dac2af3ff53
+checkpoint 180 c9e8cc9ec63d7b26
+checkpoint 240 439fb5a419f33f7f
+checkpoint 300 fef2c4c94c6a4a59

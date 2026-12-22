@@ -5,8 +5,8 @@
 //! (jump buffer), as in the 2D platformer.
 
 use noir_core::prelude::*;
-use noir_core::space::Transform;
-use noir_physics::arcade::count;
+use noir_core::space::{Orbit, Transform};
+use noir_physics::arcade::{count, play_again, set_count};
 
 scene_component! {
     /// The player. Speeds are in units per second; the ball is `scale` across.
@@ -35,13 +35,34 @@ fn hop(world: &mut World) {
     let Some(me) = find(world, "player") else {
         return;
     };
-    let mut h = world.get::<Hopper>(me).cloned().unwrap();
+    let (Some(mut h), Some(&t)) = (world.get::<Hopper>(me).cloned(), world.get::<Transform>(me))
+    else {
+        return;
+    };
     if h.won {
+        if play_again(world) {
+            (h.won, h.vy) = (false, 0.0);
+            world.insert(me, h);
+            let [x, y, z] = START;
+            world.insert(me, Transform { x, y, z, ..t });
+            set_count(world, "falls", 0.0);
+            set_text(world, "banner", "");
+        }
         return;
     }
-    let input = world.resource::<Input>().unwrap();
+    let input = world.resource::<Input>().cloned().unwrap_or_default();
     let axis = |a: &str, b: &str| input.held(a) as i32 as f32 - input.held(b) as i32 as f32;
-    let (dx, dz) = (axis("right", "left"), axis("down", "up"));
+    // Up is away from the camera, whichever way it is turned, and a diagonal
+    // is no faster than a straight line.
+    let (side, back) = (axis("right", "left"), axis("down", "up"));
+    let long = math::hypot(side, back).max(1.0);
+    let yaw = world
+        .query::<Orbit>()
+        .first()
+        .map_or(0.0, |(_, o)| o.yaw.to_radians());
+    let (sin, cos) = (math::sin(yaw), math::cos(yaw));
+    let dx = (side * cos + back * sin) / long;
+    let dz = (back * cos - side * sin) / long;
     h.buffered = if input.pressed("jump") {
         GRACE
     } else {
@@ -59,7 +80,6 @@ fn hop(world: &mut World) {
     }
 
     // Move one axis at a time and push back out of any block.
-    let t = *world.get::<Transform>(me).unwrap();
     let r = t.scale / 2.0;
     let blocks = cubes::<Block>(world);
     let mut p = [t.x, t.y, t.z];
@@ -115,9 +135,9 @@ fn cubes<T: Component>(world: &World) -> Vec<([f32; 3], f32)> {
     world
         .entities_with::<T>()
         .into_iter()
-        .map(|e| {
-            let t = world.get::<Transform>(e).unwrap();
-            ([t.x, t.y, t.z], t.scale)
+        .filter_map(|e| {
+            let t = world.get::<Transform>(e)?;
+            Some(([t.x, t.y, t.z], t.scale))
         })
         .collect()
 }

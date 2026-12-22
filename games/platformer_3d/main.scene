@@ -1,6 +1,6 @@
 noir-scene 1
 # Block Hop: a 3D platformer. Hop across the floating blocks to the gold one.
-# A/D or Left/Right move along X, W/S or Up/Down along Z, Space jumps.
+# WASD or the arrows move the way the camera looks, Space jumps.
 # Falling off sends you back to the start. Every block is level data:
 # a [name] with Transform, a cube Mesh and Block, sized by `scale`.
 window title="Block Hop"
@@ -55,3 +55,7 @@ Counter label="FALLS "
 [banner]
 Anchor x=0.5 y=0.5
 Text text="" size=2
+[again]
+Anchor x=0.5 y=0.5 dy=24
+Text text=""
+Again action=jump text="JUMP TO PLAY AGAIN"

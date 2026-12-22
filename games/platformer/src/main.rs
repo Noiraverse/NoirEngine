@@ -4,7 +4,7 @@
 //! late press (coyote time) and an early one (jump buffer).
 
 use noir_core::prelude::*;
-use noir_physics::arcade::count;
+use noir_physics::arcade::{count, play_again, set_count};
 
 scene_component! {
     /// The player. Speeds are in units per second.
@@ -35,11 +35,24 @@ fn climb(world: &mut World) {
     let Some(me) = find(world, "player") else {
         return;
     };
-    let mut h = world.get::<Hero>(me).cloned().unwrap();
+    let (Some(mut h), Some(&(mut p)), Some(&size)) = (
+        world.get::<Hero>(me).cloned(),
+        world.get::<Position>(me),
+        world.get::<Sprite>(me),
+    ) else {
+        return;
+    };
     if h.won {
+        if play_again(world) {
+            (h.won, h.vx, h.vy) = (false, 0.0, 0.0);
+            world.insert(me, h);
+            world.insert(me, START);
+            set_count(world, "deaths", 0.0);
+            set_text(world, "banner", "");
+        }
         return;
     }
-    let input = world.resource::<Input>().unwrap();
+    let input = world.resource::<Input>().cloned().unwrap_or_default();
     let dir = input.held("right") as i32 as f32 - input.held("left") as i32 as f32;
     h.buffered = if input.pressed("jump") {
         GRACE
@@ -59,9 +72,7 @@ fn climb(world: &mut World) {
     }
 
     // Move one axis at a time and push back out of any solid box.
-    let size = *world.get::<Sprite>(me).unwrap();
     let solids = boxes::<Solid>(world);
-    let mut p = *world.get::<Position>(me).unwrap();
     p.x = (p.x + h.vx / 60.0).clamp(size.w / 2.0, 320.0 - size.w / 2.0);
     for b in &solids {
         if overlap(p, size, b) {
@@ -105,12 +116,7 @@ fn boxes<T: Component>(world: &World) -> Vec<(Position, Sprite)> {
     world
         .entities_with::<T>()
         .into_iter()
-        .map(|e| {
-            (
-                *world.get::<Position>(e).unwrap(),
-                *world.get::<Sprite>(e).unwrap(),
-            )
-        })
+        .filter_map(|e| Some((*world.get::<Position>(e)?, *world.get::<Sprite>(e)?)))
         .collect()
 }
 

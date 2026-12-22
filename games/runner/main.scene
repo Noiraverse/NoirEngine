@@ -26,4 +26,9 @@ Counter label="DIST "
 
 [banner]
 Position x=160 y=80
+Text text=""
+
+[again]
+Position x=160 y=100
 Text text="HOLD SPACE TO FLY"
+Again action=fly text="HOLD SPACE TO FLY" ticks=45

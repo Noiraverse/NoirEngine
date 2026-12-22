@@ -3,7 +3,7 @@
 //! on screen at a time. After the game ends, fire starts a new one.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{count, set_count, stop};
+use noir_physics::arcade::{clear, count, play_again, set_count, stop};
 
 scene_component! {
     /// The wave's march: direction, speed and how often it bombs.
@@ -39,19 +39,19 @@ fn swarm(world: &mut World) {
     let (Some(sw), Some(ship)) = (find(world, "swarm"), find(world, "ship")) else {
         return;
     };
-    let mut s = world.get::<Swarm>(sw).cloned().unwrap();
-    let fire = world.resource::<Input>().unwrap().pressed("fire");
+    let (Some(mut s), Some(&ship_pos)) =
+        (world.get::<Swarm>(sw).cloned(), world.get::<Position>(ship))
+    else {
+        return;
+    };
+    let fire = world.resource::<Input>().is_some_and(|i| i.pressed("fire"));
     if s.over {
         world.insert(ship, Velocity { x: 0.0, y: 0.0 });
-        if fire {
-            s = Swarm::default();
-            for e in world
-                .entities_with::<Alien>()
-                .into_iter()
-                .chain(world.entities_with::<Shot>())
-            {
-                world.despawn(e);
-            }
+        if play_again(world) {
+            // The scene's speed and bombing stay; only the round starts over.
+            (s.dir, s.over, s.spawned) = (1.0, false, false);
+            clear::<Alien>(world);
+            clear::<Shot>(world);
             set_count(world, "score", 0.0);
             set_count(world, "lives", 3.0);
             set_text(world, "banner", "");
@@ -63,7 +63,8 @@ fn swarm(world: &mut World) {
         spawn_wave(world);
         s.spawned = true;
     }
-    let aliens = world.entities_with::<Alien>();
+    let mut aliens = world.entities_with::<Alien>();
+    aliens.retain(|&e| world.get::<Position>(e).is_some());
     if aliens.is_empty() {
         end(world, sw, s, "WAVE CLEAR");
         return;
@@ -72,7 +73,7 @@ fn swarm(world: &mut World) {
     // March: flip and step down when the wave reaches an edge.
     let xs: Vec<Position> = aliens
         .iter()
-        .map(|&e| *world.get::<Position>(e).unwrap())
+        .filter_map(|&e| world.get::<Position>(e).copied())
         .collect();
     let edge = xs
         .iter()
@@ -83,13 +84,14 @@ fn swarm(world: &mut World) {
     }
     let (vx, dy) = (s.dir * speed, if edge { s.step } else { 0.0 });
     for &e in &aliens {
-        world.get_mut::<Position>(e).unwrap().y += dy;
+        if let Some(p) = world.get_mut::<Position>(e) {
+            p.y += dy;
+        }
         world.insert(e, Velocity { x: vx, y: 0.0 });
     }
 
-    let ship_pos = *world.get::<Position>(ship).unwrap();
     let shots = world.entities_with::<Shot>();
-    if fire && !shots.iter().any(|&e| world.get::<Shot>(e).unwrap().up) {
+    if fire && !world.query::<Shot>().iter().any(|(_, s)| s.up) {
         spawn_shot(world, ship_pos.x, ship_pos.y - 6.0, true);
         play(world, "blip", 0.3, 0.0);
     }
@@ -105,16 +107,19 @@ fn swarm(world: &mut World) {
     }
 
     for e in shots {
-        let q = *world.get::<Position>(e).unwrap();
+        let (Some(&q), Some(&Shot { up })) = (world.get::<Position>(e), world.get::<Shot>(e))
+        else {
+            continue;
+        };
         if !(0.0..180.0).contains(&q.y) {
             world.despawn(e);
-        } else if world.get::<Shot>(e).unwrap().up {
+        } else if up {
             let hit = aliens
                 .iter()
                 .zip(&xs)
                 .find(|(_, p)| (p.x - q.x).abs() < 8.0 && (p.y - q.y).abs() < 6.0);
             if let Some((&a, _)) = hit {
-                let points = world.get::<Alien>(a).unwrap().points;
+                let points = world.get::<Alien>(a).map_or(0.0, |a| a.points);
                 world.despawn(a);
                 world.despawn(e);
                 count(world, "score", points);

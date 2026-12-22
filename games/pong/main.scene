@@ -59,11 +59,16 @@ Collider w=8 h=200 sensor=true
 Scorer counter=left_score reset=true serve_x=1 serve_y=-0.35
 
 [left_score]
-Position x=136 y=16
+Position x=90 y=16
 Text text=0 size=2 color=#e8e8f0
 Counter end_at=5 end_text="YOU WIN"
 
 [right_score]
-Position x=184 y=16
+Position x=230 y=16
 Text text=0 size=2 color=#e8e8f0
 Counter end_at=5 end_text="CPU WINS"
+
+[again]
+Position x=160 y=120
+Text text=""
+Again action="up down" text="UP OR DOWN TO PLAY AGAIN"

@@ -22,4 +22,9 @@ Counter label="SCORE "
 
 [banner]
 Position x=160 y=80
+Text text=""
+
+[again]
+Position x=160 y=100
 Text text="SPACE TO FLAP"
+Again action=flap text="SPACE TO FLAP" ticks=45

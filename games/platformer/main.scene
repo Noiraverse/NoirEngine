@@ -102,3 +102,8 @@ Counter label="FALLS "
 [banner]
 Position x=160 y=90
 Text text=""
+
+[again]
+Position x=160 y=108
+Text text=""
+Again action=jump text="JUMP TO PLAY AGAIN"

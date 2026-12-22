@@ -1,16 +1,18 @@
 //! Pong, first to 5. The left paddle is yours, the right one is the computer.
 //!
 //! main.scene builds the whole game from ready-made arcade pieces (Bouncer,
-//! Paddle, Scorer, Counter, Clamp). This file adds the two things that are
-//! Pong's own: no gravity, and the computer paddle.
+//! Paddle, Scorer, Counter, Clamp, Again). This file adds what is Pong's own:
+//! no gravity, the computer paddle, and what a new match resets.
 
 use noir_core::prelude::*;
 use noir_physics::Gravity;
-use noir_physics::arcade::Bouncer;
+use noir_physics::arcade::{Bouncer, game_over, play_again, serve, set_count};
 
 scene_component! {
     /// A paddle the computer moves toward the ball, no faster than `speed`.
-    struct Cpu { speed: f32 = 110.0 }
+    /// It meets each ball `aim` units off its middle, a new amount every
+    /// time, so two paddles can't trade the same shot forever.
+    struct Cpu { speed: f32 = 110.0, aim: f32 = 0.0, coming: bool = false }
 }
 
 fn main() -> std::process::ExitCode {
@@ -25,23 +27,39 @@ fn main() -> std::process::ExitCode {
 /// otherwise. Runs before Clamp, which keeps it on screen.
 fn cpu(world: &mut World) {
     world.insert_resource(Gravity([0.0, 0.0]));
+    if game_over(world) && play_again(world) {
+        set_count(world, "left_score", 0.0);
+        set_count(world, "right_score", 0.0);
+        serve(world, 120.0, -110.0, 40.0);
+        for id in ["left", "right"] {
+            if let Some(p) = find(world, id).and_then(|e| world.get_mut::<Position>(e)) {
+                p.y = 90.0;
+            }
+        }
+    }
     let ball = world.entities_with::<Bouncer>().first().copied();
-    let target = ball.and_then(|b| {
+    let ball = ball.and_then(|b| {
         let (p, v) = (world.get::<Position>(b)?, world.get::<Velocity>(b)?);
-        Some(if v.x > 0.0 { p.y } else { 90.0 })
+        Some((p.y, v.x > 0.0))
     });
     for e in world.entities_with::<Cpu>() {
-        let (Some(t), Some(p)) = (target, world.get::<Position>(e)) else {
+        let (Some((y, coming)), Some(&p), Some(mut c)) =
+            (ball, world.get::<Position>(e), world.get::<Cpu>(e).cloned())
+        else {
             continue;
         };
-        let speed = world.get::<Cpu>(e).map_or(0.0, |c| c.speed);
-        let dy = t - p.y;
+        if coming && !c.coming {
+            c.aim = world.rng.range_f32(-9.0, 9.0);
+        }
+        c.coming = coming;
+        let dy = if coming { y + c.aim } else { 90.0 } - p.y;
         // A dead zone so it doesn't jitter on the target.
         let vy = if dy.abs() < 2.0 {
             0.0
         } else {
-            speed * dy.signum()
+            c.speed * dy.signum()
         };
+        world.insert(e, c);
         world.insert(e, Velocity { x: 0.0, y: vy });
     }
 }

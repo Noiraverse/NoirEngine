@@ -3,7 +3,7 @@
 //! after a crash starts again.
 
 use noir_core::prelude::*;
-use noir_physics::arcade::{count, set_count, stop};
+use noir_physics::arcade::{clear, count, play_again, set_count, stop};
 
 scene_component! {
     /// The bird. Pipes spawn every `every` frames and slide left at `speed`.
@@ -28,23 +28,26 @@ fn flappy(world: &mut World) {
     let Some(bird) = find(world, "bird") else {
         return;
     };
-    let mut f = world.get::<Flap>(bird).cloned().unwrap();
+    let (Some(mut f), Some(&(mut p)), Some(&(mut v))) = (
+        world.get::<Flap>(bird).cloned(),
+        world.get::<Position>(bird),
+        world.get::<Velocity>(bird),
+    ) else {
+        return;
+    };
     let flapped = world.resource::<Input>().is_some_and(|i| i.pressed("flap"));
     if f.dead {
-        if flapped {
+        if play_again(world) {
             restart(world, bird);
         }
         return;
     }
-    let mut p = *world.get::<Position>(bird).unwrap();
-    let mut v = *world.get::<Velocity>(bird).unwrap();
     v.y = if flapped {
         -f.impulse
     } else {
         v.y + f.gravity / 60.0
     };
     world.insert(bird, v);
-    set_text(world, "banner", "");
 
     if world.frame().is_multiple_of(f.every as u64) {
         let gap_y = world.rng.range_f32(40.0, 140.0);
@@ -64,17 +67,19 @@ fn flappy(world: &mut World) {
     p.y += v.y / 60.0;
     let mut hit = p.y < 4.0 || p.y > 172.0;
     for e in world.entities_with::<Pipe>() {
-        let (q, s) = (
-            *world.get::<Position>(e).unwrap(),
-            *world.get::<Sprite>(e).unwrap(),
-        );
+        let (Some(&q), Some(&s)) = (world.get::<Position>(e), world.get::<Sprite>(e)) else {
+            continue;
+        };
         if q.x < -20.0 {
             world.defer_despawn(e);
             continue;
         }
         hit |= (q.x - p.x).abs() < (s.w + 10.0) / 2.0 && (q.y - p.y).abs() < (s.h + 8.0) / 2.0;
-        if !world.get::<Pipe>(e).unwrap().passed && q.x < p.x {
-            world.get_mut::<Pipe>(e).unwrap().passed = true;
+        if let Some(pipe) = world.get_mut::<Pipe>(e)
+            && !pipe.passed
+            && q.x < p.x
+        {
+            pipe.passed = true;
             count(world, "score", 1.0);
             play(world, "coin", 0.4, 0.0);
         }
@@ -82,7 +87,7 @@ fn flappy(world: &mut World) {
     if hit {
         f.dead = true;
         world.insert(bird, f);
-        stop(world, "banner", "GAME OVER - FLAP TO RETRY");
+        stop(world, "banner", "GAME OVER");
         play(world, "hit", 0.6, 0.0);
     }
 }
@@ -103,11 +108,12 @@ fn spawn_pipe(world: &mut World, y: f32, h: f32, gap_y: f32, passed: bool, speed
 }
 
 fn restart(world: &mut World, bird: Entity) {
-    for e in world.entities_with::<Pipe>() {
-        world.despawn(e);
-    }
+    clear::<Pipe>(world);
     world.insert(bird, Position { x: 80.0, y: 90.0 });
     world.insert(bird, Velocity { x: 0.0, y: 0.0 });
-    world.get_mut::<Flap>(bird).unwrap().dead = false;
+    if let Some(f) = world.get_mut::<Flap>(bird) {
+        f.dead = false;
+    }
+    set_text(world, "banner", "");
     set_count(world, "score", 0.0);
 }

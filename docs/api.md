@@ -95,15 +95,16 @@ Ball-and-paddle games can be built from these components with little or no code 
 
 | Component | Fields | What it does |
 |---|---|---|
-| `Bouncer` | `speed` 120, `grow` 1, `max` 400, `home_x`, `home_y` | A ball that always moves at exactly `speed`. Give it a dynamic `Body` with `fixed_rotation=true` and a ball `Collider` with `restitution=1 friction=0`. |
+| `Bouncer` | `speed` 120, `grow` 1, `max` 400, `home_x`, `home_y`, `steep` 0 | A ball that always moves at exactly `speed`, at least `steep` degrees up or down so it can't get stuck between two side walls. Give it a dynamic `Body` with `fixed_rotation=true` and a ball `Collider` with `restitution=1 friction=0`. |
 | `Paddle` | `angle` 55 | Sends a `Bouncer` back off at up to `angle` degrees, more the further from the middle it hits, and multiplies its speed by `grow` up to `max`. A wide paddle sends it up or down, a tall one left or right. |
 | `Scorer` | `counter` (an entity id), `add` 1, `despawn` false, `reset` false, `serve_x` 1, `serve_y` 0 | When a `Bouncer` touches it: adds `add` to that `Counter`, removes itself if `despawn` (a brick), and if `reset` (a goal) puts the ball home heading (`serve_x`, `serve_y`). |
 | `Counter` | `value` 0, `label`, `end_at` (-1: never), `end_text` | Shows `label` and `value` in its entity's `Text`. When `value` reaches `end_at` (a change that would step past it stops there), the text becomes `end_text` and every `Bouncer` stops: game over. |
+| `Again` | `action` fire, `text`, `wait` 45, `ticks` | Shows `text` in its entity's `Text` once a game has been over for `wait` frames, then waits for `action` (or any of several, with spaces between). Your code asks `arcade::play_again(world)` while the game is over and resets when it returns true. |
 | `Clamp` | `min_x`, `max_x`, `min_y`, `max_y` | Keeps a moving entity's center inside the limits. |
 
-Pong uses all five: its own code is 43 lines, for no gravity and the computer paddle.
+Pong uses all six: its own code is 61 lines, for no gravity, the computer paddle and a new match.
 
-Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text. `arcade::stop(world, "banner", "GAME OVER")` stops everything that moves and shows the text.
+Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text. `arcade::stop(world, "banner", "GAME OVER")` stops everything that moves and shows the text. `arcade::serve(world, 120.0, 1.0, 0.3)` starts every ball from home, and `arcade::clear::<Rock>(world)` removes every entity with a `Rock`.
 
 ## Input
 
