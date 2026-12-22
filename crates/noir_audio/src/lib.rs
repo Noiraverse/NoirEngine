@@ -111,7 +111,7 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
         }
     }
     .map_err(|e| format!("the WAV data is damaged: {e}"))?;
-    to_clip(&mono, spec.channels.max(1) as usize, spec.sample_rate)
+    to_clip(&mono, spec.channels.max(1) as usize, 1, spec.sample_rate)
 }
 
 /// Decodes an Ogg Vorbis file into a clip at the mixer's rate.
@@ -129,14 +129,26 @@ pub fn load_ogg(bytes: &[u8]) -> Result<Clip, String> {
     {
         samples.extend(packet.into_iter().map(|s| f32::from(s) / 32_768.0));
     }
-    to_clip(&samples, ch, rate)
+    // The encoder pads the last packet; the file says where the sound ends,
+    // and playing the padding leaves a gap each time music loops.
+    // (Padding is under one block of 8,192; a bigger difference is several
+    // songs joined in one file, which play in full.)
+    let decoded = samples.len() / ch;
+    let end = r.get_last_absgp().map_or(decoded, |end| end as usize);
+    if end < decoded && decoded - end <= 8192 {
+        samples.truncate(end * ch);
+    }
+    // Vorbis orders 3 channels, and 5 or more, as left, center, right.
+    let right = if ch == 3 || ch >= 5 { 2 } else { 1 };
+    to_clip(&samples, ch, right, rate)
 }
 
 /// Interleaved samples with `ch` channels at `rate` Hz, as a stereo clip
-/// at [`RATE`]. Mono plays on both sides; channels past two are dropped.
+/// at [`RATE`]. Mono plays on both sides. `right` is the channel for the
+/// right side; the others past the first are dropped.
 /// A rate outside 1 kHz to 768 kHz is an error: 0 crashed the resampler, and
 /// a rate of a few Hz would stretch a short file into gigabytes (CODE-2).
-fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Result<Clip, String> {
+fn to_clip(samples: &[f32], ch: usize, right: usize, rate: u32) -> Result<Clip, String> {
     if !(1_000..=768_000).contains(&rate) {
         return Err(format!(
             "the sound file says its sample rate is {rate} Hz; 1,000 to 768,000 Hz work."
@@ -144,7 +156,7 @@ fn to_clip(samples: &[f32], ch: usize, rate: u32) -> Result<Clip, String> {
     }
     let frames: Vec<[f32; 2]> = samples
         .chunks_exact(ch)
-        .map(|f| if ch == 1 { [f[0], f[0]] } else { [f[0], f[1]] })
+        .map(|f| [f[0], f[right.min(ch - 1)]])
         .collect();
     if rate == RATE || frames.is_empty() {
         return Ok(Clip(frames));
@@ -292,16 +304,25 @@ impl Mixer {
             let bus = if v.bus == Bus::Music { music } else { sfx };
             let len = v.clip.0.len();
             for o in out.iter_mut() {
+                let looping = v.bus == Bus::Music && len > 0;
                 if v.pos as usize >= len {
-                    if v.bus == Bus::Music && len > 0 {
-                        v.pos -= len as f64;
-                    } else {
+                    if !looping {
                         break;
                     }
+                    // A clip shorter than one step can need more than one lap.
+                    v.pos %= len as f64;
                 }
-                let s = v.clip.0[v.pos as usize];
-                o[0] += s[0] * v.gain[0] * bus;
-                o[1] += s[1] * v.gain[1] * bus;
+                // Between two samples when the device's rate isn't the clip's.
+                let (i, t) = (v.pos as usize, v.pos.fract() as f32);
+                let a = v.clip.0[i];
+                let b = match v.clip.0.get(i + 1) {
+                    Some(&b) => b,
+                    None if looping => v.clip.0[0],
+                    None => a,
+                };
+                for c in 0..2 {
+                    o[c] += (a[c] + (b[c] - a[c]) * t) * v.gain[c] * bus;
+                }
                 v.pos += step;
             }
         }

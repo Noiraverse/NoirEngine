@@ -2,6 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.123
+
+Sound fixes, each with a test that failed before.
+
+- Sounds are clean on devices that don't run at 48 kHz, such as most 44.1 kHz headphones. The mixer picked the nearest sample, which added a hiss; it now blends the two around it (PLAYBACK-7).
+- Looping Ogg music has no gap at the loop point. The engine played the encoder's padding at the end of the file (PLAYBACK-16).
+- Surround Ogg files play their front right channel on the right. It played the center channel before (PLAYBACK-17).
+- Looping a clip only a few samples long no longer crashes on a low-rate device (CODE-15).
+
 ## v0.0.122
 
 3D cameras with `Orbit` or `FirstPerson` are aimed when the scene loads. Before, frame 0 was drawn before the first step had aimed them, so it looked from the camera straight at the origin: Ring showed only floor, and the kart and 3D platformer started at odd angles. Every step aims these cameras again, so state hashes and replays don't change. The frame-0 goldens for Ring, Kart and the 3D platformer are re-recorded, and they now show the arena, the track and the platforms.
