@@ -16,4 +16,7 @@ rattle_join(
     name = "compare",
     crate = "//rules",
     image = ":image",
+    # Release code on both sides, so the timings compare like with like.
+    o3 = True,
+    whole_program = True,
 )

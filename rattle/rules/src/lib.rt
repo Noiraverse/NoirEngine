@@ -28,7 +28,8 @@ pub extern "C" fn noir_pcg32_next(rng: &mut Pcg32) -> u32
 {
     let old = rng.state;
     rng.state = old.wrapping_mul(MUL).wrapping_add(rng.inc);
-    let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
+    // Rust's `as u32` drops the high bits silently; Rattle wants the truncation spelled out.
+    let xorshifted = ((((old >> 18) ^ old) >> 27) & 0xffff_ffff) as u32;
     xorshifted.rotate_right((old >> 59) as u32)
 }
 
@@ -42,4 +43,14 @@ pub extern "C" fn noir_pcg32_new(seed: u64) -> Pcg32
     rng.state = rng.state.wrapping_add(seed);
     noir_pcg32_next(&mut rng);
     rng
+}
+
+/// Fills `out` with draws, so a benchmark can time the generator without one FFI call per draw.
+#[unsafe(no_mangle)]
+pub extern "C" fn noir_pcg32_fill(rng: &mut Pcg32, out: &mut [u32]) {
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = noir_pcg32_next(rng);
+        i += 1;
+    }
 }

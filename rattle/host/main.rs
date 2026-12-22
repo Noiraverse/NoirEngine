@@ -16,6 +16,13 @@ unsafe extern "C" {
     safe fn noir_pcg32_new(seed: u64) -> Pcg32;
     safe fn noir_pcg32_next(rng: &mut Pcg32) -> u32;
     safe fn noir_bounce_axis(pos: &mut f32, vel: &mut f32, max: f32);
+    // Rattle passes a slice as a pointer and a length.
+    fn noir_pcg32_fill(rng: &mut Pcg32, out: *mut u32, len: usize);
+}
+
+fn fill(rng: &mut Pcg32, out: &mut [u32]) {
+    // SAFETY: the pointer and length come from one live slice.
+    unsafe { noir_pcg32_fill(rng, out.as_mut_ptr(), out.len()) }
 }
 
 /// The Rust twin of `noir_bounce_axis`: the inner loop of `noir_core::sample::bounce`.
@@ -58,7 +65,7 @@ fn boxes(seed: u64, frames: u32, bounce: fn(&mut f32, &mut f32, f32)) -> Vec<u32
 
 fn time<T>(label: &str, run: impl FnOnce() -> T) -> T {
     let start = Instant::now();
-    let out = run();
+    let out = black_box(run());
     println!(
         "{label:<24} {:>8.2} ms",
         start.elapsed().as_secs_f64() * 1e3
@@ -84,17 +91,27 @@ fn main() {
             "boxes seed {seed}"
         );
     }
+    let (mut ours, mut theirs) = (Rng::new(9), noir_pcg32_new(9));
+    let mut buf = vec![0; 10_000];
+    fill(&mut theirs, &mut buf);
+    assert!(buf.iter().all(|&x| x == ours.next_u32()), "fill");
     println!("match: 1,000,000 rng draws and 100 box runs of 600 frames");
 
     const DRAWS: u32 = 50_000_000;
-    time("rng, Rust", || {
+    time("rng per call, Rust", || {
         let mut r = Rng::new(42);
         (0..DRAWS).fold(0u32, |a, _| a ^ black_box(r.next_u32()))
     });
-    time("rng, Rattle", || {
+    time("rng per call, Rattle", || {
         let mut r = noir_pcg32_new(42);
         (0..DRAWS).fold(0u32, |a, _| a ^ black_box(noir_pcg32_next(&mut r)))
     });
+    let mut buf = vec![1u32; DRAWS as usize]; // nonzero, so the pages are mapped before timing
+    time("rng fill, Rust", || {
+        let mut r = Rng::new(42);
+        buf.iter_mut().for_each(|x| *x = r.next_u32());
+    });
+    time("rng fill, Rattle", || fill(&mut noir_pcg32_new(42), &mut buf));
     time("boxes x20000, Rust", || boxes(42, 20_000, bounce_axis));
     time("boxes x20000, Rattle", || {
         boxes(42, 20_000, |p, v, m| noir_bounce_axis(p, v, m))

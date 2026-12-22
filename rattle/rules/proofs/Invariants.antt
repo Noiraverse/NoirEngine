@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rules.crate.given use noir_pcg32_fill-given
+from RattleGenerated.Prelude use length, ◌≡◌, ◌-◌, ℕ
+
+abbrev pub noir_pcg32_fill {𝓁} : noir_pcg32_fill-given {𝓁, _}
+noir_pcg32_fill = record {
+  loop-i = λ now. length now.out.old ≡ length now.args.out.old;
+  loop-i-measure = λ now. length now.out - now.i;
+}
