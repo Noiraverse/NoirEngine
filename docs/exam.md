@@ -42,7 +42,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `core.control` | A driven session equals the same inputs replayed | pass |
 | `core.screenshot` | Headless screenshots, same pixels for the same state | pass |
 | `core.hot_reload` | Scene edits reload live; a broken edit keeps the old scene and says why | pass (an edit to the scene and an edit to a prefab it includes each reload it; a broken edit keeps the old scene and names line 3) |
-| `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass |
+| `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass (and scenes that name a file outside their folder, through `..`, an absolute path, an include or a glTF buffer, are refused) |
 | `core.cross_os` | The sample and physics golden hashes match on Windows, Linux, macOS, web and Android | not built |
 | `core.ecs_fuzz` | 100,000 random spawn/insert/remove/despawn steps match a simple reference model | pass (100,000 random operations, many on stale handles and reused slots, agree with a plain map at every step and in 100 full comparisons) |
 

@@ -88,6 +88,7 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let included = std::cell::RefCell::new(vec![path.clone()]);
     let include = |file: &str| {
+        scene::inside_folder(file)?;
         let file = dir.join(file);
         included.borrow_mut().push(file.clone());
         std::fs::read_to_string(&file)
@@ -146,6 +147,10 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         .chain(fonts)
         .collect::<Vec<_>>()
     {
+        if !file.is_empty() {
+            scene::inside_folder(&file)
+                .map_err(|e| format!("scene `{}`: {component} {e}", path.display()))?;
+        }
         if !file.is_empty() && !dir.join(&file).is_file() {
             return Err(format!(
                 "scene `{}`: no file `{file}` next to it. Check the `{component} {}=` path.",

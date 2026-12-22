@@ -181,7 +181,9 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                 .ok_or_else(|| "the .glb has no binary chunk".to_string()),
             gltf::buffer::Source::Uri(uri) => match uri.strip_prefix("data:") {
                 Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)),
-                None => std::fs::read(dir.join(uri)).map_err(|e| format!("buffer `{uri}`: {e}")),
+                None => noir_core::scene::inside_folder(uri).and_then(|()| {
+                    std::fs::read(dir.join(uri)).map_err(|e| format!("buffer `{uri}`: {e}"))
+                }),
             },
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -316,7 +318,11 @@ fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<
         }
         gltf::image::Source::Uri { uri, .. } => match uri.strip_prefix("data:") {
             Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)).ok()?,
-            None => std::fs::read(dir.join(percent_decode(uri))).ok()?,
+            None => {
+                let file = percent_decode(uri);
+                noir_core::scene::inside_folder(&file).ok()?;
+                std::fs::read(dir.join(file)).ok()?
+            }
         },
     };
     // JPEG starts FF D8; anything else is tried as PNG.

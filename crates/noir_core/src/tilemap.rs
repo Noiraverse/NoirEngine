@@ -116,6 +116,7 @@ pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
         .collect::<Vec<_>>()
     {
         let t = world.get_mut::<Tilemap>(e).unwrap();
+        crate::scene::inside_folder(&t.file).map_err(|m| format!("Tilemap {m}"))?;
         let path = dir.join(&t.file);
         let text = std::fs::read_to_string(&path).map_err(|err| {
             format!(

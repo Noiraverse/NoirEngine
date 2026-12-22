@@ -35,6 +35,7 @@ Sprite w=4 h=28 color=#ffffff
 - Entities spawn in file order, so the same file always gives the same state hash.
 - World y grows downward, and (0,0) is the top-left of the view.
 - Lines starting with `#` are comments.
+- Every file a scene names (images, models, fonts, tilemaps, includes, and the files inside a `.gltf`) must be inside the scene's folder: a relative path with no `..`, drive or leading `/`. Anything else is an error when the scene loads, so a downloaded scene can't read other files on the disk.
 - `include enemy.scene`, as an entity's first line, copies the first entity of that file (a prefab). Component lines after it override only the fields they name: `Sprite color=#00ff00` keeps the prefab's size. Prefabs can include prefabs. Paths are relative to the scene, `noir export` copies every top-level `.scene` file, and saving a prefab reloads the scenes that include it.
 
 ## Built-in components

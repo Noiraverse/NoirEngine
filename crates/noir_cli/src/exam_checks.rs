@@ -133,11 +133,56 @@ pub fn errors(_: &Ctx, _: &str) -> Outcome {
             bad.push(format!("replay {text:?} gave no line number"));
         }
     }
+    bad.extend(escapes());
     if bad.is_empty() {
-        pass("9 bad inputs, each error names its line and the fix")
+        pass(
+            "9 bad inputs, each error names its line and the fix; 6 paths out of the game folder refused",
+        )
     } else {
         fail("", bad.join("; "))
     }
+}
+
+/// Scenes in `game/` that name a file outside it, through an image, a
+/// tilemap, an include, an absolute path and a glTF buffer, must fail
+/// before the file is read. Returns what got through.
+fn escapes() -> Vec<String> {
+    let root = temp("escape-paths");
+    let game = root.join("game");
+    let _ = std::fs::create_dir_all(&game);
+    let secret = root.join("secret.txt");
+    let _ = std::fs::write(&secret, "secret\n");
+    let gltf = r#"{"asset":{"version":"2.0"},"buffers":[{"uri":"../secret.txt","byteLength":7}]}"#;
+    let _ = std::fs::write(game.join("model.gltf"), gltf);
+    let abs = secret.display().to_string().replace('\\', "/");
+    let mut through = Vec::new();
+    for body in [
+        "[a]\nImage file=../secret.txt".to_string(),
+        "[a]\nPosition\nTilemap file=../secret.txt".to_string(),
+        "[a]\ninclude ../secret.txt".to_string(),
+        format!("[a]\nImage file={abs}"),
+        "[a]\nText text=hi font=..\\secret.txt".to_string(),
+        "[a]\nTransform\nMesh file=model.gltf".to_string(),
+    ] {
+        let path = game.join("main.scene");
+        let _ = std::fs::write(&path, format!("noir-scene 1\n{body}\n"));
+        let refused = match game::read_scene(&path, 0) {
+            Err(e) => e.contains("leaves the game's folder"),
+            // A model's bad buffer stops it loading, so it draws nothing.
+            Ok(_) => {
+                body.contains("Mesh")
+                    && noir_render::model_summary(&game.join("model.gltf"))
+                        .is_err_and(|e| e.contains("leaves the game's folder"))
+            }
+        };
+        if !refused {
+            through.push(format!(
+                "`{}` read outside the game folder",
+                body.replace('\n', " ")
+            ));
+        }
+    }
+    through
 }
 
 pub fn round_trip(_: &Ctx, _: &str) -> Outcome {
@@ -5501,7 +5546,6 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
         Ok(o) => o,
         Err(e) => return fail("", e.0),
     };
-    let scene_dir = temp("gltf");
     let mut wrong = Vec::new();
     let mut drawn = Vec::new();
     for name in GLTF_SAMPLES {
@@ -5522,17 +5566,18 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
             .collect();
         // Scaled to 1 unit and centered on the origin; the camera sits 2 units out.
         let text = format!(
-            "noir-scene 1\nclear #000000\n[camera]\nCamera3d x=1.2 y=0.8 z=1.6 tx=0 ty=0 tz=0\n[sun]\nSun x=-0.5 y=-1 z=-0.7 ambient=0.5 shadows=false\n[model]\nTransform x={} y={} z={} scale={}\nMesh file={}\n",
+            "noir-scene 1\nclear #000000\n[camera]\nCamera3d x=1.2 y=0.8 z=1.6 tx=0 ty=0 tz=0\n[sun]\nSun x=-0.5 y=-1 z=-0.7 ambient=0.5 shadows=false\n[model]\nTransform x={} y={} z={} scale={}\nMesh file={name}.glb\n",
             -c[0],
             -c[1],
             -c[2],
             1.0 / size,
-            file.display().to_string().replace('\\', "/"),
         );
-        let path = scene_dir.join(format!("{name}.scene"));
+        // Beside the model: scenes may only name files in their own folder.
+        let path = dir.join(format!("{name}.exam.scene"));
         let loaded = std::fs::write(&path, text)
             .map_err(|e| e.to_string())
             .and_then(|()| game::read_scene(&path, 0));
+        let _ = std::fs::remove_file(&path);
         let (content, world) = match loaded {
             Ok(x) => x,
             Err(e) => {

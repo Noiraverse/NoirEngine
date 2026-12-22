@@ -476,6 +476,24 @@ impl Default for WindowSettings {
     }
 }
 
+/// Checks that `file`, a path a scene or model names, stays inside the
+/// folder it's relative to: no absolute path, drive or `..`. A downloaded
+/// scene, prefab or model then can't read files elsewhere on the disk.
+// shortcut: lexical only, so a symlink inside the game folder can still point out; canonicalize if games ever ship symlinks.
+pub fn inside_folder(file: &str) -> Result<(), String> {
+    use std::path::{Component, Path};
+    let ok = Path::new(file)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if ok && !file.starts_with(['/', '\\']) {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{file}` leaves the game's folder. Paths must be relative and inside it, with no `..`, drive or leading `/`."
+        ))
+    }
+}
+
 /// View size when a scene has no `view` line.
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
 /// Background when a scene has no `clear` line.
@@ -1061,6 +1079,20 @@ Sprite w=160 h=2
         assert!(e("noir-scene 1\n[a]\nSprite w=1 h=1 color=red").contains("#ff8800"));
         assert!(e("noir-scene 1\nPosition x=1").contains("not a setting"));
         assert!(e("noir-scene 1\n[a]\nPosition\nPosition").contains("appears twice"));
+    }
+
+    #[test]
+    fn paths_stay_inside_the_folder() {
+        for ok in ["a.png", "images/a.png", "./a.png", "levels\\1.txt"] {
+            assert!(inside_folder(ok).is_ok(), "{ok}");
+        }
+        for bad in ["../a.png", "a/../../b", "/etc/passwd", "\\x"] {
+            assert!(inside_folder(bad).is_err(), "{bad}");
+        }
+        #[cfg(windows)]
+        for bad in ["C:/x.png", "C:x.png", "\\\\server\\s\\x", "..\\a.png"] {
+            assert!(inside_folder(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

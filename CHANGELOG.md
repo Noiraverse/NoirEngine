@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.98
+
+A scene can only read files inside its own folder. Image, tilemap, font, mesh, sky and LOD paths, includes, and the buffer and image files a `.gltf` names must be relative paths with no `..`, drive or leading `/`. Anything else is an error when the scene loads, before the file is opened. Before, a downloaded scene, prefab or model could read any file the player could, through paths like `../../secret` or `C:/Users/...`. The `core.errors` exam item tries six such paths and needs all six refused.
+
 ## v0.0.97
 
 A game sets its own window. The new scene setting `window title="Block Hop" w=1280 h=720 fullscreen=true vsync=false` gives the title bar's text, the size, borderless fullscreen and whether frames wait for the display. Every field is optional, and a scene without the line opens as before. The web and Android player use the title too. All 11 games now open with their own names. The `platform.windows` exam item opens a 640x360 window without vsync and a fullscreen one, and reads back the title, size and mode each really got.
