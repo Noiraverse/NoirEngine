@@ -577,8 +577,13 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         }
         // Recorded inputs apply before live ones on the same frame; a stable
         // sort by frame keeps that order for the replay.
-        let mut inputs: Vec<(u64, String)> = rec
-            .inputs
+        // After a reload the replay's inputs belonged to the old world.
+        let replayed = if session.reloaded {
+            &[][..]
+        } else {
+            &rec.inputs[..]
+        };
+        let mut inputs: Vec<(u64, String)> = replayed
             .iter()
             .filter(|(f, _)| *f < frames)
             .cloned()

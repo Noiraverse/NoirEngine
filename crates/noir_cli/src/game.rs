@@ -501,6 +501,9 @@ pub struct Session {
     pub live_inputs: Vec<(u64, String)>,
     pub divergence: Option<Divergence>,
     pub shots: Vec<Shot>,
+    /// The scene reloaded during the run, so the recording covers only the
+    /// run since then, from frame 0 of the reloaded scene.
+    pub reloaded: bool,
 }
 
 pub struct Game<'a> {
@@ -522,6 +525,7 @@ pub struct Game<'a> {
     release_next: Vec<String>,
     /// The newest WAV's modified time in `sounds/`, and when it was checked.
     sounds_seen: (Option<SystemTime>, Option<std::time::Instant>),
+    reloaded: bool,
 }
 
 impl<'a> Game<'a> {
@@ -550,6 +554,7 @@ impl<'a> Game<'a> {
             sounds_sent: 0,
             release_next: Vec::new(),
             sounds_seen: (None, None),
+            reloaded: false,
         }
     }
 
@@ -610,6 +615,14 @@ impl<'a> Game<'a> {
             read_scene(&path, self.world.seed()).map(|(content, world)| {
                 self.content = content;
                 self.world = world;
+                // The new world starts at frame 0, so a recording starts over
+                // with it; mixing in earlier inputs made it diverge (TEST-7).
+                self.runner.restart();
+                self.live_inputs.clear();
+                self.pending.clear();
+                self.release_next.clear();
+                self.divergence = None;
+                self.reloaded = true;
                 path.display().to_string()
             }),
         )
@@ -732,6 +745,7 @@ impl<'a> Game<'a> {
             live_inputs: self.live_inputs,
             divergence: self.divergence,
             shots: self.shots,
+            reloaded: self.reloaded,
         }
     }
 
@@ -1067,6 +1081,45 @@ mod tests {
         assert!(err.contains("cargo run --release -- run"), "{err}");
         std::fs::write(dir.join("main.scene"), "noir-scene 1\n[a]\nPosition\n").unwrap();
         assert!(read_scene(&dir, 1).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_recording_through_a_reload_replays() {
+        // TEST-7: inputs from before a reload were kept, so playback diverged.
+        let dir = std::env::temp_dir().join(format!("noir-reload-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = |x: u32| {
+            format!(
+                "noir-scene 1\nbind right D\n[box]\nPosition x={x} y=10\nVelocity\nMove right=right up= down= speed=60\n"
+            )
+        };
+        std::fs::write(dir.join("main.scene"), scene(10)).unwrap();
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 10, &[], true);
+        g.handle(r#"{"cmd":"hold","key":"D"}"#);
+        g.handle(r#"{"cmd":"step","frames":25}"#);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("main.scene"), scene(50)).unwrap();
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        g.handle(r#"{"cmd":"step","frames":5}"#);
+        g.handle(r#"{"cmd":"hold","key":"D"}"#);
+        g.handle(r#"{"cmd":"step","frames":15}"#);
+        let schedule = g.content.schedule();
+        let s = g.into_session();
+        assert!(s.reloaded);
+        assert_eq!(s.world.frame(), 20);
+        let (_, mut again) = read_scene(&dir, 1).unwrap();
+        let played = noir_core::replay::run(
+            &mut again,
+            &schedule,
+            20,
+            &s.live_inputs,
+            10,
+            &s.checkpoints,
+        );
+        assert!(played.is_ok(), "{:?} {:?}", s.live_inputs, s.checkpoints);
+        assert_eq!(again.state_hash(), s.world.state_hash());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

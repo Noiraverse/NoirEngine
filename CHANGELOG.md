@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.133
+
+- A recording made while the scene reloads now plays back. A reload starts a new world at frame 0, so the recording starts over with it: it holds the run since the last reload, against the scene as it was saved. Before, inputs and checkpoints from the old world stayed in the file, and playback diverged (TEST-7).
+
 ## v0.0.132
 
 Fuzzers now throw damaged files at every loader. These are their first finds, all fixed. State hashes and replays don't change.

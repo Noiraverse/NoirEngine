@@ -227,6 +227,16 @@ impl<'a> Runner<'a> {
         }
     }
 
+    /// Starts again from frame 0 with no recorded inputs, expected hashes or
+    /// checkpoints, for a world that was replaced mid-run, as a reload does.
+    pub fn restart(&mut self) {
+        self.inputs = &[];
+        self.expected = &[];
+        self.next_input = 0;
+        self.last_good_frame = 0;
+        self.taken.clear();
+    }
+
     /// Runs one frame. Recorded inputs for this frame apply first, then
     /// `live` actions (such as key presses) in order.
     ///
