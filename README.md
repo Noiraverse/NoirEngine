@@ -14,6 +14,8 @@ Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The e
 
 ## Games
 
+### Sample games
+
 Each game has a recorded play-through that `noir exam` replays and checks against saved screenshots.
 
 | | | | |
@@ -21,6 +23,53 @@ Each game has a recorded play-through that `noir exam` replays and checks agains
 | ![Pong](docs/images/pong.png) Pong | ![Breakout](docs/images/breakout.png) Breakout | ![Flappy](docs/images/flappy.png) Flappy | ![Runner](docs/images/runner.png) Runner |
 | ![Swarm](docs/images/invaders.png) Swarm | ![Crossing](docs/images/frogger.png) Crossing | ![Drift](docs/images/asteroids.png) Drift | ![Climb](docs/images/platformer.png) Climb |
 | ![Block Hop](docs/images/platformer_3d.png) Block Hop (3D) | ![Loop](docs/images/kart.png) Loop (3D) | ![Ring](docs/images/arena.png) Ring (3D) | |
+
+### Built by AI agents
+
+Twelve AI agents each got this repo and a short description of a game. All twelve delivered one that works, with a recorded win that replays correctly. There are six games, each built twice.
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/agents/blocks-1.png" width="200" alt="Blocks, version 1: falling blocks in a tall well"><br>Blocks 1</td>
+<td align="center"><img src="docs/images/agents/blocks-2.png" width="200" alt="Blocks, version 2: falling blocks in a tall well"><br>Blocks 2</td>
+<td align="center"><img src="docs/images/agents/lander-1.png" width="200" alt="Lander, version 1: a lander coming down over rough ground"><br>Lander 1</td>
+<td align="center"><img src="docs/images/agents/lander-2.png" width="200" alt="Lander, version 2: a lander coming down over rough ground"><br>Lander 2</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/agents/marble-1.png" width="200" alt="Marble 3D, version 1: a ball rolling after coins on a 3D platform"><br>Marble 3D 1</td>
+<td align="center"><img src="docs/images/agents/marble-2.png" width="200" alt="Marble 3D, version 2: a ball rolling after coins on a 3D platform"><br>Marble 3D 2</td>
+<td align="center"><img src="docs/images/agents/mines-1.png" width="200" alt="Mines, version 1: a minefield grid with numbers and flags"><br>Mines 1</td>
+<td align="center"><img src="docs/images/agents/mines-2.png" width="200" alt="Mines, version 2: a minefield grid with numbers and flags"><br>Mines 2</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/agents/snake-1.png" width="200" alt="Snake, version 1: a snake about to eat"><br>Snake 1</td>
+<td align="center"><img src="docs/images/agents/snake-2.png" width="200" alt="Snake, version 2: a snake about to eat"><br>Snake 2</td>
+<td align="center"><img src="docs/images/agents/boxes-1.png" width="200" alt="Sokoban, version 1: a worker pushing boxes onto targets"><br>Sokoban 1</td>
+<td align="center"><img src="docs/images/agents/boxes-2.png" width="200" alt="Sokoban, version 2: a worker pushing boxes onto targets"><br>Sokoban 2</td>
+</tr>
+</table>
+
+### On Android
+
+The sample games also run on an Android phone, at 60 fps and with the same results as on a PC. Touch controls and a proper upright layout aren't done yet, so they aren't comfortable to play there.
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/phone/pong.png" width="125" alt="Pong on an Android phone"><br>Pong</td>
+<td align="center"><img src="docs/images/phone/breakout.png" width="125" alt="Breakout on an Android phone"><br>Breakout</td>
+<td align="center"><img src="docs/images/phone/flappy.png" width="125" alt="Flappy on an Android phone"><br>Flappy</td>
+<td align="center"><img src="docs/images/phone/runner.png" width="125" alt="Runner on an Android phone"><br>Runner</td>
+<td align="center"><img src="docs/images/phone/swarm.png" width="125" alt="Swarm on an Android phone"><br>Swarm</td>
+<td align="center"><img src="docs/images/phone/crossing.png" width="125" alt="Crossing on an Android phone"><br>Crossing</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/phone/drift.png" width="125" alt="Drift on an Android phone"><br>Drift</td>
+<td align="center"><img src="docs/images/phone/climb.png" width="125" alt="Climb on an Android phone"><br>Climb</td>
+<td align="center"><img src="docs/images/phone/block-hop.png" width="125" alt="Block Hop on an Android phone"><br>Block Hop</td>
+<td align="center"><img src="docs/images/phone/loop.png" width="125" alt="Loop on an Android phone"><br>Loop</td>
+<td align="center"><img src="docs/images/phone/ring.png" width="125" alt="Ring on an Android phone"><br>Ring</td>
+</tr>
+</table>
 
 ## How it compares
 

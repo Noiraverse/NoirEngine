@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.131
+
+Every game now has a picture in the README. No code changes.
+
+- The Games section has three groups: the 11 sample games, 12 games that AI agents built from this repo, and the sample games on an Android phone.
+- The new pictures are in `docs/images/agents/` and `docs/images/phone/`.
+
 ## v0.0.130
 
 Twelve agents each built a game from the docs at v0.0.120. All 12 games worked, and the agents reported where the docs led them wrong. This release fixes those places, and a new exam item keeps the docs honest.
