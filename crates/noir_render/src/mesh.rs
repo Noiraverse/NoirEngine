@@ -596,9 +596,9 @@ impl MeshPass {
         let sphere = MeshSource::Shape("sphere".into());
         let sphere = frame.meshes.iter().position(|m| *m == sphere);
         let mut sources: Vec<&MeshSource> = frame.meshes.iter().collect();
-        let coarser = COARSE.map(|(name, _)| MeshSource::Shape(name.into()));
+        let coarse = COARSE.map(|(name, _)| MeshSource::Shape(name.into()));
         if sphere.is_some() {
-            sources.extend(&coarser);
+            sources.extend(&coarse);
         }
         for &source in &sources {
             // shortcut: one file stat per model per frame, and only of the model itself; an edited texture or .bin beside it shows once the model is saved too.
@@ -665,8 +665,10 @@ impl MeshPass {
                     return i.mesh as u32;
                 }
                 let r = radius(i);
-                let level = COARSE.iter().rposition(|(_, below)| r < *below);
-                level.map_or(sphere, |l| frame.meshes.len() + l) as u32
+                match coarser(r) {
+                    0 => sphere as u32,
+                    n => (frame.meshes.len() + n - 1) as u32,
+                }
             };
             all.iter().map(pick).collect()
         });
@@ -788,25 +790,51 @@ impl MeshPass {
                 }),
             }
         }
+        // Every sphere there is, from fine to coarse, as indices into `sources`.
+        let spheres: Vec<usize> = sphere
+            .into_iter()
+            .chain(frame.meshes.len()..sources.len())
+            .collect();
+        let texel = frame.shadows.map_or([1.0; CASCADES], |s| s.texel);
         // What each cascade draws: a mesh and a run of the instance buffer.
         let mut shadows: [Vec<(usize, Range<u32>)>; CASCADES] = Default::default();
         for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
             let (start, end) = (runs[0].start, runs[runs.len() - 1].end);
+            let own = mesh(start);
+            let on_screen = spheres.iter().position(|s| *s == own);
             for (cascade, draws) in shadows.iter_mut().enumerate() {
-                let casts = |k: &usize| casts[*k] >> cascade & 1 == 1;
-                let count = (start..end).filter(casts).count();
-                let range = if count * 2 > end - start {
-                    start..end
-                } else {
-                    // Few of them cast here, so copying those costs less than drawing all.
-                    let from = data.len();
-                    for k in (start..end).filter(casts) {
-                        data.push(data[k]);
+                let mut draw = |mesh, casts: &dyn Fn(&usize, &Instance) -> bool| {
+                    let count = (start..end).filter(|k| casts(k, &data[*k])).count();
+                    // When few of them cast here, copying those costs less than
+                    // drawing all. One too many does no harm: it is outside, or
+                    // a sphere that's also drawn as another of its shapes.
+                    let range = if count * 2 > end - start {
+                        start..end
+                    } else {
+                        let from = data.len();
+                        for k in start..end {
+                            if casts(&k, &data[k]) {
+                                data.push(data[k]);
+                            }
+                        }
+                        from..data.len()
+                    };
+                    if count > 0 {
+                        draws.push((mesh, range.start as u32..range.end as u32));
                     }
-                    from..data.len()
                 };
-                if count > 0 {
-                    draws.push((mesh(start), range.start as u32..range.end as u32));
+                let casts = |k: &usize| casts[*k] >> cascade & 1 == 1;
+                let Some(on_screen) = on_screen else {
+                    draw(own, &|k, _| casts(k));
+                    continue;
+                };
+                // A sphere can be coarser here, by how many texels of the shadow map it covers.
+                let shape = |i: &Instance| {
+                    let r = 0.5 * i.scale.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+                    coarser(r / texel[cascade]).max(on_screen)
+                };
+                for (level, mesh) in spheres.iter().enumerate().skip(on_screen) {
+                    draw(*mesh, &|k, i| casts(k) && shape(i) == level);
                 }
             }
         }
@@ -1521,6 +1549,15 @@ fn upload(
 /// below which each stands in for the full one. There its outline is less
 /// than a tenth of a pixel off.
 const COARSE: [(&str, f32); 2] = [("sphere 16", 12.0), ("sphere 8", 3.0)];
+
+/// Which sphere stands in for one of `radius` pixels: 0 for the full one, then
+/// those of [`COARSE`].
+fn coarser(radius: f32) -> usize {
+    COARSE
+        .iter()
+        .rposition(|(_, below)| radius < *below)
+        .map_or(0, |l| l + 1)
+}
 
 /// Gives how many pixels wide a sphere's radius is, on a screen `height`
 /// pixels high. A stretched one counts as its longest side.

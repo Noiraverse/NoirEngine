@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.176
+
+- Spheres that cover few pixels of a shadow map are drawn into it with fewer triangles. A sphere 1 m wide takes a quarter of them in the farthest and largest of the three. In 8 test pictures with 625 spheres each, about 1 pixel in 40,000 changes by more than 16 of 255, all on the edges of shadows.
+
 ## v0.0.175
 
 - Each 3D object takes 48 bytes on its way to the graphics card, where it took 68. Handing over 100,000 mixed shapes takes about half as much processor time on a cloud machine. In 37 test pictures, 347 of 13 million pixels changed, each by 1 of 255.
