@@ -28,14 +28,25 @@ fn temp(name: &str) -> std::path::PathBuf {
 const SCENE: &str = "noir-scene 1\nview 320 180\n\n[ball]\nPosition x=10 y=20\nVelocity x=30\nSprite w=4 h=4 color=#ffcc00\n\n[crate]\nPosition x=100 y=20\nBody\nCollider w=10 h=10 restitution=0.25\nSprite w=10 h=10\n\n[label]\nPosition x=160 y=8\nText text=\"SCORE 0\" size=1\n";
 
 pub fn hot_reload(_: &Ctx, _: &str) -> Outcome {
-    let path = temp("reload").join("main.scene");
-    let write = |text: &str, age: u64| {
-        std::fs::write(&path, text)?;
+    let dir = temp("reload");
+    let path = dir.join("main.scene");
+    let prefab = dir.join("foe.scene");
+    let write_to = |path: &Path, text: &str, age: u64| {
+        std::fs::write(path, text)?;
         // Set the time explicitly so file systems with coarse clocks still see a change.
-        let f = std::fs::File::options().write(true).open(&path)?;
+        let f = std::fs::File::options().write(true).open(path)?;
         f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + age))
     };
-    if let Err(e) = write(SCENE, 0) {
+    let write =
+        |text: &str, age: u64| write_to(&path, &format!("{text}\n[foe]\ninclude foe.scene\n"), age);
+    let foe = |x: u32, age: u64| {
+        write_to(
+            &prefab,
+            &format!("noir-scene 1\n[foe]\nPosition x={x} y=50\n"),
+            age,
+        )
+    };
+    if let Err(e) = foe(30, 0).and_then(|()| write(SCENE, 0)) {
         return fail("", format!("cannot write a temp scene: {e}"));
     }
     let (content, world) = match game::read_scene(&path, 0) {
@@ -49,21 +60,40 @@ pub fn hot_reload(_: &Ctx, _: &str) -> Outcome {
             .unwrap()
             .x
     };
+    let foe_x = |g: &Game| {
+        g.world
+            .get::<Position>(scene::find(&g.world, "foe").unwrap())
+            .unwrap()
+            .x
+    };
     let _ = write(&SCENE.replace("x=10 y=20", "x=55 y=20"), 1);
     let first = g.reload_if_changed();
     let moved = x(&g);
-    let _ = write("noir-scene 1\n[ball]\nPositon x=1\n", 2);
+    let _ = foe(70, 1);
+    let from_prefab = g.reload_if_changed();
+    let prefab_moved = foe_x(&g) == 70.0;
+    let _ = std::fs::write(&path, "noir-scene 1\n[ball]\nPositon x=1\n").and_then(|()| {
+        std::fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_002))
+    });
     let broken = g.reload_if_changed();
     let kept = x(&g);
-    match (first, broken) {
-        (Some(Ok(_)), Some(Err(e))) if moved == 55.0 && kept == 55.0 && e.contains("line 3") => {
-            pass("an edit reloaded; a broken edit kept the old scene and named line 3")
+    match (first, from_prefab, broken) {
+        (Some(Ok(_)), Some(Ok(_)), Some(Err(e)))
+            if moved == 55.0 && prefab_moved && kept == 55.0 && e.contains("line 3") =>
+        {
+            pass(
+                "an edit to the scene or to a prefab it includes reloaded; a broken edit kept the old scene and named line 3",
+            )
         }
-        (a, b) => fail(
+        (a, p, b) => fail(
             "",
             format!(
-                "edit: {:?} (x={moved}), broken edit: {:?} (x={kept})",
+                "edit: {:?} (x={moved}), prefab edit: {:?} (moved: {prefab_moved}), broken edit: {:?} (x={kept})",
                 a.map(|r| r.is_ok()),
+                p.map(|r| r.is_ok()),
                 b.map(|r| r.is_ok())
             ),
         ),

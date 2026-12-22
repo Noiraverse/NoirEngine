@@ -27,7 +27,9 @@ pub enum Content {
         clear: [u8; 4],
         /// `bind` lines: each action and the keys that trigger it.
         binds: Vec<(String, Vec<String>)>,
-        modified: Option<SystemTime>,
+        /// The scene file and each file it includes, with their modified
+        /// times, so an edit to any of them reloads the scene.
+        files: Vec<(PathBuf, Option<SystemTime>)>,
     },
 }
 
@@ -82,8 +84,11 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         )
     })?;
     let dir = path.parent().unwrap_or(Path::new("."));
+    let included = std::cell::RefCell::new(vec![path.clone()]);
     let include = |file: &str| {
-        std::fs::read_to_string(dir.join(file))
+        let file = dir.join(file);
+        included.borrow_mut().push(file.clone());
+        std::fs::read_to_string(&file)
             .map_err(|e| format!("cannot read it next to the scene ({e})"))
     };
     let mut s = scene::load_with(&text, &registry(), seed, &include)
@@ -158,8 +163,17 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
                 .map_err(|e| format!("scene `{}`: font `{file}`: {e}.", path.display()))?;
         }
     }
+    let mut files = included.into_inner();
+    files.sort();
+    files.dedup();
     let content = Content::Scene {
-        modified: modified(&path),
+        files: files
+            .into_iter()
+            .map(|f| {
+                let m = modified(&f);
+                (f, m)
+            })
+            .collect(),
         path,
         view: s.view,
         clear: s.clear,
@@ -496,26 +510,23 @@ impl<'a> Game<'a> {
         self.pending.append(&mut self.release_next);
     }
 
-    /// Reloads a scene file that changed on disk, keeping the frame count
-    /// at zero again. Returns what happened, for the log; `None` when
-    /// nothing changed.
+    /// Reloads a scene when it or a file it includes changed on disk,
+    /// keeping the frame count at zero again. Returns what happened, for
+    /// the log; `None` when nothing changed.
     pub fn reload_if_changed(&mut self) -> Option<Result<String, String>> {
-        let Content::Scene {
-            path,
-            modified: seen,
-            ..
-        } = &self.content
-        else {
+        let Content::Scene { path, files, .. } = &mut self.content else {
             return None;
         };
-        let now = modified(path);
-        if now == *seen {
+        let mut changed = false;
+        for (file, seen) in files.iter_mut() {
+            let now = modified(file);
+            changed |= now != *seen;
+            *seen = now;
+        }
+        if !changed {
             return None;
         }
         let path = path.clone();
-        if let Content::Scene { modified, .. } = &mut self.content {
-            *modified = now;
-        }
         Some(
             read_scene(&path, self.world.seed()).map(|(content, world)| {
                 self.content = content;

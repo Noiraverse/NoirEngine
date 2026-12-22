@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.91
+
+Saving a prefab file reloads the scenes that include it, nested prefabs too. Hot reload used to watch only the main scene file. The `core.hot_reload` exam item now edits a prefab and checks that the scene picks up the change.
+
 ## v0.0.90
 
 The mouse position now follows a scene's `Camera2d`. It used to ignore the camera's position and zoom, so with a camera the pointer could miss what was drawn under it by 20 world units or more. `noir_render::screen_to_world` does the mapping, and the window uses it. The `input.mouse` exam item now draws a target with a zoomed, offset camera in 640x360, 1200x300 and 300x600 windows and checks that its pixels map back to its world position.
