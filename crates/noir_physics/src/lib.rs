@@ -5,8 +5,8 @@
 //! [`step`] to the schedule. Each frame, [`step`]:
 //! 1. creates Rapier bodies for new entities and removes them for despawned
 //!    ones,
-//! 2. pushes `Position`/`Velocity` changes made by game code (a teleport, a
-//!    kicked ball) into Rapier,
+//! 2. pushes `Position`, `Angle` and `Velocity` changes made by game code (a
+//!    teleport, a kicked ball) and edits to `Body` and `Collider` into Rapier,
 //! 3. steps the world by one fixed 1/60 s step,
 //! 4. writes `Position`, `Velocity` and [`Angle`] back for moving bodies, and
 //!    this frame's contacts into the [`Contacts`] resource.
@@ -23,7 +23,7 @@ pub mod space3d;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use noir_core::components::{Position, Velocity};
+use noir_core::components::{Camera2d, Position, Velocity};
 use noir_core::scene::{Fields, Registry, SceneComponent};
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier2d::prelude::*;
@@ -111,7 +111,8 @@ impl Collider {
     }
 }
 
-/// Rotation of a dynamic body in radians, written by [`step`].
+/// Rotation of a body in radians. [`step`] starts a body at it, follows
+/// changes made by game code, and writes it back for bodies that turn.
 pub use noir_core::components::Angle;
 
 /// One contact change between two entities.
@@ -159,6 +160,122 @@ struct Tracked {
     /// What `step` last wrote, so a change by game code is noticed.
     pos: Position,
     vel: Velocity,
+    angle: f32,
+    /// The components Rapier's body was last matched to; `None` after a load.
+    spec: Option<(Body, Collider)>,
+}
+
+impl BodyKind {
+    fn rapier(self) -> RigidBodyType {
+        match self {
+            BodyKind::Dynamic => RigidBodyType::Dynamic,
+            BodyKind::Fixed => RigidBodyType::Fixed,
+            BodyKind::Kinematic => RigidBodyType::KinematicVelocityBased,
+        }
+    }
+}
+
+fn collider(e: Entity, col: &Collider) -> rapier2d::prelude::Collider {
+    // Rapier skips pairs without a dynamic body unless asked, but a sensor should notice a kinematic player.
+    let types = if col.sensor {
+        ActiveCollisionTypes::default()
+            | ActiveCollisionTypes::KINEMATIC_FIXED
+            | ActiveCollisionTypes::KINEMATIC_KINEMATIC
+    } else {
+        ActiveCollisionTypes::default()
+    };
+    match col.shape {
+        Shape::Box { w, h } => ColliderBuilder::cuboid(w / 2.0, h / 2.0),
+        Shape::Ball { r } => ColliderBuilder::ball(r),
+    }
+    .restitution(col.restitution)
+    .friction(col.friction)
+    .density(col.density)
+    .sensor(col.sensor)
+    .active_collision_types(types)
+    .active_events(ActiveEvents::COLLISION_EVENTS)
+    .user_data(key(e))
+    .build()
+}
+
+/// Matches a live Rapier body to edited components, touching only what differs.
+fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: &Collider) {
+    let rb = &w.bodies[h];
+    let (kind, locked) = (body.kind.rapier(), body.fixed_rotation);
+    if rb.body_type() != kind || rb.is_rotation_locked() != locked {
+        let rb = &mut w.bodies[h];
+        rb.set_body_type(kind, true);
+        rb.lock_rotations(locked, true);
+    }
+    let c = w.bodies[h].colliders()[0];
+    let (old, new) = (&w.colliders[c], collider(e, col));
+    let size = |c: &rapier2d::prelude::Collider| {
+        let s = c.shape();
+        (
+            s.as_cuboid().map(|b| b.half_extents),
+            s.as_ball().map(|b| b.radius),
+        )
+    };
+    let (shape, density) = (size(old) != size(&new), old.density() != new.density());
+    if !shape
+        && !density
+        && old.restitution() == new.restitution()
+        && old.friction() == new.friction()
+        && old.is_sensor() == new.is_sensor()
+    {
+        return;
+    }
+    let old = &mut w.colliders[c];
+    if shape {
+        old.set_shape(new.shared_shape().clone());
+    }
+    if density {
+        old.set_density(new.density());
+    }
+    old.set_restitution(new.restitution());
+    old.set_friction(new.friction());
+    old.set_sensor(new.is_sensor());
+    old.set_active_collision_types(new.active_collision_types());
+    w.wake_up(h, true);
+}
+
+/// The contacts that end because `gone` leaves the simulation. Rapier can't
+/// name a collider it no longer has, so its own events for these are dropped.
+fn ended_by_removal(p: &Physics, gone: &[Entity]) -> Vec<Contact> {
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let entity: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for e in gone {
+        let h = p.world.bodies[p.tracked[e].body].colliders()[0];
+        let solid = p
+            .world
+            .contact_pairs_with(h)
+            .filter(|c| c.has_any_active_contact())
+            .map(|c| (c.collider1, c.collider2, false));
+        let sensed = p
+            .world
+            .intersection_pairs_with(h)
+            .filter(|(.., touching)| *touching)
+            .map(|(a, _, b, _, _)| (a, b, true));
+        for (c1, c2, sensor) in solid.chain(sensed) {
+            let who = |c: ColliderHandle| entity.get(&p.world.colliders[c].user_data).copied();
+            let (Some(a), Some(b)) = (who(c1), who(c2)) else {
+                continue;
+            };
+            if seen.insert((a.min(b), a.max(b))) {
+                out.push(Contact {
+                    a,
+                    b,
+                    started: false,
+                    sensor,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Rapier's state, kept as a world resource between frames.
@@ -220,15 +337,24 @@ pub fn step(world: &mut World) {
         }
     });
     let g = world.resource::<Gravity>().map_or(DEFAULT_GRAVITY, |g| g.0);
-    p.world.gravity = Vector::new(g[0], g[1]);
+    let g = Vector::new(g[0], g[1]);
+    if p.world.gravity != g {
+        p.world.gravity = g;
+        p.world.wake_up_all(true);
+    }
 
-    // Removed: despawned entities, or ones that lost their Body.
+    // Removed: despawned entities, or ones that lost a component a body needs.
     let gone: Vec<Entity> = p
         .tracked
         .keys()
         .copied()
-        .filter(|e| !world.is_alive(*e) || world.get::<Body>(*e).is_none())
+        .filter(|e| {
+            !world.is_alive(*e)
+                || world.get::<Body>(*e).is_none()
+                || world.get::<Collider>(*e).is_none()
+        })
         .collect();
+    let mut contacts = ended_by_removal(&p, &gone);
     for e in gone {
         let t = p.tracked.remove(&e).expect("listed above");
         p.world.remove_body(t.body);
@@ -246,51 +372,43 @@ pub fn step(world: &mut World) {
             .get::<Velocity>(e)
             .copied()
             .unwrap_or(Velocity { x: 0.0, y: 0.0 });
-        match p.tracked.get_mut(&e) {
-            None => {
-                let mut rb = match body.kind {
-                    BodyKind::Dynamic => RigidBodyBuilder::dynamic(),
-                    BodyKind::Fixed => RigidBodyBuilder::fixed(),
-                    BodyKind::Kinematic => RigidBodyBuilder::kinematic_velocity_based(),
-                }
+        let angle = world.get::<Angle>(e).map(|a| a.0);
+        let Some(t) = p.tracked.get_mut(&e) else {
+            let angle = angle.unwrap_or(0.0);
+            let mut rb = RigidBodyBuilder::new(body.kind.rapier())
                 .translation(Vector::new(pos.x, pos.y))
+                .rotation(angle)
                 .linvel(Vector::new(vel.x, vel.y))
                 .user_data(key(e));
-                if body.fixed_rotation {
-                    rb = rb.lock_rotations();
-                }
-                let rb = rb.build();
-                let shape = match col.shape {
-                    Shape::Box { w, h } => ColliderBuilder::cuboid(w / 2.0, h / 2.0),
-                    Shape::Ball { r } => ColliderBuilder::ball(r),
-                };
-                let c = shape
-                    .restitution(col.restitution)
-                    .friction(col.friction)
-                    .density(col.density)
-                    .sensor(col.sensor)
-                    .active_events(ActiveEvents::COLLISION_EVENTS)
-                    .user_data(key(e))
-                    .build();
-                let (handle, _) = p.world.insert(rb, c);
-                p.tracked.insert(
-                    e,
-                    Tracked {
-                        body: handle,
-                        pos,
-                        vel,
-                    },
-                );
+            if body.fixed_rotation {
+                rb = rb.lock_rotations();
             }
-            Some(t) => {
-                let rb = &mut p.world.bodies[t.body];
-                if pos != t.pos {
-                    rb.set_translation(Vector::new(pos.x, pos.y), true);
-                }
-                if vel != t.vel {
-                    rb.set_linvel(Vector::new(vel.x, vel.y), true);
-                }
-            }
+            let (handle, _) = p.world.insert(rb.build(), collider(e, &col));
+            let t = Tracked {
+                body: handle,
+                pos,
+                vel,
+                angle,
+                spec: Some((body, col)),
+            };
+            p.tracked.insert(e, t);
+            continue;
+        };
+        if t.spec != Some((body, col)) {
+            refit(&mut p.world, t.body, e, &body, &col);
+            t.spec = Some((body, col));
+        }
+        if pos != t.pos {
+            p.world.bodies[t.body].set_translation(Vector::new(pos.x, pos.y), true);
+            t.pos = pos;
+        }
+        if vel != t.vel {
+            p.world.bodies[t.body].set_linvel(Vector::new(vel.x, vel.y), true);
+            t.vel = vel;
+        }
+        if let Some(a) = angle.filter(|a| *a != t.angle) {
+            p.world.bodies[t.body].set_rotation(Rotation::new(a), true);
+            t.angle = a;
         }
     }
 
@@ -311,12 +429,13 @@ pub fn step(world: &mut World) {
             world.insert(*e, t.vel);
         }
         if rb.is_dynamic() && !rb.is_rotation_locked() {
-            world.insert(*e, Angle(rb.rotation().angle()));
+            t.angle = rb.rotation().angle();
+            world.insert(*e, Angle(t.angle));
         }
     }
 
     let by_key: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
-    let contacts = events
+    let changes = events
         .0
         .into_inner()
         .expect("not poisoned")
@@ -328,8 +447,8 @@ pub fn step(world: &mut World) {
                 started,
                 sensor,
             })
-        })
-        .collect();
+        });
+    contacts.extend(changes);
     world.insert_resource(Contacts(contacts));
     world.insert_resource(p);
 }
@@ -354,6 +473,7 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<space3d::Collider3d>()
         .register::<joints::Joint>()
         .register_state("physics", save_state, load_state)
+        .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
     arcade::register(r)
 }
@@ -388,23 +508,39 @@ impl SceneComponent for Body {
     }
 }
 
+pub(crate) fn positive(key: &str, v: f32) -> Result<f32, String> {
+    if v > 0.0 {
+        Ok(v)
+    } else {
+        Err(format!("`{key}` must be above 0, got `{v}`."))
+    }
+}
+
+pub(crate) fn not_negative(key: &str, v: f32) -> Result<f32, String> {
+    if v >= 0.0 {
+        Ok(v)
+    } else {
+        Err(format!("`{key}` must be 0 or more, got `{v}`."))
+    }
+}
+
 impl SceneComponent for Collider {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let shape = match f.text("shape", Some("box"))?.as_str() {
             "box" => Shape::Box {
-                w: f.f32("w", None)?,
-                h: f.f32("h", None)?,
+                w: positive("w", f.f32("w", None)?)?,
+                h: positive("h", f.f32("h", None)?)?,
             },
             "ball" => Shape::Ball {
-                r: f.f32("r", None)?,
+                r: positive("r", f.f32("r", None)?)?,
             },
             s => return Err(format!("`shape` must be box or ball, got `{s}`.")),
         };
         Ok(Collider {
             shape,
-            restitution: f.f32("restitution", Some(0.0))?,
-            friction: f.f32("friction", Some(0.5))?,
-            density: f.f32("density", Some(1.0))?,
+            restitution: not_negative("restitution", f.f32("restitution", Some(0.0))?)?,
+            friction: not_negative("friction", f.f32("friction", Some(0.5))?)?,
+            density: positive("density", f.f32("density", Some(1.0))?)?,
             sensor: f.bool("sensor", false)?,
         })
     }
@@ -456,7 +592,7 @@ impl SceneComponent for HitSound {
 }
 
 /// Requests each entity's `HitSound` for every new solid contact this
-/// frame, panned by where the entity is in a 320-wide view.
+/// frame, panned by where the entity is on the screen.
 pub fn hit_sounds(world: &mut World) {
     let Some(contacts) = world.resource::<Contacts>() else {
         return;
@@ -469,10 +605,18 @@ pub fn hit_sounds(world: &mut World) {
         .collect();
     hits.sort();
     hits.dedup();
+    let width = world
+        .resource::<noir_core::scene::ViewSize>()
+        .map_or(noir_core::scene::DEFAULT_VIEW, |v| v.0)[0];
+    let (center, half) = match world.query::<Camera2d>().first() {
+        Some((_, c)) => (c.x, width / 2.0 / c.zoom.max(1e-3)),
+        None => (width / 2.0, width / 2.0),
+    };
     for e in hits {
         if let Some(h) = world.get::<HitSound>(e).cloned() {
-            // shortcut: assumes the default 320-unit-wide view; pass the scene's view in when cameras land.
-            let pan = world.get::<Position>(e).map_or(0.0, |p| p.x / 160.0 - 1.0);
+            let pan = world
+                .get::<Position>(e)
+                .map_or(0.0, |p| (p.x - center) / half);
             noir_core::audio::play(world, &h.sound, h.volume, pan);
         }
     }
@@ -753,14 +897,21 @@ struct SnapshotRef<'a> {
 
 fn save_state(world: &World) -> Option<String> {
     let p = world.resource::<Physics>()?;
+    // An entity despawned since the last step still has its body: `load_state` drops bodies no entry names.
     let snap = SnapshotRef {
         world: &p.world,
         tracked: p
             .tracked
             .iter()
+            .filter(|(e, _)| world.is_alive(**e))
             .map(|(e, t)| (e.index(), t.body, [t.pos.x, t.pos.y, t.vel.x, t.vel.y]))
             .collect(),
-        joints: p.joints.iter().map(|(e, h)| (e.index(), *h)).collect(),
+        joints: p
+            .joints
+            .iter()
+            .filter(|(e, _)| world.is_alive(**e))
+            .map(|(e, h)| (e.index(), *h))
+            .collect(),
     };
     Some(hex(&bincode::serialize(&snap).ok()?))
 }
@@ -784,7 +935,7 @@ pub(crate) fn unhex(data: &str) -> Result<Vec<u8>, String> {
 
 fn load_state(world: &mut World, data: &str) -> Result<(), String> {
     let bytes = unhex(data)?;
-    let snap: Snapshot =
+    let mut snap: Snapshot =
         bincode::deserialize(&bytes).map_err(|e| format!("the data doesn't decode ({e})."))?;
     let live = world.entities();
     let entity = |i: u32| {
@@ -795,13 +946,28 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
     };
     let mut tracked = BTreeMap::new();
     for (i, body, [x, y, vx, vy]) in snap.tracked {
+        let e = entity(i)?;
+        let rb = snap
+            .world
+            .bodies
+            .get(body)
+            .filter(|rb| rb.colliders().len() == 1)
+            .ok_or(format!("entity {i}'s body isn't in the saved solver."))?;
+        // The scene writes degrees, which can round: only a real difference is a change by game code.
+        let solver = rb.rotation().angle();
+        let angle = world.get::<Angle>(e).map_or(solver, |a| a.0);
+        let turn = (angle - solver).rem_euclid(std::f32::consts::TAU);
+        let same = !(1e-3..=std::f32::consts::TAU - 1e-3).contains(&turn);
         let t = Tracked {
             body,
             pos: Position { x, y },
             vel: Velocity { x: vx, y: vy },
+            angle: if same { angle } else { solver },
+            spec: None,
         };
-        tracked.insert(entity(i)?, t);
+        tracked.insert(e, t);
     }
+    drop_orphans(&mut snap.world, |h| tracked.values().any(|t| t.body == h));
     let mut joints = BTreeMap::new();
     for (i, h) in snap.joints {
         joints.insert(entity(i)?, h);
@@ -811,5 +977,56 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
         tracked,
         joints,
     });
+    Ok(())
+}
+
+/// Removes the bodies `owned` doesn't claim: their entities were despawned
+/// between the last step and the save.
+fn drop_orphans(w: &mut PhysicsWorld, owned: impl Fn(RigidBodyHandle) -> bool) {
+    let gone: Vec<_> = w
+        .rigid_bodies()
+        .map(|(h, _)| h)
+        .filter(|h| !owned(*h))
+        .collect();
+    for h in gone {
+        w.remove_body(h);
+    }
+}
+
+/// The last step's contacts, for systems that read them before the next one.
+/// Each is `a:b:started:sensor`, by entity index.
+fn save_contacts(world: &World) -> Option<String> {
+    let list: Vec<String> = world
+        .resource::<Contacts>()?
+        .0
+        .iter()
+        .filter(|c| world.is_alive(c.a) && world.is_alive(c.b))
+        .map(|c| {
+            let (a, b) = (c.a.index(), c.b.index());
+            format!("{a}:{b}:{}:{}", u8::from(c.started), u8::from(c.sensor))
+        })
+        .collect();
+    (!list.is_empty()).then(|| list.join(","))
+}
+
+fn load_contacts(world: &mut World, data: &str) -> Result<(), String> {
+    let live = world.entities();
+    let one = |s: &str| {
+        let n: Vec<u32> = s.split(':').map_while(|n| n.parse().ok()).collect();
+        let [a, b, started, sensor] = n[..] else {
+            return None;
+        };
+        let who = |i| live.iter().copied().find(|e| e.index() == i);
+        Some(Contact {
+            a: who(a)?,
+            b: who(b)?,
+            started: started == 1,
+            sensor: sensor == 1,
+        })
+    };
+    let list = data.split(',').map(one).collect::<Option<_>>();
+    world.insert_resource(Contacts(
+        list.ok_or("a contact doesn't name two saved entities.")?,
+    ));
     Ok(())
 }

@@ -72,9 +72,9 @@ A follow camera (`Camera2d`), 2D lights (`Light2d`), particle emitters (`Emitter
 | `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by your code, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
 | `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
 | `Joint` | ties this body to the body with scene id `to`. `kind`: `revolute` (hinge), `prismatic` (slides along `ax`, `ay`) or `fixed` (weld); `x`, `y`: the pivot on this body, from its center; `tx`, `ty`: the pivot on `to` (by default, wherever that point starts); `min` < `max` limits the angle in degrees or the slide in units. Jointed bodies don't collide | `revolute`; `to` is required |
-| `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by its x position | volume 1 |
+| `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by where it is on the screen | volume 1 |
 
-An entity needs `Position`, `Body` and `Collider` to take part. Each frame a scene runs these systems in order:
+An entity needs `Position`, `Body` and `Collider` to take part, and leaves the simulation when it loses one. Sizes and `density` must be above 0, and `restitution` and `friction` can't be negative. An `Angle` turns the collider along with the sprite, so a fixed box with `Angle deg=30` is a ramp. Each frame a scene runs these systems in order:
 
 1. `input` and `steer` read the keys and set `Move` velocities.
 2. The game's own systems.
@@ -85,7 +85,7 @@ An entity needs `Position`, `Body` and `Collider` to take part. Each frame a sce
 7. `bounce` runs the arcade pieces below.
 8. The game's late systems.
 
-Setting a body's `Position` or `Velocity` in your own system teleports or kicks it. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
+Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
 
 Sprites turn with their entity's `Angle`, so a spinning body's sprite spins with it.
 
@@ -98,7 +98,7 @@ Ball-and-paddle games can be built from these components with little or no code 
 | `Bouncer` | `speed` 120, `grow` 1, `max` 400, `home_x`, `home_y` | A ball that always moves at exactly `speed`. Give it a dynamic `Body` with `fixed_rotation=true` and a ball `Collider` with `restitution=1 friction=0`. |
 | `Paddle` | `angle` 55 | Sends a `Bouncer` back off at up to `angle` degrees, more the further from the middle it hits, and multiplies its speed by `grow` up to `max`. A wide paddle sends it up or down, a tall one left or right. |
 | `Scorer` | `counter` (an entity id), `add` 1, `despawn` false, `reset` false, `serve_x` 1, `serve_y` 0 | When a `Bouncer` touches it: adds `add` to that `Counter`, removes itself if `despawn` (a brick), and if `reset` (a goal) puts the ball home heading (`serve_x`, `serve_y`). |
-| `Counter` | `value` 0, `label`, `end_at` (-1: never), `end_text` | Shows `label` and `value` in its entity's `Text`. When `value` reaches `end_at`, the text becomes `end_text` and every `Bouncer` stops: game over. |
+| `Counter` | `value` 0, `label`, `end_at` (-1: never), `end_text` | Shows `label` and `value` in its entity's `Text`. When `value` reaches `end_at` (a change that would step past it stops there), the text becomes `end_text` and every `Bouncer` stops: game over. |
 | `Clamp` | `min_x`, `max_x`, `min_y`, `max_y` | Keeps a moving entity's center inside the limits. |
 
 Pong uses all five: its own code is 43 lines, for no gravity and the computer paddle.

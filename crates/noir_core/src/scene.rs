@@ -493,6 +493,11 @@ pub fn inside_folder(file: &str) -> Result<(), String> {
     }
 }
 
+/// The scene's `view` setting as a world resource, for systems that need to
+/// know how much of the world is on screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewSize(pub [f32; 2]);
+
 /// View size when a scene has no `view` line.
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
 /// Background when a scene has no `clear` line.
@@ -832,6 +837,7 @@ fn load_inner(
             message: "this save lists fewer entities than its `slots` hold.".into(),
         });
     }
+    scene.world.insert_resource(ViewSize(scene.view));
     for (line, s, data) in states {
         (s.read)(&mut scene.world, data).map_err(|message| SceneError {
             line,

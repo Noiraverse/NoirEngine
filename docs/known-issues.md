@@ -6,7 +6,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Files and saves
 
-- Zero or negative physics values, such as a body's mass or a collider's size, load without an error and then misbehave.
 - Prefabs in subfolders don't work everywhere. A nested `include` is looked up from the top scene's folder, and `noir export` copies only the top-level scenes.
 - The web and Android players don't load includes, tilemaps or sound. A web export of a scene that uses `include` shows a black page.
 - The scene example in [api.md](api.md) doesn't load as written, because comments must be on their own line.

@@ -14,7 +14,7 @@ use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier3d::glamx::EulerRot;
 use rapier3d::prelude::*;
 
-use crate::{Body, BodyKind};
+use crate::{Body, BodyKind, not_negative, positive};
 
 /// Earth gravity, in meters per second squared, pointing down.
 pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
@@ -58,6 +58,65 @@ struct Tracked {
     body: RigidBodyHandle,
     /// What `step` last wrote, so a move by game code is noticed.
     at: Transform,
+    /// The components Rapier's body was last matched to; `None` after a load.
+    spec: Option<(Body, Collider3d)>,
+}
+
+fn kind(k: BodyKind) -> RigidBodyType {
+    match k {
+        BodyKind::Dynamic => RigidBodyType::Dynamic,
+        BodyKind::Fixed => RigidBodyType::Fixed,
+        BodyKind::Kinematic => RigidBodyType::KinematicPositionBased,
+    }
+}
+
+fn collider(col: &Collider3d) -> Collider {
+    match col.shape {
+        Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
+        Shape3d::Ball { r } => ColliderBuilder::ball(r),
+    }
+    .restitution(col.restitution)
+    .friction(col.friction)
+    .density(col.density)
+    .build()
+}
+
+/// Matches a live Rapier body to edited components, touching only what differs.
+fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, body: &Body, col: &Collider3d) {
+    let rb = &w.bodies[h];
+    let (kind, locked) = (kind(body.kind), body.fixed_rotation);
+    if rb.body_type() != kind || rb.is_rotation_locked() != [locked; 3] {
+        let rb = &mut w.bodies[h];
+        rb.set_body_type(kind, true);
+        rb.lock_rotations(locked, true);
+    }
+    let c = w.bodies[h].colliders()[0];
+    let (old, new) = (&w.colliders[c], collider(col));
+    let size = |c: &Collider| {
+        let s = c.shape();
+        (
+            s.as_cuboid().map(|b| b.half_extents),
+            s.as_ball().map(|b| b.radius),
+        )
+    };
+    let (shape, density) = (size(old) != size(&new), old.density() != new.density());
+    if !shape
+        && !density
+        && old.restitution() == new.restitution()
+        && old.friction() == new.friction()
+    {
+        return;
+    }
+    let old = &mut w.colliders[c];
+    if shape {
+        old.set_shape(new.shared_shape().clone());
+    }
+    if density {
+        old.set_density(new.density());
+    }
+    old.set_restitution(new.restitution());
+    old.set_friction(new.friction());
+    w.wake_up(h, true);
 }
 
 struct Physics3d {
@@ -89,7 +148,11 @@ pub fn step(world: &mut World) {
         .tracked
         .keys()
         .copied()
-        .filter(|e| !world.is_alive(*e) || world.get::<Collider3d>(*e).is_none())
+        .filter(|e| {
+            !world.is_alive(*e)
+                || world.get::<Collider3d>(*e).is_none()
+                || world.get::<Body>(*e).is_none()
+        })
         .collect();
     for e in gone {
         let t = p.tracked.remove(&e).expect("listed above");
@@ -101,38 +164,32 @@ pub fn step(world: &mut World) {
         };
         let at = world.get::<Transform>(e).copied().unwrap_or_default();
         let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
-        match p.tracked.get_mut(&e) {
-            None => {
-                let mut rb = match body.kind {
-                    BodyKind::Dynamic => RigidBodyBuilder::dynamic(),
-                    BodyKind::Fixed => RigidBodyBuilder::fixed(),
-                    BodyKind::Kinematic => RigidBodyBuilder::kinematic_position_based(),
-                }
-                .pose(pose);
-                if body.fixed_rotation {
-                    rb = rb.lock_rotations();
-                }
-                let c = match col.shape {
-                    Shape3d::Box { w, h, d } => ColliderBuilder::cuboid(w / 2.0, h / 2.0, d / 2.0),
-                    Shape3d::Ball { r } => ColliderBuilder::ball(r),
-                }
-                .restitution(col.restitution)
-                .friction(col.friction)
-                .density(col.density)
-                .build();
-                let (handle, _) = p.world.insert(rb.build(), c);
-                p.tracked.insert(e, Tracked { body: handle, at });
+        let Some(t) = p.tracked.get_mut(&e) else {
+            let mut rb = RigidBodyBuilder::new(kind(body.kind)).pose(pose);
+            if body.fixed_rotation {
+                rb = rb.lock_rotations();
             }
-            Some(t) if at != t.at => {
-                let rb = &mut p.world.bodies[t.body];
-                if rb.is_kinematic() {
-                    rb.set_next_kinematic_position(pose);
-                } else {
-                    rb.set_position(pose, true);
-                }
-                t.at = at;
+            let (handle, _) = p.world.insert(rb.build(), collider(&col));
+            let t = Tracked {
+                body: handle,
+                at,
+                spec: Some((body, col)),
+            };
+            p.tracked.insert(e, t);
+            continue;
+        };
+        if t.spec != Some((body, col)) {
+            refit(&mut p.world, t.body, &body, &col);
+            t.spec = Some((body, col));
+        }
+        if at != t.at {
+            let rb = &mut p.world.bodies[t.body];
+            if rb.is_kinematic() {
+                rb.set_next_kinematic_position(pose);
+            } else {
+                rb.set_position(pose, true);
             }
-            Some(_) => {}
+            t.at = at;
         }
     }
     p.world.step();
@@ -181,6 +238,7 @@ pub(crate) fn save_state(world: &World) -> Option<String> {
         tracked: p
             .tracked
             .iter()
+            .filter(|(e, _)| world.is_alive(**e))
             .map(|(e, t)| {
                 let a = t.at;
                 (
@@ -195,7 +253,7 @@ pub(crate) fn save_state(world: &World) -> Option<String> {
 }
 
 pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
-    let snap: Snapshot = bincode::deserialize(&crate::unhex(data)?)
+    let mut snap: Snapshot = bincode::deserialize(&crate::unhex(data)?)
         .map_err(|e| format!("the data doesn't decode ({e})."))?;
     let live = world.entities();
     let mut tracked = BTreeMap::new();
@@ -205,7 +263,12 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             .copied()
             .find(|e| e.index() == i)
             .ok_or(format!("no entity {i} for a saved body."))?;
-        if !snap.world.bodies.contains(body) {
+        if snap
+            .world
+            .bodies
+            .get(body)
+            .is_none_or(|rb| rb.colliders().len() != 1)
+        {
             return Err(format!("entity {i}'s body isn't in the saved solver."));
         }
         let at = Transform {
@@ -217,7 +280,24 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             roll,
             scale,
         };
-        tracked.insert(e, Tracked { body, at });
+        tracked.insert(
+            e,
+            Tracked {
+                body,
+                at,
+                spec: None,
+            },
+        );
+    }
+    // Bodies whose entity was despawned between the last step and the save.
+    let orphans: Vec<_> = snap
+        .world
+        .rigid_bodies()
+        .map(|(h, _)| h)
+        .filter(|h| tracked.values().all(|t| t.body != *h))
+        .collect();
+    for h in orphans {
+        snap.world.remove_body(h);
     }
     world.insert_resource(Physics3d {
         world: snap.world,
@@ -230,20 +310,20 @@ impl SceneComponent for Collider3d {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let shape = match f.text("shape", Some("box"))?.as_str() {
             "box" => Shape3d::Box {
-                w: f.f32("w", Some(1.0))?,
-                h: f.f32("h", Some(1.0))?,
-                d: f.f32("d", Some(1.0))?,
+                w: positive("w", f.f32("w", Some(1.0))?)?,
+                h: positive("h", f.f32("h", Some(1.0))?)?,
+                d: positive("d", f.f32("d", Some(1.0))?)?,
             },
             "ball" => Shape3d::Ball {
-                r: f.f32("r", Some(0.5))?,
+                r: positive("r", f.f32("r", Some(0.5))?)?,
             },
             s => return Err(format!("`shape` must be box or ball, got `{s}`.")),
         };
         Ok(Collider3d {
             shape,
-            restitution: f.f32("restitution", Some(0.0))?,
-            friction: f.f32("friction", Some(0.5))?,
-            density: f.f32("density", Some(1.0))?,
+            restitution: not_negative("restitution", f.f32("restitution", Some(0.0))?)?,
+            friction: not_negative("friction", f.f32("friction", Some(0.5))?)?,
+            density: positive("density", f.f32("density", Some(1.0))?)?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {

@@ -1,0 +1,465 @@
+//! Bodies as game code uses them: saved, despawned, turned, edited and ended mid-play.
+
+use noir_core::components::*;
+use noir_core::scene::{self, Registry, Scene, find};
+use noir_core::space::Transform;
+use noir_core::{Entity, World};
+use noir_physics::arcade::{count, set_count};
+use noir_physics::joints::{Joint, JointKind};
+use noir_physics::space3d::Collider3d;
+use noir_physics::{Body, BodyKind, Collider, Contacts, Gravity, query, scene_schedule};
+
+fn reg() -> Registry {
+    let mut r = Registry::new();
+    noir_physics::register(&mut r);
+    r
+}
+fn sc(t: &str) -> Scene {
+    scene::load(&format!("noir-scene 1\n{t}"), &reg(), 0).unwrap()
+}
+fn run(w: &mut World, n: u64) {
+    scene_schedule().run_frames(w, n)
+}
+fn id(w: &World, n: &str) -> Entity {
+    find(w, n).unwrap()
+}
+fn p(w: &World, n: &str) -> Position {
+    *w.get::<Position>(id(w, n)).unwrap()
+}
+fn reload(s: &Scene) -> Result<Scene, String> {
+    scene::load(&scene::save_game(s, &reg()), &reg(), 0).map_err(|e| e.to_string())
+}
+const BRICK: &str = "[ball]\nPosition x=0 y=0\nVelocity y=-100\nBody fixed_rotation=true\nCollider shape=ball r=3 restitution=1 friction=0\nBouncer speed=100\n[brick]\nPosition x=0 y=-40\nBody kind=fixed\nCollider w=20 h=8\nScorer counter=score despawn=true\n[score]\nText text=0\nCounter\n";
+const DROP: &str = "[ball]\nPosition x=0 y=0\nBody\nCollider shape=ball r=5\n[floor]\nPosition y=30\nBody kind=fixed\nCollider w=100 h=10\n";
+
+#[test]
+fn save_on_the_frame_a_brick_breaks_loads() {
+    let mut s = sc(BRICK);
+    s.world.insert_resource(Gravity([0., 0.]));
+    for f in 0..40 {
+        run(&mut s.world, 1);
+        if let Err(e) = reload(&s) {
+            panic!("saved after frame {f}: {e}")
+        }
+    }
+}
+
+#[test]
+fn save_after_despawn_loads_3d() {
+    let mut s =
+        sc("[a]\nTransform y=5\nBody\nCollider3d\n[b]\nTransform x=9 y=5\nBody\nCollider3d\n");
+    run(&mut s.world, 5);
+    let b = id(&s.world, "b");
+    s.world.despawn(b);
+    if let Err(e) = reload(&s) {
+        panic!("{e}")
+    }
+}
+
+#[test]
+fn reused_slot_keeps_its_own_body() {
+    let mut s = sc(&format!(
+        "{DROP}[coin]\nPosition x=200 y=0\nBody kind=fixed\nCollider w=4 h=4\n"
+    ));
+    run(&mut s.world, 10);
+    let c = id(&s.world, "coin");
+    s.world.despawn(c);
+    let w = &mut s.world;
+    let n = w.spawn();
+    w.insert(n, Name("bullet".into()));
+    w.insert(n, Position { x: 200., y: 100. });
+    w.insert(
+        n,
+        Body {
+            kind: BodyKind::Dynamic,
+            fixed_rotation: false,
+        },
+    );
+    w.insert(n, Collider::ball(1.));
+    let mut l = reload(&s).unwrap();
+    run(&mut s.world, 60);
+    run(&mut l.world, 60);
+    assert_eq!(
+        p(&s.world, "bullet"),
+        p(&l.world, "bullet"),
+        "live vs loaded"
+    );
+}
+
+#[test]
+fn kinematic_player_triggers_fixed_sensor() {
+    for kind in ["fixed", "kinematic"] {
+        let mut s = sc(&format!(
+            "[pl]\nPosition x=0\nVelocity x=60\nBody kind=kinematic\nCollider w=10 h=10\n[coin]\nPosition x=30\nBody kind={kind}\nCollider w=10 h=10 sensor=true\n"
+        ));
+        let mut n = 0;
+        for _ in 0..60 {
+            run(&mut s.world, 1);
+            n += s.world.resource::<Contacts>().unwrap().0.len();
+        }
+        assert_eq!(n, 2, "{kind} sensor: start and stop");
+    }
+}
+
+#[test]
+fn tilted_fixed_body_is_a_ramp() {
+    let mut s = sc(
+        "[ramp]\nPosition x=0 y=50\nAngle deg=30\nBody kind=fixed\nCollider w=200 h=10 friction=0\n[ball]\nPosition x=0 y=0\nBody\nCollider shape=ball r=5\n",
+    );
+    run(&mut s.world, 100);
+    let b = p(&s.world, "ball");
+    assert!(
+        b.x > 10.,
+        "the ball should roll down a 30 degree ramp, it sits at {b:?}"
+    );
+}
+
+#[test]
+fn dynamic_body_keeps_its_scene_angle() {
+    let mut s = sc("[a]\nPosition x=0 y=0\nAngle deg=30\nBody\nCollider w=10 h=10\n");
+    run(&mut s.world, 1);
+    assert!(
+        s.world.get::<Angle>(id(&s.world, "a")).unwrap().0 > 0.5,
+        "angle was reset to {:?}",
+        s.world.get::<Angle>(id(&s.world, "a"))
+    );
+}
+
+#[test]
+fn door_moved_away_and_back_blocks() {
+    let mut s = sc("[door]\nPosition x=100 y=0\nBody kind=fixed\nCollider w=10 h=10\n");
+    let w = &mut s.world;
+    let d = id(w, "door");
+    run(w, 2);
+    w.insert(d, Position { x: 100., y: 200. });
+    run(w, 2);
+    w.insert(d, Position { x: 100., y: 0. });
+    run(w, 2);
+    assert!(
+        query::raycast(w, [0., 200.], [1., 0.], 500.).is_none(),
+        "collider still at the old place"
+    );
+    assert!(
+        query::raycast(w, [0., 0.], [1., 0.], 500.).is_some(),
+        "no collider where the door is"
+    );
+}
+
+#[test]
+fn removing_a_joint_lets_go() {
+    let mut s = sc(
+        "[peg]\nBody kind=fixed\nPosition\nCollider w=2 h=2\n[bob]\nPosition x=0 y=40\nBody\nCollider shape=ball r=5\nJoint to=peg x=0 y=-40\n",
+    );
+    let w = &mut s.world;
+    run(w, 60);
+    let b = id(w, "bob");
+    w.remove::<Joint>(b);
+    run(w, 60);
+    assert!(p(w, "bob").y > 100., "still hanging at {:?}", p(w, "bob"));
+}
+
+#[test]
+fn gravity_change_wakes_resting_bodies() {
+    let mut s = sc(DROP);
+    let w = &mut s.world;
+    run(w, 120);
+    w.insert_resource(Gravity([0., -600.]));
+    run(w, 60);
+    assert!(
+        p(w, "ball").y < 0.,
+        "ball still on the floor at {:?}",
+        p(w, "ball")
+    );
+}
+
+#[test]
+fn despawn_reports_contact_stop() {
+    let mut s = sc(DROP);
+    let w = &mut s.world;
+    let (mut starts, mut stops) = (0, 0);
+    for f in 0..120 {
+        if f == 60 {
+            let e = id(w, "floor");
+            w.despawn(e);
+        }
+        run(w, 1);
+        for c in &w.resource::<Contacts>().unwrap().0 {
+            if c.started { starts += 1 } else { stops += 1 }
+        }
+    }
+    assert_eq!((starts, stops), (1, 1));
+}
+
+#[test]
+fn every_bouncer_stops_at_game_over() {
+    let free = "[free]\nPosition x=500 y=0\nVelocity y=100\nBody fixed_rotation=true\nCollider shape=ball r=3 restitution=1 friction=0\nBouncer speed=100\n";
+    let mut s = sc(&format!(
+        "{free}{}",
+        BRICK.replace("\nCounter\n", "\nCounter end_at=1 end_text=CLEARED\n")
+    ));
+    let w = &mut s.world;
+    w.insert_resource(Gravity([0., 0.]));
+    run(w, 40);
+    let a = p(w, "free");
+    run(w, 60);
+    assert_eq!(w.get::<Text>(id(w, "score")).unwrap().text, "CLEARED");
+    assert_eq!(a, p(w, "free"), "still moving after CLEARED");
+}
+
+#[test]
+fn counter_ended_by_game_code_stops_bouncers() {
+    let mut s = sc(
+        "[b]\nPosition\nVelocity y=100\nBody fixed_rotation=true\nCollider shape=ball r=3 restitution=1 friction=0\nBouncer speed=100\n[lives]\nText text=3\nCounter value=3 end_at=0 end_text=OVER\n",
+    );
+    let w = &mut s.world;
+    w.insert_resource(Gravity([0., 0.]));
+    run(w, 2);
+    set_count(w, "lives", 0.);
+    run(w, 1);
+    let a = p(w, "b");
+    run(w, 60);
+    assert_eq!(a, p(w, "b"), "ball flies on after OVER");
+}
+
+#[test]
+fn counter_that_steps_past_end_at_ends() {
+    let mut s = sc("[score]\nText text=0\nCounter end_at=5 end_text=WIN\n");
+    let w = &mut s.world;
+    for _ in 0..3 {
+        count(w, "score", 2.);
+    }
+    assert_eq!(w.get::<Text>(id(w, "score")).unwrap().text, "WIN");
+}
+
+#[test]
+fn joint_added_to_a_turned_body_starts_in_place() {
+    let mut s = sc(
+        "[a]\nPosition x=0 y=0\nBody\nCollider w=40 h=6\n[hit]\nPosition x=18 y=-40\nVelocity y=200\nBody\nCollider shape=ball r=3 density=5\n",
+    );
+    let w = &mut s.world;
+    w.insert_resource(Gravity([0., 0.]));
+    run(w, 60);
+    let h = id(w, "hit");
+    w.despawn(h);
+    let a = id(w, "a");
+    let (pa, an) = (p(w, "a"), w.get::<Angle>(a).unwrap().0);
+    w.insert(a, Velocity { x: 0., y: 0. });
+    let b = w.spawn();
+    w.insert(b, Name("pin".into()));
+    w.insert(
+        b,
+        Body {
+            kind: BodyKind::Fixed,
+            fixed_rotation: false,
+        },
+    );
+    w.insert(b, Collider::rect(2., 2.));
+    w.insert(
+        b,
+        Position {
+            x: pa.x + 20. * an.cos(),
+            y: pa.y + 20. * an.sin(),
+        },
+    );
+    w.insert(
+        b,
+        Joint {
+            kind: JointKind::Revolute,
+            to: "a".into(),
+            anchor: [0., 0.],
+            to_anchor: None,
+            axis: [1., 0.],
+            min: 0.,
+            max: 0.,
+        },
+    );
+    run(w, 1);
+    let q = p(w, "a");
+    let d = (q.x - pa.x).hypot(q.y - pa.y);
+    assert!(d < 3., "rod jumped {d} units in one frame: {pa:?} -> {q:?}");
+}
+
+#[test]
+fn contacts_survive_a_save() {
+    let mut s = sc(DROP);
+    while s
+        .world
+        .resource::<Contacts>()
+        .is_none_or(|c| c.0.is_empty())
+    {
+        run(&mut s.world, 1);
+    }
+    let l = reload(&s).unwrap();
+    assert_eq!(
+        s.world.resource::<Contacts>().map(|c| c.0.clone()),
+        l.world.resource::<Contacts>().map(|c| c.0.clone())
+    );
+}
+
+#[test]
+fn removing_body_3d_removes_it() {
+    let mut s = sc(
+        "[ball]\nTransform y=1\nBody\nCollider3d\n[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=10 h=1 d=10\n",
+    );
+    let w = &mut s.world;
+    run(w, 60);
+    let f = id(w, "floor");
+    w.remove::<Body>(f);
+    assert!(w.get::<Collider3d>(f).is_some());
+    run(w, 60);
+    let y = w.get::<Transform>(id(w, "ball")).unwrap().y;
+    assert!(y < 0., "still held at y={y}");
+}
+
+#[test]
+fn removing_collider_2d_removes_it() {
+    let mut s = sc(DROP);
+    let w = &mut s.world;
+    run(w, 60);
+    let f = id(w, "floor");
+    w.remove::<Collider>(f);
+    run(w, 60);
+    assert!(p(w, "ball").y > 50., "still held at {:?}", p(w, "ball"));
+}
+
+#[test]
+fn reversed_clamp_is_an_error_not_a_panic() {
+    if let Ok(mut s) = scene::load(
+        "noir-scene 1\n[a]\nPosition x=0\nVelocity x=1\nClamp min_x=300 max_x=20\n",
+        &reg(),
+        0,
+    ) {
+        run(&mut s.world, 1);
+    }
+}
+
+#[test]
+fn point_probe_on_a_tile_edge_is_solid() {
+    let d = std::env::temp_dir().join(format!("noir_bodies_tm_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("m.txt"), "====\n====\n====\n").unwrap();
+    let mut s = sc("[m]\nPosition\nTilemap file=m.txt tile=8 solid==\n");
+    noir_core::tilemap::read_files(&mut s.world, &d).unwrap();
+    assert!(noir_core::tilemap::solid(&s.world, 12., 12., 0., 0.));
+    assert!(
+        noir_core::tilemap::solid(&s.world, 16., 12., 0., 0.),
+        "x=16, deep inside solid"
+    );
+}
+
+#[test]
+fn tilemap_bom() {
+    let d = std::env::temp_dir().join(format!("noir_bodies_bom_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("m.txt"), "\u{feff}=...\n=...\n").unwrap();
+    let mut s = sc("[m]\nPosition\nTilemap file=m.txt tile=8 solid==\n");
+    noir_core::tilemap::read_files(&mut s.world, &d).unwrap();
+    assert!(
+        noir_core::tilemap::solid(&s.world, 4., 4., 2., 2.),
+        "row 0 is shifted right by one tile"
+    );
+}
+
+#[test]
+fn edits_to_body_and_collider_take_effect() {
+    let mut s = sc(DROP);
+    let w = &mut s.world;
+    run(w, 90);
+    let ball = id(w, "ball");
+    w.insert(ball, Collider::ball(10.0));
+    run(w, 90);
+    assert!(
+        (p(w, "ball").y - 15.0).abs() < 0.5,
+        "a bigger ball rests higher: {:?}",
+        p(w, "ball")
+    );
+    let floor = id(w, "floor");
+    w.insert(
+        floor,
+        Collider {
+            sensor: true,
+            ..Collider::rect(100.0, 10.0)
+        },
+    );
+    run(w, 60);
+    assert!(
+        p(w, "ball").y > 100.0,
+        "a sensor floor lets go: {:?}",
+        p(w, "ball")
+    );
+    w.insert(
+        ball,
+        Body {
+            kind: BodyKind::Fixed,
+            fixed_rotation: false,
+        },
+    );
+    let at = p(w, "ball");
+    run(w, 60);
+    assert_eq!(p(w, "ball"), at, "a fixed ball stays");
+}
+
+#[test]
+fn edits_to_3d_bodies_take_effect() {
+    let mut s = sc(
+        "[ball]\nTransform y=1\nBody\nCollider3d\n[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=10 h=1 d=10\n",
+    );
+    let w = &mut s.world;
+    run(w, 60);
+    let ball = id(w, "ball");
+    let mut c = *w.get::<Collider3d>(ball).unwrap();
+    c.shape = noir_physics::space3d::Shape3d::Ball { r: 1.5 };
+    w.insert(ball, c);
+    run(w, 120);
+    let y = |w: &World| w.get::<Transform>(id(w, "ball")).unwrap().y;
+    assert!((y(w) - 1.5).abs() < 0.05, "y={}", y(w));
+}
+
+#[test]
+fn a_turned_scene_saves_and_loads_exactly() {
+    let mut s = sc(
+        "[ramp]\nPosition x=0 y=50\nAngle deg=30\nBody kind=fixed\nCollider w=200 h=10\n[box]\nPosition x=0 y=0\nAngle deg=17\nBody\nCollider w=10 h=10\n[bob]\nPosition x=-60 y=0\nAngle deg=40\nBody\nCollider w=8 h=8\nJoint kind=fixed to=box\n",
+    );
+    for f in (0..90).step_by(10) {
+        let mut l = reload(&s).unwrap();
+        for _ in 0..10 {
+            run(&mut s.world, 1);
+            run(&mut l.world, 1);
+            for n in ["box", "bob"] {
+                assert_eq!(p(&s.world, n), p(&l.world, n), "{n}, saved at frame {f}");
+            }
+        }
+    }
+}
+
+#[test]
+fn hit_sounds_pan_with_the_camera_and_view() {
+    let scene = "[ball]\nPosition x=800 y=0\nBody\nCollider shape=ball r=5\nHitSound sound=hit\n[floor]\nPosition x=800 y=30\nBody kind=fixed\nCollider w=100 h=10\n";
+    let pan = |head: &str, tail: &str| {
+        let mut s = sc(&format!("{head}{scene}{tail}"));
+        run(&mut s.world, 60);
+        noir_core::audio::log(&s.world)[0].pan
+    };
+    assert_eq!(pan("", "[cam]\nCamera2d x=800\n"), 0.0);
+    assert_eq!(pan("", "[cam]\nCamera2d x=720\n"), 0.5);
+    assert_eq!(pan("view 1600 900\n", ""), 0.0);
+}
+
+#[test]
+fn bad_physics_values_are_errors() {
+    for bad in [
+        "Collider w=0 h=5",
+        "Collider w=5 h=-1",
+        "Collider shape=ball r=0",
+        "Collider w=5 h=5 density=0",
+        "Collider w=5 h=5 friction=-1",
+        "Collider3d w=-1",
+        "Collider3d density=-2",
+        "Tilemap file=m.txt tile=0",
+    ] {
+        assert!(
+            scene::load(&format!("noir-scene 1\n[a]\n{bad}\n"), &reg(), 0).is_err(),
+            "{bad}"
+        );
+    }
+}

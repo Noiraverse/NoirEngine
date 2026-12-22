@@ -2,6 +2,21 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.112
+
+2D and 3D bodies follow what the game does to them. This fixes the first batch of physics bugs from the new bug hunt.
+
+- A save made on the frame a body is despawned loads again (PHYSICS-1). It used to fail, or hand the dead entity's body to a new one. Saves also keep that frame's contacts (PHYSICS-12), and a save whose bodies don't match its solver is an error (CODE-8).
+- `Angle` turns a 2D collider, so a tilted box is a ramp (PHYSICS-4). Joints made between turned bodies start where the bodies are (PHYSICS-11).
+- A sensor notices a kinematic player (PHYSICS-3). Despawning a touching entity reports that the contact stopped (PHYSICS-8).
+- A fixed body moved away and back blocks where it stands (PHYSICS-5). Removing a `Joint`, `Body` or `Collider` takes effect (PHYSICS-6, PHYSICS-13), and so do edits to a `Body` or `Collider` while the game runs (CODE-13). Changing `Gravity` wakes resting bodies (PHYSICS-7).
+- Game over stops every `Bouncer` (PHYSICS-9), a `Counter` can't step past `end_at` (PHYSICS-10), and a `Clamp` with its limits the wrong way round no longer crashes (PHYSICS-14).
+- `HitSound` pans by the camera and the scene's `view` instead of assuming a 320-wide screen (PLAYBACK-15).
+- `tilemap::solid` and `hits` work for a single point on a tile edge (PHYSICS-15), skip a byte-order mark (PHYSICS-16) and only look at tiles the map has (CODE-9).
+- Zero or negative collider sizes, density and tile size, and negative friction or bounce, are scene errors (TEST-9).
+
+`crates/noir_physics/tests/bodies.rs` checks each of these. All 11 game replays still match.
+
 ## v0.0.111
 
 A replay file whose checkpoints aren't on its `checkpoint_every` grid is refused with an error (CODE-5). A run hashes its state only on those frames, so a checkpoint at frame 0 or between grid frames was never compared, and a replay with made-up hashes there passed with exit 0. A new test checks both cases.

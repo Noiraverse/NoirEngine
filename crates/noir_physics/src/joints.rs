@@ -1,7 +1,6 @@
 //! Joints between two bodies: a `Joint` on one entity ties it to the body
 //! named `to`.
 
-use noir_core::components::Position;
 use noir_core::scene::{Fields, SceneComponent};
 use noir_core::{Component, World};
 use rapier2d::prelude::*;
@@ -98,11 +97,16 @@ impl SceneComponent for Joint {
     }
 }
 
-/// Makes the Rapier joint for each `Joint` whose two bodies exist, and
-/// forgets joints Rapier dropped with a removed body.
+/// Makes the Rapier joint for each `Joint` whose two bodies exist, removes
+/// those whose `Joint` is gone, and forgets joints Rapier dropped with a body.
 pub(crate) fn sync(p: &mut Physics, world: &World) {
+    let rapier = &mut p.world;
     p.joints.retain(|e, h| {
-        world.get::<Joint>(*e).is_some() && p.world.impulse_joints.get(*h).is_some()
+        let wanted = world.get::<Joint>(*e).is_some();
+        if !wanted {
+            rapier.remove_impulse_joint(*h);
+        }
+        wanted && rapier.impulse_joints.get(*h).is_some()
     });
     for e in world.entities_with::<Joint>() {
         if p.joints.contains_key(&e) {
@@ -115,13 +119,19 @@ pub(crate) fn sync(p: &mut Physics, world: &World) {
         let (Some(b1), Some(b2)) = (p.tracked.get(&other), p.tracked.get(&e)) else {
             continue;
         };
-        let (Some(p1), Some(p2)) = (world.get::<Position>(other), world.get::<Position>(e)) else {
-            continue;
-        };
+        let (h1, h2) = (b1.body, b2.body);
+        let (at1, at2) = (
+            *p.world.bodies[h1].position(),
+            *p.world.bodies[h2].position(),
+        );
+        // How this body is turned, seen from `to`: a joint that stops turning keeps it.
+        let turn = at1.rotation.inverse() * at2.rotation;
         let a2 = Vector::new(j.anchor[0], j.anchor[1]);
         let a1 = match j.to_anchor {
             Some([x, y]) => Vector::new(x, y),
-            None => Vector::new(p2.x + j.anchor[0] - p1.x, p2.y + j.anchor[1] - p1.y),
+            None => {
+                at1.rotation.inverse() * (at2.translation + at2.rotation * a2 - at1.translation)
+            }
         };
         let limited = j.min < j.max;
         let joint: GenericJoint = match j.kind {
@@ -137,6 +147,7 @@ pub(crate) fn sync(p: &mut Physics, world: &World) {
             JointKind::Prismatic => {
                 let axis = Vector::new(j.axis[0], j.axis[1]).normalize_or(Vector::X);
                 let mut b = PrismaticJointBuilder::new(axis)
+                    .local_axis2(turn.inverse() * axis)
                     .local_anchor1(a1)
                     .local_anchor2(a2);
                 if limited {
@@ -145,15 +156,14 @@ pub(crate) fn sync(p: &mut Physics, world: &World) {
                 b.build().into()
             }
             JointKind::Fixed => FixedJointBuilder::new()
-                .local_anchor1(a1)
-                .local_anchor2(a2)
+                .local_frame1(Pose::from_parts(a1, turn))
+                .local_frame2(Pose::from_translation(a2))
                 .build()
                 .into(),
         };
         let mut joint = joint;
         // Jointed bodies overlap at the pivot; letting them collide would push the joint apart.
         joint.set_contacts_enabled(false);
-        let (h1, h2) = (b1.body, b2.body);
         let handle = p.world.insert_impulse_joint(h1, h2, joint);
         p.joints.insert(e, handle);
     }

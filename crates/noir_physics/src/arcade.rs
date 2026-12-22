@@ -61,7 +61,8 @@ scene_component! {
 scene_component! {
     /// A number shown as `label` and `value` in the entity's `Text`. When
     /// `value` reaches `end_at` the text becomes `end_text` and every
-    /// [`Bouncer`] stops: the game is over.
+    /// [`Bouncer`] stops: the game is over. A change that would step past
+    /// `end_at`, up or down, stops on it.
     pub struct Counter {
         value: f32 = 0.0,
         label: String = "",
@@ -101,8 +102,9 @@ pub fn clamp(world: &mut World) {
             continue;
         };
         let dt = noir_core::FIXED_DT;
-        let x = (p.x + v.x * dt).clamp(c.min_x, c.max_x);
-        let y = (p.y + v.y * dt).clamp(c.min_y, c.max_y);
+        // Not `f32::clamp`, which panics when the limits are the wrong way round.
+        let x = (p.x + v.x * dt).max(c.min_x).min(c.max_x);
+        let y = (p.y + v.y * dt).max(c.min_y).min(c.max_y);
         let v = Velocity {
             x: (x - p.x) / dt,
             y: (y - p.y) / dt,
@@ -113,12 +115,8 @@ pub fn clamp(world: &mut World) {
 
 /// After physics: paddle aim, scorers, counters and constant ball speed.
 pub fn bounce(world: &mut World) {
-    if world
-        .entities_with::<Counter>()
-        .iter()
-        .any(|e| ended(world, *e))
-    {
-        return;
+    if game_over(world) {
+        return stop_bouncers(world);
     }
     for b in world.entities_with::<Bouncer>() {
         let (Some(bouncer), Some(&pos), Some(&vel)) = (
@@ -158,11 +156,7 @@ pub fn bounce(world: &mut World) {
                 }
             }
         }
-        let over = world
-            .entities_with::<Counter>()
-            .iter()
-            .any(|e| ended(world, *e));
-        if over {
+        if game_over(world) {
             speed = 0.0;
             world.insert(
                 b,
@@ -183,6 +177,24 @@ pub fn bounce(world: &mut World) {
             Velocity { x: 0.0, y: 0.0 }
         };
         world.insert(b, v);
+    }
+    if game_over(world) {
+        stop_bouncers(world);
+    }
+}
+
+fn game_over(world: &World) -> bool {
+    world
+        .entities_with::<Counter>()
+        .iter()
+        .any(|e| ended(world, *e))
+}
+
+fn stop_bouncers(world: &mut World) {
+    for b in world.entities_with::<Bouncer>() {
+        if let Some(v) = world.get_mut::<Velocity>(b) {
+            *v = Velocity { x: 0.0, y: 0.0 };
+        }
     }
 }
 
@@ -210,7 +222,8 @@ fn score(world: &mut World, s: &Scorer) {
 }
 
 /// Adds `n` to the [`Counter`] with scene id `id`, updates its text, and
-/// returns the new value (`None` if there is no such counter).
+/// returns the new value (`None` if there is no such counter). The value
+/// stops at `end_at` rather than passing it.
 pub fn count(world: &mut World, id: &str, n: f32) -> Option<f32> {
     let v = world.get::<Counter>(find(world, id)?)?.value + n;
     set_count(world, id, v)
@@ -229,7 +242,14 @@ pub fn stop(world: &mut World, banner: &str, text: &str) {
 pub fn set_count(world: &mut World, id: &str, value: f32) -> Option<f32> {
     let e = find(world, id)?;
     let mut c = world.get::<Counter>(e).cloned()?;
-    c.value = value;
+    let passed =
+        (c.value < c.end_at && value > c.end_at) || (c.value > c.end_at && value < c.end_at);
+    c.value = if c.end_at >= 0.0 && passed {
+        c.end_at
+    } else {
+        value
+    };
+    let value = c.value;
     let text = if c.end_at >= 0.0 && c.value == c.end_at {
         c.end_text.clone()
     } else {

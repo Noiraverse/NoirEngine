@@ -68,9 +68,13 @@ impl SceneComponent for Tilemap {
                 })
             })
             .collect::<Result<_, _>>()?;
+        let tile = f.f32("tile", Some(8.0))?;
+        if tile <= 0.0 {
+            return Err(format!("`tile` must be above 0, got `{tile}`."));
+        }
         Ok(Tilemap {
             file: f.text("file", None)?,
-            tile: f.f32("tile", Some(8.0))?,
+            tile,
             legend,
             solid: f.text("solid", Some(""))?,
             rows: Vec::new(),
@@ -124,6 +128,8 @@ pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
                 path.display()
             )
         })?;
+        // Some editors start a UTF-8 file with a byte-order mark, which isn't a tile.
+        let text = text.trim_start_matches('\u{feff}');
         t.rows = text.lines().map(|l| l.chars().collect()).collect();
     }
     Ok(())
@@ -137,10 +143,16 @@ fn any_under(world: &World, [x, y, w, h]: [f32; 4], test: impl Fn(&Tilemap, char
             .get::<Position>(e)
             .copied()
             .unwrap_or(Position { x: 0.0, y: 0.0 });
-        // 0.01 of slack so a box resting exactly on a tile does not count.
-        let cell = |v: f32, origin: f32| ((v - origin) / t.tile).floor() as i64;
-        let (c0, c1) = (cell(x - w / 2.0 + 0.01, o.x), cell(x + w / 2.0 - 0.01, o.x));
-        let (r0, r1) = (cell(y - h / 2.0 + 0.01, o.y), cell(y + h / 2.0 - 0.01, o.y));
+        // The cells from `at - len / 2` to `at + len / 2` that the map has, with 0.01
+        // of slack so a box resting exactly on a tile does not count. A point has none.
+        let cells = |at: f32, len: f32, origin: f32, n: usize| {
+            let half = (len / 2.0 - 0.01).max(0.0);
+            let cell = |v: f32| ((v - origin) / t.tile).floor() as i64;
+            (cell(at - half).max(0), cell(at + half).min(n as i64 - 1))
+        };
+        let wide = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let (c0, c1) = cells(x, w, o.x, wide);
+        let (r0, r1) = cells(y, h, o.y, t.rows.len());
         (r0..=r1).any(|r| (c0..=c1).any(|c| t.get(r, c).is_some_and(|ch| test(t, ch))))
     })
 }

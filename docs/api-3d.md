@@ -88,7 +88,7 @@ Body
 Collider3d
 ```
 
-`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction` and `density`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform. Not yet: 3D contacts, sensors and velocity components.
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), or `shape=ball` with `r` (default 0.5), plus `restitution`, `friction` and `density`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform. Not yet: 3D contacts, sensors, joints and velocity components.
 
 ## Moving the camera
 
