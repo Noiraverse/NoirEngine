@@ -227,12 +227,52 @@ impl Model {
             images: Vec::new(),
         }
     }
+
+    /// Checks what the renderer takes for granted, for the fuzzer.
+    #[cfg(fuzzing)]
+    pub(crate) fn check(&self) {
+        let (v, i) = (self.vertices.len(), self.indices.len());
+        assert!(self.indices.iter().all(|&k| (k as usize) < v));
+        assert!(i.is_multiple_of(3));
+        for p in &self.parts {
+            assert!(p.vertices.end as usize <= v && p.indices.end as usize <= i);
+            if let Some((image, _)) = p.look.texture {
+                assert!(self.images[image].is_some());
+            }
+        }
+        let Some((skin, bones)) = &self.skin else {
+            return;
+        };
+        assert_eq!(bones.len(), v);
+        let joints = skin.joint_count();
+        for b in bones {
+            assert!((0..4).all(|k| b.weights[k] == 0.0 || (b.joints[k] as usize) < joints));
+        }
+        let mut out = Vec::new();
+        skin.rest_pose(&mut out);
+        for time in [0.0, 0.3, 1e9] {
+            skin.pose("", time, true, &mut out);
+            skin.pose("", time, false, &mut out);
+        }
+        assert_eq!(out.len(), joints * 7);
+    }
 }
 
 pub(crate) fn load(path: &Path) -> Result<Model, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    parse(&bytes, path.parent().unwrap_or(Path::new(".")))
+}
+
+/// The model in a file's `bytes`; the files it names are in `dir`.
+pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
+    // A .glb says its own length at byte 8; the gltf crate subtracts its 12-byte header from it.
+    if let Some((b"glTF", [_, _, _, _, a, b, c, d, ..])) = bytes.split_first_chunk::<4>()
+        && u32::from_le_bytes([*a, *b, *c, *d]) < 12
+    {
+        return Err("the .glb file is damaged".into());
+    }
     let gltf::Gltf { document, blob } =
-        gltf::Gltf::from_slice_without_validation(&bytes).map_err(|e| e.to_string())?;
+        gltf::Gltf::from_slice_without_validation(bytes).map_err(|e| e.to_string())?;
     // Compression and texture formats we can't decode would load as garbage or nothing.
     let mut json = document.into_json();
     if let Some(ext) = json
@@ -246,8 +286,26 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
     }
     // The gltf crate refuses the ones we do read ourselves, so they go before it checks the file.
     json.extensions_required.clear();
+    crate::gltf_check::check(&json)?;
+    // Animations of things we don't move, such as an extension's material colors, are left out.
+    // The gltf crate checks no part of a channel's target.
+    let nodes = json.nodes.len();
+    for a in &mut json.animations {
+        let samplers = a.samplers.len();
+        a.channels.retain(|c| {
+            matches!(c.target.path, gltf::json::validation::Checked::Valid(_))
+                && c.target.node.value() < nodes
+                && c.sampler.value() < samplers
+        });
+    }
+    // An image that says too little is one we can't read, not a reason to stop.
+    for image in &mut json.images {
+        image.uri.get_or_insert_default();
+        image
+            .mime_type
+            .get_or_insert_with(|| gltf::json::image::MimeType(String::new()));
+    }
     let doc = gltf::Document::from_json(json).map_err(|e| e.to_string())?;
-    let dir = path.parent().unwrap_or(Path::new("."));
     let buffers = doc
         .buffers()
         .map(|b| match b.source() {
@@ -382,13 +440,15 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                 Some(w) => w.into_f32().collect(),
                 None => vec![[f32::from(u8::from(rigid.is_some())), 0.0, 0.0, 0.0]; count],
             };
-            if skinned
-                && skin_joints > 0
-                && joints
-                    .iter()
-                    .zip(&weights)
-                    .any(|(j, w)| (0..4).any(|i| w[i] > 0.0 && j[i] as usize >= skin_joints))
-            {
+            let bones = |k: usize| SkinVertex {
+                joints: joints.get(k).copied().unwrap_or_default(),
+                weights: weights.get(k).copied().unwrap_or_default(),
+            };
+            // Any weight but 0 counts, so a damaged one (NaN) does too.
+            let past = |b: SkinVertex| {
+                (0..4).any(|i| b.weights[i] != 0.0 && b.joints[i] as usize >= skin_joints)
+            };
+            if skinned && (0..count).map(bones).any(past) {
                 return Err(format!(
                     "a vertex names a joint past the first skin's {skin_joints}. Export it with one skin."
                 ));
@@ -406,10 +466,6 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                         .unwrap_or_default(),
                     cutoff,
                 }
-            };
-            let bones = |k: usize| SkinVertex {
-                joints: joints.get(k).copied().unwrap_or_default(),
-                weights: weights.get(k).copied().unwrap_or_default(),
             };
             let base = vertices.len() as u32;
             let first_index = indices.len() as u32;
@@ -582,12 +638,17 @@ fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<
     }
 }
 
-/// A JPEG as RGBA bytes.
-fn decode_jpeg(bytes: &[u8]) -> Option<Pixels> {
+/// A JPEG as RGBA bytes. One over [`crate::MAX_IMAGE_SIZE`] is refused from its
+/// header, before any memory is set aside for it, as a PNG is.
+pub(crate) fn decode_jpeg(bytes: &[u8]) -> Option<Pixels> {
     use zune_jpeg::zune_core::{
         bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
     };
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let limit = crate::MAX_IMAGE_SIZE as usize;
+    let options = DecoderOptions::default()
+        .set_max_width(limit)
+        .set_max_height(limit)
+        .jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut d = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     let rgba = d.decode().ok()?;
     let info = d.info()?;
@@ -750,6 +811,22 @@ mod tests {
         assert_eq!(super::texel(&img, [0.75, 0.5]), [0.0; 3]);
         assert_eq!(super::texel(&img, [1.25, -0.5]), [1.0; 3]);
         assert_eq!(super::percent_decode("my%20tex.png"), "my tex.png");
+    }
+
+    #[test]
+    fn an_oversized_jpeg_is_refused_from_its_header() {
+        let red = include_bytes!("../tests/data/red.jpg");
+        assert_eq!(super::decode_jpeg(red).unwrap().0, 8);
+        // The size is after the start-of-frame marker: 2 bytes each for height and width.
+        let at = red.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap() + 5;
+        let sized = |h: u16, w: u16| {
+            let mut b = red.to_vec();
+            b[at..at + 2].copy_from_slice(&h.to_be_bytes());
+            b[at + 2..at + 4].copy_from_slice(&w.to_be_bytes());
+            super::decode_jpeg(&b).is_some()
+        };
+        assert!(sized(4096, 8), "4096 is allowed");
+        assert!(!sized(4097, 8) && !sized(8, 4097));
     }
 
     #[test]

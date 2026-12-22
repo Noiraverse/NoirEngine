@@ -200,3 +200,23 @@ fn huge_frame_counts_are_refused() {
     );
     assert!(Replay::parse(&most).is_ok());
 }
+
+#[test]
+fn every_checkpoint_a_replay_may_name_is_checked() {
+    // A checkpoint that loads but is never compared would let a changed game pass.
+    for every in 1..=7 {
+        for frames in 0..=20 {
+            for at in 0..=22 {
+                let text = format!(
+                    "noir-replay 1\nseed 1\nframes {frames}\ncheckpoint_every {every}\ncheckpoint {at} 0\n"
+                );
+                let Ok(r) = Replay::parse(&text) else {
+                    continue;
+                };
+                // No state hashes to 0, so the run must stop at that frame.
+                let d = play(&r).expect_err("the checkpoint was skipped");
+                assert_eq!(d.frame, at, "frames {frames}, every {every}");
+            }
+        }
+    }
+}

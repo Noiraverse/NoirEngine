@@ -2,6 +2,19 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.132
+
+Fuzzers now throw damaged files at every loader. These are their first finds, all fixed. State hashes and replays don't change.
+
+- `tools/fuzz.sh` runs fuzz targets for scenes and saves, replays, models, images and sounds. [docs/testing.md](docs/testing.md) says how to use it.
+- A save keeps the particles that are in the air. They were lost before, so the loaded game had a different state hash until they would have died.
+- A damaged glTF or GLB model gives an error. Wrong data types, missing accessors, empty accessors, overlapping values, offsets past 4 GB and a wrong file length could each end the game.
+- A model whose animation moves something the engine doesn't know, such as a material color, plays the rest of the animation. It used to end the game.
+- A skinned model that names bones it doesn't have is refused in every case. A skin without bones, or a damaged weight, used to slip through.
+- JPEG textures over 4096 pixels on a side are refused from their header, like PNGs, before they use any memory.
+- A damaged Ogg file can't make the decoder ask for gigabytes of memory.
+- Kani proves three rules of the random number generator for every possible state, and Miri finds no misuse of memory in the engine's allocator. New tests save and load every text of up to 3 awkward characters, and check that no checkpoint a replay may name is ever skipped.
+
 ## v0.0.131
 
 Every game now has a picture in the README. No code changes.

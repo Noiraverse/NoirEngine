@@ -116,6 +116,7 @@ pub fn load_wav(bytes: &[u8]) -> Result<Clip, String> {
 
 /// Decodes an Ogg Vorbis file into a clip at the mixer's rate.
 pub fn load_ogg(bytes: &[u8]) -> Result<Clip, String> {
+    headers::check(bytes)?;
     let mut r = lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(bytes))
         .map_err(|e| format!("not an Ogg Vorbis file we can read: {e}"))?;
     let (ch, rate) = (
@@ -345,6 +346,8 @@ fn limit(x: f32) -> f32 {
         x.signum() * (KNEE + (1.0 - KNEE) * ((a - KNEE) / (1.0 - KNEE)).tanh()).min(0.999)
     }
 }
+
+mod headers;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod output;

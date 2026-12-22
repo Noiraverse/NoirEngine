@@ -11,7 +11,7 @@
 //! stay cheap. Each one fades from `start` to `end` color over its life.
 
 use crate::math;
-use std::fmt;
+use std::fmt::{self, Write};
 
 use crate::components::Position;
 use crate::scene::{Fields, SceneComponent, color_text};
@@ -125,7 +125,11 @@ impl SceneComponent for Emitter {
             start: f.color("start", Some([255; 4]))?,
             end: f.color("end", Some([255, 255, 255, 0]))?,
             on: f.bool("on", true)?,
-            particles: Vec::new(),
+            particles: if f.has("live") {
+                read_live(&f.text("live", None)?)?
+            } else {
+                Vec::new()
+            },
             seed,
             carry: f.f32("carry", Some(0.0))?.clamp(0.0, 1.0),
             burst_done: f.bool("burst_done", false)?,
@@ -162,8 +166,48 @@ impl SceneComponent for Emitter {
         if self.burst_done && self.burst > 0 {
             v.push(("burst_done", "true".into()));
         }
+        if !self.particles.is_empty() {
+            v.push(("live", write_live(&self.particles)));
+        }
         v
     }
+}
+
+/// Live particles for a save: 8 hex digits for each number, so none is rounded.
+fn write_live(particles: &[Particle]) -> String {
+    let mut out = String::with_capacity(particles.len() * 40);
+    for p in particles.iter().take(MAX_PARTICLES) {
+        for v in [p.x, p.y, p.vx, p.vy, p.age] {
+            let _ = write!(out, "{:08x}", v.to_bits());
+        }
+    }
+    out
+}
+
+/// Reads what [`write_live`] wrote.
+fn read_live(text: &str) -> Result<Vec<Particle>, String> {
+    let bad = || "`live` is damaged; only a saved game has it.".to_string();
+    let (particles, []) = text.as_bytes().as_chunks::<40>() else {
+        return Err(bad());
+    };
+    if particles.len() > MAX_PARTICLES {
+        return Err(bad());
+    }
+    let number = |hex: &[u8]| {
+        let hex = std::str::from_utf8(hex).ok()?;
+        Some(f32::from_bits(u32::from_str_radix(hex, 16).ok()?))
+    };
+    let particle = |p: &[u8; 40]| {
+        Some(Particle {
+            x: number(&p[..8])?,
+            y: number(&p[8..16])?,
+            vx: number(&p[16..24])?,
+            vy: number(&p[24..32])?,
+            age: number(&p[32..])?,
+        })
+    };
+    let read: Option<Vec<_>> = particles.iter().map(particle).collect();
+    read.ok_or_else(bad)
 }
 
 impl Emitter {
@@ -254,13 +298,18 @@ mod tests {
             update(&mut a.world);
         }
         let mut b = load(&crate::scene::save_game(&a, &reg), &reg, 0).unwrap();
-        // The live ones aren't saved, so compare once they have died.
+        // Live ones are saved too: without them the two worlds had different hashes.
+        assert!(!particles(&a).is_empty());
+        assert_eq!(a.world.state_hash(), b.world.state_hash());
         for _ in 0..20 {
+            assert_eq!(particles(&a), particles(&b));
             update(&mut a.world);
             update(&mut b.world);
         }
-        assert!(!particles(&a).is_empty());
-        assert_eq!(particles(&a), particles(&b));
+        for bad in ["live=12", &format!("live={}", "é".repeat(20))] {
+            let t = format!("noir-scene 1\n[e]\nPosition x=5 y=5\nEmitter {bad}\n");
+            assert!(load(&t, &reg, 0).is_err(), "{bad} loaded");
+        }
     }
 
     #[test]

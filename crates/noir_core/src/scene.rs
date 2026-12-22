@@ -1356,4 +1356,40 @@ Sprite w=160 h=2
             assert!(load(&t, &reg, 0).is_err(), "{bad} loaded");
         }
     }
+
+    #[test]
+    fn any_short_text_reads_back_from_a_save() {
+        // Every text of up to 3 of the characters that mean something in a scene.
+        let odd = [
+            "\"", "\\", " ", "\t", "\n", "\r", "n", "=", "#", "[", "]", "~", "\0", "é", "\u{85}",
+            "\u{2028}",
+        ];
+        let mut texts = vec![String::new()];
+        for from in [0, 1, 17] {
+            let longer: Vec<_> = texts[from..]
+                .iter()
+                .flat_map(|t| odd.map(|c| t.clone() + c))
+                .collect();
+            texts.extend(longer);
+        }
+        assert_eq!(texts.len(), 1 + 16 + 16 * 16 + 16 * 16 * 16);
+        let reg = Registry::new();
+        let mut s = load("noir-scene 1\n[a]\nText text=a\n", &reg, 0).unwrap();
+        let text = s.world.get::<Text>(find(&s.world, "a").unwrap()).cloned();
+        for t in &texts {
+            let e = s.world.spawn();
+            s.world.insert(e, Name(t.clone()));
+            let text = Text {
+                text: t.clone(),
+                ..text.clone().unwrap()
+            };
+            s.world.insert(e, text);
+        }
+        let again = load(&save_game(&s, &reg), &reg, 0).unwrap_or_else(|e| panic!("{e}"));
+        for e in s.world.entities() {
+            assert_eq!(again.world.get::<Name>(e), s.world.get::<Name>(e));
+            let text = |s: &Scene| s.world.get::<Text>(e).unwrap().text.clone();
+            assert_eq!(text(&again), text(&s));
+        }
+    }
 }

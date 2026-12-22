@@ -20,3 +20,6 @@ zune-jpeg = "0.5.17"
 
 [target.'cfg(not(windows))'.dependencies]
 wgpu = { version = "31.0", features = ["gles"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }

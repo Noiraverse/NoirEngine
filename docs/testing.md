@@ -1,0 +1,47 @@
+# Checking the engine's code
+
+`cargo test --workspace` and `noir exam` run in CI on every commit. This page covers the slower checks, which you run by hand after changing a file loader, the random number generator or unsafe code. They need nightly Rust.
+
+## Fuzzing
+
+The fuzzers change good files at random, millions of times, and watch for a crash, a hang or runaway memory. A damaged file should give an error and never end the game.
+
+```sh
+rustup toolchain install nightly
+cargo install cargo-fuzz
+tools/fuzz.sh            # every target, a minute each
+tools/fuzz.sh model 600  # one target, ten minutes
+```
+
+This works on Linux and macOS. The targets are in `fuzz/fuzz_targets`:
+
+| Target | What it feeds in | What must hold |
+| --- | --- | --- |
+| `scene` | scenes and saves | a world that loads can be saved, loads back with the same state hash, and runs |
+| `replay` | replays and key bindings | a replay reads back the same after it's written out |
+| `model` | glTF and GLB models | every triangle, texture and joint a model names exists |
+| `image` | PNG and JPEG images | the pixels match the size the file gives |
+| `sound` | WAV and Ogg sounds | it decodes or gives an error |
+
+A file that breaks something is kept in `fuzz/artifacts/TARGET`. Run it again with `cargo +nightly fuzz run TARGET FILE`, fix the loader, and add a normal test with the smallest file or text that shows the bug.
+
+## Proofs
+
+[Kani](https://model-checking.github.io/kani/) checks a rule for every possible input instead of trying some. It covers the random number generator: from any state, a saved generator carries on the same, a fraction is at least 0 and under 1, and a range never returns its upper bound.
+
+```sh
+cargo install --locked kani-verifier
+cargo kani setup
+cargo kani -p noir_core  # about 4 minutes
+```
+
+Kani is too slow for text, so saves and replays have tests that try every short case instead: all 4,369 texts of up to 3 awkward characters, and every checkpoint in replays of up to 20 frames.
+
+## Memory safety
+
+Nearly all of the engine is safe Rust. The exceptions are a few calls into Windows, Android and the web, and the allocator that counts memory for the exam. [Miri](https://github.com/rust-lang/miri) runs the allocator's test and stops at any misuse of memory. It can't run the system calls.
+
+```sh
+rustup +nightly component add miri
+cargo +nightly miri test -p noir_cli --test alloc
+```

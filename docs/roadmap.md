@@ -15,9 +15,7 @@ Swapping game code into a running game comes after that.
 ## 2. More safety checks
 
 - Stricter lints in CI, covering overflow and casts that cut off values.
-- Fuzz targets (cargo-fuzz) for the scene, save, replay and asset loaders.
-- Miri over any `unsafe` code.
-- Kani proofs for a few small core rules: the random number generator, saving and loading back the same world, and replay checkpoints.
+- The fuzzers, Miri and Kani run by hand for now ([how](testing.md)). Running them on a schedule comes next.
 
 ## 3. Moving to Rattle, one module at a time
 

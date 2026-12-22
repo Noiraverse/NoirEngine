@@ -19,6 +19,7 @@ use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
 
 pub mod font;
+mod gltf_check;
 mod gltf_mesh;
 mod mesh;
 mod post;
@@ -2030,6 +2031,28 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RenderError> {
         }
     }
     Ok((info.width, info.height, rgba))
+}
+
+/// Ways into the private loaders for the fuzz targets in `fuzz/`.
+#[cfg(fuzzing)]
+pub mod fuzzing {
+    use crate::gltf_mesh;
+
+    /// Loads a model and checks that everything it names exists.
+    pub fn model(bytes: &[u8]) {
+        let Ok(m) = gltf_mesh::parse(bytes, std::path::Path::new("no-such-folder")) else {
+            return;
+        };
+        m.check();
+    }
+
+    /// Decodes a JPEG.
+    pub fn jpeg(bytes: &[u8]) {
+        if let Some((w, h, rgba)) = gltf_mesh::decode_jpeg(bytes) {
+            assert!(w <= crate::MAX_IMAGE_SIZE && h <= crate::MAX_IMAGE_SIZE);
+            assert_eq!(rgba.len(), (w * h * 4) as usize);
+        }
+    }
 }
 
 /// FNV-1a over raw pixels, for checking that two renders match.

@@ -91,3 +91,36 @@ mod tests {
         }
     }
 }
+
+/// Proofs over every state the generator can be in. Run them with
+/// `cargo kani -p noir_core`; see docs/testing.md.
+#[cfg(kani)]
+mod proofs {
+    use super::Rng;
+
+    fn any() -> Rng {
+        Rng::from_state([kani::any(), kani::any()])
+    }
+
+    #[kani::proof]
+    fn a_saved_generator_carries_on() {
+        let mut a = any();
+        let mut b = Rng::from_state(a.state());
+        assert_eq!(a.next_u32(), b.next_u32());
+        assert_eq!(a.state(), b.state());
+    }
+
+    #[kani::proof]
+    fn a_fraction_is_at_least_0_and_under_1() {
+        let x = any().next_f32();
+        assert!((0.0..1.0).contains(&x));
+    }
+
+    #[kani::proof]
+    fn a_range_holds_its_lower_bound_and_not_its_upper() {
+        let (min, max): (f32, f32) = (kani::any(), kani::any());
+        kani::assume(min < max && (max - min).is_finite());
+        let x = any().range_f32(min, max);
+        assert!(min <= x && x < max);
+    }
+}

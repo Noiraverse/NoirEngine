@@ -8,3 +8,6 @@ repository.workspace = true
 
 [dependencies]
 libm = "0.2.16"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
