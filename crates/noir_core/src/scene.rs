@@ -758,8 +758,20 @@ fn load_inner(
                 )));
             }
             let text = include(file).map_err(|m| err(format!("include `{file}`: {m}")))?;
-            let (prefab, parts) = load_inner(&text, registry, 0, include, &chain)
+            // A prefab's own includes and files are relative to the prefab (TEST-2).
+            let folder = file.rfind(['/', '\\']).map_or("", |i| &file[..=i]);
+            let nested = |f: &str| include(&format!("{folder}{f}"));
+            let (prefab, mut parts) = load_inner(&text, registry, 0, &nested, &chain)
                 .map_err(|m| err(format!("in `{file}`, {m}")))?;
+            if !folder.is_empty() {
+                for (_, pairs) in &mut parts {
+                    for (k, v) in pairs.iter_mut() {
+                        if k == "file" && !v.is_empty() {
+                            *v = format!("{folder}{v}");
+                        }
+                    }
+                }
+            }
             if prefab.world.entities().is_empty() {
                 return Err(err(format!("`{file}` has no entity to include.")));
             }
@@ -1003,6 +1015,25 @@ mod tests {
 
     crate::scene_component! {
         struct Label { text: String = "", file: String = "" }
+    }
+
+    #[test]
+    fn prefab_includes_and_files_are_relative_to_the_prefab() {
+        // TEST-2: a nested include and its image were looked up from the top scene's folder.
+        let files = |f: &str| match f {
+            "prefabs/enemy.scene" => Ok("noir-scene 1\n[e]\ninclude parts/body.scene\n".into()),
+            "prefabs/parts/body.scene" => {
+                Ok("noir-scene 1\n[b]\nPosition x=1 y=2\nImage file=ship.png\n".into())
+            }
+            other => Err(format!("no file `{other}`")),
+        };
+        let t = "noir-scene 1\n[a]\ninclude prefabs/enemy.scene\n";
+        let s = load_with(t, &Registry::new(), 0, &files).unwrap();
+        let img = s
+            .world
+            .get::<crate::components::Image>(find(&s.world, "a").unwrap())
+            .unwrap();
+        assert_eq!(img.file, "prefabs/parts/ship.png");
     }
 
     #[test]

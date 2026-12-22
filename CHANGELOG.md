@@ -2,6 +2,19 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.114
+
+Fixes from the bug-hunting council and the older review.
+
+- `noir exam --only` with a prefix that matches no item now fails with exit 2 instead of running nothing and passing (TOOLS-9).
+- `stability.fuzz` mutated a replay sample that never parsed, because it spelled the key `checkpoint-every`. It now uses `checkpoint_every` and checks that both samples parse before it starts (TOOLS-10).
+- `noir export` copies the whole game folder, subfolders and linked folders included, and leaves out only the build, source and exam files. It used to copy one level of five named folders (TOOLS-2, TEST-3).
+- An export then starts the exported game headless from another folder and fails if it doesn't load (TOOLS-2).
+- A second export removes the files the first one wrote, using a list it keeps in `.noir-export`, and never ships `bindings.txt`. It also overwrites read-only files (TOOLS-7, TOOLS-16).
+- The export picks the game's `src/main.rs` binary, not the last executable Cargo built, which could be a helper from `src/bin` (TOOLS-3).
+- `bench.export` also exports a copy of the game with an image, a sound and a level in nested folders, checks they all arrive, and runs the result from another folder. Before, the exam games had no asset folders, so an export that copied none still passed (TOOLS-11).
+- A prefab's own `include` lines and `file=` paths are read relative to the prefab, not the top scene (TEST-2).
+
 ## v0.0.113
 
 A character slides over flush floor tiles instead of jamming on the seams (PHYSICS-2), in 2D and 3D. A `fixed_rotation` box sinks a hair into the floor, so the next tile's side used to act like a wall. Contacts that only catch such a corner are now dropped, and real walls and ledges still stop it.

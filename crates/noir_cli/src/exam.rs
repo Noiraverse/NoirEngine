@@ -4,7 +4,7 @@
 //! An item for a feature the engine lacks fails and names the missing
 //! feature, so the scorecard doubles as the to-do list.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -622,6 +622,11 @@ pub fn main(args: &[String]) -> ExitCode {
         }
     }
 
+    // A typo in --only used to run nothing and exit 0 (TOOLS-9).
+    if !items().iter().any(|i| i.id.starts_with(&only)) {
+        eprintln!("error: no exam item starts with `{only}`. `noir exam --list` shows them all.");
+        return ExitCode::from(2);
+    }
     let ctx = Ctx { games };
     let profile = if cfg!(debug_assertions) {
         "debug"
@@ -1162,12 +1167,23 @@ pub fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
         .map_err(|e| {
             format!("cannot run cargo to build the game: {e}. Install Rust from rustup.rs.")
         })?;
-    let exe = String::from_utf8_lossy(&out.stdout)
+    let bins: Vec<(PathBuf, bool)> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .filter(|m| m["reason"] == "compiler-artifact")
-        .filter_map(|m| m["executable"].as_str().map(PathBuf::from))
-        .next_back();
+        .filter_map(|m| {
+            let exe = PathBuf::from(m["executable"].as_str()?);
+            let main = Path::new(m["target"]["src_path"].as_str().unwrap_or(""))
+                .ends_with(Path::new("src").join("main.rs"));
+            Some((exe, main))
+        })
+        .collect();
+    // The game is the src/main.rs binary, not a helper in src/bin (TOOLS-3).
+    let exe = bins
+        .iter()
+        .find(|(_, main)| *main)
+        .or(bins.last())
+        .map(|(e, _)| e.clone());
     match exe {
         Some(exe) if out.status.success() => Ok(exe),
         _ => {

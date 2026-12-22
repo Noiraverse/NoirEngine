@@ -444,3 +444,12 @@ fn scenes_with_bodies_fall_under_physics() {
         .unwrap_or_else(|| panic!("no crate position in:\n{dump}"));
     assert!((y - 165.0).abs() < 1.0, "crate rests at y={y}");
 }
+
+#[test]
+fn exam_only_with_a_typo_fails() {
+    // TOOLS-9: an --only prefix that matches nothing used to run nothing and exit 0.
+    let dir = temp_dir("exam_typo");
+    let out = noir(&dir, &["exam", "--only", "core.determinsm"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no exam item starts with"));
+}

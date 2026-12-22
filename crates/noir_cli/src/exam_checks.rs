@@ -205,8 +205,15 @@ pub fn round_trip(_: &Ctx, _: &str) -> Outcome {
 /// panics. Parsers must reject bad input with an error, never crash.
 pub fn fuzz(_: &Ctx, _: &str) -> Outcome {
     const RUNS: usize = 20_000;
-    let replay = "noir-replay 1\nseed 7\nframes 120\ncheckpoint-every 60\ninput 10 reverse\ncheckpoint 60 00000000deadbeef\n";
+    let replay = "noir-replay 1\nseed 7\nframes 120\ncheckpoint_every 60\ninput 10 reverse\ncheckpoint 60 00000000deadbeef\n";
     let reg = game::registry();
+    // Mutating text that never parsed tests only the first error path (TOOLS-10).
+    if let Err(e) = scene::load(SCENE, &reg, 0) {
+        return fail("", format!("the scene sample doesn't parse: {e}"));
+    }
+    if let Err(e) = Replay::parse(replay) {
+        return fail("", format!("the replay sample doesn't parse: {e}"));
+    }
     let mut rng = Rng::new(99);
     let alphabet = b"[]=#\"\\ \n.-0123456789abcxyzBodyColliderPositionSpriteText";
     let prev = panic::take_hook();
@@ -421,7 +428,7 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
         return fail("", "cannot find the noir binary");
     };
     let out = temp("export");
-    let run = Command::new(exe)
+    let run = Command::new(&exe)
         .arg("export")
         .arg(&game)
         .arg("--out")
@@ -440,11 +447,95 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
         r["bytes"].as_f64().unwrap_or(0.0) / 1_048_576.0,
     );
     let metric = format!("{}: {secs:.1} s, {mb:.1} MB", game.display());
+    if let Err(e) = export_with_assets(&game, &exe) {
+        return fail(metric, e);
+    }
     if secs < 60.0 && mb < 30.0 {
         pass(metric)
     } else {
         fail(metric, "needs under 60 s and under 30 MB.")
     }
+}
+
+/// Exports a copy of `game` with an image, a sound and a level in nested
+/// folders, then runs the export from another folder. The exam games have
+/// no asset folders, so without this an export that copied none passed (TOOLS-11).
+fn export_with_assets(game: &std::path::Path, noir: &std::path::Path) -> Result<(), String> {
+    let io = |e: std::io::Error| format!("cannot set up the asset test game: {e}");
+    let dir = temp("export-assets");
+    let _ = std::fs::remove_dir_all(&dir);
+    let root = crate::engine_root().canonicalize().map_err(io)?;
+    let crates = root.join("crates").to_string_lossy().replace('\\', "/");
+    // Windows canonical paths start with \\?\, which Cargo can't read.
+    let crates = crates.strip_prefix("//?/").unwrap_or(&crates).to_string();
+    // Outside the workspace, so it gets its own [workspace]; it builds into
+    // the engine's target folder to reuse the compiled crates.
+    let toml = std::fs::read_to_string(game.join("Cargo.toml")).map_err(io)?;
+    let toml = toml
+        .replacen(
+            &format!("name = \"{}\"", dir_name(game)),
+            "name = \"export-check\"",
+            1,
+        )
+        .replace("../../crates", &crates)
+        + "\n[workspace]\n";
+    let assets = [
+        "art/ships/ship.png",
+        "sounds/sfx/beep.wav",
+        "levels/one/map.txt",
+    ];
+    (|| {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("Cargo.toml"), toml)?;
+        std::fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+        let mut files = Vec::new();
+        crate::copy_tree(game, &dir, std::path::Path::new(""), &mut files)?;
+        std::fs::create_dir_all(dir.join("src"))?;
+        crate::copy_tree(
+            &game.join("src"),
+            &dir.join("src"),
+            std::path::Path::new(""),
+            &mut files,
+        )?;
+        for a in assets {
+            std::fs::create_dir_all(dir.join(a).parent().unwrap_or(&dir))?;
+            std::fs::write(dir.join(a), a)?;
+        }
+        Ok(())
+    })()
+    .map_err(io)?;
+    let out = dir.join("dist");
+    let run = Command::new(noir)
+        .arg("export")
+        .arg(&dir)
+        .arg("--out")
+        .arg(&out)
+        .env("CARGO_TARGET_DIR", root.join("target"))
+        .output()
+        .map_err(|e| format!("cannot run `noir export`: {e}"))?;
+    let result = if !run.status.success() {
+        Err(format!(
+            "exporting a game with nested asset folders failed: {}",
+            String::from_utf8_lossy(&run.stderr).trim()
+        ))
+    } else if let Some(a) = assets.iter().find(|a| !out.join(a).is_file()) {
+        Err(format!("the export left out `{a}`"))
+    } else {
+        // From another folder, so only the files beside the executable count.
+        let exe = out.join(format!("export-check{}", std::env::consts::EXE_SUFFIX));
+        let ran = Command::new(&exe)
+            .args(["run", "--headless", "--frames", "10"])
+            .current_dir(std::env::temp_dir())
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if ran {
+            Ok(())
+        } else {
+            Err("the exported game with assets doesn't run from another folder".into())
+        }
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }
 
 /// Game folders that have an exam goal, sorted.

@@ -850,29 +850,48 @@ fn export_game(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let exe_name = PathBuf::from(exe.file_name().unwrap_or_default());
     let copied = fs::create_dir_all(&out)
-        .and_then(|()| fs::copy(&exe, out.join(exe.file_name().unwrap_or_default())))
-        .and_then(|_| {
-            // Every top-level scene, so files that main.scene includes come along.
-            for f in fs::read_dir(&game)?.flatten() {
-                let p = f.path();
-                if p.extension().is_some_and(|x| x == "scene") {
-                    fs::copy(&p, out.join(f.file_name()))?;
-                }
-            }
-            Ok(())
+        .and_then(|()| remove_last_export(&out))
+        .and_then(|()| {
+            let _ = fs::remove_file(out.join(&exe_name));
+            fs::copy(&exe, out.join(&exe_name))
         })
-        .and_then(|_| copy_dir(&game.join("sounds"), &out.join("sounds")))
-        .and_then(|()| copy_dir(&game.join("levels"), &out.join("levels")))
-        .and_then(|()| copy_dir(&game.join("images"), &out.join("images")))
-        .and_then(|()| copy_dir(&game.join("models"), &out.join("models")))
-        .and_then(|()| copy_dir(&game.join("fonts"), &out.join("fonts")));
+        .and_then(|_| {
+            // Everything the game folder holds but its build, source and exam files,
+            // subfolders included (TOOLS-2, TEST-3).
+            let mut files = vec![exe_name.clone()];
+            copy_tree(&game, &out, Path::new(""), &mut files)?;
+            let list: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
+            fs::write(out.join(EXPORT_LIST), list)
+        });
     if let Err(e) = copied {
         eprintln!(
             "error: cannot write `{}`: {e}. Check the folder is writable.",
             out.display()
         );
         return ExitCode::from(2);
+    }
+    // The export must start from its own folder: its scene, includes and all,
+    // loads with the game's components (TOOLS-2).
+    let check = std::process::Command::new(out.join(&exe_name))
+        .args(["run", "--headless", "--frames", "1", "--result"])
+        .arg(std::env::temp_dir().join(format!("noir-export-check-{}.json", std::process::id())))
+        .current_dir(std::env::temp_dir())
+        .output();
+    match check {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => {
+            eprintln!(
+                "error: the exported game doesn't start: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            );
+            return ExitCode::from(2);
+        }
+        Err(e) => {
+            eprintln!("error: cannot start the exported game: {e}");
+            return ExitCode::from(2);
+        }
     }
     let bytes = dir_size(&out);
     println!(
@@ -1117,18 +1136,68 @@ fn android_main(app: noir_cli::winit::platform::android::activity::AndroidApp) {
     Ok(())
 }
 
-/// Copies the files of `from` (one level, no subfolders) into `to`; a missing `from` is fine.
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    let Ok(entries) = fs::read_dir(from) else {
-        return Ok(());
-    };
-    fs::create_dir_all(to)?;
-    for e in entries {
+/// Lists the files an export wrote, so the next export can remove them first.
+const EXPORT_LIST: &str = ".noir-export";
+
+/// Top-level names in a game folder that a player doesn't need.
+fn not_shipped(name: &str) -> bool {
+    matches!(
+        name,
+        "target"
+            | "src"
+            | "golden"
+            | "Cargo.toml"
+            | "Cargo.lock"
+            | "exam.goal"
+            | "exam.replay"
+            | "noir-result.json"
+            | game::BINDINGS_FILE
+            | EXPORT_LIST
+    ) || name.starts_with("dist")
+        || name.starts_with('.')
+}
+
+/// Copies `from` into `to` with every subfolder, following links, and adds
+/// each file's path (relative to the export) to `files`. At the top level it
+/// skips what [`not_shipped`] names.
+pub(crate) fn copy_tree(
+    from: &Path,
+    to: &Path,
+    rel: &Path,
+    files: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
+    for e in fs::read_dir(from.join(rel))? {
         let e = e?;
-        if e.file_type()?.is_file() {
-            fs::copy(e.path(), to.join(e.file_name()))?;
+        let name = e.file_name();
+        if rel.as_os_str().is_empty() && not_shipped(&name.to_string_lossy()) {
+            continue;
+        }
+        let rel = rel.join(&name);
+        // fs::metadata follows links, so a linked asset folder is copied too.
+        let meta = fs::metadata(e.path())?;
+        if meta.is_dir() {
+            fs::create_dir_all(to.join(&rel))?;
+            copy_tree(from, to, &rel, files)?;
+        } else if meta.is_file() {
+            // A read-only file from the last export would refuse to be overwritten.
+            let _ = fs::remove_file(to.join(&rel));
+            fs::copy(e.path(), to.join(&rel))?;
+            files.push(rel);
         }
     }
+    Ok(())
+}
+
+/// Removes the files the last export into `out` wrote, and only those (TOOLS-7).
+fn remove_last_export(out: &Path) -> std::io::Result<()> {
+    if let Ok(list) = fs::read_to_string(out.join(EXPORT_LIST)) {
+        for f in list.lines().filter(|l| !l.is_empty()) {
+            if noir_core::scene::inside_folder(f).is_ok() {
+                let _ = fs::remove_file(out.join(f));
+            }
+        }
+    }
+    let _ = fs::remove_file(out.join(game::BINDINGS_FILE));
     Ok(())
 }
 
@@ -1270,15 +1339,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn export_copies_sounds_and_sums_sizes() {
+    fn export_copies_subfolders_and_sums_sizes() {
+        // TOOLS-2 and TEST-3: only one level of a few named folders used to be copied.
         let root = std::env::temp_dir().join(format!("noir-export-test-{}", std::process::id()));
-        let (from, to) = (root.join("sounds"), root.join("out/sounds"));
-        fs::create_dir_all(&from).unwrap();
-        fs::write(from.join("a.wav"), [0u8; 10]).unwrap();
-        fs::write(from.join("b.wav"), [0u8; 5]).unwrap();
-        copy_dir(&from, &to).unwrap();
-        assert_eq!(dir_size(&root.join("out")), 15);
-        assert!(copy_dir(&root.join("missing"), &to).is_ok());
+        let (game, out) = (root.join("game"), root.join("out"));
+        fs::create_dir_all(game.join("art/ships")).unwrap();
+        fs::create_dir_all(game.join("src")).unwrap();
+        fs::create_dir_all(game.join("prefabs")).unwrap();
+        fs::write(game.join("art/ships/a.png"), [0u8; 10]).unwrap();
+        fs::write(game.join("prefabs/enemy.scene"), [0u8; 5]).unwrap();
+        fs::write(game.join("src/main.rs"), [0u8; 99]).unwrap();
+        fs::write(game.join("Cargo.toml"), [0u8; 99]).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        let mut files = Vec::new();
+        copy_tree(&game, &out, Path::new(""), &mut files).unwrap();
+        assert_eq!(dir_size(&out), 15);
+        assert_eq!(files.len(), 2);
         fs::remove_dir_all(&root).unwrap();
     }
 
