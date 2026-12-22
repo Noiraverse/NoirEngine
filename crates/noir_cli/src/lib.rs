@@ -64,7 +64,8 @@ Options for run:
                           In a window, saving the file reloads it.
   --headless              Run without a window. Without it, a window opens:
                           R reverses, S spawns, D despawns, Esc quits.
-  --frames N              Fixed 60 Hz steps to simulate (headless default 600;
+  --frames N              Fixed 60 Hz steps to run, counted from where a saved
+                          game left off (headless default 600;
                           in a window, close after N frames, else run until closed)
   --seed S                RNG seed, a non-negative integer (default 0)
   --checkpoint-every N    Take a state hash every N frames (default 60)
@@ -73,7 +74,7 @@ Options for run:
   --record FILE           Save seed, inputs and checkpoints to FILE
                           (in a window, the keys you pressed)
   --screenshot FRAME:PATH Headless only, repeatable: save a 640x360 PNG of the
-                          state after FRAME frames (0 is the starting state)
+                          state at FRAME (0 is a new game's starting state)
   --control ADDR          Accept JSON commands on ADDR, a loopback address such
                           as 127.0.0.1:7777 (port 0 picks a free one; the
                           address is logged). Headless, the game then runs
@@ -401,7 +402,10 @@ fn main_with(args: Vec<String>) -> ExitCode {
 fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failure> {
     let opts = parse(args).map_err(|r| fail(2, r))?;
 
-    let rec = match &opts.replay {
+    if let Some(path) = &opts.record {
+        check_writable(path)?;
+    }
+    let mut rec = match &opts.replay {
         Some(path) => {
             let text = fs::read_to_string(path).map_err(|e| {
                 fail(
@@ -446,16 +450,34 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ));
     }
 
+    // A saved game starts at its own frame. Replays, screenshots and results name
+    // frames counted from the game's start, so only `--frames` is moved (CORE-3).
+    let start = world.frame();
+    if opts.replay.is_none() {
+        rec.frames = start.saturating_add(rec.frames);
+    } else if rec.frames < start {
+        return Err(fail(
+            2,
+            format!(
+                "the replay ends at frame {}, but this saved game starts at frame {start}. \
+                 Use the scene or save the replay was recorded from.",
+                rec.frames
+            ),
+        ));
+    }
     if opts.headless
-        && let Some((f, path)) = opts.screenshots.iter().find(|(f, _)| *f > rec.frames)
+        && let Some((f, path)) = opts
+            .screenshots
+            .iter()
+            .find(|(f, _)| !(start..=rec.frames).contains(f))
     {
         return Err(fail(
             2,
             format!(
                 "screenshot `{}` is for frame {f}, but the run has only {} frames. \
-                 Use a frame from 0 to {}, or raise `--frames`.",
+                 Use a frame from {start} to {}, or raise `--frames`.",
                 path.display(),
-                rec.frames,
+                rec.frames - start,
                 rec.frames
             ),
         ));
@@ -482,7 +504,30 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() {
         report.frames = Some(rec.frames);
         let (world, checkpoints) = headless(&content, world, &rec, &opts.screenshots, log, report)?;
-        (world, checkpoints, rec.inputs.clone())
+        let end = world.frame();
+        report.frames = Some(end);
+        // A game that quits early must not pass checks it never got to.
+        if let Some((f, _)) = rec.checkpoints.iter().find(|(f, _)| *f > end) {
+            report.checkpoints = checkpoints;
+            return Err(fail(
+                1,
+                format!(
+                    "the game quit at frame {end}, before the replay's checkpoint at frame {f}."
+                ),
+            ));
+        }
+        if let Some((f, path)) = opts.screenshots.iter().find(|(f, _)| *f > end) {
+            return Err(fail(
+                2,
+                format!(
+                    "the game quit at frame {end}, so there is no screenshot `{}` of frame {f}.",
+                    path.display()
+                ),
+            ));
+        }
+        let mut inputs = rec.inputs.clone();
+        inputs.retain(|(f, _)| *f < end);
+        (world, checkpoints, inputs)
     } else {
         let listener = match opts.control {
             Some(addr) => {
@@ -498,7 +543,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         let limit = if opts.replay.is_some() {
             Some(rec.frames)
         } else {
-            opts.frames
+            opts.frames.map(|_| rec.frames)
         };
         let game = Game::new(
             content,
@@ -573,11 +618,39 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         );
     }
 
+    // A reader that stops early, such as `head`, must not stop the result file (TOOLS-8).
+    let mut out = std::io::stdout().lock();
     if opts.dump {
-        print!("{}", world.dump());
+        let _ = out.write_all(world.dump().as_bytes());
     }
-    println!("hash {:016x}", world.state_hash());
+    let _ = writeln!(out, "hash {:016x}", world.state_hash());
     Ok(())
+}
+
+/// Checks that a file can be written at `path` before a long run, without
+/// touching one that is there (TOOLS-19).
+fn check_writable(path: &Path) -> Result<(), Failure> {
+    let open = |new: bool| {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(new)
+            .open(path)
+            .map(|_| ())
+    };
+    let ok = if path.exists() {
+        open(false)
+    } else {
+        open(true).and_then(|()| fs::remove_file(path))
+    };
+    ok.map_err(|e| {
+        fail(
+            2,
+            format!(
+                "cannot write recording `{}`: {e}. Check the folder exists and is writable.",
+                path.display()
+            ),
+        )
+    })
 }
 
 /// Logs each sound name the game asked for that the mixer doesn't have,
@@ -640,10 +713,11 @@ fn headless(
         }
     };
     shoot(&world);
+    let frames = rec.frames - world.frame();
     let outcome = replay::run_observed(
         &mut world,
         &content.schedule(),
-        rec.frames,
+        frames,
         &rec.inputs,
         rec.checkpoint_every,
         &rec.checkpoints,
@@ -767,6 +841,13 @@ fn new_game(args: &[String]) -> ExitCode {
     if !valid {
         eprintln!(
             "error: `{name}` can't be a game name. Use lowercase letters, digits, - and _, starting with a letter."
+        );
+        return ExitCode::from(2);
+    }
+    // Cargo keeps these for its own folders and won't build a program with one of them.
+    if ["build", "deps", "examples", "incremental"].contains(&name.as_str()) {
+        eprintln!(
+            "error: `{name}` can't be a game name, because Cargo uses it for a build folder. Pick another one."
         );
         return ExitCode::from(2);
     }
@@ -1055,15 +1136,23 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
     )
 }
 
-/// Writes the crate that builds `game`'s code into the player: its
-/// `main.rs` as a module (with `main` made public), entry points that run it
-/// before the player starts, and the workspace's Cargo.lock so the build
-/// uses the same dependency versions.
+/// Writes the crate that builds `game`'s code into the player: a copy of its
+/// `src` whose `main.rs` stays the crate root, so its modules and `crate::`
+/// paths still work (TOOLS-5), entry points that run `main` before the
+/// player starts, and the workspace's Cargo.lock so the build uses the same
+/// dependency versions.
 fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
+    if game.join("src/lib.rs").exists() {
+        return Err(std::io::Error::other(
+            "web and Android exports need the game's code in src/main.rs and its modules; move what is in src/lib.rs there",
+        ));
+    }
+    let src = dir.join("src");
+    let _ = fs::remove_dir_all(&src);
+    fs::create_dir_all(&src)?;
+    copy_tree(game, dir, Path::new("src"), &mut Vec::new())?;
     let code = fs::read_to_string(game.join("src/main.rs"))?;
-    let code = code.replacen("\nfn main(", "\npub fn main(", 1);
-    fs::write(dir.join("game.rs"), code)?;
+    fs::write(src.join("main.rs"), code + PLAYER_ENTRY)?;
     let crates = root.join("crates").canonicalize()?;
     let path = |c: &str| crates.join(c).display().to_string().replace('\\', "/");
     let path = |c: &str| path(c).trim_start_matches("//?/").to_string();
@@ -1076,10 +1165,15 @@ name = "{name}_player"
 version = "0.0.1"
 edition = "2024"
 publish = false
+autobins = false
 
 [lib]
 crate-type = ["cdylib"]
-path = "lib.rs"
+path = "src/main.rs"
+
+[lints.rust]
+dead_code = "allow"
+unused_imports = "allow"
 
 [dependencies]
 # The player stands in for noir_cli, so the game's `noir_cli::GameDef` is the player's.
@@ -1110,31 +1204,31 @@ config_changes = "orientation|screenSize|keyboardHidden"
             physics = path("noir_physics"),
         ),
     )?;
-    fs::write(
-        dir.join("lib.rs"),
-        r#"//! Generated by `noir export`: the game's code inside the player.
-#![allow(dead_code, unused_imports, missing_docs)]
-
-mod game;
-
-#[cfg(target_arch = "wasm32")]
-#[noir_cli::wasm_bindgen::prelude::wasm_bindgen(wasm_bindgen = noir_cli::wasm_bindgen)]
-pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
-    let _ = game::main();
-    noir_cli::start_web(scene, seed)
-}
-
-#[cfg(target_os = "android")]
-#[unsafe(no_mangle)]
-fn android_main(app: noir_cli::winit::platform::android::activity::AndroidApp) {
-    let _ = game::main();
-    noir_cli::start_android(app);
-}
-"#,
-    )?;
     fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
     Ok(())
 }
+
+/// Added to the end of a game's `main.rs` in its player crate. It is a module
+/// so its names can't clash with the game's, such as the prelude's `play`.
+const PLAYER_ENTRY: &str = r#"
+/// Generated by `noir export`: runs the game inside the player.
+#[allow(missing_docs)]
+mod noir_player_entry {
+    #[cfg(target_arch = "wasm32")]
+    #[noir_cli::wasm_bindgen::prelude::wasm_bindgen(wasm_bindgen = noir_cli::wasm_bindgen)]
+    pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
+        let _ = crate::main();
+        noir_cli::start_web(scene, seed)
+    }
+
+    #[cfg(target_os = "android")]
+    #[unsafe(no_mangle)]
+    fn android_main(app: noir_cli::winit::platform::android::activity::AndroidApp) {
+        let _ = crate::main();
+        noir_cli::start_android(app);
+    }
+}
+"#;
 
 /// Lists the files an export wrote, so the next export can remove them first.
 const EXPORT_LIST: &str = ".noir-export";
@@ -1362,6 +1456,33 @@ mod tests {
         assert_eq!(dir_size(&out), 15);
         assert_eq!(files.len(), 2);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_player_crate_has_all_of_a_games_code() {
+        // TOOLS-5: only main.rs was copied, so a game with modules didn't build.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let tmp = std::env::temp_dir().join(format!("noir-player-test-{}", std::process::id()));
+        let (game, out) = (tmp.join("game"), tmp.join("out"));
+        fs::create_dir_all(game.join("src/logic")).unwrap();
+        fs::write(
+            game.join("src/main.rs"),
+            "mod distance;\nmod logic;\nfn main() {}\n",
+        )
+        .unwrap();
+        fs::write(game.join("src/distance.rs"), "").unwrap();
+        fs::write(game.join("src/logic/mod.rs"), "").unwrap();
+        // A module deleted since the last export must go.
+        fs::create_dir_all(out.join("src")).unwrap();
+        fs::write(out.join("src/old.rs"), "").unwrap();
+        write_player_crate(&root, &game, &out, "demo").unwrap();
+        let main = fs::read_to_string(out.join("src/main.rs")).unwrap();
+        assert!(main.starts_with("mod distance;") && main.contains("noir_player_entry"));
+        assert!(out.join("src/distance.rs").exists() && out.join("src/logic/mod.rs").exists());
+        assert!(!out.join("src/old.rs").exists());
+        fs::write(game.join("src/lib.rs"), "").unwrap();
+        assert!(write_player_crate(&root, &game, &out, "demo").is_err());
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     fn p(s: &str) -> Result<RunArgs, String> {

@@ -113,7 +113,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
 | `{"cmd":"query","component":"Position"}` | Entities with that component and their values |
-| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in `noir-shots` in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |
+| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |
 | `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
 | `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
 
@@ -158,7 +158,7 @@ cargo apk run -p noir_player --lib --target aarch64-linux-android
 
 The player writes its state hashes to logcat under the tag `noir` (`adb logcat -s noir`).
 
-`noir export GAME --web` and `noir export GAME --android` package one game for those players: a folder with `index.html`, the player and the game's `main.scene`, ready to put on any static web host, or one APK for phones and the x86_64 emulator, signed with the SDK's debug key so it can be sideloaded. Export finds the SDK, the NDK and Android Studio's Java on its own when `ANDROID_HOME`, `ANDROID_NDK_ROOT` and `JAVA_HOME` aren't set. The game's own Rust code goes in too: export writes a small crate in `target/player/GAME` that compiles the game's `src/main.rs` against the player, which stands in for `noir_cli`, so the same `GameDef` code runs unchanged. Keys work as the scene binds them. Touch controls for scenes don't exist yet, so on a phone a game needs a keyboard. Sounds, images, fonts, models and tilemap files aren't packed into web and Android exports yet.
+`noir export GAME --web` and `noir export GAME --android` package one game for those players: a folder with `index.html`, the player and the game's `main.scene`, ready to put on any static web host, or one APK for phones and the x86_64 emulator, signed with the SDK's debug key so it can be sideloaded. Export finds the SDK, the NDK and Android Studio's Java on its own when `ANDROID_HOME`, `ANDROID_NDK_ROOT` and `JAVA_HOME` aren't set. The game's own Rust code goes in too: export writes a small crate in `target/player/GAME` that compiles everything in the game's `src` folder against the player, which stands in for `noir_cli`, so the same `GameDef` code runs unchanged. Keys work as the scene binds them. Touch controls for scenes don't exist yet, so on a phone a game needs a keyboard. Sounds, images, fonts, models and tilemap files aren't packed into web and Android exports yet.
 
 The physics tests pin one ball-pit hash, which every platform must reproduce. To check it under WebAssembly, run the tests through Node's WASI support:
 

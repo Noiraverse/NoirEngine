@@ -2,6 +2,21 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.129
+
+Fixes for the `noir` commands. State hashes and replays don't change.
+
+- Web and Android exports work for games with more than one Rust file. Only `main.rs` was copied before, so `mod enemy;` stopped the build (TOOLS-5). A game that also has a `src/lib.rs` gets an error that says to move the code.
+- A headless run stops when the game inserts `Quit`, as a window does, and the result gives the real frame count. A replay whose game quits before its last checkpoint fails (TOOLS-6).
+- A run from a saved game counts frames the same way everywhere. `--frames 120` from a save at frame 300 ends at frame 420, and replaying its recording ends there too. It used to run on to frame 720 and pass. A screenshot of a frame before the save is refused instead of silently skipped (CORE-3).
+- `noir run --dump | head` still writes its result file. It used to panic (TOOLS-8).
+- A `--record` path that can't be written fails before the run, not after it, and an earlier recording stays as it was if the run fails to start (TOOLS-19).
+- `noir new` refuses `build`, `deps`, `examples` and `incremental`, which Cargo can't build (TOOLS-18).
+- `noir mcp` answers batches of requests, and text that isn't UTF-8 gets an error instead of ending the server (TOOLS-13). After a request times out, its late reply is no longer given as the answer to the next one (CODE-7).
+- Each running game saves its control-channel screenshots in its own folder, `noir-shots-<process id>`, so two games can't overwrite each other's (TOOLS-14).
+- `agent.game_size` counts code in subfolders of `src` (TOOLS-12), and `prod.examples` says why an example failed (TOOLS-20).
+- `tools/fetch-gltf-samples.sh` downloads a model again if the last download was cut short (TOOLS-17).
+
 ## v0.0.128
 
 - The game pictures in the README load again. Four of them pointed at golden screenshots whose frame numbers changed when the replays were re-recorded. The README now uses its own copies in `docs/images/`, named after each game, so new recordings can't break it.

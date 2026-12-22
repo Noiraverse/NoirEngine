@@ -14,12 +14,17 @@ use serde_json::{Value, json};
 /// MCP versions this server can speak; it answers with the client's
 /// version when listed, else the newest.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+const REPLY_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 120_000 });
 
 struct Conn {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
     child: Option<Child>,
+    /// Replies that hadn't come when their request timed out. They arrive before
+    /// the next request's own reply (CODE-7).
+    late: u32,
+    /// The start of a reply whose end hadn't come yet.
+    partial: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -31,15 +36,10 @@ struct Mcp {
 pub fn serve() -> ExitCode {
     let mut mcp = Mcp::default();
     let mut out = io::stdout().lock();
-    for line in io::stdin().lock().lines() {
+    // Bytes, not `lines()`, so text that isn't UTF-8 gets an answer too.
+    for line in io::stdin().lock().split(b'\n') {
         let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => mcp.handle(&msg),
-            Err(e) => Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
-        };
+        let reply = mcp.answer(&line);
         if let Some(r) = reply
             && (writeln!(out, "{r}").is_err() || out.flush().is_err())
         {
@@ -59,8 +59,31 @@ fn text(s: impl Into<String>) -> Value {
 }
 
 impl Mcp {
+    /// Answers one line: a message, or a batch of them in an array, which
+    /// MCP 2025-03-26 allows.
+    fn answer(&mut self, line: &[u8]) -> Option<Value> {
+        if line.trim_ascii().is_empty() {
+            return None;
+        }
+        match serde_json::from_slice::<Value>(line) {
+            Ok(Value::Array(batch)) if !batch.is_empty() => {
+                let replies: Vec<Value> = batch.iter().filter_map(|m| self.handle(m)).collect();
+                (!replies.is_empty()).then_some(Value::Array(replies))
+            }
+            Ok(msg) => self.handle(&msg),
+            Err(e) => Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
+        }
+    }
+
     /// Answers one JSON-RPC message; notifications get no answer.
     fn handle(&mut self, msg: &Value) -> Option<Value> {
+        if !msg.is_object() {
+            return Some(error(
+                Value::Null,
+                -32600,
+                "a request must be a JSON object.",
+            ));
+        }
         let id = msg.get("id")?.clone();
         let params = &msg["params"];
         let result = match msg["method"].as_str().unwrap_or("") {
@@ -255,11 +278,21 @@ impl Mcp {
             reader: BufReader::new(stream),
             writer,
             child,
+            late: 0,
+            partial: Vec::new(),
         });
         Ok(())
     }
 
     fn request(&mut self, req: &Value) -> Result<Value, String> {
+        // First the replies to requests that timed out, so none is taken for this one's.
+        while self.conn.as_ref().is_some_and(|c| c.late > 0) {
+            self.read_reply()
+                .map_err(|e| format!("still waiting for an earlier request: {e}"))?;
+            if let Some(c) = self.conn.as_mut() {
+                c.late -= 1;
+            }
+        }
         let conn = self
             .conn
             .as_mut()
@@ -269,17 +302,39 @@ impl Mcp {
             self.disconnect();
             return Err(format!("lost the game: {e}"));
         }
-        let mut line = String::new();
-        match conn.reader.read_line(&mut line) {
-            Ok(0) => {
+        let reply = self.read_reply();
+        if let (Err(_), Some(c)) = (&reply, self.conn.as_mut()) {
+            c.late += 1;
+        }
+        serde_json::from_slice(&reply?).map_err(|e| format!("bad reply from the game: {e}"))
+    }
+
+    /// The game's next reply. After an error the connection is gone, unless
+    /// the reply was only slow: then it can still come.
+    fn read_reply(&mut self) -> Result<Vec<u8>, String> {
+        let conn = self.conn.as_mut().ok_or("no game is running.")?;
+        match conn.reader.read_until(b'\n', &mut conn.partial) {
+            Ok(_) if conn.partial.ends_with(b"\n") => Ok(std::mem::take(&mut conn.partial)),
+            Ok(_) => {
                 // A dead connection would block every later launch (TOOLS-1).
                 self.disconnect();
                 Err("the game closed the connection.".into())
             }
-            Ok(_) => {
-                serde_json::from_str(&line).map_err(|e| format!("bad reply from the game: {e}"))
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Err(format!(
+                    "no reply from the game in {} seconds.",
+                    REPLY_TIMEOUT.as_secs()
+                ))
             }
-            Err(e) => Err(format!("no reply from the game: {e}")),
+            Err(e) => {
+                self.disconnect();
+                Err(format!("lost the game: {e}"))
+            }
         }
     }
 
@@ -394,7 +449,7 @@ fn tools() -> Vec<Value> {
             "noir_screenshot",
             "Render the current state to a 640x360 PNG and return it as an image.",
             &json!({
-                "type": "object", "properties": { "path": { "type": "string", "description": "Where to save the PNG (default: a temp file)." } }
+                "type": "object", "properties": { "path": { "type": "string", "description": "A file name for the PNG, such as shot.png. It goes in the game's own temp folder, and the reply gives the full path." } }
             }),
         ),
         tool(
@@ -445,6 +500,46 @@ mod tests {
         ] {
             assert_eq!(base64(raw.as_bytes()), enc);
         }
+    }
+
+    #[test]
+    fn a_late_reply_is_not_taken_for_the_next_one() {
+        // CODE-7: after a timeout every answer was the one before it.
+        let game = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = game.local_addr().unwrap().to_string();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = game.accept().unwrap();
+            let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+            lines.next();
+            // Half the reply comes in time and half after the timeout.
+            s.write_all(b"{\"n\":").unwrap();
+            std::thread::sleep(REPLY_TIMEOUT * 3 / 2);
+            s.write_all(b"1}\n").unwrap();
+            lines.next();
+            s.write_all(b"{\"n\":2}\n").unwrap();
+        });
+        let mut m = Mcp::default();
+        m.connect(&addr, None).unwrap();
+        assert!(m.request(&json!({})).unwrap_err().contains("no reply"));
+        assert_eq!(m.request(&json!({})).unwrap()["n"], 2);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn batches_and_bad_bytes_are_answered() {
+        // TOOLS-13: a batch got no answer, and a bad byte ended the server.
+        let mut m = Mcp::default();
+        let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        let r = m
+            .answer(format!("[{ping},{note},{ping}]").as_bytes())
+            .unwrap();
+        assert_eq!(r.as_array().unwrap().len(), 2);
+        assert!(m.answer(format!("[{note}]").as_bytes()).is_none());
+        let code = |r: Option<Value>| r.unwrap()["error"]["code"].as_i64();
+        assert_eq!(code(m.answer(b"{\"id\":8,\"x\":\"\xe9\"}")), Some(-32700));
+        assert_eq!(code(m.answer(b"[]")), Some(-32600));
+        assert!(m.answer(b"  \r").is_none());
     }
 
     #[test]

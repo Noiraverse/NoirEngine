@@ -437,6 +437,15 @@ fn new_makes_a_scene_that_runs_headless() {
             .contains("GameDef::new()")
     );
     assert_eq!(noir(&dir, &["new", "Bad Name"]).status.code(), Some(2));
+    for name in ["build", "deps", "examples", "incremental"] {
+        let out = noir(&dir, &["new", name]);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "Cargo can't build a game named {name}"
+        );
+        assert!(!dir.join(name).exists());
+    }
 
     fs::write(dir.join("bad.scene"), "noir-scene 1\n[ball]\nPositon x=1\n").unwrap();
     let out = noir(&dir, &["run", "--headless", "--scene", "bad.scene"]);
@@ -483,4 +492,74 @@ fn exam_only_with_a_typo_fails() {
     let out = noir(&dir, &["exam", "--only", "core.determinsm"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no exam item starts with"));
+}
+
+/// A saved game at frame 300 with one moving ball.
+const SAVE: &str = "noir-scene 1\nview 320 180\nclear #101018\nsave frame=300 seed=0 rng=1518907297157266991,13005396917011789751 slots=0 free=\n\n[ball]\nPosition x=300 y=0\nVelocity x=60 y=0\n";
+
+#[test]
+fn frames_count_from_a_saves_own_frame() {
+    // CORE-3: replaying a recording of 120 frames ran 420 and still passed.
+    let dir = temp_dir("save_frames");
+    fs::write(dir.join("save.scene"), SAVE).unwrap();
+    let run = |args: &str| {
+        let args = format!("run --scene save.scene --headless {args}");
+        noir(&dir, &args.split(' ').collect::<Vec<_>>())
+    };
+    let rec = run("--frames 120 --record r.txt");
+    assert_eq!(rec.status.code(), Some(0));
+    assert!(result(&dir).contains("\"frames\":420,"));
+    let replay = run("--replay r.txt");
+    assert_eq!(replay.status.code(), Some(0));
+    assert_eq!(
+        rec.stdout, replay.stdout,
+        "the replay ends where it was recorded"
+    );
+    assert!(result(&dir).contains("\"frames\":420,"));
+
+    // Frame 60 was before the save, so no such screenshot can be taken.
+    let shot = run("--frames 120 --screenshot 60:a.png");
+    assert_eq!(shot.status.code(), Some(2));
+    assert!(result(&dir).contains("Use a frame from 300 to 420"));
+
+    fs::write(dir.join("old.txt"), "noir-replay 1\nseed 0\nframes 100\n").unwrap();
+    assert_eq!(run("--replay old.txt").status.code(), Some(2));
+    assert!(result(&dir).contains("starts at frame 300"));
+}
+
+#[test]
+fn a_bad_recording_path_fails_before_the_run() {
+    // TOOLS-19: the whole run used to finish before the recording was lost.
+    let dir = temp_dir("bad_record");
+    let args = |p: &'static str| ["run", "--headless", "--frames", "60", "--record", p];
+    let out = noir(&dir, &args("nodir/r.txt"));
+    assert_eq!(out.status.code(), Some(2));
+    let r = result(&dir);
+    assert!(
+        r.contains("cannot write recording") && r.contains("\"frames\":null"),
+        "{r}"
+    );
+
+    // A run that fails must leave an earlier recording as it was.
+    fs::write(dir.join("old.txt"), "keep me").unwrap();
+    let mut bad = args("old.txt").to_vec();
+    bad.extend(["--screenshot", "99:a.png"]);
+    assert_eq!(noir(&dir, &bad).status.code(), Some(2));
+    assert_eq!(fs::read_to_string(dir.join("old.txt")).unwrap(), "keep me");
+}
+
+#[test]
+fn a_reader_that_stops_early_does_not_stop_the_result() {
+    // TOOLS-8: `noir run --dump | head` ended in a panic and wrote no result.
+    let dir = temp_dir("pipe");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_noir"))
+        .current_dir(&dir)
+        .args(["run", "--headless", "--frames", "600", "--dump"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(result(&dir).starts_with("{\"status\":\"pass\""));
 }

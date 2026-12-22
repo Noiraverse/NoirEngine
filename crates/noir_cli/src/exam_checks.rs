@@ -551,16 +551,22 @@ fn finished_games(ctx: &Ctx) -> Vec<std::path::PathBuf> {
     v
 }
 
-/// Non-blank lines of a game's Rust sources.
+/// Non-blank lines of a game's Rust sources, subfolders of `src` included (TOOLS-12).
 fn rust_lines(dir: &std::path::Path) -> usize {
-    std::fs::read_dir(dir.join("src"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|d| d.path().extension().is_some_and(|e| e == "rs"))
-        .filter_map(|d| std::fs::read_to_string(d.path()).ok())
-        .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count())
-        .sum()
+    fn count(dir: &std::path::Path) -> usize {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries
+            .map(|d| d.path())
+            .map(|p| match std::fs::read_to_string(&p) {
+                _ if p.is_dir() => count(&p),
+                Ok(t) if p.extension().is_some_and(|e| e == "rs") => {
+                    t.lines().filter(|l| !l.trim().is_empty()).count()
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+    count(&dir.join("src"))
 }
 
 pub fn game_size(ctx: &Ctx, _: &str) -> Outcome {
@@ -5856,9 +5862,14 @@ pub fn examples(ctx: &Ctx, _: &str) -> Outcome {
         match out {
             Ok(o) if o.status.success() => {}
             Ok(o) => {
-                let err = String::from_utf8_lossy(&o.stdout);
-                let last = err.lines().last().unwrap_or("").to_string();
-                problems.push(format!("{name} failed: {last}"));
+                // `noir run` prints its reason on stderr, after the JSON log (TOOLS-20).
+                let err = String::from_utf8_lossy(&o.stderr);
+                let why = err
+                    .lines()
+                    .find_map(|l| l.strip_prefix("error: "))
+                    .or(err.lines().last())
+                    .unwrap_or("no reason given");
+                problems.push(format!("{name} failed: {why}"));
             }
             Err(e) => problems.push(format!("{name} didn't start: {e}")),
         }
@@ -5884,6 +5895,17 @@ pub fn examples(ctx: &Ctx, _: &str) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_games_lines_count_subfolders() {
+        let dir = std::env::temp_dir().join(format!("noir-lines-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src/logic")).unwrap();
+        std::fs::write(dir.join("src/main.rs"), "mod logic;\n\nfn main() {}\n").unwrap();
+        std::fs::write(dir.join("src/logic/mod.rs"), "fn a() {}\n".repeat(9)).unwrap();
+        std::fs::write(dir.join("src/notes.txt"), "not code\n").unwrap();
+        assert_eq!(rust_lines(&dir), 11);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn checks_that_need_no_gpu_or_binary_pass() {

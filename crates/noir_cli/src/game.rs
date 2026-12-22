@@ -70,11 +70,11 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "quit",
 ];
 
-/// Where control-channel screenshots go: `noir-shots` in the system's
-/// temp folder. A client names a file inside it, never a path elsewhere,
+/// Where control-channel screenshots go: `noir-shots-` and this process's id
+/// in the system's temp folder, so two games never share one (TOOLS-14). A client names a file inside it, never a path elsewhere,
 /// so it can't overwrite a game's images or other files.
 pub fn shots_dir() -> PathBuf {
-    std::env::temp_dir().join("noir-shots")
+    std::env::temp_dir().join(format!("noir-shots-{}", std::process::id()))
 }
 
 /// Where a player's rebound keys are saved, beside the scene.

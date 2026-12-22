@@ -280,7 +280,8 @@ impl<'a> Runner<'a> {
 /// state hash every `checkpoint_every` frames.
 ///
 /// If `expected` has a checkpoint for a frame, the run stops at the first
-/// mismatch. Returns the checkpoints taken.
+/// mismatch. It also stops when the game inserts [`Quit`](crate::input::Quit).
+/// Returns the checkpoints taken.
 ///
 /// # Panics
 /// If `checkpoint_every` is 0.
@@ -316,8 +317,33 @@ pub fn run_observed(
 ) -> Result<Vec<(u64, u64)>, Divergence> {
     let mut runner = Runner::new(inputs, checkpoint_every, expected);
     for _ in 0..frames {
+        // A game that quits is over, as it is in a window (TOOLS-6).
+        if world.resource::<crate::input::Quit>().is_some() {
+            break;
+        }
         runner.step(world, schedule, Vec::new())?;
         observe(world);
     }
     Ok(runner.taken)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_stops_when_the_game_quits() {
+        // TOOLS-6: a headless run went on to its last frame after `Quit`.
+        fn quit_at_100(world: &mut World) {
+            if world.frame() == 100 {
+                world.insert_resource(crate::input::Quit);
+            }
+        }
+        let mut schedule = Schedule::new();
+        schedule.add_system("quit", quit_at_100);
+        let mut world = World::new(1);
+        let taken = run(&mut world, &schedule, 300, &[], 60, &[]).unwrap();
+        assert_eq!(world.frame(), 101);
+        assert_eq!(taken.len(), 1);
+    }
 }
