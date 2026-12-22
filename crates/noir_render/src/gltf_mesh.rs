@@ -328,7 +328,9 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
             }
             corners.truncate(corners.len() / 3 * 3);
             if mirrored {
-                corners.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+                for t in corners.as_chunks_mut::<3>().0 {
+                    t.swap(1, 2);
+                }
             }
             let normals = prim
                 .get(&gltf::Semantic::Normals)
@@ -417,7 +419,7 @@ pub(crate) fn load(path: &Path) -> Result<Model, String> {
                 indices.extend(corners.iter().map(|i| base + i));
             } else {
                 // Without normals glTF asks for flat faces, so each triangle gets corners of its own.
-                for t in corners.chunks_exact(3) {
+                for t in corners.as_chunks::<3>().0 {
                     let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(positions[t[i] as usize]));
                     let n = (b - a).cross(c - a) * if mirrored { -1.0 } else { 1.0 };
                     vertices.extend(t.iter().map(|&k| vertex(k as usize, n)));
