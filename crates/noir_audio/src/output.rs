@@ -9,7 +9,7 @@ use crate::Mixer;
 
 /// Keeps the sound stream open; sound stops when it's dropped.
 pub struct Output {
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     /// The mixer the stream reads from; lock it to play sounds.
     pub mixer: Arc<Mutex<Mixer>>,
     /// Name of the output device.
@@ -19,6 +19,18 @@ pub struct Output {
 impl Output {
     /// Opens the default output device and starts pulling samples from `mixer`.
     pub fn start(mixer: Mixer) -> Result<Output, String> {
+        Self::share(Arc::new(Mutex::new(mixer)))
+    }
+
+    /// Browsers hold sound back until the player clicks, taps or presses a
+    /// key. Call this when they do. It does nothing if sound already plays.
+    pub fn wake(&self) {
+        let _ = self.stream.play();
+    }
+
+    /// [`Output::start`] with a mixer the game keeps, for one that opens the
+    /// device late or more than once.
+    pub fn share(mixer: Arc<Mutex<Mixer>>) -> Result<Output, String> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -27,7 +39,6 @@ impl Output {
         let config = device
             .default_output_config()
             .map_err(|e| format!("cannot read the sound device's settings: {e}"))?;
-        let mixer = Arc::new(Mutex::new(mixer));
         let format = config.sample_format();
         let config: cpal::StreamConfig = config.into();
         let stream = match format {
@@ -45,7 +56,7 @@ impl Output {
             .play()
             .map_err(|e| format!("cannot start sound: {e}"))?;
         Ok(Output {
-            _stream: stream,
+            stream,
             mixer,
             device: name,
         })

@@ -848,12 +848,13 @@ fn hello(world: &mut World) {
 }
 "#;
 
-/// The engine's `crates` folder, as this binary was built from it.
+/// The engine's `crates` folder, without `..` in its path when it can be.
 fn engine_crates() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    let baked = Path::new(env!("CARGO_MANIFEST_DIR"));
+    match baked.ancestors().nth(2) {
+        Some(root) if is_engine(root) => root.join("crates"),
+        _ => engine_root().join("crates"),
+    }
 }
 
 /// Cargo.toml for a new game in `dir`. Inside the engine's `games` folder
@@ -917,6 +918,10 @@ fn new_game(args: &[String]) -> ExitCode {
         eprintln!(
             "error: `{name}` can't be a game name, because Cargo uses it for a build folder. Pick another one."
         );
+        return ExitCode::from(2);
+    }
+    if let Err(e) = need_engine() {
+        eprintln!("error: {e}");
         return ExitCode::from(2);
     }
     if dir.exists() {
@@ -1064,9 +1069,42 @@ fn export_game(args: &[String]) -> ExitCode {
 }
 
 /// The engine's source tree, where the web and Android players are built.
-// shortcut: assumes this binary was built from a NoirEngine checkout that still exists; ship the players prebuilt once games live outside the repo.
+/// It is the checkout this binary was built from, or if that has moved, the
+/// one that holds the binary or the current folder (TEST-17).
+// shortcut: needs a NoirEngine checkout; ship the players prebuilt once games live outside the repo.
 pub fn engine_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let near = [std::env::current_exe(), std::env::current_dir()];
+    let near = near.iter().flatten().filter_map(|p| engine_above(p));
+    match is_engine(&built_from) {
+        true => built_from,
+        false => near.into_iter().next().unwrap_or(built_from),
+    }
+}
+
+fn is_engine(dir: &Path) -> bool {
+    dir.join("crates/noir_player/Cargo.toml").is_file()
+}
+
+/// The engine checkout that `path` is inside of.
+fn engine_above(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find(|d| is_engine(d)).map(PathBuf::from)
+}
+
+/// [`engine_root`], or how to get one.
+fn need_engine() -> Result<PathBuf, String> {
+    let root = engine_root();
+    if is_engine(&root) {
+        return Ok(root);
+    }
+    Err(format!(
+        "the NoirEngine folder this `noir` was built from is gone (`{}`). Run this inside a NoirEngine checkout, or install noir from it again: cargo install --locked --path crates/noir_cli",
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap_or(Path::new(""))
+            .display()
+    ))
 }
 
 /// The Android SDK: `ANDROID_HOME`, or where Android Studio installs it.
@@ -1118,13 +1156,17 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
         ));
     }
     let start = std::time::Instant::now();
-    let root = engine_root();
+    let root = need_engine()?;
     let name = game
         .canonicalize()
         .ok()
         .and_then(|g| Some(g.file_name()?.to_string_lossy().replace('-', "_")))
         .unwrap_or_else(|| "game".into());
     let crate_dir = root.join("target/player").join(&name);
+    // Its own folder, shared by all exports: in `target`, the workspace's web
+    // build of the player overwrites this one, which is built differently, and
+    // the next export then failed to compile.
+    let built = root.join("target/player-build");
     let wrap = |e: std::io::Error| format!("cannot write `{}`: {e}", crate_dir.display());
     write_player_crate(&root, game, &crate_dir, &name).map_err(wrap)?;
     let run = |what: &str, cmd: &mut std::process::Command| -> Result<(), String> {
@@ -1146,7 +1188,7 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
     let cargo = |args: &[&str]| {
         let mut c = std::process::Command::new("cargo");
         c.current_dir(&crate_dir)
-            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_TARGET_DIR", &built)
             .args(args);
         c
     };
@@ -1163,8 +1205,8 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
                 "wasm32-unknown-unknown",
             ]),
         )?;
-        let wasm = root
-            .join("target/wasm32-unknown-unknown/release")
+        let wasm = built
+            .join("wasm32-unknown-unknown/release")
             .join(format!("{name}_player.wasm"));
         run(
             "wasm-bindgen (it needs wasm-bindgen-cli at the version in Cargo.lock)",
@@ -1206,7 +1248,7 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
             &mut cmd,
         )?;
         let apk = out.join(format!("{name}.apk"));
-        fs::copy(root.join(format!("target/release/apk/{name}.apk")), &apk).map_err(io)?;
+        fs::copy(built.join(format!("release/apk/{name}.apk")), &apk).map_err(io)?;
         apk
     };
     Ok(
@@ -1232,19 +1274,19 @@ fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::
     fs::create_dir_all(&src)?;
     copy_tree(game, dir, Path::new("src"), &mut Vec::new(), false)?;
     let code = fs::read_to_string(game.join("src/main.rs"))?;
-    // The included scenes and tilemaps go inside the player, which has no
-    // game folder to read them from (TEST-4).
+    // The game's files go inside the player, which has no game folder to
+    // read them from (TEST-4).
     let files = dir.join("files");
     let _ = fs::remove_dir_all(&files);
     fs::create_dir_all(&files)?;
-    let mut texts = Vec::new();
-    copy_tree(game, &files, Path::new(""), &mut texts, true)?;
-    texts.retain(|f| f.extension().is_some_and(|e| e == "scene" || e == "txt"));
-    let list: String = texts
+    let mut kept = Vec::new();
+    copy_tree(game, &files, Path::new(""), &mut kept, true)?;
+    kept.retain(|f| player_file(f));
+    let list: String = kept
         .iter()
         .map(|f| {
             let f = f.to_string_lossy().replace('\\', "/");
-            format!("    ({f:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/files/{f}\"))),\n")
+            format!("    ({f:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/files/{f}\"))),\n")
         })
         .collect();
     let entry = PLAYER_ENTRY.replace("    // FILES\n", &list);
@@ -1312,7 +1354,7 @@ const PLAYER_ENTRY: &str = r#"
 /// Generated by `noir export`: runs the game inside the player.
 #[allow(missing_docs)]
 mod noir_player_entry {
-    static FILES: &[(&str, &str)] = &[
+    static FILES: &[(&str, &[u8])] = &[
     // FILES
     ];
 
@@ -1333,6 +1375,31 @@ mod noir_player_entry {
     }
 }
 "#;
+
+/// Whether the web and Android players can use a file: the kinds that
+/// scenes, the renderer and the mixer read.
+fn player_file(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    matches!(
+        ext.as_deref(),
+        Some(
+            "scene"
+                | "txt"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gltf"
+                | "glb"
+                | "bin"
+                | "ttf"
+                | "otf"
+                | "wav"
+                | "ogg"
+        )
+    )
+}
 
 /// Lists the files an export wrote, so the next export can remove them first.
 const EXPORT_LIST: &str = ".noir-export";
@@ -1608,6 +1675,9 @@ mod tests {
         fs::write(game.join("enemy.scene"), "noir-scene 1\n").unwrap();
         // One main.scene never names: game code picks it at run time.
         fs::write(game.join("levels/two.scene"), "noir-scene 1\n").unwrap();
+        // Images, models and sounds go in; a file the player can't read stays out.
+        fs::write(game.join("levels/Tiles.PNG"), [0xFF, 0]).unwrap();
+        fs::write(game.join("levels/tiles.psd"), "").unwrap();
         // A module deleted since the last export must go.
         fs::create_dir_all(out.join("src")).unwrap();
         fs::write(out.join("src/old.rs"), "").unwrap();
@@ -1617,15 +1687,18 @@ mod tests {
         assert!(out.join("src/distance.rs").exists() && out.join("src/logic/mod.rs").exists());
         assert!(!out.join("src/old.rs").exists());
         assert!(
-            main.contains(r#"("levels/one.txt", include_str!"#),
+            main.contains(r#"("levels/one.txt", include_bytes!"#),
             "{main}"
         );
-        assert!(main.contains(r#"("enemy.scene", include_str!"#), "{main}");
+        assert!(main.contains(r#"("enemy.scene", include_bytes!"#), "{main}");
         assert!(
-            main.contains(r#"("levels/two.scene", include_str!"#),
+            main.contains(r#"("levels/two.scene", include_bytes!"#),
             "{main}"
         );
         assert!(out.join("files/levels/one.txt").exists());
+        assert!(main.contains(r#"("levels/Tiles.PNG", include_bytes!"#) && !main.contains("psd"));
+        assert!(is_engine(&engine_root()) && engine_above(&root.join("docs/guide.md")).is_some());
+        assert!(engine_above(&tmp).is_none());
         fs::write(game.join("src/lib.rs"), "").unwrap();
         assert!(write_player_crate(&root, &game, &out, "demo").is_err());
         fs::remove_dir_all(&tmp).unwrap();

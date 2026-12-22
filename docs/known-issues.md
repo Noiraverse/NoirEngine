@@ -6,7 +6,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Files and saves
 
-- The web and Android players don't play sounds or draw images, fonts or models yet.
+- Sounds, images, fonts and models in Android exports haven't been checked on a device yet.
 
 ## 3D drawing
 

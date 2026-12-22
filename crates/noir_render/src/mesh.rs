@@ -210,7 +210,7 @@ struct Batch {
 type Saved = Option<std::time::SystemTime>;
 
 fn saved(path: &std::path::Path) -> Saved {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    noir_core::files::modified(path)
 }
 
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -867,7 +867,7 @@ impl MeshPass {
         let now = path.as_deref().and_then(saved);
         if self.sky_image.as_ref().map(|(p, at, _)| (p, *at)) != path.as_ref().map(|p| (p, now)) {
             let loaded = path.as_ref().and_then(|p| {
-                let png = std::fs::read(p)
+                let png = noir_core::files::read(p)
                     .map_err(|e| e.to_string())
                     .and_then(|b| crate::decode_png(&b).map_err(|e| e.0));
                 png.inspect_err(|e| {

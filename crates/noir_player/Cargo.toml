@@ -17,6 +17,7 @@ entry = []
 
 [dependencies]
 noir_core = { path = "../noir_core" }
+noir_audio = { path = "../noir_audio" }
 noir_physics = { path = "../noir_physics" }
 noir_render = { path = "../noir_render" }
 web-time = "1.1"

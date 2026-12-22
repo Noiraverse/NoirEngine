@@ -177,6 +177,17 @@ fn to_clip(samples: &[f32], ch: usize, right: usize, rate: u32) -> Result<Clip, 
     ))
 }
 
+type Load = fn(&[u8]) -> Result<Clip, String>;
+
+/// What reads a sound file, by its extension.
+fn loader(path: &Path) -> Option<Load> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "wav" => Some(load_wav),
+        "ogg" => Some(load_ogg),
+        _ => None,
+    }
+}
+
 struct Voice {
     clip: Arc<Clip>,
     /// Position in clip samples; fractional when the output rate differs.
@@ -232,27 +243,28 @@ impl Mixer {
         };
         let mut n = 0;
         for path in entries.flatten().map(|e| e.path()) {
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let load = match ext.as_str() {
-                "wav" => load_wav,
-                "ogg" => load_ogg,
-                _ => continue,
-            };
-            let bytes =
-                std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            let clip = load(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default();
-            self.add(name, clip);
-            n += 1;
+            if loader(&path).is_some() {
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                n += usize::from(self.load_file(&path, &bytes)?);
+            }
         }
         Ok(n)
+    }
+
+    /// Adds the sound in a `.wav` or `.ogg` file's `bytes`, named by its
+    /// file stem. Returns false for any other kind of file.
+    pub fn load_file(&mut self, path: &Path, bytes: &[u8]) -> Result<bool, String> {
+        let Some(load) = loader(path) else {
+            return Ok(false);
+        };
+        let clip = load(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        self.add(name, clip);
+        Ok(true)
     }
 
     /// Whether a clip named `name` is loaded.
@@ -349,9 +361,7 @@ fn limit(x: f32) -> f32 {
 
 mod headers;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod output;
-#[cfg(not(target_arch = "wasm32"))]
 pub use output::Output;
 
 #[cfg(test)]

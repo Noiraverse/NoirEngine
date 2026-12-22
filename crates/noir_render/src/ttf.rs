@@ -59,7 +59,8 @@ pub fn load(path: &Path) -> Result<Rc<fontdue::Font>, String> {
             .borrow_mut()
             .entry(path.to_path_buf())
             .or_insert_with(|| {
-                let bytes = std::fs::read(path).map_err(|e| format!("cannot read it: {e}"))?;
+                let bytes =
+                    noir_core::files::read(path).map_err(|e| format!("cannot read it: {e}"))?;
                 fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
                     .map(Rc::new)
                     .map_err(|e| format!("not a TrueType or OpenType font we can read ({e})"))

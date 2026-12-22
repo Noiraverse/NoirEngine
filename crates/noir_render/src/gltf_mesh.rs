@@ -278,7 +278,7 @@ impl Model {
 }
 
 pub(crate) fn load(path: &Path) -> Result<Model, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = noir_core::files::read(path).map_err(|e| e.to_string())?;
     parse(&bytes, path.parent().unwrap_or(Path::new(".")))
 }
 
@@ -334,7 +334,8 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
             gltf::buffer::Source::Uri(uri) => match uri.strip_prefix("data:") {
                 Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)),
                 None => noir_core::scene::inside_folder(uri).and_then(|()| {
-                    std::fs::read(dir.join(uri)).map_err(|e| format!("buffer `{uri}`: {e}"))
+                    noir_core::files::read(&dir.join(uri))
+                        .map_err(|e| format!("buffer `{uri}`: {e}"))
                 }),
             },
         })
@@ -686,7 +687,7 @@ fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<
             None => {
                 let file = percent_decode(uri);
                 noir_core::scene::inside_folder(&file).ok()?;
-                std::fs::read(dir.join(file)).ok()?
+                noir_core::files::read(&dir.join(file)).ok()?
             }
         },
     };

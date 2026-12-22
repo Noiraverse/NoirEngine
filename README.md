@@ -109,7 +109,7 @@ NoirEngine is lean at runtime: the most sprites at 60 fps (about 3.9 times Bevy,
 | 2D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 | 3D physics | 🟡 | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Switch levels while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Web games | 🟡 | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
+| Web games | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 | Official MCP server | ✅ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |
 | Checked replays | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 

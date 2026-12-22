@@ -1677,7 +1677,7 @@ impl Renderer {
         }
         for path in paths {
             // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
-            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            let modified = noir_core::files::modified(path);
             if self
                 .images
                 .get(path)
@@ -1685,7 +1685,7 @@ impl Renderer {
             {
                 continue;
             }
-            let pixels = std::fs::read(path)
+            let pixels = noir_core::files::read(path)
                 .map_err(|e| RenderError(e.to_string()))
                 .and_then(|bytes| decode_png(&bytes))
                 .inspect_err(|e| {

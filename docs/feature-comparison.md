@@ -1,6 +1,6 @@
 # Features next to other engines
 
-What NoirEngine v0.0.143 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
+What NoirEngine v0.0.145 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
 
 **How to read the tables**
 
@@ -17,7 +17,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 
 | Engine | Good for | Cost and license | You write | Visual editor |
 |---|---|---|---|---|
-| **NoirEngine 0.0.143** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Rust and text scenes | None, by design |
+| **NoirEngine 0.0.145** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Rust and text scenes | None, by design |
 | **Godot 4.8** | 2D and 3D games of most sizes | Free, MIT | GDScript, C#, C++ | Yes |
 | **Bevy 0.20** | Rust programmers who want full control | Free, MIT or Apache-2.0 | Rust | No |
 | **Fyrox 1.0** | Rust games made with an editor | Free, MIT | Rust | Yes |
@@ -83,12 +83,12 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Windows | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Linux | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | macOS | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Web | 🟡 | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
+| Web | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 | Android | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | iPhone and iPad | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Consoles | ❌ | 🟡 | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web and Android exports leave out sounds, images, fonts and models for now.
+- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. Android exports carry the same sounds, images, fonts and models, but those haven't been checked on a device yet.
 - **Godot:** console versions go through partner companies for now. The Godot Foundation expects to offer its own tools in 2027.
 - **Fyrox:** its docs say iOS might compile but hasn't been tested.
 - **Unreal:** web export is new in 5.9 and experimental. It needs a source build and a C++ project.
@@ -115,7 +115,7 @@ MCP is the standard way for an AI agent to use another program.
 
 ## What this means
 
-NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. It is still behind on complete web and Android exports, bounced light, online multiplayer, iPhones and consoles.
+NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. It is still behind on bounced light, online multiplayer, iPhones and consoles.
 
 If you're choosing an engine today for a game you plan to sell, one of the other eight is the safer pick.
 

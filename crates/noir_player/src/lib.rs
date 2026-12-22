@@ -19,8 +19,11 @@
     allow(dead_code)
 )]
 
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, OnceLock};
 
+use noir_audio::{Mixer, Output};
+use noir_core::files;
 use noir_core::levels::SceneFiles;
 use noir_core::touch::{self, Act, Phase, Touches};
 use noir_core::{Schedule, World, sample, scene};
@@ -50,30 +53,96 @@ pub struct GameDef {
 
 static GAME: OnceLock<GameDef> = OnceLock::new();
 
-/// The text files beside `main.scene` (included scenes and tilemaps), as
-/// `noir export` builds them into the player: `(path, text)`.
-static FILES: OnceLock<&'static [(&'static str, &'static str)]> = OnceLock::new();
-
-/// Gives the player the files `main.scene` may name. `noir export` calls it
-/// before the player starts, since a page or an APK has no game folder (TEST-4).
-pub fn set_files(files: &'static [(&'static str, &'static str)]) {
-    let _ = FILES.set(files);
+/// Gives the player the files in the game's folder: levels, images, fonts,
+/// models and sounds. `noir export` calls it before the player starts, since
+/// a page or an APK has no game folder (TEST-4).
+pub fn set_files(files: &'static [files::BuiltIn]) {
+    files::build_in(files);
 }
 
 /// The text of a `.scene` or `.txt` file from the game's folder, by its
 /// path there (`levels/two.scene`), as an export built it in. Game code
 /// uses it to pick levels and prefabs while it runs.
 pub fn read_file(path: &str) -> Result<String, String> {
-    find_file(FILES.get().copied().unwrap_or(&[]), path)
+    find_file(files::built_in(), path)
 }
 
-fn find_file(files: &[(&str, &str)], name: &str) -> Result<String, String> {
+fn find_file(files: &[(&str, &[u8])], name: &str) -> Result<String, String> {
     scene::inside_folder(name)?;
-    files
-        .iter()
-        .find(|(path, _)| *path == name)
-        .map(|(_, text)| text.to_string())
-        .ok_or_else(|| format!("`{name}` isn't in the export. Keep it in the game's folder."))
+    let bytes = files::find(files, std::path::Path::new(name))
+        .ok_or_else(|| format!("`{name}` isn't in the export. Keep it in the game's folder."))?;
+    String::from_utf8(bytes.to_vec()).map_err(|_| format!("`{name}` isn't UTF-8 text."))
+}
+
+/// The game's sound. Requests go to the mixer; a device plays it once one is open.
+struct Sound {
+    mixer: Arc<Mutex<Mixer>>,
+    out: Option<Output>,
+    /// How much of the world's sound log has been handed over.
+    sent: usize,
+    /// What has gone wrong so far, to log each thing once.
+    told: BTreeSet<String>,
+}
+
+impl Sound {
+    /// The built-in sounds and those in `files`' `sounds/` folder.
+    fn new(files: &[(&str, &[u8])]) -> Self {
+        let mut mixer = Mixer::new();
+        let mut told = BTreeSet::new();
+        for (path, bytes) in files {
+            let file = path.strip_prefix("sounds/").filter(|f| !f.contains('/'));
+            if file.is_some()
+                && let Err(e) = mixer.load_file(std::path::Path::new(path), bytes)
+            {
+                log(&e);
+                told.insert(e);
+            }
+        }
+        Sound {
+            mixer: Arc::new(Mutex::new(mixer)),
+            out: None,
+            sent: 0,
+            told,
+        }
+    }
+
+    fn tell(&mut self, e: String) {
+        if !self.told.contains(&e) {
+            log(&e);
+            self.told.insert(e);
+        }
+    }
+
+    /// Opens the sound device, or wakes one the browser is holding back.
+    fn wake(&mut self) {
+        match &self.out {
+            Some(out) => out.wake(),
+            None => match Output::share(self.mixer.clone()) {
+                Ok(out) => self.out = Some(out),
+                Err(e) => self.tell(e),
+            },
+        }
+    }
+
+    /// Hands the mixer what the game asked for since the last call. With no
+    /// device yet, effects are dropped, or they would all play at once later.
+    /// Music waits.
+    fn play(&mut self, world: &World) {
+        let asked = noir_core::audio::log(world);
+        let new = asked.get(self.sent..).unwrap_or(&[]);
+        self.sent = asked.len();
+        let mut failed = Vec::new();
+        if let Ok(mut mixer) = self.mixer.lock() {
+            for s in new {
+                if self.out.is_some() || s.bus == noir_core::audio::Bus::Music {
+                    failed.extend(mixer.play(s).err());
+                }
+            }
+        }
+        for e in failed {
+            self.tell(e);
+        }
+    }
 }
 
 impl GameDef {
@@ -148,15 +217,11 @@ impl Game {
     /// A game from a scene file's text, made with `seed`, plus the game's
     /// own components and systems when its code is built in.
     pub fn scene(text: &str, seed: u64) -> Result<Self, String> {
-        Self::scene_with(text, seed, FILES.get().copied().unwrap_or(&[]))
+        Self::scene_with(text, seed, files::built_in())
     }
 
     /// Like [`Game::scene`], with `files` for its includes and tilemaps.
-    fn scene_with(
-        text: &str,
-        seed: u64,
-        files: &'static [(&'static str, &'static str)],
-    ) -> Result<Self, String> {
+    fn scene_with(text: &str, seed: u64, files: &'static [files::BuiltIn]) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
         let read = move |name: &str| find_file(files, name);
         let mut registry = scene::Registry::new();
@@ -392,6 +457,7 @@ struct App {
     proxy: EventLoopProxy<Result<Gfx, String>>,
     gfx: Option<Gfx>,
     game: Game,
+    sound: Sound,
     last: Instant,
     behind: Duration,
 }
@@ -405,6 +471,7 @@ impl App {
             self.behind -= STEP;
             self.game.step();
         }
+        self.sound.play(&self.game.world);
     }
 
     fn redraw(&mut self) {
@@ -461,11 +528,15 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
     // Android takes the surface away when the app goes to the background.
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.gfx = None;
+        self.sound.out = None;
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, gfx: Result<Gfx, String>) {
         match gfx {
             Ok(gfx) => {
+                // A browser wants a click first; anything else can start now.
+                #[cfg(not(target_arch = "wasm32"))]
+                self.sound.wake();
                 gfx.window.request_redraw();
                 self.gfx = Some(gfx);
                 self.last = Instant::now();
@@ -475,6 +546,17 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Browsers count a key or a button going down as a sign from the
+        // player, but a finger only when it lifts.
+        let sign = match &event {
+            WindowEvent::KeyboardInput { event, .. } => event.state == ElementState::Pressed,
+            WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
+            WindowEvent::Touch(t) => t.phase == TouchPhase::Ended,
+            _ => false,
+        };
+        if sign {
+            self.sound.wake();
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -569,6 +651,7 @@ fn app(event_loop: &EventLoop<Result<Gfx, String>>, game: Game) -> App {
     App {
         proxy: event_loop.create_proxy(),
         gfx: None,
+        sound: Sound::new(files::built_in()),
         game,
         last: Instant::now(),
         behind: Duration::ZERO,
@@ -676,6 +759,35 @@ mod tests {
     }
 
     #[test]
+    fn sounds_wait_for_a_device_but_music_is_kept() {
+        let wav = {
+            // 16-bit mono, 4 samples.
+            let mut b = b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+            b.extend(44100u32.to_le_bytes());
+            b.extend(88200u32.to_le_bytes());
+            b.extend(b"\x02\0\x10\0data\x08\0\0\0\0\x10\0\x20\0\x10\0\0");
+            b
+        };
+        let mut s = Sound::new(&[
+            ("sounds/theme.wav", &wav),
+            ("sounds/old/skip.wav", &wav),
+            ("theme2.wav", &wav),
+            ("sounds/bad.wav", b"nope"),
+        ]);
+        assert_eq!(s.told.len(), 1, "only the bad file: {:?}", s.told);
+        let has = |s: &Sound, n: &str| s.mixer.lock().unwrap().has(n);
+        assert!(has(&s, "theme") && has(&s, "coin") && !has(&s, "skip") && !has(&s, "theme2"));
+        let mut w = World::new(0);
+        noir_core::audio::play(&mut w, "coin", 1.0, 0.0);
+        noir_core::audio::play_music(&mut w, "theme", 1.0);
+        noir_core::audio::play_music(&mut w, "gone", 1.0);
+        s.play(&w);
+        s.play(&w);
+        assert_eq!(s.mixer.lock().unwrap().playing(), 1);
+        assert_eq!(s.told.len(), 2, "the missing track is told once");
+    }
+
+    #[test]
     fn a_lone_key_release_is_a_tap() {
         let mut g = Game::scene_with("noir-scene 1\nbind jump J\n", 1, &[]).unwrap();
         g.key(KeyCode::KeyJ, false);
@@ -691,9 +803,9 @@ mod tests {
     #[test]
     fn scenes_use_the_files_built_in() {
         // TEST-4: includes and tilemaps gave a black page on the web.
-        const FILES: &[(&str, &str)] = &[
-            ("enemy.scene", "noir-scene 1\n[enemy]\nPosition x=5\n"),
-            ("levels/one.txt", "##\n.#\n"),
+        const FILES: &[files::BuiltIn] = &[
+            ("enemy.scene", b"noir-scene 1\n[enemy]\nPosition x=5\n"),
+            ("levels/one.txt", b"##\n.#\n"),
         ];
         let text =
             "noir-scene 1\n[a]\ninclude enemy.scene\n[map]\nTilemap file=levels/one.txt solid=#\n";
@@ -712,12 +824,12 @@ mod tests {
 
     #[test]
     fn fingers_play_and_levels_come_from_the_export() {
-        const FILES: &[(&str, &str)] = &[
+        const FILES: &[files::BuiltIn] = &[
             (
                 "levels/two.scene",
-                "noir-scene 1\n[map]\nPosition\nTilemap file=two.txt solid=#\n",
+                b"noir-scene 1\n[map]\nPosition\nTilemap file=two.txt solid=#\n",
             ),
-            ("levels/two.txt", "##\n"),
+            ("levels/two.txt", b"##\n"),
         ];
         let text = "noir-scene 1\nbind left A\nbind right D\nbind jump Space\n[a]\nPosition\n";
         let mut g = Game::scene_with(text, 1, FILES).unwrap();

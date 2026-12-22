@@ -2,6 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.145
+
+Web and Android exports carry the whole game. State hashes and replays don't change.
+
+- Exports now include a game's images, fonts, glTF models and sounds. Before, only scenes and tilemaps went in, so sprites drew as white boxes and games were silent.
+- Games on the web and Android play sound. Browsers allow it only after a key press, click or tap, so music waits for the first one, and effects before it are skipped.
+- `noir export` builds the players in `target/player-build`. It shared `target` with the workspace's own web build, and running both could stop the next export with "multiple different versions of crate `noir_core`". The first export after this update takes longer.
+- `noir new` and `noir export` find the engine again when its folder has moved, as long as `noir` is inside it or run from it. If they can't, they say what to do (TEST-17).
+
 ## v0.0.143
 
 Most of the gaps in the [feature tables](docs/feature-comparison.md) are filled. State hashes and replays don't change.

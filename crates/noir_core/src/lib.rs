@@ -40,6 +40,7 @@
 pub mod attach;
 pub mod audio;
 pub mod components;
+pub mod files;
 pub mod input;
 pub mod levels;
 pub mod math;
