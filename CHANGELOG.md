@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.139
+
+- Install size is measured exactly, so NoirEngine and Bevy no longer tie at 1.8 GB. All three Rust engines share the same Rust toolchain (1,404 MB without extra targets). What differs is the crate sources each test project's Cargo.lock pulls in: NoirEngine 550 MB (338 crates), Fyrox 740 MB (592) and Bevy 874 MB (573). The totals are NoirEngine 1.95 GB, Fyrox 2.14 GB and Bevy 2.28 GB. Godot is still the smallest at 1.5 GB. docs/engine-comparison.md explains how it was measured.
+
 ## v0.0.138
 
 - Charts and tables say plainly which way wins, and the best result stands out. Each chart's badge reads ↑ Higher is better on muted sand or ↓ Lower is better on muted slate, and the winning row has a gold band and outline with its value in gold. The tones are soft so they're easy on the eyes on light and dark pages. The comparison tables in the README and docs/engine-comparison.md have a **Better** column instead of a small arrow after each name.

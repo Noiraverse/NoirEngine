@@ -22,7 +22,7 @@ The **Better** column says which way wins: ↑ higher numbers or ↓ lower ones.
 | Export time | ↓ Lower | **0.57 s ★** | 5.5 s | 11.8 s | 6.9 s | 49 s | 232 s |
 | Cold build | ↓ Lower | 116 s | no build step | 489 s | 250 s | **6.9 s ★** | 96 s |
 | Rebuild after a one-line change | ↓ Lower | 2.8 s | no build step | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
-| Install size | ↓ Lower | 1.8 GB | **1.5 GB ★** | 1.8 GB | 1.8 GB | 14.4 GB | 31.4 GB |
+| Install size | ↓ Lower | 1.95 GB | **1.5 GB ★** | 2.28 GB | 2.14 GB | 14.4 GB | 31.4 GB |
 | Editor opens the project | ↓ Lower | no editor | **5.9 s ★** | no editor | not installed | 9.8 s | 17.0 s |
 
 NoirEngine wins on runtime cost: memory, start time, export size and physics speed. It loses on build times, because a NoirEngine game compiles the whole engine from Rust source, while Unity and Unreal compile only the project's code against a prebuilt engine. Unity's web build is half the size of NoirEngine's.
@@ -73,7 +73,7 @@ Unity's script compile beats NoirEngine's 2.8 s Rust rebuild.
 
 ![Install size](bench/charts/install_size.svg)
 
-The three Rust engines are mostly the Rust toolchain. Godot is smallest.
+The three Rust engines share the same Rust toolchain, 1.40 GB. What differs is the crate sources each one downloads: 550 MB for NoirEngine (338 crates), 740 MB for Fyrox (592) and 874 MB for Bevy (573). Godot is smallest.
 
 ![Editor opens the project](bench/charts/editor_open.svg)
 
@@ -102,7 +102,7 @@ Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Un
 - **Memory.** The largest working set, child processes included, sampled every 250 ms while the sprite test ran.
 - **Export.** Size of the folder a player needs, without debug symbols. NoirEngine's is Breakout. Godot's export took 5.0 to 6.5 s. Unity's time is the whole batch-mode run, editor start included (the build alone took 38 s).
 - **Builds.** A cold build starts from an empty build folder with dependencies already downloaded: `cargo build --release` for the Rust engines, the C++ editor target for Unreal, and the C# scripts for Unity. "One-line change" is an edit to one game source file.
-- **Install size.** The editor, or for the Rust engines the Rust toolchain plus crate sources. Unity's includes Windows and Web build support; Godot's includes export templates.
+- **Install size.** The editor, or for the Rust engines the Rust toolchain plus crate sources. The toolchain is the stable Windows one as rustup installs it by default, without extra targets (1,404 MB). Each Rust engine adds the unpacked sources and downloaded `.crate` files of every crate its test project's Cargo.lock names, measured on 2026-12-22: NoirEngine 485.0 + 64.7 MB, Bevy 0.20 770.7 + 103.3 MB, Fyrox 1.0 651.6 + 88.8 MB. NoirEngine's own repository adds 2.2 MB. Unity's includes Windows and Web build support; Godot's includes export templates.
 - The test projects for the other engines aren't in this repo yet, so these results can't be reproduced from it alone.
 
 ## Feature parity

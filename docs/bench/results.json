@@ -42,8 +42,8 @@
      "values": {"noir": 2.8, "godot": "no build step", "bevy": 11.6, "fyrox": 6.9, "unity": 1.6, "unreal": 9.9},
      "takeaway": "Unity's script compile beats NoirEngine's 2.8 s Rust rebuild."},
     {"id": "install_size", "title": "Install size (editor or toolchain)", "unit": "GB", "better": "lower",
-     "values": {"noir": 1.81, "godot": 1.5, "bevy": 1.83, "fyrox": 1.81, "unity": 14.4, "unreal": 31.4},
-     "takeaway": "The Rust engines are all about the Rust toolchain; Godot is smallest."},
+     "values": {"noir": 1.95, "godot": 1.5, "bevy": 2.28, "fyrox": 2.14, "unity": 14.4, "unreal": 31.4},
+     "takeaway": "The Rust engines share one 1.40 GB toolchain; the rest is crate sources, where NoirEngine needs the least. Godot is smallest."},
     {"id": "editor_open", "title": "Editor opens the project", "unit": "seconds", "better": "lower",
      "values": {"noir": "no editor", "godot": 5.9, "bevy": "no editor", "fyrox": "editor not installed", "unity": 9.8, "unreal": 17.0},
      "takeaway": "Unreal's first open took 66 s while it compiled shaders."}
