@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.115
+
+The quit reply over the control channel always arrives. A game started with `--control` could exit before its server thread had written the reply to `quit`, so the client saw a closed connection or, on Windows, a reset. That made CI fail at random on macOS and Windows. The game now waits, for up to two seconds, until the reply is written (TOOLS-4). A new test quits 200 games in a row and checks every reply.
+
+`noir mcp` copes with a game that has gone away. `noir_quit` lets go of the game even when it gets no reply, a closed connection is dropped at once, and `noir_launch` starts a new game when the last one has already exited, instead of saying one is still running (TOOLS-1).
+
 ## v0.0.114
 
 Fixes from the bug-hunting council and the older review.

@@ -1218,10 +1218,16 @@ pub fn dir_size(dir: &Path) -> u64 {
 fn controlled(mut game: Game<'_>, listener: TcpListener) -> game::Session {
     let (tx, rx) = mpsc::channel::<control::Incoming>();
     control::serve(listener, move |inc| tx.send(inc).is_ok());
+    let mut last = None;
     while !game.done() {
         let Ok(inc) = rx.recv() else { break };
         let reply = game.handle(&inc.line);
         let _ = inc.reply.send(reply.to_string());
+        last = Some(inc.written);
+    }
+    // Exiting before the server thread writes the last reply (the quit) lost it (TOOLS-4).
+    if let Some(w) = last {
+        let _ = w.recv_timeout(std::time::Duration::from_secs(2));
     }
     game.into_session()
 }

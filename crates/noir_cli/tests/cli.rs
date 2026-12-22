@@ -251,6 +251,18 @@ mod control {
     }
 
     #[test]
+    fn the_quit_reply_always_arrives() {
+        // TOOLS-4: the game could exit before its quit reply was written.
+        let dir = temp_dir("quit_race");
+        for i in 0..200 {
+            let (mut child, addr) = start(&dir, &["run", "--headless", "--control", "127.0.0.1:0"]);
+            let reply = Client::new(&addr).send(r#"{"cmd":"quit"}"#);
+            assert!(reply.contains("\"ok\":true"), "quit {i}: {reply:?}");
+            assert!(child.wait().unwrap().success());
+        }
+    }
+
+    #[test]
     fn driving_a_game_matches_the_same_replay() {
         let dir = temp_dir("control");
         let (mut child, addr) = start(

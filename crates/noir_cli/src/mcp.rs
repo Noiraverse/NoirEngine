@@ -131,7 +131,10 @@ impl Mcp {
                 }
             }
             "noir_quit" => {
-                let reply = self.request(&json!({ "cmd": "quit" }))?;
+                // A game that already ended has no reply, but it must still be let go (TOOLS-1).
+                let reply = self
+                    .request(&json!({ "cmd": "quit" }))
+                    .map_or_else(|e| e, |r| r.to_string());
                 let code = self.disconnect();
                 return Ok(vec![text(format!(
                     "{reply}\ngame exited with code {}",
@@ -174,6 +177,15 @@ impl Mcp {
     }
 
     fn launch(&mut self, args: &Value) -> Result<Vec<Value>, String> {
+        // A launched game that has since exited by itself no longer counts (TOOLS-1).
+        let exited = self.conn.as_mut().is_some_and(|c| {
+            c.child
+                .as_mut()
+                .is_some_and(|ch| matches!(ch.try_wait(), Ok(Some(_))))
+        });
+        if exited {
+            self.disconnect();
+        }
         if self.conn.is_some() {
             return Err("a game is already running; call noir_quit first.".into());
         }
@@ -252,10 +264,17 @@ impl Mcp {
             .conn
             .as_mut()
             .ok_or("no game is running; call noir_launch (or noir_connect) first.")?;
-        writeln!(conn.writer, "{req}").map_err(|e| format!("lost the game: {e}"))?;
+        if let Err(e) = writeln!(conn.writer, "{req}") {
+            self.disconnect();
+            return Err(format!("lost the game: {e}"));
+        }
         let mut line = String::new();
         match conn.reader.read_line(&mut line) {
-            Ok(0) => Err("the game closed the connection.".into()),
+            Ok(0) => {
+                // A dead connection would block every later launch (TOOLS-1).
+                self.disconnect();
+                Err("the game closed the connection.".into())
+            }
             Ok(_) => {
                 serde_json::from_str(&line).map_err(|e| format!("bad reply from the game: {e}"))
             }

@@ -12,6 +12,8 @@ use std::sync::mpsc;
 pub struct Incoming {
     pub line: String,
     pub reply: mpsc::Sender<String>,
+    /// Signalled once the reply is written to the client.
+    pub written: mpsc::Receiver<()>,
 }
 
 /// Resolves `addr` and refuses anything but a loopback address, since the
@@ -91,7 +93,12 @@ pub fn serve(listener: TcpListener, deliver: impl Fn(Incoming) -> bool + Send + 
                     continue;
                 }
                 let (tx, rx) = mpsc::channel();
-                let reply = if deliver(Incoming { line, reply: tx }) {
+                let (wtx, written) = mpsc::channel();
+                let reply = if deliver(Incoming {
+                    line,
+                    reply: tx,
+                    written,
+                }) {
                     rx.recv().unwrap_or_else(|_| ended())
                 } else {
                     ended()
@@ -99,6 +106,7 @@ pub fn serve(listener: TcpListener, deliver: impl Fn(Incoming) -> bool + Send + 
                 if writeln!(writer, "{reply}").is_err() {
                     break;
                 }
+                let _ = wtx.send(());
             }
         }
     });
