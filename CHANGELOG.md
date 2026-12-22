@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.141
+
+- A kept soak or Android result now names the commit the check started from. It used to name the commit checked out when the check ended, an hour later for the soak, which could claim a test of code that never ran.
+- Two timed exam items failed on a PC that was in use, so the exam score is 94 / 97 until they are measured again on a quiet machine. A clean release build took 148 s against a 120 s bar (114 to 116 s before), and the one-hour soak failed. Memory stayed flat (4.82 MB at minute 5 and at the end, +0.02%), but the p99 frame time rose from 2.01 ms early to 6.14 ms in the last 10 minutes. The cause isn't known yet: that run kept no per-minute numbers, and other work was running on the PC during the hour. Both will be measured again.
+
 ## v0.0.140
 
 The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No engine code changes. The versions between v0.0.132 and this one were set aside for work that was already under way, so they may land after it.

@@ -8,7 +8,7 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 | Exam score | Games | Platforms |
 |---|---|---|
-| **[96 / 97](docs/exam.md)** at v0.0.130 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux and macOS tested in CI without a window |
+| **[94 / 97](docs/exam.md)** at v0.0.141 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux and macOS tested in CI without a window |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 

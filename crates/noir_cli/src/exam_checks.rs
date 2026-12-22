@@ -4509,6 +4509,9 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
             );
         }
     };
+    // The commit being tested is the one at the start: the source may move
+    // on during the hour, and the result must not claim code it never ran.
+    let commit = start_commit(root);
     if crate::alloc::live_bytes() == 0 {
         return fail(
             "",
@@ -4554,12 +4557,7 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
     let (h0, h1) = (heap[base - 1], *heap.last().expect("ran"));
     let growth = (h1 as f64 - h0 as f64) / h0 as f64 * 100.0;
     let metric = format!(
-        "{minutes} min, {frames} frames at commit {}: heap {:.2} MB at minute {base}, {:.2} MB at the end ({growth:+.2}%); p99 {:.2} ms early, {:.2} ms late",
-        Command::new("git")
-            .args(["rev-parse", "--short", "HEAD"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default(),
+        "{minutes} min, {frames} frames at commit {commit}: heap {:.2} MB at minute {base}, {:.2} MB at the end ({growth:+.2}%); p99 {:.2} ms early, {:.2} ms late",
         h0 as f64 / 1e6,
         h1 as f64 / 1e6,
         avg(early),
@@ -4569,6 +4567,7 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
     keep(
         root,
         "soak",
+        &commit,
         if ok {
             pass(metric.clone())
         } else {
@@ -5247,10 +5246,14 @@ fn kept(root: &Path, name: &str, var: &str, how: &str) -> Outcome {
     }
 }
 
-/// Saves `out` with the commit it ran on, for `kept`.
-fn keep(root: &Path, name: &str, out: Outcome) -> Outcome {
+/// The checkout's commit now, taken when a kept check starts.
+fn start_commit(root: &Path) -> String {
+    git_in(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default()
+}
+
+/// Saves `out` with `commit`, the one it was built and started from, for `kept`.
+fn keep(root: &Path, name: &str, commit: &str, out: Outcome) -> Outcome {
     let status = if out.pass { "pass" } else { "fail" };
-    let commit = git_in(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
     let _ = std::fs::write(
         root.join(format!("target/exam-{name}.txt")),
         format!("{status} commit={commit} {}", out.metric),
@@ -5271,8 +5274,9 @@ pub fn platform_android(ctx: &Ctx, _: &str) -> Outcome {
             "It boots the emulator and builds an APK, a few minutes: NOIR_ANDROID=1 noir exam --only platform.android",
         );
     }
+    let commit = start_commit(&root);
     let out = android_run(ctx);
-    keep(&root, "android", out)
+    keep(&root, "android", &commit, out)
 }
 
 fn android_run(ctx: &Ctx) -> Outcome {
@@ -6165,7 +6169,7 @@ mod tests {
         // In the engine's own checkout, a result kept now passes.
         let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let saved = std::fs::read_to_string(engine.join("target/exam-judge3.txt")).ok();
-        keep(&engine, "judge3", pass("fresh"));
+        keep(&engine, "judge3", &start_commit(&engine), pass("fresh"));
         let now = kept(&engine, "judge3", "X", "");
         let _ = std::fs::remove_file(engine.join("target/exam-judge3.txt"));
         assert!(saved.is_none());

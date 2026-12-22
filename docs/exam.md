@@ -176,7 +176,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | Item | Pass bar | Now |
 |---|---|---|
 | `stability.fuzz` | 20,000 mutated scene and replay files: no panics | pass |
-| `stability.soak` | A one-hour run keeps memory flat and frame time steady | pass (run with `NOIR_SOAK=1`; other runs report the kept result while it's at most 50 commits old. 60 minutes, 4.4 million frames of spawning, despawning, physics and drawing: heap 2.57 MB at minute 5 and at the end, +0.03%; p99 frame time 2.10 ms early, 2.02 ms late) |
+| `stability.soak` | A one-hour run keeps memory flat and frame time steady | fail, being rerun (run with `NOIR_SOAK=1`; other runs report the kept result while it's at most 50 commits old. The last run, 60 minutes and 6.8 million frames of spawning, despawning, physics and drawing, kept the heap flat at 4.82 MB, +0.02%, but its p99 frame time rose from 2.01 ms early to 6.14 ms late, with other work on the PC; the run before passed) |
 | `stability.gpu_loss` | Losing the GPU or minimizing the window recovers without a crash | pass (offscreen, drawing after the device is destroyed returns an error and `recover` draws the same frame again; in a window, `NOIR_LOSE_GPU_AT=30` and `NOIR_MINIMIZE_AT=30` each lose the GPU or minimize for half a second, and the game recovers and runs to frame 120) |
 
 #### platform

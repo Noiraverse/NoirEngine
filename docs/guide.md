@@ -194,7 +194,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | assets | 4/4 | PNG loading that names the file and the fault (a JPEG in disguise, a cut-off file, an image over 4096 pixels), seven Khronos glTF sample models, WAV and Ogg Vorbis sounds, and images and sounds that reload while the game runs |
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [agent-cost.md](agent-cost.md)) |
-| stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
+| stability | 2/3 | 20,000 mutated files without a panic and recovery from a lost GPU or a minimized window; the hour-long soak kept memory flat but failed on frame time in its last run and is being rerun |
 | platform | 6/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; `noir export` for all three; and Linux and macOS, built and tested in CI without a window |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
 | prod | 3/4 | a [changelog](../CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`, and docs whose examples all load and compile; a stability policy to come |
