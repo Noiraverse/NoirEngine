@@ -48,6 +48,7 @@ pub mod nav;
 pub mod particles;
 pub mod replay;
 mod rng;
+pub mod rules;
 pub mod sample;
 pub mod scene;
 mod schedule;
@@ -60,6 +61,9 @@ mod world;
 
 pub mod fields;
 
+/// The math functions behind [`math`], for code that `noir export` generates.
+#[doc(hidden)]
+pub use libm;
 pub use rng::Rng;
 pub use schedule::{FIXED_DT, Profile, Schedule, System, Timing};
 pub use world::{Component, Entity, Slots, View, World};

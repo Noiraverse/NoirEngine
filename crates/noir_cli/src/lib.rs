@@ -1074,15 +1074,22 @@ fn export_game(args: &[String]) -> ExitCode {
             }
         };
     }
-    if !game.join("Cargo.toml").is_file() || !game.join("main.scene").is_file() {
+    let noira = game.join(noir_rules::FILE).is_file();
+    if !(noira || game.join("Cargo.toml").is_file()) || !game.join("main.scene").is_file() {
         eprintln!(
-            "error: `{}` needs a Cargo.toml and a main.scene. Make one with `noir new`.",
-            game.display()
+            "error: `{}` needs a main.scene, and a Cargo.toml or a {}. Make one with `noir new`.",
+            game.display(),
+            noir_rules::FILE
         );
         return ExitCode::from(2);
     }
     let start = std::time::Instant::now();
-    let exe = match exam::build_game(&game) {
+    let built = if noira {
+        build_noira_game(&game)
+    } else {
+        exam::build_game(&game)
+    };
+    let exe = match built {
         Ok(exe) => exe,
         Err(e) => {
             eprintln!("error: {e}");
@@ -1217,31 +1224,59 @@ fn android_env() -> Vec<(&'static str, PathBuf)> {
     env
 }
 
+/// The folder's name as a crate name.
+fn crate_name(game: &Path) -> String {
+    game.canonicalize()
+        .ok()
+        .and_then(|g| Some(g.file_name()?.to_string_lossy().replace('-', "_")))
+        .unwrap_or_else(|| "game".into())
+}
+
+/// The rules in `game`'s `main.noira` as a Rust module, or nothing if it has
+/// none.
+fn compiled_rules(game: &Path) -> std::io::Result<String> {
+    if !game.join(noir_rules::FILE).is_file() {
+        return Ok(String::new());
+    }
+    let (_, world) = game::read_scene(game, 0).map_err(std::io::Error::other)?;
+    noir_rules::compile(&world).map_err(std::io::Error::other)
+}
+
+/// Builds a game with a `main.noira` for this computer and returns the
+/// executable. Its rules are compiled, with the game's `src/main.rs` if it
+/// has one, in a generated crate in `target/player/GAME-desktop`.
+fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
+    let root = need_engine()?;
+    let name = crate_name(game);
+    let dir = root.join("target/player").join(format!("{name}-desktop"));
+    write_player_crate(&root, game, &dir, &name, true)
+        .map_err(|e| format!("cannot build the game in `{}`: {e}", dir.display()))?;
+    exam::build_in(&dir, Some(&root.join("target/player-build")))
+}
+
 /// Exports `game` for the browser or Android player into `out`. The game's
 /// `src/main.rs` is built into the player through a small generated crate
 /// in `target/player/GAME`, where the player stands in for `noir_cli`.
 pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
     let scene_file = game.join("main.scene");
-    if !scene_file.is_file() || !game.join("src/main.rs").is_file() {
+    let code = game.join("src/main.rs").is_file() || game.join(noir_rules::FILE).is_file();
+    if !scene_file.is_file() || !code {
         return Err(format!(
-            "`{}` needs a main.scene and a src/main.rs. Make one with `noir new`.",
-            game.display()
+            "`{}` needs a main.scene, and a src/main.rs or a {}. Make one with `noir new`.",
+            game.display(),
+            noir_rules::FILE
         ));
     }
     let start = std::time::Instant::now();
     let root = need_engine()?;
-    let name = game
-        .canonicalize()
-        .ok()
-        .and_then(|g| Some(g.file_name()?.to_string_lossy().replace('-', "_")))
-        .unwrap_or_else(|| "game".into());
+    let name = crate_name(game);
     let crate_dir = root.join("target/player").join(&name);
     // Its own folder, shared by all exports: in `target`, the workspace's web
     // build of the player overwrites this one, which is built differently, and
     // the next export then failed to compile.
     let built = root.join("target/player-build");
     let wrap = |e: std::io::Error| format!("cannot write `{}`: {e}", crate_dir.display());
-    write_player_crate(&root, game, &crate_dir, &name).map_err(wrap)?;
+    write_player_crate(&root, game, &crate_dir, &name, false).map_err(wrap)?;
     let run = |what: &str, cmd: &mut std::process::Command| -> Result<(), String> {
         match cmd.output() {
             Ok(o) if o.status.success() => Ok(()),
@@ -1335,8 +1370,16 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
 /// `src` whose `main.rs` stays the crate root, so its modules and `crate::`
 /// paths still work (TOOLS-5), entry points that run `main` before the
 /// player starts, and the workspace's Cargo.lock so the build uses the same
-/// dependency versions.
-fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
+/// dependency versions. Rules in Noira go in as Rust. With `desktop` it's the
+/// same game for this computer, run by `noir_cli`, and no player.
+fn write_player_crate(
+    root: &Path,
+    game: &Path,
+    dir: &Path,
+    name: &str,
+    desktop: bool,
+) -> std::io::Result<()> {
+    let rules = compiled_rules(game)?;
     if game.join("src/lib.rs").exists() {
         return Err(std::io::Error::other(
             "web and Android exports need the game's code in src/main.rs and its modules; move what is in src/lib.rs there",
@@ -1345,8 +1388,12 @@ fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::
     let src = dir.join("src");
     let _ = fs::remove_dir_all(&src);
     fs::create_dir_all(&src)?;
-    copy_tree(game, dir, Path::new("src"), &mut Vec::new(), false)?;
-    let code = fs::read_to_string(game.join("src/main.rs"))?;
+    let code = if game.join("src/main.rs").is_file() {
+        copy_tree(game, dir, Path::new("src"), &mut Vec::new(), false)?;
+        fs::read_to_string(game.join("src/main.rs"))?
+    } else {
+        NO_CODE_MAIN.into()
+    };
     // The game's files go inside the player, which has no game folder to
     // read them from (TEST-4).
     let files = dir.join("files");
@@ -1362,11 +1409,64 @@ fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::
             format!("    ({f:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/files/{f}\"))),\n")
         })
         .collect();
-    let entry = PLAYER_ENTRY.replace("    // FILES\n", &list);
-    fs::write(src.join("main.rs"), code + &entry)?;
+    let set_rules = match rules.is_empty() {
+        true => "",
+        false => "noir_core::rules::set(crate::noira_rules::rules());",
+    };
+    let entry = if desktop {
+        DESKTOP_ENTRY.to_string()
+    } else {
+        PLAYER_ENTRY.replace("    // FILES\n", &list)
+    };
+    let entry = entry.replace("// RULES", set_rules);
+    fs::write(src.join("main.rs"), code + &rules + &entry)?;
     let crates = root.join("crates").canonicalize()?;
     let path = |c: &str| crates.join(c).display().to_string().replace('\\', "/");
     let path = |c: &str| path(c).trim_start_matches("//?/").to_string();
+    if desktop {
+        fs::write(
+            src.join("start.rs"),
+            format!(
+                "fn main() -> impl std::process::Termination {{\n    {name}_game::start()\n}}\n"
+            ),
+        )?;
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!(
+                r#"# Generated by `noir export`; changes are overwritten.
+[package]
+name = "{name}_game"
+version = "0.0.1"
+edition = "2024"
+publish = false
+autobins = false
+
+[lib]
+path = "src/main.rs"
+
+[[bin]]
+name = "{name}"
+path = "src/start.rs"
+
+[lints.rust]
+dead_code = "allow"
+unused_imports = "allow"
+
+[dependencies]
+noir_cli = {{ path = "{cli}" }}
+noir_core = {{ path = "{core}" }}
+noir_physics = {{ path = "{physics}" }}
+
+[workspace]
+"#,
+                cli = path("noir_cli"),
+                core = path("noir_core"),
+                physics = path("noir_physics"),
+            ),
+        )?;
+        fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+        return Ok(());
+    }
     fs::write(
         dir.join("Cargo.toml"),
         format!(
@@ -1421,6 +1521,21 @@ config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboar
     Ok(())
 }
 
+/// The code of a game that has only a scene and rules.
+const NO_CODE_MAIN: &str = "fn main() -> std::process::ExitCode {
+    noir_cli::GameDef::new().run()
+}
+";
+
+/// Added to the end of a game's `main.rs` when it's built for this computer.
+const DESKTOP_ENTRY: &str = r#"
+/// Generated by `noir export`: runs the game with its rules.
+pub fn start() -> impl std::process::Termination {
+    // RULES
+    crate::main()
+}
+"#;
+
 /// Added to the end of a game's `main.rs` in its player crate. It is a module
 /// so its names can't clash with the game's, such as the prelude's `play`.
 const PLAYER_ENTRY: &str = r#"
@@ -1434,6 +1549,7 @@ mod noir_player_entry {
     #[cfg(target_arch = "wasm32")]
     #[noir_cli::wasm_bindgen::prelude::wasm_bindgen(wasm_bindgen = noir_cli::wasm_bindgen)]
     pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
+        // RULES
         let _ = crate::main();
         noir_cli::set_files(FILES);
         noir_cli::start_web(scene, seed)
@@ -1442,6 +1558,7 @@ mod noir_player_entry {
     #[cfg(target_os = "android")]
     #[unsafe(no_mangle)]
     fn android_main(app: noir_cli::winit::platform::android::activity::AndroidApp) {
+        // RULES
         let _ = crate::main();
         noir_cli::set_files(FILES);
         noir_cli::start_android(app);
@@ -1499,14 +1616,14 @@ fn not_shipped(name: &str) -> bool {
 }
 
 /// Development files an export leaves behind wherever they are: replays,
-/// exam goals, code, scripts and notes.
+/// exam goals, code, rules (they're compiled in), scripts and notes.
 fn dev_file(name: &str) -> bool {
     let ext = Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase());
     matches!(
         ext.as_deref(),
-        Some("replay" | "goal" | "rs" | "py" | "sh" | "ps1" | "bat" | "cmd" | "md")
+        Some("replay" | "goal" | "noira" | "rs" | "py" | "sh" | "ps1" | "bat" | "cmd" | "md")
     )
 }
 
@@ -1796,7 +1913,7 @@ mod tests {
         // A module deleted since the last export must go.
         fs::create_dir_all(out.join("src")).unwrap();
         fs::write(out.join("src/old.rs"), "").unwrap();
-        write_player_crate(&root, &game, &out, "demo").unwrap();
+        write_player_crate(&root, &game, &out, "demo", false).unwrap();
         let main = fs::read_to_string(out.join("src/main.rs")).unwrap();
         assert!(main.starts_with("mod distance;") && main.contains("noir_player_entry"));
         assert!(out.join("src/distance.rs").exists() && out.join("src/logic/mod.rs").exists());
@@ -1815,7 +1932,7 @@ mod tests {
         assert!(is_engine(&engine_root()) && engine_above(&root.join("docs/guide.md")).is_some());
         assert!(engine_above(&tmp).is_none());
         fs::write(game.join("src/lib.rs"), "").unwrap();
-        assert!(write_player_crate(&root, &game, &out, "demo").is_err());
+        assert!(write_player_crate(&root, &game, &out, "demo", false).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
 

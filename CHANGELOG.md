@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.153
+
+Groundwork for exporting games whose rules are written in Noira. State hashes and replays don't change.
+
+- A game can have its rules compiled in, and plays by them on the desktop and the web without its `main.noira`. The part of Noira that compiles them for the engine isn't ready, so `noir export` still can't export such a game. It now says so instead of leaving the rules out.
+
 ## v0.0.152
 
 - Sprites with images are quicker to draw. Listing 10,000 of them that share 8 image files takes about a fifth of the time it did.

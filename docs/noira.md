@@ -62,6 +62,6 @@ A run whose files changed can't be recorded, because no replay could play it aga
 
 ## What doesn't work yet
 
-- `noir export` leaves `main.noira` out, so there are no exports of Noira games.
+- `noir export` can't export a game with a `main.noira` yet, and says so.
 - Rules run line by line, which is slower than Rust. Noira can compile a game too, but not inside NoirEngine yet.
 - Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.

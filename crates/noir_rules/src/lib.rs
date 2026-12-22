@@ -10,6 +10,7 @@
 //! 4. The schedule runs [`start`], [`tick`] and [`late`].
 
 mod host;
+mod module;
 mod reload;
 
 use std::cell::RefCell;
@@ -105,6 +106,31 @@ fn entities(registry: &Registry, world: &World) -> Vec<SceneEntity> {
     world.entities().into_iter().filter_map(entity).collect()
 }
 
+fn check(
+    source: &str,
+    registry: &Registry,
+    world: &World,
+    others: &[World],
+) -> Result<Rules, String> {
+    let scene = entities(registry, world);
+    let others: Vec<_> = others.iter().flat_map(|w| entities(registry, w)).collect();
+    let engine = engine_components(registry);
+    noira::check_with(source, &scene, &others, &engine).map_err(|e| list(&e))
+}
+
+/// The rules that `world` plays by as a Rust module to build into a game:
+/// `noira_rules::rules()` in it is for [`noir_core::rules::set`].
+pub fn compile(world: &World) -> Result<String, String> {
+    let p = world
+        .resource::<Program>()
+        .ok_or_else(|| format!("this game has no {FILE}."))?;
+    // shortcut: Noira can't write this module yet, so it comes from a file; call Noira's own function once it has one.
+    let file = std::env::var("NOIR_RULES_BODY")
+        .map_err(|_| format!("a game with a {FILE} can't be exported yet. `noir run` plays it."))?;
+    let body = std::fs::read_to_string(&file).map_err(|e| format!("cannot read `{file}`: {e}."))?;
+    Ok(module::wrap(&body, &p.registry))
+}
+
 /// Checks the rules in `source` against `world`, a scene just loaded with
 /// `registry`, and makes it play by them. `others` are worlds of the game's
 /// other scenes, its levels and prefabs. The error lists every mistake with
@@ -115,10 +141,7 @@ pub fn install(
     world: &mut World,
     others: &[World],
 ) -> Result<(), String> {
-    let scene = entities(&registry, world);
-    let others: Vec<_> = others.iter().flat_map(|w| entities(&registry, w)).collect();
-    let engine = engine_components(&registry);
-    let rules = noira::check_with(source, &scene, &others, &engine).map_err(|e| list(&e))?;
+    let rules = check(source, &registry, world, others)?;
     world.insert_resource(Program {
         rules,
         components: host::components(&registry, world),
@@ -138,7 +161,10 @@ pub fn installed(world: &World) -> bool {
 
 /// The mistake that stopped the rules, if one did: its place and what it is.
 pub fn error(world: &World) -> Option<&str> {
-    world.resource::<Program>()?.error.as_deref()
+    match world.resource::<Program>() {
+        Some(p) => p.error.as_deref(),
+        None => noir_core::rules::error(world),
+    }
 }
 
 /// Ends the game at the first mistake, for a run that nobody watches.
@@ -147,6 +173,7 @@ pub fn quit_on_error(world: &mut World) {
     if let Some(p) = world.resource_mut::<Program>() {
         p.quit_on_error = true;
     }
+    noir_core::rules::quit_on_error(world);
 }
 
 /// Moves a running game to `fresh`, the same game just loaded from its

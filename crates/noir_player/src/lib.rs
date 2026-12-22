@@ -26,7 +26,7 @@ use noir_audio::{Mixer, Output};
 use noir_core::files;
 use noir_core::levels::SceneFiles;
 use noir_core::touch::{self, Act, Phase, Touches};
-use noir_core::{Schedule, World, sample, scene};
+use noir_core::{Schedule, World, rules, sample, scene};
 use noir_render::{Frame, Gpu, Renderer, sample_frame, wgpu};
 #[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen;
@@ -232,6 +232,7 @@ impl Game {
         for add in &def.components {
             add(&mut registry);
         }
+        rules::declare(&mut registry)?;
         let mut s =
             scene::load_with(text, &registry, seed, &read).map_err(|e| format!("scene {e}"))?;
         noir_core::tilemap::read_files_with(&mut s.world, &read)
@@ -251,7 +252,7 @@ impl Game {
             .insert_resource(SceneFiles::new(registry, read).actions(actions));
         Ok(Game {
             world: s.world,
-            schedule: noir_physics::scene_schedule_with(&def.systems, &def.late_systems),
+            schedule: schedule(def),
             scene: Some((s.view, s.clear)),
             binds: s.binds,
             pending: Vec::new(),
@@ -264,8 +265,15 @@ impl Game {
 
     /// Runs one fixed step with the queued actions.
     pub fn step(&mut self) {
+        // Rules that made a mistake stay stopped, with the message on screen.
+        if rules::error(&self.world).is_some() {
+            return;
+        }
         self.world.set_actions(std::mem::take(&mut self.pending));
         self.schedule.run_frame(&mut self.world);
+        if let Some(e) = rules::error(&self.world) {
+            log(e);
+        }
         self.world.set_actions(Vec::new());
         self.pending.append(&mut self.release_next);
         // Once, for checking that this build plays like a native one. Hashing
@@ -356,10 +364,24 @@ impl Game {
                     let controls = touch::controls(&self.world, &self.binds, size);
                     noir_render::draw_touch_controls(&mut f, &controls, &self.touches, size);
                 }
+                if let Some(e) = rules::error(&self.world) {
+                    noir_render::draw_notice(&mut f, e);
+                }
                 f
             }
         }
     }
+}
+
+/// What a scene runs each frame, with the game's systems and its rules.
+fn schedule(def: &GameDef) -> Schedule {
+    let (mut systems, mut late) = (def.systems.clone(), def.late_systems.clone());
+    if rules::compiled().is_none() {
+        return noir_physics::scene_schedule_with(&systems, &late);
+    }
+    systems.push(("rules", rules::tick));
+    late.push(("rules_late", rules::late));
+    noir_physics::scene_schedule_starting(&[("rules_start", rules::start)], &systems, &late)
 }
 
 /// The `bind` label of a key: `A`, `7`, `Space`, `Left`, `Shift`.

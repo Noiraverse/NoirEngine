@@ -1179,7 +1179,16 @@ fn game_item(ctx: &Ctx, id: &str) -> Outcome {
 
 /// Builds a game crate in release mode and returns its executable.
 pub fn build_game(dir: &std::path::Path) -> Result<PathBuf, String> {
-    let out = std::process::Command::new("cargo")
+    build_in(dir, None)
+}
+
+/// [`build_game`], with cargo's files in `target` if it's given.
+pub(crate) fn build_in(dir: &Path, target: Option<&Path>) -> Result<PathBuf, String> {
+    let mut cargo = std::process::Command::new("cargo");
+    if let Some(target) = target {
+        cargo.env("CARGO_TARGET_DIR", target);
+    }
+    let out = cargo
         .args([
             "build",
             "--release",

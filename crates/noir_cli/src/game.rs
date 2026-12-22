@@ -35,7 +35,8 @@ pub enum Content {
         /// The scene file and each file it includes, with their modified
         /// times, so an edit to any of them reloads the scene.
         files: Vec<(PathBuf, Option<SystemTime>)>,
-        /// Whether a `main.noira` next to it has the game's rules.
+        /// Whether the game has rules in Noira: a `main.noira` next to the
+        /// scene, or rules compiled in.
         rules: bool,
     },
 }
@@ -156,7 +157,9 @@ fn read_scene_tried(
     };
     let other = other_game(dir);
     let rules_file = dir.join(noir_rules::FILE);
-    let rules = if rules_file.is_file() {
+    // A game with its rules compiled in plays by those.
+    let compiled = noir_core::rules::compiled().is_some();
+    let rules = if !compiled && rules_file.is_file() {
         included.borrow_mut().push(rules_file.clone());
         let text = std::fs::read_to_string(&rules_file)
             .map_err(|e| format!("cannot read `{}`: {e}.", rules_file.display()))?;
@@ -166,6 +169,7 @@ fn read_scene_tried(
     };
     let registry = || -> Result<Registry, String> {
         let mut r = registry();
+        noir_core::rules::declare(&mut r)?;
         if let Some(rules) = &rules {
             noir_rules::declare(rules, &mut r)?;
         }
@@ -237,7 +241,7 @@ fn read_scene_tried(
         clear: s.clear,
         binds: s.binds,
         window: s.window,
-        rules: rules.is_some(),
+        rules: rules.is_some() || compiled,
     };
     Ok((content, s.world))
 }
@@ -368,9 +372,16 @@ impl Content {
                 if !rules {
                     return noir_physics::scene_schedule_with(&systems, &late);
                 }
-                systems.push(("rules", noir_rules::tick));
-                late.push(("rules_late", noir_rules::late));
-                let first = [("rules_start", noir_rules::start as noir_core::System)];
+                type Part = noir_core::System;
+                let [start, tick, last]: [Part; 3] = if noir_core::rules::compiled().is_some() {
+                    use noir_core::rules;
+                    [rules::start, rules::tick, rules::late]
+                } else {
+                    [noir_rules::start, noir_rules::tick, noir_rules::late]
+                };
+                systems.push(("rules", tick));
+                late.push(("rules_late", last));
+                let first = [("rules_start", start)];
                 noir_physics::scene_schedule_starting(&first, &systems, &late)
             }
         }
