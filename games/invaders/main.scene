@@ -1,6 +1,7 @@
 noir-scene 1
 # Swarm: shoot down the whole wave before it lands.
 # A/D or Left/Right move, Space or W fires. 3 lives.
+window title=Swarm
 view 320 180
 clear #0b0d1a
 bind left A Left

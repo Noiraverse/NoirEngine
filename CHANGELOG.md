@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.97
+
+A game sets its own window. The new scene setting `window title="Block Hop" w=1280 h=720 fullscreen=true vsync=false` gives the title bar's text, the size, borderless fullscreen and whether frames wait for the display. Every field is optional, and a scene without the line opens as before. The web and Android player use the title too. All 11 games now open with their own names. The `platform.windows` exam item opens a 640x360 window without vsync and a fullscreen one, and reads back the title, size and mode each really got.
+
 ## v0.0.96
 
 Games can bind Escape and F1 to F12. A scene that says `bind pause Escape` gets a `pause` action on Escape, so it can open its own pause menu or ask before quitting. Escape still quits a scene that doesn't bind it. Game code ends the game by inserting the new `noir_core::input::Quit` resource. The `input.keyboard` exam item checks all three cases.

@@ -1,6 +1,7 @@
 noir-scene 1
 # Drift: break every rock in the field. Big rocks split in two, twice.
 # A/D or Left/Right turn, W or Up thrusts, Space fires. 3 lives.
+window title=Drift
 view 320 180
 clear #05060d
 bind left A Left

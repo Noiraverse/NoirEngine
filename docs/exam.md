@@ -183,7 +183,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `platform.windows` | `noir run` and the exam work on Windows | pass |
+| `platform.windows` | `noir run` and the exam work on Windows | pass (scenes with a `window` line open a titled 640x360 window without vsync, and a fullscreen one) |
 | `platform.linux` | `noir run` and the exam work on Linux | fail |
 | `platform.macos` | `noir run` and the exam work on macOS | fail |
 | `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player for the sample, `noir export --web` builds each of the 11 exam games with its own code, and headless Edge or Chrome plays all 12; their frame-120 state hashes match native runs) |

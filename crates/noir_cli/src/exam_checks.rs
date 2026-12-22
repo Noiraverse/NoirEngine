@@ -645,11 +645,71 @@ pub fn mcp(_: &Ctx, _: &str) -> Outcome {
     }
 }
 
-/// Passes on the operating system it runs on; the others need their own run.
+/// Opens real windows from scenes with `window` lines, a 640x360 one
+/// without vsync and a fullscreen one, and reads back what each opened
+/// with. Returns a summary, or what went wrong.
+fn window_settings() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut seen = Vec::new();
+    for (line, want) in [
+        (
+            "window title=\"Exam Window\" w=640 h=360 vsync=false",
+            ("Exam Window", Some([640.0, 360.0]), false),
+        ),
+        ("window title=Full fullscreen=true", ("Full", None, true)),
+    ] {
+        let path = temp("window").join("main.scene");
+        std::fs::write(&path, format!("noir-scene 1\n{line}\n[a]\nPosition\n"))
+            .map_err(|e| e.to_string())?;
+        let out = Command::new(&exe)
+            .args(["run", "--frames", "10", "--scene"])
+            .arg(&path)
+            .env("NOIR_WINDOW_INFO", "1")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("cannot run noir: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let info: serde_json::Value = text
+            .lines()
+            .find(|l| l.contains("\"event\":\"window\""))
+            .and_then(|l| serde_json::from_str(l).ok())
+            .ok_or_else(|| format!("`{line}`: the window reported nothing ({})", out.status))?;
+        let (title, size, full) = want;
+        let got_size = [
+            info["w"].as_f64().unwrap_or(0.0),
+            info["h"].as_f64().unwrap_or(0.0),
+        ];
+        if info["title"] != title
+            || info["fullscreen"] != full
+            || size.is_some_and(|s| s != got_size)
+        {
+            return Err(format!("`{line}` opened as {info}"));
+        }
+        seen.push(format!(
+            "\"{title}\" {}x{} {}{}",
+            got_size[0],
+            got_size[1],
+            if full { "fullscreen, " } else { "" },
+            info["present"].as_str().unwrap_or("?")
+        ));
+    }
+    Ok(seen.join("; "))
+}
+
+/// Passes on the operating system it runs on; the others need their own
+/// run. On Windows the window must also open as the scene's `window` line
+/// says.
 pub fn platform(_: &Ctx, id: &str) -> Outcome {
     let here = std::env::consts::OS;
     let want = id.trim_start_matches("platform.");
-    if want == here {
+    if want == here && want == "windows" {
+        match window_settings() {
+            Ok(m) => pass(format!(
+                "the exam is running on {here}; windows opened as {m}"
+            )),
+            Err(e) => fail("", format!("{e}.")),
+        }
+    } else if want == here {
         pass(format!("the exam is running on {here}"))
     } else {
         fail(

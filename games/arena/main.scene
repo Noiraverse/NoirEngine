@@ -2,6 +2,7 @@ noir-scene 1
 # Ring: an FPS arena. Clear the wave of six bots before they wear you down.
 # W/S or Up/Down walk, A/D strafe, Left/Right or Q/E turn, Space fires.
 # A bot that reaches you costs one health a second.
+window title=Ring
 clear #20202a
 bind up W Up
 bind down S Down

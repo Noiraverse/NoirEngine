@@ -30,7 +30,7 @@ Position x=12 y=90
 Sprite w=4 h=28 color=#ffffff
 ```
 
-- Settings (`view`, `clear`) come before the first `[id]`.
+- Settings (`view`, `clear`, `window`, `bind`) come before the first `[id]`. `window title="Block Hop" w=1280 h=720 fullscreen=false vsync=true` sets the desktop window: its title, its size in pixels before display scaling (64 to 16384), borderless fullscreen, and whether frames wait for the display. Each field is optional; the defaults are "NoirEngine", 960 by 540, windowed, with vsync.
 - Each line under an id is one component: its name, then `key=value` fields. Fields you leave out take their default. Unknown components or fields are errors.
 - Entities spawn in file order, so the same file always gives the same state hash.
 - World y grows downward, and (0,0) is the top-left of the view.

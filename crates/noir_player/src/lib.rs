@@ -91,6 +91,8 @@ pub struct Game {
     /// A scene's `bind` lines: each action and its key labels.
     binds: Vec<(String, Vec<String>)>,
     pending: Vec<String>,
+    /// The window's title, from the scene's `window` line.
+    title: String,
 }
 
 impl Game {
@@ -102,6 +104,7 @@ impl Game {
             scene: None,
             binds: Vec::new(),
             pending: Vec::new(),
+            title: scene::WindowSettings::default().title,
         }
     }
 
@@ -129,6 +132,7 @@ impl Game {
             scene: Some((s.view, s.clear)),
             binds: s.binds,
             pending: Vec::new(),
+            title: s.window.title,
         })
     }
 
@@ -334,7 +338,7 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
         if self.gfx.is_some() {
             return;
         }
-        let attrs = Window::default_attributes().with_title("NoirEngine");
+        let attrs = Window::default_attributes().with_title(&self.game.title);
         #[cfg(target_arch = "wasm32")]
         let attrs = winit::platform::web::WindowAttributesExtWebSys::with_append(attrs, true);
         let window = match event_loop.create_window(attrs) {

@@ -1,5 +1,6 @@
 noir-scene 1
 # Flappy: fly through the gaps. Space, W, Up or the mouse flaps.
+window title=Flappy
 view 320 180
 clear #1d2b3a
 bind flap Space W Up MouseLeft

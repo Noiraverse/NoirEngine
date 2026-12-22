@@ -27,6 +27,8 @@ pub enum Content {
         clear: [u8; 4],
         /// `bind` lines: each action and the keys that trigger it.
         binds: Vec<(String, Vec<String>)>,
+        /// The `window` line.
+        window: noir_core::scene::WindowSettings,
         /// The scene file and each file it includes, with their modified
         /// times, so an edit to any of them reloads the scene.
         files: Vec<(PathBuf, Option<SystemTime>)>,
@@ -178,6 +180,7 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         view: s.view,
         clear: s.clear,
         binds: s.binds,
+        window: s.window,
     };
     Ok((content, s.world))
 }
@@ -272,6 +275,14 @@ impl Content {
                 .filter(|(_, keys)| keys.iter().any(|k| k == label))
                 .map(|(a, _)| a.clone())
                 .collect(),
+        }
+    }
+
+    /// How the desktop window opens.
+    pub fn window(&self) -> noir_core::scene::WindowSettings {
+        match self {
+            Content::Sample => Default::default(),
+            Content::Scene { window, .. } => window.clone(),
         }
     }
 

@@ -1,5 +1,6 @@
 noir-scene 1
 # Pong: first to 5. W/S or Up/Down move the left paddle; the right one is the computer.
+window title=Pong
 view 320 180
 clear #101018
 bind up W Up

@@ -1,5 +1,6 @@
 noir-scene 1
 # Runner: hold Space, W, Up or the mouse to fly. Dodge the zappers.
+window title=Runner
 view 320 180
 clear #14121f
 bind fly Space W Up MouseLeft

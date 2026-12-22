@@ -2,6 +2,7 @@ noir-scene 1
 # Crossing: hop the frog across the road and the river to get it home.
 # Each lane's Sprite is the look of its cars or logs.
 # Arrows or WASD hop. Ride the logs; the water and the cars are deadly.
+window title=Crossing
 view 320 180
 clear #101a14
 bind up W Up

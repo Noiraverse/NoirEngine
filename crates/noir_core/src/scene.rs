@@ -447,6 +447,33 @@ pub struct Scene {
     pub clear: [u8; 4],
     /// `bind` lines: each action and the keys that trigger it, in file order.
     pub binds: Vec<(String, Vec<String>)>,
+    /// The `window` line: how the desktop window opens.
+    pub window: WindowSettings,
+}
+
+/// How a game's desktop window opens, from the scene's `window` line:
+/// `window title="Block Hop" w=1280 h=720 fullscreen=false vsync=true`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSettings {
+    /// The title bar's text.
+    pub title: String,
+    /// Width and height in logical pixels (before display scaling).
+    pub size: [u32; 2],
+    /// Borderless fullscreen on the current display.
+    pub fullscreen: bool,
+    /// Wait for the display between frames; `false` draws as fast as it can.
+    pub vsync: bool,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        WindowSettings {
+            title: "NoirEngine".into(),
+            size: [960, 540],
+            fullscreen: false,
+            vsync: true,
+        }
+    }
 }
 
 /// View size when a scene has no `view` line.
@@ -492,6 +519,7 @@ fn load_inner(
         view: DEFAULT_VIEW,
         clear: DEFAULT_CLEAR,
         binds: Vec::new(),
+        window: WindowSettings::default(),
     };
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: Vec<String> = Vec::new();
@@ -626,6 +654,38 @@ fn load_inner(
                     };
                     scene.clear = f.color("clear", None).map_err(err)?;
                 }
+                ("window", pairs) => {
+                    let mut f = Fields {
+                        used: vec![false; pairs.len()],
+                        pairs: pairs
+                            .iter()
+                            .map(|p| {
+                                p.split_once('=')
+                                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                                    .ok_or_else(|| {
+                                        err(format!("`{p}` must be key=value, e.g. `w=1280`."))
+                                    })
+                            })
+                            .collect::<Result<_, _>>()?,
+                    };
+                    let d = WindowSettings::default();
+                    let side = |f: &mut Fields, k: &str, d: u32| -> Result<u32, SceneError> {
+                        let v = f.f32(k, Some(d as f32)).map_err(err)?;
+                        if v.fract() != 0.0 || !(64.0..=16384.0).contains(&v) {
+                            return Err(err(format!(
+                                "window `{k}` must be a whole number of pixels from 64 to 16384, got `{v}`."
+                            )));
+                        }
+                        Ok(v as u32)
+                    };
+                    scene.window = WindowSettings {
+                        title: f.text("title", Some(&d.title)).map_err(err)?,
+                        size: [side(&mut f, "w", d.size[0])?, side(&mut f, "h", d.size[1])?],
+                        fullscreen: f.bool("fullscreen", d.fullscreen).map_err(err)?,
+                        vsync: f.bool("vsync", d.vsync).map_err(err)?,
+                    };
+                    f.finish("window").map_err(err)?;
+                }
                 ("bind", [action, keys @ ..]) if !keys.is_empty() => {
                     if !crate::input::valid_action(action) {
                         return Err(err(format!(
@@ -650,7 +710,7 @@ fn load_inner(
                 }
                 _ => {
                     return Err(err(format!(
-                        "`{line}` is not a setting. Before the first `[id]`, use `view W H`, `clear #rrggbb` or `bind ACTION KEY...`."
+                        "`{line}` is not a setting. Before the first `[id]`, use `view W H`, `clear #rrggbb`, `window title=... w=... h=...` or `bind ACTION KEY...`."
                     )));
                 }
             }
@@ -804,6 +864,17 @@ fn save_head(scene: &Scene) -> String {
         scene.view[1],
         color_text(scene.clear)
     );
+    let w = &scene.window;
+    if *w != WindowSettings::default() {
+        out += &format!(
+            "window title={} w={} h={} fullscreen={} vsync={}\n",
+            quote(&w.title),
+            w.size[0],
+            w.size[1],
+            w.fullscreen,
+            w.vsync
+        );
+    }
     for (action, keys) in &scene.binds {
         out += &format!("bind {action} {}\n", keys.join(" "));
     }
@@ -990,6 +1061,32 @@ Sprite w=160 h=2
         assert!(e("noir-scene 1\n[a]\nSprite w=1 h=1 color=red").contains("#ff8800"));
         assert!(e("noir-scene 1\nPosition x=1").contains("not a setting"));
         assert!(e("noir-scene 1\n[a]\nPosition\nPosition").contains("appears twice"));
+    }
+
+    #[test]
+    fn window_line_loads_saves_and_checks() {
+        let reg = Registry::new();
+        let s = load(
+            "noir-scene 1\nwindow title=\"Block Hop\" w=1280 h=720 fullscreen=true vsync=false\n",
+            &reg,
+            0,
+        )
+        .unwrap();
+        let want = WindowSettings {
+            title: "Block Hop".into(),
+            size: [1280, 720],
+            fullscreen: true,
+            vsync: false,
+        };
+        assert_eq!(s.window, want);
+        assert_eq!(load(&save(&s, &reg), &reg, 0).unwrap().window, want);
+        let plain = load("noir-scene 1\n", &reg, 0).unwrap();
+        assert_eq!(plain.window, WindowSettings::default());
+        assert!(!save(&plain, &reg).contains("window"));
+        for bad in ["w=10", "h=1.5", "fullscreen=yes", "size=3", "title"] {
+            let e = load(&format!("noir-scene 1\nwindow {bad}\n"), &reg, 0).err();
+            assert!(e.is_some_and(|e| e.line == 2), "{bad}");
+        }
     }
 
     #[test]

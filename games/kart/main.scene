@@ -2,6 +2,7 @@ noir-scene 1
 # Loop: a kart racer. Drive three laps of the square track.
 # W/Up accelerates, S/Down brakes and reverses, A/D or Left/Right steer.
 # Pass the four gates in order (the posts mark them); grass slows you down.
+window title=Loop
 clear #8fc0e8
 bind left A Left
 bind right D Right

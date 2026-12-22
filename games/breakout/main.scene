@@ -1,5 +1,6 @@
 noir-scene 1
 # Breakout: clear all 60 bricks. A/D or Left/Right move the paddle. 3 lives.
+window title=Breakout
 view 320 180
 clear #101018
 bind left A Left

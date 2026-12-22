@@ -13,7 +13,7 @@ use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{Icon, Window, WindowId};
+use winit::window::{Fullscreen, Icon, Window, WindowId};
 
 use crate::control::{self, Incoming};
 use crate::game::{Game, Session};
@@ -240,7 +240,7 @@ impl App<'_> {
         if let Some(gfx) = self.gfx.take_if(|g| g.gpu.is_lost()) {
             let frame = self.game.world.frame();
             println!("{{\"event\":\"gpu_lost\",\"frame\":{frame}}}");
-            match attach(gfx.window) {
+            match attach(gfx.window, self.game.content.window().vsync) {
                 Ok(new) => {
                     println!(
                         "{{\"event\":\"gpu_recovered\",\"frame\":{frame},\"adapter\":{}}}",
@@ -281,16 +281,35 @@ impl App<'_> {
     }
 
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx, String> {
+        let set = self.game.content.window();
         let attrs = Window::default_attributes()
-            .with_title("NoirEngine")
+            .with_title(&set.title)
             .with_window_icon(icon())
-            .with_inner_size(LogicalSize::new(960.0, 540.0));
+            .with_inner_size(LogicalSize::new(set.size[0], set.size[1]))
+            .with_fullscreen(set.fullscreen.then_some(Fullscreen::Borderless(None)));
         let window = Arc::new(
             event_loop
                 .create_window(attrs)
                 .map_err(|e| format!("cannot create a window: {e}. Use `--headless` instead."))?,
         );
-        attach(window)
+        let gfx = attach(window, set.vsync)?;
+        if std::env::var_os("NOIR_WINDOW_INFO").is_some() {
+            // Exam hook: what the window really opened with.
+            let w = &gfx.window;
+            let size = w.inner_size().to_logical::<f64>(w.scale_factor());
+            println!(
+                "{}",
+                serde_json::json!({
+                    "event": "window",
+                    "title": w.title(),
+                    "w": size.width.round(),
+                    "h": size.height.round(),
+                    "fullscreen": w.fullscreen().is_some(),
+                    "present": format!("{:?}", gfx.config.present_mode),
+                })
+            );
+        }
+        Ok(gfx)
     }
 
     fn exit_if_done(&self, event_loop: &ActiveEventLoop) {
@@ -300,8 +319,9 @@ impl App<'_> {
     }
 }
 
-/// A GPU, surface and renderer for `window`.
-fn attach(window: Arc<Window>) -> Result<Gfx, String> {
+/// A GPU, surface and renderer for `window`. Without `vsync` it presents
+/// as soon as a frame is drawn, where the GPU allows.
+fn attach(window: Arc<Window>, vsync: bool) -> Result<Gfx, String> {
     {
         // The fast single backend first; every backend only if it has no GPU (as on CI, where WARP is DX12).
         let (surface, gpu) = gpu_for(&window, noir_render::fast_instance())
@@ -312,19 +332,22 @@ fn attach(window: Arc<Window>) -> Result<Gfx, String> {
             .ok_or("the GPU adapter can't draw into this window. Update the graphics driver, or set WGPU_BACKEND to another backend.")?;
         // Fifo takes about 0.3 s to set up on Windows (Vulkan, NVIDIA); Mailbox about 0.02 s.
         // Mailbox doesn't wait for the display, so `pace` holds it to the display's rate.
+        let modes = surface.get_capabilities(&gpu.adapter).present_modes;
         let mailbox = wgpu::PresentMode::Mailbox;
-        let pace = surface
-            .get_capabilities(&gpu.adapter)
-            .present_modes
-            .contains(&mailbox)
-            .then(|| {
-                config.present_mode = mailbox;
-                let hz = window
-                    .current_monitor()
-                    .and_then(|m| m.refresh_rate_millihertz())
-                    .map_or(60.0, |mhz| f64::from(mhz) / 1000.0);
-                (Duration::from_secs_f64(1.0 / hz), Instant::now())
-            });
+        let unpaced = [wgpu::PresentMode::Immediate, mailbox]
+            .into_iter()
+            .find(|m| !vsync && modes.contains(m));
+        if let Some(m) = unpaced {
+            config.present_mode = m;
+        }
+        let pace = (unpaced.is_none() && modes.contains(&mailbox)).then(|| {
+            config.present_mode = mailbox;
+            let hz = window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+                .map_or(60.0, |mhz| f64::from(mhz) / 1000.0);
+            (Duration::from_secs_f64(1.0 / hz), Instant::now())
+        });
         surface.configure(&gpu.device, &config);
         let renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
         Ok(Gfx {

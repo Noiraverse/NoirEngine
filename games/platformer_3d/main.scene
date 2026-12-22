@@ -3,6 +3,7 @@ noir-scene 1
 # A/D or Left/Right move along X, W/S or Up/Down along Z, Space jumps.
 # Falling off sends you back to the start. Every block is level data:
 # a [name] with Transform, a cube Mesh and Block, sized by `scale`.
+window title="Block Hop"
 clear #1a1830
 bind left A Left
 bind right D Right
