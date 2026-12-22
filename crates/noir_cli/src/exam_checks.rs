@@ -5180,7 +5180,7 @@ fn android_run(ctx: &Ctx) -> Outcome {
             continue;
         }
         adb_out(&["logcat", "-c"]);
-        let package = format!("com.kynthesis.noir.{name}");
+        let package = format!("noirengine.game.{name}");
         let activity = format!("{package}/android.app.NativeActivity");
         adb_out(&["shell", "am", "start", "-S", "-n", &activity]);
         let marker = format!("frame {FRAMES} hash ");

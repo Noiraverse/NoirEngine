@@ -4,10 +4,10 @@ module(name = "noir_rattle")
 
 bazel_dep(name = "rattle")
 
-# Where the Rattle checkout is built. Change it if yours is elsewhere.
+# Set this to the `rattle` folder inside your Rattle checkout.
 local_path_override(
     module_name = "rattle",
-    path = "/home/noir/ref/rattle/rattle",
+    path = "/path/to/rattle/rattle",
 )
 
 bazel_dep(name = "rules_cc", version = "0.2.18")

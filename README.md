@@ -12,17 +12,27 @@ An open-source, AI-first game engine for 2D and 3D. No editor: games are written
 
 ## Quick start
 
-Requires a recent stable Rust toolchain. On Debian or Ubuntu, install the sound and gamepad headers first, or the build stops:
+You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Debian or Ubuntu, install the sound and gamepad headers first, or the build stops:
 
 ```sh
 sudo apt install pkg-config libasound2-dev libudev-dev
 ```
 
+Get the engine and install the `noir` command:
+
 ```sh
-cargo run -p noir_cli -- run --seed 42
+git clone https://github.com/kynthesis/NoirEngine
+cd NoirEngine
+cargo install --locked --path crates/noir_cli
 ```
 
-This opens a window and plays the built-in sample: colored boxes bouncing around at a fixed 60 Hz. Press R to reverse them, S to spawn one and D to despawn one. Esc quits. Add `--record run.txt` to save what you pressed as a replay.
+Keep the folder, because new games build against it. If you move it, run the install again. Then play the built-in sample:
+
+```sh
+noir run --seed 42
+```
+
+This opens a window with colored boxes bouncing around at a fixed 60 Hz. Press R to reverse them, S to spawn one and D to despawn one. Esc quits. Add `--record run.txt` to save what you pressed as a replay.
 
 Without a window:
 
@@ -200,7 +210,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | scenes | 3/3 | save and load round trip, prefab includes with field overrides, and mid-play save games |
 | agent | 6/6 | the MCP server, golden screenshots for every exam game, docs on every public API item, and what a game costs an agent: game size, API guide size, rebuild time (see [docs/agent-cost.md](docs/agent-cost.md)) |
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
-| platform | 4/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; and `noir export` for all three. Linux (waiting on the ALSA headers in WSL) and macOS to come |
+| platform | 4/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; and `noir export` for all three. full exam runs on Linux and macOS to come |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
 | prod | 2/4 | a [changelog](CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`; a stability policy and a docs site to come |
 

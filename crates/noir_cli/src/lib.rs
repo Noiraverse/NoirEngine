@@ -1062,7 +1062,7 @@ noir_core = {{ path = "{core}" }}
 noir_physics = {{ path = "{physics}" }}
 
 [package.metadata.android]
-package = "com.kynthesis.noir.{name}"
+package = "noirengine.game.{name}"
 apk_name = "{name}"
 assets = "assets"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]

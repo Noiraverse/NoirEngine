@@ -14,7 +14,7 @@ be judged by whether the next game costs less.
 
 ## Per game
 
-Lines count non-blank lines in the game's `src/`. Token counts are my
+Lines count non-blank lines in the game's `src/`. Token counts are
 estimates of what the agent read and wrote, not measured numbers.
 
 | Game | Version | Lines of Rust | Scene lines | Build and run rounds | First build | Rebuild | Time from `noir new` to a passing exam item | Tokens (estimate) |
@@ -33,7 +33,7 @@ estimates of what the agent read and wrote, not measured numbers.
 
 Breakout cost about half of Pong. The arcade pieces covered the ball, paddle, bricks, score, lives and game over, so its code is only no gravity and the brick wall. Its bot used the new `watch` field on `step`, one request per frame, and cleared the wall in 2 seconds. Pong's bot, at three requests per frame, took minutes.
 
-Flappy was the first game built with a token tool switched on (TokenEconomizer, see below). None of the arcade pieces fit a gravity game, so its code does the flap, the pipes, scoring and the crash itself, which is why it has more lines than Breakout. Most of the time went into the bot, not the game: the control channel's `query` only reads `Position` and `Velocity`, so the bot read the full state dump every frame to find the next gap, and it took four tries to aim at the nearest pipe instead of the first one in entity order.
+None of the arcade pieces fit Flappy's gravity, so its code does the flap, the pipes, scoring and the crash itself, which is why it has more lines than Breakout. Most of the time went into the bot, not the game: the control channel's `query` only reads `Position` and `Velocity`, so the bot read the full state dump every frame to find the next gap, and it took four tries to aim at the nearest pipe instead of the first one in entity order.
 
 Runner reused Flappy's shape almost line for line: a component on the player, obstacles spawned from code, a hand-written box test and a restart. Most of that time went into the bot. Its first version let go of the thrust too late and overshot, so it now predicts where the player would stop. The two games now share about 40 lines (restart, score text, box test and scrolling obstacles), which makes a "scroller" arcade piece the next saving for this kind of game.
 
@@ -51,15 +51,7 @@ Drift came in at 203 lines, just over the bar. Four games ended the same way, st
 
 Climb's level is all scene data: each platform, spike strip and the flag is a box tagged `Solid`, `Spike` or `Goal`, so changing the level needs no rebuild. The game code is the player's run, jump and box collision, including coyote time and a jump buffer. The bot took four runs, all spent on its route, not the game. The one game bug it found was a float rounding error that let the player snag on a platform it was resting under, fixed with a 0.01 margin.
 
-Comparing Flappy with Breakout is rough at best, since they are different games. Flappy cost a little less, but that comes from a small game and a session that had already read the API guide, not from the tool.
-
-## Token tools
-
-Each tool gets one game, and stays only if it helps.
-
-| Tool | Game | What it did |
-|---|---|---|
-| TokenEconomizer | Flappy, Runner, Swarm, Crossing, Drift, Climb | Nothing measurable yet. It records a tool catalog and learns facts from finished sessions, and it needs about three before it changes anything, so the first session runs as if it weren't there. Its first `toolprune refresh-catalog` also failed until the Claude CLI's folder was put on PATH. |
+Comparing Flappy with Breakout is rough at best, since they are different games. Flappy cost a little less, but that comes from a small game and a session that had already read the API guide.
 
 Where Pong's cost went:
 

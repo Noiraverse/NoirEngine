@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.103
+
+Anyone can install the engine from the README. The quick start now covers getting the code, installing the `noir` command and playing the sample. Notes about the development PC and its tools are gone from the docs, and the Rattle build asks for your own checkout path. Android exports use the package name `noirengine.game.NAME` instead of one with the maintainer's name, so an exported game installs as a new app beside an older export.
+
 ## v0.0.102
 
 Scene paths follow the same rules on every OS. On Linux and macOS, `..\secret.txt`, `C:/Windows/x.png` and `\\server\share` used to pass the check, because there a backslash isn't a separator and a drive letter is just part of a name. A game folder moves between machines, so the check now treats `\` as a separator and refuses any `:` everywhere. The two `noir_cli` tests that failed on Linux pass again.
@@ -402,11 +406,11 @@ Update project description in README.
 
 ## v0.0.3
 
-Require humanizer for reader-facing text.
+Set writing rules for the docs.
 
 ## v0.0.2
 
-Add project tooling plugins and the graphify setup.
+Add project tooling.
 
 ## v0.0.1
 

@@ -18,7 +18,7 @@ Cargo never reads this folder. `cargo build` and `cargo test` work the same with
 
 ## Results
 
-Median of three runs on the 16-thread dev PC, Rust at `-c opt` and Rattle at O3 with whole-program optimization:
+Median of three runs on a 16-thread Windows PC with WSL, Rust at `-c opt` and Rattle at O3 with whole-program optimization:
 
 | Test | Rust | Rattle |
 |---|---|---|
@@ -34,7 +34,7 @@ Writing it took four compile rounds. Rattle caught one real difference on the fi
 
 ## Running it
 
-Rattle runs only on x86-64 Linux, so on Windows use WSL. You need the Rattle compiler, built from a checkout of its repository. Set the path to yours in `MODULE.bazel`. A fresh bootstrap took 5 hours on this PC, with WSL's memory raised to 28 GB in `.wslconfig`. This Ubuntu ships uutils coreutils, so the build ran with the GNU tools first on `PATH`.
+Rattle runs only on x86-64 Linux, so on Windows use WSL. You need the Rattle compiler, built from a checkout of its repository. Set the path to yours in `MODULE.bazel`. Building the compiler the first time took 5 hours on a 16-thread PC, with WSL's memory raised to 28 GB in `.wslconfig`. If your Linux ships uutils coreutils, put the GNU tools first on `PATH`.
 
 ```sh
 cd rattle
