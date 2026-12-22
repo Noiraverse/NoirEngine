@@ -489,13 +489,14 @@ fn export_with_assets(game: &std::path::Path, noir: &std::path::Path) -> Result<
         std::fs::write(dir.join("Cargo.toml"), toml)?;
         std::fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
         let mut files = Vec::new();
-        crate::copy_tree(game, &dir, std::path::Path::new(""), &mut files)?;
+        crate::copy_tree(game, &dir, std::path::Path::new(""), &mut files, true)?;
         std::fs::create_dir_all(dir.join("src"))?;
         crate::copy_tree(
             &game.join("src"),
             &dir.join("src"),
             std::path::Path::new(""),
             &mut files,
+            false,
         )?;
         for a in assets {
             std::fs::create_dir_all(dir.join(a).parent().unwrap_or(&dir))?;
@@ -5884,6 +5885,215 @@ pub fn examples(ctx: &Ctx, _: &str) -> Outcome {
         dirs.len(),
         used.len(),
         names.len()
+    );
+    if problems.is_empty() {
+        pass(metric)
+    } else {
+        fail(metric, problems.join("; "))
+    }
+}
+
+/// The fenced code blocks of a Markdown page, as (language, text).
+fn code_blocks(page: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut open: Option<(String, String)> = None;
+    for line in page.lines() {
+        match (open.as_mut(), line.strip_prefix("```")) {
+            (None, Some(lang)) => open = Some((lang.trim().to_string(), String::new())),
+            (Some(_), Some(_)) => out.extend(open.take()),
+            (Some((_, text)), None) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+            (None, None) => {}
+        }
+    }
+    out
+}
+
+/// Whether `word` appears in `text` as a whole word.
+fn names_word(text: &str, word: &str) -> bool {
+    let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    text.match_indices(word).any(|(i, _)| {
+        !ident(text[..i].chars().next_back()) && !ident(text[i + word.len()..].chars().next())
+    })
+}
+
+/// The names `noir_core::prelude` brings in, read from its source.
+fn prelude_names(root: &Path) -> Vec<String> {
+    let src = std::fs::read_to_string(root.join("crates/noir_core/src/lib.rs")).unwrap_or_default();
+    let block = src
+        .split_once("pub mod prelude {")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .map_or("", |(b, _)| b);
+    block
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("pub use "))
+        .flat_map(|l| {
+            let l = l.trim_end_matches(';');
+            let list = match l.split_once('{') {
+                Some((_, inner)) => inner.trim_end_matches('}').to_string(),
+                None => l.rsplit("::").next().unwrap_or("").to_string(),
+            };
+            list.split(',')
+                .map(|n| n.trim().rsplit("::").next().unwrap_or("").to_string())
+                .filter(|n| !n.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Builds every Rust example in `docs/` as one crate against the engine,
+/// and returns the first errors if it doesn't compile.
+fn compile_examples(root: &Path, code: &str) -> Result<(), String> {
+    let io = |e: std::io::Error| format!("cannot set up the docs examples crate: {e}");
+    let dir = temp("docs-examples");
+    let root = root.canonicalize().map_err(io)?;
+    let crates = root.join("crates").to_string_lossy().replace('\\', "/");
+    // Windows canonical paths start with \\?\, which Cargo can't read.
+    let crates = crates.strip_prefix("//?/").unwrap_or(&crates).to_string();
+    let toml = format!(
+        "[package]\nname = \"docs-examples\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n\
+         [dependencies]\nnoir_core = {{ path = \"{crates}/noir_core\" }}\n\
+         noir_physics = {{ path = \"{crates}/noir_physics\" }}\n\
+         noir_cli = {{ path = \"{crates}/noir_cli\" }}\n\n[workspace]\n"
+    );
+    (|| {
+        std::fs::create_dir_all(dir.join("src"))?;
+        std::fs::write(dir.join("Cargo.toml"), toml)?;
+        std::fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+        std::fs::write(dir.join("src/main.rs"), format!("{code}\nfn main() {{}}\n"))
+    })()
+    .map_err(io)?;
+    let out = Command::new("cargo")
+        .args(["check", "--quiet", "--message-format", "short"])
+        .current_dir(&dir)
+        .env("CARGO_TARGET_DIR", root.join("target"))
+        .output()
+        .map_err(|e| format!("cannot run cargo: {e}"))?;
+    let _ = std::fs::remove_dir_all(&dir);
+    if out.status.success() {
+        return Ok(());
+    }
+    let errors: Vec<String> = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter(|l| l.contains("error"))
+        .take(3)
+        .map(|l| l.rsplit("src/main.rs").next().unwrap_or(l).to_string())
+        .collect();
+    Err(format!(
+        "the Rust examples don't compile: {}",
+        errors.join(" | ")
+    ))
+}
+
+/// What an agent reads in `docs/` works as written: every scene and replay
+/// example loads, every Rust example compiles against the engine, every
+/// scene component, control command and prelude item is named somewhere,
+/// and docs/README.md links every page.
+pub fn agent_docs_pages(ctx: &Ctx, _: &str) -> Outcome {
+    let root = match ctx.games.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let Ok(dir) = std::fs::read_dir(root.join("docs")) else {
+        return fail("", "no docs/ folder");
+    };
+    let mut pages: Vec<(String, String)> = dir
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+        .filter_map(|e| {
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            Some((e.file_name().to_string_lossy().into_owned(), text))
+        })
+        .collect();
+    pages.sort();
+    let reg = crate::game::registry();
+    let mut problems = Vec::new();
+    let (mut files, mut snippets, mut rust) = (0, 0, String::new());
+    for (name, text) in &pages {
+        let mut module = String::new();
+        for (i, (lang, code)) in code_blocks(text).into_iter().enumerate() {
+            if code.starts_with("noir-scene") {
+                files += 1;
+                let include = |_: &str| Ok("noir-scene 1\n[part]\nPosition\n".to_string());
+                if let Err(e) = scene::load_with(&code, &reg, 1, &include) {
+                    problems.push(format!("{name}: a scene example doesn't load: {e}"));
+                }
+            } else if code.starts_with("noir-replay") {
+                files += 1;
+                if let Err(e) = Replay::parse(&code) {
+                    problems.push(format!("{name}: a replay example doesn't load: {e}"));
+                }
+            } else if lang == "rust" {
+                snippets += 1;
+                let starts = [
+                    "fn ",
+                    "use ",
+                    "struct ",
+                    "scene_component!",
+                    "impl ",
+                    "const ",
+                    "#[",
+                ];
+                let items = code
+                    .lines()
+                    .any(|l| starts.iter().any(|s| l.starts_with(s)));
+                if items && !code.lines().any(|l| l.starts_with("let ")) {
+                    module += &code;
+                } else {
+                    // Statements, as in a system: give them a `world`.
+                    module += &format!("fn example_{i}(world: &mut World) {{\n{code}}}\n");
+                }
+            }
+        }
+        if !module.is_empty() {
+            let m = name.trim_end_matches(".md").replace('-', "_");
+            rust += &format!(
+                "#[allow(unused, dead_code, clippy::all)]\nmod {m} {{\nuse noir_core::prelude::*;\n{module}}}\n"
+            );
+        }
+    }
+    let all: String = pages.iter().map(|(_, t)| t.as_str()).collect();
+    let mut wanted: Vec<String> = reg.names().iter().map(|n| n.to_string()).collect();
+    // A control command counts when a page shows it in a request or in backticks.
+    wanted.extend(
+        crate::game::CONTROL_COMMANDS
+            .iter()
+            .filter(|c| !all.contains(&format!("\"cmd\":\"{c}\"")))
+            .map(|c| format!("`{c}`")),
+    );
+    wanted.extend(prelude_names(root));
+    let unnamed: Vec<&String> = wanted
+        .iter()
+        .filter(|w| {
+            if w.starts_with('`') {
+                !all.contains(w.as_str())
+            } else {
+                !names_word(&all, w)
+            }
+        })
+        .collect();
+    if !unnamed.is_empty() {
+        let list: Vec<&str> = unnamed.iter().map(|s| s.as_str()).collect();
+        problems.push(format!("docs/ never names: {}", list.join(", ")));
+    }
+    let index = pages
+        .iter()
+        .find(|(n, _)| n == "README.md")
+        .map_or("", |(_, t)| t.as_str());
+    for (name, _) in pages.iter().filter(|(n, _)| n != "README.md") {
+        if !index.contains(&format!("]({name}")) {
+            problems.push(format!("docs/README.md doesn't link {name}"));
+        }
+    }
+    if let Err(e) = compile_examples(root, &rust) {
+        problems.push(e);
+    }
+    let metric = format!(
+        "{} pages: {files} scene and replay examples load, {snippets} Rust examples compile, {} names covered",
+        pages.len(),
+        wanted.len()
     );
     if problems.is_empty() {
         pass(metric)

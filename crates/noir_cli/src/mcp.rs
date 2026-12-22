@@ -430,9 +430,9 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "noir_query",
-            "List entities that have a component (Position or Velocity) with its values.",
+            "List the entities that have a component, such as Position, Text or a game's own, with its fields and each entity's scene id.",
             &json!({
-                "type": "object", "properties": { "component": { "type": "string", "enum": ["Position", "Velocity"] } }, "required": ["component"]
+                "type": "object", "properties": { "component": { "type": "string" } }, "required": ["component"]
             }),
         ),
         tool(

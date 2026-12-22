@@ -1,0 +1,91 @@
+# World and Rust API
+
+A game's systems work on the `World`: its entities, their components, resources and the random number generator. `use noir_core::prelude::*;` brings in `World`, `Entity`, the built-in components, `find` and `set_text`. Everything else on this page is a method on `World` or comes from the path given.
+
+## Entities and components
+
+| Call | What it does |
+|---|---|
+| `world.spawn() -> Entity` | A new entity with no components. |
+| `world.insert(e, Position { x: 1.0, y: 2.0 })` | Adds a component, or replaces the one `e` has. Panics if `e` was despawned. |
+| `world.get::<T>(e) -> Option<&T>` | `e`'s component, if it has one. |
+| `world.get_mut::<T>(e) -> Option<&mut T>` | The same, to change it. |
+| `world.remove::<T>(e) -> Option<T>` | Takes a component off. |
+| `world.despawn(e) -> bool` | Removes the entity and all its components. Old handles to it stop working. |
+| `world.is_alive(e) -> bool` | Whether `e` is still there. |
+| `world.entities_with::<T>() -> Vec<Entity>` | Entities that have a `T`, sorted. Collect first, then change things freely. |
+| `world.query::<T>() -> Vec<(Entity, &T)>` | Every entity with a `T` and its value, sorted. |
+| `world.join_mut::<A, B>(\|e, a, b\| ...)` | Every entity with both, `B` mutable. The fast path; storage order. |
+| `world.join::<A, B>(\|e, a, b\| ...)` | Every entity with an `A`, and its `B` as an `Option`. Read-only; storage order. |
+| `find(world, "ball") -> Option<Entity>` | The entity with that scene id. |
+| `set_text(world, "score", "SCORE 3")` | Sets the `Text` of the entity with that scene id. |
+
+`join_mut` is about 25 times faster than looking up each entity, but it visits entities in storage order. When one entity's update reads another's, or the order changes the result, use `entities_with` with `get` and `get_mut` so every run gives the same state hash:
+
+```rust
+use noir_core::prelude::*;
+
+fn drift(world: &mut World) {
+    world.join_mut::<Velocity, Position>(|_entity, v, p| {
+        p.x += v.x / 60.0;
+    });
+}
+
+fn fall(world: &mut World) {
+    for e in world.entities_with::<Velocity>() {
+        if let Some(v) = world.get_mut::<Velocity>(e) {
+            v.y += 10.0;
+        }
+    }
+}
+```
+
+## Changes that wait
+
+`world.defer(|w| { ... })` queues a change, and `world.defer_despawn(e)` queues a despawn. The schedule applies the queue after every system, in the order it was queued, so a system can spawn or despawn while it walks a list without changing that list.
+
+## Resources
+
+A resource is one value of a type, outside any entity: `world.insert_resource(noir_physics::Gravity([0.0, 0.0]))`, `world.resource::<T>()`, `world.resource_mut::<T>()` and `world.remove_resource::<T>()`. Resources aren't in the state hash or `--dump`, so keep what decides the game in components. `noir_core::input::Input` and `noir_physics::Contacts` are resources the engine sets every frame.
+
+## Frames and random numbers
+
+`world.frame()` is the number of frames run so far, and `world.seed()` is the seed the world started with (`--seed`, 0 by default). Every frame is one fixed step of `FIXED_DT` seconds (1/60), so a speed in units per second moves `speed * FIXED_DT` a frame.
+
+For angles and distances in game code, use `math::sin`, `math::cos`, `math::atan2` and `math::hypot` from the prelude instead of `f32::sin` and the rest. They give the same bits on Windows, Linux and macOS, so a replay recorded on one plays the same on the others.
+
+`world.rng` is the world's random number generator, a seeded `noir_core::Rng`. Use it instead of any other source of randomness, because replays and the state hash depend on it: the same seed and inputs give the same numbers on every machine. `world.rng.next_f32()` is in `[0, 1)`, `world.rng.range_f32(min, max)` is in `[min, max)`, and `world.rng.next_u32()` is any `u32`. Its state is in the state hash and in save games.
+
+```rust
+use noir_core::prelude::*;
+
+fn scatter(world: &mut World) {
+    let e = world.spawn();
+    let x = world.rng.range_f32(0.0, 320.0);
+    world.insert(e, Position { x, y: 0.0 });
+}
+```
+
+## Loading and saving scenes
+
+```rust
+use noir_core::scene::{self, Registry};
+
+fn load(text: &str) -> Result<(), noir_core::scene::SceneError> {
+    let mut reg = Registry::new(); // built-ins; reg.register::<MyComp>() adds yours
+    noir_physics::register(&mut reg); // Body, Collider, Joint and the 3D collider
+    let mut s = scene::load(text, &reg, 7)?; // errors look like "line 3: unknown component ..."
+    let _ball = scene::find(&s.world, "ball");
+    let mut schedule = noir_core::Schedule::new();
+    schedule.add_system("motion", noir_physics::motion);
+    schedule.add_system("physics", noir_physics::step);
+    schedule.run_frames(&mut s.world, 60);
+    let _text_again = scene::save(&s, &reg); // loads back to the same world
+    let _snapshot = scene::save_game(&s, &reg); // mid-play save; scene::load continues it exactly
+    Ok(())
+}
+```
+
+`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
+
+A custom component is usually declared with `scene_component!` (see [api.md](api.md#game-crates)). By hand, it implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`); `crates/noir_core/src/components.rs` has examples.

@@ -37,9 +37,4 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "A written API stability policy and semver from 1.0",
         "the policy",
     ),
-    (
-        "prod.docs_site",
-        "A published documentation site",
-        "a docs site (after the repo goes public)",
-    ),
 ];

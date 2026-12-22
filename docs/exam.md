@@ -27,7 +27,7 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 - **stability**: 20,000 randomly mutated scene and replay files must produce errors, never a panic. Planned: a one-hour soak run (run separately, too long for every exam) and recovery from GPU loss.
 - **platform**: the item for the operating system the exam runs on passes. Linux and macOS pass when the exam runs there, or when CI passed that OS for the commit that's checked out. CI runs them without a window, so the windowed and GPU checks run only on Windows. Web and Android need their builds. Export needs a packaging command.
 - **games**: each game is a crate in `games/<name>`, started with `noir new` and played through the control channel or MCP, the way an agent would build it. The exam builds it, plays its `exam.replay` headless, and passes when the replay's checkpoints match and every line of `exam.goal` is in the final state. Golden screenshots come next. The 2D list follows the 20 Games Challenge. The 3D games come after the 3D renderer.
-- **prod**: what people need before they bet a project on the engine: a stability policy and semver from 1.0, a changelog, a runnable example per feature, and a docs site.
+- **prod**: what people need before they bet a project on the engine: a stability policy and semver from 1.0, a changelog, a runnable example per feature, and docs that work as written. An agent reads the docs in the repository, so the exam checks their examples rather than a published site.
 
 ## Items
 
@@ -213,4 +213,4 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `prod.semver` | A written API stability policy and semver from 1.0 | not built |
 | `prod.changelog` | A changelog entry for every release | pass (every `vX.Y.Z:` commit in the git history has a `## vX.Y.Z` entry in CHANGELOG.md) |
 | `prod.examples` | A runnable example for every feature | pass (13 scenes in `examples/` use all 39 built-in components, and each runs 120 frames headless) |
-| `prod.docs_site` | A published documentation site | not built |
+| `prod.agent_docs` | The docs work as written: every scene and replay example loads, every Rust example compiles, every component, control command and prelude item is named, and docs/README.md links every page | pass (13 pages, 3 scene and replay examples, 6 Rust examples built as one crate against the engine) |

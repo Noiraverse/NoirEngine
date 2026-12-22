@@ -7,8 +7,8 @@ This is the short version. Everything here is checked by tests in the repository
 | Command | What it does |
 |---|---|
 | `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
-| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game and copies its executable, `main.scene` and `sounds/` into `DIR` (default `GAME/dist`). `--web` and `--android` build the game's code into the browser player or an APK instead. |
-| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in while the game keeps running. |
+| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game into `DIR` (default `GAME/dist`): its executable and every file and folder beside `main.scene` (scenes, images, sounds, fonts, models, levels). It leaves out the build (`src`, `target`, `Cargo.*`), `tests/`, `scripts/`, `tools/`, `golden/`, dotfiles, and anywhere in the tree replays, exam goals, `.rs`, `.md` and script files. `--web` and `--android` build the game's code into the browser player or an APK instead. |
+| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in while the game keeps running. For a game crate it plays the scene without the game's Rust code, and says so; play the whole game with `cargo run --release -- run` in its folder. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
@@ -22,10 +22,12 @@ Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay 
 
 ```text
 noir-scene 1
-view 320 180          # visible area in world units (default 320 180)
-clear #101018         # background color
+# the visible area in world units (default 320 180), then the background color
+view 320 180
+clear #101018
 
-[paddle_left]         # entity id: a-z, 0-9 and _, unique in the file
+# an entity id: a-z, 0-9 and _, unique in the file
+[paddle_left]
 Position x=12 y=90
 Sprite w=4 h=28 color=#ffffff
 ```
@@ -34,7 +36,7 @@ Sprite w=4 h=28 color=#ffffff
 - Each line under an id is one component: its name, then `key=value` fields. Fields you leave out take their default. Unknown components or fields are errors.
 - Entities spawn in file order, so the same file always gives the same state hash.
 - World y grows downward, and (0,0) is the top-left of the view.
-- Lines starting with `#` are comments.
+- Lines starting with `#` are comments. A `#` later in a line is part of the value, as in `color=#ffffff`, so a comment can't follow a setting or component on its line.
 - Every file a scene names (images, models, fonts, tilemaps, includes, and the files inside a `.gltf`) must be inside the scene's folder: a relative path with no `..`, drive or leading `/`. Anything else is an error when the scene loads, so a downloaded scene can't read other files on the disk.
 - `include enemy.scene`, as an entity's first line, copies the first entity of that file (a prefab). Component lines after it override only the fields they name: `Sprite color=#00ff00` keeps the prefab's size. Prefabs can include prefabs. Paths are relative to the scene, `noir export` copies every top-level `.scene` file, and saving a prefab reloads the scenes that include it.
 
@@ -129,6 +131,9 @@ fn main() -> std::process::ExitCode {
         .late_system("goals", goals)   // after physics: sees this frame's contacts
         .run()
 }
+
+fn serve(world: &mut World) {}
+fn goals(world: &mut World) {}
 ```
 
 Start game files with `use noir_core::prelude::*;`. It brings in `World`, `Entity`, the built-in components, `Input`, `Move`, `find`, `set_text` (sets the text of the entity with a scene id), `play` and `scene_component!`.
@@ -144,45 +149,12 @@ scene_component! {
 
 A scene then writes `Score` or `Score left=2`, saving writes every field back, and an unknown field or a bad value is an error with its line number. Register it with `.component::<Score>()`.
 
-The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To hand a game to someone, `noir export GAME` puts the executable, `main.scene` and `sounds/` in one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
+The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To hand a game to someone, `noir export GAME` puts the executable, its scenes and its assets in one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
 
 A game inside the engine's `games/` folder joins the engine workspace and shares its build cache, so the first build takes seconds. A game anywhere else is its own workspace and points at the engine checkout that made it; its first build compiles the engine too.
 
 For `noir exam`, a game in `games/NAME` adds two files. `exam.replay` is a recording that plays the game to its goal, with checkpoints. `exam.goal` lists lines that must appear in the final `--dump`, such as `Score side=left value=3`. The exam builds the game, plays the replay headless, and passes when the checkpoints match and every goal line is there.
 
-## Rust API (`noir_core`)
+## World
 
-```rust
-use noir_core::scene::{self, Registry, SceneComponent};
-
-let mut reg = Registry::new();              // built-ins; reg.register::<MyComp>() adds yours
-noir_physics::register(&mut reg);           // Body and Collider
-let mut s = scene::load(&text, &reg, seed)?; // errors look like "line 3: unknown component ..."
-let ball = scene::find(&s.world, "ball").unwrap();
-let mut schedule = noir_core::Schedule::new();
-schedule.add_system("motion", noir_physics::motion);
-schedule.add_system("physics", noir_physics::step);
-schedule.run_frames(&mut s.world, 60);
-let text_again = scene::save(&s, &reg);     // loads back to the same world
-let snapshot = scene::save_game(&s, &reg);  // mid-play save; scene::load continues it exactly
-```
-
-`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
-
-A custom component implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`). See `crates/noir_core/src/components.rs` for examples.
-
-A system is a `fn(&mut World)`. For an update that touches each entity on its own, use `join_mut`. It runs over the packed arrays and is about 25 times faster than looking up each entity:
-
-```rust
-fn drift(world: &mut World) {
-    world.join_mut::<Velocity, Position>(|_entity, v, p| {
-        p.x += v.x / 60.0;
-    });
-}
-```
-
-`join_mut` visits entities in storage order. When one entity's update reads another's, or the order changes the result, use `world.entities_with::<T>()` (sorted) with `get` and `get_mut` instead.
-
-## Not yet
-
-These are on the exam's to-do list: OGG files, rotated sprites, ready-made Ball and ScoreZone components.
+A system is a `fn(&mut World)`. `world.spawn()`, `insert(e, c)`, `get::<T>(e)`, `get_mut`, `remove`, `despawn(e)`, `entities_with::<T>()` (sorted), `query::<T>()`, `join_mut::<A, B>(|e, a, b| ...)` (fast, storage order), `defer(|w| ...)`, resources and `world.rng`, the seeded random generator every game must use, are in [api-world.md](api-world.md), with loading and saving scenes from Rust.

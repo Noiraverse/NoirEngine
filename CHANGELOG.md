@@ -2,6 +2,20 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.130
+
+Twelve agents each built a game from the docs at v0.0.120. All 12 games worked, and the agents reported where the docs led them wrong. This release fixes those places, and a new exam item keeps the docs honest.
+
+- The example scene in `docs/api.md` loads. Its comments were at the ends of lines, which scene files don't allow, and the docs now say so (TEST-5).
+- A new page, [api-world.md](docs/api-world.md), lists the `World` calls with their signatures: spawning, components, queries, deferred changes and resources. It also covers `world.rng`, `FIXED_DT`, the cross-platform `math` functions, and loading and saving scenes from Rust. `docs/api.md` is shorter and links to it. Its "Not yet" list is gone, because Ogg sounds and rotated sprites both work.
+- The control channel's `query` reads any component a scene can use, built-in or the game's own. The reply gives each entity's scene `id` and its fields as a scene file names them (CRITIC-10). `press` in the guide lists the real key names, not only the sample's.
+- `noir run --scene` on a game crate says that it plays the scene without the game's Rust code. If the scene uses the game's own components, the error names `cargo run --release -- run` (NEW-7). `noir new` and the README now show that command for playing a new game.
+- `noir export` leaves development files behind: `tests/`, `scripts/` and `tools/` at the top, and replays, exam goals, `.rs`, `.md` and script files anywhere. The docs list what an export holds.
+- The README puts the Linux packages in the first line of the install commands. On Linux, `noir new` prints the `apt` line when they're missing.
+- `prod.agent_docs` replaces `prod.docs_site` in the exam. It passes when every scene and replay example in `docs/` loads, every Rust example compiles against the engine, every scene component, control command and prelude item is named, and `docs/README.md` links every page. It failed on the docs before these fixes. The exam is at 96 of 97.
+- Known issues: the lines for the api.md example and for `Angle` (fixed in v0.0.127) are gone. New lines say that game code can't push a 3D body yet, and that `watch` returns only position and velocity.
+- `docs/godot-comparison.md`, a page that only pointed to `engine-comparison.md`, is removed.
+
 ## v0.0.129
 
 Fixes for the `noir` commands. State hashes and replays don't change.

@@ -453,6 +453,17 @@ impl Registry {
         self
     }
 
+    /// The fields of `e`'s component called `name`, as a scene file writes
+    /// them, or `None` if it has none.
+    pub fn fields(
+        &self,
+        world: &World,
+        e: Entity,
+        name: &str,
+    ) -> Option<Vec<(&'static str, String)>> {
+        (self.entries.iter().find(|x| x.name == name)?.write)(world, e)
+    }
+
     /// Every registered component name, in registration order.
     pub fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.name).collect()

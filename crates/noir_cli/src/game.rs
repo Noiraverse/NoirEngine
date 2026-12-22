@@ -80,6 +80,32 @@ pub fn shots_dir() -> PathBuf {
 /// Where a player's rebound keys are saved, beside the scene.
 pub const BINDINGS_FILE: &str = "bindings.txt";
 
+/// Why a scene in `dir` plays without its game's code, when `dir` is a game
+/// crate other than the one running (NEW-7).
+fn other_game(dir: &Path) -> Option<String> {
+    if !dir.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let real = |p: &Path| p.canonicalize().ok();
+    let running = crate::game_def()
+        .scene
+        .as_deref()
+        .and_then(Path::parent)
+        .and_then(real);
+    if running.is_some() && running == real(dir) {
+        return None;
+    }
+    let shown = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    Some(format!(
+        "`{}` is a game crate. `noir run --scene` plays only its scene, without the game's Rust code; to play the whole game, run `cargo run --release -- run` in that folder.",
+        shown.display()
+    ))
+}
+
 pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     let path = if path.is_dir() {
         path.join("main.scene")
@@ -101,8 +127,22 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         std::fs::read_to_string(&file)
             .map_err(|e| format!("cannot read it next to the scene ({e})"))
     };
-    let mut s = scene::load_with(&text, &registry(), seed, &include)
-        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
+    let other = other_game(dir);
+    let mut s = scene::load_with(&text, &registry(), seed, &include).map_err(|e| {
+        match other
+            .as_deref()
+            .filter(|_| e.to_string().contains("unknown component"))
+        {
+            Some(why) => format!("scene `{}`, {e} {why}", path.display()),
+            None => format!("scene `{}`, {e}", path.display()),
+        }
+    })?;
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Some(why) = other
+        && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        eprintln!("note: {why}");
+    }
     if !noir_core::ui::widgets(&s.world).is_empty() {
         for (action, keys) in noir_core::ui::DEFAULT_BINDS {
             if !s.binds.iter().any(|(a, _)| a == action) {
@@ -852,21 +892,37 @@ impl<'a> Game<'a> {
                 Ok(v)
             }
             "query" => {
-                let entities: Vec<Value> = match req["component"].as_str() {
-                    Some("Position") => self
-                        .world
-                        .query::<Position>()
-                        .into_iter()
-                        .map(|(e, p)| json!({ "entity": e.to_string(), "x": p.x, "y": p.y }))
-                        .collect(),
-                    Some("Velocity") => self
-                        .world
-                        .query::<Velocity>()
-                        .into_iter()
-                        .map(|(e, v)| json!({ "entity": e.to_string(), "x": v.x, "y": v.y }))
-                        .collect(),
-                    _ => return Err("`query` needs `component`: Position or Velocity.".into()),
-                };
+                let reg = registry();
+                let names = reg.names();
+                let name = req["component"]
+                    .as_str()
+                    .filter(|n| names.contains(n))
+                    .ok_or_else(|| {
+                        format!("`query` needs `component`, one of: {}.", names.join(", "))
+                    })?;
+                // Fields as a scene file writes them, with numbers and booleans as JSON ones.
+                let entities: Vec<Value> = self
+                    .world
+                    .entities()
+                    .into_iter()
+                    .filter_map(|e| {
+                        let mut o = serde_json::Map::new();
+                        o.insert("entity".into(), json!(e.to_string()));
+                        if let Some(noir_core::components::Name(id)) = self.world.get(e) {
+                            o.insert("id".into(), json!(id));
+                        }
+                        for (k, v) in reg.fields(&self.world, e, name)? {
+                            let value = match (v.parse::<f64>(), v.as_str()) {
+                                (Ok(f), _) if f.is_finite() => json!(f),
+                                (_, "true") => json!(true),
+                                (_, "false") => json!(false),
+                                _ => json!(v),
+                            };
+                            o.insert(k.into(), value);
+                        }
+                        Some(Value::Object(o))
+                    })
+                    .collect();
                 Ok(json!({ "frame": frame, "entities": entities }))
             }
             "screenshot" => {
@@ -998,6 +1054,47 @@ mod tests {
         for (label, code) in KEYS {
             assert_eq!(parse_key(label).map(key_label), Ok(Some(label)), "{code:?}");
         }
+    }
+
+    #[test]
+    fn a_game_crates_scene_names_the_right_command() {
+        // NEW-7: `noir run --scene mygame` failed on the game's components with no hint.
+        let dir = std::env::temp_dir().join(format!("noir-other-game-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"mygame\"\n").unwrap();
+        std::fs::write(dir.join("main.scene"), "noir-scene 1\n[a]\nScore\n").unwrap();
+        let err = read_scene(&dir, 1).err().unwrap();
+        assert!(err.contains("cargo run --release -- run"), "{err}");
+        std::fs::write(dir.join("main.scene"), "noir-scene 1\n[a]\nPosition\n").unwrap();
+        assert!(read_scene(&dir, 1).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn query_returns_any_scene_component_by_name() {
+        // CRITIC-10: query only knew Position and Velocity, so scripts parsed the whole dump.
+        let mut g = game();
+        let e = g.world.spawn();
+        g.world
+            .insert(e, noir_core::components::Name("banner".into()));
+        g.world.insert(
+            e,
+            noir_core::components::Text {
+                text: "GAME OVER".into(),
+                size: 1.0,
+                color: [255; 4],
+                font: String::new(),
+            },
+        );
+        let r = g.handle(r#"{"cmd":"query","component":"Text"}"#);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["entities"][0]["id"], "banner", "{r}");
+        assert_eq!(r["entities"][0]["text"], "GAME OVER", "{r}");
+        assert_eq!(r["entities"][0]["size"], 1.0, "{r}");
+        let r = g.handle(r#"{"cmd":"query","component":"Position"}"#);
+        assert!(r["entities"][0]["x"].is_f64(), "{r}");
+        let r = g.handle(r#"{"cmd":"query","component":"Mass"}"#);
+        assert!(r["error"].as_str().unwrap().contains("Sprite"), "{r}");
     }
 
     #[test]

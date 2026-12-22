@@ -7,7 +7,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Files and saves
 
 - The web and Android players don't load includes, tilemaps or sound. A web export of a scene that uses `include` shows a black page.
-- The scene example in [api.md](api.md) doesn't load as written, because comments must be on their own line.
 
 ## 3D drawing
 
@@ -24,14 +23,14 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Games and scripting
 
 - Some example games are thin: Ring and Drift are easy to win, Crossing's home row has no slots to fill, Runner has no finish line, and Loop has no rivals or timer.
-- The control channel's `query` reads only `Position` and `Velocity`, and it can't change values.
-- `Angle` isn't in the Rust prelude, although the docs say the built-in components are.
+- The control channel can read any component with `query` but can't change values, and `step`'s `watch` returns only position and velocity.
 
 ## Not built yet
 
 - Switching scenes, or spawning prefabs while a game runs
 - Parent and child entities
 - A character controller, and contacts, sensors and raycasts in 3D
+- Pushing a 3D body from game code with a force or an impulse. Games move 3D balls with their own code for now.
 - Images on tilemaps, which draw colored squares for now
 - An inspector, debug drawing and a profiler
 

@@ -8,7 +8,7 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 | Exam score | Games | Platforms |
 |---|---|---|
-| **[95 / 97](docs/exam.md)** at v0.0.125 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux and macOS tested in CI without a window |
+| **[96 / 97](docs/exam.md)** at v0.0.130 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux and macOS tested in CI without a window |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 
@@ -84,16 +84,17 @@ A game is a folder: a text `main.scene` plus, if it needs one, a small Rust crat
 
 ## Quick start
 
-You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Debian or Ubuntu, first run `sudo apt install pkg-config libasound2-dev libudev-dev`.
+You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu.
 
 ```sh
+sudo apt install pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
 git clone https://github.com/kynthesis/NoirEngine
 cd NoirEngine
 cargo install --locked --path crates/noir_cli   # keep this folder: games build against it
 
 noir run             # the built-in sample in a window
 noir new mygame      # a new game folder
-noir run --scene mygame
+cargo run --release --manifest-path mygame/Cargo.toml -- run   # play it with its code
 noir export mygame   # mygame/dist, ready to zip
 ```
 

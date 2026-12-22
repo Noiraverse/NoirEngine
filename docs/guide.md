@@ -51,7 +51,7 @@ Velocity x=70 y=45
 Sprite w=6 h=6 color=#f2d16b
 ```
 
-`noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir export pong` builds it in release mode and copies the executable, `main.scene` and `sounds/` into `pong/dist`, ready to zip and hand to someone. `noir run --scene pong` plays the scene alone, and `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
+`noir new pong` creates a game crate: a starter `main.scene`, a `src/main.rs` for the game's own systems, and a `Cargo.toml`. `noir export pong` builds it in release mode and copies the executable, its scenes and its assets into `pong/dist`, leaving out code, replays and scripts, ready to zip and hand to someone. `cargo run --release --manifest-path pong/Cargo.toml -- run` plays it with its code. `noir run --scene pong` plays the scene alone, without that code, and says so. The game's binary takes every `noir` command, so headless runs, replays, the control channel, MCP and the exam all work on it. In a window, saving the file reloads the scene straight away. A broken save logs the error and keeps the old scene running. `--headless`, `--screenshot`, `--control` and `--record` all work with scenes too.
 
 `bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
@@ -107,12 +107,12 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 
 | Request | What it does |
 |---|---|
-| `{"cmd":"press","key":"R"}` | Presses R, S, D or Escape through the same key map as the window. `{"action":"spawn"}` also works. |
+| `{"cmd":"press","key":"Space"}` | Taps a key through the scene's `bind` lines, the same as in the window: down this frame, up the next. Keys use the names in [api-input.md](api-input.md#bindings-and-actions), such as `A`, `7`, `Space`, `Left`, `Escape` or `PadA`. `{"action":"jump"}` taps an action instead. In the built-in sample, R, S and D reverse, spawn and despawn. `hold` and `release` do one half each. |
 | `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
 | `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. |
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
-| `{"cmd":"query","component":"Position"}` | Entities with that component and their values |
+| `{"cmd":"query","component":"Text"}` | Every entity with that component, built-in or the game's own: its `entity`, its scene `id` and its fields as a scene file names them |
 | `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |
 | `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
 | `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
@@ -197,7 +197,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 | stability | 3/3 | 20,000 mutated files without a panic, an hour of play with flat memory and steady frame times, and recovery from a lost GPU or a minimized window |
 | platform | 6/6 | Windows; all 11 exam games in a headless browser and as APKs on the emulator, matching native state hashes; `noir export` for all three; and Linux and macOS, built and tested in CI without a window |
 | games | 11/11 | All eight 2D games pass: Pong, Flappy, Breakout, Runner, Swarm (Space Invaders-style), Crossing (Frogger-style), Drift (Asteroids-style) and Climb (a platformer). In 3D, Block Hop (a platformer), Loop (a kart racer) and Ring (an FPS arena) pass |
-| prod | 2/4 | a [changelog](../CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`; a stability policy and a docs site to come |
+| prod | 3/4 | a [changelog](../CHANGELOG.md) entry for every release, checked against git, and an example scene for every built-in component in `examples/`, and docs whose examples all load and compile; a stability policy to come |
 
 A failing item names the feature it's missing, so the scorecard is also the to-do list. [docs/exam.md](exam.md) has every item's pass bar and how it's measured; `noir exam --list` prints them too. `--only physics` runs just one area. The exit code is 0 only when every item passes.
 

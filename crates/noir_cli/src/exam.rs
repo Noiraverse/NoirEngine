@@ -365,6 +365,11 @@ fn items() -> Vec<Item> {
             checks::examples,
         ),
         (
+            "prod.agent_docs",
+            "The docs work as written: every scene and replay example loads, every Rust example compiles, every component, control command and prelude item is named, and docs/README.md links every page",
+            checks::agent_docs_pages,
+        ),
+        (
             "agent.rebuild",
             "After a code change, a game rebuilds in under 10 s",
             checks::rebuild,

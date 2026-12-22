@@ -868,9 +868,21 @@ fn new_game(args: &[String]) -> ExitCode {
     }
     println!(
         "created {path}: main.scene, src/main.rs, Cargo.toml\n\
-         play the scene now:  noir run --scene {path}\n\
-         play with its code:  cargo run --release --manifest-path {path}/Cargo.toml -- run"
+         play it with its code:   cargo run --release --manifest-path {path}/Cargo.toml -- run\n\
+         the scene alone, no code: noir run --scene {path}"
     );
+    // The first build fails without these on Linux, so say so before it starts.
+    let missing = cfg!(target_os = "linux")
+        && !std::process::Command::new("pkg-config")
+            .args(["--exists", "alsa", "libudev"])
+            .status()
+            .is_ok_and(|s| s.success());
+    if missing {
+        println!(
+            "building needs Linux packages that aren't installed; on Debian or Ubuntu run:\n\
+             sudo apt install pkg-config libasound2-dev libudev-dev"
+        );
+    }
     ExitCode::SUCCESS
 }
 
@@ -942,7 +954,7 @@ fn export_game(args: &[String]) -> ExitCode {
             // Everything the game folder holds but its build, source and exam files,
             // subfolders included (TOOLS-2, TEST-3).
             let mut files = vec![exe_name.clone()];
-            copy_tree(&game, &out, Path::new(""), &mut files)?;
+            copy_tree(&game, &out, Path::new(""), &mut files, true)?;
             let list: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
             fs::write(out.join(EXPORT_LIST), list)
         });
@@ -1150,7 +1162,7 @@ fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::
     let src = dir.join("src");
     let _ = fs::remove_dir_all(&src);
     fs::create_dir_all(&src)?;
-    copy_tree(game, dir, Path::new("src"), &mut Vec::new())?;
+    copy_tree(game, dir, Path::new("src"), &mut Vec::new(), false)?;
     let code = fs::read_to_string(game.join("src/main.rs"))?;
     fs::write(src.join("main.rs"), code + PLAYER_ENTRY)?;
     let crates = root.join("crates").canonicalize()?;
@@ -1245,25 +1257,43 @@ fn not_shipped(name: &str) -> bool {
             | "exam.goal"
             | "exam.replay"
             | "noir-result.json"
+            | "tests"
+            | "scripts"
+            | "tools"
             | game::BINDINGS_FILE
             | EXPORT_LIST
     ) || name.starts_with("dist")
         || name.starts_with('.')
 }
 
+/// Development files an export leaves behind wherever they are: replays,
+/// exam goals, code, scripts and notes.
+fn dev_file(name: &str) -> bool {
+    let ext = Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    matches!(
+        ext.as_deref(),
+        Some("replay" | "goal" | "rs" | "py" | "sh" | "ps1" | "bat" | "cmd" | "md")
+    )
+}
+
 /// Copies `from` into `to` with every subfolder, following links, and adds
 /// each file's path (relative to the export) to `files`. At the top level it
-/// skips what [`not_shipped`] names.
+/// skips what [`not_shipped`] names, and with `ship` it also skips
+/// [`dev_file`]s everywhere, as an export does; copying code keeps them.
 pub(crate) fn copy_tree(
     from: &Path,
     to: &Path,
     rel: &Path,
     files: &mut Vec<PathBuf>,
+    ship: bool,
 ) -> std::io::Result<()> {
     for e in fs::read_dir(from.join(rel))? {
         let e = e?;
         let name = e.file_name();
-        if rel.as_os_str().is_empty() && not_shipped(&name.to_string_lossy()) {
+        let shown = name.to_string_lossy();
+        if (rel.as_os_str().is_empty() && not_shipped(&shown)) || (ship && dev_file(&shown)) {
             continue;
         }
         let rel = rel.join(&name);
@@ -1271,7 +1301,7 @@ pub(crate) fn copy_tree(
         let meta = fs::metadata(e.path())?;
         if meta.is_dir() {
             fs::create_dir_all(to.join(&rel))?;
-            copy_tree(from, to, &rel, files)?;
+            copy_tree(from, to, &rel, files, ship)?;
         } else if meta.is_file() {
             // A read-only file from the last export would refuse to be overwritten.
             let _ = fs::remove_file(to.join(&rel));
@@ -1450,9 +1480,15 @@ mod tests {
         fs::write(game.join("prefabs/enemy.scene"), [0u8; 5]).unwrap();
         fs::write(game.join("src/main.rs"), [0u8; 99]).unwrap();
         fs::write(game.join("Cargo.toml"), [0u8; 99]).unwrap();
+        // Development files stay behind at any depth: replays, scripts, notes.
+        fs::create_dir_all(game.join("tests/runs")).unwrap();
+        fs::write(game.join("tests/runs/win.replay"), [0u8; 9]).unwrap();
+        fs::write(game.join("art/notes.md"), [0u8; 9]).unwrap();
+        fs::write(game.join("bot.py"), [0u8; 9]).unwrap();
+        fs::write(game.join("play.sh"), [0u8; 9]).unwrap();
         fs::create_dir_all(&out).unwrap();
         let mut files = Vec::new();
-        copy_tree(&game, &out, Path::new(""), &mut files).unwrap();
+        copy_tree(&game, &out, Path::new(""), &mut files, true).unwrap();
         assert_eq!(dir_size(&out), 15);
         assert_eq!(files.len(), 2);
         fs::remove_dir_all(&root).unwrap();
