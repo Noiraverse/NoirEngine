@@ -104,6 +104,7 @@ Options for run:
   --log FILE              Write JSON log lines to FILE instead of stderr
   --result FILE           Where to write the result JSON (default noir-result.json)
   -h, --help              Show this help
+  -V, --version           Show the version
 
 Exit codes: 0 pass, 1 replay or online game diverged, 2 bad usage, bad input
 file or no connection to the other player,
@@ -372,6 +373,12 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("new") => return new_game(&args[1..]),
         Some("export") => return export_game(&args[1..]),
         _ => {}
+    }
+    if let [a] = &args[..]
+        && (a == "-V" || a == "--version")
+    {
+        println!("noir {}", version());
+        return ExitCode::SUCCESS;
     }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{LOGO}\n{USAGE}");
@@ -930,6 +937,19 @@ fn engine_crates() -> PathBuf {
     }
 }
 
+/// The engine's version, which is the newest one in the changelog, and the
+/// commit this was built from.
+fn version() -> String {
+    let newest = include_str!("../../../CHANGELOG.md")
+        .lines()
+        .find_map(|l| l.strip_prefix("## v"))
+        .unwrap_or("unknown");
+    match env!("NOIR_BUILD_COMMIT") {
+        "" => newest.into(),
+        commit => format!("{newest} ({commit})"),
+    }
+}
+
 /// Added to `noir_cli` in the Cargo.toml of a new game: a `noir` built without
 /// sound and gamepads makes games that build without their packages too.
 const NO_DEFAULTS: &str = if cfg!(all(feature = "sound", feature = "gamepad")) {
@@ -1036,7 +1056,7 @@ fn new_game(args: &[String]) -> ExitCode {
     if missing {
         println!(
             "building needs Linux packages that aren't installed; on Debian or Ubuntu run:\n\
-             sudo apt install pkg-config libasound2-dev libudev-dev"
+             sudo apt install build-essential pkg-config libasound2-dev libudev-dev"
         );
     }
     ExitCode::SUCCESS
@@ -1084,6 +1104,8 @@ fn export_game(args: &[String]) -> ExitCode {
             }
         };
     }
+    // The check at the end runs the game from another folder.
+    let out = std::path::absolute(&out).unwrap_or(out);
     let noira = game.join(noir_rules::FILE).is_file();
     if !(noira || game.join("Cargo.toml").is_file()) || !game.join("main.scene").is_file() {
         eprintln!(

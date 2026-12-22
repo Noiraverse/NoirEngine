@@ -29,6 +29,7 @@ mod sky;
 pub mod ttf;
 pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource, Pose};
 pub use post::Post;
+use quads::Shown;
 pub use quads::{Look, Quad, Quads};
 pub use sky::Sky;
 pub use wgpu;
@@ -449,9 +450,14 @@ pub fn scene_frame_fit(
     // What each sprite shows: an image file and a cell of it. Each is worked
     // out once, and the last one is kept, since neighbors often share it.
     let mut looks: Vec<Look> = vec![(None, [0.0, 0.0, 1.0, 1.0])];
-    let mut seen: HashMap<(&str, [u32; 3]), u32, BuildHasherDefault<quads::LookHasher>> =
-        HashMap::default();
-    let mut last: ((&str, [u32; 3]), u32) = (("", [0; 3]), 0);
+    let mut seen: HashMap<Shown, u32, BuildHasherDefault<quads::ShownHasher>> = HashMap::default();
+    let mut last = (
+        Shown {
+            file: "",
+            cell: [0; 3],
+        },
+        0,
+    );
     let plain = pictures.is_empty();
     let mut look = |looks: &mut Vec<Look>, e| {
         let Some(img) = (!plain)
@@ -461,7 +467,10 @@ pub fn scene_frame_fit(
         else {
             return 0;
         };
-        let key = (img.file.as_str(), [img.cols, img.rows, img.cell]);
+        let key = Shown {
+            file: &img.file,
+            cell: [img.cols, img.rows, img.cell],
+        };
         if last.0 != key {
             let at = *seen.entry(key).or_insert_with(|| {
                 let texture = image_in(&mut images, dir.join(&img.file));

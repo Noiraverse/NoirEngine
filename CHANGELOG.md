@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.158
+
+- `noir export mygame` works on Linux and macOS when the folder is given as a relative path. It stopped with "cannot start the exported game".
+- Drawing sprites that show different images or different cells of a sheet takes about half the time to prepare.
+- `noir --version` prints the version and the commit it was built from.
+- The install line for Linux includes a C compiler, which a new system doesn't have.
+
 ## v0.0.157
 
 - `noir export` works for games written in Noira, on desktop and the web. The rules are compiled, so 10,000 enemies chasing the player take 0.014 ms a frame, where `noir run` takes about 11. Flappy, Swarm and Asteroids play the same as in `noir run` on every frame of their recordings.

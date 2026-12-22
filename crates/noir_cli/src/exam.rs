@@ -1194,7 +1194,7 @@ fn missing_packages(err: &str) -> &'static str {
         .iter()
         .any(|c| err.contains(&format!("custom build command for `{c}")));
     if stopped {
-        " / Sound and gamepads need two system packages: on Debian or Ubuntu, run `sudo apt install pkg-config libasound2-dev libudev-dev`. To build without them, add `default-features = false` to `noir_cli` in the game's Cargo.toml."
+        " / Sound and gamepads need two system packages: on Debian or Ubuntu, run `sudo apt install build-essential pkg-config libasound2-dev libudev-dev`. To build without them, add `default-features = false` to `noir_cli` in the game's Cargo.toml."
     } else {
         ""
     }

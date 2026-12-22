@@ -133,10 +133,10 @@ A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `m
 
 ## Quick start
 
-You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine that needs neither, such as a server, skip that line and add `--no-default-features` to `cargo install`.
+You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
 
 ```sh
-sudo apt install pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
+sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
 git clone https://github.com/kynthesis/NoirEngine
 cd NoirEngine
 cargo install --locked --path crates/noir_cli   # keep this folder: games build against it

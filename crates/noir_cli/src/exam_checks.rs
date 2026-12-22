@@ -477,6 +477,7 @@ pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
     let mut checkpoints = 0;
     for (example, game) in NOIRA_GAMES {
         let out = temp(&format!("noira-{example}"));
+        let full = |p: std::path::PathBuf| std::path::absolute(p).map_err(|e| e.to_string());
         let played = (|| {
             let run = |c: &mut Command| {
                 let o = c.output().map_err(|e| e.to_string())?;
@@ -488,11 +489,15 @@ pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
                     Err(text)
                 }
             };
-            let from = root.join("examples").join(example);
+            let from = full(root.join("examples").join(example))?;
             let mut export = Command::new(&noir);
-            run(export.arg("export").arg(&from).arg("--out").arg(&out))?;
+            // Into a folder named the short way, from where the player stands.
+            let (parent, name) = (out.parent(), out.file_name());
+            let parent = parent.ok_or("the temporary folder has no parent")?;
+            export.arg("export").arg(from).arg("--out");
+            run(export.args(name).current_dir(parent))?;
             let replay = root.join("games").join(game).join("exam.replay");
-            let replay = replay.canonicalize().map_err(|e| e.to_string())?;
+            let replay = full(replay)?;
             let exe = out.join(format!("{example}{}", std::env::consts::EXE_SUFFIX));
             let args = ["run", "--headless", "--replay"];
             run(Command::new(exe).args(args).arg(replay).current_dir(&out))

@@ -36,25 +36,44 @@ pub struct Quads {
     pub looks: Vec<Look>,
 }
 
-/// A quick hash for the looks of a frame. The standard one took most of the
-/// time to list a scene with mixed images.
-#[derive(Default)]
-pub(crate) struct LookHasher(u64);
+/// An image file and the cell of it that a sprite shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shown<'w> {
+    pub cell: [u32; 3],
+    pub file: &'w str,
+}
 
-impl std::hash::Hasher for LookHasher {
+// A scene with mixed images looks one of these up for every sprite, so the
+// hash is one step. It reads the ends of the name, where files differ most.
+impl std::hash::Hash for Shown<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let name = self.file.as_bytes();
+        let ends = match (name.first_chunk::<8>(), name.last_chunk::<8>()) {
+            (Some(a), Some(b)) => u64::from_le_bytes(*a) ^ u64::from_le_bytes(*b).rotate_left(29),
+            _ => name.iter().fold(0, |n, b| n << 8 | u64::from(*b)),
+        };
+        let [cols, rows, cell] = self.cell.map(u64::from);
+        let sheet = (cols << 32 | rows).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        state.write_u64(ends ^ sheet ^ cell << 17 ^ (name.len() as u64) << 50);
+    }
+}
+
+/// Spreads the one number that [`Shown`] hashes to.
+#[derive(Default)]
+pub(crate) struct ShownHasher(u64);
+
+impl std::hash::Hasher for ShownHasher {
     fn write(&mut self, bytes: &[u8]) {
-        for part in bytes.chunks(8) {
-            let mut word = [0; 8];
-            word[..part.len()].copy_from_slice(part);
-            self.write_u64(u64::from_le_bytes(word));
+        for b in bytes {
+            self.write_u64(u64::from(*b));
         }
     }
     fn write_u64(&mut self, n: u64) {
-        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+        let n = (self.0 ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+        self.0 = n ^ n >> 32;
     }
     fn finish(&self) -> u64 {
-        // The multiply leaves its best bits at the top.
-        self.0.rotate_left(26)
+        self.0
     }
 }
 
