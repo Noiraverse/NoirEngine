@@ -6,6 +6,8 @@ set -euo pipefail
 exe=$([ "${OS:-}" = Windows_NT ] && echo .exe || true)
 step() { echo "== $*"; }
 
+step links
+python tools/check_links.py
 step format
 cargo fmt --all -- --check
 step clippy

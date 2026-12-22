@@ -18,9 +18,9 @@ Each game has a recorded play-through that `noir exam` replays and checks agains
 
 | | | | |
 |---|---|---|---|
-| ![Pong](games/pong/golden/frame-1620.png) Pong | ![Breakout](games/breakout/golden/frame-3150.png) Breakout | ![Flappy](games/flappy/golden/frame-562.png) Flappy | ![Runner](games/runner/golden/frame-253.png) Runner |
-| ![Swarm](games/invaders/golden/frame-689.png) Swarm | ![Crossing](games/frogger/golden/frame-47.png) Crossing | ![Drift](games/asteroids/golden/frame-366.png) Drift | ![Climb](games/platformer/golden/frame-148.png) Climb |
-| ![Block Hop](games/platformer_3d/golden/frame-145.png) Block Hop (3D) | ![Loop](games/kart/golden/frame-978.png) Loop (3D) | ![Ring](games/arena/golden/frame-158.png) Ring (3D) | |
+| ![Pong](docs/images/pong.png) Pong | ![Breakout](docs/images/breakout.png) Breakout | ![Flappy](docs/images/flappy.png) Flappy | ![Runner](docs/images/runner.png) Runner |
+| ![Swarm](docs/images/invaders.png) Swarm | ![Crossing](docs/images/frogger.png) Crossing | ![Drift](docs/images/asteroids.png) Drift | ![Climb](docs/images/platformer.png) Climb |
+| ![Block Hop](docs/images/platformer_3d.png) Block Hop (3D) | ![Loop](docs/images/kart.png) Loop (3D) | ![Ring](docs/images/arena.png) Ring (3D) | |
 
 ## How it compares
 

@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.128
+
+- The game pictures in the README load again. Four of them pointed at golden screenshots whose frame numbers changed when the replays were re-recorded. The README now uses its own copies in `docs/images/`, named after each game, so new recordings can't break it.
+- The gates and CI check that every relative link and image in README.md and `docs/` points to a file in the repository, with the same letter case, since GitHub cares about case and Windows doesn't (`tools/check_links.py`).
+
 ## v0.0.127
 
 - `Angle` is in the prelude with the other built-in components, so `use noir_core::prelude::*;` is enough to rotate things (NEW-1).
