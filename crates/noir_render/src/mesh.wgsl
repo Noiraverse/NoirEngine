@@ -173,14 +173,15 @@ fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {
     let s = v.scale;
     let flip = select(1.0, -1.0, s.x * s.y * s.z < 0.0);
     out.normal = r * (normal * s.yzx * s.zxy) * flip;
-    let c = v.color;
+    let c = (vec4<u32>(v.color) >> vec4<u32>(0u, 8u, 16u, 24u)) & vec4<u32>(255u);
     let linear = vec3<f32>(tone(0u, c.r), tone(0u, c.g), tone(0u, c.b));
     out.color = vec4<f32>(linear * v.tint.rgb, tone(1u, c.a));
     out.alpha = v.tint.a;
     out.cutoff = v.cutoff;
     out.world = world;
-    out.mr = select(v.mr, v.pbr, v.pbr >= vec2<f32>(0.0));
-    out.own_mr = select(vec2<f32>(1.0), vec2<f32>(0.0), v.pbr >= vec2<f32>(0.0));
+    let pbr = unpack2x16snorm(v.pbr);
+    out.mr = select(v.mr, pbr, pbr >= vec2<f32>(0.0));
+    out.own_mr = select(vec2<f32>(1.0), vec2<f32>(0.0), pbr >= vec2<f32>(0.0));
     out.uv = v.uv;
     return out;
 }

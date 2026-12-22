@@ -1166,8 +1166,10 @@ const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
 ];
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
+// Color and pbr are packed into one number each, which the shader takes apart:
+// a Radeon Pro WX 2100 reads Uint8x4 and Snorm16x2 slowly for every vertex.
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-    2 => Float32x3, 12 => Float32x3, 3 => Float32x3, 4 => Uint8x4, 5 => Snorm16x2, 6 => Uint32
+    2 => Float32x3, 12 => Float32x3, 3 => Float32x3, 4 => Uint32, 5 => Uint32, 6 => Uint32
 ];
 
 /// Mesh vertices, instances, and for skinned pipelines the joints and weights.

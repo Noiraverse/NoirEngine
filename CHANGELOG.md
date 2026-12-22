@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.177
+
+- Scenes with many 3D objects draw faster on the Radeon Pro WX 2100, where v0.0.175 had slowed the drawing down. With 100,000 mixed shapes, a frame takes 12.5 ms where it took 14.1. The card reads small packed numbers slowly for every vertex, so the shader now unpacks them.
+
 ## v0.0.176
 
 - Spheres that cover few pixels of a shadow map are drawn into it with fewer triangles. A sphere 1 m wide takes a quarter of them in the farthest and largest of the three. In 8 test pictures with 625 spheres each, about 1 pixel in 40,000 changes by more than 16 of 255, all on the edges of shadows.

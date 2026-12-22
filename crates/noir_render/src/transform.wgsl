@@ -13,9 +13,10 @@ struct In {
     @location(12) scale: vec3<f32>,
     // Yaw, pitch and roll in radians.
     @location(3) rot: vec3<f32>,
-    // sRGB, 0 to 255.
-    @location(4) color: vec4<u32>,
-    @location(5) pbr: vec2<f32>,
+    // sRGB, a byte each, red lowest.
+    @location(4) color: u32,
+    // Metallic and roughness as two snorm16.
+    @location(5) pbr: u32,
     // First of this instance's joint matrices, or 0xffffffff when not skinned.
     @location(6) joint_base: u32,
 };
