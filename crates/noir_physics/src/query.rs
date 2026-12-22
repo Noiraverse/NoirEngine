@@ -6,7 +6,7 @@ use rapier2d::parry::query::ShapeCastOptions;
 use rapier2d::parry::shape::Cuboid;
 use rapier2d::prelude::*;
 
-use crate::{Physics, key};
+use crate::{Physics, keyed};
 
 /// The nearest collider a cast reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,7 +28,7 @@ fn ray(from: [f32; 2], dir: [f32; 2]) -> Option<(Vector, Vector)> {
 
 fn entity(p: &Physics, h: ColliderHandle) -> Option<Entity> {
     let data = p.world.colliders.get(h)?.user_data;
-    p.tracked.keys().copied().find(|e| key(*e) == data)
+    keyed(data).filter(|e| p.tracked.get(*e).is_some())
 }
 
 /// The first collider a ray from `from` along `dir` hits within `max` units.

@@ -181,6 +181,11 @@ impl<'w, T: Component> View<'w, T> {
         self.storage.map_or(0, |s| count(s.has()))
     }
 
+    /// A bit for each slot whose entity has a `T`, as in [`Rows`].
+    pub fn has(&self) -> &'w [u64] {
+        self.storage.map_or(&[], |s| s.has())
+    }
+
     /// Whether no entity has a `T`.
     pub fn is_empty(&self) -> bool {
         self.len() == 0

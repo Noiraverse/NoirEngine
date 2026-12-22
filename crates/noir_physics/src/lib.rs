@@ -28,6 +28,7 @@ use std::sync::Mutex;
 use noir_core::components::{Camera2d, Position, Velocity};
 use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, Registry, SceneComponent};
+use noir_core::storage::BySlot;
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier2d::prelude::*;
 
@@ -269,11 +270,11 @@ fn ended_by_removal(p: &Physics, gone: &[Entity]) -> Vec<Contact> {
     if gone.is_empty() {
         return Vec::new();
     }
-    let entity: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for e in gone {
-        let h = p.world.bodies[p.tracked[e].body].colliders()[0];
+        let Some(t) = p.tracked.get(*e) else { continue };
+        let h = p.world.bodies[t.body].colliders()[0];
         let solid = p
             .world
             .contact_pairs_with(h)
@@ -285,7 +286,9 @@ fn ended_by_removal(p: &Physics, gone: &[Entity]) -> Vec<Contact> {
             .filter(|(.., touching)| *touching)
             .map(|(a, _, b, _, _)| (a, b, true));
         for (c1, c2, sensor) in solid.chain(sensed) {
-            let who = |c: ColliderHandle| entity.get(&p.world.colliders[c].user_data).copied();
+            let who = |c: ColliderHandle| {
+                keyed(p.world.colliders[c].user_data).filter(|e| p.tracked.get(*e).is_some())
+            };
             let (Some(a), Some(b)) = (who(c1), who(c2)) else {
                 continue;
             };
@@ -305,14 +308,20 @@ fn ended_by_removal(p: &Physics, gone: &[Entity]) -> Vec<Contact> {
 /// Rapier's state, kept as a world resource between frames.
 struct Physics {
     world: PhysicsWorld,
-    // BTreeMap: iteration in entity order keeps creation order deterministic.
-    tracked: BTreeMap<Entity, Tracked>,
+    /// In entity order, which keeps creation order deterministic.
+    tracked: BySlot<Tracked>,
     /// The Rapier joint made for each entity's [`joints::Joint`].
     joints: BTreeMap<Entity, ImpulseJointHandle>,
 }
 
 fn key(e: Entity) -> u128 {
     u128::from(e.index()) | (u128::from(e.generation()) << 32)
+}
+
+/// The entity that [`key`] was given.
+pub(crate) fn keyed(data: u128) -> Option<Entity> {
+    let e = Entity::from_parts(data as u32, (data >> 32) as u32);
+    (key(e) == data).then_some(e)
 }
 
 #[derive(Default)]
@@ -390,7 +399,7 @@ pub fn step(world: &mut World) {
         w.integration_parameters.length_unit = 10.0;
         Physics {
             world: w,
-            tracked: BTreeMap::new(),
+            tracked: BySlot::default(),
             joints: BTreeMap::new(),
         }
     });
@@ -402,36 +411,30 @@ pub fn step(world: &mut World) {
     }
 
     // Removed: despawned entities, or ones that lost a component a body needs.
+    let (bodies, colliders) = (world.view::<Body>(), world.view::<Collider>());
     let gone: Vec<Entity> = p
         .tracked
-        .keys()
-        .copied()
-        .filter(|e| {
-            !world.is_alive(*e)
-                || world.get::<Body>(*e).is_none()
-                || world.get::<Collider>(*e).is_none()
-        })
+        .iter()
+        .map(|(e, _)| e)
+        .filter(|e| bodies.get(*e).is_none() || colliders.get(*e).is_none())
         .collect();
     let mut contacts = ended_by_removal(&p, &gone);
     for e in gone {
-        let t = p.tracked.remove(&e).expect("listed above");
+        let t = p.tracked.remove(e).expect("listed above");
         p.world.remove_body(t.body);
     }
 
-    for e in world.entities_with::<Body>() {
-        let (Some(&body), Some(&col), Some(&pos)) = (
-            world.get::<Body>(e),
-            world.get::<Collider>(e),
-            world.get::<Position>(e),
-        ) else {
+    let positions = world.view::<Position>();
+    let velocities = world.view::<Velocity>();
+    let angles = world.view::<Angle>();
+    for (e, &body) in bodies.iter() {
+        let (Some(&col), Some(&pos)) = (colliders.get(e), positions.get(e)) else {
             continue;
         };
-        let vel = world
-            .get::<Velocity>(e)
-            .copied()
-            .unwrap_or(Velocity { x: 0.0, y: 0.0 });
-        let angle = world.get::<Angle>(e).map(|a| a.0);
-        let Some(t) = p.tracked.get_mut(&e) else {
+        let still = Velocity { x: 0.0, y: 0.0 };
+        let vel = velocities.get(e).copied().unwrap_or(still);
+        let angle = angles.get(e).map(|a| a.0);
+        let Some(t) = p.tracked.get_mut(e) else {
             let angle = angle.unwrap_or(0.0);
             let mut rb = RigidBodyBuilder::new(body.kind.rapier())
                 .translation(Vector::new(pos.x, pos.y))
@@ -474,7 +477,14 @@ pub fn step(world: &mut World) {
     let events = Collect::default();
     p.world.step_with_events(&NoGrazes, &events);
 
+    // Out of the world, so each body's rows are found without a lookup.
+    let mut positions = world.take_rows::<Position>();
+    let mut velocities = world.take_rows::<Velocity>();
+    let mut angles = world.take_rows::<Angle>();
+    let mut new_velocities = Vec::new();
+    let mut new_angles = Vec::new();
     for (e, t) in p.tracked.iter_mut() {
+        let slot = e.index() as usize;
         let rb = &p.world.bodies[t.body];
         if rb.is_fixed() {
             continue;
@@ -482,17 +492,34 @@ pub fn step(world: &mut World) {
         let (tr, lv) = (rb.translation(), rb.linvel());
         t.pos = Position { x: tr.x, y: tr.y };
         t.vel = Velocity { x: lv.x, y: lv.y };
-        world.insert(*e, t.pos);
-        if world.get::<Velocity>(*e).is_some() || rb.is_dynamic() {
-            world.insert(*e, t.vel);
+        if let Some(at) = positions.get_mut(slot) {
+            *at = t.pos;
+        }
+        match velocities.get_mut(slot) {
+            Some(v) => *v = t.vel,
+            None if rb.is_dynamic() => new_velocities.push((e, t.vel)),
+            None => {}
         }
         if rb.is_dynamic() && !rb.is_rotation_locked() {
             t.angle = rb.rotation().angle();
-            world.insert(*e, Angle(t.angle));
+            match angles.get_mut(slot) {
+                Some(a) => a.0 = t.angle,
+                None => new_angles.push((e, Angle(t.angle))),
+            }
         }
     }
+    world.put_rows(positions);
+    world.put_rows(velocities);
+    world.put_rows(angles);
+    world.moved();
+    for (e, v) in new_velocities {
+        world.insert(e, v);
+    }
+    for (e, a) in new_angles {
+        world.insert(e, a);
+    }
 
-    let by_key: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
+    let who = |data| keyed(data).filter(|e| p.tracked.get(*e).is_some());
     let changes = events
         .0
         .into_inner()
@@ -500,8 +527,8 @@ pub fn step(world: &mut World) {
         .into_iter()
         .filter_map(|(a, b, started, sensor)| {
             Some(Contact {
-                a: *by_key.get(&a)?,
-                b: *by_key.get(&b)?,
+                a: who(a)?,
+                b: who(b)?,
                 started,
                 sensor,
             })
@@ -514,13 +541,8 @@ pub fn step(world: &mut World) {
 /// Like `noir_core::scene::motion`, for entities without a [`Body`]; bodies
 /// are moved by [`step`].
 pub fn motion(world: &mut World) {
-    let bodies = world.entities_with::<Body>(); // sorted
-    world.join_mut::<Velocity, Position>(|e, v, p| {
-        if bodies.binary_search(&e).is_err() {
-            p.x += v.x * FIXED_DT;
-            p.y += v.y * FIXED_DT;
-        }
-    });
+    let bodies = world.view::<Body>().has().to_vec();
+    noir_core::scene::motion_except(world, &bodies);
 }
 
 /// Adds `Body`, `Collider`, `HitSound` and the [`arcade`] pieces to a scene registry.
@@ -1067,7 +1089,7 @@ fn save_state(world: &World) -> Option<String> {
         tracked: p
             .tracked
             .iter()
-            .filter(|(e, _)| world.is_alive(**e))
+            .filter(|(e, _)| world.is_alive(*e))
             .map(|(e, t)| (e.index(), t.body, [t.pos.x, t.pos.y, t.vel.x, t.vel.y]))
             .collect(),
         joints: p
@@ -1108,7 +1130,7 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             .find(|e| e.index() == i)
             .ok_or(format!("no entity {i} for a saved body."))
     };
-    let mut tracked = BTreeMap::new();
+    let mut tracked = BySlot::default();
     for (i, body, [x, y, vx, vy]) in snap.tracked {
         let e = entity(i)?;
         let rb = snap
@@ -1131,7 +1153,9 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
         };
         tracked.insert(e, t);
     }
-    drop_orphans(&mut snap.world, |h| tracked.values().any(|t| t.body == h));
+    drop_orphans(&mut snap.world, |h| {
+        tracked.iter().any(|(_, t): (_, &Tracked)| t.body == h)
+    });
     let mut joints = BTreeMap::new();
     for (i, h) in snap.joints {
         joints.insert(entity(i)?, h);

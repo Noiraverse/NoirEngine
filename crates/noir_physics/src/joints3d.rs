@@ -142,7 +142,7 @@ pub(crate) fn sync(p: &mut Physics3d, world: &World) {
         let Some(other) = noir_core::scene::find(world, &j.to).filter(|o| *o != e) else {
             continue;
         };
-        let (Some(b1), Some(b2)) = (p.tracked.get(&other), p.tracked.get(&e)) else {
+        let (Some(b1), Some(b2)) = (p.tracked.get(other), p.tracked.get(e)) else {
             continue;
         };
         let (h1, h2) = (b1.body, b2.body);

@@ -17,12 +17,13 @@ use std::sync::Mutex;
 use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, SceneComponent};
 use noir_core::space::Transform;
+use noir_core::storage::BySlot;
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier3d::glamx::EulerRot;
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
-use crate::{Body, BodyKind, Contact, Contacts, key, not_negative, positive};
+use crate::{Body, BodyKind, Contact, Contacts, key, keyed, not_negative, positive};
 
 /// Earth gravity, in meters per second squared, pointing down.
 pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
@@ -188,7 +189,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
 
 pub(crate) struct Physics3d {
     pub(crate) world: PhysicsWorld,
-    pub(crate) tracked: BTreeMap<Entity, Tracked>,
+    pub(crate) tracked: BySlot<Tracked>,
     /// The Rapier joint made for each entity's [`Joint3d`](crate::joints3d::Joint3d).
     pub(crate) joints: BTreeMap<Entity, ImpulseJointHandle>,
 }
@@ -271,11 +272,11 @@ impl EventHandler for Collect {
 /// The contacts that end because `gone` leaves the simulation, which Rapier
 /// can't report: by then it no longer has the colliders.
 fn ended_by_removal(p: &Physics3d, gone: &[Entity]) -> Vec<Contact> {
-    let entity: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for e in gone {
-        let h = p.world.bodies[p.tracked[e].body].colliders()[0];
+        let Some(t) = p.tracked.get(*e) else { continue };
+        let h = p.world.bodies[t.body].colliders()[0];
         let solid = p
             .world
             .contact_pairs_with(h)
@@ -287,7 +288,9 @@ fn ended_by_removal(p: &Physics3d, gone: &[Entity]) -> Vec<Contact> {
             .filter(|(.., touching)| *touching)
             .map(|(a, _, b, _, _)| (a, b, true));
         for (c1, c2, sensor) in solid.chain(sensed) {
-            let who = |c: ColliderHandle| entity.get(&p.world.colliders[c].user_data).copied();
+            let who = |c: ColliderHandle| {
+                keyed(p.world.colliders[c].user_data).filter(|e| p.tracked.get(*e).is_some())
+            };
             if let (Some(a), Some(b)) = (who(c1), who(c2))
                 && seen.insert((a.min(b), a.max(b)))
             {
@@ -312,19 +315,16 @@ pub fn step(world: &mut World) {
         w.gravity = Vector::from(GRAVITY);
         Physics3d {
             world: w,
-            tracked: BTreeMap::new(),
+            tracked: BySlot::default(),
             joints: BTreeMap::new(),
         }
     });
+    let (bodies, colliders) = (world.view::<Body>(), world.view::<Collider3d>());
     let gone: Vec<Entity> = p
         .tracked
-        .keys()
-        .copied()
-        .filter(|e| {
-            !world.is_alive(*e)
-                || world.get::<Collider3d>(*e).is_none()
-                || world.get::<Body>(*e).is_none()
-        })
+        .iter()
+        .map(|(e, _)| e)
+        .filter(|e| bodies.get(*e).is_none() || colliders.get(*e).is_none())
         .collect();
     let mut contacts = if gone.is_empty() {
         Vec::new()
@@ -332,18 +332,20 @@ pub fn step(world: &mut World) {
         ended_by_removal(&p, &gone)
     };
     for e in gone {
-        let t = p.tracked.remove(&e).expect("listed above");
+        let t = p.tracked.remove(e).expect("listed above");
         p.world.remove_body(t.body);
     }
-    for e in world.entities_with::<Collider3d>() {
-        let (Some(&body), Some(&col)) = (world.get::<Body>(e), world.get::<Collider3d>(e)) else {
+    let places = world.view::<Transform>();
+    let velocities = world.view::<Velocity3d>();
+    for (e, &col) in colliders.iter() {
+        let Some(&body) = bodies.get(e) else {
             continue;
         };
-        let at = world.get::<Transform>(e).copied().unwrap_or_default();
+        let at = places.get(e).copied().unwrap_or_default();
         let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
-        let vel = world.get::<Velocity3d>(e).copied();
+        let vel = velocities.get(e).copied();
         let speed = vel.map(|v| Vector::new(v.x, v.y, v.z));
-        let Some(t) = p.tracked.get_mut(&e) else {
+        let Some(t) = p.tracked.get_mut(e) else {
             let mut rb = RigidBodyBuilder::new(kind(body.kind)).pose(pose);
             if body.fixed_rotation {
                 rb = rb.lock_rotations();
@@ -389,7 +391,12 @@ pub fn step(world: &mut World) {
     crate::joints3d::sync(&mut p, world);
     let events = Collect::default();
     p.world.step_with_events(&NoGrazes, &events);
+    // Out of the world, so each body's rows are found without a lookup.
+    let mut places = world.take_rows::<Transform>();
+    let mut velocities = world.take_rows::<Velocity3d>();
+    let mut new_places = Vec::new();
     for (e, t) in p.tracked.iter_mut() {
+        let slot = e.index() as usize;
         let rb = &p.world.bodies[t.body];
         if rb.is_fixed() {
             continue;
@@ -405,20 +412,30 @@ pub fn step(world: &mut World) {
             roll: roll.to_degrees(),
             scale: t.at.scale,
         };
-        world.insert(*e, t.at);
+        match places.get_mut(slot) {
+            Some(at) => *at = t.at,
+            None => new_places.push((e, t.at)),
+        }
         if t.vel.is_some() && rb.is_dynamic() {
             let [x, y, z] = rb.linvel().to_array();
             let v = Velocity3d { x, y, z };
             t.vel = Some(v);
-            world.insert(*e, v);
+            if let Some(now) = velocities.get_mut(slot) {
+                *now = v;
+            }
         }
     }
-    let by_key: BTreeMap<u128, Entity> = p.tracked.keys().map(|e| (key(*e), *e)).collect();
+    world.put_rows(places);
+    world.put_rows(velocities);
+    for (e, at) in new_places {
+        world.insert(e, at);
+    }
+    let who = |data| keyed(data).filter(|e| p.tracked.get(*e).is_some());
     let changes = events.0.into_inner().expect("not poisoned");
     contacts.extend(changes.into_iter().filter_map(|(a, b, started, sensor)| {
         Some(Contact {
-            a: *by_key.get(&a)?,
-            b: *by_key.get(&b)?,
+            a: who(a)?,
+            b: who(b)?,
             started,
             sensor,
         })
@@ -448,14 +465,14 @@ pub fn push(world: &mut World, e: Entity, impulse: [f32; 3]) -> bool {
     let mass = collider(e, &body, col).mass();
     let by = Vector::from(impulse);
     if let Some(p) = world.resource_mut::<Physics3d>()
-        && let Some(t) = p.tracked.get(&e)
+        && let Some(t) = p.tracked.get(e)
     {
         p.world.bodies[t.body].apply_impulse(by, true);
     }
     // A body made this frame isn't in Rapier yet, and starts with its `Velocity3d`.
     let made = world
         .resource::<Physics3d>()
-        .is_some_and(|p| p.tracked.contains_key(&e));
+        .is_some_and(|p| p.tracked.get(e).is_some());
     if !made {
         let v = world.get::<Velocity3d>(e).copied().unwrap_or_default();
         let dv = by / mass;
@@ -475,7 +492,7 @@ pub fn push(world: &mut World, e: Entity, impulse: [f32; 3]) -> bool {
 /// [`Velocity3d`]. `None` before its first [`step`].
 pub fn velocity(world: &World, e: Entity) -> Option<[f32; 3]> {
     let p = world.resource::<Physics3d>()?;
-    Some(p.world.bodies[p.tracked.get(&e)?.body].linvel().to_array())
+    Some(p.world.bodies[p.tracked.get(e)?.body].linvel().to_array())
 }
 
 /// The nearest collider a 3D cast reaches.
@@ -544,7 +561,7 @@ pub fn ballcast(
 
 pub(crate) fn filter(p: &Physics3d, skip: Option<Entity>) -> QueryFilter<'static> {
     let f = QueryFilter::default().exclude_sensors();
-    match skip.and_then(|e| p.tracked.get(&e)) {
+    match skip.and_then(|e| p.tracked.get(e)) {
         Some(t) => f.exclude_rigid_body(t.body),
         None => f,
     }
@@ -552,7 +569,7 @@ pub(crate) fn filter(p: &Physics3d, skip: Option<Entity>) -> QueryFilter<'static
 
 fn owner(p: &Physics3d, h: ColliderHandle) -> Option<Entity> {
     let data = p.world.colliders.get(h)?.user_data;
-    p.tracked.keys().copied().find(|e| key(*e) == data)
+    keyed(data).filter(|e| p.tracked.get(*e).is_some())
 }
 
 /// The 3D solver's state for a save game: Rapier's world, so moving
@@ -579,7 +596,7 @@ pub(crate) fn save_state(world: &World) -> Option<String> {
         tracked: p
             .tracked
             .iter()
-            .filter(|(e, _)| world.is_alive(**e))
+            .filter(|(e, _)| world.is_alive(*e))
             .map(|(e, t)| {
                 let a = t.at;
                 (
@@ -597,7 +614,7 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
     let mut snap: Snapshot = bincode::deserialize(&crate::unhex(data)?)
         .map_err(|e| format!("the data doesn't decode ({e})."))?;
     let live = world.entities();
-    let mut tracked = BTreeMap::new();
+    let mut tracked = BySlot::default();
     for (i, body, [x, y, z, yaw, pitch, roll, scale]) in snap.tracked {
         let e = live
             .iter()
@@ -636,7 +653,7 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
         .world
         .rigid_bodies()
         .map(|(h, _)| h)
-        .filter(|h| tracked.values().all(|t| t.body != *h))
+        .filter(|h| tracked.iter().all(|(_, t): (_, &Tracked)| t.body != *h))
         .collect();
     for h in orphans {
         snap.world.remove_body(h);

@@ -4,7 +4,7 @@
 //! components reads the same row of each and always runs lowest slot first.
 //! A bit per slot says whether the entity has the component.
 
-use crate::Component;
+use crate::{Component, Entity};
 
 /// The largest component, in bytes, that gets a row for every slot. A single
 /// large one on a high slot would reserve that much for every slot below it.
@@ -28,6 +28,71 @@ impl<T> Default for Rows<T> {
             has: Vec::new(),
             data: Vec::new(),
         }
+    }
+}
+
+impl<T> Rows<T> {
+    /// The value of the entity in `slot`, if it has one.
+    #[inline]
+    pub fn get_mut(&mut self, slot: usize) -> Option<&mut T> {
+        has(&self.has, slot).then(|| &mut self.data[slot])
+    }
+}
+
+/// Something kept for many entities outside the world, such as each one's
+/// physics body. Found by slot, and always in entity order. A slot holds one
+/// entity's at a time.
+#[derive(Debug, Clone)]
+pub struct BySlot<T> {
+    slots: Vec<Option<(Entity, T)>>,
+}
+
+impl<T> Default for BySlot<T> {
+    fn default() -> Self {
+        BySlot { slots: Vec::new() }
+    }
+}
+
+impl<T> BySlot<T> {
+    /// What is kept for `e`.
+    #[inline]
+    pub fn get(&self, e: Entity) -> Option<&T> {
+        let (owner, value) = self.slots.get(e.index() as usize)?.as_ref()?;
+        (*owner == e).then_some(value)
+    }
+
+    /// What is kept for `e`, to change it.
+    #[inline]
+    pub fn get_mut(&mut self, e: Entity) -> Option<&mut T> {
+        let (owner, value) = self.slots.get_mut(e.index() as usize)?.as_mut()?;
+        (*owner == e).then_some(value)
+    }
+
+    /// Keeps `value` for `e`, in place of what its slot had.
+    pub fn insert(&mut self, e: Entity, value: T) {
+        let slot = e.index() as usize;
+        if self.slots.len() <= slot {
+            self.slots.resize_with(slot + 1, || None);
+        }
+        self.slots[slot] = Some((e, value));
+    }
+
+    /// Takes out what is kept for `e`.
+    pub fn remove(&mut self, e: Entity) -> Option<T> {
+        self.get(e)?;
+        self.slots[e.index() as usize]
+            .take()
+            .map(|(_, value)| value)
+    }
+
+    /// Every entity with what is kept for it, lowest slot first.
+    pub fn iter(&self) -> impl Iterator<Item = (Entity, &T)> {
+        self.slots.iter().flatten().map(|(e, v)| (*e, v))
+    }
+
+    /// [`BySlot::iter`], to change what is kept.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (Entity, &mut T)> {
+        self.slots.iter_mut().flatten().map(|(e, v)| (*e, v))
     }
 }
 
@@ -285,5 +350,20 @@ mod tests {
     fn small_and_large_components_keep_what_they_are_given() {
         agrees_with_a_map(|i| Small(i.to_string()), false);
         agrees_with_a_map(|i| Large(i.to_string(), [i as u8; LARGEST_ROW]), true);
+    }
+
+    #[test]
+    fn by_slot_tells_an_old_handle_from_the_slots_next_entity() {
+        let mut kept = BySlot::default();
+        let (old, new) = (Entity::from_parts(2, 0), Entity::from_parts(2, 1));
+        kept.insert(old, "old");
+        kept.insert(Entity::from_parts(1, 5), "one");
+        assert_eq!((kept.get(old), kept.get(new)), (Some(&"old"), None));
+        assert_eq!(kept.remove(new), None);
+        assert_eq!(kept.remove(old), Some("old"));
+        kept.insert(new, "new");
+        assert_eq!(kept.get(old), None);
+        let all: Vec<_> = kept.iter().map(|(e, v)| (e.index(), *v)).collect();
+        assert_eq!(all, [(1, "one"), (2, "new")]);
     }
 }

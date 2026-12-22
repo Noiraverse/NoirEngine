@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.154
+
+- Moving things by their velocity is about 10 times faster, and more in a game that also has physics bodies.
+- A 2D physics step with 5,000 bodies takes about 15% less time. The physics itself is unchanged, and so are state hashes and replays.
+- Noira is now 0.0.14.
+
 ## v0.0.153
 
 Groundwork for exporting games whose rules are written in Noira. State hashes and replays don't change.

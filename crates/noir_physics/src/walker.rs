@@ -113,7 +113,7 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
     ) else {
         return;
     };
-    if body.kind != BodyKind::Kinematic || !p.tracked.contains_key(&e) {
+    if body.kind != BodyKind::Kinematic || p.tracked.get(e).is_none() {
         return;
     }
     let on = |a: &str| !a.is_empty() && input.held(a);
@@ -183,10 +183,11 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
         filter(p, Some(e)),
     );
     let moved = control.move_shape(FIXED_DT, &query, me.shape(), &pose, want, |h| hits.push(h));
+    let tracked = p.tracked.get(e).expect("checked at the top").body;
     let world3d = &mut p.world;
     let skip = QueryFilter::default()
         .exclude_sensors()
-        .exclude_rigid_body(p.tracked[&e].body);
+        .exclude_rigid_body(tracked);
     let mut query = world3d.broad_phase.as_query_pipeline_mut(
         world3d.narrow_phase.query_dispatcher(),
         &mut world3d.bodies,

@@ -28,6 +28,7 @@ use std::fmt;
 
 use crate::components::{Name, Position, Sprite, Text, Velocity};
 use crate::fields::{self, FieldData, Schema};
+use crate::storage::slots;
 use crate::{Component, Entity, FIXED_DT, World};
 
 /// First line of every scene file.
@@ -1804,10 +1805,34 @@ pub fn set_text(world: &mut World, id: &str, text: &str) {
 
 /// Built-in system: moves every entity by its velocity each frame.
 pub fn motion(world: &mut World) {
-    world.join_mut::<Velocity, Position>(|_, v, p| {
+    motion_except(world, &[]);
+}
+
+/// [`motion`] for all but the entities whose slots have a bit in `skip`.
+pub fn motion_except(world: &mut World, skip: &[u64]) {
+    let v = world.take_rows::<Velocity>();
+    let mut p = world.take_rows::<Position>();
+    let step = |p: &mut Position, v: &Velocity| {
         p.x += v.x * FIXED_DT;
         p.y += v.y * FIXED_DT;
-    });
+    };
+    let rows = p.data.chunks_exact_mut(64).zip(v.data.chunks_exact(64));
+    for (i, (ps, vs)) in rows.enumerate() {
+        let moves = p.has[i] & v.has[i] & !skip.get(i).copied().unwrap_or(0);
+        if moves == u64::MAX {
+            // All 64, so the compiler can do several at once.
+            for (p, v) in ps.iter_mut().zip(vs) {
+                step(p, v);
+            }
+        } else {
+            for slot in slots(&[moves]) {
+                step(&mut ps[slot], &vs[slot]);
+            }
+        }
+    }
+    world.put_rows(v);
+    world.put_rows(p);
+    world.moved();
 }
 
 #[cfg(test)]
