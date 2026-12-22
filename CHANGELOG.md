@@ -8,6 +8,10 @@ The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No 
 
 - `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
 
+## v0.0.138
+
+- Charts and tables say plainly which way wins, and the best result stands out. Each chart's badge reads ↑ Higher is better on muted sand or ↓ Lower is better on muted slate, and the winning row has a gold band and outline with its value in gold. The tones are soft so they're easy on the eyes on light and dark pages. The comparison tables in the README and docs/engine-comparison.md have a **Better** column instead of a small arrow after each name.
+
 ## v0.0.137
 
 - Ring (games/arena) plays the built-in `hit` sound when an enemy bites the player. It asked for `hurt`, which isn't a sound, so the bite was silent.

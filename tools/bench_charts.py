@@ -19,8 +19,9 @@ OUT = os.path.join(ROOT, "docs", "bench", "charts")
 ACCENT = "#f2711c"
 MUTED = ["#9aa0a6", "#a3907c", "#8fa3a0", "#b08c8c", "#9c9a7a", "#7f8fa6", "#a39ab0", "#8c9c88", "#b0a08c"]
 TEXT = "#8b949e"
-BADGE = "#5f6670"
-BAND = "#a89f91"
+BADGE_HIGHER = "#7d6e52"  # muted sand
+BADGE_LOWER = "#566270"  # muted slate
+GOLD = "#8f7434"  # muted gold for the best result: AA-ish on light and dark
 GRID = "#8b949e"
 
 
@@ -64,8 +65,9 @@ def chart(metric, engines, colors):
         f'<title>{esc(metric["title"])} ({esc(sub)}; {badge})</title>',
         f'<text x="10" y="22" font-size="16" font-weight="600" fill="{TEXT}">{esc(metric["title"])}</text>',
         f'<text x="10" y="42" font-size="12" fill="{TEXT}">{esc(sub)}</text>',
-        # The badge: white text on a soft slate fill (AA contrast) reads the same on light and dark pages.
-        f'<rect x="{left + width + 110 - 196}" y="8" width="186" height="28" rx="14" fill="{BADGE}"/>',
+        # The badge: white text on sand (higher) or slate (lower), soft tones with AA contrast,
+        # so the direction shows at a glance without bright colours.
+        f'<rect x="{left + width + 110 - 196}" y="8" width="186" height="28" rx="14" fill="{BADGE_LOWER if lower else BADGE_HIGHER}"/>',
         f'<text x="{left + width + 110 - 103}" y="27" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">{badge}</text>',
     ]
     y = top
@@ -75,13 +77,13 @@ def chart(metric, engines, colors):
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" font-weight="{weight}" fill="{TEXT}">{esc(name)}</text>')
         best = v == vals[0][1]  # ties all win
         if best:
-            # A soft warm-grey band behind every winning row.
-            s.append(f'<rect x="4" y="{y - gap / 2}" width="{left + width + 102}" height="{bar + gap}" rx="4" fill="{BAND}" fill-opacity="0.22"/>')
+            # A muted gold band and outline behind every winning row.
+            s.append(f'<rect x="4" y="{y - gap / 2}" width="{left + width + 102}" height="{bar + gap}" rx="4" fill="{GOLD}" fill-opacity="0.2" stroke="{GOLD}" stroke-opacity="0.8" stroke-width="1.5"/>')
         fill = colors[k]
         outline = f' stroke="{ACCENT}" stroke-width="3"' if k == "noir" else ""
         s.append(f'<rect x="{left}" y="{y}" width="{x(v) - left:.1f}" height="{bar}" rx="3" fill="{fill}"{outline}/>')
         label = fmt(v) + ("  \u2605 best" if best else "")
-        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{"700" if best or k == "noir" else "400"}" fill="{TEXT}">{esc(label)}</text>')
+        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{"700" if best or k == "noir" else "400"}" fill="{GOLD if best else TEXT}">{esc(label)}</text>')
         y += bar + gap
     for k in missing:
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" fill="{TEXT}">{esc(engines[k]["name"])}</text>')
