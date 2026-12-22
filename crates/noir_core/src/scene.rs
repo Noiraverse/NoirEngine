@@ -184,12 +184,9 @@ impl FieldValue for String {
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
         f.text(key, Some(&default))
     }
+    // Raw text: the scene writer quotes and escapes every value once.
     fn write(&self) -> String {
-        if self.is_empty() || self.contains(' ') {
-            format!("\"{self}\"")
-        } else {
-            self.clone()
-        }
+        self.clone()
     }
 }
 
@@ -997,6 +994,25 @@ pub fn motion(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    crate::scene_component! {
+        struct Label { text: String = "", file: String = "" }
+    }
+
+    #[test]
+    fn text_fields_survive_save_and_load() {
+        // CODE-1: each save used to add a layer of quotes to `scene_component!` text.
+        let mut reg = Registry::new();
+        reg.register::<Label>();
+        let t = "noir-scene 1\n[a]\nLabel text=\"two words\"\n";
+        let mut saved = save(&load(t, &reg, 0).unwrap(), &reg);
+        for _ in 0..3 {
+            let s = load(&saved, &reg, 0).unwrap();
+            let l = s.world.get::<Label>(find(&s.world, "a").unwrap()).unwrap();
+            assert_eq!((l.text.as_str(), l.file.as_str()), ("two words", ""));
+            saved = save(&s, &reg);
+        }
+    }
 
     #[test]
     fn binds_load_save_and_explain_mistakes() {

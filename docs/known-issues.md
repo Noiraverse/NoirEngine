@@ -6,7 +6,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Files and saves
 
-- Saving a scene or a game adds a layer of quotes to text fields each time, and some saved scenes won't load again.
 - Some out-of-range numbers in scene and sound files crash or hang the engine instead of giving an error.
 - Prefabs in subfolders don't work everywhere. A nested `include` is looked up from the top scene's folder, and `noir export` copies only the top-level scenes.
 - The web and Android players don't load includes, tilemaps or sound. A web export of a scene that uses `include` shows a black page.

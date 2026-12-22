@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.108
+
+Saving no longer adds quotes to text fields (CODE-1). Text fields of components declared with `scene_component!` came back from every save with one more layer of quotes, and an empty field saved as `""` wrapped in more quotes, so some saved scenes would not load. The scene writer now quotes each value exactly once, for `save` and `save_game` alike. A new test saves and loads a scene three times and checks that the text stays the same.
+
 ## v0.0.107
 
 NoirEngine now holds about 313,000 moving sprites at 60 fps in a window, up from about 79,000. The sample's systems run over the packed component arrays with `World::join_mut` instead of looking up each entity by id, which cut a frame's simulation at 79,000 sprites from 6 ms to 0.5 ms. The renderer keeps its sprite and instance lists between frames instead of allocating them again (2.7 ms to 1.1 ms), and `World::state_hash` hashes the dump as it writes it instead of building the whole string first. The sample's state hash is unchanged.
