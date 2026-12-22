@@ -231,6 +231,9 @@ impl Mcp {
             match &args[key] {
                 Value::Null => {}
                 Value::String(s) => {
+                    if key != "seed" {
+                        inside_cwd(s)?;
+                    }
                     cmd.args([flag, s]);
                 }
                 v => {
@@ -505,6 +508,28 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// Keeps a path an agent passes inside the folder `noir mcp` runs in (SEC-3).
+/// The agent may be following text from a scene or a web page, so its tool
+/// calls must not read or write files anywhere else on the machine.
+fn inside_cwd(path: &str) -> Result<(), String> {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() {
+        return noir_core::scene::inside_folder(path);
+    }
+    let cwd = std::env::current_dir().and_then(std::fs::canonicalize);
+    // A file to be written may not exist yet, so its folder is checked.
+    let real = std::fs::canonicalize(p).or_else(|_| {
+        p.parent()
+            .map_or(Err(io::ErrorKind::NotFound.into()), std::fs::canonicalize)
+    });
+    match (cwd, real) {
+        (Ok(cwd), Ok(real)) if real.starts_with(&cwd) => Ok(()),
+        _ => Err(format!(
+            "`{path}` is outside the folder `noir mcp` runs in, so it can't be read or written. Start `noir mcp` in the game's folder (or a folder above it) and pass a path inside it."
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,6 +585,21 @@ mod tests {
         assert_eq!(code(m.answer(b"{\"id\":8,\"x\":\"\xe9\"}")), Some(-32700));
         assert_eq!(code(m.answer(b"[]")), Some(-32600));
         assert!(m.answer(b"  \r").is_none());
+    }
+
+    #[test]
+    fn tool_paths_stay_in_the_working_folder() {
+        assert!(inside_cwd("games/pong").is_ok());
+        assert!(inside_cwd("../secret.scene").is_err());
+        let here = std::env::current_dir().unwrap();
+        assert!(inside_cwd(here.join("out.json").to_str().unwrap()).is_ok());
+        let outside = here.parent().unwrap().join("x.json");
+        assert!(inside_cwd(outside.to_str().unwrap()).is_err());
+        let mut m = Mcp::default();
+        let err = m
+            .launch(&json!({ "record": outside.to_str().unwrap() }))
+            .unwrap_err();
+        assert!(err.contains("outside the folder"), "{err}");
     }
 
     #[test]

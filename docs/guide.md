@@ -123,7 +123,7 @@ Inputs land on the frame named in the reply and are recorded with `--record`, so
 
 ### MCP server
 
-`noir mcp` serves these commands as MCP tools over stdio: `noir_launch`, `noir_connect`, `noir_press`, `noir_step`, `noir_pause`, `noir_resume`, `noir_state`, `noir_query`, `noir_spawn`, `noir_despawn`, `noir_screenshot` (which returns the PNG as an image), `noir_result` and `noir_quit`. Build it once with `cargo build -p noir_cli`, then add it to your agent's MCP settings. Most agents read a project's `.mcp.json`:
+`noir mcp` serves these commands as MCP tools over stdio: `noir_launch`, `noir_connect`, `noir_press`, `noir_step`, `noir_pause`, `noir_resume`, `noir_state`, `noir_query`, `noir_spawn`, `noir_despawn`, `noir_screenshot` (which returns the PNG as an image), `noir_result` and `noir_quit`. The files `noir_launch` reads and writes (`scene`, `replay`, `record` and `result`) must be inside the folder `noir mcp` runs in, so an agent misled by a scene or a web page can't reach other files on the machine. Build it once with `cargo build -p noir_cli`, then add it to your agent's MCP settings. Most agents read a project's `.mcp.json`:
 
 ```json
 {

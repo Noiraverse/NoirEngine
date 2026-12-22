@@ -8,7 +8,7 @@ be judged by whether the next game costs less.
 
 | Item | Pass bar | Now |
 |---|---|---|
-| `agent.game_size` | every finished game under 200 lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111, Block Hop 123, Loop 80, Ring 93 |
+| `agent.game_size` | every finished game under 200 non-blank lines of its own Rust | Pong 43, Breakout 74, Flappy 105, Runner 113, Swarm 190, Crossing 146, Drift 196, Climb 111, Block Hop 123, Loop 80, Ring 93 |
 | `agent.api_size` | `docs/api.md` under 16 KB, about 4,000 tokens | 10.0 KB |
 | `agent.rebuild` | a game rebuilds in under 10 s after a code change | 2.4 s |
 

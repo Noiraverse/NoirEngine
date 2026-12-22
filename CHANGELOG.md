@@ -31,6 +31,18 @@ Web and Android exports carry the whole game. State hashes and replays don't cha
 - `noir export` builds the players in `target/player-build`. It shared `target` with the workspace's own web build, and running both could stop the next export with "multiple different versions of crate `noir_core`". The first export after this update takes longer.
 - `noir new` and `noir export` find the engine again when its folder has moved, as long as `noir` is inside it or run from it. If they can't, they say what to do (TEST-17).
 
+## v0.0.144
+
+Security and exam fixes:
+
+- `noir mcp` keeps the files `noir_launch` reads and writes (`scene`, `replay`, `record` and `result`) inside the folder it runs in. An agent misled by text in a scene or on a web page could otherwise read or overwrite any file on the machine (SEC-3). This changes behavior: an agent can no longer launch a game in another folder by its full path. Start `noir mcp` in the game's folder, or a folder above it.
+- The exam's score line says how many items passed only on their second run, and the result file has `passed_on_second_run` (JUDGE-8). A timed item that failed without measuring anything isn't run again, its time no longer includes the two-second wait, and the comment now says which run's numbers come first (CODE-18).
+- The memory count leaves out allocations that failed (CODE-20).
+- `tools/build-web.sh` finds the wasm file when `CARGO_TARGET_DIR` is set (JUDGE-6).
+- The game size item says what it counts: non-blank lines (JUDGE-11).
+
+Rechecked on v0.0.142 with each finding's own repro: these already hold. A scene's asset paths can't leave the game's folder (SEC-1), so errors no longer confirm files outside it (SEC-6). Screenshots over the control channel stay in their folder (SEC-2). A connection that starts like an HTTP request is closed, and a line over 1 MB closes the connection (CODE-6, SEC-4). 3D save games keep body velocity (TEST-1). Off-grid checkpoints are refused (TEST-8). Huge emitter rates and bursts are refused (TEST-12).
+
 ## v0.0.143
 
 Most of the gaps in the [feature tables](docs/feature-comparison.md) are filled. State hashes and replays don't change.

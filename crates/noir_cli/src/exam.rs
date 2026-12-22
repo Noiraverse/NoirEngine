@@ -67,8 +67,10 @@ pub fn fail(metric: impl Into<String>, reason: impl Into<String>) -> Outcome {
 }
 
 /// Items with a time bar. A burst of load on the machine can push one run
-/// past its bar, so a failing one runs once more, two seconds later, and
-/// must pass the same bar then; the metric keeps the first run's numbers.
+/// past its bar, so a failing one that measured something runs once more,
+/// two seconds later, and must pass the same bar then. The metric shows the
+/// second run's numbers, then the first's, and the score line counts the
+/// items that passed only on the second run.
 const TIMED: [&str; 10] = [
     "bench.entities",
     "bench.physics_bodies",
@@ -81,6 +83,12 @@ const TIMED: [&str; 10] = [
     "2d.tilemap",
     "agent.rebuild",
 ];
+
+/// A failed timed item gets a second run, unless it measured nothing: then
+/// it failed for another reason, which a second run wouldn't change (CODE-18).
+fn worth_a_second_run(id: &str, out: &Outcome) -> bool {
+    !out.pass && TIMED.contains(&id) && !out.metric.is_empty()
+}
 
 struct Item {
     id: &'static str,
@@ -336,7 +344,7 @@ fn items() -> Vec<Item> {
         ),
         (
             "agent.game_size",
-            "Every finished exam game is under 200 lines of its own Rust",
+            "Every finished exam game is under 200 non-blank lines of its own Rust",
             checks::game_size,
         ),
         (
@@ -645,15 +653,18 @@ pub fn main(args: &[String]) -> ExitCode {
     println!("NoirEngine exam ({profile} build)\n");
     let mut rows = Vec::new();
     let mut passed = 0;
+    let mut retried = 0;
     for item in items().into_iter().filter(|i| i.id.starts_with(&only)) {
-        let start = Instant::now();
+        let mut start = Instant::now();
         let mut out = (item.run)(&ctx, item.id);
-        if !out.pass && TIMED.contains(&item.id) {
+        if worth_a_second_run(item.id, &out) {
             let first = std::mem::take(&mut out.metric);
             // A moment for a passing burst of load (a build, an update) to settle.
             std::thread::sleep(std::time::Duration::from_secs(2));
+            start += std::time::Duration::from_secs(2);
             out = (item.run)(&ctx, item.id);
             out.metric = format!("{} (second run; the first: {first})", out.metric);
+            retried += usize::from(out.pass);
         }
         if let Some(missing) = item.planned {
             out.reason = Some(format!("not built yet. Needs {missing}."));
@@ -697,9 +708,13 @@ pub fn main(args: &[String]) -> ExitCode {
         println!("  {c:<10} {ok}/{}", of.len());
         by_cat.insert(c.into(), json!({ "passed": ok, "total": of.len() }));
     }
-    println!("\nScore: {passed}/{total}");
+    if retried > 0 {
+        println!("\nScore: {passed}/{total} ({retried} passed on a second run)");
+    } else {
+        println!("\nScore: {passed}/{total}");
+    }
     let report = json!({
-        "score": { "passed": passed, "total": total },
+        "score": { "passed": passed, "total": total, "passed_on_second_run": retried },
         "categories": by_cat,
         "profile": profile,
         "engine_version": env!("CARGO_PKG_VERSION"),
@@ -1240,6 +1255,12 @@ mod tests {
         assert!(ids.len() > 80, "{}", ids.len());
         let unique: std::collections::HashSet<_> = ids.iter().collect();
         assert_eq!(unique.len(), ids.len());
+        // Only a timed item that failed after measuring runs again.
+        let slow = fail("p99 9 ms", "over the bar");
+        assert!(worth_a_second_run("bench.frame_time", &slow));
+        assert!(!worth_a_second_run("bench.frame_time", &fail("", "no GPU")));
+        assert!(!worth_a_second_run("render.basic", &slow));
+        assert!(!worth_a_second_run("bench.frame_time", &pass("p99 1 ms")));
         // Every item belongs to a category the scorecard prints.
         for id in &ids {
             assert!(
