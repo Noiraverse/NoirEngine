@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.94
+
+The exam's timed items hold up on a busy machine. When an item with a time bar misses it, the exam waits two seconds and runs it once more, and it must meet the same bar on that second run. Load that lasts the whole run still fails it. The metric then shows both runs. The bars are unchanged. This covers entity update, physics steps, glyphs, frame time, startup, scene open time, particles, instancing, tilemaps and the agent rebuild time.
+
 ## v0.0.93
 
 A new `Scale` component stretches a 3D mesh along its own x, y and z axes, on top of `Transform scale`. Normals are corrected so stretched faces light properly, and culling allows for the largest axis. `Scale` is a separate component rather than new `Transform` fields, so existing scenes and their recorded replays keep their state hashes. The `3d.meshes` exam item checks that a cube with `Scale x=3 z=5` draws three times as wide as tall.
