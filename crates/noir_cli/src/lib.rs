@@ -25,6 +25,20 @@ mod game;
 mod mcp;
 mod window;
 
+/// The text of a file in the running scene's folder, by its path there
+/// (`levels/two.scene`). Game code uses it to pick levels and prefabs while
+/// it runs; web and Android exports build `.scene` and `.txt` files in, and
+/// the same call reads them there.
+pub fn read_file(path: &str) -> Result<String, String> {
+    noir_core::scene::inside_folder(path)?;
+    let dir = game::SCENE_DIR
+        .lock()
+        .ok()
+        .and_then(|d| d.clone())
+        .ok_or("no scene is loaded yet, so there's no game folder to read from.")?;
+    std::fs::read_to_string(dir.join(path)).map_err(|e| format!("cannot read `{path}`: {e}."))
+}
+
 use game::{Content, Game, SHOT_SIZE, Shot, take_shot};
 use noir_core::replay::{self, Divergence, Replay};
 use noir_core::scene::{Registry, SceneComponent};
@@ -1369,6 +1383,7 @@ pub fn dir_size(dir: &Path) -> u64 {
 
 /// Runs a headless game that only moves when a control client says so.
 fn controlled(mut game: Game<'_>, listener: TcpListener) -> game::Session {
+    game.headless = true;
     let (tx, rx) = mpsc::channel::<control::Incoming>();
     control::serve(listener, move |inc| tx.send(inc).is_ok());
     let mut last = None;
@@ -1541,6 +1556,8 @@ mod tests {
         fs::create_dir_all(game.join("levels")).unwrap();
         fs::write(game.join("levels/one.txt"), "##\n").unwrap();
         fs::write(game.join("enemy.scene"), "noir-scene 1\n").unwrap();
+        // One main.scene never names: game code picks it at run time.
+        fs::write(game.join("levels/two.scene"), "noir-scene 1\n").unwrap();
         // A module deleted since the last export must go.
         fs::create_dir_all(out.join("src")).unwrap();
         fs::write(out.join("src/old.rs"), "").unwrap();
@@ -1554,6 +1571,10 @@ mod tests {
             "{main}"
         );
         assert!(main.contains(r#"("enemy.scene", include_str!"#), "{main}");
+        assert!(
+            main.contains(r#"("levels/two.scene", include_str!"#),
+            "{main}"
+        );
         assert!(out.join("files/levels/one.txt").exists());
         fs::write(game.join("src/lib.rs"), "").unwrap();
         assert!(write_player_crate(&root, &game, &out, "demo").is_err());

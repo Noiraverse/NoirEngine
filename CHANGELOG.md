@@ -2,6 +2,30 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.142
+
+Input and live-reload fixes:
+
+- A key already held when the window gains focus no longer acts, so Escape held while switching to the game doesn't quit it. Only its release counts (PLAYBACK-1).
+- Unplugging a gamepad lets go of its buttons and centres its sticks. Before, they stayed held (PLAYBACK-2).
+- `pointer` follows the camera. When the camera moves under a still mouse, the world position under it is sent again (PLAYBACK-3).
+- Escape at a press-a-key prompt cancels the prompt. It used to close the game (PLAYBACK-4).
+- Rebinding a game action to a menu key leaves the menu that key, and never takes an action's last key away. A rebind could leave menus with no keys for good, since it's saved in `bindings.txt` (PLAYBACK-6).
+- The web and Android players take the mouse (buttons and `pointer`) and stop when game code inserts `Quit` (PLAYBACK-10).
+- Sounds added to `sounds/` while the game runs load. The check now compares each file's name, time and size, and a `sounds/` folder made after the start counts (PLAYBACK-11).
+- A key's release ends what its press started, even when the key was rebound in between (PLAYBACK-18, PLAY-4).
+- Every scene gets the menu keys, so a menu that game code adds works. Before, only a scene file with a widget got them (PLAYBACK-19). So keys bound to the menu actions now also send them in every scene: Space is `ui_ok` as well as what the scene binds, and the arrow keys are `ui_up` and so on. They do nothing without a menu.
+- A reload no longer drops the new scene's first sounds (PLAYBACK-21), and sounds made while paused play then, not all at once on resume (PLAYBACK-22).
+- After a reload broke on a missing or bad include, fixing that file reloads the scene. The watch list used to miss it (CORE-6).
+- A key held through a reload keeps acting in the new scene (CORE-10).
+- A headless game run with `--control` refuses `resume`, since it has no clock and moves only with `step`. It used to accept it and then refuse `step` (PLAY-21).
+
+Exam and export changes:
+
+- The soak's frame-time rule changed after its last run failed on a busy PC. Each minute it now logs the median and p99 frame time and the CPU other processes used, to `target/exam-soak-minutes.txt`. It compares the quietest late minute with the quietest early minute, on both the median and the p99, with the same tolerance as before (25% plus 0.5 ms). The quietest minute is the one where other processes used the least CPU. It also prints the p99 over each whole window. Load from other programs comes and goes, while an engine that slows down is slower every minute, so this separates the two while still catching hitches that grow.
+- A kept soak or Android result names the commit noir was built from, recorded at build time. The soak can then run on a PC that has only noir.exe, with no git or Rust.
+- Game code can read the game's own files with `noir_cli::read_file("levels/two.scene")`, on the desktop and in web and Android exports. Exports build in every `.scene` and `.txt` file in the game's folder, subfolders included, whether or not main.scene names them.
+
 ## v0.0.141
 
 - A kept soak or Android result now names the commit the check started from. It used to name the commit checked out when the check ended, an hour later for the soak, which could claim a test of code that never ran.

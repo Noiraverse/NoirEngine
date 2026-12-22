@@ -106,7 +106,23 @@ fn other_game(dir: &Path) -> Option<String> {
     ))
 }
 
+/// A file in `sounds/`: its path, modified time and size.
+type SoundFile = (PathBuf, Option<SystemTime>, u64);
+
+/// The folder of the scene read last, for [`crate::read_file`].
+pub static SCENE_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
+    read_scene_tried(path, seed, &mut Vec::new())
+}
+
+/// Like [`read_scene`], adding to `tried` each scene file it read or tried
+/// to, also when the load fails, so a reload can watch a broken include.
+fn read_scene_tried(
+    path: &Path,
+    seed: u64,
+    tried: &mut Vec<PathBuf>,
+) -> Result<(Content, World), String> {
     let path = if path.is_dir() {
         path.join("main.scene")
     } else {
@@ -119,7 +135,11 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
         )
     })?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    let included = std::cell::RefCell::new(vec![path.clone()]);
+    if let Ok(mut d) = SCENE_DIR.lock() {
+        *d = Some(dir.to_path_buf());
+    }
+    tried.push(path.clone());
+    let included = std::cell::RefCell::new(tried);
     let include = |file: &str| {
         scene::inside_folder(file)?;
         let file = dir.join(file);
@@ -143,12 +163,12 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
     {
         eprintln!("note: {why}");
     }
-    if !noir_core::ui::widgets(&s.world).is_empty() {
-        for (action, keys) in noir_core::ui::DEFAULT_BINDS {
-            if !s.binds.iter().any(|(a, _)| a == action) {
-                s.binds
-                    .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
-            }
+    // Every scene gets the menu keys: game code can add a menu to a scene
+    // that has none in its file (PLAYBACK-19).
+    for (action, keys) in noir_core::ui::DEFAULT_BINDS {
+        if !s.binds.iter().any(|(a, _)| a == action) {
+            s.binds
+                .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
         }
     }
     let saved = dir.join(BINDINGS_FILE);
@@ -217,7 +237,7 @@ pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
                 .map_err(|e| format!("scene `{}`: font `{file}`: {e}.", path.display()))?;
         }
     }
-    let mut files = included.into_inner();
+    let mut files = included.into_inner().clone();
     files.sort();
     files.dedup();
     let content = Content::Scene {
@@ -524,8 +544,12 @@ pub struct Game<'a> {
     /// Releases for taps (`press`), applied the frame after the press.
     release_next: Vec<String>,
     /// The newest WAV's modified time in `sounds/`, and when it was checked.
-    sounds_seen: (Option<SystemTime>, Option<std::time::Instant>),
+    sounds_seen: (Vec<SoundFile>, Option<std::time::Instant>),
     reloaded: bool,
+    /// The actions each held key or button started, by its label.
+    held: std::collections::HashMap<String, Vec<String>>,
+    /// A headless game run by a control client: it moves only with `step`.
+    pub headless: bool,
 }
 
 impl<'a> Game<'a> {
@@ -553,8 +577,10 @@ impl<'a> Game<'a> {
             shots: Vec::new(),
             sounds_sent: 0,
             release_next: Vec::new(),
-            sounds_seen: (None, None),
+            sounds_seen: (Vec::new(), None),
             reloaded: false,
+            held: Default::default(),
+            headless: false,
         }
     }
 
@@ -611,21 +637,35 @@ impl<'a> Game<'a> {
             return None;
         }
         let path = path.clone();
-        Some(
-            read_scene(&path, self.world.seed()).map(|(content, world)| {
-                self.content = content;
-                self.world = world;
-                // The new world starts at frame 0, so a recording starts over
-                // with it; mixing in earlier inputs made it diverge (TEST-7).
-                self.runner.restart();
-                self.live_inputs.clear();
-                self.pending.clear();
-                self.release_next.clear();
-                self.divergence = None;
-                self.reloaded = true;
-                path.display().to_string()
-            }),
-        )
+        let mut tried = Vec::new();
+        let read = read_scene_tried(&path, self.world.seed(), &mut tried);
+        if read.is_err() {
+            // Watch a file the broken scene names, so fixing it reloads (CORE-6).
+            for f in tried {
+                if !files.iter().any(|(w, _)| *w == f) {
+                    let m = modified(&f);
+                    files.push((f, m));
+                }
+            }
+        }
+        Some(read.map(|(content, world)| {
+            self.content = content;
+            self.world = world;
+            self.sounds_sent = 0;
+            // The new world starts at frame 0, so a recording starts over
+            // with it; mixing in earlier inputs made it diverge (TEST-7).
+            self.runner.restart();
+            self.live_inputs.clear();
+            self.pending.clear();
+            self.release_next.clear();
+            // Keys still held act again in the new world (CORE-10).
+            for actions in self.held.values() {
+                self.pending.extend(actions.iter().cloned());
+            }
+            self.divergence = None;
+            self.reloaded = true;
+            path.display().to_string()
+        }))
     }
 
     /// A key went down or up. Returns what it did, if anything.
@@ -670,14 +710,21 @@ impl<'a> Game<'a> {
         {
             return None;
         }
-        let newest = std::fs::read_dir(&dir)
-            .ok()?
+        // Each file's name, time and size: a copied-in file can keep an old
+        // time, and a folder made after the start counts as empty (PLAYBACK-11).
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .into_iter()
             .flatten()
-            .filter_map(|f| f.metadata().ok()?.modified().ok())
-            .max();
+            .flatten()
+            .filter_map(|f| {
+                let m = f.metadata().ok()?;
+                Some((f.path(), m.modified().ok(), m.len()))
+            })
+            .collect();
+        files.sort();
         let first = self.sounds_seen.1.is_none();
-        let changed = newest != self.sounds_seen.0;
-        self.sounds_seen = (newest, Some(now));
+        let changed = files != self.sounds_seen.0;
+        self.sounds_seen = (files, Some(now));
         // The first look only notes the times: the mixer was just built from these files.
         (changed && !first).then(|| mixer.load_dir(&dir))
     }
@@ -686,14 +733,21 @@ impl<'a> Game<'a> {
     /// scene. Each action bound to it starts (`jump`) or stops (`jump:up`).
     /// Escape quits unless the scene binds it.
     pub fn button(&mut self, label: &str, down: bool) -> Option<KeyEffect> {
-        if label == "Escape" && self.content.bound(label).is_empty() {
-            self.quit |= down;
-            return down.then_some(KeyEffect::Quit);
-        }
+        // A press-a-key prompt comes first, so Escape there cancels it
+        // instead of closing the game (PLAYBACK-4).
         if down && let Some(noir_core::input::Rebind(action)) = self.world.remove_resource() {
-            // The key becomes this action's alone, as a player choosing it expects.
+            if label == "Escape" && self.content.bound(label).is_empty() {
+                return Some(KeyEffect::Action(format!("rebind:{action}:cancel")));
+            }
+            // The key becomes this action's alone, as a player choosing it
+            // expects, but menus keep their keys and no action is left
+            // with none (PLAYBACK-6).
             if let Content::Scene { binds, .. } = &mut self.content {
-                for (_, keys) in binds.iter_mut().filter(|(a, _)| *a != action) {
+                for (_, keys) in binds
+                    .iter_mut()
+                    .filter(|(a, _)| *a != action && !a.starts_with("ui_"))
+                    .filter(|(_, k)| k.len() > 1)
+                {
                     keys.retain(|k| k != label);
                 }
             }
@@ -705,7 +759,21 @@ impl<'a> Game<'a> {
                 }
             };
         }
-        let actions = self.content.bound(label);
+        if label == "Escape" && self.content.bound(label).is_empty() {
+            self.quit |= down;
+            return down.then_some(KeyEffect::Quit);
+        }
+        // A release ends what its press started, even if the key was
+        // rebound in between (PLAYBACK-18).
+        let actions = if down {
+            let a = self.content.bound(label);
+            self.held.insert(label.to_string(), a.clone());
+            a
+        } else {
+            self.held
+                .remove(label)
+                .unwrap_or_else(|| self.content.bound(label))
+        };
         if actions.is_empty() {
             return None;
         }
@@ -896,6 +964,10 @@ impl<'a> Game<'a> {
                 self.rebind(action, &keys)?;
                 Ok(json!({ "rebind": action, "keys": keys, "frame": frame }))
             }
+            "resume" if self.headless => Err(
+                "a headless game has no clock to run on; it moves only with {\"cmd\":\"step\"}."
+                    .into(),
+            ),
             "pause" | "resume" => {
                 self.paused = cmd == "pause";
                 Ok(json!({ "paused": self.paused, "frame": frame }))
@@ -1081,6 +1153,58 @@ mod tests {
         assert!(err.contains("cargo run --release -- run"), "{err}");
         std::fs::write(dir.join("main.scene"), "noir-scene 1\n[a]\nPosition\n").unwrap();
         assert!(read_scene(&dir, 1).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keys_rebinding_and_reloads_keep_track() {
+        let dir = std::env::temp_dir().join(format!("noir-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = "noir-scene 1\nbind jump J\nbind fire F\n[box]\nPosition\n";
+        std::fs::write(dir.join("main.scene"), scene).unwrap();
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 60, &[], true);
+        // PLAYBACK-19: menu keys in a scene with no widget.
+        assert_eq!(g.content.bound("Up"), ["ui_up"]);
+        // PLAYBACK-18: the release ends the press's action after a rebind.
+        g.button("J", true);
+        g.world
+            .insert_resource(noir_core::input::Rebind("fire".into()));
+        g.button("J", true);
+        g.button("J", false);
+        assert_eq!(g.pending, ["jump", "jump:up"]);
+        // PLAYBACK-6: jump kept J, its only key, and fire got it too.
+        assert_eq!(g.content.bound("J"), ["jump", "fire"]);
+        // PLAYBACK-4: Escape at the prompt cancels it, and doesn't quit.
+        g.world
+            .insert_resource(noir_core::input::Rebind("ui_up".into()));
+        g.button("Escape", true);
+        assert!(!g.quit && g.content.bound("Up") == ["ui_up"]);
+        g.button("Escape", true);
+        assert!(g.quit);
+        g.quit = false;
+        // CORE-10: a held key acts again after a reload.
+        g.pending.clear();
+        g.button("J", true);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        // CORE-6: a broken include is watched, so fixing it reloads.
+        std::fs::write(
+            dir.join("main.scene"),
+            format!("{scene}[more]\ninclude more.scene\n"),
+        )
+        .unwrap();
+        let r = g.reload_if_changed();
+        assert!(matches!(r, Some(Err(_))), "{r:?}");
+        std::fs::write(dir.join("more.scene"), "noir-scene 1\n[x]\nPosition\n").unwrap();
+        let r = g.reload_if_changed();
+        assert!(matches!(r, Some(Ok(_))), "{r:?}");
+        assert_eq!(g.pending, ["jump", "fire"]);
+        // Game code can't read outside the game's folder.
+        assert!(crate::read_file("../x.scene").is_err());
+        // PLAY-21: a headless game refuses `resume`.
+        g.headless = true;
+        assert_eq!(g.handle(r#"{"cmd":"resume"}"#)["ok"], false);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

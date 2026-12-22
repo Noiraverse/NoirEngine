@@ -47,6 +47,11 @@ struct App<'a> {
     pads: Option<gilrs::Gilrs>,
     /// Each stick's last axes, as gilrs reports them (y up).
     sticks: [[f32; 2]; 2],
+    /// Each pad's buttons held now, by label.
+    pad_held: std::collections::HashMap<gilrs::GamepadId, Vec<&'static str>>,
+    /// The mouse's last pixel position, and the world position last queued.
+    cursor: Option<[f32; 2]>,
+    pointer: Option<[f32; 2]>,
     /// `NOIR_LOSE_GPU_AT`: the frame at which to lose the GPU on purpose.
     lose_gpu_at: Option<u64>,
     /// `NOIR_MINIMIZE_AT`: the frame at which to minimize the window for
@@ -117,6 +122,9 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         behind: Duration::ZERO,
         pads: gilrs::Gilrs::new().ok(),
         sticks: [[0.0; 2]; 2],
+        pad_held: Default::default(),
+        cursor: None,
+        pointer: None,
         lose_gpu_at: std::env::var("NOIR_LOSE_GPU_AT")
             .ok()
             .and_then(|v| v.parse().ok()),
@@ -156,6 +164,24 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
 }
 
 impl App<'_> {
+    /// Queues the mouse's world position when it changed, from its last
+    /// pixel position and the camera now.
+    fn update_pointer(&mut self) {
+        let (Some(gfx), Some(px)) = (&self.gfx, self.cursor) else {
+            return;
+        };
+        let at = noir_render::screen_to_world(
+            &self.game.world,
+            self.game.content.view(),
+            [gfx.config.width as f32, gfx.config.height as f32],
+            px,
+        );
+        if self.pointer != Some(at) {
+            self.pointer = Some(at);
+            self.game.pointer(at[0], at[1]);
+        }
+    }
+
     /// Turns gamepad events into button labels and stick moves.
     fn poll_pads(&mut self) {
         let Some(pads) = &mut self.pads else { return };
@@ -165,8 +191,21 @@ impl App<'_> {
                 gilrs::EventType::ButtonPressed(b, _) | gilrs::EventType::ButtonReleased(b, _) => {
                     let down = matches!(ev.event, gilrs::EventType::ButtonPressed(..));
                     if let Some(label) = pad_label(b) {
+                        let held = self.pad_held.entry(ev.id).or_default();
+                        held.retain(|l| *l != label);
+                        if down {
+                            held.push(label);
+                        }
                         self.game.button(label, down);
                     }
+                }
+                // An unplugged pad lets go of everything (PLAYBACK-2).
+                gilrs::EventType::Disconnected => {
+                    for label in self.pad_held.remove(&ev.id).unwrap_or_default() {
+                        self.game.button(label, false);
+                    }
+                    self.sticks = [[0.0; 2]; 2];
+                    moved = [true; 2];
                 }
                 gilrs::EventType::AxisChanged(axis, v, _) => {
                     let (s, i) = match axis {
@@ -223,11 +262,16 @@ impl App<'_> {
         }
         if self.game.paused {
             self.behind = Duration::ZERO;
+            // Steps taken while paused play their sounds now, not all at
+            // once on resume (PLAYBACK-22).
+            self.play_sounds();
             return;
         }
         self.behind = (self.behind + elapsed).min(MAX_CATCH_UP);
         while self.behind >= STEP && !self.game.done() {
             self.behind -= STEP;
+            // The camera may have moved under a still mouse (PLAYBACK-3).
+            self.update_pointer();
             self.game.step();
         }
         self.play_sounds();
@@ -459,7 +503,13 @@ impl ApplicationHandler<Incoming> for App<'_> {
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            // A key already down when the window gains focus arrives as a
+            // made-up press; only its release counts (PLAYBACK-1).
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } if !event.repeat && !(is_synthetic && event.state == ElementState::Pressed) => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.game.key(code, event.state == ElementState::Pressed);
                     self.exit_if_done(event_loop);
@@ -475,15 +525,8 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 self.game.button(label, state == ElementState::Pressed);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                if let Some(gfx) = &self.gfx {
-                    let [x, y] = noir_render::screen_to_world(
-                        &self.game.world,
-                        self.game.content.view(),
-                        [gfx.config.width as f32, gfx.config.height as f32],
-                        [position.x as f32, position.y as f32],
-                    );
-                    self.game.pointer(x, y);
-                }
+                self.cursor = Some([position.x as f32, position.y as f32]);
+                self.update_pointer();
             }
             WindowEvent::RedrawRequested => {
                 let t = Instant::now();

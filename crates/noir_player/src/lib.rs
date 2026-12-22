@@ -58,6 +58,22 @@ pub fn set_files(files: &'static [(&'static str, &'static str)]) {
     let _ = FILES.set(files);
 }
 
+/// The text of a `.scene` or `.txt` file from the game's folder, by its
+/// path there (`levels/two.scene`), as an export built it in. Game code
+/// uses it to pick levels and prefabs while it runs.
+pub fn read_file(path: &str) -> Result<String, String> {
+    find_file(FILES.get().copied().unwrap_or(&[]), path)
+}
+
+fn find_file(files: &[(&str, &str)], name: &str) -> Result<String, String> {
+    scene::inside_folder(name)?;
+    files
+        .iter()
+        .find(|(path, _)| *path == name)
+        .map(|(_, text)| text.to_string())
+        .ok_or_else(|| format!("`{name}` isn't in the export. Keep it in the game's folder."))
+}
+
 impl GameDef {
     /// A game with no additions yet.
     pub fn new() -> Self {
@@ -133,14 +149,7 @@ impl Game {
     /// Like [`Game::scene`], with `files` for its includes and tilemaps.
     fn scene_with(text: &str, seed: u64, files: &[(&str, &str)]) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
-        let read = |name: &str| {
-            scene::inside_folder(name)?;
-            files
-                .iter()
-                .find(|(path, _)| *path == name)
-                .map(|(_, text)| text.to_string())
-                .ok_or_else(|| format!("`{name}` isn't in the export. Keep it beside main.scene."))
-        };
+        let read = |name: &str| find_file(files, name);
         let mut registry = scene::Registry::new();
         noir_physics::register(&mut registry);
         for add in &def.components {
@@ -150,12 +159,11 @@ impl Game {
             scene::load_with(text, &registry, seed, &read).map_err(|e| format!("scene {e}"))?;
         noir_core::tilemap::read_files_with(&mut s.world, &read)
             .map_err(|e| format!("scene {e}"))?;
-        if !noir_core::ui::widgets(&s.world).is_empty() {
-            for (action, keys) in noir_core::ui::DEFAULT_BINDS {
-                if !s.binds.iter().any(|(a, _)| a == action) {
-                    s.binds
-                        .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
-                }
+        // Menu keys for every scene, as on the desktop.
+        for (action, keys) in noir_core::ui::DEFAULT_BINDS {
+            if !s.binds.iter().any(|(a, _)| a == action) {
+                s.binds
+                    .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
             }
         }
         Ok(Game {
@@ -195,7 +203,15 @@ impl Game {
         if down {
             self.held.push(code);
         }
-        let Some(label) = key_label(code) else { return };
+        if let Some(label) = key_label(code) {
+            self.button(&label, down, tap);
+        }
+    }
+
+    /// A key or mouse button, by its `bind` label, went down or up, or was
+    /// tapped: queues the actions the scene binds to it.
+    fn button(&mut self, label: &str, down: bool, tap: bool) {
+        let label = label.to_string();
         for (action, keys) in &self.binds {
             if keys.contains(&label) {
                 if down || tap {
@@ -208,6 +224,20 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// The mouse is at pixel `at` on a `size` screen. Only the last move
+    /// before a step counts, as on the desktop.
+    fn pointer(&mut self, at: [f32; 2], size: [f32; 2]) {
+        let Some((view, _)) = self.scene else { return };
+        let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
+        self.pending.retain(|a| !a.starts_with("pointer:"));
+        self.pending.push(format!("pointer:{x:.2},{y:.2}"));
+    }
+
+    /// The game asked to quit.
+    fn quit(&self) -> bool {
+        self.world.resource::<noir_core::input::Quit>().is_some()
     }
 
     /// The frame to draw, widened so it fills a `width`x`height` screen
@@ -439,7 +469,12 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     event_loop.exit();
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            // A key down as the window gains focus is a made-up press; skip it.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } if !event.repeat && !(is_synthetic && event.state == ElementState::Pressed) => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
@@ -451,6 +486,24 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     self.queue(a);
                 }
             }
+            // The mouse, as on the desktop (PLAYBACK-10).
+            WindowEvent::MouseInput { state, button, .. } if self.game.scene.is_some() => {
+                let label = match button {
+                    winit::event::MouseButton::Left => "MouseLeft",
+                    winit::event::MouseButton::Right => "MouseRight",
+                    winit::event::MouseButton::Middle => "MouseMiddle",
+                    _ => return,
+                };
+                self.game
+                    .button(label, state == ElementState::Pressed, false);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some(gfx) = &self.gfx {
+                    let size = [gfx.config.width as f32, gfx.config.height as f32];
+                    self.game
+                        .pointer([position.x as f32, position.y as f32], size);
+                }
+            }
             WindowEvent::Touch(t) if t.phase == TouchPhase::Started => {
                 if let Some(gfx) = &self.gfx {
                     let a = tap_action(t.location.x, gfx.config.width);
@@ -459,6 +512,9 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
             }
             WindowEvent::RedrawRequested => {
                 self.tick();
+                if self.game.quit() {
+                    return event_loop.exit();
+                }
                 self.redraw();
                 if let Some(gfx) = &self.gfx {
                     gfx.window.request_redraw();
@@ -564,6 +620,20 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouse_and_quit_reach_a_scene() {
+        let text = "noir-scene 1\nview 320 180\nbind fire MouseLeft\n";
+        let mut g = Game::scene_with(text, 1, &[]).unwrap();
+        g.button("MouseLeft", true, false);
+        g.pointer([160.0, 90.0], [320.0, 180.0]);
+        // MouseLeft is also the menus' click.
+        assert_eq!(g.pending[..2], ["fire", "ui_click"]);
+        assert!(g.pending[2].starts_with("pointer:"), "{:?}", g.pending);
+        assert!(!g.quit());
+        g.world.insert_resource(noir_core::input::Quit);
+        assert!(g.quit());
+    }
 
     #[test]
     fn a_lone_key_release_is_a_tap() {

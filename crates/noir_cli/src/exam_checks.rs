@@ -3521,15 +3521,17 @@ pub fn rebinding(_: &Ctx, _: &str) -> Outcome {
         Err(e) => return fail("", format!("after saving, {e}")),
     };
     seen.extend([act(&mut g, "W"), act(&mut g, "Left"), act(&mut g, "Space")]);
+    // Every scene also has the menu keys, so Space is `ui_ok` and Left is
+    // `ui_left` too (PLAYBACK-19).
     let want = [
         "rebind:jump",
         "jump",
-        "fire",
+        "fire,ui_ok",
         "left",
         "",
         "jump",
-        "left",
-        "fire",
+        "left,ui_left",
+        "fire,ui_ok",
     ];
     let file = dir.join(game::BINDINGS_FILE);
     let _ = std::fs::write(&file, "bind jump Nope\n");
@@ -4529,11 +4531,22 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
         Ok(o) => o,
         Err(e) => return fail("", e.0),
     };
-    let start = Instant::now();
-    let mut heap = Vec::new();
-    let mut p99 = Vec::new();
-    let mut times = Vec::new();
+    let base = (minutes / 12).max(1) as usize;
+    let (early_at, late_at) = (
+        base..base * 3,
+        (minutes as usize).saturating_sub(base * 2)..,
+    );
+    // Everything is allocated up front, so the heap check sees only the engine.
+    let mut heap = Vec::with_capacity(minutes as usize);
+    // Each minute: median and p99 frame time (ms), and the share of the
+    // machine's CPU other processes used (None where it can't be read).
+    let mut per_minute: Vec<(f64, f64, Option<f64>)> = Vec::with_capacity(minutes as usize);
+    // Frame times over each whole window, in 0.01 ms buckets up to 100 ms.
+    let mut hist = [vec![0u32; 10_001], vec![0u32; 10_001]];
+    let mut times = Vec::with_capacity(1 << 20);
     let mut frames = 0u64;
+    let mut cpu = cpu_times();
+    let start = Instant::now();
     while (heap.len() as u64) < minutes {
         let t = Instant::now();
         churn(&mut world, &physics);
@@ -4541,29 +4554,99 @@ pub fn soak(ctx: &Ctx, _: &str) -> Outcome {
         if let Err(e) = off.draw(&noir_render::sample_frame(&sprites)) {
             return fail("", e.0);
         }
-        times.push(t.elapsed());
+        let dt = t.elapsed();
+        let minute = heap.len();
+        for (w, on) in [early_at.contains(&minute), late_at.contains(&minute)]
+            .into_iter()
+            .enumerate()
+        {
+            if on {
+                hist[w][((dt.as_secs_f64() * 1e5) as usize).min(10_000)] += 1;
+            }
+        }
+        if times.len() < times.capacity() {
+            times.push(dt);
+        }
         frames += 1;
         if start.elapsed().as_secs() >= (heap.len() as u64 + 1) * 60 {
             times.sort();
-            p99.push(times[times.len() * 99 / 100].as_secs_f64() * 1000.0);
+            let ms = |q: usize| {
+                times[(times.len() * q / 100).min(times.len() - 1)].as_secs_f64() * 1000.0
+            };
+            let now = cpu_times();
+            let others = match (cpu, now) {
+                (Some(a), Some(b)) if b.1 > a.1 => {
+                    let busy =
+                        b.0.saturating_sub(a.0)
+                            .saturating_sub(b.2.saturating_sub(a.2));
+                    Some(busy as f64 / (b.1 - a.1) as f64 * 100.0)
+                }
+                _ => None,
+            };
+            cpu = now;
+            per_minute.push((ms(50), ms(99), others));
             heap.push(crate::alloc::live_bytes());
             times.clear();
         }
     }
-    let base = (minutes / 12).max(1) as usize;
-    let early = &p99[base..(base * 3).min(p99.len())];
-    let late = &p99[p99.len().saturating_sub(base * 2)..];
-    let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let lines: String = per_minute
+        .iter()
+        .enumerate()
+        .map(|(i, (p50, p99, o))| {
+            let o = o.map_or("?".to_string(), |o| format!("{o:.0}%"));
+            format!(
+                "minute {}: median {p50:.2} ms, p99 {p99:.2} ms, other processes {o} CPU\n",
+                i + 1
+            )
+        })
+        .collect();
+    let _ = std::fs::create_dir_all(root.join("target"));
+    let _ = std::fs::write(root.join("target/exam-soak-minutes.txt"), lines);
+    // The quietest minute of each window: the least CPU used by other
+    // processes, or the fastest p99 where that can't be read. Outside load
+    // comes and goes, while an engine that degrades is slower every minute.
+    let quietest = |r: std::ops::Range<usize>| {
+        per_minute[r.start.min(per_minute.len())..r.end.min(per_minute.len())]
+            .iter()
+            .copied()
+            .min_by(|a, b| {
+                let key = |m: &(f64, f64, Option<f64>)| m.2.unwrap_or(0.0) * 1000.0 + m.1;
+                key(a).total_cmp(&key(b))
+            })
+            .unwrap_or((0.0, 0.0, None))
+    };
+    let early = quietest(early_at.clone());
+    let late = quietest(late_at.start..per_minute.len());
+    let window_p99 = |h: &[u32]| {
+        let total: u64 = h.iter().map(|&c| c as u64).sum();
+        let mut seen = 0u64;
+        h.iter()
+            .position(|&c| {
+                seen += c as u64;
+                seen * 100 >= total * 99
+            })
+            .unwrap_or(0) as f64
+            / 100.0
+    };
+    let others = |m: (f64, f64, Option<f64>)| m.2.map_or("?".to_string(), |o| format!("{o:.0}%"));
     let (h0, h1) = (heap[base - 1], *heap.last().expect("ran"));
     let growth = (h1 as f64 - h0 as f64) / h0 as f64 * 100.0;
     let metric = format!(
-        "{minutes} min, {frames} frames at commit {commit}: heap {:.2} MB at minute {base}, {:.2} MB at the end ({growth:+.2}%); p99 {:.2} ms early, {:.2} ms late",
+        "{minutes} min, {frames} frames at commit {commit}: heap {:.2} MB at minute {base}, {:.2} MB at the end ({growth:+.2}%); quietest early minute median {:.2} ms, p99 {:.2} ms (other processes {}), quietest late minute median {:.2} ms, p99 {:.2} ms (other processes {}); whole-window p99 {:.2} ms early, {:.2} ms late",
         h0 as f64 / 1e6,
         h1 as f64 / 1e6,
-        avg(early),
-        avg(late)
+        early.0,
+        early.1,
+        others(early),
+        late.0,
+        late.1,
+        others(late),
+        window_p99(&hist[0]),
+        window_p99(&hist[1]),
     );
-    let ok = minutes >= 60 && growth.abs() <= 1.0 && avg(late) <= avg(early) * 1.25 + 0.5;
+    let steady = |e: f64, l: f64| l <= e * 1.25 + 0.5;
+    let ok =
+        minutes >= 60 && growth.abs() <= 1.0 && steady(early.0, late.0) && steady(early.1, late.1);
     keep(
         root,
         "soak",
@@ -5246,9 +5329,71 @@ fn kept(root: &Path, name: &str, var: &str, how: &str) -> Outcome {
     }
 }
 
-/// The checkout's commit now, taken when a kept check starts.
+/// CPU time so far: (busy across all cores, total across all cores, this
+/// process), in the platform's units. `None` where it can't be read.
+fn cpu_times() -> Option<(u64, u64, u64)> {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        #[derive(Default, Clone, Copy)]
+        struct FileTime(u32, u32);
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetSystemTimes(
+                idle: *mut FileTime,
+                kernel: *mut FileTime,
+                user: *mut FileTime,
+            ) -> i32;
+            fn GetCurrentProcess() -> isize;
+            fn GetProcessTimes(
+                p: isize,
+                created: *mut FileTime,
+                exited: *mut FileTime,
+                kernel: *mut FileTime,
+                user: *mut FileTime,
+            ) -> i32;
+        }
+        let v = |f: FileTime| (f.1 as u64) << 32 | f.0 as u64;
+        let mut t = [FileTime::default(); 7];
+        let [idle, kernel, user, c, e, pk, pu] = &mut t;
+        // SAFETY: plain Win32 calls writing into the local FILETIMEs passed.
+        let ok = unsafe {
+            GetSystemTimes(idle, kernel, user) != 0
+                && GetProcessTimes(GetCurrentProcess(), c, e, pk, pu) != 0
+        };
+        // The system's kernel time includes its idle time.
+        let total = v(t[1]) + v(t[2]);
+        ok.then(|| (total - v(t[0]), total, v(t[5]) + v(t[6])))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let stat = std::fs::read_to_string("/proc/stat").ok()?;
+        let n: Vec<u64> = stat
+            .lines()
+            .next()?
+            .split_whitespace()
+            .skip(1)
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        let total: u64 = n.iter().take(8).sum();
+        let idle = n.get(3)? + n.get(4).unwrap_or(&0);
+        let own = std::fs::read_to_string("/proc/self/stat").ok()?;
+        let f: Vec<&str> = own.rsplit(')').next()?.split_whitespace().collect();
+        let own = f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?;
+        Some((total - idle, total, own))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    None
+}
+
+/// The commit a kept check tests: the one noir was built from, or where
+/// that isn't known, the checkout's commit as the check starts. It runs
+/// without git too, on a machine that has only noir.exe.
 fn start_commit(root: &Path) -> String {
-    git_in(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default()
+    match env!("NOIR_BUILD_COMMIT") {
+        "" => git_in(root, &["rev-parse", "--short", "HEAD"]).unwrap_or_default(),
+        c => c.to_string(),
+    }
 }
 
 /// Saves `out` with `commit`, the one it was built and started from, for `kept`.

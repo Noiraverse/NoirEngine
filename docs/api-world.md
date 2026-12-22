@@ -89,3 +89,7 @@ fn load(text: &str) -> Result<(), noir_core::scene::SceneError> {
 `save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
 
 A custom component is usually declared with `scene_component!` (see [api.md](api.md#game-crates)). By hand, it implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`); `crates/noir_core/src/components.rs` has examples.
+
+## Reading the game's own files
+
+`noir_cli::read_file("levels/two.scene")` gives the text of a file in the game's folder, by its path there, so game code can pick a level or a prefab while it runs. It works the same in web and Android exports, which build every `.scene` and `.txt` file in the game's folder in, subfolders included. A path that leaves the folder is an error. On the desktop the folder is the running scene's.

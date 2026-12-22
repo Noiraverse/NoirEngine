@@ -1,4 +1,5 @@
-//! Builds the NoirEngine icon into noir.exe on Windows (MSVC toolchain).
+//! Builds the NoirEngine icon into noir.exe on Windows (MSVC toolchain),
+//! and records the commit noir was built from, for kept exam results.
 
 use std::env;
 use std::path::PathBuf;
@@ -8,6 +9,19 @@ fn main() {
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let ico = dir.join("../../assets/logo/noirengine.ico");
     println!("cargo:rerun-if-changed={}", ico.display());
+    let git = dir.join("../../.git");
+    for f in ["HEAD", "refs/heads", "packed-refs"] {
+        println!("cargo:rerun-if-changed={}", git.join(f).display());
+    }
+    let commit = Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(&dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=NOIR_BUILD_COMMIT={commit}");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
     }
