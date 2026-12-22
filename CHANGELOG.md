@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.107
+
+NoirEngine now holds about 313,000 moving sprites at 60 fps in a window, up from about 79,000. The sample's systems run over the packed component arrays with `World::join_mut` instead of looking up each entity by id, which cut a frame's simulation at 79,000 sprites from 6 ms to 0.5 ms. The renderer keeps its sprite and instance lists between frames instead of allocating them again (2.7 ms to 1.1 ms), and `World::state_hash` hashes the dump as it writes it instead of building the whole string first. The sample's state hash is unchanged.
+
+The sprite benchmark now finds each engine's real limit instead of doubling the count: every engine runs in a 640x360 window with vsync off, and a count holds if the 95th-percentile frame stays under 16.7 ms for 10 seconds. A binary search narrows it to within 1%. NoirEngine (median of five: 313,125) and Bevy (81,000) were searched five times. `NOIR_BENCH_BOXES=N` starts the sample with N boxes, and `NOIR_BENCH_STATS=1` opens a 640x360 window without vsync and prints frame-time percentiles when the run ends.
+
+The charts use softer colors. NoirEngine stays orange, the other engines are muted greys and earthy tones, and the winning row sits on a light warm-grey band with a "★ best" tag. The README has a short feature table, and the comparison page links to the full one. Unreal's web export is listed as experimental (source build only).
+
+CI checks out the code with plain git, because `actions/checkout` cannot fetch the SHA-256 object names this repository uses.
+
 ## v0.0.106
 
 A new page, `docs/feature-comparison.md`, compares NoirEngine's features with Godot, Bevy, Fyrox, Unity, Unreal, GameMaker, Defold and Phaser. It covers 2D, 3D, building a game, platforms, and AI agents and testing, and it shows what NoirEngine lacks as well as what it has.

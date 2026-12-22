@@ -66,13 +66,10 @@ fn apply_actions(world: &mut World) {
     for action in world.actions().to_vec() {
         match action.as_str() {
             "reverse" => {
-                for e in world.entities_with::<Velocity>() {
-                    let v = world
-                        .get_mut::<Velocity>(e)
-                        .expect("listed by entities_with");
+                world.join_mut::<Position, Velocity>(|_, _, v| {
                     v.x = -v.x;
                     v.y = -v.y;
-                }
+                });
             }
             "spawn" => world.defer(spawn_box),
             "despawn" => {
@@ -85,34 +82,34 @@ fn apply_actions(world: &mut World) {
     }
 }
 
+// Both systems run over the packed component arrays (`join_mut`). Each box's
+// update reads only its own components, so the visit order cannot change the result.
 fn integrate(world: &mut World) {
-    for e in world.entities_with::<Velocity>() {
-        let v = *world.get::<Velocity>(e).expect("listed by entities_with");
-        if let Some(p) = world.get_mut::<Position>(e) {
-            p.x += v.x * FIXED_DT;
-            p.y += v.y * FIXED_DT;
-        }
-    }
+    world.join_mut::<Velocity, Position>(|_, v, p| {
+        p.x += v.x * FIXED_DT;
+        p.y += v.y * FIXED_DT;
+    });
 }
 
 fn bounce(world: &mut World) {
-    for e in world.entities_with::<Position>() {
-        let mut p = *world.get::<Position>(e).expect("listed by entities_with");
-        let Some(v) = world.get_mut::<Velocity>(e) else {
-            continue;
-        };
-        for (pos, vel, max) in [
-            (&mut p.x, &mut v.x, BOUNDS.0),
-            (&mut p.y, &mut v.y, BOUNDS.1),
-        ] {
-            if *pos < 0.0 {
-                *pos = -*pos;
+    // Turn the velocity first, while the position is still past the wall...
+    world.join_mut::<Position, Velocity>(|_, p, v| {
+        for (pos, vel, max) in [(p.x, &mut v.x, BOUNDS.0), (p.y, &mut v.y, BOUNDS.1)] {
+            if pos < 0.0 {
                 *vel = vel.abs();
-            } else if *pos > max {
-                *pos = 2.0 * max - *pos;
+            } else if pos > max {
                 *vel = -vel.abs();
             }
         }
-        world.insert(e, p);
-    }
+    });
+    // ...then mirror the position back inside.
+    world.join_mut::<Velocity, Position>(|_, _, p| {
+        for (pos, max) in [(&mut p.x, BOUNDS.0), (&mut p.y, BOUNDS.1)] {
+            if *pos < 0.0 {
+                *pos = -*pos;
+            } else if *pos > max {
+                *pos = 2.0 * max - *pos;
+            }
+        }
+    });
 }

@@ -6,9 +6,11 @@ Six engines ran the same small tests on one Windows PC: NoirEngine, Godot, Bevy,
 
 ↓ lower is better, ↑ higher is better, **★** best in the row.
 
-| | NoirEngine v0.0.99 | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
+\* The sprite figure is from v0.0.107.
+
+| | NoirEngine v0.0.99* | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
 |---|---|---|---|---|---|---|
-| Sprites held at 60 fps ↑ | **64,000 ★** | 16,000 | **64,000 ★** | 2,000 | 32,000 | **64,000 ★** |
+| Sprites held at 60 fps ↑ | **313,125 ★** | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
 | Physics step, 210-box pyramid ↓ | **0.13 ms ★** | 0.54 ms | 0.56 ms | not run | 0.48 ms | not timed alone |
 | Physics step, 500-ball pit ↓ | **0.35 ms ★** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
 | Stacks stay standing | yes | no | yes | not run | pyramid yes, 10-box stack no | yes |
@@ -16,7 +18,7 @@ Six engines ran the same small tests on one Windows PC: NoirEngine, Godot, Bevy,
 | Game start to first frame ↓ | **0.55 s ★** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
 | Memory in the sprite test ↓ | **148 MB ★** | 469 MB | 779 MB | 260 MB | 1,025 MB | 1,172 MB |
 | Windows export size ↓ | **17.1 MB ★** | 99.7 MB | 84 MB | 43.9 MB | 91.6 MB | 444 MB |
-| Web export size ↓ | 11.7 MB | not measured | not measured | not measured | **5.7 MB ★** | no web export |
+| Web export size ↓ | 11.7 MB | not measured | not measured | not measured | **5.7 MB ★** | experimental (source build only) |
 | Export time ↓ | **0.57 s ★** | 5.5 s | 11.8 s | 6.9 s | 49 s | 232 s |
 | Cold build ↓ | 116 s | no build step | 489 s | 250 s | **6.9 s ★** | 96 s |
 | Rebuild after a one-line change ↓ | 2.8 s | no build step | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
@@ -31,7 +33,7 @@ Each chart sorts the best result to the top. NoirEngine is orange. An axis is lo
 
 ![Sprites held at 60 fps](bench/charts/sprites.svg)
 
-NoirEngine, Bevy and Unreal tie at 64,000. The count doubles each step, so a tie means they failed at the same step (128,000).
+NoirEngine holds 313,125 sprites, about 3.9 times Bevy's 81,000. Both figures are the median of five searches: NoirEngine's ranged from 305,625 to 330,000 and Bevy's from 70,875 to 83,000, so the ranges don't overlap. Unreal, Godot, Unity and Fyrox were searched once each. Neither NoirEngine nor Bevy hit a fixed limit: NoirEngine's instance buffer grows as needed, both present without vsync, and both ran out of frame time. NoirEngine went from about 79,000 to over 300,000 in v0.0.107, when its sample systems moved to the packed-array `join_mut` path and the renderer stopped allocating its instance list every frame.
 
 ![Physics step, 210-box pyramid](bench/charts/physics_pyramid.svg)
 
@@ -94,7 +96,7 @@ Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Un
 
 - **Machine.** Windows 11 Pro, AMD Ryzen 7 5700X3D, 32 GB RAM, NVIDIA GeForce RTX 4070 Ti SUPER (driver 621.24). Nothing else heavy ran during a test.
 - **Runs.** Median of three unless noted. Godot, Bevy and Fyrox were measured on 2026-12-21 and 22; NoirEngine, Unity and Unreal on 2026-12-22.
-- **Sprites.** 8x8 sprites bounce in a 320x180 world drawn in a 640x360 window with vsync off. The count starts at 1,000 and doubles until the median of 30 frames takes longer than 16.7 ms. Each engine does it the way its users usually would: GDScript and MultiMesh in Godot, one `Sprite` entity per box in Bevy, a scene node per box in Fyrox, a GameObject with a SpriteRenderer per box in Unity, one instanced static mesh in Unreal. NoirEngine's figure is offscreen and includes update, draw and waiting for the GPU. Godot's result varied twofold between runs (32,000 in an earlier one).
+- **Sprites.** 8x8 sprites bounce in a 320x180 world drawn in a 640x360 window with vsync off, each engine in a real window. For a given count the test skips 60 warm-up frames, then records the gap between presented frames for 10 seconds; the count holds if the 95th-percentile gap is at most 16.7 ms. A binary search finds the largest count that holds, to within 1%. Each engine does it the way its users usually would: GDScript and MultiMesh in Godot, one `Sprite` entity per box in Bevy, a scene node per box in Fyrox, a GameObject with a SpriteRenderer per box in Unity, one instanced static mesh in Unreal, and the built-in sample (one entity per box, drawn by the sprite renderer) in NoirEngine, started with `NOIR_BENCH_BOXES=N NOIR_BENCH_STATS=1 noir run`. NoirEngine and Bevy, the top two, were searched five times; the others once.
 - **Physics.** Godot Physics 2D, Avian 0.8 in Bevy, Box2D in Unity (stepped by hand with `Physics2D.Simulate`, at 1 unit = 10 px), Chaos in Unreal (bodies locked to a plane). The ms figure is the physics step alone, except Godot's and Bevy's, which include a little engine overhead. Unreal's step couldn't be separated from rendering: a whole frame took 2.4 ms for the pyramid and 6.9 ms for the ball pit. Fyrox uses Rapier, as NoirEngine does, so its physics wasn't run.
 - **First frame.** Wall time from starting the exported game to its exit right after the first frame.
 - **Memory.** The largest working set, child processes included, sampled every 250 ms while the sprite test ran.
@@ -105,11 +107,4 @@ Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Un
 
 ## Feature parity
 
-| Area | NoirEngine | Godot 4.8 |
-|---|---|---|
-| Scenes | Plain text, one line per component, stable ids, live reload | `.tscn` text scenes and a visual editor |
-| 2D physics | Rapier, deterministic across machines; bodies, box and ball colliders, sensors, contact events | Built in (Godot Physics 2D) |
-| Text and UI | Built-in 5x7 pixel font, TrueType fonts, and three widgets: buttons, sliders and lists | Full UI system and fonts |
-| Audio | Effects, looping music, WAV and Ogg Vorbis files, built-in synth sounds, volume, pan, and effects and music buses | Built in, with buses |
-| Tooling for agents | No prompts, JSON logs, result file, replays with state hashes, control channel, MCP server, `noir exam` | CLI, headless mode and editor plugins; no built-in replay, state hash or agent control channel |
-| Editor | None by design | Full editor |
+The feature tables are in [feature-comparison.md](feature-comparison.md).

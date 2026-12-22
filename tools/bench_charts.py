@@ -1,10 +1,9 @@
 """Turns docs/bench/results.json into one SVG bar chart per metric in
 docs/bench/charts/. Run: python tools/bench_charts.py
 
-Bars are sorted best first. The winning bar (every one, on a tie) is green
-with a "\u2605 best" tag. NoirEngine has a bold label and an orange outline,
-and an orange fill when it doesn't win; every other engine keeps one muted
-color in every chart. A metric whose
+Bars are sorted best first. The winning row (every one, on a tie) sits on a
+soft warm-grey band with a "\u2605 best" tag. NoirEngine is orange with a bold
+label; every other engine keeps one muted color in every chart. A metric whose
 values span more than 10x uses a log axis, and says so. Backgrounds are
 transparent and text is mid-gray, so the charts read on GitHub's light
 and dark themes alike."""
@@ -18,10 +17,10 @@ DATA = os.path.join(ROOT, "docs", "bench", "results.json")
 OUT = os.path.join(ROOT, "docs", "bench", "charts")
 
 ACCENT = "#f2711c"
-MUTED = ["#5b8fb9", "#8a7fb8", "#8f8a6a", "#b58d5a", "#a86a8a", "#7a8c99", "#7f7fa0", "#6a9aa8"]
+MUTED = ["#9aa0a6", "#a3907c", "#8fa3a0", "#b08c8c", "#9c9a7a", "#7f8fa6", "#a39ab0", "#8c9c88", "#b0a08c"]
 TEXT = "#8b949e"
-BADGE = "#1f6feb"
-BEST = "#2da44e"
+BADGE = "#5f6670"
+BAND = "#a89f91"
 GRID = "#8b949e"
 
 
@@ -65,7 +64,7 @@ def chart(metric, engines, colors):
         f'<title>{esc(metric["title"])} ({esc(sub)}; {badge})</title>',
         f'<text x="10" y="22" font-size="16" font-weight="600" fill="{TEXT}">{esc(metric["title"])}</text>',
         f'<text x="10" y="42" font-size="12" fill="{TEXT}">{esc(sub)}</text>',
-        # The badge: white text on a solid fill reads the same on light and dark pages.
+        # The badge: white text on a soft slate fill (AA contrast) reads the same on light and dark pages.
         f'<rect x="{left + width + 110 - 196}" y="8" width="186" height="28" rx="14" fill="{BADGE}"/>',
         f'<text x="{left + width + 110 - 103}" y="27" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">{badge}</text>',
     ]
@@ -75,11 +74,14 @@ def chart(metric, engines, colors):
         weight = "700" if k == "noir" else "400"
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" font-weight="{weight}" fill="{TEXT}">{esc(name)}</text>')
         best = v == vals[0][1]  # ties all win
-        fill = BEST if best else colors[k]
+        if best:
+            # A soft warm-grey band behind every winning row.
+            s.append(f'<rect x="4" y="{y - gap / 2}" width="{left + width + 102}" height="{bar + gap}" rx="4" fill="{BAND}" fill-opacity="0.22"/>')
+        fill = colors[k]
         outline = f' stroke="{ACCENT}" stroke-width="3"' if k == "noir" else ""
         s.append(f'<rect x="{left}" y="{y}" width="{x(v) - left:.1f}" height="{bar}" rx="3" fill="{fill}"{outline}/>')
         label = fmt(v) + ("  \u2605 best" if best else "")
-        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{"700" if best or k == "noir" else "400"}" fill="{BEST if best else TEXT}">{esc(label)}</text>')
+        s.append(f'<text x="{x(v) + 6:.1f}" y="{y + bar * 0.7}" font-size="12" font-weight="{"700" if best or k == "noir" else "400"}" fill="{TEXT}">{esc(label)}</text>')
         y += bar + gap
     for k in missing:
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" fill="{TEXT}">{esc(engines[k]["name"])}</text>')

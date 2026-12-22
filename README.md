@@ -42,7 +42,7 @@ The same tests ran in six engines on one PC. NoirEngine is the orange bar; the b
 
 | | NoirEngine | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
 |---|---|---|---|---|---|---|
-| Sprites at 60 fps ↑ | **64,000 ★** | 16,000 | **64,000 ★** | 2,000 | 32,000 | **64,000 ★** |
+| Sprites at 60 fps ↑ | **313,125 ★** | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
 | Physics step, ball pit ↓ | **0.35 ms ★** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
 | Start to first frame ↓ | **0.55 s ★** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
 | Memory ↓ | **148 MB ★** | 469 MB | 779 MB | 260 MB | 1,025 MB | 1,172 MB |
@@ -50,7 +50,21 @@ The same tests ran in six engines on one PC. NoirEngine is the orange bar; the b
 | Cold build ↓ | 116 s | no build | 489 s | 250 s | **6.9 s ★** | 96 s |
 | Rebuild after a change ↓ | 2.8 s | no build | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
 
-NoirEngine is lean at runtime: least memory, quickest start, smallest export and the fastest physics step. It is slow to build from scratch, because each game compiles the engine from source, and Unity rebuilds a script faster. [The full comparison](docs/engine-comparison.md) has twelve charts, the physics stability results and how everything was measured.
+NoirEngine is lean at runtime: the most sprites at 60 fps (about 3.9 times Bevy, the next best), least memory, quickest start, smallest export and the fastest physics step. It is slow to build from scratch, because each game compiles the engine from source, and Unity rebuilds a script faster. [The full comparison](docs/engine-comparison.md) has twelve charts, the physics stability results and how everything was measured.
+
+
+### Features
+
+| | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
+|---|---|---|---|---|---|---|---|---|---|
+| 2D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
+| 3D physics | 🟡 | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Switch levels while playing | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Web games | 🟡 | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
+| Official MCP server | ✅ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |
+| Checked replays | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+✅ built in, 🟡 partly, 🧩 community add-on, ❌ no. [All the feature tables](docs/feature-comparison.md) cover 2D, 3D, platforms and tools.
 
 ## How it works
 

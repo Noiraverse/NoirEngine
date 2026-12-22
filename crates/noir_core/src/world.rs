@@ -1,6 +1,6 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::fmt::{self, Write as _};
+use std::fmt::{self, Write};
 
 use crate::Rng;
 
@@ -415,9 +415,14 @@ impl World {
     /// Entities are sorted by index, components by `NAME`. Equal states give
     /// byte-identical dumps.
     pub fn dump(&self) -> String {
+        let mut out = String::new();
+        self.write_dump(&mut out);
+        out
+    }
+
+    fn write_dump(&self, out: &mut impl Write) {
         let mut storages: Vec<&dyn AnyStorage> = self.storages.values().map(|s| &**s).collect();
         storages.sort_by_key(|s| s.name());
-        let mut out = String::new();
         let _ = writeln!(out, "frame {}", self.frame);
         let _ = writeln!(out, "seed {}", self.seed);
         for e in self.entities() {
@@ -428,14 +433,23 @@ impl World {
                 }
             }
         }
-        out
     }
 
     /// 64-bit FNV-1a hash of [`World::dump`].
     pub fn state_hash(&self) -> u64 {
-        self.dump().bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
-        })
+        // Hashes the dump as it is written, without building the whole string.
+        struct Fnv(u64);
+        impl Write for Fnv {
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                for b in s.bytes() {
+                    self.0 = (self.0 ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+                }
+                Ok(())
+            }
+        }
+        let mut h = Fnv(0xcbf2_9ce4_8422_2325);
+        self.write_dump(&mut h);
+        h.0
     }
 
     fn storage<T: Component>(&self) -> Option<&Storage<T>> {

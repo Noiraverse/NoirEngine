@@ -427,7 +427,14 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     };
     let (content, world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
         Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
-        None => (Content::Sample, noir_core::sample::world(rec.seed)),
+        // Benchmark hook: `NOIR_BENCH_BOXES=N` starts the sample with N boxes.
+        None => match std::env::var("NOIR_BENCH_BOXES")
+            .ok()
+            .and_then(|n| n.parse().ok())
+        {
+            Some(n) => (Content::Sample, noir_core::sample::world_with(rec.seed, n)),
+            None => (Content::Sample, noir_core::sample::world(rec.seed)),
+        },
     };
     if let Some((f, a)) = rec.inputs.iter().find(|(_, a)| !content.accepts(a)) {
         return Err(fail(

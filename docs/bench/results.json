@@ -3,7 +3,7 @@
   "machine": "Windows 11 Pro, AMD Ryzen 7 5700X3D (8 cores), 32 GB RAM, NVIDIA GeForce RTX 4070 Ti SUPER (driver 621.24), NVMe SSD",
   "conditions": "Same machine, 640x360 window, vsync off, median of 3 runs unless a note says otherwise. Missing values are tests an engine can't run or that weren't run; nothing is estimated.",
   "engines": {
-    "noir":   {"name": "NoirEngine v0.0.99", "measured": "2026-12-22"},
+    "noir":   {"name": "NoirEngine", "note": "v0.0.99; the sprite test at v0.0.107", "measured": "2026-12-22"},
     "godot":  {"name": "Godot 4.8", "measured": "2026-12-21/22"},
     "bevy":   {"name": "Bevy 0.20.1", "measured": "2026-12-21/22"},
     "fyrox":  {"name": "Fyrox 1.0.1", "measured": "2026-12-21/22"},
@@ -11,9 +11,9 @@
     "unreal": {"name": "Unreal 5.9.0", "measured": "2026-12-22"}
   },
   "metrics": [
-    {"id": "sprites", "title": "Sprites held at 60 fps", "unit": "8x8 sprites", "better": "higher",
-     "values": {"noir": 64000, "godot": 16000, "bevy": 64000, "fyrox": 2000, "unity": 32000, "unreal": 64000},
-     "takeaway": "NoirEngine ties Bevy and Unreal at 64,000; the count doubles each step, so a tie means the same step."},
+    {"id": "sprites", "title": "Sprites held at 60 fps", "unit": "8x8 sprites, p95 frame under 16.7 ms for 10 s", "better": "higher",
+     "values": {"noir": 313125, "godot": 36500, "bevy": 81000, "fyrox": 3312, "unity": 32000, "unreal": 73000},
+     "takeaway": "NoirEngine holds about 3.9 times as many sprites as Bevy, the next best. Both are the median of five searches: NoirEngine 305,625 to 330,000, Bevy 70,875 to 83,000. The others are one search each."},
     {"id": "physics_pyramid", "title": "Physics step, 210-box pyramid", "unit": "ms per step", "better": "lower",
      "values": {"noir": 0.13, "godot": 0.54, "bevy": 0.56, "fyrox": "not run", "unity": 0.48, "unreal": "only whole frames timed"},
      "takeaway": "NoirEngine's Rapier step is about 4x quicker than the others' defaults."},
@@ -30,7 +30,7 @@
      "values": {"noir": 17.1, "godot": 99.7, "bevy": 84, "fyrox": 43.9, "unity": 91.6, "unreal": 444},
      "takeaway": "NoirEngine ships smallest; Unreal's figure leaves out a 236 MB debug-symbols file."},
     {"id": "web_size", "title": "Web export size", "unit": "MB", "better": "lower",
-     "values": {"noir": 11.7, "godot": "not measured", "bevy": "not measured", "fyrox": "not measured", "unity": 5.7, "unreal": "no web export"},
+     "values": {"noir": 11.7, "godot": "not measured", "bevy": "not measured", "fyrox": "not measured", "unity": 5.7, "unreal": "experimental (source build only)"},
      "takeaway": "Unity's web build is half the size of NoirEngine's."},
     {"id": "export_time", "title": "Export time (desktop)", "unit": "seconds", "better": "lower",
      "values": {"noir": 0.57, "godot": 5.5, "bevy": 11.8, "fyrox": 6.9, "unity": 48.9, "unreal": 232},

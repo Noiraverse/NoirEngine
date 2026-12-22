@@ -53,6 +53,11 @@ struct App<'a> {
     /// half a second, then the time to restore it.
     minimize_at: Option<u64>,
     restore_at: Option<Instant>,
+    /// Benchmark hook (`NOIR_BENCH_STATS`): gaps between presented frames.
+    gaps: Option<Vec<Duration>>,
+    last_present: Option<Instant>,
+    /// Benchmark hook: time spent simulating, gathering sprites, drawing, and submitting.
+    split: [Duration; 4],
 }
 
 /// A gamepad button's `bind` label.
@@ -119,12 +124,31 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
             .ok()
             .and_then(|v| v.parse().ok()),
         restore_at: None,
+        gaps: std::env::var_os("NOIR_BENCH_STATS").map(|_| Vec::new()),
+        last_present: None,
+        split: Default::default(),
     };
     event_loop
         .run_app(&mut app)
         .map_err(|e| format!("the window's event loop failed: {e}."))?;
     // Tearing down the GPU device takes about 0.1 s and the process is about to end, which frees it anyway.
     std::mem::forget(app.gfx.take());
+    if let Some(mut gaps) = app.gaps.take() {
+        // Benchmark hook: frame-time percentiles, the first 60 frames left out as warm-up.
+        let gaps = gaps.split_off(60.min(gaps.len()));
+        let mut ms: Vec<f64> = gaps.iter().map(|d| d.as_secs_f64() * 1000.0).collect();
+        ms.sort_by(f64::total_cmp);
+        let at = |q: f64| {
+            ms.get(((ms.len() as f64 * q) as usize).min(ms.len().saturating_sub(1)))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        println!(
+            "{}",
+            serde_json::json!({"event": "frame_stats", "frames": ms.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99), "seconds": ms.iter().sum::<f64>() / 1000.0,
+                "split_ms": app.split.map(|d| d.as_secs_f64() * 1000.0 / (gaps.len() + 60) as f64)})
+        );
+    }
     match app.error {
         Some(e) => Err(e),
         None => Ok(app.game.into_session()),
@@ -240,7 +264,7 @@ impl App<'_> {
         if let Some(gfx) = self.gfx.take_if(|g| g.gpu.is_lost()) {
             let frame = self.game.world.frame();
             println!("{{\"event\":\"gpu_lost\",\"frame\":{frame}}}");
-            match attach(gfx.window, self.game.content.window().vsync) {
+            match attach(gfx.window, self.vsync()) {
                 Ok(new) => {
                     println!(
                         "{{\"event\":\"gpu_recovered\",\"frame\":{frame},\"adapter\":{}}}",
@@ -268,12 +292,24 @@ impl App<'_> {
         let view = texture.texture.create_view(&Default::default());
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
         let aspect = gfx.config.width.max(1) as f32 / gfx.config.height.max(1) as f32;
+        let t = Instant::now();
         let frame = self.game.content.frame_at(&self.game.world, aspect);
+        self.split[1] += t.elapsed();
+        let t = Instant::now();
         gfx.renderer
             .draw(&gfx.gpu.device, &gfx.gpu.queue, &mut encoder, &view, &frame);
+        self.split[2] += t.elapsed();
+        let t = Instant::now();
         gfx.gpu.queue.submit([encoder.finish()]);
         gfx.window.pre_present_notify();
         gfx.gpu.queue.present(texture);
+        self.split[3] += t.elapsed();
+        if let Some(gaps) = &mut self.gaps {
+            let now = Instant::now();
+            if let Some(last) = self.last_present.replace(now) {
+                gaps.push(now - last);
+            }
+        }
         if let Some((frame, next)) = &mut gfx.pace {
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
             *next = (*next + *frame).max(Instant::now());
@@ -285,14 +321,19 @@ impl App<'_> {
         let attrs = Window::default_attributes()
             .with_title(&set.title)
             .with_window_icon(icon())
-            .with_inner_size(LogicalSize::new(set.size[0], set.size[1]))
+            // Benchmark runs use the same 640x360 window as the other engines' tests.
+            .with_inner_size(if self.gaps.is_some() {
+                LogicalSize::new(640, 360)
+            } else {
+                LogicalSize::new(set.size[0], set.size[1])
+            })
             .with_fullscreen(set.fullscreen.then_some(Fullscreen::Borderless(None)));
         let window = Arc::new(
             event_loop
                 .create_window(attrs)
                 .map_err(|e| format!("cannot create a window: {e}. Use `--headless` instead."))?,
         );
-        let gfx = attach(window, set.vsync)?;
+        let gfx = attach(window, self.vsync())?;
         if std::env::var_os("NOIR_WINDOW_INFO").is_some() {
             // Exam hook: what the window really opened with.
             let w = &gfx.window;
@@ -310,6 +351,11 @@ impl App<'_> {
             );
         }
         Ok(gfx)
+    }
+
+    /// The scene's vsync setting, off while benchmarking.
+    fn vsync(&self) -> bool {
+        self.gaps.is_none() && self.game.content.window().vsync
     }
 
     fn exit_if_done(&self, event_loop: &ActiveEventLoop) {
@@ -440,7 +486,9 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let t = Instant::now();
                 self.tick();
+                self.split[0] += t.elapsed();
                 // Exam hook: minimize for a while; `about_to_wait` restores it.
                 if let (Some(gfx), Some(at)) = (&self.gfx, self.minimize_at)
                     && self.game.world.frame() >= at

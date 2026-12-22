@@ -1037,6 +1037,8 @@ pub struct Renderer {
     /// Set when an image was read since the atlas was built.
     atlas_stale: bool,
     batches_drawn: usize,
+    /// Last frame's sprite binds and instance data, kept so each frame reuses the memory.
+    scratch: (Vec<Bind>, Vec<Instance>),
     instances: wgpu::Buffer,
     capacity: u64,
 }
@@ -1295,6 +1297,7 @@ impl Renderer {
             atlas,
             atlas_stale: false,
             batches_drawn: 0,
+            scratch: Default::default(),
             pipeline,
             camera_buffer,
             camera_group,
@@ -1360,22 +1363,21 @@ impl Renderer {
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));
         self.load_images(device, queue, &frame.images, &frame.glyphs);
-        let (binds, data): (Vec<Bind>, Vec<Instance>) = frame
-            .sprites
-            .iter()
-            .map(|s| {
-                let (bind, uv) = self.bind(frame, s);
-                let instance = Instance {
-                    pos: s.pos,
-                    size: s.size,
-                    color: s.color,
-                    uv,
-                    angle: s.angle,
-                    lit: f32::from(u8::from(s.lit)),
-                };
-                (bind, instance)
-            })
-            .unzip();
+        let (mut binds, mut data) = std::mem::take(&mut self.scratch);
+        binds.clear();
+        data.clear();
+        for s in &frame.sprites {
+            let (bind, uv) = self.bind(frame, s);
+            binds.push(bind);
+            data.push(Instance {
+                pos: s.pos,
+                size: s.size,
+                color: s.color,
+                uv,
+                angle: s.angle,
+                lit: f32::from(u8::from(s.lit)),
+            });
+        }
         let needed = data.len() as u64;
         if needed > self.capacity {
             self.capacity = needed.next_power_of_two();
@@ -1450,6 +1452,8 @@ impl Renderer {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..4, range);
         }
+        drop(pass);
+        self.scratch = (binds, data);
     }
 
     /// How many sprite batches (draw calls) the last frame took.
