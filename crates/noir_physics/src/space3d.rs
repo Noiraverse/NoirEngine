@@ -157,6 +157,75 @@ pub fn step(world: &mut World) {
     world.insert_resource(p);
 }
 
+/// The 3D solver's state for a save game: Rapier's world, so moving
+/// bodies keep their velocity and contacts their warm start, plus which
+/// entity owns each body (by entity index) and the `Transform` last
+/// written to it.
+#[derive(serde::Deserialize)]
+struct Snapshot {
+    world: PhysicsWorld,
+    tracked: Vec<(u32, RigidBodyHandle, [f32; 7])>,
+}
+
+/// [`Snapshot`] by reference, so saving needn't copy the solver.
+#[derive(serde::Serialize)]
+struct SnapshotRef<'a> {
+    world: &'a PhysicsWorld,
+    tracked: Vec<(u32, RigidBodyHandle, [f32; 7])>,
+}
+
+pub(crate) fn save_state(world: &World) -> Option<String> {
+    let p = world.resource::<Physics3d>()?;
+    let snap = SnapshotRef {
+        world: &p.world,
+        tracked: p
+            .tracked
+            .iter()
+            .map(|(e, t)| {
+                let a = t.at;
+                (
+                    e.index(),
+                    t.body,
+                    [a.x, a.y, a.z, a.yaw, a.pitch, a.roll, a.scale],
+                )
+            })
+            .collect(),
+    };
+    Some(crate::hex(&bincode::serialize(&snap).ok()?))
+}
+
+pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
+    let snap: Snapshot = bincode::deserialize(&crate::unhex(data)?)
+        .map_err(|e| format!("the data doesn't decode ({e})."))?;
+    let live = world.entities();
+    let mut tracked = BTreeMap::new();
+    for (i, body, [x, y, z, yaw, pitch, roll, scale]) in snap.tracked {
+        let e = live
+            .iter()
+            .copied()
+            .find(|e| e.index() == i)
+            .ok_or(format!("no entity {i} for a saved body."))?;
+        if !snap.world.bodies.contains(body) {
+            return Err(format!("entity {i}'s body isn't in the saved solver."));
+        }
+        let at = Transform {
+            x,
+            y,
+            z,
+            yaw,
+            pitch,
+            roll,
+            scale,
+        };
+        tracked.insert(e, Tracked { body, at });
+    }
+    world.insert_resource(Physics3d {
+        world: snap.world,
+        tracked,
+    });
+    Ok(())
+}
+
 impl SceneComponent for Collider3d {
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let shape = match f.text("shape", Some("box"))?.as_str() {
@@ -330,6 +399,30 @@ mod tests {
             (t.yaw - 30.0).abs() < 0.5,
             "rotation survives the round trip: {t:?}"
         );
+    }
+
+    #[test]
+    fn a_save_game_keeps_motion() {
+        let mut r = noir_core::scene::Registry::new();
+        crate::register(&mut r);
+        let sched = crate::scene_schedule();
+        let text = "noir-scene 1\n[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=40 h=1 d=40\n\
+                    [fall]\nTransform y=50\nBody\nCollider3d\n\
+                    [tumble]\nTransform x=3 y=3 yaw=20 pitch=30 roll=10\nBody\nCollider3d\n";
+        let mut a = noir_core::scene::load(text, &r, 1).unwrap();
+        sched.run_frames(&mut a.world, 20);
+        let saved = noir_core::scene::save_game(&a, &r);
+        assert!(saved.contains("state physics3d "), "{saved}");
+        let mut b = noir_core::scene::load(&saved, &r, 0).unwrap();
+        for f in 1..=300 {
+            sched.run_frames(&mut a.world, 1);
+            sched.run_frames(&mut b.world, 1);
+            assert_eq!(
+                a.world.state_hash(),
+                b.world.state_hash(),
+                "frame {f} after load"
+            );
+        }
     }
 
     #[test]

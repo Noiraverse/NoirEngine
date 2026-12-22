@@ -353,7 +353,8 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<HitSound>()
         .register::<space3d::Collider3d>()
         .register::<joints::Joint>()
-        .register_state("physics", save_state, load_state);
+        .register_state("physics", save_state, load_state)
+        .register_state("physics3d", space3d::save_state, space3d::load_state);
     arcade::register(r)
 }
 
@@ -761,19 +762,28 @@ fn save_state(world: &World) -> Option<String> {
             .collect(),
         joints: p.joints.iter().map(|(e, h)| (e.index(), *h)).collect(),
     };
-    let bytes = bincode::serialize(&snap).ok()?;
-    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Some(hex(&bincode::serialize(&snap).ok()?))
 }
 
-fn load_state(world: &mut World, data: &str) -> Result<(), String> {
-    let bytes = (0..data.len())
+/// Bytes as lowercase hex, for a save game's one-line `state` entry.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The bytes [`hex`] wrote.
+pub(crate) fn unhex(data: &str) -> Result<Vec<u8>, String> {
+    (0..data.len())
         .step_by(2)
         .map(|i| {
             data.get(i..i + 2)
                 .and_then(|h| u8::from_str_radix(h, 16).ok())
         })
         .collect::<Option<Vec<u8>>>()
-        .ok_or("the data must be hex digits.")?;
+        .ok_or_else(|| "the data must be hex digits.".to_string())
+}
+
+fn load_state(world: &mut World, data: &str) -> Result<(), String> {
+    let bytes = unhex(data)?;
     let snap: Snapshot =
         bincode::deserialize(&bytes).map_err(|e| format!("the data doesn't decode ({e})."))?;
     let live = world.entities();

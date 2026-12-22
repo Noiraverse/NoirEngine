@@ -2828,7 +2828,8 @@ pub fn joints(_: &Ctx, _: &str) -> Outcome {
 /// 2 s, spawning an unnamed entity and despawning a named one on the way,
 /// then saves it with `scene::save_game` and loads the text into a fresh
 /// world. The loaded world must hash the same, and after 4 s more of play
-/// both worlds must still hash the same.
+/// both worlds must still hash the same. A 3D scene saved with one cube
+/// in free fall and one tumbling onto the floor must do the same.
 pub fn save_game(_: &Ctx, _: &str) -> Outcome {
     use noir_core::components::{Position, Velocity};
     let mut text = String::from(
@@ -2869,8 +2870,24 @@ pub fn save_game(_: &Ctx, _: &str) -> Outcome {
     schedule.run_frames(&mut a.world, 240);
     schedule.run_frames(&mut b.world, 240);
     let (h3, h4) = (a.world.state_hash(), b.world.state_hash());
+    let text3 = "noir-scene 1\n[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=40 h=1 d=40\n\
+                 [fall]\nTransform y=50\nBody\nCollider3d\n\
+                 [tumble]\nTransform x=3 y=3 yaw=20 pitch=30 roll=10\nBody\nCollider3d\n";
+    let mut c = match scene::load(text3, &reg, 9) {
+        Ok(s) => s,
+        Err(e) => return fail("", e.to_string()),
+    };
+    schedule.run_frames(&mut c.world, 20);
+    let saved3 = scene::save_game(&c, &reg);
+    let mut d = match scene::load(&saved3, &reg, 0) {
+        Ok(s) => s,
+        Err(e) => return fail("", format!("the 3D save doesn't load: {e}")),
+    };
+    schedule.run_frames(&mut c.world, 240);
+    schedule.run_frames(&mut d.world, 240);
+    let (h5, h6) = (c.world.state_hash(), d.world.state_hash());
     let metric = format!(
-        "saved at frame 120 ({} bytes, {} entities): hash {h1:016x} vs {h2:016x} on load, {h3:016x} vs {h4:016x} 240 frames on",
+        "saved at frame 120 ({} bytes, {} entities): hash {h1:016x} vs {h2:016x} on load, {h3:016x} vs {h4:016x} 240 frames on; 3D saved mid-fall: {h5:016x} vs {h6:016x} 240 frames on",
         saved.len(),
         a.world.entities().len()
     );
@@ -2878,6 +2895,8 @@ pub fn save_game(_: &Ctx, _: &str) -> Outcome {
         fail(metric, "the loaded world differs from the saved one.")
     } else if h3 != h4 {
         fail(metric, "the loaded world plays on differently.")
+    } else if h5 != h6 {
+        fail(metric, "the loaded 3D world plays on differently.")
     } else {
         pass(metric)
     }

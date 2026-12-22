@@ -158,7 +158,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `scenes.round_trip` | Load, save and load again give the same world and text | pass |
 | `scenes.prefabs` | A scene can include another scene and override fields | pass (three entities from two prefabs, one nested, keep each prefab field they don't override; an include loop and a missing file are errors) |
-| `scenes.save_game` | A running game saves and loads mid-play, and the hash matches | pass (saved at frame 120 with physics bodies, an unnamed entity and a freed slot; the loaded world hashes the same and still matches 240 frames later) |
+| `scenes.save_game` | A running game saves and loads mid-play, and the hash matches | pass (saved at frame 120 with physics bodies, an unnamed entity and a freed slot; the loaded world hashes the same and still matches 240 frames later; a 3D scene saved mid-fall matches too) |
 
 #### agent
 
