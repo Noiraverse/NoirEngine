@@ -7,7 +7,7 @@ This is the short version. Everything here is checked by tests in the repository
 | Command | What it does |
 |---|---|
 | `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
-| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game and copies its executable, `main.scene` and `sounds/` into `DIR` (default `GAME/dist`). `--web` and `--android` export the browser player or an APK instead, for games without Rust components of their own. |
+| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game and copies its executable, `main.scene` and `sounds/` into `DIR` (default `GAME/dist`). `--web` and `--android` build the game's code into the browser player or an APK instead. |
 | `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in while the game keeps running. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |

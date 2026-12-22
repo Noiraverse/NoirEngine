@@ -919,53 +919,87 @@ fn android_env() -> Vec<(&'static str, PathBuf)> {
     env
 }
 
-/// Exports `game` for the browser or Android player into `out`. The players
-/// know only the built-in components, so a game with its own Rust ones
-/// can't go there yet.
+/// Exports `game` for the browser or Android player into `out`. The game's
+/// `src/main.rs` is built into the player through a small generated crate
+/// in `target/player/GAME`, where the player stands in for `noir_cli`.
 pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
     let scene_file = game.join("main.scene");
-    let text = fs::read_to_string(&scene_file)
-        .map_err(|e| format!("cannot read `{}`: {e}", scene_file.display()))?;
-    let mut registry = Registry::new();
-    noir_physics::register(&mut registry);
-    noir_core::scene::load(&text, &registry, 42).map_err(|e| {
-        format!(
-            "the {platform} player can't load this scene: {e}. It knows only the built-in components, so games with their own Rust components export only to the desktop for now."
-        )
-    })?;
+    if !scene_file.is_file() || !game.join("src/main.rs").is_file() {
+        return Err(format!(
+            "`{}` needs a main.scene and a src/main.rs. Make one with `noir new`.",
+            game.display()
+        ));
+    }
     let start = std::time::Instant::now();
     let root = engine_root();
-    let fail = |what: &str, o: std::io::Result<std::process::Output>| -> Result<(), String> {
-        match o {
+    let name = game
+        .canonicalize()
+        .ok()
+        .and_then(|g| Some(g.file_name()?.to_string_lossy().replace('-', "_")))
+        .unwrap_or_else(|| "game".into());
+    let crate_dir = root.join("target/player").join(&name);
+    let wrap = |e: std::io::Error| format!("cannot write `{}`: {e}", crate_dir.display());
+    write_player_crate(&root, game, &crate_dir, &name).map_err(wrap)?;
+    let run = |what: &str, cmd: &mut std::process::Command| -> Result<(), String> {
+        match cmd.output() {
             Ok(o) if o.status.success() => Ok(()),
             Ok(o) => {
                 let err = String::from_utf8_lossy(&o.stderr);
-                let tail: Vec<&str> = err.lines().rev().take(4).collect();
+                let tail: Vec<&str> = err
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .rev()
+                    .take(4)
+                    .collect();
                 Err(format!("{what} failed: {}", tail.join(" | ")))
             }
             Err(e) => Err(format!("cannot run {what}: {e}")),
         }
     };
+    let cargo = |args: &[&str]| {
+        let mut c = std::process::Command::new("cargo");
+        c.current_dir(&crate_dir)
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .args(args);
+        c
+    };
     let io = |e: std::io::Error| format!("cannot write `{}`: {e}", out.display());
     fs::create_dir_all(out).map_err(io)?;
     let file = if platform == "web" {
-        fail(
-            "tools/build-web.sh (it needs sh, the wasm32 target and wasm-bindgen-cli)",
-            std::process::Command::new("sh")
-                .arg(root.join("tools/build-web.sh"))
-                .output(),
+        run(
+            "the wasm build (it needs `rustup target add wasm32-unknown-unknown`)",
+            &mut cargo(&[
+                "build",
+                "--lib",
+                "--release",
+                "--target",
+                "wasm32-unknown-unknown",
+            ]),
+        )?;
+        let wasm = root
+            .join("target/wasm32-unknown-unknown/release")
+            .join(format!("{name}_player.wasm"));
+        run(
+            "wasm-bindgen (it needs wasm-bindgen-cli at the version in Cargo.lock)",
+            std::process::Command::new("wasm-bindgen")
+                .args([
+                    "--target",
+                    "web",
+                    "--no-typescript",
+                    "--out-name",
+                    "noir_player",
+                    "--out-dir",
+                ])
+                .arg(out.join("pkg"))
+                .arg(&wasm),
         )?;
         fs::copy(root.join("web/index.html"), out.join("index.html")).map_err(io)?;
-        copy_dir(&root.join("web/pkg"), &out.join("pkg")).map_err(io)?;
         fs::copy(&scene_file, out.join("main.scene")).map_err(io)?;
         out.join("index.html")
     } else {
-        let assets = root.join("crates/noir_player/assets");
-        fs::create_dir_all(&assets).map_err(io)?;
-        fs::copy(&scene_file, assets.join("main.scene")).map_err(io)?;
-        let mut cmd = std::process::Command::new("cargo");
-        cmd.current_dir(&root)
-            .args(["apk", "build", "-p", "noir_player", "--lib", "--release"]);
+        fs::create_dir_all(crate_dir.join("assets")).map_err(wrap)?;
+        fs::copy(&scene_file, crate_dir.join("assets/main.scene")).map_err(wrap)?;
+        let mut cmd = cargo(&["apk", "build", "--lib", "--release"]);
         for (var, value) in android_env() {
             cmd.env(var, value);
         }
@@ -980,15 +1014,12 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
             )
             .env("CARGO_APK_RELEASE_KEYSTORE_PASSWORD", "android");
         }
-        let built = fail(
+        run(
             "cargo apk build (it needs cargo-apk, the Android SDK and NDK in ANDROID_HOME and ANDROID_NDK_ROOT, and JAVA_HOME for keytool)",
-            cmd.output(),
-        );
-        let _ = fs::remove_file(assets.join("main.scene"));
-        built?;
-        let name = game.file_name().unwrap_or_default().to_string_lossy();
+            &mut cmd,
+        )?;
         let apk = out.join(format!("{name}.apk"));
-        fs::copy(root.join("target/release/apk/noirengine.apk"), &apk).map_err(io)?;
+        fs::copy(root.join(format!("target/release/apk/{name}.apk")), &apk).map_err(io)?;
         apk
     };
     Ok(
@@ -996,6 +1027,87 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
         "dir": out.display().to_string(), "file": file.display().to_string(),
         "bytes": dir_size(out), "secs": start.elapsed().as_secs_f64()}),
     )
+}
+
+/// Writes the crate that builds `game`'s code into the player: its
+/// `main.rs` as a module (with `main` made public), entry points that run it
+/// before the player starts, and the workspace's Cargo.lock so the build
+/// uses the same dependency versions.
+fn write_player_crate(root: &Path, game: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let code = fs::read_to_string(game.join("src/main.rs"))?;
+    let code = code.replacen("\nfn main(", "\npub fn main(", 1);
+    fs::write(dir.join("game.rs"), code)?;
+    let crates = root.join("crates").canonicalize()?;
+    let path = |c: &str| crates.join(c).display().to_string().replace('\\', "/");
+    let path = |c: &str| path(c).trim_start_matches("//?/").to_string();
+    fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            r#"# Generated by `noir export`; changes are overwritten.
+[package]
+name = "{name}_player"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+# The player stands in for noir_cli, so the game's `noir_cli::GameDef` is the player's.
+noir_cli = {{ package = "noir_player", path = "{player}", default-features = false }}
+noir_core = {{ path = "{core}" }}
+noir_physics = {{ path = "{physics}" }}
+
+[package.metadata.android]
+package = "com.kynthesis.noir.{name}"
+apk_name = "{name}"
+assets = "assets"
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "{name}"
+
+[package.metadata.android.application.activity]
+config_changes = "orientation|screenSize|keyboardHidden"
+
+[workspace]
+"#,
+            player = path("noir_player"),
+            core = path("noir_core"),
+            physics = path("noir_physics"),
+        ),
+    )?;
+    fs::write(
+        dir.join("lib.rs"),
+        r#"//! Generated by `noir export`: the game's code inside the player.
+#![allow(dead_code, unused_imports, missing_docs)]
+
+mod game;
+
+#[cfg(target_arch = "wasm32")]
+#[noir_cli::wasm_bindgen::prelude::wasm_bindgen(wasm_bindgen = noir_cli::wasm_bindgen)]
+pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
+    let _ = game::main();
+    noir_cli::start_web(scene, seed)
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: noir_cli::winit::platform::android::activity::AndroidApp) {
+    let _ = game::main();
+    noir_cli::start_android(app);
+}
+"#,
+    )?;
+    fs::copy(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+    Ok(())
 }
 
 /// Copies the files of `from` (one level, no subfolders) into `to`; a missing `from` is fine.

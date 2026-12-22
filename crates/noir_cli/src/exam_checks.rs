@@ -4672,27 +4672,27 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
 /// exam game that uses only built-in components in a headless Chromium
 /// browser. Each must log the same state hash at frame 120 as the same
 /// scene run natively.
-/// The finished games the web and Android players can run (no Rust
-/// components of their own), with the hash a native run reaches at `frames`.
-fn player_games(ctx: &Ctx, frames: u64) -> Vec<(std::path::PathBuf, u64)> {
-    let mut registry = scene::Registry::new();
-    noir_physics::register(&mut registry);
+/// Every finished game, with the hash its own desktop build reaches at
+/// `frames` with seed 42: what the web and Android players must match.
+fn native_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)>, String> {
     let mut games = Vec::new();
     for dir in finished_games(ctx) {
-        let Ok(text) = std::fs::read_to_string(dir.join("main.scene")) else {
-            continue;
-        };
-        let Ok(s) = scene::load(&text, &registry, 42) else {
-            continue;
-        };
-        let mut world = s.world;
-        let schedule = noir_physics::scene_schedule();
-        for _ in 0..frames {
-            schedule.run_frame(&mut world);
-        }
-        games.push((dir, world.state_hash()));
+        let exe = crate::exam::build_game(&dir)?;
+        let out = Command::new(&exe)
+            .args(["run", "--headless", "--seed", "42", "--frames"])
+            .arg(frames.to_string())
+            .current_dir(&dir)
+            .output()
+            .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let hash = text
+            .lines()
+            .find_map(|l| l.strip_prefix("hash "))
+            .and_then(|h| u64::from_str_radix(h.trim(), 16).ok())
+            .ok_or_else(|| format!("{} printed no hash", exe.display()))?;
+        games.push((dir, hash));
     }
-    games
+    Ok(games)
 }
 
 fn dir_name(dir: &Path) -> String {
@@ -4758,60 +4758,90 @@ fn android_run(ctx: &Ctx) -> Outcome {
         }
     };
     let adb = exe("platform-tools", "adb");
-    let adb_out = |args: &[&str]| {
+    let adb_raw = |args: &[&str]| {
         Command::new(&adb)
             .args(args)
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
             .unwrap_or_default()
     };
-    let has_device = |s: String| s.lines().skip(1).any(|l| l.trim_end().ends_with("device"));
-    let mut emulator = None;
-    if !has_device(adb_out(&["devices"])) {
-        let avds = Command::new(exe("emulator", "emulator"))
-            .arg("-list-avds")
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
-        let Some(avd) = avds
+    // Only an emulator: a phone plugged in or paired is the player's own, so
+    // the exam never installs on it.
+    let emulator_serial = || {
+        adb_raw(&["devices"])
             .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty() && !l.starts_with("INFO"))
-        else {
-            return fail(
-                "",
-                "no Android device connected and no emulator image (AVD) to start.",
-            );
-        };
-        emulator = Command::new(exe("emulator", "emulator"))
-            .args([
-                "-avd",
-                avd,
-                "-no-window",
-                "-no-audio",
-                "-no-snapshot",
-                "-no-boot-anim",
-            ])
-            .args(["-gpu", "swiftshader_indirect"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok();
-        let start = Instant::now();
-        while adb_out(&["shell", "getprop", "sys.boot_completed"]).trim() != "1" {
-            if start.elapsed() > Duration::from_secs(300) {
+            .skip(1)
+            .filter(|l| l.trim_end().ends_with("device"))
+            .find_map(|l| {
+                l.split_whitespace()
+                    .next()
+                    .filter(|s| s.starts_with("emulator-"))
+            })
+            .map(String::from)
+    };
+    let mut emulator = None;
+    let serial = match emulator_serial() {
+        Some(s) => s,
+        None => {
+            let avds = Command::new(exe("emulator", "emulator"))
+                .arg("-list-avds")
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            let Some(avd) = avds
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with("INFO"))
+            else {
                 return fail(
                     "",
-                    format!("the `{avd}` emulator didn't boot in 5 minutes."),
+                    "no Android emulator image (AVD) to start. Make one in Android Studio.",
                 );
+            };
+            emulator = Command::new(exe("emulator", "emulator"))
+                .args([
+                    "-avd",
+                    avd,
+                    "-no-window",
+                    "-no-audio",
+                    "-no-snapshot",
+                    "-no-boot-anim",
+                ])
+                .args(["-gpu", "swiftshader_indirect"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok();
+            let start = Instant::now();
+            loop {
+                if let Some(s) = emulator_serial()
+                    && adb_raw(&["-s", &s, "shell", "getprop", "sys.boot_completed"]).trim() == "1"
+                {
+                    break s;
+                }
+                if start.elapsed() > Duration::from_secs(300) {
+                    return fail(
+                        "",
+                        format!("the `{avd}` emulator didn't boot in 5 minutes."),
+                    );
+                }
+                std::thread::sleep(Duration::from_secs(3));
             }
-            std::thread::sleep(Duration::from_secs(3));
         }
-    }
+    };
+    let adb_out = |args: &[&str]| {
+        let mut all = vec!["-s", serial.as_str()];
+        all.extend_from_slice(args);
+        adb_raw(&all)
+    };
     let mut matched = Vec::new();
     let mut wrong = Vec::new();
     let mut bytes = 0;
-    for (dir, want) in player_games(ctx, FRAMES) {
+    let games = match native_hashes(ctx, FRAMES) {
+        Ok(g) => g,
+        Err(e) => return fail("", e),
+    };
+    for (dir, want) in games {
         let name = dir_name(&dir);
         let apk_dir = temp(&format!("android-{name}"));
         let file = match crate::export_player(&dir, &apk_dir, "android") {
@@ -4824,19 +4854,18 @@ fn android_run(ctx: &Ctx) -> Outcome {
                 continue;
             }
         };
-        if !adb_out(&["install", "-r", &file]).contains("Success") {
-            wrong.push(format!("{name}: `adb install` failed"));
+        // The package manager sometimes isn't ready right after a boot, so try twice.
+        let installed = (0..2).any(|_| adb_out(&["install", "-r", &file]).contains("Success"));
+        if !installed {
+            let why = adb_out(&["install", "-r", &file]);
+            let why = why.lines().last().unwrap_or("no output");
+            wrong.push(format!("{name}: `adb install` failed: {why}"));
             continue;
         }
         adb_out(&["logcat", "-c"]);
-        adb_out(&[
-            "shell",
-            "am",
-            "start",
-            "-S",
-            "-n",
-            "com.kynthesis.noirengine/android.app.NativeActivity",
-        ]);
+        let package = format!("com.kynthesis.noir.{name}");
+        let activity = format!("{package}/android.app.NativeActivity");
+        adb_out(&["shell", "am", "start", "-S", "-n", &activity]);
         let marker = format!("frame {FRAMES} hash ");
         let start = Instant::now();
         let got = loop {
@@ -4849,7 +4878,8 @@ fn android_run(ctx: &Ctx) -> Outcome {
             }
             std::thread::sleep(Duration::from_secs(2));
         };
-        adb_out(&["shell", "am", "force-stop", "com.kynthesis.noirengine"]);
+        adb_out(&["shell", "am", "force-stop", &package]);
+        adb_out(&["uninstall", &package]);
         match got {
             Some(h) if h == format!("{want:016x}") => matched.push(name),
             Some(h) => wrong.push(format!("{name}: device hash {h}, native {want:016x}")),
@@ -4860,26 +4890,15 @@ fn android_run(ctx: &Ctx) -> Outcome {
         adb_out(&["emu", "kill"]);
     }
     let metric = format!(
-        "{} APK ({:.1} MB) matched the native frame {FRAMES} hash: {}",
-        if matched.len() == 1 {
-            "1 game's"
-        } else {
-            "the games'"
-        },
+        "{} of {} games' APKs (last {:.1} MB) matched the native frame {FRAMES} hash",
+        matched.len(),
+        matched.len() + wrong.len(),
         bytes as f64 / 1e6,
-        if matched.is_empty() {
-            "none".to_string()
-        } else {
-            matched.join(", ")
-        }
     );
     if wrong.is_empty() && !matched.is_empty() {
         pass(metric)
     } else if matched.is_empty() && wrong.is_empty() {
-        fail(
-            metric,
-            "no finished game uses only built-in components, so none can run in the player.",
-        )
+        fail(metric, "no finished games to run.")
     } else {
         fail(metric, wrong.join("; "))
     }
@@ -4891,11 +4910,12 @@ fn android_run(ctx: &Ctx) -> Outcome {
 pub fn platform_export(ctx: &Ctx, _: &str) -> Outcome {
     const FRAMES: u64 = 120;
     let root = ctx.games.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let Some((game, want)) = player_games(ctx, FRAMES).into_iter().next() else {
-        return fail(
-            "",
-            "no finished game uses only built-in components, so none can go to the web or Android.",
-        );
+    let games = match native_hashes(ctx, FRAMES) {
+        Ok(g) => g,
+        Err(e) => return fail("", e),
+    };
+    let Some((game, want)) = games.into_iter().next() else {
+        return fail("", "no finished exam games yet.");
     };
     let name = dir_name(&game);
     let mut problems = Vec::new();
@@ -4995,25 +5015,34 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
         Err(e) => return fail("", format!("cannot serve the web folder: {e}")),
     };
     const FRAMES: u64 = 120;
-    // (name, page query, the hash a native run reaches)
+    // (name, page and query, the hash a native run reaches)
     let mut runs = vec![(
         "sample".to_string(),
-        String::new(),
+        "web/index.html?".to_string(),
         sample::run(42, FRAMES).state_hash(),
     )];
-    for (dir, hash) in player_games(ctx, FRAMES) {
-        let file = dir.join("main.scene");
-        let rel = file
-            .strip_prefix(&root)
-            .unwrap_or(&file)
-            .to_string_lossy()
-            .replace('\\', "/");
-        runs.push((dir_name(&dir), format!("scene=../{rel}&"), hash));
+    let games = match native_hashes(ctx, FRAMES) {
+        Ok(g) => g,
+        Err(e) => return fail("", e),
+    };
+    // Each game exports with its own code into target/exam/web/NAME.
+    for (dir, hash) in games {
+        let name = dir_name(&dir);
+        let out = root.join("target/exam/web").join(&name);
+        let _ = std::fs::remove_dir_all(&out);
+        if let Err(e) = crate::export_player(&dir, &out, "web") {
+            return fail("", format!("{name}: {e}"));
+        }
+        runs.push((
+            name.clone(),
+            format!("target/exam/web/{name}/index.html?"),
+            hash,
+        ));
     }
     let mut wrong = Vec::new();
     let mut matched = Vec::new();
     for (name, query, want) in &runs {
-        let url = format!("http://127.0.0.1:{port}/web/index.html?{query}seed=42");
+        let url = format!("http://127.0.0.1:{port}/{query}seed=42");
         let marker = format!("frame {FRAMES} hash");
         let lines = browser_console(&browser, &url, &marker, Duration::from_secs(60));
         let got = lines.iter().find_map(|l| l.split(&marker).nth(1)).map(|h| {

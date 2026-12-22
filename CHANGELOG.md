@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.87
+
+Web and Android exports now include the game's own Rust code, so all 11 exam games export, not just Breakout. Scenes in the players also take the keys their `bind` lines name. The exam plays every game in the browser and on the emulator and compares state hashes with the desktop build. On Android it only ever installs onto an emulator, never a connected phone.
+
 ## v0.0.86
 
 `noir export GAME --web` and `--android` package a game for the browser player or as an APK. The Android player now plays the `main.scene` inside its APK, and the web page plays the `main.scene` beside it when there's no `?scene=`. Two new exam items, `platform.android` and `platform.export`, check that Breakout's APK reaches the same state hash on the emulator as on Windows and that each export runs.

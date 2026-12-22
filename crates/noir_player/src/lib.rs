@@ -4,8 +4,13 @@
 //! reaches the same state hashes here as on the desktop. In the browser it
 //! draws with WebGPU, or WebGL2 where WebGPU is missing.
 //!
-//! Input: keys R, S and D, or a tap on the left, middle or right third of
-//! the screen, which queue the sample's `reverse`, `spawn` and `despawn`.
+//! Input: a scene's `bind` keys. The sample takes keys R, S and D, or a tap
+//! on the left, middle or right third of the screen, for its `reverse`,
+//! `spawn` and `despawn`.
+//!
+//! `noir export --web` and `--android` build a game's own code into the
+//! player: the game's `main.rs` is compiled with this crate standing in for
+//! `noir_cli`, so its `GameDef` lands in [`GameDef`] here.
 
 #![deny(missing_docs)]
 // The desktop build only runs the tests; `noir run` is the desktop player.
@@ -14,11 +19,14 @@
     allow(dead_code)
 )]
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use noir_core::{Schedule, World, sample, scene};
 use noir_render::{Frame, Gpu, Renderer, sample_frame, wgpu};
+#[cfg(target_arch = "wasm32")]
+pub use wasm_bindgen;
 use web_time::{Duration, Instant};
+pub use winit;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
@@ -29,6 +37,50 @@ const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// Longest stretch of real time simulated after a stall.
 const MAX_CATCH_UP: Duration = Duration::from_millis(250);
 
+/// A game's own components and systems, as its `main.rs` gives them to
+/// `noir_cli::GameDef` on the desktop.
+#[derive(Default)]
+pub struct GameDef {
+    systems: Vec<(&'static str, noir_core::System)>,
+    late_systems: Vec<(&'static str, noir_core::System)>,
+    components: Vec<fn(&mut scene::Registry)>,
+}
+
+static GAME: OnceLock<GameDef> = OnceLock::new();
+
+impl GameDef {
+    /// A game with no additions yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// The player gets its scene from the page or the APK, so this is ignored.
+    pub fn scene(self, _: impl AsRef<str>) -> Self {
+        self
+    }
+    /// A system that runs every frame before movement and physics.
+    pub fn system(mut self, name: &'static str, system: noir_core::System) -> Self {
+        self.systems.push((name, system));
+        self
+    }
+    /// A system that runs after physics.
+    pub fn late_system(mut self, name: &'static str, system: noir_core::System) -> Self {
+        self.late_systems.push((name, system));
+        self
+    }
+    /// A component scene files may use.
+    pub fn component<T: scene::SceneComponent>(mut self) -> Self {
+        self.components.push(|r: &mut scene::Registry| {
+            r.register::<T>();
+        });
+        self
+    }
+    /// Keeps the game's additions for the scene the player loads next.
+    pub fn run(self) -> std::process::ExitCode {
+        let _ = GAME.set(self);
+        std::process::ExitCode::SUCCESS
+    }
+}
+
 /// What runs: the built-in sample, or a scene file's text.
 pub struct Game {
     /// The entities and components.
@@ -36,6 +88,8 @@ pub struct Game {
     schedule: Schedule,
     /// A scene's view size and clear color; `None` for the sample.
     scene: Option<([f32; 2], [u8; 4])>,
+    /// A scene's `bind` lines: each action and its key labels.
+    binds: Vec<(String, Vec<String>)>,
     pending: Vec<String>,
 }
 
@@ -46,19 +100,34 @@ impl Game {
             world: sample::world(seed),
             schedule: sample::schedule(),
             scene: None,
+            binds: Vec::new(),
             pending: Vec::new(),
         }
     }
 
-    /// A game from a scene file's text, made with `seed`.
+    /// A game from a scene file's text, made with `seed`, plus the game's
+    /// own components and systems when its code is built in.
     pub fn scene(text: &str, seed: u64) -> Result<Self, String> {
+        let def = GAME.get_or_init(GameDef::default);
         let mut registry = scene::Registry::new();
         noir_physics::register(&mut registry);
-        let s = scene::load(text, &registry, seed).map_err(|e| format!("scene {e}"))?;
+        for add in &def.components {
+            add(&mut registry);
+        }
+        let mut s = scene::load(text, &registry, seed).map_err(|e| format!("scene {e}"))?;
+        if !noir_core::ui::widgets(&s.world).is_empty() {
+            for (action, keys) in noir_core::ui::DEFAULT_BINDS {
+                if !s.binds.iter().any(|(a, _)| a == action) {
+                    s.binds
+                        .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
+                }
+            }
+        }
         Ok(Game {
             world: s.world,
-            schedule: noir_physics::scene_schedule(),
+            schedule: noir_physics::scene_schedule_with(&def.systems, &def.late_systems),
             scene: Some((s.view, s.clear)),
+            binds: s.binds,
             pending: Vec::new(),
         })
     }
@@ -96,6 +165,24 @@ impl Game {
             ),
         }
     }
+}
+
+/// The `bind` label of a key: `A`, `7`, `Space`, `Left`, `Shift`.
+fn key_label(code: KeyCode) -> Option<String> {
+    let name = format!("{code:?}");
+    let label = match name.as_str() {
+        "ShiftLeft" | "ShiftRight" => "Shift",
+        "ControlLeft" | "ControlRight" => "Ctrl",
+        "AltLeft" | "AltRight" => "Alt",
+        "NumpadEnter" => "Enter",
+        "NumpadDecimal" => "Delete",
+        "Space" | "Enter" | "Tab" | "Backspace" | "Delete" | "Escape" => name.as_str(),
+        n => n
+            .strip_prefix("Key")
+            .or_else(|| n.strip_prefix("Digit"))
+            .or_else(|| n.strip_prefix("Arrow"))?,
+    };
+    Some(label.to_string())
 }
 
 /// The sample action for a key.
@@ -219,9 +306,24 @@ impl App {
     }
 
     fn queue(&mut self, action: &str) {
-        // Scenes have no actions yet, so taps and keys only drive the sample.
+        // shortcut: taps drive only the sample; scenes get keys, so phones need a keyboard until touch controls exist.
         if self.game.scene.is_none() {
             self.game.pending.push(action.to_string());
+        }
+    }
+
+    /// A key went down or up: queues the actions a scene binds to it.
+    fn key(&mut self, code: KeyCode, down: bool) {
+        let Some(label) = key_label(code) else { return };
+        for (action, keys) in &self.game.binds {
+            if keys.contains(&label) {
+                let a = if down {
+                    action.clone()
+                } else {
+                    format!("{action}:up")
+                };
+                self.game.pending.push(a);
+            }
         }
     }
 }
@@ -277,10 +379,13 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
-                if let PhysicalKey::Code(code) = event.physical_key
+            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                if self.game.scene.is_some() {
+                    self.key(code, event.state == ElementState::Pressed);
+                } else if event.state == ElementState::Pressed
                     && let Some(a) = key_action(code)
                 {
                     self.queue(a);
@@ -316,9 +421,16 @@ fn app(event_loop: &EventLoop<Result<Gfx, String>>, game: Game) -> App {
 
 /// Starts the player in the page. `scene` is a scene file's text; without
 /// one it plays the built-in sample.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "entry"))]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
+    start_web(scene, seed)
+}
+
+/// What the page's `play` does; an exported game's own `play` calls it
+/// after its `main` has filled in [`GameDef`].
+#[cfg(target_arch = "wasm32")]
+pub fn start_web(scene: Option<String>, seed: u64) -> Result<(), String> {
     use winit::platform::web::EventLoopExtWebSys;
     std::panic::set_hook(Box::new(|p| {
         web_sys::console::error_1(&p.to_string().into())
@@ -335,11 +447,18 @@ pub fn play(scene: Option<String>, seed: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Android entry point. It plays `main.scene` from the APK's assets, which
-/// `noir export --android` puts there, or the built-in sample without one.
-#[cfg(target_os = "android")]
+/// Android entry point. It plays `main.scene` from the APK's assets, or the
+/// built-in sample without one.
+#[cfg(all(target_os = "android", feature = "entry"))]
 #[unsafe(no_mangle)]
 fn android_main(android: winit::platform::android::activity::AndroidApp) {
+    start_android(android)
+}
+
+/// What `android_main` does; an exported game's own `android_main` calls it
+/// after its `main` has filled in [`GameDef`].
+#[cfg(target_os = "android")]
+pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
     use std::io::Read;
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let mut text = String::new();
@@ -368,6 +487,17 @@ fn android_main(android: winit::platform::android::activity::AndroidApp) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_labels_match_bind_names() {
+        let label = |c| key_label(c);
+        assert_eq!(label(KeyCode::KeyA).as_deref(), Some("A"));
+        assert_eq!(label(KeyCode::Digit7).as_deref(), Some("7"));
+        assert_eq!(label(KeyCode::ArrowLeft).as_deref(), Some("Left"));
+        assert_eq!(label(KeyCode::ShiftRight).as_deref(), Some("Shift"));
+        assert_eq!(label(KeyCode::Space).as_deref(), Some("Space"));
+        assert_eq!(label(KeyCode::F1), None);
+    }
 
     #[test]
     fn taps_split_the_screen_in_thirds() {
