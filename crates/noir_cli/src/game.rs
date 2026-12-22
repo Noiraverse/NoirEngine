@@ -158,29 +158,34 @@ fn read_scene_tried(
     let other = other_game(dir);
     // A game with its rules compiled in plays by those.
     let compiled = noir_core::rules::compiled().is_some();
-    let (rules_file, passed_over) = match compiled {
-        true => (None, Vec::new()),
+    let found = match compiled {
+        true => Vec::new(),
         false => noir_rules::find(dir),
     };
-    let rules = match &rules_file {
+    let name = |file: &Path| {
+        let name = file.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
+    let rules = match found.first() {
         Some(file) => {
             // Each name, because a new file can take the place of this one.
-            let names = noir_rules::FILES.iter().map(|f| dir.join(f));
+            let names = noir_rules::names().map(|f| dir.join(f));
             included.borrow_mut().extend(names);
             let text = std::fs::read_to_string(file)
                 .map_err(|e| format!("cannot read `{}`: {e}.", file.display()))?;
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            Some((name, text))
+            Some((name(file), text))
         }
         None => None,
     };
     static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if let (Some((name, _)), false) = (&rules, passed_over.is_empty())
+    if let [used, ignored @ ..] = &found[..]
+        && !ignored.is_empty()
         && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
-        let ignored = passed_over.join("` and `");
+        let ignored: Vec<_> = ignored.iter().map(|f| name(f)).collect();
+        let (ignored, used) = (ignored.join("` and `"), name(used));
         eprintln!(
-            "warning: `{ignored}` is ignored, because the game plays by `{name}`. Delete the one you don't need."
+            "warning: the game plays by `{used}` and ignores `{ignored}`. Delete the file you don't need."
         );
     }
     let registry = || -> Result<Registry, String> {
@@ -1825,6 +1830,36 @@ mod tests {
         std::fs::write(dir.join("main.noi"), "noira 1\non tick\n  b.x = 1\n").unwrap();
         let e = read_scene(&dir, 1).err().unwrap();
         assert!(e.starts_with("main.noi:3:"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noira_rules_count_past_what_an_f32_holds() {
+        let scene = "[a]\nPosition\n[score]\nText text=\"\"\nCounter value=16777215 end_at=16777300 end_text=WON\n";
+        let rules = "on tick\n  add(score, 1)\n";
+        let (dir, mut g) = noira("count", scene, rules);
+        let text = |g: &Game| {
+            let e = noir_core::scene::find(&g.world, "score").unwrap();
+            let text = &g.world.get::<noir_core::components::Text>(e).unwrap().text;
+            text.clone()
+        };
+        for shown in ["16777216", "16777217", "16777218"] {
+            assert!(g.step());
+            assert_eq!(text(&g), shown);
+        }
+        // An edit keeps the exact number, and so does an event that is undone.
+        let broken = format!("{rules}  let l = [1]\n  a.x = l[3]\n");
+        for (edit, second, shown) in [
+            (format!("{rules}  add(score, 1)\n"), 1, "16777220"),
+            (rules.into(), 2, "16777221"),
+            (broken, 3, "16777221"),
+            (rules.into(), 4, "16777222"),
+        ] {
+            save_rules(&dir, &edit, second);
+            assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+            g.step();
+            assert_eq!(text(&g), shown, "{edit}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

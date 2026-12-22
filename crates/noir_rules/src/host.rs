@@ -140,6 +140,23 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Sets a field and remembers what it was.
+    fn change(
+        &mut self,
+        thing: u64,
+        component: usize,
+        field: usize,
+        new: &FieldData,
+    ) -> Result<(), String> {
+        let old = entity(thing).and_then(|e| Some((e, self.read(e, component, field)?)));
+        let Some((e, old)) = old else {
+            return Err(format!("it has no `{}`.", self.components[component].name));
+        };
+        self.write(e, component, field, new)?;
+        self.changes.push(Change::Set(e, component, field, old));
+        Ok(())
+    }
+
     fn note_slots(&mut self) {
         if self.slots.is_none() {
             let (generations, free) = self.world.slots();
@@ -159,6 +176,7 @@ impl<'a> Engine<'a> {
                 FieldData::Whole(n as u32)
             }
             (FieldData::Number(_), Value::Number(n)) => FieldData::Number(n),
+            (FieldData::Amount(_), Value::Number(n)) => FieldData::Amount(n.into()),
             (FieldData::Bool(_), Value::Bool(b)) => FieldData::Bool(b),
             (FieldData::Text(_), Value::Text(t)) => FieldData::Text(t),
             (FieldData::Color(_), Value::Color(c)) => FieldData::Color(c),
@@ -180,6 +198,7 @@ pub(crate) fn entity(thing: u64) -> Option<Entity> {
 fn value(data: FieldData) -> Value {
     match data {
         FieldData::Number(n) => Value::Number(n),
+        FieldData::Amount(n) => Value::Number(n.into()),
         FieldData::Whole(n) => Value::Number(n as f32),
         FieldData::Bool(b) => Value::Bool(b),
         FieldData::Text(t) => Value::Text(t),
@@ -201,13 +220,25 @@ impl Host for Engine<'_> {
         value: Value,
     ) -> Result<(), String> {
         let new = self.fit(component, field, value)?;
-        let old = entity(thing).and_then(|e| Some((e, self.read(e, component, field)?)));
-        let Some((e, old)) = old else {
-            return Err(format!("it has no `{}`.", self.components[component].name));
-        };
-        self.write(e, component, field, &new)?;
-        self.changes.push(Change::Set(e, component, field, old));
-        Ok(())
+        self.change(thing, component, field, &new)
+    }
+
+    fn get_amount(&self, thing: u64, component: usize, field: usize) -> Option<f64> {
+        match self.read(entity(thing)?, component, field)? {
+            FieldData::Amount(n) => Some(n.into()),
+            FieldData::Number(n) => Some(n.into()),
+            _ => None,
+        }
+    }
+
+    fn set_amount(
+        &mut self,
+        thing: u64,
+        component: usize,
+        field: usize,
+        value: f64,
+    ) -> Result<(), String> {
+        self.change(thing, component, field, &FieldData::Amount(value.into()))
     }
 
     fn alive(&self, thing: u64) -> bool {

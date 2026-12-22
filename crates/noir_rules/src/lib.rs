@@ -1,6 +1,6 @@
 //! Runs a game's rules, written in Noira, on NoirEngine's world.
 //!
-//! A game folder with one of [`FILES`] next to its scene plays by it. The world
+//! A game folder with a [`FILE`] next to its scene plays by it. The world
 //! holds all of the game's state, components the file declares included, so
 //! drawing, physics, saves and replays work as they do for a Rust game.
 //!
@@ -26,16 +26,18 @@ use host::{Component, Engine};
 use noira::{Error, Event, FieldDefault, Rules, SceneComponent, SceneEntity};
 use reload::Start;
 
-/// The names a game's rules can have, next to its `main.scene`. The first
-/// one there is what the game plays by.
-pub const FILES: [&str; 3] = ["main.na", "main.noi", "main.noira"];
+/// The name a game's rules usually have, next to its `main.scene`.
+pub const FILE: &str = "main.na";
 
-/// The rules in the game folder `dir`, if it has any, and the files there
-/// that are passed over because of [`FILES`]' order.
-pub fn find(dir: &Path) -> (Option<PathBuf>, Vec<&'static str>) {
-    let mut there = FILES.into_iter().filter(|f| dir.join(f).is_file());
-    let first = there.next().map(|f| dir.join(f));
-    (first, there.collect())
+/// The names they can have. The first one there is what the game plays by.
+pub fn names() -> impl Iterator<Item = String> {
+    noira::EXTENSIONS.iter().map(|e| format!("main.{e}"))
+}
+
+/// The files with rules in the game folder `dir`. The game plays by the
+/// first, and passes over any others.
+pub fn find(dir: &Path) -> Vec<PathBuf> {
+    noira::find_files(&dir.join("main"))
 }
 
 /// The rules a world plays by.
@@ -137,8 +139,8 @@ fn check(
 pub fn compile(world: &World) -> Result<String, String> {
     let p = world
         .resource::<Program>()
-        .ok_or_else(|| format!("this game has no {}.", FILES[0]))?;
-    let body = noira::compile_module(&p.rules).map_err(|e| format!("{}:{e}", p.file))?;
+        .ok_or_else(|| format!("this game has no {}.", FILE))?;
+    let body = noira::compile_module(&p.rules, &p.file).map_err(|e| format!("{}:{e}", p.file))?;
     Ok(module::wrap(&body, &p.registry))
 }
 

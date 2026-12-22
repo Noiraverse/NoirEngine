@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.169
+
+- Games in Noira count exactly past 16,777,216 too, live and exported, with `add` and `set` on a `Counter`. Reading `score.value` in the rules still gives the nearest number that a plain 32-bit one can hold.
+- Noira is now 0.0.24, whose compiled rules find nearby things faster.
+- A mistake that shows while an exported game runs names the rules' real file, such as `main.na`, as `noir run` does.
+- The warning about two rules files says which one the game plays by first.
+
 ## v0.0.168
 
 - Dependabot no longer suggests bincode 3.0.0, which is only a notice that bincode is no longer maintained and does not build.

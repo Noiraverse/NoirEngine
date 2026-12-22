@@ -11,13 +11,15 @@ use std::sync::Mutex;
 
 use crate::scene::{color_text, parse_color};
 use crate::storage::{has, mark, rows_for};
-use crate::{Entity, World};
+use crate::{Amount, Entity, World};
 
 /// The value of one field.
 #[derive(Clone, PartialEq)]
 pub enum FieldData {
     /// An `f32`.
     Number(f32),
+    /// A number that counts exactly. Rules see it as a plain number.
+    Amount(Amount),
     /// A whole number, 0 or more.
     Whole(u32),
     /// True or false.
@@ -36,6 +38,7 @@ impl fmt::Debug for FieldData {
         match self {
             // "Not a number" has many forms that differ between processors; all print alike.
             FieldData::Number(v) => write!(f, "{v:?}"),
+            FieldData::Amount(v) => write!(f, "{v:?}"),
             FieldData::Whole(v) => write!(f, "{v:?}"),
             FieldData::Bool(v) => write!(f, "{v:?}"),
             FieldData::Text(v) => write!(f, "{v:?}"),
@@ -52,6 +55,7 @@ impl FieldData {
     pub fn text(&self) -> String {
         match self {
             FieldData::Number(v) => v.to_string(),
+            FieldData::Amount(v) => v.to_string(),
             FieldData::Whole(v) => v.to_string(),
             FieldData::Bool(v) => v.to_string(),
             FieldData::Text(v) => v.to_string(),
@@ -64,6 +68,7 @@ impl FieldData {
     pub fn parse_like(&self, text: &str) -> Option<FieldData> {
         Some(match self {
             FieldData::Number(_) => FieldData::Number(text.parse().ok()?),
+            FieldData::Amount(_) => FieldData::Amount(text.parse::<f64>().ok()?.into()),
             FieldData::Whole(_) => FieldData::Whole(text.parse().ok()?),
             FieldData::Bool(_) => FieldData::Bool(text.parse().ok()?),
             FieldData::Text(_) => FieldData::Text(text.into()),
@@ -75,7 +80,7 @@ impl FieldData {
     /// The kind of value, for messages.
     pub fn kind(&self) -> &'static str {
         match self {
-            FieldData::Number(_) => "a number",
+            FieldData::Number(_) | FieldData::Amount(_) => "a number",
             FieldData::Whole(_) => "a whole number, 0 or more",
             FieldData::Bool(_) => "true or false",
             FieldData::Text(_) => "text",
@@ -156,7 +161,8 @@ pub enum Column {
 impl Column {
     fn new(like: &FieldData) -> Column {
         match like {
-            FieldData::Number(_) => Column::Number(Vec::new()),
+            // Only Rust components count exactly.
+            FieldData::Number(_) | FieldData::Amount(_) => Column::Number(Vec::new()),
             FieldData::Whole(_) => Column::Whole(Vec::new()),
             FieldData::Bool(_) => Column::Bool(Vec::new()),
             FieldData::Text(_) => Column::Text(Vec::new()),
@@ -196,6 +202,7 @@ impl Column {
         }
         match (self, value) {
             (Column::Number(v), FieldData::Number(x)) => put(v, row, x),
+            (Column::Number(v), FieldData::Amount(x)) => put(v, row, x.into()),
             (Column::Whole(v), FieldData::Whole(x)) => put(v, row, x),
             (Column::Bool(v), FieldData::Bool(x)) => put(v, row, x),
             (Column::Text(v), FieldData::Text(x)) => put(v, row, x),
@@ -449,6 +456,7 @@ Enemy speed=12.5 angry=true
                 );
                 let value = match default {
                     FieldData::Number(_) => FieldData::Number(0.5),
+                    FieldData::Amount(_) => FieldData::Amount(16_777_217_u32.into()),
                     FieldData::Whole(_) => FieldData::Whole(3),
                     FieldData::Bool(b) => FieldData::Bool(!b),
                     FieldData::Color(_) => FieldData::Color([1, 2, 3, 4]),

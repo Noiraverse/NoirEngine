@@ -1106,12 +1106,12 @@ fn export_game(args: &[String]) -> ExitCode {
     }
     // The check at the end runs the game from another folder.
     let out = std::path::absolute(&out).unwrap_or(out);
-    let noira = noir_rules::find(&game).0.is_some();
+    let noira = !noir_rules::find(&game).is_empty();
     if !(noira || game.join("Cargo.toml").is_file()) || !game.join("main.scene").is_file() {
         eprintln!(
             "error: `{}` needs a main.scene, and a Cargo.toml or a {}. Make one with `noir new`.",
             game.display(),
-            noir_rules::FILES[0]
+            noir_rules::FILE
         );
         return ExitCode::from(2);
     }
@@ -1267,7 +1267,7 @@ fn crate_name(game: &Path) -> String {
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
 /// none.
 fn compiled_rules(game: &Path) -> std::io::Result<String> {
-    if noir_rules::find(game).0.is_none() {
+    if noir_rules::find(game).is_empty() {
         return Ok(String::new());
     }
     let rules = game::read_scene(game, 0).and_then(|(_, world)| noir_rules::compile(&world));
@@ -1297,12 +1297,12 @@ fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
 /// in `target/player/GAME`, where the player stands in for `noir_cli`.
 pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
     let scene_file = game.join("main.scene");
-    let code = game.join("src/main.rs").is_file() || noir_rules::find(game).0.is_some();
+    let code = game.join("src/main.rs").is_file() || !noir_rules::find(game).is_empty();
     if !scene_file.is_file() || !code {
         return Err(format!(
             "`{}` needs a main.scene, and a src/main.rs or a {}. Make one with `noir new`.",
             game.display(),
-            noir_rules::FILES[0]
+            noir_rules::FILE
         ));
     }
     let start = std::time::Instant::now();

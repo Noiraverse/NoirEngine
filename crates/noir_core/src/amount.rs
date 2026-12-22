@@ -112,12 +112,12 @@ impl FieldValue for Amount {
     fn write(&self) -> String {
         self.to_string()
     }
-    // shortcut: rules in Noira read and set it as an `f32`; give `FieldData` a kind for it once Noira counts further.
     fn data(&self) -> FieldData {
-        FieldData::Number((*self).into())
+        FieldData::Amount(*self)
     }
     fn from_data(data: &FieldData) -> Option<Self> {
         match data {
+            FieldData::Amount(v) => Some(*v),
             FieldData::Number(v) => Some((*v).into()),
             _ => None,
         }

@@ -1451,9 +1451,9 @@ dependencies = [
 
 [[package]]
 name = "noira"
-version = "0.0.21"
+version = "0.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cc431ede12431ede1a97fc062c9fc7cf389a8ab560256a79ad01f25ea5ba40f"
+checksum = "3c082ed1e841dc23ea705c37fdc59ceac591eb980c0f24ee97f5fa871b8a735c"
 dependencies = [
  "libm",
 ]

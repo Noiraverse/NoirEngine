@@ -915,6 +915,7 @@ impl Registry {
                 for (i, (key, default)) in fields.iter().enumerate() {
                     values.push(match default {
                         FieldData::Number(d) => FieldData::Number(f.f32(key, Some(*d))?),
+                        FieldData::Amount(d) => FieldData::Amount(f.amount(key, *d)?),
                         FieldData::Whole(d) => FieldData::Whole(FieldValue::read(f, key, *d)?),
                         FieldData::Bool(d) => FieldData::Bool(f.bool(key, *d)?),
                         FieldData::Text(d) => FieldData::Text(f.text(key, Some(d))?.into()),
