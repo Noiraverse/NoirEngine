@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.140
+
+The fuzzers run on GitHub every Monday, for 15 minutes on each kind of file. No engine code changes. The versions between v0.0.132 and this one were set aside for work that was already under way, so they may land after it.
+
+- `.github/workflows/fuzz.yml` is separate from CI, so a find never blocks a commit. It keeps the file that broke something for download, and starts each week from the files that reached new code before.
+
 ## v0.0.132
 
 Fuzzers now throw damaged files at every loader. These are their first finds, all fixed. State hashes and replays don't change.

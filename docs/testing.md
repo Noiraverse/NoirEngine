@@ -1,6 +1,6 @@
 # Checking the engine's code
 
-`cargo test --workspace` and `noir exam` run in CI on every commit. This page covers the slower checks, which you run by hand after changing a file loader, the random number generator or unsafe code. They need nightly Rust.
+`cargo test --workspace` and `noir exam` run in CI on every commit. This page covers the slower checks, which you run by hand after changing a file loader, the random number generator or unsafe code. They need nightly Rust. GitHub also runs the fuzzers every Monday.
 
 ## Fuzzing
 
@@ -23,7 +23,7 @@ This works on Linux and macOS. The targets are in `fuzz/fuzz_targets`:
 | `image` | PNG and JPEG images | the pixels match the size the file gives |
 | `sound` | WAV and Ogg sounds | it decodes or gives an error |
 
-A file that breaks something is kept in `fuzz/artifacts/TARGET`. Run it again with `cargo +nightly fuzz run TARGET FILE`, fix the loader, and add a normal test with the smallest file or text that shows the bug.
+The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repository's Actions page, and it doesn't affect CI. When it fails, the run's `crash-TARGET` download holds the file that broke something. On your own machine that file is kept in `fuzz/artifacts/TARGET`. Run it again with `cargo +nightly fuzz run TARGET FILE`, fix the loader, and add a normal test with the smallest file or text that shows the bug.
 
 ## Proofs
 

@@ -15,7 +15,7 @@ Swapping game code into a running game comes after that.
 ## 2. More safety checks
 
 - Stricter lints in CI, covering overflow and casts that cut off values.
-- The fuzzers, Miri and Kani run by hand for now ([how](testing.md)). Running them on a schedule comes next.
+- The fuzzers run every week, and Miri and Kani by hand ([how](testing.md)). Running those two on a schedule comes next.
 
 ## 3. Moving to Rattle, one module at a time
 
