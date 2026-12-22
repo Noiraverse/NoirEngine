@@ -22,6 +22,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "levels"
+path = "fuzz_targets/levels.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "replay"
 path = "fuzz_targets/replay.rs"
 test = false

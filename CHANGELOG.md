@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.146
+
+Fixes for the new level, pathfinding and touch code. State hashes and replays don't change.
+
+- A `Seek` whose target was very far away froze the game, because `nav::clear` checked every step of the way there. It now checks only the part of the line that crosses a tilemap.
+- `nav::path` to a point far off the map could overflow, which stops a debug build. It now says there is no way.
+- A save made after `change_scene` remembers which level is being played. `CurrentScene` was missing after loading one.
+- If the system never reports that a finger lifted, the next touch lets go of the left mouse button. It used to stay down.
+- A new fuzz target, `levels`, switches levels and spawns prefabs from damaged files in a running game. It has found no bugs so far, and joins the weekly run ([docs](docs/testing.md#fuzzing)).
+
 ## v0.0.145
 
 Web and Android exports carry the whole game. State hashes and replays don't change.

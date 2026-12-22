@@ -260,20 +260,29 @@ impl<'w> Maps<'w> {
     /// Whether any tile under the box centred at (`x`, `y`) of size `w` x `h`
     /// passes `test`.
     fn any_under(&self, [x, y, w, h]: [f32; 4], test: impl Fn(&Tilemap, char) -> bool) -> bool {
-        self.0.iter().any(|(o, t)| {
-            // The cells from `at - len / 2` to `at + len / 2` that the map has, with 0.01
-            // of slack so a box resting exactly on a tile does not count. A point has none.
-            let cells = |at: f32, len: f32, origin: f32, n: usize| {
-                let half = (len / 2.0 - 0.01).max(0.0);
-                let cell = |v: f32| ((v - origin) / t.tile).floor() as i64;
-                (cell(at - half).max(0), cell(at + half).min(n as i64 - 1))
-            };
-            let (r0, r1) = cells(y, h, o.y, t.rows.len());
-            (r0..=r1).any(|r| {
-                let row = &t.rows[r as usize];
-                let (c0, c1) = cells(x, w, o.x, row.len());
-                (c0..=c1).any(|c| test(t, row[c as usize]))
-            })
+        self.0
+            .iter()
+            .any(|(o, t)| Self::touches((o, t), [x, y, w, h], &test))
+    }
+
+    /// [`Maps::any_under`] for one map.
+    pub(crate) fn touches(
+        (o, t): (&Position, &Tilemap),
+        [x, y, w, h]: [f32; 4],
+        test: impl Fn(&Tilemap, char) -> bool,
+    ) -> bool {
+        // The cells from `at - len / 2` to `at + len / 2` that the map has, with 0.01
+        // of slack so a box resting exactly on a tile does not count. A point has none.
+        let cells = |at: f32, len: f32, origin: f32, n: usize| {
+            let half = (len / 2.0 - 0.01).max(0.0);
+            let cell = |v: f32| ((v - origin) / t.tile).floor() as i64;
+            (cell(at - half).max(0), cell(at + half).min(n as i64 - 1))
+        };
+        let (r0, r1) = cells(y, h, o.y, t.rows.len());
+        (r0..=r1).any(|r| {
+            let row = &t.rows[r as usize];
+            let (c0, c1) = cells(x, w, o.x, row.len());
+            (c0..=c1).any(|c| test(t, row[c as usize]))
         })
     }
 

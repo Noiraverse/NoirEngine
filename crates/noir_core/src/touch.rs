@@ -201,6 +201,12 @@ impl Touches {
     pub fn touch(&mut self, controls: &[Control], id: u64, phase: Phase, at: [f32; 2]) -> Vec<Act> {
         self.seen = true;
         let mut out = Vec::new();
+        // A finger can't come down twice: the system lost its lift, so it lifted.
+        // Otherwise the mouse button it held would stay down for good.
+        if phase == Phase::Start && matches!(self.fingers.get(&id), Some(Finger::Mouse)) {
+            self.fingers.remove(&id);
+            out.push(Act::Click(false));
+        }
         match (phase, self.fingers.get_mut(&id)) {
             (Phase::Start, _) => {
                 // A little outside still counts: thumbs are wide. The nearest control wins.
@@ -385,6 +391,18 @@ mod tests {
         assert_eq!(
             t.touch(&all, 7, Phase::End, q),
             [Act::Pointer(q), Act::Click(false)]
+        );
+    }
+
+    #[test]
+    fn a_lost_lift_lets_the_mouse_go() {
+        let all = controls(&World::new(0), &binds("left A\nfire Space"), SCREEN);
+        let mut t = Touches::default();
+        t.touch(&all, 7, Phase::Start, [500.0, 100.0]);
+        let fire = all[1].center;
+        assert_eq!(
+            t.touch(&all, 7, Phase::Start, fire),
+            [Act::Click(false), act("fire")]
         );
     }
 

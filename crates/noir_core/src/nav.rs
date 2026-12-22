@@ -23,13 +23,53 @@ pub fn clear(world: &World, from: [f32; 2], to: [f32; 2], size: [f32; 2]) -> boo
 }
 
 fn clear_in(maps: &Maps, from: [f32; 2], to: [f32; 2], [w, h]: [f32; 2]) -> bool {
-    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
-    // Close enough together that no tile's corner fits between two boxes unseen by much.
-    let step = maps.smallest_tile() / 16.0;
-    let n = (dx.abs().max(dy.abs()) / step).ceil().max(1.0) as u32;
-    (0..=n).all(|i| {
-        let t = i as f32 / n as f32;
-        !maps.solid([from[0] + dx * t, from[1] + dy * t, w, h])
+    if ![from[0], from[1], to[0], to[1], w, h]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return false;
+    }
+    let (from, to) = (from.map(f64::from), to.map(f64::from));
+    let way = [to[0] - from[0], to[1] - from[1]];
+    maps.0.iter().all(|(o, t)| {
+        if !(o.x.is_finite() && o.y.is_finite()) {
+            return true;
+        }
+        // Close enough together that no tile's corner fits between two boxes unseen by much.
+        // A box over a thousand tiles wide takes longer steps, or it would take forever.
+        let step = f64::from(t.tile.max(w.max(h) / 1024.0)) / 16.0;
+        let n = (way[0].abs().max(way[1].abs()) / step).ceil().max(1.0);
+        // Only the part of the line over this map counts, so a target far
+        // off it doesn't cost a look at every step in between.
+        let wide = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let (mut first, mut last) = (0.0_f64, 1.0_f64);
+        for (i, (corner, tiles, size)) in [(o.x, wide, w), (o.y, t.rows.len(), h)]
+            .into_iter()
+            .enumerate()
+        {
+            let half = f64::from(size) / 2.0 + step;
+            let low = f64::from(corner) - half - from[i];
+            let high = f64::from(corner) + tiles as f64 * f64::from(t.tile) + half - from[i];
+            if way[i] == 0.0 {
+                if low > 0.0 || high < 0.0 {
+                    return true;
+                }
+            } else {
+                let (a, b) = (low / way[i], high / way[i]);
+                first = first.max(a.min(b));
+                last = last.min(a.max(b));
+            }
+        }
+        let start = (first * n).floor();
+        let steps = ((last - first) * n).ceil().max(-1.0) + 1.0;
+        // Counted from 0, because adding 1 to a huge number can leave it as it was.
+        (0..=steps as i64).all(|k| {
+            let at = ((start + k as f64) / n).min(1.0);
+            let (x, y) = (from[0] + way[0] * at, from[1] + way[1] * at);
+            !Maps::touches((o, t), [x as f32, y as f32, w, h], |t, c| {
+                t.solid.contains(c)
+            })
+        })
     })
 }
 
@@ -55,7 +95,7 @@ pub fn path(world: &World, from: [f32; 2], to: [f32; 2], size: [f32; 2]) -> Opti
     let cell = |p: [f32; 2]| {
         let c = ((p[0] - origin.x) / map.tile).floor() as i64;
         let r = ((p[1] - origin.y) / map.tile).floor() as i64;
-        ((0..cols).contains(&c) && (0..rows).contains(&r)).then_some((r * cols + c) as usize)
+        ((0..cols).contains(&c) && (0..rows).contains(&r)).then(|| (r * cols + c) as usize)
     };
     let (start, goal) = (cell(from)?, cell(to)?);
     let center = |i: usize| {
@@ -159,13 +199,6 @@ impl<'w> Maps<'w> {
             x >= 0.0 && y >= 0.0 && x < wide as f32 && y < t.rows.len() as f32
         })
     }
-
-    fn smallest_tile(&self) -> f32 {
-        self.0
-            .iter()
-            .map(|(_, t)| t.tile)
-            .fold(f32::INFINITY, f32::min)
-    }
 }
 
 #[cfg(test)]
@@ -205,6 +238,21 @@ mod tests {
         assert_eq!(p, path(&w, at(2, 2), at(4, 2), size).unwrap());
         // In plain sight, it's one straight walk.
         assert_eq!(path(&w, at(0, 0), at(4, 0), size).unwrap(), [at(4, 0)]);
+    }
+
+    #[test]
+    fn a_far_target_costs_no_more_than_a_near_one() {
+        // Walked step by step, these would take minutes.
+        let w = world(".....\n.....\n..#..\n");
+        let size = [4.0, 4.0];
+        assert!(clear(&w, at(0, 0), [1e30, 5.0], size));
+        assert!(clear(&w, [-1e9, 5.0], [1e9, 5.0], size));
+        assert!(!clear(&w, [-1e9, 25.0], [1e9, 25.0], size));
+        assert!(!clear(&w, at(0, 2), [1e30, 25.0], size));
+        assert!(clear(&w, [-1e9, -500.0], [1e9, -500.0], size));
+        assert!(clear(&w, [1e30, 1e30], [2e30, 1e30], size));
+        assert!(!clear(&w, at(0, 0), [f32::NAN, 5.0], size));
+        assert_eq!(path(&w, at(0, 2), [1e30, 25.0], size), None);
     }
 
     #[test]

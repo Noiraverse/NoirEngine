@@ -427,7 +427,12 @@ impl Registry {
             .register::<crate::levels::Keep>()
             .register_link::<crate::attach::Parent>(|p| &mut p.of)
             .register_link::<crate::components::Camera2d>(|c| &mut c.target)
-            .register_link::<crate::space::Orbit>(|o| &mut o.follow);
+            .register_link::<crate::space::Orbit>(|o| &mut o.follow)
+            .register_state(
+                "level",
+                crate::levels::save_current,
+                crate::levels::load_current,
+            );
         r
     }
 

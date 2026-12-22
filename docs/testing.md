@@ -18,6 +18,7 @@ This works on Linux and macOS. The targets are in `fuzz/fuzz_targets`:
 | Target | What it feeds in | What must hold |
 | --- | --- | --- |
 | `scene` | scenes and saves | a world that loads can be saved, loads back with the same state hash, and runs |
+| `levels` | several scenes: one to play, and others it switches to and spawns as prefabs | a refused file leaves the game as it was, and a save made afterwards loads back the same |
 | `replay` | replays and key bindings | a replay reads back the same after it's written out |
 | `model` | glTF and GLB models | every triangle, texture and joint a model names exists |
 | `image` | PNG and JPEG images | the pixels match the size the file gives |

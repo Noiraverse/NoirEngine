@@ -123,7 +123,7 @@ fn load(text: &str) -> Result<(), noir_core::scene::SceneError> {
 }
 ```
 
-`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids and the 2D and 3D physics solvers' state, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources and live particles. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
+`save_game` writes every live entity, named or not, plus the frame, the random generator, entity ids, the 2D and 3D physics solvers' state and the level `change_scene` last switched to, so the loaded world hashes the same and plays on the same. It keeps tiles changed during play, takes any name or text, and skips other resources. A game keeping state in a resource must put it back itself, or call `reg.register_state(name, write, read)`.
 
 A custom component is usually declared with `scene_component!` (see [api.md](api.md#game-crates)). By hand, it implements `Component` (a `NAME` and `Debug`) and `SceneComponent` (`from_fields` and `to_fields`); `crates/noir_core/src/components.rs` has examples.
 

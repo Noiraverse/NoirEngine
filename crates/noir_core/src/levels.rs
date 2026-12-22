@@ -48,6 +48,26 @@ crate::scene_component! {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentScene(pub String);
 
+/// For save games: which level is being played, as hex so any file name fits.
+pub(crate) fn save_current(world: &World) -> Option<String> {
+    let CurrentScene(file) = world.resource()?;
+    Some(file.bytes().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Reads what [`save_current`] wrote.
+pub(crate) fn load_current(world: &mut World, data: &str) -> Result<(), String> {
+    let byte = |pair: &[u8]| {
+        let pair = std::str::from_utf8(pair).ok()?;
+        u8::from_str_radix(pair, 16).ok()
+    };
+    let bytes: Option<Vec<u8>> = data.as_bytes().chunks(2).map(byte).collect();
+    let file = bytes
+        .and_then(|b| String::from_utf8(b).ok())
+        .ok_or("the level's file name is damaged.")?;
+    world.insert_resource(CurrentScene(file));
+    Ok(())
+}
+
 type Read = Rc<dyn Fn(&str) -> Result<String, String>>;
 type Check = Rc<dyn Fn(&World) -> Result<(), String>>;
 
@@ -451,6 +471,10 @@ mod tests {
             .unwrap()
             .fill(FILES[3].1);
         assert_eq!(again.world.state_hash(), s.world.state_hash());
+        assert_eq!(
+            again.world.resource(),
+            Some(&CurrentScene("levels/two.scene".into()))
+        );
         assert_eq!((again.view, again.clear), ([100.0, 50.0], [255, 0, 0, 255]));
     }
 }

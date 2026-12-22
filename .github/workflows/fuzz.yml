@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [scene, replay, model, image, sound]
+        target: [scene, levels, replay, model, image, sound]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
