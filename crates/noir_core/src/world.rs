@@ -86,6 +86,7 @@ impl<T> Storage<T> {
 /// Type-erased storage so the world can despawn and dump without knowing `T`.
 trait AnyStorage {
     fn name(&self) -> &'static str;
+    fn type_name(&self) -> &'static str;
     fn remove_entity(&mut self, e: Entity);
     fn debug_entity(&self, e: Entity) -> Option<String>;
     fn as_any(&self) -> &dyn Any;
@@ -95,6 +96,9 @@ trait AnyStorage {
 impl<T: Component> AnyStorage for Storage<T> {
     fn name(&self) -> &'static str {
         T::NAME
+    }
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<T>()
     }
     fn remove_entity(&mut self, e: Entity) {
         self.remove(e);
@@ -422,9 +426,13 @@ impl World {
 
     fn write_dump(&self, out: &mut impl Write) {
         let mut storages: Vec<&dyn AnyStorage> = self.storages.values().map(|s| &**s).collect();
-        storages.sort_by_key(|s| s.name());
+        // The full type name breaks a tie between two components with one NAME (CORE-2).
+        storages.sort_by_key(|s| (s.name(), s.type_name()));
         let _ = writeln!(out, "frame {}", self.frame);
         let _ = writeln!(out, "seed {}", self.seed);
+        // Two runs that drew different random numbers aren't the same state (CORE-7).
+        let [state, inc] = self.rng.state();
+        let _ = writeln!(out, "rng {state:016x} {inc:016x}");
         for e in self.entities() {
             let _ = writeln!(out, "entity {e}");
             for s in &storages {

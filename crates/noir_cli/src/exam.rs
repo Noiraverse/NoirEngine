@@ -19,7 +19,7 @@ use crate::game::Game;
 
 /// The sample's state hash for seed 42 after 600 frames. It must match on
 /// every machine; a change means the simulation changed.
-const SAMPLE_GOLDEN: u64 = 0x7c8c_e898_c8ec_7b13;
+const SAMPLE_GOLDEN: u64 = 0x0a14_2e7d_1d86_79a8;
 /// Sprites that must render at 60 fps for `speed.sprites` to pass.
 const SPRITE_TARGET: usize = 10_000;
 const FRAME_BUDGET: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -984,7 +984,7 @@ fn sprites(_: &Ctx, _: &str) -> Outcome {
 /// State hash of the ball pit after 300 frames. Rapier's enhanced
 /// determinism makes it the same on every machine (checked on Windows
 /// debug and release and on Linux).
-const PHYSICS_GOLDEN: u64 = 0xdfc3_610c_8dfe_5dd2;
+const PHYSICS_GOLDEN: u64 = 0x210d_c089_904c_9872;
 
 fn physics(_: &Ctx, id: &str) -> Outcome {
     use noir_core::components::{Position, Velocity};

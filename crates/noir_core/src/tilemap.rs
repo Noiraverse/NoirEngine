@@ -42,13 +42,22 @@ impl Component for Tilemap {
 impl fmt::Debug for Tilemap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cols = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        // The tiles themselves, hashed short, so changing one changes the state hash (CORE-7).
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for row in &self.rows {
+            for c in row.iter().chain(['\n'].iter()) {
+                h = (h ^ u64::from(u32::from(*c))).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
         write!(
             f,
-            "Tilemap {{ file: {:?}, tile: {}, size: {}x{} }}",
+            "Tilemap {{ file: {:?}, tile: {}, size: {}x{}, legend: {:?}, solid: {:?}, tiles: {h:016x} }}",
             self.file,
             self.tile,
             cols,
-            self.rows.len()
+            self.rows.len(),
+            self.legend,
+            self.solid
         )
     }
 }

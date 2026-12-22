@@ -22,7 +22,7 @@ input 214 right
 input 222 jump
 input 242 jump:up
 input 261 right:up
-checkpoint 60 d94304550308a51d
-checkpoint 120 d1cd4401218906c6
-checkpoint 180 7f10740a25030853
-checkpoint 240 aafb8fc541f607a7
+checkpoint 60 1fde5d306e999591
+checkpoint 120 904cbe0b0fbdb22a
+checkpoint 180 41befb0cef2aac2f
+checkpoint 240 fb8c9a339c268853

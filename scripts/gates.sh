@@ -30,8 +30,8 @@ if grep '^FAIL' target/gates-exam.txt | grep -v 'not built yet' | grep -vE 'plat
 fi
 step determinism
 hash=$(./target/release/noir$exe run --headless --frames 600 --seed 42 2>&1 | grep '^hash' | cut -d' ' -f2)
-if [ "$hash" != 7c8ce898c8ec7b13 ]; then
-    echo "seed-42 hash is $hash, expected 7c8ce898c8ec7b13" >&2
+if [ "$hash" != 0a142e7d1d8679a8 ]; then
+    echo "seed-42 hash is $hash, expected 0a142e7d1d8679a8" >&2
     exit 1
 fi
 echo "all gates pass"

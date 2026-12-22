@@ -92,7 +92,7 @@ fn dump_is_sorted_and_independent_of_insert_order() {
     assert_eq!(a.dump(), b.dump());
     assert_eq!(
         a.dump(),
-        "frame 0\nseed 5\nentity 0v0\n  Position Position { x: 1.0, y: 1.0 }\n  Tag Tag\n"
+        "frame 0\nseed 5\nrng b5c36d161c2f47c3 b47c73972972b7b7\nentity 0v0\n  Position Position { x: 1.0, y: 1.0 }\n  Tag Tag\n"
     );
 }
 
@@ -130,4 +130,40 @@ fn join_mut_visits_exactly_the_entities_with_both() {
     assert_eq!(w.get::<Position>(both[1]).unwrap().x, 13.0);
     // No B storage at all: nothing happens.
     w.join_mut::<Position, noir_core::components::Name>(|_, _, _| panic!("no Name exists"));
+}
+
+#[test]
+fn the_state_hash_covers_the_rng_and_tiles() {
+    // CORE-7: two worlds that differ only in random draws or one tile hashed the same.
+    let a = noir_core::World::new(1);
+    let mut b = noir_core::World::new(1);
+    b.rng.next_u32();
+    assert_ne!(a.state_hash(), b.state_hash());
+
+    let map = |rows: &str| {
+        let mut w = noir_core::World::new(1);
+        let e = w.spawn();
+        w.insert(
+            e,
+            noir_core::tilemap::Tilemap {
+                file: "m.txt".into(),
+                tile: 16.0,
+                legend: vec![('#', [255; 4])],
+                solid: "#".into(),
+                rows: rows.lines().map(|l| l.chars().collect()).collect(),
+            },
+        );
+        w.state_hash()
+    };
+    assert_ne!(map("#.\n.."), map("..\n.#"));
+}
+
+#[test]
+#[should_panic(expected = "two component types are named `Position`")]
+fn two_components_with_one_name_are_refused() {
+    // CORE-2: the second silently replaced the first, and hashes depended on the order.
+    noir_core::scene_component! {
+        struct Position { x: f32 = 0.0 }
+    }
+    noir_core::scene::Registry::new().register::<Position>();
 }

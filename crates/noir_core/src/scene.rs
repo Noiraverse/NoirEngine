@@ -328,6 +328,7 @@ type Writer = fn(&World, Entity) -> Option<Vec<(&'static str, String)>>;
 
 struct Entry {
     name: &'static str,
+    ty: std::any::TypeId,
     load: Loader,
     write: Writer,
 }
@@ -403,11 +404,24 @@ impl Registry {
         r
     }
 
-    /// Adds a component type. Registering a name twice replaces it.
+    /// Adds a component type. Registering the same type twice is fine.
+    ///
+    /// # Panics
+    ///
+    /// If another type already uses this name: scene files couldn't tell
+    /// them apart, and state hashes would depend on which came first (CORE-2).
     pub fn register<T: SceneComponent>(&mut self) -> &mut Self {
+        let ty = std::any::TypeId::of::<T>();
+        if self.entries.iter().any(|e| e.name == T::NAME && e.ty != ty) {
+            panic!(
+                "two component types are named `{}`; rename one (its scene_component! name).",
+                T::NAME
+            );
+        }
         self.entries.retain(|e| e.name != T::NAME);
         self.entries.push(Entry {
             name: T::NAME,
+            ty,
             load: load_one::<T>,
             write: write_one::<T>,
         });
