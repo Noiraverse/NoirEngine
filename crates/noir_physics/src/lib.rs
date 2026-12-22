@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use noir_core::components::{Camera2d, Position, Velocity};
+use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, Registry, SceneComponent};
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier2d::prelude::*;
@@ -578,6 +579,27 @@ pub(crate) fn not_negative(key: &str, v: f32) -> Result<f32, String> {
 }
 
 impl SceneComponent for Collider {
+    // Rules give every field, but a shape takes only its own sizes.
+    fn from_values(values: &[(&str, FieldData)]) -> Result<Self, String> {
+        let shape = values.iter().find(|(n, _)| *n == "shape");
+        let shape = shape.map_or_else(|| "box".into(), |(_, v)| v.text());
+        let own: &[&str] = match shape.as_str() {
+            "ball" => &["r"],
+            _ => &["w", "h"],
+        };
+        let sizes = ["w", "h", "d", "r"];
+        let pairs = values
+            .iter()
+            .filter(|(n, _)| own.contains(n) || !sizes.contains(n))
+            .map(|(n, v)| (n.to_string(), v.text()))
+            .collect();
+        noir_core::scene::from_pairs(pairs)
+    }
+    fn schema() -> noir_core::fields::Schema {
+        noir_core::fields::schema(
+            "shape=box w=1 h=1 r=1 restitution=0 friction=0.5 density=1 sensor=false",
+        )
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let shape = match f.text("shape", Some("box"))?.as_str() {
             "box" => Shape::Box {
@@ -630,6 +652,9 @@ impl Component for HitSound {
 }
 
 impl SceneComponent for HitSound {
+    fn schema() -> noir_core::fields::Schema {
+        noir_core::fields::schema("sound= volume=1")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(HitSound {
             sound: f.text("sound", None)?,
@@ -841,6 +866,63 @@ pub mod bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_can_make_and_change_physics_components() {
+        let mut reg = Registry::new();
+        register(&mut reg);
+        let num = |n: f32| FieldData::Number(n);
+        let text = |t: &str| FieldData::Text(t.into());
+        let mut w = World::new(0);
+        let e = w.spawn();
+        // Rules hand over every field, those at their defaults too.
+        for (name, shape) in [
+            ("Collider", "box"),
+            ("Collider", "ball"),
+            ("Collider3d", "capsule"),
+        ] {
+            let schemas = reg.schemas();
+            let (_, fields) = schemas.iter().find(|(n, _)| *n == name).unwrap();
+            let values: Vec<_> = fields
+                .iter()
+                .map(|(n, d)| match *n {
+                    "shape" => (*n, text(shape)),
+                    "h" => (*n, num(4.0)),
+                    _ => (*n, d.clone()),
+                })
+                .collect();
+            let c = reg.by_name(name).unwrap();
+            c.insert(&mut w, e, &values).unwrap();
+            assert_eq!(c.get(&w, e, "shape"), Some(text(shape)));
+        }
+        let body = reg.by_name("Body").unwrap();
+        body.insert(&mut w, e, &[]).unwrap();
+        body.set(&mut w, e, "kind", &text("fixed")).unwrap();
+        assert_eq!(w.get::<Body>(e).unwrap().kind, BodyKind::Fixed);
+        let mistake = body.set(&mut w, e, "kind", &text("heavy")).unwrap_err();
+        assert!(mistake.contains("dynamic, fixed or kinematic"), "{mistake}");
+        let c = reg.by_name("Collider").unwrap();
+        c.insert(&mut w, e, &[("shape", text("ball")), ("r", num(2.0))])
+            .unwrap();
+        assert!(
+            c.set(&mut w, e, "r", &num(-1.0))
+                .unwrap_err()
+                .contains("above 0")
+        );
+        assert_eq!(c.get(&w, e, "r"), Some(num(2.0)));
+        // Every component the engine has can be described to a rules checker.
+        assert!(
+            reg.schemas()
+                .iter()
+                .all(|(n, s)| !s.is_empty() || *n == "Keep"),
+            "{:?}",
+            reg.schemas()
+                .iter()
+                .filter(|(_, s)| s.is_empty())
+                .map(|(n, _)| *n)
+                .collect::<Vec<_>>()
+        );
+    }
     use noir_core::scene;
 
     fn pos(w: &World, e: Entity) -> Position {

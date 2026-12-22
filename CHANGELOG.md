@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.149
+
+Groundwork for games whose rules are written in [Noira](https://github.com/kynthesis/Noira). You can't run one yet. State hashes and replays don't change.
+
+- A game file can describe its own components, with no Rust type behind them. They load from scenes, go into saves and count in state hashes like any other. Each field's values sit together in one array.
+- Code can read and change any component's fields by name while a game runs, and gets a message when a value isn't allowed.
+- A save of a `Tilemap` that sets `cols` or `rows` without an `image` keeps them.
+
 ## v0.0.148
 
 Two computers can play one game over a network. State hashes and replays don't change.

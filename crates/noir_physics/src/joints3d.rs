@@ -49,6 +49,11 @@ impl Component for Joint3d {
 }
 
 impl SceneComponent for Joint3d {
+    fn schema() -> noir_core::fields::Schema {
+        noir_core::fields::schema(
+            "kind=revolute to= x=0 y=0 z=0 tx=0 ty=0 tz=0 ax=0 ay=1 az=0 min=0 max=0",
+        )
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let kind = match f.text("kind", Some("revolute"))?.as_str() {
             "revolute" => Joint3dKind::Revolute,

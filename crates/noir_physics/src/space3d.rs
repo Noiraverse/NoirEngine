@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Mutex;
 
+use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, SceneComponent};
 use noir_core::space::Transform;
 use noir_core::{Component, Entity, FIXED_DT, World};
@@ -652,6 +653,28 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
 }
 
 impl SceneComponent for Collider3d {
+    // Rules give every field, but a shape takes only its own sizes.
+    fn from_values(values: &[(&str, FieldData)]) -> Result<Self, String> {
+        let shape = values.iter().find(|(n, _)| *n == "shape");
+        let shape = shape.map_or_else(|| "box".into(), |(_, v)| v.text());
+        let own: &[&str] = match shape.as_str() {
+            "ball" => &["r"],
+            "capsule" => &["r", "h"],
+            _ => &["w", "h", "d"],
+        };
+        let sizes = ["w", "h", "d", "r"];
+        let pairs = values
+            .iter()
+            .filter(|(n, _)| own.contains(n) || !sizes.contains(n))
+            .map(|(n, v)| (n.to_string(), v.text()))
+            .collect();
+        noir_core::scene::from_pairs(pairs)
+    }
+    fn schema() -> noir_core::fields::Schema {
+        noir_core::fields::schema(
+            "shape=box w=1 h=1 d=1 r=0.5 restitution=0 friction=0.5 density=1 sensor=false",
+        )
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let shape = match f.text("shape", Some("box"))?.as_str() {
             "box" => Shape3d::Box {

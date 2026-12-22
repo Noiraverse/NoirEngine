@@ -60,6 +60,9 @@ impl Component for Mesh {
 }
 
 impl SceneComponent for Mesh {
+    fn schema() -> crate::fields::Schema {
+        crate::fields::schema("shape=cube file= color=#ffffff metallic=-1 roughness=-1")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Mesh {
             shape: f.text("shape", Some("cube"))?,

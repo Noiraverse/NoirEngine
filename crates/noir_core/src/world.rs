@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Write};
 
 use crate::Rng;
+use crate::fields::{Declared, FieldData, Schema};
 
 /// Handle to an entity. The generation makes stale handles to a despawned
 /// entity invalid even after its index is reused.
@@ -16,6 +17,9 @@ impl Entity {
     /// Slot number, reused after the entity is despawned.
     pub fn index(self) -> u32 {
         self.index
+    }
+    pub(crate) fn from_parts(index: u32, generation: u32) -> Self {
+        Entity { index, generation }
     }
     /// How many times the slot was reused; tells old handles from new ones.
     pub fn generation(self) -> u32 {
@@ -93,6 +97,27 @@ trait AnyStorage {
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
+impl AnyStorage for Declared {
+    fn name(&self) -> &'static str {
+        Declared::name(self)
+    }
+    fn type_name(&self) -> &'static str {
+        Declared::name(self)
+    }
+    fn remove_entity(&mut self, e: Entity) {
+        self.remove(e);
+    }
+    fn debug_entity(&self, e: Entity) -> Option<String> {
+        self.debug(e)
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
 impl<T: Component> AnyStorage for Storage<T> {
     fn name(&self) -> &'static str {
         T::NAME
@@ -125,6 +150,8 @@ pub struct World {
     deferred: Vec<Deferred>,
     actions: Vec<String>,
     resources: HashMap<TypeId, Box<dyn Any>>,
+    /// Components that a game file describes, in the order they were declared.
+    declared: Vec<Declared>,
     /// Deterministic RNG. Systems must draw randomness only from here.
     pub rng: Rng,
 }
@@ -145,6 +172,7 @@ impl World {
             deferred: Vec::new(),
             actions: Vec::new(),
             resources: HashMap::new(),
+            declared: Vec::new(),
             rng: Rng::new(seed),
         }
     }
@@ -287,6 +315,9 @@ impl World {
         for storage in self.storages.values_mut() {
             storage.remove_entity(e);
         }
+        for declared in &mut self.declared {
+            declared.remove(e);
+        }
         let i = e.index as usize;
         self.alive[i] = false;
         self.generations[i] = self.generations[i].wrapping_add(1);
@@ -319,6 +350,42 @@ impl World {
                 generation: self.generations[i as usize],
             })
             .collect()
+    }
+
+    /// Every component that a game file describes.
+    pub fn declared(&self) -> &[Declared] {
+        &self.declared
+    }
+
+    /// The component that a game file describes as `name`.
+    pub fn declared_named(&self, name: &str) -> Option<&Declared> {
+        self.declared.iter().find(|d| d.name() == name)
+    }
+
+    /// The component that a game file describes as `name`, to change its values.
+    pub fn declared_named_mut(&mut self, name: &str) -> Option<&mut Declared> {
+        self.declared.iter_mut().find(|d| d.name() == name)
+    }
+
+    /// Makes room for a component that a game file describes. Declaring a
+    /// name again with other fields drops the values it had.
+    pub fn declare(&mut self, name: &'static str, schema: &Schema) {
+        match self.declared.iter_mut().find(|d| d.name() == name) {
+            Some(d) if d.schema() == schema => {}
+            Some(d) => *d = Declared::new(name, schema.clone()),
+            None => self.declared.push(Declared::new(name, schema.clone())),
+        }
+    }
+
+    /// Gives `e` a declared component with these values, one per field.
+    ///
+    /// # Panics
+    /// If `e` is not alive, `name` isn't declared or a value doesn't fit.
+    pub fn insert_declared(&mut self, e: Entity, name: &str, values: Vec<FieldData>) {
+        assert!(self.is_alive(e), "insert {name} on dead entity {e}");
+        self.declared_named_mut(name)
+            .unwrap_or_else(|| panic!("`{name}` is not declared"))
+            .insert(e, values);
     }
 
     /// Adds or replaces a component.
@@ -426,6 +493,7 @@ impl World {
 
     fn write_dump(&self, out: &mut impl Write) {
         let mut storages: Vec<&dyn AnyStorage> = self.storages.values().map(|s| &**s).collect();
+        storages.extend(self.declared.iter().map(|d| d as &dyn AnyStorage));
         // The full type name breaks a tie between two components with one NAME (CORE-2).
         storages.sort_by_key(|s| (s.name(), s.type_name()));
         let _ = writeln!(out, "frame {}", self.frame);

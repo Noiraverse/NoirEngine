@@ -57,6 +57,8 @@ pub mod touch;
 pub mod ui;
 mod world;
 
+pub mod fields;
+
 pub use rng::Rng;
 pub use schedule::{FIXED_DT, Profile, Schedule, System, Timing};
 pub use world::{Component, Entity, World};

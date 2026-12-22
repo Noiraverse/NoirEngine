@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use crate::components::{Name, Position, Sprite, Text, Velocity};
+use crate::fields::{self, FieldData, Schema};
 use crate::{Component, Entity, FIXED_DT, World};
 
 /// First line of every scene file.
@@ -58,6 +59,15 @@ pub struct Fields {
 }
 
 impl Fields {
+    /// Fields as a running game holds them, so any number goes.
+    fn from_pairs(pairs: Vec<(String, String)>) -> Fields {
+        Fields {
+            used: vec![false; pairs.len()],
+            pairs,
+            any_number: true,
+        }
+    }
+
     fn take(&mut self, key: &str) -> Option<&str> {
         let i = self.pairs.iter().position(|(k, _)| k == key)?;
         self.used[i] = true;
@@ -150,9 +160,24 @@ pub trait FieldValue: Sized {
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String>;
     /// The value as written in a scene file.
     fn write(&self) -> String;
+    /// The value for rules that pick fields by name.
+    fn data(&self) -> FieldData {
+        fields::guess(&self.write())
+    }
+    /// The value `data` holds, if it's of this type.
+    fn from_data(data: &FieldData) -> Option<Self>;
 }
 
 impl FieldValue for f32 {
+    fn data(&self) -> FieldData {
+        FieldData::Number(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Number(v) => Some(*v),
+            _ => None,
+        }
+    }
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
         f.f32(key, Some(default))
     }
@@ -161,7 +186,34 @@ impl FieldValue for f32 {
     }
 }
 
+impl FieldValue for [u8; 4] {
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        f.color(key, Some(default))
+    }
+    fn write(&self) -> String {
+        color_text(*self)
+    }
+    fn data(&self) -> FieldData {
+        FieldData::Color(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Color(v) => Some(*v),
+            _ => None,
+        }
+    }
+}
+
 impl FieldValue for u32 {
+    fn data(&self) -> FieldData {
+        FieldData::Whole(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Whole(v) => Some(*v),
+            _ => None,
+        }
+    }
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
         match f.take(key) {
             None => Ok(default),
@@ -176,6 +228,15 @@ impl FieldValue for u32 {
 }
 
 impl FieldValue for bool {
+    fn data(&self) -> FieldData {
+        FieldData::Bool(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Bool(v) => Some(*v),
+            _ => None,
+        }
+    }
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
         f.bool(key, default)
     }
@@ -185,6 +246,15 @@ impl FieldValue for bool {
 }
 
 impl FieldValue for String {
+    fn data(&self) -> FieldData {
+        FieldData::Text(self.as_str().into())
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Text(v) => Some(v.to_string()),
+            _ => None,
+        }
+    }
     fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
         f.text(key, Some(&default))
     }
@@ -208,6 +278,38 @@ impl IntoField<String> for &str {
     fn into_field(self) -> String {
         self.to_string()
     }
+}
+
+/// Field access without going through text, for types whose fields are all
+/// [`FieldValue`]s. Goes inside an `impl SceneComponent`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! typed_fields {
+    ($start:expr; $($field:ident),*) => {
+        #[allow(unused_variables)] // a component with no fields
+        fn field(&self, name: &str) -> Option<$crate::fields::FieldData> {
+            $(if name == stringify!($field) {
+                return Some($crate::scene::FieldValue::data(&self.$field));
+            })*
+            None
+        }
+        #[allow(unused_variables)]
+        fn set_field(&mut self, name: &str, value: &$crate::fields::FieldData) -> Result<(), String> {
+            $(if name == stringify!($field) {
+                self.$field = $crate::scene::FieldValue::from_data(value)
+                    .ok_or_else(|| $crate::scene::wrong_kind(Self::schema(), name))?;
+                return Ok(());
+            })*
+            Err($crate::scene::no_field(<Self as $crate::Component>::NAME, name))
+        }
+        fn from_values(values: &[(&str, $crate::fields::FieldData)]) -> Result<Self, String> {
+            let mut c: Self = $start;
+            for (name, value) in values {
+                c.set_field(name, value)?;
+            }
+            Ok(c)
+        }
+    };
 }
 
 /// Declares a component that scene files can use, with a default for each
@@ -244,6 +346,11 @@ macro_rules! scene_component {
             fn to_fields(&self) -> Vec<(&'static str, String)> {
                 vec![$((stringify!($field), $crate::scene::FieldValue::write(&self.$field))),*]
             }
+            fn schema() -> $crate::fields::Schema {
+                let _d = Self::default();
+                vec![$((stringify!($field), $crate::scene::FieldValue::data(&_d.$field))),*]
+            }
+            $crate::typed_fields!(Self::default(); $($field),*);
         }
     };
 }
@@ -254,9 +361,83 @@ pub trait SceneComponent: Component + Sized {
     fn from_fields(f: &mut Fields) -> Result<Self, String>;
     /// Fields in the order they should be written.
     fn to_fields(&self) -> Vec<(&'static str, String)>;
+
+    /// Every field that game rules may use, with its default. Unless a type
+    /// says otherwise, these are the fields it writes when given none.
+    fn schema() -> Schema {
+        let mut none = Fields::from_pairs(Vec::new());
+        Self::from_fields(&mut none).map_or(Vec::new(), |c| {
+            c.to_fields()
+                .into_iter()
+                .map(|(name, text)| (name, fields::guess(&text)))
+                .collect()
+        })
+    }
+
+    /// The value of a field, or `None` if there is none by that name.
+    fn field(&self, name: &str) -> Option<FieldData> {
+        let (_, default) = Self::schema().into_iter().find(|(n, _)| *n == name)?;
+        let written = self.to_fields().into_iter().find(|(n, _)| *n == name);
+        Some(written.map_or(default.clone(), |(_, text)| {
+            default.parse_like(&text).unwrap_or(default)
+        }))
+    }
+
+    /// Changes one field. The error says why the value can't be used.
+    fn set_field(&mut self, name: &str, value: &FieldData) -> Result<(), String> {
+        let mut pairs: Vec<(String, String)> = self
+            .to_fields()
+            .into_iter()
+            .filter(|(n, _)| *n != name)
+            .map(|(n, v)| (n.to_string(), v))
+            .collect();
+        pairs.push((name.to_string(), value.text()));
+        let mut f = Fields::from_pairs(pairs);
+        *self = Self::from_fields(&mut f)?;
+        f.finish(Self::NAME)
+    }
+
+    /// Builds the component from field values. One that equals its default
+    /// counts as left out.
+    fn from_values(values: &[(&str, FieldData)]) -> Result<Self, String> {
+        let defaults = Self::schema();
+        let given = |(n, v): &&(&str, FieldData)| !defaults.iter().any(|(d, dv)| d == n && dv == v);
+        let pairs = values
+            .iter()
+            .filter(given)
+            .map(|(n, v)| (n.to_string(), v.text()))
+            .collect();
+        from_pairs(pairs)
+    }
+}
+
+/// Builds a component from fields as a scene line writes them, for types
+/// that write their own [`SceneComponent::from_values`].
+pub fn from_pairs<T: SceneComponent>(pairs: Vec<(String, String)>) -> Result<T, String> {
+    let mut f = Fields::from_pairs(pairs);
+    let c = T::from_fields(&mut f)?;
+    f.finish(T::NAME)?;
+    Ok(c)
+}
+
+/// The message for a value of the wrong kind.
+#[doc(hidden)]
+pub fn wrong_kind(schema: Schema, name: &str) -> String {
+    let kind = schema.iter().find(|(n, _)| *n == name);
+    format!(
+        "`{name}` must be {}.",
+        kind.map_or("something else", |(_, d)| d.kind())
+    )
+}
+
+/// The message for a field that isn't there.
+#[doc(hidden)]
+pub fn no_field(component: &str, name: &str) -> String {
+    format!("`{component}` has no field `{name}`.")
 }
 
 impl SceneComponent for Position {
+    crate::typed_fields!(Position { x: 0.0, y: 0.0 }; x, y);
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Position {
             x: f.f32("x", Some(0.0))?,
@@ -269,6 +450,7 @@ impl SceneComponent for Position {
 }
 
 impl SceneComponent for Velocity {
+    crate::typed_fields!(Velocity { x: 0.0, y: 0.0 }; x, y);
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Velocity {
             x: f.f32("x", Some(0.0))?,
@@ -281,6 +463,13 @@ impl SceneComponent for Velocity {
 }
 
 impl SceneComponent for Text {
+    crate::typed_fields!(
+        Text { text: String::new(), size: 1.0, color: [255; 4], font: String::new() };
+        text, size, color, font
+    );
+    fn schema() -> crate::fields::Schema {
+        crate::fields::schema("text= size=1 color=#ffffff font=")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Text {
             text: f.text("text", None)?,
@@ -303,6 +492,10 @@ impl SceneComponent for Text {
 }
 
 impl SceneComponent for Sprite {
+    crate::typed_fields!(Sprite { w: 0.0, h: 0.0, color: [255; 4] }; w, h, color);
+    fn schema() -> crate::fields::Schema {
+        crate::fields::schema("w=0 h=0 color=#ffffff")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Sprite {
             w: f.f32("w", None)?,
@@ -320,6 +513,22 @@ impl SceneComponent for Sprite {
 }
 
 impl SceneComponent for crate::components::Angle {
+    fn field(&self, name: &str) -> Option<FieldData> {
+        (name == "deg").then(|| FieldData::Number(self.0.to_degrees()))
+    }
+    fn set_field(&mut self, name: &str, value: &FieldData) -> Result<(), String> {
+        match (name, value) {
+            ("deg", FieldData::Number(deg)) => {
+                self.0 = deg.to_radians();
+                Ok(())
+            }
+            ("deg", _) => Err(wrong_kind(Self::schema(), name)),
+            _ => Err(no_field(Self::NAME, name)),
+        }
+    }
+    fn schema() -> crate::fields::Schema {
+        crate::fields::schema("deg=0")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         if f.has("rad") {
             return Ok(Self(f.f32("rad", None)?));
@@ -337,14 +546,175 @@ impl SceneComponent for crate::components::Angle {
     }
 }
 
-type Loader = fn(&mut World, Entity, &mut Fields) -> Result<(), String>;
-type Writer = fn(&World, Entity) -> Option<Vec<(&'static str, String)>>;
+type Loader = Box<dyn Fn(&mut World, Entity, &mut Fields) -> Result<(), String>>;
+type Writer = Box<dyn Fn(&World, Entity) -> Option<Vec<(&'static str, String)>>>;
+
+type Inserter = fn(&mut World, Entity, &[(&str, FieldData)]) -> Result<(), String>;
+
+/// Reaches one component type by the names of its fields.
+#[derive(Clone, Copy)]
+struct Access {
+    schema: fn() -> Schema,
+    has: fn(&World, Entity) -> bool,
+    entities: fn(&World) -> Vec<Entity>,
+    get: fn(&World, Entity, &str) -> Option<FieldData>,
+    set: fn(&mut World, Entity, &str, &FieldData) -> Result<(), String>,
+    insert: Inserter,
+    remove: fn(&mut World, Entity),
+}
+
+impl Access {
+    fn of<T: SceneComponent>() -> Access {
+        Access {
+            schema: T::schema,
+            has: |w, e| w.get::<T>(e).is_some(),
+            entities: World::entities_with::<T>,
+            get: |w, e, name| w.get::<T>(e)?.field(name),
+            set: |w, e, name, value| {
+                w.get_mut::<T>(e)
+                    .ok_or_else(|| format!("it has no `{}`.", T::NAME))?
+                    .set_field(name, value)
+            },
+            insert: |w, e, values| {
+                w.insert(e, T::from_values(values)?);
+                Ok(())
+            },
+            remove: |w, e| {
+                w.remove::<T>(e);
+            },
+        }
+    }
+}
+
+/// A component of the registry, for rules that pick components and fields
+/// by name. It stays quick to use because it's looked up once.
+#[derive(Clone)]
+pub enum ByName {
+    /// A Rust type.
+    #[doc(hidden)]
+    Rust(RustType),
+    /// A component that a game file describes.
+    #[doc(hidden)]
+    Declared(&'static str),
+}
+
+/// What [`ByName`] knows of a Rust type.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct RustType(Access);
+
+impl ByName {
+    /// Whether `e` has the component.
+    pub fn has(&self, w: &World, e: Entity) -> bool {
+        match self {
+            ByName::Rust(t) => (t.0.has)(w, e),
+            ByName::Declared(n) => w.declared_named(n).is_some_and(|d| d.row(e).is_some()),
+        }
+    }
+    /// The entities that have it, sorted.
+    pub fn entities(&self, w: &World) -> Vec<Entity> {
+        match self {
+            ByName::Rust(t) => (t.0.entities)(w),
+            ByName::Declared(n) => {
+                let mut all = w
+                    .declared_named(n)
+                    .map_or(Vec::new(), |d| d.entities().to_vec());
+                all.sort_unstable();
+                all
+            }
+        }
+    }
+    /// The value of a field on `e`.
+    pub fn get(&self, w: &World, e: Entity, field: &str) -> Option<FieldData> {
+        match self {
+            ByName::Rust(t) => (t.0.get)(w, e, field),
+            ByName::Declared(n) => {
+                let d = w.declared_named(n)?;
+                let i = d.schema().iter().position(|(name, _)| *name == field)?;
+                d.get(e, i)
+            }
+        }
+    }
+    /// Changes a field on `e`. The error says what is wrong with the value.
+    pub fn set(
+        &self,
+        w: &mut World,
+        e: Entity,
+        field: &str,
+        value: &FieldData,
+    ) -> Result<(), String> {
+        match self {
+            ByName::Rust(t) => (t.0.set)(w, e, field, value),
+            ByName::Declared(n) => {
+                let d = w
+                    .declared_named_mut(n)
+                    .ok_or_else(|| format!("`{n}` is not declared."))?;
+                let i = d.schema().iter().position(|(name, _)| *name == field);
+                let i = i.ok_or_else(|| no_field(n, field))?;
+                if d.row(e).is_none() {
+                    return Err(format!("it has no `{n}`."));
+                }
+                if d.set(e, i, value.clone()) {
+                    Ok(())
+                } else {
+                    Err(wrong_kind(d.schema().clone(), field))
+                }
+            }
+        }
+    }
+    /// Gives `e` the component. Fields left out get their defaults.
+    pub fn insert(
+        &self,
+        w: &mut World,
+        e: Entity,
+        values: &[(&str, FieldData)],
+    ) -> Result<(), String> {
+        match self {
+            ByName::Rust(t) => (t.0.insert)(w, e, values),
+            ByName::Declared(n) => {
+                let d = w
+                    .declared_named(n)
+                    .ok_or_else(|| format!("`{n}` is not declared."))?;
+                let mut all: Vec<FieldData> = d.schema().iter().map(|(_, v)| v.clone()).collect();
+                for (name, value) in values {
+                    let i = d.schema().iter().position(|(field, _)| field == name);
+                    let i = i.ok_or_else(|| no_field(n, name))?;
+                    if std::mem::discriminant(&all[i]) != std::mem::discriminant(value) {
+                        return Err(wrong_kind(d.schema().clone(), name));
+                    }
+                    all[i] = value.clone();
+                }
+                w.insert_declared(e, n, all);
+                Ok(())
+            }
+        }
+    }
+    /// Takes the component off `e`.
+    pub fn remove(&self, w: &mut World, e: Entity) {
+        match self {
+            ByName::Rust(t) => (t.0.remove)(w, e),
+            ByName::Declared(n) => {
+                if let Some(d) = w.declared_named_mut(n) {
+                    d.remove(e);
+                }
+            }
+        }
+    }
+}
+
+/// Targets that a file names, to look up once all its entities exist.
+#[derive(Default)]
+struct Unresolved(Vec<(Entity, &'static str, usize, String)>);
 
 struct Entry {
     name: &'static str,
-    ty: std::any::TypeId,
+    /// `None` for a component that a game file describes.
+    ty: Option<std::any::TypeId>,
     load: Loader,
     write: Writer,
+    by_name: ByName,
+    /// Its fields, if a game file describes it.
+    declared: Option<Schema>,
 }
 
 fn load_one<T: SceneComponent>(w: &mut World, e: Entity, f: &mut Fields) -> Result<(), String> {
@@ -444,7 +814,11 @@ impl Registry {
     /// them apart, and state hashes would depend on which came first (CORE-2).
     pub fn register<T: SceneComponent>(&mut self) -> &mut Self {
         let ty = std::any::TypeId::of::<T>();
-        if self.entries.iter().any(|e| e.name == T::NAME && e.ty != ty) {
+        if self
+            .entries
+            .iter()
+            .any(|e| e.name == T::NAME && e.ty != Some(ty))
+        {
             panic!(
                 "two component types are named `{}`; rename one (its scene_component! name).",
                 T::NAME
@@ -453,11 +827,102 @@ impl Registry {
         self.entries.retain(|e| e.name != T::NAME);
         self.entries.push(Entry {
             name: T::NAME,
-            ty,
-            load: load_one::<T>,
-            write: write_one::<T>,
+            ty: Some(ty),
+            load: Box::new(load_one::<T>),
+            write: Box::new(write_one::<T>),
+            by_name: ByName::Rust(RustType(Access::of::<T>())),
+            declared: None,
         });
         self
+    }
+
+    /// Adds a component that a game file describes instead of a Rust type.
+    /// The error says why the name can't be used.
+    pub fn declare(&mut self, name: &str, schema: Schema) -> Result<&mut Self, String> {
+        if self
+            .entries
+            .iter()
+            .any(|e| e.name == name && e.ty.is_some())
+        {
+            return Err(format!(
+                "`{name}` is already a component of the engine. Pick another name."
+            ));
+        }
+        let name = fields::intern(name);
+        self.entries.retain(|e| e.name != name);
+        let fields = schema.clone();
+        self.entries.push(Entry {
+            name,
+            ty: None,
+            load: Box::new(move |w, e, f| {
+                w.declare(name, &fields);
+                let mut values = Vec::new();
+                for (i, (key, default)) in fields.iter().enumerate() {
+                    values.push(match default {
+                        FieldData::Number(d) => FieldData::Number(f.f32(key, Some(*d))?),
+                        FieldData::Whole(d) => FieldData::Whole(FieldValue::read(f, key, *d)?),
+                        FieldData::Bool(d) => FieldData::Bool(f.bool(key, *d)?),
+                        FieldData::Text(d) => FieldData::Text(f.text(key, Some(d))?.into()),
+                        FieldData::Color(d) => FieldData::Color(f.color(key, Some(*d))?),
+                        FieldData::Target(_) => {
+                            let id = f.text(key, Some(""))?;
+                            let slot = fields::read_slot(&id);
+                            if slot.is_none() && !id.is_empty() {
+                                if w.resource::<Unresolved>().is_none() {
+                                    w.insert_resource(Unresolved::default());
+                                }
+                                let list = w.resource_mut::<Unresolved>().expect("just added");
+                                list.0.push((e, name, i, id));
+                            }
+                            FieldData::Target(slot)
+                        }
+                    });
+                }
+                w.insert_declared(e, name, values);
+                Ok(())
+            }),
+            write: Box::new(move |w, e| {
+                let d = w.declared_named(name)?;
+                let text = |v: FieldData| match v {
+                    FieldData::Target(t) => fields::target_text(w, t),
+                    v => v.text(),
+                };
+                let values = d.values(e)?.into_iter().map(text);
+                Some(d.schema().iter().map(|(n, _)| *n).zip(values).collect())
+            }),
+            by_name: ByName::Declared(name),
+            declared: Some(schema),
+        });
+        Ok(self)
+    }
+
+    /// Every component with its fields and their defaults, in registration
+    /// order: the engine's, the game's own Rust ones, then declared ones.
+    pub fn schemas(&self) -> Vec<(&'static str, Schema)> {
+        let schema = |e: &Entry| match (&e.declared, &e.by_name) {
+            (Some(s), _) => s.clone(),
+            (None, ByName::Rust(t)) => (t.0.schema)(),
+            (None, ByName::Declared(_)) => Vec::new(),
+        };
+        self.entries.iter().map(|e| (e.name, schema(e))).collect()
+    }
+
+    /// The component called `name`, to use its fields by name.
+    pub fn by_name(&self, name: &str) -> Option<ByName> {
+        self.entries
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| e.by_name.clone())
+    }
+
+    /// Declares every described component in `world`, also those no entity
+    /// of its scene has.
+    fn declare_in(&self, world: &mut World) {
+        for e in &self.entries {
+            if let Some(schema) = &e.declared {
+                world.declare(e.name, schema);
+            }
+        }
     }
 
     /// Adds world state for [`save_game`] to carry. Registering a name
@@ -723,6 +1188,7 @@ fn load_inner(
     // From a `save` line: the live entities to fill, in index order.
     let mut saved: Option<std::collections::VecDeque<Entity>> = None;
     let mut states: Vec<(usize, &State, &str)> = Vec::new();
+    registry.declare_in(&mut scene.world);
     for (i, raw) in text.lines().enumerate() {
         let line = raw.trim();
         let err = |message: String| SceneError {
@@ -842,6 +1308,7 @@ fn load_inner(
                         .restore_slots(one("frame")?, narrow(nums("slots")?), narrow(nums("free")?))
                         .map_err(err)?;
                     scene.world = world;
+                    registry.declare_in(&mut scene.world);
                     saved = Some(live.into());
                 }
                 ("state", [name, data]) if saved.is_some() => {
@@ -1041,6 +1508,26 @@ fn load_inner(
             line: text.lines().count(),
             message: "this save lists fewer entities than its `slots` hold.".into(),
         });
+    }
+    // An included file's targets are looked up by the file that includes it.
+    let targets = scene.world.remove_resource::<Unresolved>();
+    for (e, component, field, id) in targets.unwrap_or_default().0 {
+        let named = |e: &&Entity| scene.world.get::<Name>(**e).is_some_and(|n| n.0 == id);
+        let here = entities.iter().find(named).copied();
+        let target = here.or_else(|| find(&scene.world, &id));
+        if target.is_none() && chain.is_empty() {
+            let line = text.lines().position(|l| {
+                let mut words = l.split_whitespace();
+                words.next() == Some(component) && words.any(|w| w.ends_with(&format!("={id}")))
+            });
+            return Err(SceneError {
+                line: line.map_or(1, |i| i + 1),
+                message: format!("{component}: no entity `{id}` in this scene."),
+            });
+        }
+        if let Some(d) = scene.world.declared_named_mut(component) {
+            d.set(e, field, FieldData::Target(target));
+        }
     }
     scene.world.insert_resource(ViewSize(scene.view));
     scene.world.insert_resource(ClearColor(scene.clear));

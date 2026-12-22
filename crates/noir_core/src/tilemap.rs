@@ -16,6 +16,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::components::Position;
+use crate::fields::FieldData;
 use crate::scene::{FieldValue, Fields, SceneComponent, color_text, parse_color};
 use crate::{Component, World};
 
@@ -85,6 +86,24 @@ impl fmt::Debug for Tilemap {
 }
 
 impl SceneComponent for Tilemap {
+    fn set_field(&mut self, name: &str, value: &FieldData) -> Result<(), String> {
+        if name == "file" {
+            return Err("a Tilemap's `file` can't change while the game runs. Use another level, or change its tiles.".into());
+        }
+        let pairs = self.to_fields().into_iter();
+        let mut pairs: Vec<(String, String)> = pairs
+            .filter(|(n, _)| *n != name && *n != "tiles")
+            .map(|(n, v)| (n.to_string(), v))
+            .collect();
+        pairs.push((name.into(), value.text()));
+        let new: Tilemap = crate::scene::from_pairs(pairs)?;
+        let old = std::mem::replace(self, new);
+        (self.rows, self.original, self.kept) = (old.rows, old.original, old.kept);
+        Ok(())
+    }
+    fn schema() -> crate::fields::Schema {
+        crate::fields::schema("file= tile=8 legend= solid= image= cols:whole=1 rows:whole=1")
+    }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let legend = f.text("legend", Some(""))?;
         let image = f.text("image", Some(""))?;
@@ -161,7 +180,7 @@ impl SceneComponent for Tilemap {
             ("legend", legend.join(" ")),
             ("solid", self.solid.clone()),
         ];
-        if !self.image.is_empty() {
+        if !self.image.is_empty() || [self.cols, self.sheet_rows] != [1, 1] {
             v.extend([
                 ("image", self.image.clone()),
                 ("cols", self.cols.to_string()),
