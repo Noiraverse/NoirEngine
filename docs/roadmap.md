@@ -17,11 +17,11 @@ Swapping game code into a running game comes after that.
 - Stricter lints in CI, covering overflow and casts that cut off values.
 - The fuzzers run every week, and Miri and Kani by hand ([how](testing.md)). Running those two on a schedule comes next.
 
-## 3. Moving to Rattle, one module at a time
+## 3. Moving to Noira, one part at a time
 
-The engine will move from Rust to Rattle step by step, starting with saves and replays, or with the random number generator if that's easier. Each Rattle module keeps a Rust twin, and CI checks that both give exactly the same results.
+The long-term goal is an engine written in [Noira](https://github.com/kynthesis/Noira), the language its games are written in. Rust stays until Noira can open windows and draw, which it can't do yet. It also has to give memory back while a program runs.
 
-Rust stays the version that ships until Rattle can build for Windows, macOS, the web and Android. Physics and game rules move last, once Rattle can prove floating-point behavior.
+After that, parts move over one at a time, starting with small ones such as the random number generator or saves. A part only moves if every recorded game still gives the same results and it is at least as fast as the Rust version. Graphics and physics move last.
 
 ## 4. Graphics
 

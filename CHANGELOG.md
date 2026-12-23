@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.193
+
+- The [roadmap](docs/roadmap.md) says that the engine will move from Rust to Noira, one part at a time, where it said Rattle before. Rust stays until Noira can open windows and draw. The experiments in `rattle/` stay as they are.
+
 ## v0.0.192
 
 - Games exported for Android with `NOIRA_COMPILER` set have their rules in the APK as `libnoir_rules.so`, and Android installs that with the game. Before, each start of the game wrote the rules to its own folder and loaded them from there. Android 17 is stricter about loading code that way.
