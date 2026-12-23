@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.230
+
+- Physics objects land on tilemaps. Give a `Tilemap` with `solid` characters a `Body kind=fixed`, and bodies stand on those tiles, roll over them and stop at them. Before, they fell through. Nothing catches on the edges between tiles. When a tile goes away during play, what stood on it falls.
+- `noir check` says when a tilemap has a `Body` that can't work, because it would fall or because nothing in the map is solid.
+- A tilemap without a `Body` plays as before.
+
 ## v0.0.229
 
 - Games written in Noira run with Noira 0.2.22. In 0.0.228 none of them started, because the part of NoirEngine that reads their rules didn't build with that version.

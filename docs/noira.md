@@ -119,6 +119,40 @@ spawn
 
 `pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `match` and `while` can't be names, because they may get a meaning later.
 
+## What the engine does for you
+
+These parts work from the scene, with little or no code. The guides for [2D](api-2d.md), [3D](api-3d.md), [input](api-input.md) and [the rest](api.md) list all of them.
+
+### Standing on a tilemap
+
+Give the map `Body kind=fixed`, and everything with a `Body` and a `Collider` lands on its `solid` tiles:
+
+```text
+bind left A Left
+bind right D Right
+[level]
+Position
+Tilemap file=levels/one.txt tile=8 legend="##5b6ea8" solid="#"
+Body kind=fixed
+[hero]
+Position x=40 y=10
+Velocity
+Body fixed_rotation=true
+Collider w=6 h=8 friction=0
+Sprite w=6 h=8 color=#7fd1ae
+```
+
+```
+on tick
+  hero.vx = 0
+  if held("left")
+    hero.vx = -60
+  if held("right")
+    hero.vx = 60
+```
+
+`friction=0` keeps the hero from sticking to walls. `fixed_rotation=true` keeps it upright.
+
 ## Check without playing
 
 ```sh

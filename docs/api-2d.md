@@ -122,7 +122,26 @@ Position x=0 y=0
 Tilemap file=levels/one.txt tile=8 image=images/tiles.png cols=4 rows=2 legend="=@0 ^@5 ~#3050a0" solid="="
 ```
 
-Tiles draw under sprites, and only the tiles inside the view are drawn. For collision, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
+Tiles draw under sprites, and only the tiles inside the view are drawn.
+
+To let physics objects land on the solid tiles, add `Body kind=fixed` and no `Collider`:
+
+```
+[level]
+Position x=0 y=0
+Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8" solid="="
+Body kind=fixed
+
+[crate]
+Position x=60 y=10
+Body
+Collider w=6 h=6
+Sprite w=6 h=6 color=#e0a050
+```
+
+Tiles have no friction of their own to set. The lower of 0.5 and the object's `friction` counts, so an object with `friction=0` slides along walls and floors. A contact names the map, not the tile.
+
+Without physics, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
 
 ## Finding a way
 

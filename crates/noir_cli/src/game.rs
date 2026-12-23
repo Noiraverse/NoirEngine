@@ -319,6 +319,7 @@ fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
 /// Finds missing and broken files that a scene in `dir` names, so they stop
 /// the load with their names instead of drawing blank.
 fn check_files(world: &World, dir: &Path) -> Result<(), String> {
+    noir_physics::tiles::check(world)?;
     use noir_core::{components, space, tilemap};
     let images = world
         .query::<components::Image>()

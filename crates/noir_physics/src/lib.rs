@@ -20,6 +20,7 @@ pub mod joints;
 pub mod joints3d;
 pub mod query;
 pub mod space3d;
+pub mod tiles;
 pub mod walker;
 
 use std::collections::BTreeMap;
@@ -29,6 +30,7 @@ use noir_core::components::{Camera2d, Position, Velocity};
 use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, Registry, SceneComponent};
 use noir_core::storage::BySlot;
+use noir_core::tilemap::Tilemap;
 use noir_core::{Component, Entity, FIXED_DT, World};
 use rapier2d::prelude::*;
 
@@ -176,7 +178,11 @@ struct Tracked {
     vel: Velocity,
     angle: f32,
     /// The components Rapier's body was last matched to; `None` after a load.
-    spec: Option<(Body, Collider)>,
+    spec: Option<(Body, Option<Collider>)>,
+    /// The tiles its shape was last made from, for a [`Tilemap`] without a `Collider`.
+    tiles: Option<tiles::Tiles>,
+    /// Whether it is such a tilemap.
+    map: bool,
 }
 
 /// Only characters need [`NoGrazes`]: a box free to turn rolls over a seam.
@@ -222,8 +228,9 @@ fn collider(e: Entity, body: &Body, col: &Collider) -> rapier2d::prelude::Collid
     .build()
 }
 
-/// Matches a live Rapier body to edited components, touching only what differs.
-fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: &Collider) {
+/// Matches a live Rapier body to edited components, touching only what differs. A tilemap has no
+/// `col`: [`tiles::Tiles::fit`] takes care of its colliders.
+fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: Option<&Collider>) {
     let rb = &w.bodies[h];
     let (kind, locked) = (body.kind.rapier(), body.fixed_rotation);
     if rb.body_type() != kind || rb.is_rotation_locked() != locked {
@@ -231,6 +238,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         rb.set_body_type(kind, true);
         rb.lock_rotations(locked, true);
     }
+    let Some(col) = col else { return };
     let c = w.bodies[h].colliders()[0];
     let (old, new) = (&w.colliders[c], collider(e, body, col));
     let size = |c: &rapier2d::prelude::Collider| {
@@ -275,31 +283,32 @@ fn ended_by_removal(p: &Physics, gone: &[Entity]) -> Vec<Contact> {
     let mut out = Vec::new();
     for e in gone {
         let Some(t) = p.tracked.get(*e) else { continue };
-        let h = p.world.bodies[t.body].colliders()[0];
-        let solid = p
-            .world
-            .contact_pairs_with(h)
-            .filter(|c| c.has_any_active_contact())
-            .map(|c| (c.collider1, c.collider2, false));
-        let sensed = p
-            .world
-            .intersection_pairs_with(h)
-            .filter(|(.., touching)| *touching)
-            .map(|(a, _, b, _, _)| (a, b, true));
-        for (c1, c2, sensor) in solid.chain(sensed) {
-            let who = |c: ColliderHandle| {
-                keyed(p.world.colliders[c].user_data).filter(|e| p.tracked.get(*e).is_some())
-            };
-            let (Some(a), Some(b)) = (who(c1), who(c2)) else {
-                continue;
-            };
-            if seen.insert((a.min(b), a.max(b))) {
-                out.push(Contact {
-                    a,
-                    b,
-                    started: false,
-                    sensor,
-                });
+        for h in p.world.bodies[t.body].colliders().iter().copied() {
+            let solid = p
+                .world
+                .contact_pairs_with(h)
+                .filter(|c| c.has_any_active_contact())
+                .map(|c| (c.collider1, c.collider2, false));
+            let sensed = p
+                .world
+                .intersection_pairs_with(h)
+                .filter(|(.., touching)| *touching)
+                .map(|(a, _, b, _, _)| (a, b, true));
+            for (c1, c2, sensor) in solid.chain(sensed) {
+                let who = |c: ColliderHandle| {
+                    keyed(p.world.colliders[c].user_data).filter(|e| p.tracked.get(*e).is_some())
+                };
+                let (Some(a), Some(b)) = (who(c1), who(c2)) else {
+                    continue;
+                };
+                if seen.insert((a.min(b), a.max(b))) {
+                    out.push(Contact {
+                        a,
+                        b,
+                        started: false,
+                        sensor,
+                    });
+                }
             }
         }
     }
@@ -363,10 +372,17 @@ const GRAZE: f32 = 0.3;
 
 /// Drops a contact that only catches a corner. A box resting on flush tiles sinks
 /// a hair into them, so the next tile's side looks like a wall to run into.
-struct NoGrazes;
+struct NoGrazes<'a>(&'a BySlot<Tracked>);
 
-impl PhysicsHooks for NoGrazes {
+impl PhysicsHooks for NoGrazes<'_> {
     fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
+        let tiles = |c: &rapier2d::prelude::Collider| {
+            let t = self.0.get(keyed(c.user_data)?)?;
+            t.tiles.as_ref()
+        };
+        if tiles::no_seams(c, tiles) {
+            return;
+        }
         let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
         let (Some(ha), Some(hb)) = (half_extents(a), half_extents(b)) else {
             return;
@@ -415,11 +431,19 @@ pub fn step(world: &mut World) {
 
     // Removed: despawned entities, or ones that lost a component a body needs.
     let (bodies, colliders) = (world.view::<Body>(), world.view::<Collider>());
+    let maps = world.view::<Tilemap>();
     let gone: Vec<Entity> = p
         .tracked
         .iter()
+        .filter(|(e, t)| {
+            // One that turns from tiles into a collider, or back, starts over.
+            let shape = match t.map {
+                true => colliders.get(*e).is_none() && maps.get(*e).is_some(),
+                false => colliders.get(*e).is_some(),
+            };
+            bodies.get(*e).is_none() || !shape
+        })
         .map(|(e, _)| e)
-        .filter(|e| bodies.get(*e).is_none() || colliders.get(*e).is_none())
         .collect();
     let mut contacts = ended_by_removal(&p, &gone);
     for e in gone {
@@ -427,12 +451,19 @@ pub fn step(world: &mut World) {
         p.world.remove_body(t.body);
     }
 
+    let mut tiles_gone = Vec::new();
     let positions = world.view::<Position>();
     let velocities = world.view::<Velocity>();
     let angles = world.view::<Angle>();
     for (e, &body) in bodies.iter() {
-        let (Some(&col), Some(&pos)) = (colliders.get(e), positions.get(e)) else {
+        let Some(&pos) = positions.get(e) else {
             continue;
+        };
+        let map = maps.get(e).filter(|_| colliders.get(e).is_none());
+        let (body, col) = match (colliders.get(e), map) {
+            (Some(&col), _) => (body, Some(col)),
+            (None, Some(_)) => (tiles::body(body), None),
+            (None, None) => continue,
         };
         let still = Velocity { x: 0.0, y: 0.0 };
         let vel = velocities.get(e).copied().unwrap_or(still);
@@ -447,20 +478,38 @@ pub fn step(world: &mut World) {
             if body.fixed_rotation {
                 rb = rb.lock_rotations();
             }
-            let (handle, _) = p.world.insert(rb.build(), collider(e, &body, &col));
+            let tiles = map.map(tiles::Tiles::of);
+            let handle = match (col, &tiles) {
+                (Some(col), _) => p.world.insert(rb.build(), collider(e, &body, &col)).0,
+                (None, tiles) => {
+                    let handle = p.world.insert_body(rb.build());
+                    if let Some(tiles) = tiles {
+                        tiles.fit(&mut p.world, handle, e);
+                    }
+                    handle
+                }
+            };
             let t = Tracked {
                 body: handle,
                 pos,
                 vel,
                 angle,
                 spec: Some((body, col)),
+                tiles,
+                map: map.is_some(),
             };
             p.tracked.insert(e, t);
             continue;
         };
         if t.spec != Some((body, col)) {
-            refit(&mut p.world, t.body, e, &body, &col);
+            refit(&mut p.world, t.body, e, &body, col.as_ref());
             t.spec = Some((body, col));
+        }
+        if let Some(map) = map.filter(|m| t.tiles.as_ref().is_none_or(|t| !t.same(m))) {
+            let tiles = tiles::Tiles::of(map);
+            let ended = tiles.fit(&mut p.world, t.body, e);
+            tiles_gone.extend(ended.into_iter().map(|(other, sensor)| (e, other, sensor)));
+            t.tiles = Some(tiles);
         }
         if pos != t.pos {
             p.world.bodies[t.body].set_translation(Vector::new(pos.x, pos.y), true);
@@ -478,7 +527,7 @@ pub fn step(world: &mut World) {
 
     joints::sync(&mut p, world);
     let events = Collect::default();
-    p.world.step_with_events(&NoGrazes, &events);
+    p.world.step_with_events(&NoGrazes(&p.tracked), &events);
 
     // Out of the world, so each body's rows are found without a lookup.
     let mut positions = world.take_rows::<Position>();
@@ -536,7 +585,16 @@ pub fn step(world: &mut World) {
                 sensor,
             })
         });
-    contacts.extend(changes);
+    let is_map = |e| p.tracked.get(e).is_some_and(|t| t.map);
+    if p.tracked.iter().any(|(_, t)| t.map) {
+        let now = |map, thing| {
+            let thing = p.tracked.get(thing).map(|t| t.body);
+            thing.map_or(0, |thing| tiles::count(&p.world, map, thing))
+        };
+        contacts.extend(tiles::whole(changes.collect(), &tiles_gone, is_map, now));
+    } else {
+        contacts.extend(changes);
+    }
     world.insert_resource(Contacts(contacts));
     world.insert_resource(p);
 }
@@ -1140,7 +1198,7 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             .world
             .bodies
             .get(body)
-            .filter(|rb| rb.colliders().len() == 1)
+            .filter(|rb| rb.colliders().len() == 1 || world.get::<Tilemap>(e).is_some())
             .ok_or(format!("entity {i}'s body isn't in the saved solver."))?;
         // The scene writes degrees, which can round: only a real difference is a change by game code.
         let solver = rb.rotation().angle();
@@ -1153,6 +1211,8 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
             vel: Velocity { x: vx, y: vy },
             angle: if same { angle } else { solver },
             spec: None,
+            tiles: None,
+            map: world.get::<Collider>(e).is_none(),
         };
         tracked.insert(e, t);
     }
