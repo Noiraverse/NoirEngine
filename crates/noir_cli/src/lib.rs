@@ -668,7 +668,9 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         }
         None => None,
     };
-    if opts.headless {
+    // A window waits for an edit that fixes the mistake, unless it was told when to end. The frames
+    // stand still by then, so it would never get there.
+    if opts.headless || opts.frames.is_some() || opts.replay.is_some() {
         noir_rules::quit_on_error(&mut world);
     }
     let rules_failed = |world: &World| noir_rules::error(world).map(|e| fail(2, e));

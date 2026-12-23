@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.261
+
+- A window with `--frames` or `--replay` ends when the rules stop with a mistake, with exit code 2. It used to stay open forever. Without them it still waits until you save a fix.
+
 ## v0.0.260
 
 - `stop` stops everything in a scene without an `Again` too: timers, bodies and walkers stand still there for good, or until another level starts. Before, such a game went on spawning behind GAME OVER. A game that starts another round by itself needs an `Again` and `play_again()` for it.
