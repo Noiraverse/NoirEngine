@@ -19,6 +19,8 @@ concurrency: android
 
 env:
   CARGO_TERM_COLOR: always
+  # The tool that makes the emulator and the one that starts it look in different places without this.
+  ANDROID_AVD_HOME: /home/runner/.android/avd
 
 jobs:
   emulator:
@@ -77,6 +79,7 @@ jobs:
           image="system-images;android-35;google_apis;x86_64"
           yes | "$tools/sdkmanager" --licenses > /dev/null || true
           "$tools/sdkmanager" "platform-tools" "emulator" "platforms;android-35" "ndk;28.2.13676358" "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name noir --package "$image" --device pixel_6
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           mkdir -p ~/.android
@@ -88,6 +91,20 @@ jobs:
       - name: Release build
         run: cargo build --release -q -p noir_cli
 
+      - name: Start the emulator
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          nohup "$ANDROID_HOME/emulator/emulator" -avd noir -no-window -no-audio -no-snapshot -no-boot-anim \
+            -gpu swiftshader_indirect > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 300 "$adb" wait-for-device || { cat emulator.log; exit 1; }
+          for _ in $(seq 100); do
+            test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 && exit 0
+            sleep 3
+          done
+          cat emulator.log
+          exit 1
+
       - name: Play the games
         run: |
           NOIR_ANDROID=noira ./target/release/noir exam --only platform.android --result exam-android.json
@@ -97,4 +114,4 @@ jobs:
 
       - name: What Android said
         if: failure()
-        run: $ANDROID_HOME/platform-tools/adb logcat -d | grep -i "noir\|linker\|avc\|DEBUG" | tail -200 || true
+        run: timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d | grep -i "noir\|linker\|avc\|DEBUG" | tail -200 || true
