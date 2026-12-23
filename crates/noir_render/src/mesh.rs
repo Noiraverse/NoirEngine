@@ -21,28 +21,114 @@ pub enum MeshSource {
     File(PathBuf),
 }
 
-/// One drawn mesh: where it is, its rotation and scale, and its color.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// One drawn mesh: where it is, its rotation and scale, and its color. The GPU reads it as it is.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct MeshInstance {
-    /// Index into [`Frame3d::meshes`].
-    pub mesh: usize,
-    /// Position, then uniform scale.
-    pub at: [f32; 4],
-    /// Scale along the mesh's own x, y and z, times the uniform one.
-    pub axes: [f32; 3],
+    /// Position.
+    pub at: [f32; 3],
+    /// Scale along the mesh's own x, y and z.
+    pub scale: [f32; 3],
     /// Yaw, pitch and roll in radians, applied in that order.
     pub rot: [f32; 3],
-    /// sRGB with straight alpha.
+    /// sRGB with straight alpha. The shader looks it up in [`Globals::tones`].
     pub color: [u8; 4],
-    /// Metallic and roughness; below 0 uses the mesh's own.
-    pub pbr: [f32; 2],
-    /// Index into [`Frame3d::poses`] for a skinned model, or `u32::MAX`.
+    /// Metallic and roughness, -32767 to 32767 for -1 to 1; below 0 uses the mesh's own.
+    pub pbr: [i16; 2],
+    /// Index into [`Frame3d::poses`] for a skinned model, or `u32::MAX`. In what the GPU gets, the
+    /// first of its joint matrices.
     pub pose: u32,
+}
+
+/// How a [`MeshInstance`] is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshUse {
+    /// Index into [`Frame3d::meshes`].
+    pub mesh: u32,
     /// Off screen, but inside a shadow cascade, so it is drawn only into
     /// the shadow map and its shadow can still fall on screen.
     pub shadow_only: bool,
     /// The shadow cascades it can cast into, one bit each.
     pub casts: u8,
+    /// Whether it draws in the sorted, blended pass.
+    see_through: bool,
+    /// Whether an odd number of its scales is negative.
+    mirrored: bool,
+}
+
+/// The instances of a frame, and how each is drawn. Two frames of a scene where nothing moved
+/// share them, and then they aren't sent to the GPU again.
+#[derive(Debug, Clone, Default)]
+pub struct Instances {
+    lists: std::sync::Arc<(Vec<MeshInstance>, Vec<MeshUse>)>,
+    /// Another one for each new or changed list. 0 is only for an empty one.
+    id: u64,
+}
+
+impl Instances {
+    /// Both lists, to change them. They are copied first if another frame has them too.
+    fn change(&mut self) -> &mut (Vec<MeshInstance>, Vec<MeshUse>) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::sync::Arc::make_mut(&mut self.lists)
+    }
+
+    /// Both lists, emptied: their own memory if no other frame has it anymore.
+    pub(crate) fn start(&mut self) -> NewInstances<'_> {
+        if std::sync::Arc::get_mut(&mut self.lists).is_none() {
+            self.lists = Default::default();
+        }
+        let (data, uses) = self.change();
+        data.clear();
+        uses.clear();
+        NewInstances { data, uses }
+    }
+
+    /// Every instance with how it's drawn.
+    pub fn iter(&self) -> impl Iterator<Item = (&MeshInstance, &MeshUse)> {
+        self.lists.0.iter().zip(&self.lists.1)
+    }
+
+    /// How each instance is drawn.
+    pub fn uses(&self) -> &[MeshUse] {
+        &self.lists.1
+    }
+
+    /// How each instance is drawn, to change it.
+    pub fn uses_mut(&mut self) -> &mut [MeshUse] {
+        &mut self.change().1
+    }
+}
+
+impl PartialEq for Instances {
+    fn eq(&self, other: &Self) -> bool {
+        self.lists == other.lists
+    }
+}
+
+/// The lists of an [`Instances`] that is being filled.
+pub(crate) struct NewInstances<'a> {
+    data: &'a mut Vec<MeshInstance>,
+    uses: &'a mut Vec<MeshUse>,
+}
+
+impl NewInstances<'_> {
+    #[inline]
+    pub(crate) fn push(&mut self, i: MeshInstance, mesh: u32, shadow_only: bool, casts: u8) {
+        self.uses.push(MeshUse {
+            mesh,
+            shadow_only,
+            casts,
+            see_through: i.color[3] < 255,
+            mirrored: i.scale[0] * i.scale[1] * i.scale[2] < 0.0,
+        });
+        self.data.push(i);
+    }
+}
+
+/// Metallic or roughness as the GPU gets it.
+pub(crate) fn pbr_bits(v: Option<f32>) -> i16 {
+    v.map_or(-32767, |v| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16)
 }
 
 /// Which animation a skinned model plays, and how far in.
@@ -68,7 +154,7 @@ pub struct Frame3d {
     /// The meshes the instances draw, indexed by [`MeshInstance`].
     pub meshes: Vec<MeshSource>,
     /// What to draw: one entry per entity.
-    pub instances: Vec<MeshInstance>,
+    pub instances: Instances,
     /// The sun's shadow cascades, or `None` with shadows off.
     pub shadows: Option<Shadows>,
     /// What shows behind the meshes and lights them; `None` keeps the
@@ -85,7 +171,7 @@ pub struct Frame3d {
 /// How many cascades the sun's shadow map has.
 pub const CASCADES: usize = 3;
 
-/// [`MeshInstance::casts`] of a mesh that can cast into every cascade.
+/// [`MeshUse::casts`] of a mesh that can cast into every cascade.
 pub(crate) const ALL_CASCADES: u8 = (1 << CASCADES) - 1;
 
 /// The sun's shadow cascades: near ones are sharp, far ones cover more.
@@ -126,21 +212,6 @@ pub(crate) struct Vertex {
 pub(crate) struct SkinVertex {
     pub(crate) joints: [u32; 4],
     pub(crate) weights: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct Instance {
-    at: [f32; 3],
-    /// Along the mesh's own x, y and z, with the uniform scale in it.
-    scale: [f32; 3],
-    rot: [f32; 3],
-    /// sRGB; the shader looks it up in [`Globals::tones`].
-    color: [u8; 4],
-    /// -32767..32767 for -1..1.
-    pbr: [i16; 2],
-    /// First of this instance's joint matrices, or `u32::MAX`.
-    joint_base: u32,
 }
 
 /// The most point and spot lights a frame draws with.
@@ -267,7 +338,9 @@ pub(crate) struct MeshPass {
     instances: wgpu::Buffer,
     capacity: u64,
     /// Last frame's instance data, kept so each frame reuses the memory.
-    data: Vec<Instance>,
+    data: Vec<MeshInstance>,
+    /// The [`Instances::id`] of what is in `instances`, or 0.
+    sent: u64,
     /// Every mesh read so far, and when its file was saved.
     meshes: HashMap<MeshSource, (Saved, Option<GpuMesh>)>,
     /// The depth buffer, with the size and sample count it was made for.
@@ -545,6 +618,7 @@ impl MeshPass {
             instances: instance_buffer(device, 256),
             capacity: 256,
             data: Vec::new(),
+            sent: 0,
             meshes: HashMap::new(),
             depth: None,
         }
@@ -660,43 +734,59 @@ impl MeshPass {
             }),
         );
         // Which of `sources` each instance draws, if that isn't always its own mesh.
-        let all = &frame.instances;
+        let (all, uses) = &*frame.instances.lists;
         let drawn: Vec<u32> = sphere.map_or(Vec::new(), |sphere| {
             let radius = radius_on_screen(frame, size[1] as f32);
-            let pick = |i: &MeshInstance| {
-                if i.mesh != sphere {
-                    return i.mesh as u32;
+            let pick = |(i, u): (&MeshInstance, &MeshUse)| {
+                if u.mesh as usize != sphere {
+                    return u.mesh;
                 }
-                let r = radius(i);
-                match coarser(r) {
+                match coarser(radius(i, u.shadow_only)) {
                     0 => sphere as u32,
                     n => (frame.meshes.len() + n - 1) as u32,
                 }
             };
-            all.iter().map(pick).collect()
+            all.iter().zip(uses).map(pick).collect()
         });
-        let mesh = |i: usize| drawn.get(i).map_or(all[i].mesh, |m| *m as usize);
+        let mesh = |i: usize| drawn.get(i).copied().unwrap_or(uses[i].mesh) as usize;
         // Group instances by mesh and by how they draw, so each group is one draw call per part.
         let group = |i: usize| {
-            let a = &all[i];
-            (mesh(i), a.shadow_only, a.see_through(), a.mirrored())
+            let how = [uses[i].shadow_only, uses[i].see_through, uses[i].mirrored];
+            how.iter().fold(mesh(i), |g, h| g << 1 | usize::from(*h))
         };
-        // Usually they already are, and then nothing has to move.
+        // Usually they already are in order, and then nothing has to move.
         let mut order: Vec<u32> = Vec::new();
-        if !(0..all.len()).is_sorted_by_key(group) {
-            order.extend(0..all.len() as u32);
-            order.sort_by_key(|&i| group(i as usize));
+        let mut runs: Vec<Range<usize>> = Vec::new();
+        let (mut now, mut sorted) = (0, true);
+        for k in 0..all.len() {
+            let g = group(k);
+            match runs.last_mut() {
+                Some(run) if g == now => run.end = k + 1,
+                last => {
+                    sorted &= last.is_none() || g > now;
+                    now = g;
+                    runs.push(k..k + 1);
+                }
+            }
+        }
+        if !sorted {
+            // Each run moves as a whole. The sort keeps those of a group in their order.
+            runs.sort_by_key(|r| group(r.start));
+            order.reserve(all.len());
+            let mut joined: Vec<Range<usize>> = Vec::new();
+            for r in runs {
+                let (from, g) = (order.len(), group(r.start));
+                order.extend(r.start as u32..r.end as u32);
+                match joined.last_mut() {
+                    Some(run) if group(order[run.start] as usize) == g => run.end = order.len(),
+                    _ => joined.push(from..order.len()),
+                }
+            }
+            runs = joined;
         }
         let at = |k: usize| order.get(k).map_or(k, |i| *i as usize);
         let nth = |k: usize| &all[at(k)];
         let mesh = |k: usize| mesh(at(k));
-        let mut runs: Vec<Range<usize>> = Vec::new();
-        for k in 0..all.len() {
-            match runs.last_mut() {
-                Some(run) if group(at(k)) == group(at(run.start)) => run.end = k + 1,
-                _ => runs.push(k..k + 1),
-            }
-        }
         let models: Vec<Option<&GpuMesh>> = sources
             .iter()
             .map(|k| self.meshes.get(*k)?.1.as_ref())
@@ -704,20 +794,21 @@ impl MeshPass {
         let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
         let mut data = std::mem::take(&mut self.data);
         data.clear();
-        // Each instance's `casts`, in the order they're drawn.
-        let mut casts: Vec<u8> = Vec::with_capacity(all.len());
-        for run in &runs {
+        let skin_of = |run: &Range<usize>| {
+            let model = models.get(mesh(run.start)).copied().flatten()?;
+            Some(&model.skin.as_ref()?.0).filter(|s| s.joint_count() > 0)
+        };
+        // Without joints and in order, they go to the GPU as they are. Copies come after them.
+        let as_is =
+            order.is_empty() && frame.poses.is_empty() && runs.iter().all(|r| skin_of(r).is_none());
+        for run in runs.iter().filter(|_| !as_is) {
             // All that stand still share the same joints.
             let mut rest = None;
-            let model = models.get(mesh(run.start)).copied().flatten();
-            let skin = model
-                .and_then(|m| Some(&m.skin.as_ref()?.0))
-                .filter(|s| s.joint_count() > 0);
+            let skin = skin_of(run);
             data.extend(run.clone().map(|k| {
                 let i = nth(k);
-                casts.push(i.casts);
                 // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
-                let joint_base = skin.map_or(u32::MAX, |skin| {
+                let pose = skin.map_or(u32::MAX, |skin| {
                     let base = palette.len() as u32;
                     match frame.poses.get(i.pose as usize) {
                         Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
@@ -729,20 +820,16 @@ impl MeshPass {
                     }
                     base
                 });
-                let [x, y, z, scale] = i.at;
-                Instance {
-                    at: [x, y, z],
-                    scale: i.axes.map(|a| a * scale),
-                    rot: i.rot,
-                    color: i.color,
-                    pbr: i.pbr.map(|v| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16),
-                    joint_base,
-                }
+                MeshInstance { pose, ..*i }
             }));
         }
-        let kind = |i: &MeshInstance, m: &GpuMesh, p: &GpuPart, blend| Kind {
+        // How many there are before the first in `data`.
+        let before = if as_is { all.len() } else { 0 };
+        let row = |data: &[MeshInstance], k: usize| if as_is { all[k] } else { data[k] };
+        let how = |k: usize| &uses[at(k)];
+        let kind = |i: &MeshUse, m: &GpuMesh, p: &GpuPart, blend| Kind {
             skinned: m.skin.is_some(),
-            mirrored: i.mirrored(),
+            mirrored: i.mirrored,
             double_sided: p.look.double_sided,
             blend,
             rare: p.look.rare(),
@@ -754,7 +841,7 @@ impl MeshPass {
         let mut glass: Vec<(f32, usize, usize)> = Vec::new();
         let eye = Vec3::from(frame.eye);
         for instances in runs.iter().cloned() {
-            let first = nth(instances.start);
+            let first = how(instances.start);
             let Some(m) = models.get(mesh(instances.start)).copied().flatten() else {
                 continue;
             };
@@ -762,7 +849,7 @@ impl MeshPass {
                 continue;
             }
             for (part, p) in m.parts.iter().enumerate() {
-                if first.see_through() || p.look.blend {
+                if first.see_through || p.look.blend {
                     glass.extend(
                         instances
                             .clone()
@@ -782,11 +869,11 @@ impl MeshPass {
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         let solid = batches.len();
         for (_, k, part) in glass {
-            let (i, mesh, at) = (nth(k), mesh(k), data.len() as u32);
+            let (i, mesh, at) = (how(k), mesh(k), (before + data.len()) as u32);
             let Some(m) = models[mesh] else {
                 continue;
             };
-            data.push(data[k]);
+            data.push(row(&data, k));
             let kind = kind(i, m, &m.parts[part], true);
             match batches[solid..].last_mut() {
                 Some(b) if (b.kind, b.mesh, b.part) == (kind, mesh, part) => {
@@ -812,39 +899,23 @@ impl MeshPass {
             let (start, end) = (runs[0].start, runs[runs.len() - 1].end);
             let own = mesh(start);
             let on_screen = spheres.iter().position(|s| *s == own);
-            for (cascade, draws) in shadows.iter_mut().enumerate() {
-                let mut draw = |mesh, casts: &dyn Fn(&usize, &Instance) -> bool| {
-                    let count = (start..end).filter(|k| casts(k, &data[*k])).count();
-                    // When few of them cast here, copying those costs less than
-                    // drawing all. One too many does no harm: it is outside, or
-                    // a sphere that's also drawn as another of its shapes.
-                    let range = if count * 2 > end - start {
-                        start..end
-                    } else {
-                        let from = data.len();
-                        for k in start..end {
-                            if casts(&k, &data[k]) {
-                                data.push(data[k]);
-                            }
-                        }
-                        from..data.len()
-                    };
-                    if count > 0 {
-                        draws.push((mesh, range.start as u32..range.end as u32));
-                    }
-                };
-                let casts = |k: &usize| casts[*k] >> cascade & 1 == 1;
+            let cascades = if frame.shadows.is_some() { CASCADES } else { 0 };
+            for (cascade, draws) in shadows.iter_mut().enumerate().take(cascades) {
+                let casts = |k: usize| how(k).casts >> cascade & 1 == 1;
                 let Some(on_screen) = on_screen else {
-                    draw(own, &|k, _| casts(k));
+                    let chosen = start..end;
+                    draws.extend(few(chosen, casts, before, &mut data, row).map(|r| (own, r)));
                     continue;
                 };
                 // A sphere can be coarser here, by how many texels of the shadow map it covers.
-                let shape = |i: &Instance| {
+                let shape = |i: &MeshInstance| {
                     let r = 0.5 * i.scale.iter().fold(0.0f32, |m, a| m.max(a.abs()));
                     coarser(r / texel[cascade]).max(on_screen)
                 };
                 for (level, mesh) in spheres.iter().enumerate().skip(on_screen) {
-                    draw(*mesh, &|k, i| casts(k) && shape(i) == level);
+                    let fits = |k: usize| casts(k) && shape(nth(k)) == level;
+                    let drawn = few(start..end, fits, before, &mut data, row);
+                    draws.extend(drawn.map(|r| (*mesh, r)));
                 }
             }
         }
@@ -883,12 +954,20 @@ impl MeshPass {
                 },
             );
         }
-        if data.len() as u64 > self.capacity {
-            self.capacity = (data.len() as u64).next_power_of_two();
+        let count = (before + data.len()) as u64;
+        if count > self.capacity {
+            self.capacity = count.next_power_of_two();
             self.instances = instance_buffer(device, self.capacity);
+            self.sent = 0;
         }
+        let sent = if as_is { frame.instances.id } else { 0 };
+        if as_is && !all.is_empty() && (sent == 0 || sent != self.sent) {
+            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(all));
+        }
+        self.sent = sent;
         if !data.is_empty() {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
+            let from = (before * size_of::<MeshInstance>()) as u64;
+            queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&data));
         }
 
         if let Some(s) = &frame.shadows {
@@ -1040,21 +1119,11 @@ impl MeshPass {
 }
 
 impl MeshInstance {
-    /// Whether it draws in the sorted, blended pass.
-    fn see_through(&self) -> bool {
-        self.color[3] < 255
-    }
-
-    fn mirrored(&self) -> bool {
-        self.axes[0] * self.axes[1] * self.axes[2] * self.at[3] < 0.0
-    }
-
     /// Where a point of its mesh is in the world, as transform.wgsl has it.
     fn place(&self, p: Vec3) -> Vec3 {
         let [yaw, pitch, roll] = self.rot;
         let turn = Mat3::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll);
-        turn * (p * Vec3::from(self.axes) * self.at[3])
-            + Vec3::new(self.at[0], self.at[1], self.at[2])
+        turn * (p * Vec3::from(self.scale)) + Vec3::from(self.at)
     }
 }
 
@@ -1194,7 +1263,7 @@ fn vertex_layouts(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'static>
             attributes: &VERTEX_ATTRS,
         }),
         Some(wgpu::VertexBufferLayout {
-            array_stride: size_of::<Instance>() as u64,
+            array_stride: size_of::<MeshInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE_ATTRS,
         }),
@@ -1315,7 +1384,7 @@ fn joint_texture(
 fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("mesh instances"),
-        size: capacity * size_of::<Instance>() as u64,
+        size: capacity * size_of::<MeshInstance>() as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
@@ -1577,19 +1646,44 @@ fn coarser(radius: f32) -> usize {
         .map_or(0, |l| l + 1)
 }
 
+/// Which rows of the instance buffer to draw for the ones of `all` that `casts` picks. `data` has
+/// the rows from `before` on, and `row` finds any of them. When few
+/// of them do, copying those to the end of `data` costs less than drawing all. One too many does
+/// no harm: it is outside, or a sphere that's also drawn as another of its shapes.
+fn few(
+    all: Range<usize>,
+    casts: impl Fn(usize) -> bool,
+    before: usize,
+    data: &mut Vec<MeshInstance>,
+    row: impl Fn(&[MeshInstance], usize) -> MeshInstance,
+) -> Option<Range<u32>> {
+    let count = all.clone().filter(|k| casts(*k)).count();
+    if count == 0 {
+        return None;
+    }
+    if count * 2 > all.len() {
+        return Some(all.start as u32..all.end as u32);
+    }
+    let from = before + data.len();
+    for k in all.filter(|k| casts(*k)) {
+        let i = row(data, k);
+        data.push(i);
+    }
+    Some(from as u32..(before + data.len()) as u32)
+}
+
 /// Gives how many pixels wide a sphere's radius is, on a screen `height`
 /// pixels high. A stretched one counts as its longest side.
-fn radius_on_screen(frame: &Frame3d, height: f32) -> impl Fn(&MeshInstance) -> f32 {
+fn radius_on_screen(frame: &Frame3d, height: f32) -> impl Fn(&MeshInstance, bool) -> f32 {
     let view_proj = glam::Mat4::from_cols_array_2d(&frame.view_proj);
     let ahead = view_proj.row(3);
     let zoom = view_proj.row(1).truncate().length() * height / 2.0;
     let eye = Vec3::from(frame.eye);
-    move |i| {
-        let [x, y, z, scale] = i.at;
-        let c = Vec3::new(x, y, z);
-        let r = 0.5 * scale.abs() * i.axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+    move |i, shadow_only| {
+        let c = Vec3::from(i.at);
+        let r = 0.5 * i.scale.iter().fold(0.0f32, |m, a| m.max(a.abs()));
         // What only casts a shadow can be behind the camera.
-        let far = match i.shadow_only {
+        let far = match shadow_only {
             true => c.distance(eye),
             false => ahead.dot(c.extend(1.0)),
         };

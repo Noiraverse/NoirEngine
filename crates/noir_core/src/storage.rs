@@ -165,6 +165,8 @@ struct Packed {
 pub(crate) struct Storage<T> {
     rows: Rows<T>,
     packed: Option<Packed>,
+    /// See [`Storage::stamp`]. 0 since the last change.
+    stamp: std::cell::Cell<u64>,
 }
 
 impl<T: Component> Storage<T> {
@@ -173,7 +175,25 @@ impl<T: Component> Storage<T> {
         Storage {
             rows: Rows::default(),
             packed: (!by_slot).then(Packed::default),
+            stamp: Default::default(),
         }
+    }
+
+    /// A number that stays the same until something may have changed a value here, and that no
+    /// other storage ever had. Work done from the values can be kept as long as it's the same.
+    pub(crate) fn stamp(&self) -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        if self.stamp.get() == 0 {
+            let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.stamp.set(next);
+        }
+        self.stamp.get()
+    }
+
+    /// Says that a value may change. All but [`Storage::at_mut`] do it themselves.
+    #[inline]
+    pub(crate) fn touch(&mut self) {
+        *self.stamp.get_mut() = 0;
     }
 
     /// The row of a slot whose bit is set.
@@ -214,6 +234,7 @@ impl<T: Component> Storage<T> {
 
     #[inline]
     pub(crate) fn get_mut(&mut self, slot: usize) -> Option<&mut T> {
+        self.touch();
         has(&self.rows.has, slot).then(|| self.at_mut(slot))
     }
 
@@ -249,6 +270,7 @@ impl<T: Component> Storage<T> {
         if !has(&self.rows.has, slot) {
             return None;
         }
+        self.touch();
         let row = self.row(slot);
         mark(&mut self.rows.has, slot, false);
         let data = &mut self.rows.data;
@@ -266,6 +288,7 @@ impl<T: Component> Storage<T> {
 
     /// Moves the rows out, leaving none. `None` if `T` has no blank value.
     pub(crate) fn take(&mut self) -> Option<Rows<T>> {
+        self.touch();
         if let Some(p) = &mut self.packed {
             // A large component that rules use: give it a row per slot after all.
             T::blank()?;
@@ -285,6 +308,7 @@ impl<T: Component> Storage<T> {
         assert!(self.packed.is_none(), "{}: not taken", T::NAME);
         assert_eq!(rows.data.len(), rows.has.len() * 64, "{}", T::NAME);
         self.rows = rows;
+        self.touch();
     }
 }
 
@@ -321,6 +345,7 @@ mod tests {
         assert_eq!(s.packed.is_some(), packed);
         let mut map = BTreeMap::new();
         let mut rng = Rng::new(3);
+        let (mut stamp, mut before) = (s.stamp(), Vec::new());
         for i in 0..5_000 {
             let slot = rng.next_u32() as usize % 300;
             match rng.next_u32() % 5 {
@@ -336,6 +361,11 @@ mod tests {
                     }
                 }
             }
+            // The stamp changes with the values, and only then.
+            let now: Vec<(usize, T)> = slots(s.has()).map(|i| (i, s.at(i).clone())).collect();
+            assert!(s.stamp() != stamp || now == before, "change {i}");
+            assert_eq!(s.stamp(), s.stamp());
+            (stamp, before) = (s.stamp(), now);
             assert_eq!(s.get(slot), map.get(&slot));
         }
         let check = |s: &Storage<T>| {

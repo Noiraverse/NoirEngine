@@ -27,7 +27,7 @@ mod post;
 mod quads;
 mod sky;
 pub mod ttf;
-pub use mesh::{Frame3d, GpuLight, MAX_LIGHTS, MeshInstance, MeshSource, Pose};
+pub use mesh::{Frame3d, GpuLight, Instances, MAX_LIGHTS, MeshInstance, MeshSource, MeshUse, Pose};
 pub use post::Post;
 use quads::Shown;
 pub use quads::{Look, Quad, Quads};
@@ -641,11 +641,9 @@ pub(crate) fn same_text(a: &str, b: &str) -> bool {
 /// over height is `aspect`. A screen wider than `view` shows more at the
 /// sides, a narrower one more above and below, so nothing is cut or stretched.
 fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Frame3d> {
+    use glam::Vec3;
     use glam::camera::rh::{proj::directx, view};
-    use glam::{Mat4, Vec3};
-    use noir_core::space::{
-        Camera3d, Light, Lod, Mesh, Post, Scale, Skeleton, Sky, Sun, Transform,
-    };
+    use noir_core::space::{Camera3d, Light, Post, Sky, Sun, Transform};
     let (_, cam) = world.query::<Camera3d>().into_iter().next()?;
     let screen = fit(view, aspect);
     let aspect = screen[0] / screen[1];
@@ -715,133 +713,19 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     let shadows = sun
         .shadows
         .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
-    // One plane per light-space axis, x, y and depth, for all cascades at once:
-    // each has its four numbers, then the length of the first three.
-    let axes_of = |s: &mesh::Shadows| {
-        [0, 1, 2].map(|axis| {
-            let rows = s.view_proj.map(|m| Mat4::from_cols_array_2d(&m).row(axis));
-            let part = |f: fn(glam::Vec4) -> f32| Vec3::from(rows.map(f));
-            [
-                part(|r| r.x),
-                part(|r| r.y),
-                part(|r| r.z),
-                part(|r| r.w),
-                part(|r| r.truncate().length()),
-            ]
-            .map(glam::Vec3A::from)
-        })
-    };
-    let boxes = shadows.as_ref().map(axes_of);
-    // The cascades whose light-space box a sphere at `c` of radius `r` touches,
-    // one bit each: x and y in -1..1, depth in 0..1, each widened by the radius.
-    let casts_into = |c: Vec3, r: f32| {
-        let Some(boxes) = &boxes else { return 0 };
-        let mut bits = mesh::ALL_CASCADES;
-        for ([x, y, z, w, len], low) in boxes.iter().zip([-1.0, -1.0, 0.0]) {
-            let (d, pad) = (*x * c.x + *y * c.y + *z * c.z + *w, *len * r);
-            let inside = d.cmpge(low - pad) & d.cmple(1.0 + pad);
-            bits &= inside.bitmask() as u8;
-            if bits == 0 {
-                break;
-            }
-        }
-        bits
-    };
-    // Whether sunlight carries a shadow inward through each plane.
-    let inward = planes.map(|p| p.truncate().dot(-toward) > 0.0);
-    // Meshes by (shape, file), borrowed so 100,000 entities allocate nothing.
-    let mut keys: Vec<(&str, &str)> = Vec::new();
-    let mut last: Option<((&str, &str), usize, Option<f32>)> = None;
-    let mut instances = Vec::with_capacity(world.view::<Mesh>().len());
-    let mut poses = Vec::new();
     let eye = Vec3::new(cam.x, cam.y, cam.z);
-    let lods = !world.entities_with::<Lod>().is_empty();
-    let skeletons = !world.entities_with::<Skeleton>().is_empty();
-    let scales = !world.entities_with::<Scale>().is_empty();
-    world.join::<Mesh, Transform>(|e, m, t| {
-        let t = t.copied().unwrap_or_default();
-        let (shape, file) = match lods.then(|| world.get::<Lod>(e)).flatten() {
-            Some(l) if eye.distance_squared(Vec3::new(t.x, t.y, t.z)) > l.distance * l.distance => {
-                (l.shape.as_str(), l.file.as_str())
-            }
-            _ => (m.shape.as_str(), m.file.as_str()),
-        };
-        // Neighbors often share a mesh, so the last one is kept.
-        let key = (shape, file);
-        let same = |(s, f): &(&str, &str)| same_text(s, shape) && same_text(f, file);
-        if !last.as_ref().is_some_and(|(k, ..)| same(k)) {
-            let mesh = keys.iter().rposition(same).unwrap_or(keys.len());
-            if mesh == keys.len() {
-                keys.push(key);
-            }
-            // Bounding sphere of each built-in shape at scale 1.
-            // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
-            let radius = match (file.is_empty(), shape) {
-                (true, "cube") => Some(0.867),
-                (true, "sphere") => Some(0.5),
-                (true, "plane") => Some(0.708),
-                _ => None,
-            };
-            last = Some((key, mesh, radius));
-        }
-        let (_, mesh, radius) = last.expect("set above");
-        let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
-            Some(s) => [s.x, s.y, s.z],
-            None => [1.0; 3],
-        };
-        let mut shadow_only = false;
-        // A model file's size isn't known here, so it may cast into any of them.
-        let mut casts = mesh::ALL_CASCADES;
-        if let Some(radius) = radius {
-            let c = Vec3::new(t.x, t.y, t.z).extend(1.0);
-            let r = radius * t.scale.abs() * axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
-            casts = casts_into(c.truncate(), r);
-            if planes.iter().any(|p| p.dot(c) < -r) {
-                // Off screen: still a caster if, swept along the sunlight,
-                // it can reach the view, and it lies in a cascade's box.
-                let reaches = planes
-                    .iter()
-                    .zip(inward)
-                    .all(|(p, inward)| inward || p.dot(c) >= -r);
-                if !reaches || casts == 0 {
-                    return;
-                }
-                shadow_only = true;
-            }
-        }
-        let pose = match skeletons.then(|| world.get::<Skeleton>(e)).flatten() {
-            Some(s) => {
-                poses.push(Pose {
-                    clip: s.clip.clone(),
-                    time: s.time,
-                    looping: s.looping,
-                });
-                poses.len() as u32 - 1
-            }
-            None => u32::MAX,
-        };
-        instances.push(MeshInstance {
-            mesh,
-            at: [t.x, t.y, t.z, t.scale],
-            axes,
-            rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
-            color: m.color,
-            pbr: [m.metallic.unwrap_or(-1.0), m.roughness.unwrap_or(-1.0)],
-            pose,
-            shadow_only,
-            casts,
-        });
+    let (instances, meshes, poses) = LAST_MESHES.with_borrow_mut(|last| {
+        last.update(
+            world,
+            &Seen {
+                planes,
+                shadows,
+                toward,
+                eye,
+                dir: dir.into(),
+            },
+        )
     });
-    let meshes = keys
-        .into_iter()
-        .map(|(shape, file)| {
-            if file.is_empty() {
-                MeshSource::Shape(shape.into())
-            } else {
-                MeshSource::File(dir.join(file))
-            }
-        })
-        .collect();
     let sky = world.query::<Sky>().into_iter().next().map(|(_, k)| {
         let rgb = |c| {
             let l = linear(c);
@@ -874,6 +758,270 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         meshes,
         instances,
     })
+}
+
+/// What decides which meshes a camera draws, besides the meshes.
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    planes: [glam::Vec4; 6],
+    shadows: Option<mesh::Shadows>,
+    /// The way to the sun.
+    toward: glam::Vec3,
+    eye: glam::Vec3,
+    dir: PathBuf,
+}
+
+/// What the 3D pass needs of one `Mesh`.
+#[derive(Debug, Clone, Copy)]
+struct MeshLook {
+    /// Index into [`LastMeshes::keys`].
+    mesh: u32,
+    /// Of the bounding sphere at scale 1, or below 0 for a model file.
+    // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
+    radius: f32,
+    color: [u8; 4],
+    pbr: [i16; 2],
+}
+
+/// The meshes of the last frame, so that what didn't change isn't worked out again.
+#[derive(Default)]
+struct LastMeshes {
+    /// The [`World::stamp`] of `Mesh` that `looks` and `keys` are from.
+    stamp: u64,
+    /// By slot. Those without a `Mesh` hold nothing useful.
+    looks: Vec<MeshLook>,
+    /// Shape and file of each different mesh.
+    keys: Vec<(String, String)>,
+    /// The stamps and the view that `instances` and the rest are from.
+    from: Option<([u64; 5], Seen)>,
+    instances: mesh::Instances,
+    meshes: Vec<MeshSource>,
+    poses: Vec<Pose>,
+}
+
+thread_local! {
+    static LAST_MESHES: std::cell::RefCell<LastMeshes> = Default::default();
+}
+
+/// Radius of the bounding sphere of a built-in shape at scale 1, or below 0 for a model.
+fn radius_of(shape: &str, file: &str) -> f32 {
+    match (file.is_empty(), shape) {
+        (true, "cube") => 0.867,
+        (true, "sphere") => 0.5,
+        (true, "plane") => 0.708,
+        _ => -1.0,
+    }
+}
+
+/// The place of this mesh in `keys`, where it's added if it's new.
+fn key_of(keys: &mut Vec<(String, String)>, shape: &str, file: &str) -> u32 {
+    let same = |(s, f): &(String, String)| same_text(s, shape) && same_text(f, file);
+    keys.iter().rposition(same).unwrap_or_else(|| {
+        keys.push((shape.into(), file.into()));
+        keys.len() - 1
+    }) as u32
+}
+
+impl LastMeshes {
+    /// Looks at every `Mesh` again if one may have changed.
+    fn look(&mut self, world: &World) {
+        use noir_core::space::Mesh;
+        let stamp = world.stamp::<Mesh>();
+        if stamp == self.stamp {
+            return;
+        }
+        self.stamp = stamp;
+        self.keys.clear();
+        self.looks.clear();
+        // Neighbors often share a mesh, so the last one is kept.
+        let mut last: Option<(&Mesh, u32, f32)> = None;
+        world.view::<Mesh>().for_each(|e, m| {
+            let same = |o: &Mesh| same_text(&o.shape, &m.shape) && same_text(&o.file, &m.file);
+            let (_, mesh, radius) = match last {
+                Some(l) if same(l.0) => l,
+                _ => *last.insert((
+                    m,
+                    key_of(&mut self.keys, &m.shape, &m.file),
+                    radius_of(&m.shape, &m.file),
+                )),
+            };
+            let look = MeshLook {
+                mesh,
+                radius,
+                color: m.color,
+                pbr: [m.metallic, m.roughness].map(mesh::pbr_bits),
+            };
+            // Slots come lowest first. Those in between have no mesh.
+            self.looks.resize(e.index() as usize + 1, look);
+            self.looks[e.index() as usize] = look;
+        });
+    }
+
+    /// The meshes to draw, their shapes and files, and their poses.
+    fn update(
+        &mut self,
+        world: &World,
+        seen: &Seen,
+    ) -> (mesh::Instances, Vec<MeshSource>, Vec<Pose>) {
+        use glam::{Mat4, Vec3, Vec4};
+        use noir_core::space::{Lod, Mesh, Scale, Skeleton, Transform};
+        self.look(world);
+        let stamps = [
+            self.stamp,
+            world.stamp::<Transform>(),
+            world.stamp::<Lod>(),
+            world.stamp::<Skeleton>(),
+            world.stamp::<Scale>(),
+        ];
+        if (self.from.as_ref()).is_some_and(|(s, v)| *s == stamps && v == seen) {
+            return (
+                self.instances.clone(),
+                self.meshes.clone(),
+                self.poses.clone(),
+            );
+        }
+        let Seen {
+            planes,
+            shadows,
+            toward,
+            eye,
+            dir,
+        } = seen;
+        // The planes by column, so that four are tested at once. The last two come twice.
+        let [near, far] = [[0, 1, 2, 3], [4, 5, 4, 5]]
+            .map(|four| Mat4::from_cols_array_2d(&four.map(|i| planes[i].to_array())).transpose());
+        let outside = |c: Vec3, r: f32| {
+            let c = c.extend(1.0);
+            let low = Vec4::splat(-r);
+            ((near * c).cmplt(low) | (far * c).cmplt(low)).any()
+        };
+        // One plane per light-space axis, x, y and depth, for all cascades at once:
+        // each has its four numbers, then the length of the first three.
+        let axes_of = |s: &mesh::Shadows| {
+            [0, 1, 2].map(|axis| {
+                let rows = s.view_proj.map(|m| Mat4::from_cols_array_2d(&m).row(axis));
+                let part = |f: fn(glam::Vec4) -> f32| Vec3::from(rows.map(f));
+                [
+                    part(|r| r.x),
+                    part(|r| r.y),
+                    part(|r| r.z),
+                    part(|r| r.w),
+                    part(|r| r.truncate().length()),
+                ]
+                .map(glam::Vec3A::from)
+            })
+        };
+        let boxes = shadows.as_ref().map(axes_of);
+        // The cascades whose light-space box a sphere at `c` of radius `r` touches,
+        // one bit each: x and y in -1..1, depth in 0..1, each widened by the radius.
+        let casts_into = |c: Vec3, r: f32| {
+            let Some(boxes) = &boxes else { return 0 };
+            let mut bits = mesh::ALL_CASCADES;
+            for ([x, y, z, w, len], low) in boxes.iter().zip([-1.0, -1.0, 0.0]) {
+                let (d, pad) = (*x * c.x + *y * c.y + *z * c.z + *w, *len * r);
+                let inside = d.cmpge(low - pad) & d.cmple(1.0 + pad);
+                bits &= inside.bitmask() as u8;
+                if bits == 0 {
+                    break;
+                }
+            }
+            bits
+        };
+        // Whether sunlight carries a shadow inward through each plane.
+        let inward = planes.map(|p| p.truncate().dot(-*toward) > 0.0);
+        let mut keys = self.keys.clone();
+        // The last frame's memory is used again, unless someone still has it.
+        let mut kept = std::mem::take(&mut self.instances);
+        let mut instances = kept.start();
+        let mut poses = Vec::new();
+        let lods = !world.entities_with::<Lod>().is_empty();
+        let skeletons = !world.entities_with::<Skeleton>().is_empty();
+        let scales = !world.entities_with::<Scale>().is_empty();
+        let places = world.view::<Transform>();
+        let (has, rows) = (places.has(), places.rows().unwrap_or(&[]));
+        let mut place = |e: noir_core::Entity| {
+            let t = if noir_core::storage::has(has, e.index() as usize) {
+                rows[e.index() as usize]
+            } else {
+                Transform::default()
+            };
+            let mut look = self.looks[e.index() as usize];
+            let at = Vec3::new(t.x, t.y, t.z);
+            if let Some(l) = lods.then(|| world.get::<Lod>(e)).flatten()
+                && eye.distance_squared(at) > l.distance * l.distance
+            {
+                look.mesh = key_of(&mut keys, &l.shape, &l.file);
+                look.radius = radius_of(&l.shape, &l.file);
+            }
+            let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
+                Some(s) => [s.x, s.y, s.z],
+                None => [1.0; 3],
+            };
+            let mut shadow_only = false;
+            // A model file's size isn't known here, so it may cast into any of them.
+            let mut casts = mesh::ALL_CASCADES;
+            if look.radius >= 0.0 {
+                let long = axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+                let r = look.radius * t.scale.abs() * long;
+                casts = casts_into(at, r);
+                if outside(at, r) {
+                    // Off screen: still a caster if, swept along the sunlight,
+                    // it can reach the view, and it lies in a cascade's box.
+                    let c = at.extend(1.0);
+                    let reaches = casts != 0
+                        && (planes.iter().zip(inward)).all(|(p, inward)| inward || p.dot(c) >= -r);
+                    if !reaches {
+                        return;
+                    }
+                    shadow_only = true;
+                }
+            }
+            let pose = match skeletons.then(|| world.get::<Skeleton>(e)).flatten() {
+                Some(s) => {
+                    poses.push(Pose {
+                        clip: s.clip.clone(),
+                        time: s.time,
+                        looping: s.looping,
+                    });
+                    poses.len() as u32 - 1
+                }
+                None => u32::MAX,
+            };
+            let instance = MeshInstance {
+                at: [t.x, t.y, t.z],
+                scale: axes.map(|a| a * t.scale),
+                rot: [t.yaw, t.pitch, t.roll].map(f32::to_radians),
+                color: look.color,
+                pbr: look.pbr,
+                pose,
+            };
+            instances.push(instance, look.mesh, shadow_only, casts);
+        };
+        let meshes = world.view::<Mesh>();
+        for slot in noir_core::storage::slots(meshes.has()) {
+            if let Some(e) = meshes.entity(slot) {
+                place(e);
+            }
+        }
+        self.instances = kept;
+        self.meshes = keys
+            .into_iter()
+            .map(|(shape, file)| {
+                if file.is_empty() {
+                    MeshSource::Shape(shape)
+                } else {
+                    MeshSource::File(dir.join(file))
+                }
+            })
+            .collect();
+        self.poses = poses;
+        self.from = Some((stamps, seen.clone()));
+        (
+            self.instances.clone(),
+            self.meshes.clone(),
+            self.poses.clone(),
+        )
+    }
 }
 
 /// Fits each shadow cascade around a slice of the camera's view: from the

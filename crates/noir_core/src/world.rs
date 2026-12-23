@@ -658,6 +658,13 @@ impl World {
         }
     }
 
+    /// A number that stays the same until some `T` of this world may have changed, was added or
+    /// was removed. No other world ever has the same one, so what was worked out from every `T`
+    /// can be kept with it.
+    pub fn stamp<T: Component>(&self) -> u64 {
+        self.storage::<T>().map_or(0, Storage::stamp)
+    }
+
     /// Calls `f` for every entity with an `A`, with its `B` if it has one.
     /// Lowest slot first.
     pub fn join<'w, A: Component, B: Component>(
@@ -687,6 +694,7 @@ impl World {
             .as_any_mut()
             .downcast_mut::<Storage<B>>()
             .expect("storage type matches its TypeId");
+        b.touch();
         if let Some(a) = self.storage::<A>() {
             for i in 0..a.has().len().min(b.has().len()) {
                 each(i, a.has()[i] & b.has()[i], |slot| {

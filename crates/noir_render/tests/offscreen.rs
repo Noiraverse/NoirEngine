@@ -96,7 +96,7 @@ fn shadows_need_only_the_objects_near_them() {
         let scene = noir_core::scene::load(&text, &noir_core::scene::Registry::new(), 0).unwrap();
         let mut frame = noir_render::scene_frame(&scene.world, scene.view, scene.clear);
         let picture = gpu.render(&frame).unwrap();
-        let meshes = &mut frame.scene3d.as_mut().unwrap().instances;
+        let meshes = frame.scene3d.as_mut().unwrap().instances.uses_mut();
         for cascade in 0..3 {
             match meshes
                 .iter()
@@ -110,7 +110,7 @@ fn shadows_need_only_the_objects_near_them() {
         }
         meshes.iter_mut().for_each(|m| m.casts = 0b111);
         assert!(picture == gpu.render(&frame).unwrap(), "round {round}");
-        let meshes = &mut frame.scene3d.as_mut().unwrap().instances;
+        let meshes = frame.scene3d.as_mut().unwrap().instances.uses_mut();
         meshes.iter_mut().for_each(|m| m.casts = 0);
         shaded += usize::from(picture != gpu.render(&frame).unwrap());
     }

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.257
+
+- 3D scenes with many meshes need much less work from the processor. With 100,160 cubes and a camera that stand still it's 0.5 ms a frame instead of 6, and 3 ms when something moves. Measured on one slow core in the cloud, without the graphics card's part.
+- In Rust, `World::stamp::<T>()` tells whether any `T` may have changed since the last time.
+- `Frame3d::instances` has two lists now: where each mesh is, and how it's drawn (`uses`).
+
 ## v0.0.256
 
 - A game in a window doesn't stutter once a second anymore. The engine took a hash of everything in every 60th frame, also when nobody asked for it, and with 20,000 sprites that took about 50 ms. Now a window only does it with `--record`, `--replay`, `--control`, `--checkpoint-every` or a game for two. Exported games had the same stutter.
