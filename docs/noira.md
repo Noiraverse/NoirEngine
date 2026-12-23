@@ -157,7 +157,7 @@ on tick
 
 `friction=0` keeps the hero from sticking to walls. Of two things that touch, the lower `friction` and the higher `restitution` count. So a ball with `restitution=1` bounces off any wall at full speed, and the wall needs nothing. `fixed_rotation=true` keeps it upright.
 
-A hero with `fixed_rotation=true` also rides on a moving platform, whatever its `friction` is. The platform is a `Body kind=kinematic` that moves by its `Velocity` or a `Tween`. While the hero stands on it, `hero.vx` is the speed on the platform, so the rules above work there as on the ground. A platform with `friction=0` is ice and carries nobody.
+A hero with `fixed_rotation=true` also rides on a moving platform, whatever its `friction` is. The platform is a `Body kind=kinematic` that moves by its `Velocity` or a `Tween`. While the hero stands on it, `hero.vx` is the speed on the platform, so the rules above work there as on the ground. A platform with `friction=0` is ice and carries nobody. A thing that can turn, such as a crate, is only held by its friction, so with `friction=0` the platform slides away under it.
 
 ### Numbers and words on the screen
 

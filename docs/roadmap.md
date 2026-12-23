@@ -2,15 +2,15 @@
 
 This is the order of work after the current bug fixes. The open bugs are on the [known issues](known-issues.md) page. Plans change, and each step lands in the [changelog](../CHANGELOG.md) when it ships.
 
-## 1. Faster rebuilds
+## 1. Games in Noira
 
-A one-line change takes 2.8 s to rebuild, and Unity does it in 1.6 s ([comparison](engine-comparison.md)). The plan:
+A game whose rules are all in [Noira](noira.md) needs no Rust, no build and no editor, so this comes first.
 
-1. Measure how much of the 2.8 s is compiling and how much is linking.
-2. Try a faster linker, such as rust-lld, or mold where it's available.
-3. Add a development mode where the engine is a prebuilt dynamic library and only the game crate recompiles.
+- Make small games from the guide alone, the way an AI agent would, and fix what goes wrong. The changelog since v0.0.247 has what that found.
+- Let `noir check` find mistakes that only show while playing, and say what to write instead.
+- Bring to Noira what only Rust games can do so far.
 
-Swapping game code into a running game comes after that.
+Games in Rust go on working. A one-line change to one took 2.8 s to rebuild at v0.0.99. A faster linker or a prebuilt engine could shorten that, but it isn't being worked on now.
 
 ## 2. More safety checks
 

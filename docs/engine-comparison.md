@@ -1,18 +1,18 @@
 # NoirEngine vs other engines
 
-Six engines ran the same small tests on one Windows PC: NoirEngine, Godot, Bevy, Fyrox, Unity and Unreal. The raw numbers, engine versions and machine specs are in [bench/results.json](bench/results.json). `python tools/bench_charts.py` redraws every chart from that file.
+Six engines ran the same small tests on one Windows PC: NoirEngine, Godot, Bevy, Fyrox, Unity and Unreal. It was on 21 and 22 December 2026, with NoirEngine 0.0.99, and 0.0.107 for the sprites. NoirEngine hasn't been measured there again since. The raw numbers, engine versions and machine specs are in [bench/results.json](bench/results.json). `python tools/bench_charts.py` redraws every chart from that file.
 
 ## Summary
 
-The **Better** column says which way wins: ↑ higher numbers or ↓ lower ones. **★** marks the best in each row.
+The **Better** column says which way wins: ↑ higher numbers or ↓ lower ones. **★** marks the best in each row where the engines were measured alike. The sprites and the physics steps have no ★. [Why](#what-isnt-fair-here).
 
 \* The sprite figure is from v0.0.107.
 
 | | Better | NoirEngine v0.0.99* | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
 |---|---|---|---|---|---|---|---|
-| Sprites held at 60 fps | ↑ Higher | **313,125 ★** | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
-| Physics step, 210-box pyramid | ↓ Lower | **0.13 ms ★** | 0.54 ms | 0.56 ms | not run | 0.48 ms | not timed alone |
-| Physics step, 500-ball pit | ↓ Lower | **0.35 ms ★** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
+| Sprites held at 60 fps | ↑ Higher | 313,125 | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
+| Physics step, 210-box pyramid | ↓ Lower | 0.13 ms | 0.54 ms | 0.56 ms | not run | 0.48 ms | not timed alone |
+| Physics step, 500-ball pit | ↓ Lower | 0.35 ms | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
 | Stacks stay standing | Yes | yes | no | yes | not run | pyramid yes, 10-box stack no | yes |
 | Same physics result twice | Yes | yes, also across OSes | yes | yes | not run | yes | no |
 | Game start to first frame | ↓ Lower | **0.55 s ★** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
@@ -20,12 +20,18 @@ The **Better** column says which way wins: ↑ higher numbers or ↓ lower ones.
 | Windows export size | ↓ Lower | **17.1 MB ★** | 99.7 MB | 84 MB | 43.9 MB | 91.6 MB | 444 MB |
 | Web export size | ↓ Lower | 11.7 MB | not measured | not measured | not measured | **5.7 MB ★** | experimental (source build only) |
 | Export time | ↓ Lower | **0.57 s ★** | 5.5 s | 11.8 s | 6.9 s | 49 s | 232 s |
-| Cold build | ↓ Lower | 116 s | no build step | 489 s | 250 s | **6.9 s ★** | 96 s |
-| Rebuild after a one-line change | ↓ Lower | 2.8 s | no build step | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
+| Cold build, game in Rust | ↓ Lower | 116 s | no build step | 489 s | 250 s | **6.9 s ★** | 96 s |
+| Rebuild after a one-line change, game in Rust | ↓ Lower | 2.8 s | no build step | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
 | Install size | ↓ Lower | 1.95 GB | **1.5 GB ★** | 2.28 GB | 2.14 GB | 14.4 GB | 31.4 GB |
 | Editor opens the project | ↓ Lower | no editor | **5.9 s ★** | no editor | not installed | 9.8 s | 17.0 s |
 
-NoirEngine wins on runtime cost: memory, start time, export size and physics speed. It loses on build times, because a NoirEngine game compiles the whole engine from Rust source, while Unity and Unreal compile only the project's code against a prebuilt engine. Unity's web build is half the size of NoirEngine's.
+NoirEngine wins on memory, start time and export size. It loses on build times, because a game in Rust compiles the whole engine from source, while Unity and Unreal compile only the project's code against a prebuilt engine. A game in Noira needs no build. Unity's web build is half the size of NoirEngine's.
+
+## What isn't fair here
+
+- **Sprites.** NoirEngine was made faster with this very test. It held about 79,000 sprites before that, level with Bevy's 81,000, and 313,125 after. Nobody tuned the other engines for it, and four of them ran it once. Each also has a faster way than the one its users usually take, such as Entities in Unity, and those weren't tried. The test also looks at the 95th percentile of the frame times, so it says nothing about single slow frames.
+- **Physics.** Every engine ran with its default settings. A physics engine that takes fewer or looser steps is faster and lets stacks sink further, and Bevy's stacks sink less than half as far as NoirEngine's. Compare the speed and [how firm the stacks are](#physics-checks) together.
+- **Age.** NoirEngine's numbers are from v0.0.99 and v0.0.107. An export has grown since then: on Linux a small game has 23 MB in v0.0.265, or 19 MB when it's made with a `noir` from a release. It hasn't been measured on Windows again.
 
 ## Charts
 
@@ -37,11 +43,11 @@ NoirEngine holds 313,125 sprites, about 3.9 times Bevy's 81,000. Both figures ar
 
 ![Physics step, 210-box pyramid](bench/charts/physics_pyramid.svg)
 
-NoirEngine's Rapier step is about four times quicker than the other engines' defaults.
+NoirEngine's step takes about a quarter of the time of the other engines in this test. Their defaults differ, and [Box2D 3.2](#speed-and-accuracy-together) is faster.
 
 ![Physics step, 500-ball pit](bench/charts/physics_ball_pit.svg)
 
-Same order as the pyramid. Unity's Box2D comes second.
+Unity's Box2D comes second here.
 
 ![Game start to first frame](bench/charts/first_frame.svg)
 
@@ -53,7 +59,7 @@ NoirEngine uses about a seventh of the memory Unity or Unreal use.
 
 ![Windows export size](bench/charts/export_size.svg)
 
-NoirEngine ships smallest. Unreal's figure leaves out a 236 MB debug-symbols file that the package also contains.
+NoirEngine shipped smallest, with 17.1 MB at v0.0.99. Unreal's figure leaves out a 236 MB debug-symbols file that the package also contains.
 
 ![Web export size](bench/charts/web_size.svg)
 
@@ -91,6 +97,19 @@ The same three scenes ran in every engine with physics: 10 boxes stacked, a 20-r
 | Same hash twice | yes, and the same on Windows, Linux and WebAssembly | yes | yes | yes | no |
 
 Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Unreal's physics follows the real frame time by default, so two runs end in different places.
+
+## Speed and accuracy together
+
+These ran later, on 23 December 2026, on a Linux computer in the cloud with one processor core. The times can't be compared with the ones above.
+
+| | NoirEngine | Box2D 3.2 | Godot 4.8 | Box2D 2.4 |
+|---|---|---|---|---|
+| Step, 210-box pyramid | 0.14 ms (Rapier alone, with NoirEngine's settings) | **0.07 to 0.09 ms** | not timed | not timed |
+| The pyramid sinks by | 1.84 | 1.81 | not measured | not measured |
+| A block 100 times as heavy sinks into the box below by | **2.6** | not measured | about 20 | about 20 |
+| A pendulum's height after a minute | **100%** since v0.0.252 | 99% | 68% | not measured |
+
+Box2D 3.2 is the fastest physics here, and as firm as NoirEngine's. NoirEngine is better with heavy things on light ones. A falling body is within 0.4% of the exact place, where the others are up to 1.7% off.
 
 ## How each number was measured
 

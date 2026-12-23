@@ -6,9 +6,9 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 **Status:** early development. The API will change.
 
-| Exam score | Games | Platforms |
+| Our own tests | Games | Platforms |
 |---|---|---|
-| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows and Linux on x64, and the web for games; Macs, ARM and Android are paused |
+| [95 of 97](docs/exam.md) passed at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows and Linux on x64, and the web for games; Macs, ARM and Android are paused |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 
@@ -73,7 +73,7 @@ Android is paused for now, so this may not hold for the newest version. The samp
 
 ## How it compares
 
-The same tests ran in six engines on one PC. NoirEngine is the orange bar and the best result is on top. The badge on each chart says which way wins: ↑ higher is better, or ↓ lower is better. The best result has a gold band.
+The same tests ran in six engines on one PC, on 21 and 22 December 2026. NoirEngine was at v0.0.99, or v0.0.107 for the sprites, and hasn't been measured there again since. It is the orange bar and the best result is on top. The badge on each chart says which way wins: ↑ higher is better, or ↓ lower is better. The best result has a gold band where the engines were measured alike.
 
 ![Sprites held at 60 fps](docs/bench/charts/sprites.svg)
 
@@ -91,15 +91,17 @@ The **Better** column says which way wins: ↑ higher numbers or ↓ lower ones.
 
 | | Better | NoirEngine | Godot 4.8 | Bevy 0.20 | Fyrox 1.0 | Unity 6.7 | Unreal 5.9 |
 |---|---|---|---|---|---|---|---|
-| Sprites at 60 fps | ↑ Higher | **313,125 ★** | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
-| Physics step, ball pit | ↓ Lower | **0.35 ms ★** | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
+| Sprites at 60 fps, tuned here\* | ↑ Higher | 313,125 | 36,500 | 81,000 | 3,312 | 32,000 | 73,000 |
+| Physics step, ball pit\* | ↓ Lower | 0.35 ms | 2.7 ms | 2.3 ms | not run | 1.42 ms | not timed alone |
 | Start to first frame | ↓ Lower | **0.55 s ★** | 1.5 s | 1.2 s | 0.7 s | 1.7 s | 3.6 s |
 | Memory | ↓ Lower | **148 MB ★** | 469 MB | 779 MB | 260 MB | 1,025 MB | 1,172 MB |
 | Windows export | ↓ Lower | **17.1 MB ★** | 99.7 MB | 84 MB | 43.9 MB | 91.6 MB | 444 MB |
-| Cold build | ↓ Lower | 116 s | no build | 489 s | 250 s | **6.9 s ★** | 96 s |
-| Rebuild after a change | ↓ Lower | 2.8 s | no build | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
+| Cold build, game in Rust | ↓ Lower | 116 s | no build | 489 s | 250 s | **6.9 s ★** | 96 s |
+| Rebuild after a change, game in Rust | ↓ Lower | 2.8 s | no build | 11.6 s | 6.9 s | **1.6 s ★** | 9.9 s |
 
-NoirEngine is lean at runtime: the most sprites at 60 fps (about 3.9 times Bevy, the next best), least memory, quickest start, smallest export and the fastest physics step. It is slow to build from scratch, because each game compiles the engine from source, and Unity rebuilds a script faster. [The full comparison](docs/engine-comparison.md) has twelve charts, the physics stability results and how everything was measured.
+\* These two rows have no winner, because they weren't measured alike. NoirEngine was made faster with this very sprite test, from 79,000 to 313,125, while the others ran it once or a few times as they are. And each engine's physics ran with its default settings: Bevy's step takes longer, and its stacks sink less than half as far. Box2D 3.2, tested alone, is faster than NoirEngine's physics and just as firm.
+
+Of the rest, NoirEngine starts quickest, needs the least memory and makes the smallest export. An export has grown since, to 23 MB on Linux in v0.0.265, or 19 MB when it's made with a `noir` from a release. A game in Rust is slow to build from scratch, because it compiles the engine too. A game in [Noira](docs/noira.md) needs no build, and changes while it runs. [The full comparison](docs/engine-comparison.md) has twelve charts, the physics stability results and how everything was measured.
 
 
 ### Features

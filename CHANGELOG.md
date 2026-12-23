@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.268
+
+- The comparison with other engines says what wasn't fair. The sprites and the physics steps have no winner now, because NoirEngine was tuned with that sprite test and each engine's physics ran with other settings. Box2D 3.2, which is faster than our physics, is in it.
+- Every old number says which version it's from, and the roadmap starts with games in Noira.
+
 ## v0.0.267
 
 - GitHub builds the files of a release only when someone starts it by hand, and no longer after a push that changes how they are built. That build takes several minutes now.

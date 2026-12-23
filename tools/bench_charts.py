@@ -2,7 +2,8 @@
 docs/bench/charts/. Run: python tools/bench_charts.py
 
 Bars are sorted best first. The winning row (every one, on a tie) sits on a
-soft warm-grey band with a "\u2605 best" tag. NoirEngine is orange with a bold
+soft warm-grey band with a "\u2605 best" tag, unless the metric has
+"best": false because its rows weren't measured alike. NoirEngine is orange with a bold
 label; every other engine keeps one muted color in every chart. A metric whose
 values span more than 10x uses a log axis, and says so. Backgrounds are
 transparent and text is mid-gray, so the charts read on GitHub's light
@@ -75,7 +76,7 @@ def chart(metric, engines, colors):
         name = engines[k]["name"]
         weight = "700" if k == "noir" else "400"
         s.append(f'<text x="{left - 8}" y="{y + bar * 0.7}" font-size="13" text-anchor="end" font-weight="{weight}" fill="{TEXT}">{esc(name)}</text>')
-        best = v == vals[0][1]  # ties all win
+        best = metric.get("best", True) and v == vals[0][1]  # ties all win
         if best:
             # A muted gold band and outline behind every winning row.
             s.append(f'<rect x="4" y="{y - gap / 2}" width="{left + width + 102}" height="{bar + gap}" rx="4" fill="{GOLD}" fill-opacity="0.2" stroke="{GOLD}" stroke-opacity="0.8" stroke-width="1.5"/>')
