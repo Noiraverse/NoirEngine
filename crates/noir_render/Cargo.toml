@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 bytemuck = { version = "1.25", features = ["derive"] }
-glam = "0.31"
+glam = "0.33"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength"] }
 png = "0.18"
 fontdue = "0.9"

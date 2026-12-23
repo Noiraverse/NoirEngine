@@ -641,6 +641,7 @@ pub(crate) fn same_text(a: &str, b: &str) -> bool {
 /// over height is `aspect`. A screen wider than `view` shows more at the
 /// sides, a narrower one more above and below, so nothing is cut or stretched.
 fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Frame3d> {
+    use glam::camera::rh::{proj::directx, view};
     use glam::{Mat4, Vec3};
     use noir_core::space::{
         Camera3d, Light, Lod, Mesh, Post, Scale, Skeleton, Sky, Sun, Transform,
@@ -649,7 +650,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     let screen = fit(view, aspect);
     let aspect = screen[0] / screen[1];
     let fov = 2.0 * ((cam.fov.to_radians() / 2.0).tan() * screen[1] / view[1]).atan();
-    let proj = Mat4::perspective_rh(fov, aspect, cam.near, cam.far);
+    let proj = directx::perspective(fov, aspect, cam.near, cam.far);
     let look = {
         let eye = Vec3::new(cam.x, cam.y, cam.z);
         let ahead = (Vec3::new(cam.tx, cam.ty, cam.tz) - eye).normalize_or(Vec3::NEG_Z);
@@ -659,7 +660,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         } else {
             Vec3::Y
         };
-        Mat4::look_to_rh(eye, ahead, up)
+        view::look_to_mat4(eye, ahead, up)
     };
     let sun = world
         .query::<Sun>()
@@ -885,7 +886,8 @@ fn shadow_cascades(
     look: glam::Mat4,
     shine: glam::Vec3,
 ) -> mesh::Shadows {
-    use glam::{Mat4, Vec3};
+    use glam::Vec3;
+    use glam::camera::rh::{proj::directx, view};
     use mesh::{CASCADES, SHADOW_SIZE};
     let reach = cam.far.min(100.0);
     let splits = [reach * 0.1, reach * 0.3, reach];
@@ -923,8 +925,8 @@ fn shadow_cascades(
             / 16.0;
         // Starts well behind the slice, so casters between it and the sun still cast.
         let back = radius + 100.0;
-        let view = Mat4::look_at_rh(center - shine * back, center, up);
-        let mut proj = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, back + radius);
+        let view = view::look_at_mat4(center - shine * back, center, up);
+        let mut proj = directx::orthographic(-radius, radius, -radius, radius, 0.0, back + radius);
         // Snap to whole texels so shadow edges don't shimmer as the camera moves.
         let half = SHADOW_SIZE as f32 / 2.0;
         let origin = (proj * view).w_axis.truncate().truncate() * half;

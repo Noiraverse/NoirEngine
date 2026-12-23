@@ -1350,7 +1350,7 @@ version = "0.0.1"
 dependencies = [
  "bytemuck",
  "fontdue",
- "glam 0.31.1",
+ "glam 0.33.12",
  "gltf",
  "noir_core",
  "png",

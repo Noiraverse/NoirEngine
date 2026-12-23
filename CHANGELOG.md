@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.185
+
+- The renderer uses version 0.33 of glam, its math crate. Every recorded game plays out as before. In a few 3D scenes, up to 12 of a picture's 230,400 pixels change, too little to notice.
+
 ## v0.0.184
 
 - `NOIRA_COMPILER=download` no longer fails when several parts of one `noir` need Noira's compiler for the first time at the same moment.

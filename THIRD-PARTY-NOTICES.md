@@ -11,7 +11,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | cpal | 0.18.2 | Apache-2.0 | Sound output (WASAPI, CoreAudio, ALSA and others) |
 | fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | Reading and rasterizing TrueType and OpenType fonts |
 | gilrs | 0.11.2 | Apache-2.0/MIT | Gamepad buttons and sticks |
-| glam | 0.30.10 | MIT OR Apache-2.0 | Vector and matrix math for 3D |
+| glam | 0.33.12 | MIT OR Apache-2.0 | Vector and matrix math for 3D |
 | gltf | 1.4.1 | MIT OR Apache-2.0 | Reading glTF 3D models |
 | hound | 3.5.1 | Apache-2.0 | Reading WAV files |
 | lewton | 0.10.2 | MIT OR Apache-2.0 | Reading Ogg Vorbis files |
