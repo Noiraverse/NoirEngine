@@ -302,7 +302,7 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     {
         return Err("the .glb file is damaged".into());
     }
-    let gltf::Gltf { document, blob } = match gltf::Gltf::from_slice_without_validation(bytes) {
+    let gltf::Gltf { document, mut blob } = match gltf::Gltf::from_slice_without_validation(bytes) {
         Ok(g) => g,
         Err(e) => without_pointers(bytes).ok_or_else(|| e.to_string())?,
     };
@@ -353,15 +353,19 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     let buffers = doc
         .buffers()
         .map(|b| match b.source() {
+            // Only the first buffer is the file's own. A copy for each of thousands would fill the memory.
+            gltf::buffer::Source::Bin if b.index() > 0 => Ok(Vec::new()),
             gltf::buffer::Source::Bin => blob
-                .clone()
+                .take()
                 .ok_or_else(|| "the .glb has no binary chunk".to_string()),
             gltf::buffer::Source::Uri(uri) => match uri.strip_prefix("data:") {
                 Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)),
-                None => noir_core::scene::inside_folder(uri).and_then(|()| {
-                    noir_core::files::read(&dir.join(uri))
-                        .map_err(|e| format!("buffer `{uri}`: {e}"))
-                }),
+                None => {
+                    let file = percent_decode(uri);
+                    noir_core::scene::inside_folder(&file)?;
+                    noir_core::files::read(&dir.join(&file))
+                        .map_err(|e| format!("buffer `{file}`: {e}"))
+                }
             },
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -898,14 +902,17 @@ fn parents(doc: &gltf::Document) -> Result<Vec<Option<usize>>, String> {
             }
         }
     }
-    for start in 0..parents.len() {
-        let mut up = parents[start];
-        for _ in 0..parents.len() {
-            up = up.and_then(|i| parents[i]);
-        }
-        if up.is_some() {
-            return Err(format!("its node {start} is inside itself"));
-        }
+    // With one parent each, only the nodes in a ring can't be reached from the top.
+    let mut reached = vec![false; parents.len()];
+    let mut stack: Vec<gltf::Node> = (doc.nodes())
+        .filter(|n| parents[n.index()].is_none())
+        .collect();
+    while let Some(n) = stack.pop() {
+        reached[n.index()] = true;
+        stack.extend(n.children());
+    }
+    if let Some(i) = reached.iter().position(|r| !r) {
+        return Err(format!("its node {i} is inside itself"));
     }
     Ok(parents)
 }

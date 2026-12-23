@@ -149,6 +149,85 @@ fn strips_and_fans_are_triangles_and_points_are_left_out() {
 }
 
 #[test]
+fn a_model_reads_no_file_outside_its_folder() {
+    let f = Folder::new("outside");
+    let outside = f.0.join("m.bin");
+    let inner = f.0.join("models and more");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::copy(&outside, inner.join("my m.bin")).unwrap();
+    let text = std::fs::read_to_string(f.model(&format!("{ONE},{MESH},{RED}"))).unwrap();
+    let with = |uri: &str| {
+        let file = inner.join("m.gltf");
+        std::fs::write(&file, text.replace("m.bin", uri)).unwrap();
+        model_summary(&file)
+    };
+    assert_eq!(with("my%20m.bin").unwrap().triangles, 2);
+    assert_eq!(with("my m.bin").unwrap().triangles, 2);
+    let whole = outside.display().to_string().replace('\\', "/");
+    for uri in [
+        "../m.bin",
+        "%2e%2e/m.bin",
+        "..%2Fm.bin",
+        "..%5Cm.bin",
+        "models/../../m.bin",
+        "file:///m.bin",
+        &whole,
+    ] {
+        let e = with(uri).unwrap_err();
+        assert!(e.contains("leaves the game's folder"), "{uri}: {e}");
+    }
+}
+
+#[test]
+fn files_made_to_hang_or_fill_the_memory_open_or_fail_at_once() {
+    let f = Folder::new("hostile");
+    // A PNG of a few bytes that says it has 900 million pixels.
+    let mut png = std::fs::read(f.0.join("halves.png")).unwrap();
+    png[16..24].copy_from_slice(&[0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30]);
+    let crc = png[12..29].iter().fold(!0u32, |c, b| {
+        (0..8).fold(c ^ u32::from(*b), |c, _| {
+            (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())
+        })
+    });
+    png[29..33].copy_from_slice(&(!crc).to_be_bytes());
+    let e = noir_render::decode_png(&png).unwrap_err();
+    assert!(e.0.contains("30000x30000"), "{}", e.0);
+
+    // Each node inside the one before it.
+    let mut nodes: String = (1..50_000)
+        .map(|i| format!(r#"{{"children":[{i}]}},"#))
+        .collect();
+    nodes.push_str(r#"{"mesh":0}"#);
+    let deep = format!(r#""scenes":[{{"nodes":[0]}}],"nodes":[{nodes}],{MESH},{RED}"#);
+    assert_eq!(triangles(&f.model(&deep)), 2);
+
+    // A .glb with 20,000 buffers that all mean its one binary part.
+    let corners = std::fs::read(f.0.join("m.bin")).unwrap();
+    let mut json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,{ONE},"buffers":[{}],
+        "bufferViews":[{{"buffer":0,"byteLength":48}}],
+        "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]}}],
+        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}]}}"#,
+        [r#"{"byteLength":48}"#; 20_000].join(",")
+    );
+    json.push_str(&" ".repeat(json.len().next_multiple_of(4) - json.len()));
+    let mut bin = corners;
+    bin.resize(4_000_000, 0);
+    let mut glb = b"glTF".to_vec();
+    for n in [2, 28 + json.len() + bin.len(), json.len()] {
+        glb.extend((n as u32).to_le_bytes());
+    }
+    glb.extend(b"JSON");
+    glb.extend(json.as_bytes());
+    glb.extend((bin.len() as u32).to_le_bytes());
+    glb.extend(b"BIN\0");
+    glb.extend(bin);
+    let file = f.0.join("many.glb");
+    std::fs::write(&file, glb).unwrap();
+    assert_eq!(triangles(&file), 1);
+}
+
+#[test]
 fn copies_of_a_mesh_and_hidden_nodes_are_read() {
     let f = Folder::new("copies");
     let nodes = r#""scenes":[{"nodes":[0,1]}],"extensionsRequired":["EXT_mesh_gpu_instancing","KHR_node_visibility"],
