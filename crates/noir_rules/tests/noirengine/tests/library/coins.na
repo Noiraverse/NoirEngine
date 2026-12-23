@@ -1,4 +1,3 @@
-noira 1
 # Coins are only in the levels, which this file can't see. `levels.scene` says what they have.
 component Coin worth=1
 

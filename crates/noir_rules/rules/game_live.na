@@ -271,7 +271,7 @@ fn play_live(w: World, g: Game, live: text, load: text)
     if turn % 3600 == 0
       write_file(live + ".saved", game_state(w, g, s))
     start_scratch(s)
-    let rest = begin + late + turn * 1000000 / 60 - clock()
+    let rest = begin + late + turn * 1000000 // 60 - clock()
     if rest > 0
       sleep(rest)
     else

@@ -1,5 +1,5 @@
 @ 0/base.na
-|noira 1
+|
 |# Drift: turn, thrust and shoot to break every rock. Big rocks split into two medium ones, and those into
 |# two small ones. Everything wraps around the screen edges. A small orange dot shows where the ship points.
 |
@@ -439,7 +439,7 @@
 |input 635 fire
 |input 636 fire:up
 @ 0/main.na
-|noira 1
+|
 |# Drift: turn, thrust and shoot to break every rock. Big rocks split into two medium ones, and those into
 |# two small ones. Everything wraps around the screen edges. A small orange dot shows where the ship points.
 |
@@ -574,7 +574,7 @@ $ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
 lines 664 hash 8b54e9ba2ed7a24c
 exit 0
 @ 1/base.na
-|noira 1
+|
 |component Enemy speed=30
 |
 |on tick
@@ -603,7 +603,7 @@ exit 0
 |seed 1
 |frames 300
 @ 1/main.na
-|noira 1
+|
 |component Enemy speed=30
 |
 |on tick
@@ -621,7 +621,7 @@ $ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
 lines 300 hash 5b1ab22e9c7db091
 exit 0
 @ 2/base.na
-|noira 1
+|
 |# Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
 |
 |component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
@@ -783,7 +783,7 @@ exit 0
 |input 1117 flap
 |input 1118 flap:up
 @ 2/main.na
-|noira 1
+|
 |# Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
 |
 |component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
@@ -843,7 +843,7 @@ $ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
 lines 1128 hash 352053f0382a290b
 exit 0
 @ 3/base.na
-|noira 1
+|
 |component Enemy speed=30 target:Enemy
 |
 |on tick
@@ -876,7 +876,7 @@ exit 0
 |seed 1
 |frames 300
 @ 3/main.na
-|noira 1
+|
 |component Enemy speed=30 target:Enemy
 |
 |on tick
@@ -896,7 +896,7 @@ $ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
 lines 300 hash 4e21be25cd7b9bb8
 exit 0
 @ 4/base.na
-|noira 1
+|
 |component Enemy hp=100
 |component Shot damage=1
 |
@@ -919,7 +919,7 @@ exit 0
 |seed 1
 |frames 300
 @ 4/main.na
-|noira 1
+|
 |component Enemy hp=100
 |component Shot damage=1
 |
@@ -931,7 +931,7 @@ $ noira run 4/main.na --replay 4/exam.replay --frames 300 --hashes
 lines 300 hash 2e1d7e5b04fb904d
 exit 0
 @ 5/base.na
-|noira 1
+|
 |# Swarm: 40 aliens march side to side and step down at each edge.
 |# Shoot them all before they land. One shot on screen at a time.
 |
@@ -2004,7 +2004,7 @@ exit 0
 |input 1358 fire:up
 |input 1360 left
 @ 5/main.na
-|noira 1
+|
 |# Swarm: 40 aliens march side to side and step down at each edge.
 |# Shoot them all before they land. One shot on screen at a time.
 |
@@ -2122,7 +2122,7 @@ $ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
 lines 1383 hash 3c8ba1d4862503d7
 exit 0
 @ 6/base.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position close=false name="a" tint=#102030
 |component Total sum=0 list_sum=0
 |fn far(a, b)
@@ -2213,7 +2213,7 @@ exit 0
 |input 120 left:up
 |input 200 fire
 @ 6/main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position close=false name="a" tint=#102030
 |component Total sum=0 list_sum=0
 |fn far(a, b)
@@ -2277,7 +2277,7 @@ $ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
 lines 403 hash e599e2bfd41e83a5
 exit 0
 @ 7/base.na
-|noira 1
+|
 |component Enemy hp=3 seen=0 n:whole=0 target:Enemy up=true
 |component Total sum=0
 |on start
@@ -2356,7 +2356,7 @@ exit 0
 |frames 200
 |input 9 right
 @ 7/main.na
-|noira 1
+|
 |component Enemy hp=3 seen=0 n:whole=0 target:Enemy up=true
 |component Total sum=0
 |on start
@@ -2414,7 +2414,7 @@ $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
 lines 2 hash 8ec7b729970680fd
 exit 1
 @ 8/base.na
-|noira 1
+|
 |component Item n=0 other:Item last=false
 |component Log sum=0
 |fn make(n)
@@ -2518,7 +2518,7 @@ exit 1
 |seed 5
 |frames 300
 @ 8/main.na
-|noira 1
+|
 |component Item n=0 other:Item last=false
 |component Log sum=0
 |fn make(n)
@@ -2603,7 +2603,7 @@ $ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
 lines 2 hash 4e78929980a10481
 exit 1
 @ 9/base.na
-|noira 1
+|
 |component Enemy hp=3 hits=0
 |component Shot life:whole=20
 |component Spark life=6
@@ -2735,7 +2735,7 @@ exit 1
 |frames 60
 |input 3 right
 @ 9/main.na
-|noira 1
+|
 |component Enemy hp=3 hits=0
 |component Shot life:whole=20
 |component Spark life=6
@@ -2846,7 +2846,7 @@ $ noira run 9/main.na --replay 9/exam.replay --frames 24 --hashes
 lines 27 hash ca43f42f681a5d7a
 exit 0
 @ 10/base.na
-|noira 1
+|
 |component Bee hits=0 speed=3 seen=false
 |component Dart life=9
 |component Far sum=0
@@ -2943,7 +2943,7 @@ exit 0
 |frames 120
 |input 5 right
 @ 10/main.na
-|noira 1
+|
 |component Bee hits=0 speed=3 seen=false
 |component Dart life=9
 |component Far sum=0
@@ -3018,7 +3018,7 @@ $ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
 lines 123 hash 4b297b89bf74b0a4
 exit 0
 @ 11/base.na
-|noira 1
+|
 |component Rock hits=0
 |component Ball life=0
 |component Dust
@@ -3102,7 +3102,7 @@ exit 0
 |seed 11
 |frames 90
 @ 11/main.na
-|noira 1
+|
 |component Rock hits=0
 |component Ball life=0
 |component Dust
@@ -3165,7 +3165,7 @@ $ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
 lines 93 hash 91b981ec34ee18e8
 exit 0
 @ new/base.na
-|noira 1
+|
 |component Player pet:Shot n=0
 |component Enemy hp=2 foe:Player
 |component Shot life=20 target:Enemy
@@ -3258,7 +3258,7 @@ exit 0
 |seed 11
 |frames 90
 @ new/main.na
-|noira 1
+|
 |component Player pet:Shot n=0
 |component Enemy hp=2 foe:Player
 |component Shot life=20 target:Enemy
@@ -3330,7 +3330,7 @@ $ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
 lines 301 hash ec85e328b025a6d4
 exit 0
 @ crowd/base.na
-|noira 1
+|
 |# Things that look for each other all the time, so that they are kept in squares.
 |component Enemy hp=4 speed=20 near=0
 |component Shot life=60 power=1
@@ -3406,7 +3406,7 @@ exit 0
 |seed 11
 |frames 90
 @ crowd/main.na
-|noira 1
+|
 |# Things that look for each other all the time, so that they are kept in squares.
 |component Enemy hp=4 speed=20 near=0
 |component Shot life=60 power=1
@@ -3471,7 +3471,7 @@ $ noira run crowd/main.na --replay crowd/exam.replay --frames 300 --hashes
 lines 300 hash 01daefb60220a7ce
 exit 0
 @ boxes/base.na
-|noira 1
+|
 |# The same with boxes of many sizes, and enemies that are made in more than one way.
 |component Enemy hp=3 heat=0
 |component Shot life=40
@@ -3541,7 +3541,7 @@ exit 0
 |seed 11
 |frames 90
 @ boxes/main.na
-|noira 1
+|
 |# The same with boxes of many sizes, and enemies that are made in more than one way.
 |component Enemy hp=3 heat=0
 |component Shot life=40
@@ -3600,7 +3600,7 @@ $ noira run boxes/main.na --replay boxes/exam.replay --frames 300 --hashes
 lines 300 hash 9e9a9db19a898537
 exit 0
 @ wide/base.na
-|noira 1
+|
 |component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
 |component Coin worth:whole=16777215 old:whole=0 near:Coin
 |fn twice(n)
@@ -3673,7 +3673,7 @@ exit 0
 |seed 11
 |frames 90
 @ wide/main.na
-|noira 1
+|
 |component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
 |component Coin worth:whole=16777215 old:whole=0 near:Coin
 |fn twice(n)
@@ -5092,7 +5092,7 @@ $ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
 lines 403 hash e599e2bfd41e83a5
 exit 0
 @ 12/base.na
-|noira 1
+|
 |on tick
 |  for i in 0..1600
 |    spawn
@@ -5120,7 +5120,7 @@ exit 0
 |seed 1
 |frames 60
 @ 12/main.na
-|noira 1
+|
 |on tick
 |  for i in 0..1600
 |    spawn

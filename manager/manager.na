@@ -1,4 +1,3 @@
-noira 2
 # NoirEngine's project manager: the list of games on this computer, and what can be done with them. This file needs no
 # window. `desk.na` puts it on the screen.
 use noice

@@ -121,19 +121,33 @@ type SoundFile = (PathBuf, Option<SystemTime>, u64);
 pub static SCENE_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 pub fn read_scene(path: &Path, seed: u64) -> Result<(Content, World), String> {
-    read_scene_tried(path, seed, &mut Vec::new())
+    read_scene_tried(path, seed, &mut Vec::new(), None)
+}
+
+/// Brings the rules in Noira of the game at `path` up to date, and gives back
+/// what changed, as lines to print.
+pub fn fix(path: &Path) -> Result<String, String> {
+    let mut said = String::new();
+    read_scene_tried(path, 0, &mut Vec::new(), Some(&mut said))?;
+    Ok(said)
 }
 
 /// Like [`read_scene`], adding to `tried` each scene file it read or tried
-/// to, also when the load fails, so a reload can watch a broken include.
+/// to, also when the load fails, so a reload can watch a broken include. With
+/// `fix`, the rules can be for an older Noira and are brought up to date.
+/// What changed goes into it, and the world doesn't play by them then.
 fn read_scene_tried(
     path: &Path,
     seed: u64,
     tried: &mut Vec<PathBuf>,
+    fix: Option<&mut String>,
 ) -> Result<(Content, World), String> {
     // A game with its rules compiled in plays by those.
     let compiled = noir_core::rules::compiled().is_some();
     if let Some(e) = noir_rules::not_a_game(path).filter(|_| !compiled) {
+        return Err(e);
+    }
+    if let Some(e) = noir_rules::older_name(path).filter(|_| !compiled && fix.is_none()) {
         return Err(e);
     }
     let path = if path.is_dir() {
@@ -162,18 +176,17 @@ fn read_scene_tried(
     };
     let other = other_game(dir);
     let found = match compiled {
-        true => Vec::new(),
-        false => noir_rules::find(dir),
+        true => None,
+        false => noir_rules::find(dir).or_else(|| noir_rules::find_older(dir)),
     };
     let name = |file: &Path| {
         let name = file.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
     };
-    let rules = match found.first() {
+    let rules = match &found {
+        Some(file) if fix.is_some() => Some(noir_rules::Source::read_older(dir, &name(file))?),
         Some(file) => {
-            // Each name, because a new file can take the place of this one.
-            let names = noir_rules::names().map(|f| dir.join(f));
-            included.borrow_mut().extend(names);
+            included.borrow_mut().push(file.clone());
             noir_rules::same_noira(dir)?;
             let mut looked = Vec::new();
             let rules = noir_rules::Source::read(dir, &name(file), &mut looked);
@@ -182,17 +195,6 @@ fn read_scene_tried(
         }
         None => None,
     };
-    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if let [used, ignored @ ..] = &found[..]
-        && !ignored.is_empty()
-        && !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
-        let ignored: Vec<_> = ignored.iter().map(|f| name(f)).collect();
-        let (ignored, used) = (ignored.join("` and `"), name(used));
-        eprintln!(
-            "warning: the game plays by `{used}` and ignores `{ignored}`. Delete the file you don't need."
-        );
-    }
     let registry = || -> Result<Registry, String> {
         let mut r = registry();
         noir_core::rules::declare(&mut r)?;
@@ -249,7 +251,10 @@ fn read_scene_tried(
     );
     if let Some(rules) = &rules {
         let others = other_scenes(dir, &path, &registry()?);
-        noir_rules::install(rules, registry()?, &mut s.world, &others)?;
+        match fix {
+            Some(said) => *said = noir_rules::fix(dir, rules, &registry()?, &s.world, &others)?,
+            None => noir_rules::install(rules, registry()?, &mut s.world, &others)?,
+        }
     }
     noir_core::rules::open(&mut s.world)?;
     let mut files = included.into_inner().clone();
@@ -923,7 +928,7 @@ impl<'a> Game<'a> {
         }
         let path = path.clone();
         let mut tried = Vec::new();
-        let read = read_scene_tried(&path, self.world.seed(), &mut tried);
+        let read = read_scene_tried(&path, self.world.seed(), &mut tried, None);
         if read.is_err() {
             // Watch a file the broken scene names, so fixing it reloads (CORE-6).
             for f in tried {
@@ -1724,7 +1729,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.scene"), format!("noir-scene 1\n{scene}")).unwrap();
-        std::fs::write(dir.join("main.na"), format!("noira 1\n{rules}")).unwrap();
+        std::fs::write(dir.join("main.na"), rules).unwrap();
         let (content, world) = read_scene(&dir, 1).unwrap();
         let game = Game::new(content, world, None, &[], 60, &[], false);
         (dir, game)
@@ -1738,7 +1743,7 @@ mod tests {
     fn save_file(dir: &Path, name: &str, rules: &str, second: u64) {
         let file = dir.join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, format!("noira 1\n{rules}")).unwrap();
+        std::fs::write(&file, rules).unwrap();
         let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + second);
         let f = std::fs::File::options().write(true).open(&file).unwrap();
         f.set_modified(time).unwrap();
@@ -1790,7 +1795,7 @@ mod tests {
         save_rules(&dir, &rules.replace("w.step", "w.stop"), 2);
         let e = g.reload_if_changed().unwrap().unwrap_err();
         assert!(
-            e.contains("main.na:8:") && e.contains("Did you mean `step`"),
+            e.contains("main.na:7:") && e.contains("Did you mean `step`"),
             "{e}"
         );
         assert!(g.step());
@@ -1801,7 +1806,7 @@ mod tests {
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap();
-        assert!(e.starts_with("main.na:11:"), "{e}");
+        assert!(e.starts_with("main.na:10:"), "{e}");
         assert_eq!((x(&g), g.step()), (20.0, false));
         assert!(g.handle(r#"{"cmd":"state"}"#)["rules_error"].is_string());
         save_rules(&dir, rules, 4);
@@ -1826,7 +1831,7 @@ mod tests {
         save_file(&dir, "main.na", main, 1);
         // One file is still missing, and the game waits for it.
         let e = g.reload_if_changed().unwrap().unwrap_err();
-        assert!(e.contains("main.na:3:") && e.contains("score.na"), "{e}");
+        assert!(e.contains("main.na:2:") && e.contains("score.na"), "{e}");
         save_file(&dir, "score.na", "fn scored()\n  add(score, 1)\n", 1);
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         assert!(g.step());
@@ -1835,7 +1840,7 @@ mod tests {
         // A mistake in the library, and a fix.
         save_file(&dir, "libraries/walk.na", &walk.replace("w.x", "w.y.z"), 2);
         let e = g.reload_if_changed().unwrap().unwrap_err();
-        assert!(e.contains("libraries/walk.na:5:"), "{e}");
+        assert!(e.contains("libraries/walk.na:4:"), "{e}");
         save_file(&dir, "libraries/walk.na", &walk.replace("+= 1", "+= 5"), 3);
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         assert!(g.step());
@@ -1851,14 +1856,14 @@ mod tests {
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap();
-        assert!(e.starts_with("score.na:4:"), "{e}");
+        assert!(e.starts_with("score.na:3:"), "{e}");
         // And one in something that only the engine knows.
         let bad = "fn scored()\n  spawn\n    Position\n    Collider w=0 - 1 h=1\n";
         save_file(&dir, "score.na", bad, 5);
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap();
-        assert!(e.starts_with("score.na:3:"), "{e}");
+        assert!(e.starts_with("score.na:2:"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1899,33 +1904,55 @@ mod tests {
     }
 
     #[test]
-    fn rules_can_have_three_names_and_the_first_wins() {
-        let rules = |step| format!("on tick\n  a.x += {step}\n");
-        let (dir, mut g) = noira("names", "[a]\nPosition\n", &rules(1));
-        let moved = |g: &mut Game| {
-            let x = |g: &Game| {
-                let a = noir_core::scene::find(&g.world, "a").unwrap();
-                g.world.get::<Position>(a).unwrap().x
-            };
-            let from = x(g);
-            assert!(g.step());
-            x(g) - from
-        };
-        assert_eq!(moved(&mut g), 1.0);
-        // Renamed while the game runs.
-        std::fs::rename(dir.join("main.na"), dir.join("main.noira")).unwrap();
-        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
-        assert_eq!(moved(&mut g), 1.0);
-        // A name earlier in the order takes over, and mistakes name it.
-        for (file, step) in [("main.noi", 2), ("main.na", 3)] {
-            std::fs::write(dir.join(file), format!("noira 1\n{}", rules(step))).unwrap();
-            assert!(matches!(g.reload_if_changed(), Some(Ok(_))), "{file}");
-            assert_eq!(moved(&mut g), step as f32);
-        }
+    fn a_game_for_an_older_noira_is_brought_up_to_date() {
+        let (dir, _) = noira("older", "[a]\nPosition\n", "on tick\n  a.x += 1\n");
+        let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+        // A line that says how, and nothing changes.
         std::fs::remove_file(dir.join("main.na")).unwrap();
-        std::fs::write(dir.join("main.noi"), "noira 1\non tick\n  b.x = 1\n").unwrap();
+        let old = "noira 1\n\nuse steps\non tick\n  a.x += half(5)\n";
+        std::fs::write(dir.join("main.noi"), old).unwrap();
+        let steps = "noira 2\nfn half(n: int) -> int\n  return n / 2\n";
+        std::fs::write(dir.join("steps.noira"), steps).unwrap();
         let e = read_scene(&dir, 1).err().unwrap();
-        assert!(e.starts_with("main.noi:3:"), "{e}");
+        assert!(e.contains("main.noi` is for an older NoirEngine"), "{e}");
+        assert!(e.contains("noir fix"), "{e}");
+        assert_eq!(
+            (read("main.noi").as_str(), read("steps.noira").as_str()),
+            (old, steps)
+        );
+
+        let said = fix(&dir).unwrap();
+        assert!(said.contains("return n // 2"), "{said}");
+        assert_eq!(read("main.na"), "use steps\non tick\n  a.x += half(5)\n");
+        assert_eq!(
+            read("steps.na"),
+            "fn half(n: int) -> int\n  return n // 2\n"
+        );
+        assert!(!dir.join("main.noi").exists() && !dir.join("steps.noira").exists());
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 60, &[], false);
+        assert!(g.step());
+        let a = noir_core::scene::find(&g.world, "a").unwrap();
+        assert_eq!(g.world.get::<Position>(a).unwrap().x, 2.0);
+
+        // The file has a right name already, and only the line is old.
+        std::fs::write(dir.join("main.na"), old).unwrap();
+        let e = read_scene(&dir, 1).err().unwrap();
+        assert!(
+            e.starts_with("main.na:1:1: this file is for an older Noira."),
+            "{e}"
+        );
+        fix(&dir).unwrap();
+        // A second time there is nothing to do.
+        let before = read("main.na");
+        fix(&dir).unwrap();
+        assert_eq!(read("main.na"), before);
+
+        // With a mistake in them, all files stay as they are.
+        std::fs::write(dir.join("main.na"), "noira 1\non tick\n  b.x = 1\n").unwrap();
+        let e = fix(&dir).unwrap_err();
+        assert!(e.starts_with("main.na:3:"), "{e}");
+        assert!(read("main.na").starts_with("noira 1\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1977,7 +2004,7 @@ mod tests {
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         g.step();
         let e = noir_rules::error(&g.world).unwrap_or("none");
-        assert!(e.starts_with("main.na:13:") && e.contains("above 0"), "{e}");
+        assert!(e.starts_with("main.na:12:") && e.contains("above 0"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

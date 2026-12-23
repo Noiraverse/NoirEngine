@@ -1,62 +1,62 @@
-loop 21:3 enemy: Enemy
+loop 20:3 enemy: Enemy
   own reads here Position.x Enemy.speed
   own writes Velocity.x
   reads player:here player:Position.x
   turns in any order
-loop 26:3 enemy: Enemy
+loop 25:3 enemy: Enemy
   own reads here
   own writes Velocity.y
   reads total:here
   writes total:Total.score
   turns in any order
-  merge with 21
-loop 30:3 enemy: Enemy
+  merge with 20
+loop 29:3 enemy: Enemy
   own reads here Position.x Position.y
   reads Enemy:here Enemy:Position.x Enemy:Position.y
   writes Enemy:Velocity.x
   turns in any order
-loop 31:5 other: Enemy, near something
+loop 30:5 other: Enemy, near something
   own reads here
   own writes Velocity.x
   turns in any order
-loop 34:3 enemy: Enemy
+loop 33:3 enemy: Enemy
   own reads here Enemy.hp
   own writes here
   can destroy
-loop 38:3 shot: Shot
+loop 37:3 shot: Shot
   own reads here Position.x Position.y Shot.life
   own writes Shot.life here
   reads Enemy:here Enemy:Position.x Enemy:Position.y
   writes Enemy:Enemy.hp
   can destroy
   turns apart
-loop 43:3 shot: Shot
+loop 42:3 shot: Shot
   own reads here Shot.life
   writes new:here
   can spawn
   turns apart
-loop 49:3 shot: Shot
+loop 48:3 shot: Shot
   own reads here Position.y
   own writes Shot.life Velocity.y
   can use chance, skip the rest
-loop 55:3 shot: Shot
+loop 54:3 shot: Shot
   own reads here Shot.life
   reads total:here total:Total.hits
   writes total:Total.hits
   can stop the game
-  merge with 49
+  merge with 48
   can move them, too
-loop 58:3 shot: things of a list
+loop 57:3 shot: things of a list
   reads any:here
   writes any:Shot.life
   can stop the game, end the loop
-loop 64:3 enemy: Enemy, near something
+loop 63:3 enemy: Enemy, near something
   own reads here
   own writes Enemy.hp
   reads any:here
   writes any:Shot.life
   can stop the game
-block 19: 19 24 21+26 30 34 38 43 49+55 57 58
+block 18: 18 23 20+25 29 33 37 42 48+54 56 57
 relies on scene_never player Enemy
 relies on scene_never player Shot
 relies on stays player

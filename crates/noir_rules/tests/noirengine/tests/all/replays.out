@@ -2,7 +2,7 @@
 |[player]
 |Position
 @ main.na
-|noira 1
+|
 |on tick
 |  if held("fire")
 |    player.x += 1

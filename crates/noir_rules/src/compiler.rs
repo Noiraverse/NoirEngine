@@ -141,6 +141,7 @@ fn ask_declared(compiler: &Path, folder: &Path, source: &Source) -> Result<Strin
         .env("NOIRA", compiler)
         .current_dir(folder)
         .args(["components", source.name()])
+        .args(source.older.then_some("--older"))
         .output()
         .map_err(|e| cannot_run(compiler, &e))?;
     match done.status.code() {
@@ -182,6 +183,33 @@ pub(crate) fn speed(compiler: &Path, parts: &Parts) -> Result<String, String> {
     });
     let _ = std::fs::remove_dir_all(folder);
     said
+}
+
+/// Brings the rules up to date. Gives back what changed, as lines to print,
+/// and the files as they are then.
+#[allow(clippy::type_complexity)]
+pub(crate) fn fix(
+    compiler: &Path,
+    parts: &Parts,
+) -> Result<(String, Vec<(String, String)>), String> {
+    let library = new_file()?;
+    let folder = library.parent().expect("it has one");
+    let done = write(parts, folder).and_then(|()| {
+        let mut asked = Command::new(crate::tool::reader(compiler)?);
+        asked
+            .env("NOIRA", compiler)
+            .args(["fix", parts.source.name()]);
+        let said = ask(asked.current_dir(folder).args(ENGINE), compiler)?;
+        let read = |(name, _): &(String, String)| {
+            let text = std::fs::read_to_string(folder.join(name))
+                .map_err(|e| format!("cannot read `{}`: {e}.", folder.join(name).display()))?;
+            Ok((name.clone(), text))
+        };
+        let files: Result<_, String> = parts.source.files.iter().map(read).collect();
+        Ok((said, files?))
+    });
+    let _ = std::fs::remove_dir_all(folder);
+    done
 }
 
 /// The files that [`write`] makes next to the rules, as options.

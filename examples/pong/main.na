@@ -1,4 +1,3 @@
-noira 1
 # Pong, first to 5. The left paddle is yours, the right one is the computer. main.scene builds the whole game
 # from ready-made arcade pieces (Bouncer, Paddle, Scorer, Counter, Clamp, Again) and turns gravity off.
 # This file adds what is Pong's own: the computer paddle, and what a new match resets.

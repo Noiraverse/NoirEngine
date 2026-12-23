@@ -1,4 +1,3 @@
-noira 1
 # Ring: an FPS arena. Clear a wave of six bots before they wear you down. Walking and turning are the engine's
 # `FirstPerson`. This file adds shooting, the bots, and the win and loss. Every `Bot` in main.scene is part of
 # the wave.

@@ -1,4 +1,3 @@
-noira 1
 # Rules that stop with a mistake, for `library.py`. What the start did stays, and nothing of the last tick does.
 component Ball size=1
 

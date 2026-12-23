@@ -48,7 +48,7 @@ record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] func
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
   let far = "340282350000000000000000000000000000000"
-  let lines = ["noira 1", "component Position x=0 y=0", "component Velocity x=0 y=0"]
+  let lines = ["component Position x=0 y=0", "component Velocity x=0 y=0"]
   push(lines, "component Sprite w=0 h=0 color=#ffffff")
   push(lines, "component Text text=\"\" size=1 color=#ffffff font=\"\"")
   push(lines, "component Counter value=0 label=\"\" end_at=-1 end_text=\"\"")
@@ -125,7 +125,7 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
     add_shapes(c, f.body)
   let rules: [Rule] = []
   for f in game.functions
-    small(c, f.line, f.col, "function", short_name(f.name))
+    small_name(c, f.line, f.col, "function", short_name(f.name))
     if find_signature(c, f.name)
       say(c, f.line, f.col, "there is already a function `" + f.name + "`.")
     else
@@ -382,7 +382,7 @@ fn note(c: GameChecker)
     c.wrong = none
 
 # Components start with a capital letter, and everything else with a small one, so they can't be mixed up.
-fn small(c: GameChecker, line: int, col: int, what: text, name: text)
+fn small_name(c: GameChecker, line: int, col: int, what: text, name: text)
   if is_capital(name)
     let better = from_bytes([name[0] + 32]) + slice(name, 1, length(name))
     say(c, line, col, what + " names start with a small letter: write `" + better + "`, not `" + name + "`.")
@@ -396,7 +396,7 @@ fn declare(c: GameChecker, components: [Component], engine: bool)
       say(c, part.line, part.col, "component names start with a capital letter, and `" + part.name + "` doesn't.")
     let out = Known(name=part.name, engine=engine)
     for f in part.fields
-      small(c, f.line, f.col, "field", f.name)
+      small_name(c, f.line, f.col, "field", f.name)
       if is_game_keyword(f.name) and not is_engines(c, part.name) and not engine
         say(c, f.line, f.col, "`" + f.name + "` is a word Noira uses itself; pick another name.")
       if field_of(out, f.name)
@@ -580,10 +580,11 @@ fn needs(c: GameChecker, e: Expr, want: Type, got: Type)
 # the same here.
 fn int_fits(c: GameChecker, e: Expr, want: Type, got: Type) -> bool
   if want.kind == "number" and got.kind == "int"
-    if drops_part(e)
-      bad_expr(c, e, "this divides two ints, which drops the part after the dot. Write `number(...)` around one of them to keep it, or give this a name with `let` first.")
     return true
-  if want.kind == "int" and got.kind == "number"
+  let half = game_divided_in(e)
+  if want.kind == "int" and got.kind == "number" and half
+    bad(c, half.sign_line, half.sign_col, "`/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.")
+  else if want.kind == "int" and got.kind == "number"
     bad_expr(c, e, "expected an int, but this is a number. `int(...)` drops the part after the dot.")
   # `[1, 2]` becomes a list of numbers.
   let item = e.type
@@ -592,16 +593,21 @@ fn int_fits(c: GameChecker, e: Expr, want: Type, got: Type) -> bool
     return true
   return false
 
-# Whether a division of ints is all of this, or a part of a sum.
-fn drops_part(e: Expr) -> bool
+# A division that is all of this, or a part of a sum.
+fn game_divided_in(e: Expr) -> Expr?
   if e.kind == "/"
-    return true
-  if not is_in(["neg", "+", "-", "*"], e.kind)
-    return false
-  for arg in e.args
-    if drops_part(arg)
-      return true
-  return false
+    return e
+  if is_in(["neg", "+", "-", "*", "%"], e.kind)
+    for arg in e.args
+      let found = game_divided_in(arg)
+      if found
+        return found
+  return none
+
+# Whether this line is in a file for an older Noira, where `/` between ints dropped the part after the dot.
+fn in_older(c: GameChecker, line: int) -> bool
+  let game = c.game
+  return game and line // file_step() < length(game.older) and game.older[line // file_step()]
 
 # Reports a target that is used without checking it.
 fn must_be_there(c: GameChecker, e: Expr, type: Type)
@@ -1097,7 +1103,19 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     return plain("bool")
   if is_in(["<", "<=", ">", ">="], kind)
     return type_of_math(c, e.args, "bool", "bool")
-  return type_of_math(c, e.args, "int", "number")
+  if kind == "/" and not in_older(c, e.line)
+    return type_of_math(c, e.args, "number", "number")
+  let type = type_of_math(c, e.args, "int", "number")
+  if kind == "/" and is_int(c, type)
+    note_divided(c, e.sign_line, e.sign_col)
+  if kind == "//" and c.typed and not c.wrong and not is_int(c, type)
+    return bad_expr(c, e, "`//` is for ints in a function that says its types. For numbers, write `floor(a / b)`.")
+  return type
+
+fn note_divided(c: GameChecker, line: int, col: int)
+  let game = c.game
+  if game
+    push(game.divided, Token(line=line, col=col))
 
 # What counts, such as the place in a list.
 fn number_or_int(c: GameChecker) -> text
@@ -1286,7 +1304,7 @@ fn add_game_local(c: GameChecker, line: int, col: int, name: text, type: Type)
     say(c, line, col, "there is already a `" + name + "` here. " + fix)
   else if not in_library(c.game, line) and find_entity(c.entities, name)
     say(c, line, col, "`" + name + "` is the id of an entity in the scene; pick another name.")
-  small(c, line, col, "variable", name)
+  small_name(c, line, col, "variable", name)
   forget_checks_of(c, name)
   push(c.locals, Local(name=name, type=widened(type)))
 
@@ -1391,6 +1409,15 @@ fn check_game_set(c: GameChecker, s: Stmt)
   else
     type = unchecked_game_type(c, target)
   if c.wrong
+    return
+  let whole = is_int(c, type) or c.typed and is_own_whole(c, target.meaning)
+  if s.op == "/=" and c.typed and whole and in_older(c, s.line)
+    note_divided(c, s.sign_line, s.sign_col)
+  else if s.op == "/=" and is_int(c, type)
+    bad(c, s.sign_line, s.sign_col, "`/=` gives a number, and `" + target.name + "` is an int. Write `//=` for a whole one.")
+    return
+  if s.op == "//=" and c.typed and not whole
+    bad(c, s.sign_line, s.sign_col, "`//=` is for ints in a function that says its types. For numbers, write `floor(a / b)`.")
     return
   if s.op != "=" and not is_int(c, type)
     needs(c, target, plain("number"), type)

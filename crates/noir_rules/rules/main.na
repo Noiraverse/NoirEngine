@@ -3,8 +3,9 @@ noira 1
 # compiler build that. `noir` builds this itself, from the files here and those that `noira shared` writes. It says in
 # the environment variable `NOIRA` where the compiler is.
 #
-#   components FILE       which components the rules declare
+#   components FILE       which components the rules declare. `--older` takes files for an older Noira too
 #   speed FILE [with]     how each loop over things runs
+#   fix FILE [with]       brings the rules up to date when they are for an older Noira, and says what it changed
 #   build FILE --out FILE [--library] [--for SYSTEM] [with]
 #
 # `with` is `--engine FILE --scenes FILE`. `game_commands.na` says what is in those.
@@ -14,13 +15,17 @@ use game_commands
 use game_components
 use game_plan
 use game_speed
+use game_fix
 
-record Asked what="" file="" out="" system="" library=false engine="" scenes=""
+record Asked older=false what="" file="" out="" system="" library=false engine="" scenes=""
 
 fn main()
   let a = asked(args())
   if a.what == "components"
-    say_components(a.file)
+    say_components(a.file, a.older)
+    return
+  if a.what == "fix"
+    fix_game(a.file, a.engine, a.scenes)
     return
   let game = read_game_for(a.file, a.engine, a.scenes)
   stop_with(game)
@@ -35,7 +40,7 @@ fn main()
 
 fn asked(words: [text]) -> Asked
   let a = Asked()
-  if length(words) < 2 or not has(["components", "speed", "build"], words[0])
+  if length(words) < 2 or not has(["components", "speed", "fix", "build"], words[0])
     wrong_words()
   a.what = words[0]
   a.file = words[1]
@@ -43,6 +48,9 @@ fn asked(words: [text]) -> Asked
   while i < length(words)
     let word = words[i]
     i += 1
+    if word == "--older"
+      a.older = true
+      continue
     if word == "--library"
       a.library = true
       continue

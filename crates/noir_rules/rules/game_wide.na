@@ -486,6 +486,8 @@ fn wide_field(l: WideLoop, at: FieldPlace) -> WideField
 fn wide_math(op: text, a: text, b: text) -> text
   let ops = ["+", "-", "*", "/"]
   let names = ["add", "sub", "mul", "div"]
+  if op == "//"
+    return "wide_floor(" + wide_math("/", a, b) + ")"
   for i in 0..length(ops)
     if ops[i] == op
       return "wide_" + names[i] + "(" + a + ", " + b + ")"

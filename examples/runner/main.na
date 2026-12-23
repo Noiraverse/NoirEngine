@@ -1,4 +1,3 @@
-noira 1
 # Runner: hold to fly, let go to fall, and dodge the zappers. The run speeds up as it goes, and reaching
 # 1000 units shows a banner. A crash ends the run, and flying again starts a new one.
 

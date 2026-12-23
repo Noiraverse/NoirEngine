@@ -1,4 +1,3 @@
-noira 1
 # Loops for `game-plan`, whose answers are in plan.txt.
 component Enemy hp=3 speed=2
 component Shot life=1

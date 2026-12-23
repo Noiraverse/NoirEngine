@@ -1,4 +1,4 @@
-noira 2
+# Needs Noira 0.2.5 or newer.
 # Noice: buttons, sliders, lists and text boxes, a pixel font, and a window to draw them in. A program says `use noice`
 # and writes `noice.` in front of these names. It can't see the names in the other files.
 #
@@ -59,7 +59,7 @@ fn begin(ui: Ui, input: Input)
   # Later widgets are on top, and they aren't known yet. So the mouse works what was there in the last frame, which is
   # also what the person saw.
   ui.over = -1
-  for i in 0..length(ui.last) / 4
+  for i in 0..length(ui.last) // 4
     if input.x >= ui.last[i * 4] and input.x <= ui.last[i * 4] + ui.last[i * 4 + 2]
       if input.y >= ui.last[i * 4 + 1] and input.y <= ui.last[i * 4 + 1] + ui.last[i * 4 + 3]
         ui.over = i

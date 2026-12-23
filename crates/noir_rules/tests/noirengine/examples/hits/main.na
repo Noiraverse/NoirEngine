@@ -1,4 +1,3 @@
-noira 1
 component Enemy hp=100
 component Shot damage=1
 

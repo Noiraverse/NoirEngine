@@ -1,4 +1,3 @@
-noira 1
 component Enemy speed=30
 
 on tick

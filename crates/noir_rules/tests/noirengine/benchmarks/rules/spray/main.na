@@ -1,4 +1,3 @@
-noira 1
 # A gun fires 100 shots a frame, and each lives for 64 to 127 frames. About 9,500 are alive at once.
 component Gun sx=1 sy=1
 component Shot life=0

@@ -1,4 +1,3 @@
-noira 1
 # Rules for a component that only the engine has, for `library.py`. A door can't be 0 wide, which only the engine knows.
 # It also knows which names the actions of a `Move` can have.
 # A counter goes on where the usual numbers would lose the last digit, and one door shows it.

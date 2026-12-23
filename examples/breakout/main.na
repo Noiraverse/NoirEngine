@@ -1,4 +1,3 @@
-noira 1
 # Breakout: clear all 60 bricks with 3 lives. main.scene builds the game from ready-made arcade pieces and
 # turns gravity off. This file adds the wall of bricks, and what a new game resets.
 

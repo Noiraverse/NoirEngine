@@ -1,4 +1,3 @@
-noira 1
 # Rules that use a bit of everything, for `library.py`. It has no scene, so they make everything themselves.
 component Ball mass=1 hot=false tint=#ff8000 name="ball"
 component Wall

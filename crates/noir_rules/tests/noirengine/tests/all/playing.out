@@ -12,7 +12,7 @@
 |Position x=100
 |Enemy hp=7 target=player
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  destroy(player)
@@ -22,17 +22,17 @@ the game stopped in frame 0:
 main.na:5:10: `player` was destroyed, so it can't be used here. Check it first with `if`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
-|  if not (7 % 4 == 3 and -7 % 4 == -3 and 1 - 2 - 3 == -4 and 2 + 3 * 4 == 14)
+|  if not (7 % 4 == 3 and -7 % 4 == 1 and 1 - 2 - 3 == -4 and 2 + 3 * 4 == 14)
 |    let fail = [0][1]
 $ noira run main.na --frames 1
 1 frame, hash cf0d73b9b467fce3
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if not (sign(-3) == -1 and sign(0) == 0 and sign(9) == 1)
@@ -42,7 +42,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  for e in all Position
@@ -52,7 +52,7 @@ the game stopped in frame 0:
 main.na:5:7: `orc` has no `Velocity`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if not (min(2, 1) == 1 and max(2, 1) == 2 and abs(-2) == 2 and floor(-1.5) == -2)
@@ -62,7 +62,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  orc.n = 1.5
@@ -70,7 +70,7 @@ $ noira run main.na --frames 1
 main.na:4:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if not (sqrt(9) == 3 and hypot(3, 4) == 5 and sin(0) == 0 and cos(0) == 1)
@@ -80,7 +80,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  orc.n -= 2
@@ -89,7 +89,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let inf = 1 / 0
@@ -101,7 +101,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let a = [1, 2][2]
@@ -110,7 +110,7 @@ the game stopped in frame 0:
 main.na:4:18: this list has 2 items, counted from 0, and none at 2.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let a = [1, 2][0.5]
@@ -119,7 +119,7 @@ the game stopped in frame 0:
 main.na:4:18: this list has 2 items, counted from 0, and none at 0.5.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if not (every(1) and frame() == 0 and count(all Enemy) == 1)
@@ -129,7 +129,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  clear(all Enemy)
@@ -139,7 +139,7 @@ the game stopped in frame 0:
 main.na:5:11: there is nothing to pick from. Check that `count(...)` is above 0 first.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if not (orc.hp == 7 and orc.n == 1 and orc.target == player and player.y == 20)
@@ -149,7 +149,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  if every(0)
@@ -159,7 +159,7 @@ the game stopped in frame 0:
 main.na:4:6: `every` takes a whole number of frames from 1 up, and this is 0.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  for i in 0..1 / 2
@@ -169,7 +169,7 @@ the game stopped in frame 0:
 main.na:4:12: a range goes between whole numbers up to 16777216, and one of these is 0.5. `floor` drops the part after the dot.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  show(player, "")
@@ -178,7 +178,7 @@ the game stopped in frame 0:
 main.na:4:3: `player` has no `Text`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = 0
@@ -193,7 +193,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = 0
@@ -206,7 +206,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  for i in 0..3
@@ -227,7 +227,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = 0
@@ -240,7 +240,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = 0
@@ -253,7 +253,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  destroy(player)
@@ -265,7 +265,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = add(score, 2)
@@ -276,7 +276,7 @@ $ noira run main.na --frames 1
 score: HP 2
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let n = add(score, 9)
@@ -287,7 +287,7 @@ $ noira run main.na --frames 1
 score: DONE
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  spawn
@@ -305,7 +305,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  let r = random(5, 6)
@@ -316,7 +316,7 @@ $ noira run main.na --frames 1
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  destroy(score)
@@ -334,7 +334,7 @@ exit 0
 |Text
 |Counter
 @ main.na
-|noira 1
+|
 |on late
 |  let v = ship.vx
 |  show(at, "")
@@ -366,7 +366,7 @@ exit 0
 |[log]
 |Log
 @ main.na
-|noira 1
+|
 |component Item n=0 hits=0
 |component Log sum=0
 |fn make(n)
@@ -411,7 +411,7 @@ $ noira run main.na --frames 60 --hashes
 lines 60 hash d5870217e8c1e739
 exit 0
 @ main.na
-|noira 1
+|
 |component Item n=0 hits=0
 |component Log sum=0
 |fn make(n)
@@ -467,7 +467,7 @@ exit 0
 |[player]
 |Position x=1
 @ main.na
-|noira 1
+|
 |on tick
 |  let l = [[1, 2], [3]]
 |  if not (l == [[1, 2], [3]] and l != [[1]] and [] != l and [player] == [player] and [1, 2] != [1, 3])
@@ -484,7 +484,7 @@ exit 0
 |Position x=10 y=20 z=3
 |Flap
 @ main.na
-|noira 1
+|
 $ noira check main.na
 main.na: ok
 exit 0
@@ -496,7 +496,7 @@ exit 0
 |noir-scene 1
 |view 320 180
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 target:Enemy hp=5 slow=false n=0
 |component Mark
 |
@@ -549,7 +549,7 @@ exit 0
 |noir-scene 1
 |view 320 180
 @ main.na
-|noira 1
+|
 |component Rock hits=0
 |component Tree hits=0
 |component Ball
@@ -582,7 +582,7 @@ $ noira run main.na --frames 4 --hashes
 3 00d4aacefb6d9ef9
 exit 0
 @ main.na
-|noira 1
+|
 |component Rock hits=0
 |on start
 |  for i in 0..100
@@ -605,7 +605,7 @@ exit 0
 |[log]
 |Log
 @ main.na
-|noira 1
+|
 |component Item n=0 hits=0
 |component Log sum=0
 |fn make(n)
@@ -709,7 +709,7 @@ $ noira run main.na --frames 60 --hashes
 59 c75e4a904fdcae25
 exit 0
 @ main.na
-|noira 1
+|
 |component Item n=0 hits=0
 |component Log sum=0
 |fn make(n)
@@ -823,7 +823,7 @@ exit 0
 |[orc]
 |Position
 @ main.na
-|noira 1
+|
 |on tick
 |  let l = [[1, 2], [3]]
 |  if not (l[0][1] == 2 and l == [[1, 2], [3]] and l != [[1]])
@@ -833,7 +833,7 @@ $ noira run main.na --frames 1
 1 frame, hash 0ef84226d3c0a171
 exit 0
 @ disk0/main.na
-|noira 1
+|
 |on tick
 |  player.x += 1
 @ disk0/main.scene
@@ -843,7 +843,7 @@ $ noira check disk0/main.na
 disk0/main.na: ok
 exit 0
 @ disk1/main.na
-|noira 1
+|
 |on tick
 |  player.x += 1
 $ noira check disk1/main.na
@@ -851,7 +851,7 @@ note: no disk1/main.scene here, so no scene ids are known.
 disk1/main.na:3:3: there is no `player` here or in the scene.
 exit 1
 @ disk2/main.na
-|noira 1
+|
 |on tick
 |  player.x += true
 |  a()
@@ -863,7 +863,7 @@ disk2/main.na:3:15: expected a number, but this is true or false.
 disk2/main.na:4:3: there is no function `a`.
 exit 1
 @ disk3/main.na
-|noira 1
+|
 |on tick
 |  player.x += 1
 @ disk3/main.scene
@@ -874,7 +874,7 @@ disk3/main.scene:2:1: expected a number, not `a`.
 disk3/main.scene:2:1: expected a number, not `b`.
 exit 1
 @ disk4/main.na
-|noira 1
+|
 |on tick
 |  player.x += 1
 @ disk4/main.scene
@@ -883,7 +883,7 @@ $ noira check disk4/main.na
 disk4/main.scene:1:1: `[player` needs a closing `]`.
 exit 1
 @ disk5/main.na
-|noira 1
+|
 |on tick
 |  let a = 1
 $ noira check disk5/main.na
@@ -899,7 +899,7 @@ exit 0
 |Position
 |Rock
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -924,7 +924,7 @@ $ noira run main.na --frames 2
 2 frames, hash 810d2981211ecffc
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -941,7 +941,7 @@ $ noira run main.na --frames 2
 2 frames, hash f03129fbf60e25e1
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -952,7 +952,7 @@ $ noira run main.na --frames 2
 main.na:7:15: `boom` doesn't exist until this block ends.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -965,7 +965,7 @@ $ noira run main.na --frames 2
 main.na:9:8: a new thing with `Position`, `Boom` has no field `vx`. Its fields are life, target, x, y.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -978,7 +978,7 @@ $ noira run main.na --frames 2
 main.na:9:8: a new thing with `Position`, `Boom` has no field `n`. Its fields are life, target, x, y.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -992,7 +992,7 @@ $ noira run main.na --frames 2
 main.na:10:3: this target may be empty or destroyed. Check it first with `if boom`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1003,7 +1003,7 @@ $ noira run main.na --frames 2
 main.na:6:14: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1013,7 +1013,7 @@ $ noira run main.na --frames 2
 main.na:6:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1027,7 +1027,7 @@ $ noira run main.na --frames 2
 main.na:9:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1037,7 +1037,7 @@ $ noira run main.na --frames 2
 main.na:6:20: expected the end of the line, not `Boom`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1047,7 +1047,7 @@ $ noira run main.na --frames 2
 main.na:6:3: `spawn` needs an indented line for each component, such as `Position x=0 y=0`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1059,7 +1059,7 @@ $ noira run main.na --frames 2
 main.na:8:14: expected a thing with `Boom`, but this is a new thing with `Rock`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1073,7 +1073,7 @@ $ noira run main.na --frames 2
 main.na:10:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1087,7 +1087,7 @@ $ noira run main.na --frames 2
 2 frames, hash de85b51867ae8424
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1102,7 +1102,7 @@ $ noira run main.na --frames 2
 2 frames, hash 076a4a85a96fa1c4
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1115,7 +1115,7 @@ $ noira run main.na --frames 2
 main.na:9:3: there is already a `boom` here. Leave out `let` to change it, or pick another name.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1128,7 +1128,7 @@ $ noira run main.na --frames 2
 main.na:9:10: expected a new thing with `Position`, `Boom`, but this is `hero`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1141,7 +1141,7 @@ $ noira run main.na --frames 2
 2 frames, hash a77894b71d4d7e93
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1162,7 +1162,7 @@ $ noira run main.na --frames 2
 2 frames, hash b72cdd722bc54c24
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1175,7 +1175,7 @@ $ noira run main.na --frames 2
 2 frames, hash b821d0722c95a185
 exit 0
 @ main.na
-|noira 1
+|
 |component Boom life=5 target:Hero
 |component Hero pet:Boom hp=3
 |component Rock n=0
@@ -1210,7 +1210,7 @@ exit 0
 |Text
 |Counter
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1302,7 +1302,7 @@ $ noira run main.na --frames 600
 score: 297289
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1332,7 +1332,7 @@ $ noira run main.na --frames 3
 score: 1110
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1352,7 +1352,7 @@ $ noira run main.na --frames 3
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1368,7 +1368,7 @@ $ noira run main.na --frames 3
 score: 1
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1393,7 +1393,7 @@ $ noira run main.na --frames 3
 score: 1
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1405,7 +1405,7 @@ $ noira run main.na --frames 3
 main.na:7:31: `touching` needs the size of a thing, and `wall` in the scene has none. Add a `Sprite`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1417,7 +1417,7 @@ $ noira run main.na --frames 3
 main.na:7:12: `touching` needs the size of a thing, and `wall` in the scene (line 10) has none. Add a `Sprite`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1433,7 +1433,7 @@ $ noira run main.na --frames 3
 main.na:11:16: `touching` needs the size of a thing, and the `spawn` on line 7 has none. Add a `Sprite`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1449,7 +1449,7 @@ $ noira run main.na --frames 3
 main.na:11:16: `touching` needs a `Position`, and the `spawn` on line 7 has none.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1467,7 +1467,7 @@ the game stopped in frame 0:
 main.na:8:31: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1482,7 +1482,7 @@ $ noira run main.na --frames 3
 score: 2
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1495,7 +1495,7 @@ the game stopped in frame 0:
 main.na:7:6: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1507,7 +1507,7 @@ $ noira run main.na --frames 3
 main.na:8:5: this could move a thing the `touching` loop is searching. Move it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1519,7 +1519,7 @@ $ noira run main.na --frames 3
 main.na:8:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1533,7 +1533,7 @@ $ noira run main.na --frames 3
 main.na:10:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1546,7 +1546,7 @@ $ noira run main.na --frames 3
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1558,7 +1558,7 @@ $ noira run main.na --frames 3
 main.na:7:38: expected the end of the line, not `near`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1570,7 +1570,7 @@ $ noira run main.na --frames 3
 main.na:7:43: expected the end of the line, not `touching`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1582,7 +1582,7 @@ $ noira run main.na --frames 3
 main.na:7:31: expected a thing, but this is a number.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Alien hp=3 sum=0
 |component Shot life=9
@@ -1609,7 +1609,7 @@ exit 1
 |Text
 |Counter
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |fn is(a, b)
@@ -1647,7 +1647,7 @@ $ noira run main.na --frames 90
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=60 hp=1 target:Player
 |on tick
@@ -1661,7 +1661,7 @@ the game stopped in frame 0:
 main.na:6:54: `lost` has no `Position`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |fn is(a, b)
@@ -1685,7 +1685,7 @@ $ noira run main.na --frames 90
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1694,7 +1694,7 @@ $ noira run main.na --frames 90
 main.na:5:3: there is no `pi` yet. Write `let pi = ...` to make it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1703,7 +1703,7 @@ $ noira run main.na --frames 90
 main.na:5:14: `pi` is a number, so leave out the brackets.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1712,7 +1712,7 @@ $ noira run main.na --frames 90
 main.na:5:21: `player` has no field `pi`. Its fields are n, x, y.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1721,7 +1721,7 @@ $ noira run main.na --frames 90
 main.na:5:14: `clamp` takes 3 values, but this gives it 2.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1730,7 +1730,7 @@ $ noira run main.na --frames 90
 main.na:5:31: `distance` needs a place, and `lost` has no `Position`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1739,7 +1739,7 @@ $ noira run main.na --frames 90
 main.na:5:31: expected a thing, but this is a number.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1748,7 +1748,7 @@ $ noira run main.na --frames 90
 main.na:5:27: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1759,7 +1759,7 @@ the game stopped in frame 0:
 main.na:6:25: `lost` has no `Position`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |fn f(a, b)
@@ -1772,7 +1772,7 @@ the game stopped in frame 0:
 main.na:5:19: `lost` has no `Position`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Player n=0
 |component Enemy range=1 hp=1 target:Player
 |on start
@@ -1796,7 +1796,7 @@ exit 1
 |[again]
 |Again
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn same(a, b)
 |  if a != b
@@ -1828,14 +1828,14 @@ $ noira run main.na --frames 5
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn same(a, b)
 |  if a != b
 |    let bad = [0][7]
 |on start
-|  same(-7 % (bag.n - 2), -1)
-|  same(7 % -(bag.n - 2), 1)
+|  same(-7 % (bag.n - 2), 2)
+|  same(7 % -(bag.n - 2), -2)
 |  same(bag.low % -1, 0)
 |  same(bag.top % 10, 7)
 |  same(other.n % 2, 1)
@@ -1847,7 +1847,7 @@ the game stopped in frame 0:
 main.na:14:11: `%` between whole numbers can't have 0 on its right side.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn same(a, b)
 |  if a != b
@@ -1891,7 +1891,7 @@ $ noira run main.na --frames 5
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn is(a, b)
 |  if a != b
@@ -1917,7 +1917,7 @@ $ noira run main.na --frames 5
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn same(a, b)
 |  if a != b
@@ -1944,7 +1944,7 @@ the game stopped in frame 0:
 main.na:22:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 3.5. `floor` and `round` drop the part after the dot.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  bag.n = bag.part * 4294967296
@@ -1953,7 +1953,7 @@ the game stopped in frame 0:
 main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 2147483648.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  bag.n = bag.part * 0 / 0
@@ -1962,7 +1962,7 @@ the game stopped in frame 0:
 main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is NaN. `floor` and `round` drop the part after the dot.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  spawn
@@ -1972,7 +1972,7 @@ the game stopped in frame 0:
 main.na:5:15: `n` holds a whole number from -2147483648 to 2147483647, and this is 0.5. `floor` and `round` drop the part after the dot.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  bag.n = -5
@@ -1988,7 +1988,7 @@ $ noira run main.na --frames 5
 score: 4294967295
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  again.wait = bag.n
@@ -1998,7 +1998,7 @@ the game stopped in frame 0:
 main.na:5:9: `wait` holds a whole number from 0 to 16777216, and this is -5.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on tick
 |  if every(bag.n - 3) and every(bag.n - 5)
@@ -2008,7 +2008,7 @@ the game stopped in frame 0:
 main.na:4:27: `every` takes a whole number of frames from 1 up, and this is 0.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  for i in 0 - bag.n..bag.n
@@ -2020,7 +2020,7 @@ the game stopped in frame 0:
 main.na:6:12: a range goes between whole numbers up to 16777216, and one of these is 20000000. `floor` drops the part after the dot.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  let list = [bag.n]
@@ -2031,7 +2031,7 @@ the game stopped in frame 0:
 main.na:6:23: this list has 1 item, counted from 0, and none at 5.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  bag.n = 0.5
@@ -2044,7 +2044,7 @@ main.na:5:11: `n` holds whole numbers, and this has a part after the dot. `floor
 main.na:7:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn f(n)
 |  return n
@@ -2066,7 +2066,7 @@ main.na:11:24: a whole number goes from -2147483648 to 2147483647.
 main.na:12:14: a whole number goes from -2147483648 to 2147483647.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=2147483648
 |component Box n:whole=-2147483649
 |component Can n:whole=2.5
@@ -2076,7 +2076,7 @@ main.na:3:23: a `whole` field holds a whole number from -2147483648 to 214748364
 main.na:4:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
 exit 1
 @ main.na
-|noira 1
+|
 |component Bag n:whole=-0 top:whole=5.0 low:whole=0007 part=0
 |on start
 |  bag.n = 3.0
@@ -2087,7 +2087,7 @@ $ noira run main.na --frames 5
 score: -1
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |fn same(a, b)
 |  if a != b
@@ -2113,7 +2113,7 @@ $ noira run main.na --frames 5
 score: 
 exit 0
 @ main.na
-|noira 1
+|
 |component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
 |on start
 |  set(score, bag.n)
@@ -2180,7 +2180,7 @@ exit 1
 |[game]
 |Game
 @ main.na
-|noira 1
+|
 |component Foe coins:whole=0 debt:whole=5 level:whole=-3 speed=1.5 lit=false
 |component Hunt prey:Foe
 |component Game total:whole=2147483000 left=40
@@ -2226,7 +2226,7 @@ $ noira run main.na --frames 6 --hashes
 5 48fe304a7111cb22
 exit 0
 @ near/main.na
-|noira 1
+|
 |component Bug hp:whole=5 left:whole=2147483640 n=2
 |component Ball seen=0
 |component Sum hits:whole=0 debt:whole=0
@@ -2278,7 +2278,7 @@ $ near.exe --frames 120
 120 frames, hash f09e1d9e60c173e6
 exit 0
 @ taken/main.na
-|noira 1
+|
 |component Bug hp:whole=9
 |component Ball harm=0
 |
@@ -2315,7 +2315,7 @@ $ taken.exe --frames 60
 60 frames, hash 3302915ecfaeb646
 exit 0
 @ halves/main.na
-|noira 1
+|
 |component Bug hp:whole=9
 |component Ball harm=0
 |
@@ -2355,7 +2355,7 @@ the game stopped in frame 0:
 halves/main.na:20:11: `hp` holds a whole number from -2147483648 to 2147483647, and this is 10.5. `floor` and `round` drop the part after the dot.
 exit 1
 @ later/main.na
-|noira 1
+|
 |component Bug hp:whole=9
 |component Ball harm=0
 |
@@ -2394,3 +2394,67 @@ $ later.exe --frames 60
 the game stopped in frame 6:
 later/main.na:22:13: `hp` holds a whole number from -2147483648 to 2147483647, and this is -7.5. `floor` and `round` drop the part after the dot.
 exit 1
+@ round/main.scene
+|noir-scene 1
+|[out]
+|Counter value=0
+@ round/main.na
+|component Bag n:whole=-7 k:whole=2 x=-7 k2=2 a=0 b=0 c=0 d=0
+|component Zero z:whole=0
+|fn same(a, b)
+|  if a != b
+|    let bad = [a, b][-1]
+|on start
+|  for i in 0..20
+|    spawn
+|      Bag n=i - 10 x=i - 10
+|  same(7 / 2, 3.5)
+|  same(7 // 2, 3)
+|  same(-7 // 2, -4)
+|  same(7 // -2, -4)
+|  same(-7 % 2, 1)
+|  same(-7.5 // 2, -4)
+|  same(-7.5 % 2, 0.5)
+|  same(7.5 % -2, -0.5)
+|  same(-8 % 2, 0)
+|  let n = -7
+|  n //= 2
+|  same(n, -4)
+|on tick
+|  for e in all Bag
+|    e.a = e.x // e.k2
+|    e.b = e.x % e.k2
+|    e.c = e.n // e.k
+|    e.d = e.n % e.k
+|  for e in all Bag
+|    same(e.a, floor(e.x / 2))
+|    same(e.b, e.x - floor(e.x / 2) * 2)
+|    same(e.c, e.a)
+|    same(e.d, e.b)
+|    e.n //= 2
+|    same(e.n, e.a)
+|    e.n = e.x
+$ noira run round/main.na --frames 3
+3 frames, hash 59f27327faaff93e
+exit 0
+@ round/main.na
+|component Bag n:whole=-7 z:whole=0
+|on start
+|  spawn
+|    Bag n=3
+|on tick
+|  for e in all Bag
+|    e.n = e.n // e.z
+$ noira run round/main.na --frames 1
+the game stopped in frame 0:
+round/main.na:7:11: `//` between whole numbers can't have 0 on its right side.
+exit 1
+@ round/main.na
+|on tick
+|  let a = 1 // 0
+|  let b = -1 % 0
+|  if a > 0 and b != b
+|    set(out, 1)
+$ noira run round/main.na --frames 1
+1 frame, hash 5a4b2a826a673eb5
+exit 0

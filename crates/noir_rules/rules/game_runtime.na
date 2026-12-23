@@ -223,7 +223,7 @@ fn stop_game(w: World, line: int, col: int, message: text)
   let file = w.file
   # Lines above a million are in the other files of the game.
   if line > 1000000
-    file = w.files[line / 1000000 - 1]
+    file = w.files[line // 1000000 - 1]
     line = line % 1000000
   if w.live != ""
     print_error(file + ":" + text(line) + ":" + text(col) + ": " + message)
@@ -279,14 +279,21 @@ fn rest_of(w: World, line: int, col: int, a: int, b: int) -> int
   if b == 0
     stop_game(w, line, col, "`%` between whole numbers can't have 0 on its right side.")
     return 0
-  return a % b
+  return a - a // b * b
 
-# `/` between ints.
+# `%` between numbers. It rounds down, as in a program, so what is left has the sign of `b`.
+fn number_left(a: number, b: number) -> number
+  let out = a % b
+  if out < 0.0 and b > 0.0 or out > 0.0 and b < 0.0
+    return out + b
+  return out
+
+# `//` between whole numbers or ints, which rounds down.
 fn parts_of(w: World, line: int, col: int, a: int, b: int) -> int
   if b == 0
-    stop_game(w, line, col, "`/` between ints can't have 0 on its right side.")
+    stop_game(w, line, col, "`//` between whole numbers can't have 0 on its right side.")
     return 0
-  return a / b
+  return a // b
 
 # A number that a function with types takes as an int.
 fn int_from(w: World, line: int, col: int, n: number) -> int
@@ -1003,7 +1010,7 @@ fn sort_rows(rows: [int])
         rows[at] = rows[at - gap]
         at -= gap
       rows[at] = row
-    gap /= 3
+    gap //= 3
 
 # Counters. `add` first says `count_more` and `set` says `count_from`. Then `count_ended` says whether the counter shows
 # its end text, `count_value` is what goes into its field, and `counter_text` is what it shows. In between, it
@@ -1087,7 +1094,7 @@ fn large_text(size: int) -> text
   let n = whole
   while n > 0
     push(digits, n % 10)
-    n /= 10
+    n //= 10
   let unit = [1]
   for i in 0..shift_right(size, 52) - 1075
     double_digits(digits)
@@ -1146,7 +1153,7 @@ fn double_digits(digits: [int])
   for i in 0..length(digits)
     let n = digits[i] * 2 + carry
     digits[i] = n % 10
-    carry = n / 10
+    carry = n // 10
   if carry > 0
     push(digits, carry)
 

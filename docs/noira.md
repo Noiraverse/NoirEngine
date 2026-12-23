@@ -10,13 +10,11 @@ All eleven sample games are in `examples/`, from `examples/pong` to the 3D shoot
 
 `noir new mygame --noira` makes a folder with both files to start from, and `noir run --scene mygame` plays it.
 
-The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
-
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 2.4 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows. If you use both, each version is downloaded once. On other systems, which are paused, there is nothing to download: set the environment variable `NOIRA_COMPILER` to the path of a Noira that you built.
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.8 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows. If you use both, each version is downloaded once. On other systems, which are paused, there is nothing to download: set the environment variable `NOIRA_COMPILER` to the path of a Noira that you built.
 
 If the game's folder has a `noi.txt`, its line `noira VERSION` has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
 
-Noira is young and its syntax will change, so a game may need edits after an update. [The whole language](#the-whole-language) for games is further down.
+Noira is young and its syntax will change, so a game may need edits after an update. [`noir fix`](#games-from-before-00224) makes the ones that 0.0.224 needs. [The whole language](#the-whole-language) for games is further down.
 
 ## What it looks like
 
@@ -38,8 +36,6 @@ Sprite w=8 h=8 color=#ff6060
 `main.na` says what happens:
 
 ```
-noira 2
-
 on tick
   let dx = player.x - enemy.x
   let dy = player.y - enemy.y
@@ -58,12 +54,13 @@ on tick
 
 ### Lines and names
 
-- The first line is `noira 1` or `noira 2`, and both are the same for a game. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
+- Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
 - `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true or false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
 - `thing.speed` reads a field. If two components of a thing have a field with the same name, write `thing.Enemy.hp`. Things in the scene can be used by their id, like `player` above.
-- `let` makes a name and `=` changes it. `+=`, `-=`, `*=` and `/=` work something out with the old value.
-- `if`, `else if` and `else` choose, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or` and `not`. Numbers have `+`, `-`, `*`, `/` and `%`.
-- `fn half(x)` is a function of your own, and `return` ends it. It can say its types too, as in `fn half(x: number) -> number`, and then it can also use `int`, a whole number with 64 bits. Your own functions win over the ones below with the same name.
+- `let` makes a name and `=` changes it. `+=`, `-=`, `*=`, `/=` and `//=` work something out with the old value.
+- `if`, `else if` and `else` choose, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or` and `not`. Numbers have `+`, `-`, `*`, `/`, `//` and `%`.
+- `7 / 2` is 3.5. `7 // 2` is 3, because `//` rounds down to a whole number, and `7 % 2` is the 1 that is left over. Below zero they round down too: `-7 // 2` is -4 and `-7 % 2` is 1. So `x % 320` is always from 0 up to 320, also for something that left the screen on the left.
+- `fn half(x)` is a function of your own, and `return` ends it. It can say its types too, as in `fn half(x: number) -> number`, and then it can also use `int`, a whole number with 64 bits. There, `/` always gives a `number` and `//` is only for `int`. Your own functions win over the ones below with the same name.
 - `[1, 2, 3]` is a list, and `list[0]` is its first item.
 
 ### Loops
@@ -120,7 +117,7 @@ spawn
 | `play_again()` | Call it in every frame after the end. True once the player asks for another round, which needs a thing with `Again` |
 | `play("coin", 0.4)` | Plays a sound at that volume |
 
-`pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `expect`, `match`, `test`, `wait` and `while` can't be names, because they may get a meaning later.
+`pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `match` and `while` can't be names, because they may get a meaning later.
 
 ## Check without playing
 
@@ -138,7 +135,26 @@ This lists the mistakes in a game's rules and scene, each with its file, line an
 
 `use noirengine` names the framework for games: `on tick`, `spawn`, `near` and everything else on this page that isn't part of Noira itself. Every game has it, so you can leave the line out for now. It doesn't look for a file, so don't call one of yours `noirengine.na`.
 
-Only `main.na` can have `on start`, `on tick` and `on late`. The first line can be `noira 1` or `noira 2`, and both are the same for a game. Begin a library with `noira 2`, because then programs can use it too.
+Only `main.na` can have `on start`, `on tick` and `on late`.
+
+A library made for programs also works in a game if it only has functions that say their types. Some things are only for programs so far, such as `record`, `enum` and `const`. And `all`, `component`, `on`, `spawn` and `within` are words of games, so a game can't use a library that has a function or a variable with one of those names. The message says which one it is.
+
+## Games from before 0.0.224
+
+NoirEngine 0.0.224 moved to a newer Noira, and games changed with it:
+
+- The first line, `noira 1` or `noira 2`, is gone.
+- In a function that works with `int`, `/` dropped the part after the dot. That is `//` now.
+- `%` rounds down below zero, so `-7 % 3` is 2. It gave -1 before.
+- Files with rules end in `.na`. `main.noi` and `main.noira` don't work any more.
+
+`noir fix` changes the first two in a game's own files, renames the files and lists each line it changed:
+
+```sh
+noir fix mygame
+```
+
+It can't know what you want below zero, so it lists the lines with a `%` or `//` whose left side could get there. Look at those yourself. If the rules have a mistake, it says so and changes nothing. Libraries stay as they are: get a newer version of each, or run `noira fix` on its file.
 
 ## While you edit
 

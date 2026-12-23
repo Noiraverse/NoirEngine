@@ -1,4 +1,3 @@
-noira 2
 # What the window needs of SDL3.
 use noice
 
@@ -82,10 +81,10 @@ fn letter(n: int) -> text
   if n < 128
     return from_bytes([n])
   if n < 2048
-    return from_bytes([192 + n / 64, 128 + n % 64])
+    return from_bytes([192 + n // 64, 128 + n % 64])
   if n < 65536
-    return from_bytes([224 + n / 4096, 128 + n / 64 % 64, 128 + n % 64])
-  return from_bytes([240 + n / 262144, 128 + n / 4096 % 64, 128 + n / 64 % 64, 128 + n % 64])
+    return from_bytes([224 + n // 4096, 128 + n // 64 % 64, 128 + n % 64])
+  return from_bytes([240 + n // 262144, 128 + n // 4096 % 64, 128 + n // 64 % 64, 128 + n % 64])
 
 # Keys by their place on the keyboard. In `held`, bits 1 and 2 are Shift, 64 and 128 are Ctrl, and 1024 and 2048 are Cmd.
 fn take_key(input: Input, key: int, held: int) -> bool
@@ -121,7 +120,7 @@ fn take_key(input: Input, key: int, held: int) -> bool
 fn text_at(address: int) -> text
   let place = bytes(8)
   put_int32(place, 0, address % 4294967296)
-  put_int32(place, 4, address / 4294967296)
+  put_int32(place, 4, address // 4294967296)
   return get_text(place, 0)
 
 fn corner(c: bytes, n: int, x: number, y: number, red: number, green: number, blue: number)
@@ -134,4 +133,4 @@ fn corner(c: bytes, n: int, x: number, y: number, red: number, green: number, bl
   put_number(c, at + 20, 1.0)
 
 fn shade(color: int, place: int) -> number
-  return number(color / place % 256) / 255.0
+  return number(color // place % 256) / 255.0

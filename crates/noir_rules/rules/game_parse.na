@@ -11,7 +11,9 @@ use game_files
 
 # `calls` has every call, to built-in functions too, in the order they are written.
 # `files` are where they are, from the folder of the first one on, and `homes` has the library of each, or an empty text.
-record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] uses:[Use] files:[text] homes:[text]
+# `older` says which of them are for an older Noira, and `divided` where those divide two ints. Only `game_fix.na` reads such
+# files.
+record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] uses:[Use] files:[text] homes:[text] older:[bool] divided:[Token]
 
 # A field's type is number, whole, bool, text or color. A `whole` field of the engine has `engine` as its name, and still
 # is a number from 0 to 16777216. A `target` has the name of a component, and starts out empty.
@@ -32,21 +34,27 @@ record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 l
 record ParsedGame game:Game mistakes:[Mistake]
 
 fn game_parse(source: text) -> ParsedGame
-  return game_parse_from(source, 0)
+  return game_parse_from(source, 0, false, false)
 
-# `game_files.na` says what `file` does to the lines.
-fn game_parse_from(source: text, file: int) -> ParsedGame
+# `game_files.na` says what `file` does to the lines. `library` is whether the file belongs to one, and `older` whether it
+# can be for an older Noira.
+fn game_parse_from(source: text, file: int, library: bool, older: bool) -> ParsedGame
   let lexed = game_lex(source, file * file_step())
   let game = Game()
   let out = ParsedGame(game=game)
-  let wrong = check_header(lexed.lines, file * file_step())
-  if wrong
-    # It may not be a Noira file at all.
-    if length(lexed.mistakes) > 0 and lexed.mistakes[0].line == wrong.line
-      wrong = lexed.mistakes[0]
-    push(out.mistakes, wrong)
+  let header = header_of(lexed.lines)
+  if header != "" and not (older and is_older_header(header))
+    push(out.mistakes, wrong_first_line(lexed.lines[0], header, library))
     return out
-  let p = Parser(lines=lexed.lines, file=file, rules=number_of_header(lexed.lines))
+  if library
+    let wrong = only_for_programs(lexed.lines)
+    if wrong
+      push(out.mistakes, wrong)
+      return out
+  let p = Parser(lines=lexed.lines, file=file, rules=newest_rules())
+  # The parser usually starts below the first line, which older files have.
+  if header == ""
+    p.line = 0
   let lost = false
   while p.line < length(p.lines)
     p.at = 0
@@ -69,28 +77,69 @@ fn game_parse_from(source: text, file: int) -> ParsedGame
   sorted(out.mistakes)
   return out
 
-# The number after `noira`, once `check_header` found nothing wrong.
-fn number_of_header(lines: [Line]) -> int
-  if lines[0].tokens[1].value == 1073741824
-    return 2
-  return 1
-
-fn check_header(lines: [Line], before: int) -> Mistake?
+# What comes after `noira` in the first line, or an empty text. Files only had such a line before Noira 0.2.3.
+fn header_of(lines: [Line]) -> text
   if length(lines) == 0
-    return Mistake(line=before + 1, col=1, message="this file is empty. Its first line must be `noira 1`.")
-  let first = lines[0]
-  let words = first.tokens
-  let out = Mistake(line=first.line, col=first.col, message="the first line must be `noira 1`.")
-  if length(words) > 0
-    out.col = words[0].col
-  if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "number"
-    return out
-  # The second line is for programs that give memory back. Games do that anyway, but can use the same libraries.
-  if words[1].value == 1065353216 or words[1].value == 1073741824
-    return none
-  let version = text(number_of_bits(words[1].value))
-  out.message = "this file is for Noira " + version + ", but this version only reads `noira 1` and `noira 2`."
-  return out
+    return ""
+  let words = lines[0].tokens
+  if length(words) == 2 and words[0].kind == "word" and words[0].text == "noira" and words[1].kind == "number"
+    return without_dot(words[1].text) + "."
+  return ""
+
+fn is_older_header(header: text) -> bool
+  return header == "1." or header == "2."
+
+fn wrong_first_line(line: Line, header: text, library: bool) -> Mistake
+  let message = "files don't begin with a number any more, so leave out this line."
+  if is_older_header(header) and library
+    message = "this library is for an older Noira. Get a newer version of it, or bring it up to date with `noira fix` and the path of this file."
+  else if is_older_header(header)
+    message = "this file is for an older Noira. `noir fix` brings it up to date: `noir fix GAME`, with the game's folder."
+  return Mistake(line=line.line, col=1, message=message)
+
+# What keeps a library for programs from working in a game: a name that is a word of games, or something that games don't
+# have. This looks at the words alone, because after one of these nothing in the line would make sense.
+fn only_for_programs(lines: [Line]) -> Mistake?
+  for line in lines
+    let words = line.tokens
+    if length(words) > 0 and line.indent == 0 and is_only_in_programs(words[0])
+      return Mistake(line=line.line, col=words[0].col, message="a game can't use this library, because it has " + with_a(words[0].text) + ", and only programs can have one so far.")
+    # In a component, and in one below `spawn`, these are fields. The engine has some that are called `on`.
+    let fields = length(words) > 1 and (words[0].text == "component" and is_big_word(words[1]) or is_big_word(words[0]) and words[1].kind == "word")
+    if not fields
+      for i in 0..length(words)
+        if words[i].kind == "word" and is_name_here(words, i)
+          return Mistake(line=line.line, col=words[i].col, message="a game can't use this library, because it uses `" + words[i].text + "` as a name, and that is a word of games. It has to get another name there.")
+  return none
+
+fn is_only_in_programs(word: Token) -> bool
+  return word.kind == "word" and is_in(["const", "enum", "export", "library", "record"], word.text)
+
+fn with_a(word: text) -> text
+  if word == "enum" or word == "export"
+    return "an `" + word + "`"
+  return "a `" + word + "`"
+
+fn is_big_word(word: Token) -> bool
+  return word.kind == "word" and is_big(word.text)
+
+# Whether a word of games is a name in a library, and doesn't mean what it means in a game.
+fn is_name_here(words: [Token], at: int) -> bool
+  let word = words[at].text
+  # After a dot, it's a field.
+  if not is_in(["all", "component", "on", "spawn", "within"], word) or at > 0 and words[at - 1].text == "."
+    return false
+  if word == "all"
+    return at + 1 == length(words) or not is_big_word(words[at + 1])
+  if word == "component"
+    return at > 0 or length(words) < 2 or not is_big_word(words[1])
+  if word == "spawn"
+    return at + 1 < length(words) or at > 0 and words[at - 1].text != "="
+  if word == "within"
+    # `for a in b near c within 8`
+    return words[0].text != "for" or at < 6
+  # Only the game's own file has `on tick`, and that is another mistake.
+  return at > 0 or length(words) != 2 or not is_in(["start", "tick", "late"], words[1].text)
 
 # Reads a component, an event or a function.
 fn read_item(p: Parser, game: Game)
@@ -118,7 +167,7 @@ fn read_item(p: Parser, game: Game)
       push(game.events, event)
   else if eat(p, "fn")
     let name = game_name(p)
-    if p.rules == 2 and name.text == "copy"
+    if name.text == "copy"
       fail(p, name, "`copy` is a built-in function; pick another name.")
     let rule = Rule(line=start.line, col=start.col, name=name.text)
     game_need(p, "(")
@@ -138,6 +187,8 @@ fn read_item(p: Parser, game: Game)
     rule.last = length(p.calls)
     if not p.mistake
       push(game.functions, rule)
+  else if is_only_in_programs(start)
+    fail(p, start, "games can't have " + with_a(start.text) + ", only programs can so far.")
   else
     fail(p, start, "a line here starts with `component`, `on`, `fn` or `use`" + game_found(p) + ".")
 
@@ -198,7 +249,7 @@ fn game_need(p: Parser, what: text)
     fail(p, peek(p), "expected `" + what + "`" + game_found(p) + ".")
 
 fn is_game_keyword(word: text) -> bool
-  for part in [["all", "and", "break", "component", "continue", "else", "expect", "false", "fn", "for", "if", "in"], ["let", "match", "not", "on", "or", "return", "spawn", "test", "true", "wait", "while", "noira"]]
+  for part in [["all", "and", "break", "component", "continue", "else", "false", "fn", "for", "if", "in"], ["let", "match", "not", "on", "or", "return", "spawn", "true", "while", "within"]]
     if is_in(part, word)
       return true
   return false
@@ -440,8 +491,11 @@ fn game_line(p: Parser, start: Token, out: Stmt, level: int)
     let target = game_expr(p)
     push(out.args, target)
     let kind = target.kind
-    for sign in ["=", "+=", "-=", "*=", "/="]
+    for sign in ["=", "+=", "-=", "*=", "/=", "//="]
+      let place = peek(p)
       if eat(p, sign)
+        out.sign_line = place.line
+        out.sign_col = place.col
         if kind != "name" and kind != "field"
           fail(p, start, "only a name or a field can be set.")
         out.kind = "set"
@@ -475,6 +529,7 @@ fn game_binary(p: Parser, level: int) -> Expr
     return out
   let left = game_binary(p, level + 1)
   for i in 0..max_chain()
+    let place = peek(p)
     let sign = eat_operator(p, level)
     if sign == ""
       return left
@@ -486,6 +541,8 @@ fn game_binary(p: Parser, level: int) -> Expr
       fail(p, peek(p), "this line is too long; split it up with `let`.")
       return left
     let both = new_expr(p, start, sign)
+    both.sign_line = place.line
+    both.sign_col = place.col
     push(both.args, left)
     push(both.args, game_binary(p, level + 1))
     left = both
@@ -573,7 +630,7 @@ fn game_atom(p: Parser) -> Expr
 # What stands between the brackets of a call.
 fn game_call(p: Parser, start: Token, out: Expr) -> Expr
   out.kind = "call"
-  let copies = p.rules == 2 and out.name == "copy"
+  let copies = out.name == "copy"
   if not copies
     push(p.calls, Token(line=start.line, col=start.col, text=out.name))
   while another_item(p, ")", length(out.args))

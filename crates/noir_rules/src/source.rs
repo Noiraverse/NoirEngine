@@ -2,14 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::names;
-
 /// A game's rules as they are on the disk.
 #[derive(Clone, PartialEq)]
 pub struct Source {
     /// Each file with its path from the game's folder, with `/` in it, and
     /// its text. The first is the one that the game plays by.
     pub(crate) files: Vec<(String, String)>,
+    /// The files that had an older name, which is the second one here.
+    pub(crate) renamed: Vec<(String, String)>,
+    /// Whether they can be for an older Noira.
+    pub(crate) older: bool,
 }
 
 impl Source {
@@ -20,6 +22,31 @@ impl Source {
     /// Noira decides which file a `use` means. This takes every file that it
     /// could be, because Noira only says which it was when all are right.
     pub fn read(dir: &Path, file: &str, looked: &mut Vec<PathBuf>) -> Result<Source, String> {
+        Source::read_with(dir, file, looked, &[".na"])
+    }
+
+    /// The same for `noir fix`. The files can be for an older Noira and end in
+    /// `.noi` or `.noira`, and are called `.na` here.
+    pub fn read_older(dir: &Path, file: &str) -> Result<Source, String> {
+        let mut source = Source::read_with(dir, file, &mut vec![], &[".na", ".noi", ".noira"])?;
+        source.older = true;
+        for (name, _) in &mut source.files {
+            if let Some((stem, "noi" | "noira")) = name.rsplit_once('.') {
+                let new = format!("{stem}.na");
+                source
+                    .renamed
+                    .push((new.clone(), std::mem::replace(name, new)));
+            }
+        }
+        Ok(source)
+    }
+
+    fn read_with(
+        dir: &Path,
+        file: &str,
+        looked: &mut Vec<PathBuf>,
+        endings: &[&str],
+    ) -> Result<Source, String> {
         let read = |name: &str| {
             let path = dir.join(name);
             std::fs::read_to_string(&path)
@@ -33,26 +60,36 @@ impl Source {
             let folder = from.rfind('/').map_or("", |i| &from[..=i]);
             let mut places = vec![];
             for name in used(text) {
-                for ending in names().filter_map(|n| Some(n.strip_prefix("main")?.to_string())) {
-                    places.push(format!("{folder}{name}{ending}"));
-                    places.push(format!("libraries/{name}{ending}"));
-                    places.push(format!("libraries/{name}/{name}{ending}"));
-                }
+                places.push(format!("{folder}{name}"));
+                places.push(format!("libraries/{name}"));
+                places.push(format!("libraries/{name}/{name}"));
             }
             for place in places {
-                if seen.contains(&place) {
-                    continue;
+                // One with a newer name takes the place of the others.
+                for ending in endings {
+                    let name = format!("{place}{ending}");
+                    if seen.contains(&name) {
+                        break;
+                    }
+                    let path = dir.join(&name);
+                    let there = path.is_file();
+                    if there {
+                        files.push((name.clone(), read(&name)?));
+                    }
+                    looked.push(path);
+                    seen.push(name);
+                    if there {
+                        break;
+                    }
                 }
-                let path = dir.join(&place);
-                if path.is_file() {
-                    files.push((place.clone(), read(&place)?));
-                }
-                looked.push(path);
-                seen.push(place);
             }
             at += 1;
         }
-        Ok(Source { files })
+        Ok(Source {
+            files,
+            renamed: vec![],
+            older: false,
+        })
     }
 
     /// What messages call the first file.
@@ -103,19 +140,13 @@ mod tests {
         let files = [
             (
                 "main.na",
-                "noira 1\nuse hud # the score\nuse patrol\nuse gone\nuse noirengine\n# use no\n",
+                "use hud # the score\nuse patrol\nuse gone\nuse noirengine\n# use no\n",
             ),
-            ("hud.na", "noira 1\nuse main\n"),
-            ("no.na", "noira 1\n"),
-            (
-                "libraries/patrol/patrol.na",
-                "noira 1\nuse steps\nuse math\n",
-            ),
-            (
-                "libraries/patrol/steps.na",
-                "noira 1\nfn a()\n  say(\"b\")\n",
-            ),
-            ("libraries/math.noi", "noira 1\nuse ../secret\n"),
+            ("hud.na", "use main\n"),
+            ("no.na", "\n"),
+            ("libraries/patrol/patrol.na", "use steps\nuse math\n"),
+            ("libraries/patrol/steps.na", "fn a()\n  say(\"b\")\n"),
+            ("libraries/math.na", "use ../secret\n"),
         ];
         for (name, text) in files {
             let path = dir.join(name);
@@ -134,7 +165,7 @@ mod tests {
         assert_eq!(source.texts(), ["b"]);
         for name in [
             "gone.na",
-            "libraries/gone.noi",
+            "libraries/gone.na",
             "libraries/gone/gone.na",
             "hud.na",
         ] {

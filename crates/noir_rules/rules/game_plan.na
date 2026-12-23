@@ -408,7 +408,7 @@ fn see(p: Planner, f: Facts, e: Expr)
   else
     see_all(p, f, e.args)
     # shortcut: so does a change of a `whole` field with whole numbers, which can't stop the game anymore.
-    if kind == "%" and is_whole_math(writer(p), e.args)
+    if (kind == "%" or kind == "//") and is_whole_math(writer(p), e.args)
       f.stops = true
 
 # A thing counts as true while it is in the game.

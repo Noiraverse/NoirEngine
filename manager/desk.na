@@ -1,4 +1,3 @@
-noira 2
 # The project manager in its window.
 use noice
 use manager
@@ -128,5 +127,5 @@ fn file_link(path: text) -> text
     if small_letter(c) >= 97 and small_letter(c) <= 122 or c >= 45 and c <= 58 or c == 95
       out += slice(path, i, i + 1)
     else
-      out += "%" + slice(digits, c / 16, c / 16 + 1) + slice(digits, c % 16, c % 16 + 1)
+      out += "%" + slice(digits, c // 16, c // 16 + 1) + slice(digits, c % 16, c % 16 + 1)
   return out

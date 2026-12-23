@@ -1,4 +1,3 @@
-noira 1
 # Loop: a kart racer. Drive three laps of a square track, passing its four gates in order. The track is in
 # main.scene: each `Gate` has an `order`, and the last one is the finish line. Off the road the kart slows
 # to a crawl, and far off it goes back to the last gate it passed.

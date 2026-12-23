@@ -1,4 +1,3 @@
-noira 2
 # Tests of the project manager without a window, for the released Noira. `tests.exe FOLDER/` needs an empty folder.
 use manager
 

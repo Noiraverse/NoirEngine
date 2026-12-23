@@ -13,6 +13,8 @@ This is the short version. Everything here is checked by tests in the repository
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
+| `noir check [GAME] [--speed]` | Lists the mistakes in a game's rules and scene without playing it. `--speed` also says how each loop runs. |
+| `noir fix [GAME]` | Brings the Noira files of a game from before 0.0.224 up to date and lists what it changed ([more](noira.md#games-from-before-00224)). |
 | `noir projects` | Opens a window for people, with their games in a list, to make, import, run and remove them ([more](../manager/README.md)). Only tested on Windows. On Linux it needs SDL 3.4 or later from the system. |
 | `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
 | `noir exam` | Prints the scorecard. |

@@ -1,4 +1,3 @@
-noira 1
 # Looks for mistakes in the fast loops of games, which Noira's compiler has a large part in, with random games.
 #
 #   random GAMES FOLDER COUNT SEED
@@ -16,15 +15,15 @@ record Loop own="" part="" numbers:[text] wholes:[text] flags:[text] outside:[te
 fn main()
   let words = args()
   if length(words) == 4 and words[0] == "plain"
-    plain_compiler(words[1], words[2], words[3])
+    try plain_compiler(words[1], words[2], words[3])
     return
   if length(words) != 4
     print_error("usage: random GAMES FOLDER COUNT SEED")
     print_error("       random plain NOIRA SOURCE FOLDER")
     exit(2)
   let folder = words[1]
-  make_folder(folder)
-  let games = recorded_games(16)
+  try make_folder(folder)
+  let games = try recorded_games(16)
   let dice = Dice(state=number_of(words[3]) % 2147483646 + 1)
   let hash = first_hash()
   let count = 0
@@ -39,17 +38,17 @@ fn main()
     let source = changed(dice, game.source)
     if roll(dice, 3) > 0
       source = with_loops(dice, source)
-    write_file(folder + "/main.na", guarded(source))
-    write_file(folder + "/main.scene", game.scene)
-    write_file(folder + "/exam.replay", game.replay)
-    let said = ran(folder, words[0], ["build", "main.na", "--out", "game.exe"])
+    try write_file(folder + "/main.na", guarded(source))
+    try write_file(folder + "/main.scene", game.scene)
+    try write_file(folder + "/exam.replay", game.replay)
+    let said = try ran(folder, words[0], ["build", "main.na", "--out", "game.exe"])
     if not begins(said, "exit 0")
       refused += 1
       if refused > 1000 + count * 20
         print_error("nearly every game is refused:\n" + said)
         exit(1)
       continue
-    let plays = ran(folder, folder + "/game.exe", ["--replay", "exam.replay", "--frames", game.frames, "--hashes"])
+    let plays = try ran(folder, folder + "/game.exe", ["--replay", "exam.replay", "--frames", game.frames, "--hashes"])
     if not begins(plays, "exit 0")
       stopped += 1
     hash = more_hash(hash, plays)
@@ -59,21 +58,21 @@ fn main()
   print("seed " + words[3] + ", " + text(count) + " games, " + text(stopped) + " stopped, " + text(refused) + " refused, " + text(hash))
 
 # What a program says, with its exit code in front.
-fn ran(folder: text, program: text, words: [text]) -> text
+fn ran(folder: text, program: text, words: [text]) -> text or mistake
   let code = exit_code(start(program, words, folder, folder + "/said.txt"))
-  return "exit " + text(code) + "\n" + read_file(folder + "/said.txt")
+  return "exit " + text(code) + "\n" + try read_file(folder + "/said.txt")
 
 # Builds a compiler whose games have no fast searches and loops, only the plain ones that browsers use for that. SOURCE is
 # Noira's repository in the same version.
-fn plain_compiler(compiler: text, source: text, to: text)
-  make_folder(to)
-  copy_with_uses(source + "/compiler", "main.na", to, [])
+fn plain_compiler(compiler: text, source: text, to: text) or mistake
+  try make_folder(to)
+  try copy_with_uses(source + "/compiler", "main.na", to, [])
   let line = "  add_runtime(program, runtime, \"runtime.na\", embed(\"runtime.na\"))\n"
-  let right = replaced(to + "/x64.na", line, line + "  add_runtime(program, runtime, \"web_lanes.na\", embed(\"web_lanes.na\"))\n")
-  right = replaced(to + "/web_lanes.na", "fn plain_wide_ready() -> bool\n  return true\n", "fn plain_wide_ready() -> bool\n  return false\n") and right
+  let right = try replaced(to + "/x64.na", line, line + "  add_runtime(program, runtime, \"web_lanes.na\", embed(\"web_lanes.na\"))\n")
+  right = try replaced(to + "/web_lanes.na", "fn plain_wide_ready() -> bool\n  return true\n", "fn plain_wide_ready() -> bool\n  return false\n") and right
   # This one works on 8 numbers at once, also in browsers. When it counts nothing, `near_places` does it.
-  right = replaced(to + "/web_lanes.na", "  if sizes[1] != to or from >= to\n    return from\n", "  if sizes[1] != to or from >= to or wide > 0\n    return from\n") and right
-  right = replaced(to + "/linux_arm64.na", "fn plain_wide_ready()", "fn arm_wide_ready()") and right
+  right = try replaced(to + "/web_lanes.na", "  if sizes[1] != to or from >= to\n    return from\n", "  if sizes[1] != to or from >= to or wide > 0\n    return from\n") and right
+  right = try replaced(to + "/linux_arm64.na", "fn plain_wide_ready()", "fn arm_wide_ready()") and right
   if not right
     print_error("The lines that make a plain compiler changed, so change them in random.na too.")
     exit(1)
@@ -81,10 +80,10 @@ fn plain_compiler(compiler: text, source: text, to: text)
     exit(1)
 
 # The games that `tests/all/random_games.out` starts with, before the ones that were changed.
-fn recorded_games(count: int) -> [Game]
+fn recorded_games(count: int) -> [Game] or mistake
   let out: [Game] = []
   let game = Game()
-  let lines = lines_of(read_file("tests/all/random_games.out"))
+  let lines = lines_of(try read_file("tests/all/random_games.out"))
   let i = 0
   while length(out) < count
     let line = lines[i]
@@ -106,7 +105,7 @@ fn recorded_games(count: int) -> [Game]
       for j in 0..length(words)
         if words[j] == "--frames"
           game.frames = words[j + 1]
-      push(out, game)
+      push(out, copy(game))
   return out
 
 # A change can make a game grow without end. This stops it with a mistake, after the same frame everywhere.
@@ -121,7 +120,7 @@ fn guarded(source: text) -> text
 # Changes a few lines. Many results are refused.
 fn changed(dice: Dice, source: text) -> text
   let numbers = ["0", "1", "2", "3", "0.5", "-1", "1.5", "7", "100"]
-  let swaps = [" + ", " - ", " - ", " * ", " * ", " / ", " / ", " % ", " < ", " >= ", " > ", " <= ", " == ", " != ", " and ", " or ", " += ", " -= ", "min(", "max(", "sin(", "sqrt(", "floor(", "abs(", "continue", "break", "if ", "if not "]
+  let swaps = [" + ", " - ", " - ", " * ", " * ", " / ", " // ", " % ", " < ", " >= ", " > ", " <= ", " == ", " != ", " and ", " or ", " += ", " -= ", "min(", "max(", "sin(", "sqrt(", "floor(", "abs(", "continue", "break", "if ", "if not "]
   let lines = lines_of(source)
   for turn in 0..roll(dice, 4) + 1
     let at = 1 + roll(dice, length(lines) - 1)
@@ -258,7 +257,7 @@ fn number_of_loop(dice: Dice, l: Loop, depth: int) -> text
   let a = number_of_loop(dice, l, depth + 1)
   let b = number_of_loop(dice, l, depth + 1)
   if what < 9
-    return "(" + a + one_of(dice, [" + ", " - ", " * ", " / "]) + b + ")"
+    return "(" + a + one_of(dice, [" + ", " - ", " * ", " / ", " // ", " % "]) + b + ")"
   if what == 9
     return one_of(dice, ["abs(", "floor(", "round(", "sqrt(", "sin(", "sign("]) + a + ")"
   if what == 10
@@ -362,13 +361,13 @@ fn words_of(line: text) -> [text]
 fn begins(what: text, start: text) -> bool
   return length(what) >= length(start) and slice(what, 0, length(start)) == start
 
-fn make_folder(folder: text)
+fn make_folder(folder: text) or mistake
   if exists(folder)
     return
   if on_windows()
-    run("cmd", ["/c", "mkdir", with_backslashes(folder)])
+    try run("cmd", ["/c", "mkdir", with_backslashes(folder)])
   else
-    run("mkdir", ["-p", folder])
+    try run("mkdir", ["-p", folder])
 
 fn on_windows() -> bool
   # Linux has the first, and what loads every program on a Mac is the second.
@@ -385,19 +384,19 @@ fn with_backslashes(path: text) -> text
   return from_bytes(out)
 
 # Copies a file, and those that it needs with `use` or `embed`.
-fn copy_with_uses(from: text, name: text, to: text, done: [text])
+fn copy_with_uses(from: text, name: text, to: text, done: [text]) or mistake
   for other in done
     if other == to + "/" + name
       return
   push(done, to + "/" + name)
-  let source = read_file(from + "/" + name)
-  write_file(to + "/" + name, source)
+  let source = try read_file(from + "/" + name)
+  try write_file(to + "/" + name, source)
   for line in lines_of(source)
     if begins(line, "use ")
-      copy_with_uses(from, slice(line, 4, length(line)) + ".na", to, done)
+      try copy_with_uses(from, slice(line, 4, length(line)) + ".na", to, done)
     let parts = split_at(line, "embed(\"")
     for i in 1..length(parts)
-      copy_with_uses(from, split_at(parts[i], "\"")[0], to, done)
+      try copy_with_uses(from, split_at(parts[i], "\"")[0], to, done)
 
 fn split_at(what: text, mark: text) -> [text]
   let out: [text] = []
@@ -414,9 +413,9 @@ fn split_at(what: text, mark: text) -> [text]
   return out
 
 # Puts something else in the place of the one place where a file has this.
-fn replaced(file: text, old: text, new: text) -> bool
-  let parts = split_at(read_file(file), old)
+fn replaced(file: text, old: text, new: text) -> bool or mistake
+  let parts = split_at(try read_file(file), old)
   if length(parts) != 2
     return false
-  write_file(file, join(parts, new))
+  try write_file(file, join(parts, new))
   return true

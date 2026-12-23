@@ -1,4 +1,3 @@
-noira 2
 # NoirEngine's project manager, which `noir projects` builds and opens. `projects.exe FOLDER/ NOIR VERSION` keeps its list
 # in that folder, or in the usual one when it is "", and uses that `noir`.
 use desk

@@ -1,7 +1,7 @@
 //! Rules that Noira's compiler has just turned into a library, for `noir run`
 //! and for exporting a game.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use noir_core::World;
 use noir_core::fields::{FieldData, Schema};
@@ -147,6 +147,48 @@ pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
     ))
 }
 
+fn parts(source: &Source, registry: &Registry, world: &World, others: &[World]) -> compiler::Parts {
+    let others: Vec<_> = others.iter().flat_map(|w| things(registry, w)).collect();
+    compiler::Parts {
+        source: source.clone(),
+        engine: engine_components(registry),
+        scene: compiler::scene(&things(registry, world), true),
+        others: compiler::scene(&others, false),
+    }
+}
+
+/// Brings the rules in `source`, which come from the game folder `dir` and
+/// [`Source::read_older`], up to date there. It takes the same as [`install`].
+/// Gives back what changed, as lines to print. Libraries stay as they are.
+pub fn fix(
+    dir: &Path,
+    source: &Source,
+    registry: &Registry,
+    world: &World,
+    others: &[World],
+) -> Result<String, String> {
+    let parts = parts(source, registry, world, others);
+    let (mut said, files) = compiler::fix(&compiler::path()?, &parts)?;
+    for ((name, old), (_, new)) in source.files.iter().zip(files) {
+        if name.starts_with("libraries/") {
+            continue;
+        }
+        let path = dir.join(name);
+        let before = source.renamed.iter().find(|(now, _)| now == name);
+        if *old != new || before.is_some() {
+            std::fs::write(&path, new)
+                .map_err(|e| format!("cannot write `{}`: {e}.", path.display()))?;
+        }
+        if let Some((_, before)) = before {
+            let gone = dir.join(before);
+            std::fs::remove_file(&gone)
+                .map_err(|e| format!("cannot delete `{}`: {e}.", gone.display()))?;
+            said += &format!("{before} is called {name} now.\n");
+        }
+    }
+    Ok(said)
+}
+
 /// Checks the rules in `source` against `world`, a scene
 /// just loaded with `registry`, and makes it play by them. `others` are worlds
 /// of the game's other scenes, its levels and prefabs. The error lists every
@@ -157,13 +199,7 @@ pub fn install(
     world: &mut World,
     others: &[World],
 ) -> Result<(), String> {
-    let others: Vec<_> = others.iter().flat_map(|w| things(&registry, w)).collect();
-    let parts = compiler::Parts {
-        source: source.clone(),
-        engine: format!("noira 1\n{}", engine_components(&registry)),
-        scene: compiler::scene(&things(&registry, world), true),
-        others: compiler::scene(&others, false),
-    };
+    let parts = parts(source, &registry, world, others);
     let compiler = compiler::path()?;
     let made = compiler::build(&compiler, &parts)?;
     let texts = source.texts();

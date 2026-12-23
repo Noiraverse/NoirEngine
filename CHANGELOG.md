@@ -2,6 +2,17 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.224
+
+- NoirEngine uses Noira 0.2.5. A game with a `noi.txt` has to name that version there.
+- Games from before need a few changes, and `noir fix GAME` makes them. [The docs](docs/noira.md#games-from-before-00224) say what it does. Until then, `noir` names the file and says how to convert it.
+- The first line `noira 1` or `noira 2` is gone. Games start right with the rules.
+- `//` divides and rounds down, so `7 // 2` is 3. `/` always keeps the part after the dot, also between two `int`.
+- `%` rounds down below zero, as in Python: `-7 % 3` is 2, and it was -1. That makes wrapping around the screen one line. In 1,000 random games, this was the only thing that changed how one plays.
+- `expect`, `test` and `wait` can be names. When a game can't use a library because of a name in it, the message says which one.
+- Rules are only read from `.na` files. `noir fix` renames `main.noi` and `main.noira`.
+- The project manager is written in the new Noira, too.
+
 ## v0.0.223
 
 - GitHub only runs the quick checks after a push: format, Clippy and the tests. The exam, the release build, the project manager in a window and the web test run every Monday and by hand. All but the web test also run for pull requests.

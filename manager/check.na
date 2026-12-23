@@ -1,4 +1,3 @@
-noira 2
 # Works the project manager in a hidden window as a person would, with events that go through SDL3, and says what came of
 # it. `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
 use desk
@@ -209,7 +208,7 @@ fn type_text(window: noice.Window, what: text)
 fn put_address(e: bytes, place: int, what: text)
   let at = sdl_strdup(what)
   put_int32(e, place, at % 4294967296)
-  put_int32(e, place + 4, at / 4294967296)
+  put_int32(e, place + 4, at // 4294967296)
 
 fn drop(window: noice.Window, file: text)
   let e = new_event(window, 4096)

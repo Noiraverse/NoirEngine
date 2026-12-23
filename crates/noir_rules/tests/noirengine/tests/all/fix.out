@@ -1,0 +1,80 @@
+@ main.scene
+|noir-scene 1
+|[out]
+|Counter value=0
+@ libraries/theirs.na
+|noira 1
+|fn half(n: int) -> int
+|  return n / 2
+@ hud.na
+|# What the player sees.
+|
+|noira 2
+|
+|
+|fn shown(e: int, items: [int]) -> int
+|  let b = "é / 2" == "/" # no / here
+|  let left = 9
+|  left /= 2
+|  return e / 2 + items[e / 3 / 2] - left % e
+|fn part(e: int) -> number
+|  return number(e) / 2 + 3.0 / 2
+@ main.na
+|noira 1
+|use hud
+|use theirs
+|component Bag n:whole=7
+|on tick
+|  let a = 7 / 2
+|  out.value = shown(4, [1, 2]) + theirs.half(7) + a
+|  let b = (out.value - 9) % 4
+|  let c = frame() % 4
+|  out.value /= 2
+$ noira fix main.na
+main.na: without its first line, `noira 1`
+hud.na: without its first line, `noira 2`
+hud.na:7: left //= 2
+hud.na:8: return e // 2 + items[e // 3 // 2] - left % e
+4 lines changed.
+`//` and `%` round down now, so `-7 // 2` is -4 and `-7 % 3` is 2. They gave -3 and -1. Look at these if the left side can be below 0:
+main.na:7: let b = (out.value - 9) % 4
+hud.na:7: left //= 2
+hud.na:8: return e // 2 + items[e // 3 // 2] - left % e
+exit 0
+$ noira show main.na
+use hud
+use theirs
+component Bag n:whole=7
+on tick
+  let a = 7 / 2
+  out.value = shown(4, [1, 2]) + theirs.half(7) + a
+  let b = (out.value - 9) % 4
+  let c = frame() % 4
+  out.value /= 2
+
+exit 0
+$ noira show hud.na
+# What the player sees.
+
+
+fn shown(e: int, items: [int]) -> int
+  let b = "é / 2" == "/" # no / here
+  let left = 9
+  left //= 2
+  return e // 2 + items[e // 3 // 2] - left % e
+fn part(e: int) -> number
+  return number(e) / 2 + 3.0 / 2
+
+exit 0
+$ noira show libraries/theirs.na
+noira 1
+fn half(n: int) -> int
+  return n / 2
+
+exit 0
+$ noira fix main.na
+0 lines changed.
+exit 0
+$ noira check main.na
+libraries/theirs.na:1:1: this library is for an older Noira. Get a newer version of it, or bring it up to date with `noira fix` and the path of this file.
+exit 1

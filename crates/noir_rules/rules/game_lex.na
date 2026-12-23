@@ -79,7 +79,7 @@ fn broken_indent(raw: text) -> int
     else
       spaces += 1
     at += space_size(raw, at)
-  return tabs + (spaces + 1) / 2
+  return tabs + (spaces + 1) // 2
 
 fn starts_at(what: text, at: int, bytes: [int]) -> bool
   if at + length(bytes) > length(what)
@@ -316,7 +316,7 @@ fn halve(n: Decimal)
     if i == 0 and now < 2
       n.point -= 1
     else
-      push(out, now / 2)
+      push(out, now // 2)
   if rest == 1
     push(out, 5)
   n.digits = out
@@ -335,7 +335,7 @@ fn double_decimal(n: Decimal)
     let at = length(out) - 1 - i
     let now = out[at] * 2 + rest
     out[at] = now % 10
-    rest = now / 10
+    rest = now // 10
   if first == 1
     out[0] = rest
   n.digits = out

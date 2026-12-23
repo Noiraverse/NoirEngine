@@ -5,7 +5,7 @@
 |[b]
 |Enemy hq=1
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -19,7 +19,7 @@ exit 1
 |[b]
 |Enemy hp=lots
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -33,7 +33,7 @@ exit 1
 |[b]
 |Enemy n=1.5
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -47,7 +47,7 @@ exit 1
 |[b]
 |Enemy target=b
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -61,7 +61,7 @@ exit 1
 |[b]
 |Sprite color=red
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -76,7 +76,7 @@ exit 1
 |Enemy
 |Enemy
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -90,7 +90,7 @@ exit 1
 |[b]
 |[a]
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -104,7 +104,7 @@ exit 1
 |[b]
 |Text text="a
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return
@@ -118,7 +118,7 @@ exit 1
 |[b]
 |Enemy 5
 @ main.na
-|noira 1
+|
 |component Enemy hp=3 n:whole=1 target:Position
 |on tick
 |  return

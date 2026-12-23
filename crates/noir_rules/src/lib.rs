@@ -54,20 +54,19 @@ enum Event {
     Late,
 }
 
-/// The names they can have. The first one there is what the game plays by.
-pub fn names() -> impl Iterator<Item = String> {
-    ["na", "noi", "noira"]
-        .map(|e| format!("main.{e}"))
-        .into_iter()
+/// The file with rules in the game folder `dir`, if it has one.
+pub fn find(dir: &Path) -> Option<PathBuf> {
+    Some(dir.join(FILE)).filter(|f| f.is_file())
 }
 
-/// The files with rules in the game folder `dir`. The game plays by the
-/// first, and passes over any others.
-pub fn find(dir: &Path) -> Vec<PathBuf> {
-    names()
-        .map(|f| dir.join(f))
-        .filter(|f| f.is_file())
-        .collect()
+/// The names that rules could have before v0.0.224. `noir fix` renames them.
+pub const OLDER_FILES: [&str; 2] = ["main.noi", "main.noira"];
+
+/// The rules in the game folder `dir`, if only a file with an older name has
+/// them.
+pub fn find_older(dir: &Path) -> Option<PathBuf> {
+    let mut files = OLDER_FILES.iter().map(|f| dir.join(f));
+    files.find(|f| find(dir).is_none() && f.is_file())
 }
 
 /// Noira's own compiler, which is downloaded if it isn't there yet.
@@ -84,13 +83,32 @@ pub fn download(path: &Path, sha: &str, url: &str) -> Result<(), String> {
 }
 
 /// What to tell someone who plays or exports `path`, a game folder or a file
+/// in one, if its Noira file still has an older name.
+pub fn older_name(path: &Path) -> Option<String> {
+    let dir = match path.is_dir() {
+        true => path,
+        false => path.parent()?,
+    };
+    let file = find_older(dir)?;
+    let dir = match dir.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => dir,
+    };
+    Some(format!(
+        "`{}` is for an older NoirEngine, and the rules of a game are in `{FILE}` now. `noir fix {}` brings it up to date.",
+        file.display(),
+        dir.display()
+    ))
+}
+
+/// What to tell someone who plays or exports `path`, a game folder or a file
 /// in one, if its Noira file is a program that runs once and not a game.
 pub fn not_a_game(path: &Path) -> Option<String> {
     let dir = match path.is_dir() {
         true => path,
         false => path.parent()?,
     };
-    let rules = find(dir).into_iter().next();
+    let rules = find(dir).or_else(|| find_older(dir));
     let file = [Some(path.to_path_buf()), rules]
         .into_iter()
         .flatten()

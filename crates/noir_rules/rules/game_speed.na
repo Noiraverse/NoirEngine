@@ -63,9 +63,9 @@ fn slow_value(w: GameWriter, e: Expr) -> text
     return "`" + e.name + "` works for one thing at a time."
   if e.kind == "field"
     return "`" + e.name + "` can only be read for one thing at a time here."
-  if is_in(["%", "index", "list", "text"], e.kind)
-    let names = ["`%`", "looking something up in a list", "a list", "a text"]
-    let kinds = ["%", "index", "list", "text"]
+  if is_in(["%", "//", "index", "list", "text"], e.kind)
+    let names = ["`%`", "`//` between whole numbers", "looking something up in a list", "a list", "a text"]
+    let kinds = ["%", "//", "index", "list", "text"]
     for i in 0..length(kinds)
       if kinds[i] == e.kind
         return names[i] + " works for one thing at a time."

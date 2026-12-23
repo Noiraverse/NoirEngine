@@ -1,4 +1,3 @@
-noira 1
 # Climb: a one-screen platformer. Run and jump up the platforms to the flag. The level is in main.scene:
 # `Solid` boxes stop you, `Spike` boxes send you back to the start, and touching the `Goal` wins.
 # Jumps forgive a press up to 6 frames too late (after a ledge) or too early (before landing).

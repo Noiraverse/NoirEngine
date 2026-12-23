@@ -1,2 +1,2 @@
-noira 0.1.76
-  windows 043839339c83543171c1fb5e48b95afb533eb3dfabbfe9838eb1eeb20f0a7270
+noira 0.2.5
+  windows bf19b601a7bb7340e6989b0b4a05d53e1e674fa1c3d3e2fbdaac6e2fa9cf72fd

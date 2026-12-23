@@ -1,4 +1,3 @@
-noira 1
 # Boxes that come from the engine's `Collider`. It wins over the Sprite, and a ball counts as its square.
 component Ball hits=0
 component Brick n=0

@@ -19,6 +19,10 @@ fn file_step() -> int
   return 1000000
 
 fn load_game(path: text) -> GameFiles
+  return load_any_game(path, false)
+
+# `older` is whether its files can be for an older Noira.
+fn load_any_game(path: text, older: bool) -> GameFiles
   let program = Program(folder=folder_of(path), homes=[""], fronts=[0])
   let files = Loaded(program=program, paths=[path])
   let game = Game()
@@ -29,12 +33,15 @@ fn load_game(path: text) -> GameFiles
     let file = files.paths[i]
     push(program.files, slice(file, length(program.folder), length(file)))
     if exists(file)
-      let parsed = game_parse_from(read_file(file), i)
+      let source = read_file(file)
+      let parsed = game_parse_from(source, i, program.homes[i] != "", older)
+      push(game.older, header_of(game_lex(source, 0).lines) != "")
       for m in parsed.mistakes
         push(out.mistakes, m)
       if parsed.game
         add_file(program, files, parsed.game, game, out.mistakes, i)
     else
+      push(game.older, false)
       for u in program.uses
         if asked_by(files, u) == file
           push(out.mistakes, Mistake(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
@@ -84,12 +91,12 @@ fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [
 fn settle_game(program: Program, game: Game) -> [Mistake]
   let n = Names(program=program, known=game_builtins())
   for f in game.functions
-    f.name = full_name(program, f.line / file_step(), f.name)
-    push(program.functions, Function(file=f.line / file_step(), name=f.name))
+    f.name = full_name(program, f.line // file_step(), f.name)
+    push(program.functions, Function(file=f.line // file_step(), name=f.name))
   # A game can have its own `clamp`, but a library that says `clamp` means the one of Noira.
   let theirs: [text] = []
   for call in game.calls
-    let file = call.line / file_step()
+    let file = call.line // file_step()
     call.text = name_of_call(n, file, call.line, call.col, call.text)
     if program.homes[file] != "" and short_name(call.text) == call.text
       push(theirs, call.text)

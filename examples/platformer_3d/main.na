@@ -1,4 +1,3 @@
-noira 1
 # Block Hop: a 3D platformer. Hop across floating blocks to the gold one. The level is in main.scene: every
 # `Block` is a solid cube with sides of `scale`, and landing on the `Goal` wins. Falling sends you back.
 # Jumps forgive a press up to 6 frames too late (after a ledge) or too early (before landing).

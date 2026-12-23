@@ -68,7 +68,7 @@ fn slot_for(w: World, thing: int, pool: int) -> int
     let start = length(w.things)
     if length(s.blocks) > 0
       start = pop(s.blocks)
-      s.pools[start / 64] = pool
+      s.pools[start // 64] = pool
     else
       push(s.pools, pool)
       for i in 0..64
@@ -94,7 +94,7 @@ fn empty_slot(w: World, slot: int)
     push(s.gone, slot)
   else
     # `tidy` still has those of pool 0 in its list.
-    let pool = s.pools[slot / 64]
+    let pool = s.pools[slot // 64]
     if pool != 0
       push(s.spare[pool], slot)
 
@@ -173,13 +173,13 @@ fn next_slots(w: World, kind: int, from: int) -> int
   let s = w.store[0]
   let pools = s.pools
   let end = length(pools)
-  let at = from / 64
+  let at = from // 64
   if at * 64 < s.room
     # The ones in the squares are at the front, but after a search others can be in between.
     if at == 0 and s.ways[kind] and s.kept > 0
-      w.count = (s.kept + 63) / 64 * 64
+      w.count = (s.kept + 63) // 64 * 64
       return 0
-    at = s.room / 64
+    at = s.room // 64
   let bit = shift_left(1, kind)
   let masks = s.masks
   while at < end and bit_and(masks[trusted(pools[trusted(at)])], bit) == 0
@@ -308,7 +308,7 @@ fn more_room(w: World) -> int
   let need = s.kept - length(s.gone) + length(s.fresh)
   if need + 8 <= s.room
     return 0
-  return (need + need / 2 + 71) / 64 * 64 - s.room
+  return (need + need // 2 + 71) // 64 * 64 - s.room
 
 fn moved_room(w: World, by: int)
   w.aims += 1
@@ -322,12 +322,12 @@ fn moved_room(w: World, by: int)
     for slot in room..room + by
       has[slot] = false
   let pools = length(s.pools)
-  for i in 0..by / 64
+  for i in 0..by // 64
     push(s.pools, 0)
   let at = pools
-  while at > room / 64
+  while at > room // 64
     at -= 1
-    s.pools[at + by / 64] = s.pools[at]
+    s.pools[at + by // 64] = s.pools[at]
   for list in s.spare
     for i in 0..length(list)
       list[i] += by
@@ -381,7 +381,7 @@ fn find_moves(w: World, far: number)
     if w.has[s.kind][slot] and w.has[w.position][slot]
       s.fresh[count] = slot
       count += 1
-    else if s.pools[slot / 64] == 0
+    else if s.pools[slot // 64] == 0
       push(s.spare[0], slot)
   while length(s.fresh) > count
     pop(s.fresh)
@@ -419,7 +419,7 @@ fn find_moves(w: World, far: number)
   clear_list(s.seg_to)
   clear_list(s.seg_long)
   clear_list(s.put_at)
-  if whole or count > n / 4
+  if whole or count > n // 4
     sort_all(w, count)
     return
   for slot in s.gone
@@ -709,14 +709,14 @@ fn end_tidy(w: World)
     w.things[slot] = 0
   for slot in s.fresh
     w.things[slot] = 0
-    push(s.spare[s.pools[slot / 64]], slot)
+    push(s.spare[s.pools[slot // 64]], slot)
   clear_list(s.fresh)
   clear_list(s.gone)
   if length(s.spare[0]) > 128
     # Everything in this pool has left it, so others can have the room. The first of them come first.
     clear_list(s.spare[0])
     let block = length(s.pools)
-    while block > s.room / 64
+    while block > s.room // 64
       block -= 1
       if s.pools[block] == 0
         s.pools[block] = 2

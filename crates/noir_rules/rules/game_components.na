@@ -5,7 +5,7 @@ use game_files
 
 # When the game has several files, each is a line with where it is, from the folder of the first on. Each component is a line with its name, and each of its fields a line below that: its name, its type and what it starts
 # as. A number is given as its bits, so that none of it is lost, and a color as red, green, blue and alpha in one number.
-fn say_components(path: text)
+fn say_components(path: text, older: bool)
   if not exists(path)
     print_error("can't read " + path)
     exit(2)
@@ -13,7 +13,7 @@ fn say_components(path: text)
   if not is_game(path)
     push(read.mistakes, path + ":1:1: this is a program and not a game, because it has `fn main()` or `export fn`.")
   else
-    let parsed = load_game(path)
+    let parsed = load_any_game(path, older)
     for m in parsed.mistakes
       push(read.mistakes, said_in(parsed.paths, m))
     let game = parsed.game

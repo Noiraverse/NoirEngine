@@ -380,7 +380,7 @@ fn whole_value(n: Wholes, e: Expr) -> WholeValue
     if is_whole_call(e.name)
       return WholeValue(state=math_state(n, parts, e.args))
     return WholeValue(state=2)
-  if is_in(["+", "-", "*", "%"], kind)
+  if is_in(["+", "-", "*", "//", "%"], kind)
     return WholeValue(state=math_state(n, parts, e.args))
   if is_in(["==", "!=", "<", "<=", ">", ">="], kind)
     math_state(n, parts, e.args)

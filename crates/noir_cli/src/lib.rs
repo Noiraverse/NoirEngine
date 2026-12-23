@@ -63,6 +63,7 @@ const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME [--noira]
        noir check [GAME] [--speed]
+       noir fix [GAME]
        noir export GAME [--web | --android] [--out DIR]
        noir projects
        noir mcp
@@ -75,6 +76,8 @@ Commands:
   check  List the mistakes in GAME, a game folder or its rules in Noira, without
          playing it (default: this folder). --speed also says how each loop
          over things runs. The exit code is 0 when there are none, else 2
+  fix    Bring the rules in Noira of GAME (default: this folder) up to date when
+         they are for an older version, and say what changed
   export Build GAME (a game folder) in release mode and copy what a player
          needs into DIR (default GAME/dist): the executable, its .scene
          files and its sounds/, images/, fonts/, levels/ and models/
@@ -404,6 +407,7 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("new") => return new_game(&args[1..]),
         Some("export") => return export_game(&args[1..]),
         Some("check") => return check_game(&args[1..]),
+        Some("fix") => return fix_game(&args[1..]),
         _ => {}
     }
     if let [a] = &args[..]
@@ -960,8 +964,7 @@ fn hello(world: &mut World) {
 }
 "#;
 
-const STARTER_RULES: &str = r#"noira 2
-# NAME: a NoirEngine game.
+const STARTER_RULES: &str = r#"# NAME: a NoirEngine game.
 # `noi run` in this folder plays it in a window, and so does
 # `noir run --scene NAME` in the folder above. Edit this file while the game is
 # open: saving reloads it. The language: docs/noira.md in the NoirEngine
@@ -1049,6 +1052,40 @@ fn starter_manifest(name: &str, dir: &std::path::Path) -> String {
     toml
 }
 
+/// The scene of a game that was named by its folder, or by its rules.
+fn scene_of(game: &Path) -> PathBuf {
+    let mut names = noir_rules::OLDER_FILES.iter().chain([&noir_rules::FILE]);
+    match names.any(|name| game.file_name().is_some_and(|f| *f == **name)) {
+        true => game.with_file_name("main.scene"),
+        false => game.to_path_buf(),
+    }
+}
+
+/// `noir fix [GAME]`: brings the rules of a game up to date, and then checks
+/// them as `noir check` does.
+fn fix_game(args: &[String]) -> ExitCode {
+    if args.len() > 1 || args.iter().any(|a| a.starts_with('-')) {
+        eprintln!("error: `noir fix` takes one game folder.\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    let game = PathBuf::from(args.first().map_or(".", |g| g.as_str()));
+    let scene = scene_of(&game);
+    let left = game::fix(&scene).and_then(|said| {
+        print!("{said}");
+        game::read_scene(&scene, 0)
+    });
+    match left {
+        Ok(_) => {
+            println!("{}: ok", game.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 /// `noir check [GAME] [--speed]`: loads the game as `noir run` does, and stops
 /// before its first frame.
 fn check_game(args: &[String]) -> ExitCode {
@@ -1058,11 +1095,7 @@ fn check_game(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     let game = PathBuf::from(games.first().map_or(".", |g| g.as_str()));
-    let rules = noir_rules::names().any(|name| game.file_name().is_some_and(|f| *f == *name));
-    let scene = match rules {
-        true => game.with_file_name("main.scene"),
-        false => game.clone(),
-    };
+    let scene = scene_of(&game);
     let speed = |world: World| match options.is_empty() {
         true => Ok(String::new()),
         false => noir_rules::speed(&world),
@@ -1196,7 +1229,7 @@ fn export_game(args: &[String]) -> ExitCode {
             }
         ))
     });
-    if let Some(e) = noir_rules::not_a_game(&game) {
+    if let Some(e) = noir_rules::not_a_game(&game).or_else(|| noir_rules::older_name(&game)) {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
@@ -1214,7 +1247,7 @@ fn export_game(args: &[String]) -> ExitCode {
     }
     // The check at the end runs the game from another folder.
     let out = std::path::absolute(&out).unwrap_or(out);
-    let noira = !noir_rules::find(&game).is_empty();
+    let noira = noir_rules::find(&game).is_some();
     if !(noira || game.join("Cargo.toml").is_file()) || !game.join("main.scene").is_file() {
         eprintln!(
             "error: `{}` needs a main.scene, and a Cargo.toml or a {}. Make one with `noir new`.",
@@ -1415,7 +1448,7 @@ fn full_registry() -> Result<Registry, String> {
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
 /// none. They are built as libraries, which go into `dir`.
 fn compiled_rules(game: &Path, dir: &Path, to: ExportTo) -> std::io::Result<String> {
-    if noir_rules::find(game).is_empty() {
+    if noir_rules::find(game).is_none() {
         return Ok(String::new());
     }
     let rules = game::read_scene(game, 0).and_then(|(_, world)| {
@@ -1463,7 +1496,7 @@ fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
 /// in `target/player/GAME`, where the player stands in for `noir_cli`.
 pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_json::Value, String> {
     let scene_file = game.join("main.scene");
-    let code = game.join("src/main.rs").is_file() || !noir_rules::find(game).is_empty();
+    let code = game.join("src/main.rs").is_file() || noir_rules::find(game).is_some();
     if !scene_file.is_file() || !code {
         return Err(format!(
             "`{}` needs a main.scene, and a src/main.rs or a {}. Make one with `noir new`.",

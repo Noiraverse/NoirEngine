@@ -1,4 +1,3 @@
-noira 1
 # Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
 
 component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false

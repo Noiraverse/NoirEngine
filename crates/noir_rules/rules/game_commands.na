@@ -36,6 +36,10 @@ fn read_game(path: text) -> ReadGame
 # The same for an engine with components of its own. The file `engine` has them, declared as in a game. `scenes` is a
 # file with all things of the game's other scenes. Both can be empty.
 fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
+  return read_any_game(path, engine, scenes, false)
+
+# `older` is whether its files can be for an older Noira.
+fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGame
   let place = folder_of(path) + "main.scene"
   let out = ReadGame(file=path, components=engine_components())
   let usual = length(out.components)
@@ -70,7 +74,7 @@ fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
       add_mistakes(out, scenes, [more.mistake])
       return out
     others = more.entities
-  let parsed = load_game(path)
+  let parsed = load_any_game(path, older)
   out.paths = parsed.paths
   for m in parsed.mistakes
     push(out.mistakes, said_in(out.paths, m))

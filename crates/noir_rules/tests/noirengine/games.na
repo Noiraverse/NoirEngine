@@ -5,6 +5,7 @@ use load
 use systems
 use game_commands
 use game_components
+use game_fix
 use game_plan
 use game_speed
 
@@ -18,7 +19,11 @@ fn main()
   if has(["check", "build", "run", "test"], what) and exists(named) and not is_game(named)
     exit(run(environment("NOIRA"), words))
   if what == "components"
-    say_components(file)
+    say_components(file, false)
+  else if what == "fix"
+    fix_game(file, "", "")
+  else if what == "show"
+    print(read_file(file))
   else if what == "check"
     let speed = file == "--speed"
     if speed

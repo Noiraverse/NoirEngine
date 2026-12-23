@@ -11,7 +11,7 @@
 |Position
 |Enemy
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -27,7 +27,7 @@ main.na:8:13: expected `)`, but the line ends here.
 main.na:10:7: expected a name, not `=`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -40,7 +40,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -56,7 +56,7 @@ main.na:8:14: expected a number, but this is true or false.
 main.na:10:3: there is no function `oops`. Did you mean `cos`?
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -66,7 +66,7 @@ $ noira check main.na
 main.na:6:7: `orc` has no field `sped`. Did you mean `speed`? Its fields are hp, name, speed, target, x, y.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -83,7 +83,7 @@ main.na:9:11: expected `=`, not `1`.
 main.na:10:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -97,7 +97,7 @@ main.na:6:9: expected `=`, not `1`.
 main.na:8:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -110,7 +110,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -122,7 +122,7 @@ main.na:6:3: Noira has no `while`, so that every tick finishes. Use `for i in 0.
 main.na:7:11: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -136,7 +136,7 @@ main.na:6:15: a field starts as a number, true, false, text or a color, but the 
 main.na:8:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -147,7 +147,7 @@ $ noira check main.na
 main.na:7:7: a thing with `Enemy` has no field `sped`. Did you mean `speed`? Its fields are hp, name, speed, target, x, y.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -164,7 +164,7 @@ main.na:8:6: Noira doesn't use `$`.
 main.na:10:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -178,7 +178,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -189,7 +189,7 @@ $ noira check main.na
 main.na:6:12: there is no component `Enmy`. Did you mean `Enemy`?
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -205,7 +205,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -215,7 +215,7 @@ $ noira check main.na
 main.na:6:11: there is no `playr` here or in the scene. Did you mean `player`?
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -225,7 +225,7 @@ $ noira check main.na
 main.na:6:3: there is no function `destory`. Did you mean `destroy`?
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -238,7 +238,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -248,7 +248,7 @@ $ noira check main.na
 main.na:6:3: there is no `total` yet. Write `let total = ...` to make it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -262,7 +262,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -274,7 +274,7 @@ $ noira check main.na
 main.na:8:5: there is already a `a` here. Leave out `let` to change it, or pick another name.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -286,7 +286,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -296,7 +296,7 @@ $ noira check main.na
 main.na:6:3: `player` is the id of an entity in the scene; pick another name.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -306,7 +306,7 @@ $ noira check main.na
 main.na:6:5: `.hp` could be `.Boss.hp` or `.Enemy.hp`. Write the one you mean.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -318,7 +318,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -328,7 +328,7 @@ $ noira check main.na
 main.na:6:10: `player` never has a `Enemy`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -345,7 +345,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -355,7 +355,7 @@ $ noira check main.na
 main.na:6:10: `Position` is a component; add the field you want, as in `.Position.field`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -367,7 +367,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -377,7 +377,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -389,7 +389,7 @@ main.na:5:4: Noira doesn't use `$`.
 main.na:7:11: Noira doesn't use `?`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -400,7 +400,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -409,7 +409,7 @@ $ noira check main.na
 main.na:5:15: there is no component `Enmy`. Did you mean `Enemy`?
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -422,7 +422,7 @@ $ noira check main.na
 main.na:6:8: expected the end of the line, not `=`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -436,7 +436,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -445,7 +445,7 @@ $ noira check main.na
 main.na:5:1: there is already a component `Enemy`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -455,7 +455,7 @@ $ noira check main.na
 main.na:6:14: expected a number, but this is text.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -470,7 +470,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -481,7 +481,7 @@ $ noira check main.na
 main.na:6:13: expected true or false, but this is a number.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -495,7 +495,7 @@ main.na:6:3: this line needs an indented block under it.
 main.na:9:11: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -508,7 +508,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -519,7 +519,7 @@ $ noira check main.na
 main.na:7:7: expected a thing with `Enemy`, but this is a thing with `Boss`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -531,7 +531,7 @@ $ noira check main.na
 main.na:6:3: this line works out a value and then does nothing with it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -546,7 +546,7 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -560,7 +560,7 @@ main.na:7:16: expected `=`, not `1`.
 main.na:9:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -570,7 +570,7 @@ $ noira check main.na
 main.na:6:16: expected a thing with `Enemy`, but this is `player`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -587,7 +587,7 @@ main.na:5:1: this line needs an indented block under it.
 main.na:12:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -597,7 +597,7 @@ $ noira check main.na
 main.na:6:15: expected a number, but this is true or false.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -610,7 +610,7 @@ main.na:6:7: this line is indented further than the block it is in.
 main.na:8:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -621,7 +621,7 @@ $ noira check main.na
 main.na:7:7: expected a list, but this is a list.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -632,7 +632,7 @@ $ noira check main.na
 main.na:6:16: can't compare `player` with a number.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -642,7 +642,7 @@ $ noira check main.na
 main.na:6:3: `random` takes 2 values, but this gives it 1.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -654,7 +654,7 @@ $ noira check main.na
 main.na:8:6: expected a number, but this is true or false.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -667,7 +667,7 @@ $ noira check main.na
 main.na:6:6: expected true or false, but this is a number.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -677,7 +677,7 @@ $ noira check main.na
 main.na:6:11: this function gives no value back.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -688,7 +688,7 @@ $ noira check main.na
 main.na:5:1: `f` returns a value on some paths but can also end without one.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -698,7 +698,7 @@ $ noira check main.na
 main.na:6:3: only a function can return a value; write `return` alone.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -708,7 +708,7 @@ $ noira check main.na
 main.na:6:3: this only works inside a `for` loop.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -722,7 +722,7 @@ $ noira check main.na
 main.na:6:1: use spaces, not tabs. Indent with two spaces per level.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -734,7 +734,7 @@ $ noira check main.na
 main.na:8:3: `a` ends up calling itself here. Noira has no recursion; use a `for` loop.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -748,7 +748,7 @@ $ noira check main.na
 main.na:6:4: indent with two spaces per level; this line has 3.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -759,7 +759,7 @@ $ noira check main.na
 main.na:7:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -773,7 +773,7 @@ $ noira check main.na
 main.na:6:2: indent with two spaces per level; this line has 1.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -784,7 +784,7 @@ $ noira check main.na
 main.na:7:9: expected `=`, not `1`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -797,7 +797,7 @@ $ noira check main.na
 main.na:9:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -808,7 +808,7 @@ $ noira check main.na
 main.na:6:27: `score` has no field `x`. It has none.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -818,7 +818,7 @@ $ noira check main.na
 main.na:6:3: Noira has no `while`, so that every tick finishes. Use `for i in 0..10` and `break`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -827,7 +827,7 @@ $ noira check main.na
 main.na:5:1: this line needs an indented block under it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -837,7 +837,7 @@ $ noira check main.na
 main.na:6:1: use spaces, not tabs. Indent with two spaces per level.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -847,7 +847,7 @@ $ noira check main.na
 main.na:6:4: indent with two spaces per level; this line has 3.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -857,7 +857,7 @@ $ noira check main.na
 main.na:6:5: this line is indented further than the block it is in.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -866,7 +866,7 @@ $ noira check main.na
 main.na:5:3: this line is indented, but nothing above it takes a block.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -876,7 +876,7 @@ $ noira check main.na
 main.na:5:4: write `on start`, `on tick` or `on late`, not `tik`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -886,7 +886,7 @@ $ noira check main.na
 main.na:6:13: put a space after `#` to write a comment. A color has 6 or 8 digits, such as `#ff8800`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -896,7 +896,7 @@ $ noira check main.na
 main.na:6:7: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -908,7 +908,7 @@ $ noira check main.na
 main.na:8:9: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -923,7 +923,7 @@ $ noira check main.na
 main.na:8:11: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -935,7 +935,7 @@ $ noira check main.na
 main.na:8:7: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -948,7 +948,7 @@ $ noira check main.na
 main.na:9:7: this target may be empty or destroyed. Check it first with `if e.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -959,7 +959,7 @@ $ noira check main.na
 main.na:7:9: this target may be empty or destroyed. Check it first with `if orc.target`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -969,7 +969,7 @@ $ noira check main.na
 main.na:6:19: this target may be empty or destroyed. Give it a name with `let` and check that with `if`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -987,7 +987,7 @@ $ noira check main.na
 main.na:10:5: this target may be empty or destroyed. Check it first with `if t`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -996,7 +996,7 @@ $ noira check main.na
 main.na:5:15: field names start with a small letter: write `hp`, not `Hp`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1006,7 +1006,7 @@ $ noira check main.na
 main.na:6:3: variable names start with a small letter: write `far`, not `Far`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1016,7 +1016,7 @@ $ noira check main.na
 main.na:5:1: function names start with a small letter: write `go`, not `Go`.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1026,7 +1026,7 @@ $ noira check main.na
 main.na:6:8: this text has no closing `"` on its line.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1036,7 +1036,7 @@ $ noira check main.na
 main.na:6:13: expected `)`, but the line ends here.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1046,7 +1046,7 @@ $ noira check main.na
 main.na:6:7: `for` is a word Noira uses itself; pick another name.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1056,7 +1056,7 @@ $ noira check main.na
 main.na:6:3: this line works out a value and then does nothing with it.
 exit 1
 @ main.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1
@@ -1066,24 +1066,24 @@ main.na:5:21: a `whole` field holds a whole number from -2147483648 to 214748364
 exit 1
 @ empty.na
 $ noira check empty.na
-empty.na:1:1: this file is empty. Its first line must be `noira 1`.
-exit 1
+empty.na: ok
+exit 0
 @ first.na
 |on tick
 $ noira check first.na
-first.na:1:1: the first line must be `noira 1`.
+first.na:1:1: this line needs an indented block under it.
 exit 1
 @ later.na
 |noira 3
 $ noira check later.na
-later.na:1:1: this file is for Noira 3, but this version only reads `noira 1` and `noira 2`.
+later.na:1:1: files don't begin with a number any more, so leave out this line.
 exit 1
 @ main.scene
 |[orc]
 |Enemy
 |Boss
 @ unclear.na
-|noira 1
+|
 |component Enemy speed=30 hp=100 name="orc" target:Enemy
 |component Boss hp=900 every:whole=90 tint=#ff8800
 |component Shot damage=1

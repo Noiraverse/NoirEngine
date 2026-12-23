@@ -1,56 +1,56 @@
-10:3: Door of 2: is new
-10:3: Door kind of 2: wood
-10:3: Door width of 2: 3.0
-10:3: Door open of 2: 0
-10:3: Door steps of 2: 0.0
-10:3: Door color of 2: #ffffffff
-13:3: Door of 3: is new
-13:3: Door kind of 3: iron
-13:3: Door width of 3: 2.0
-13:3: Door open of 3: 0
-13:3: Door steps of 3: 2.0
-13:3: Door color of 3: #ff8000ff
-15:3: Move of 4: is new
-15:3: Move left of 4: left
-15:3: Move right of 4: right
-15:3: Move up of 4: 
-15:3: Move down of 4: down
-15:3: Move speed of 4: 60.0
-39:10: Door width of 2: 2.5
-40:10: Door steps of 2: 1.0
-39:10: Door width of 3: 1.5
-40:10: Door steps of 3: 3.0
-42:12: Door open of 3: 1
-43:12: Door kind of 3: rust
+9:3: Door of 2: is new
+9:3: Door kind of 2: wood
+9:3: Door width of 2: 3.0
+9:3: Door open of 2: 0
+9:3: Door steps of 2: 0.0
+9:3: Door color of 2: #ffffffff
+12:3: Door of 3: is new
+12:3: Door kind of 3: iron
+12:3: Door width of 3: 2.0
+12:3: Door open of 3: 0
+12:3: Door steps of 3: 2.0
+12:3: Door color of 3: #ff8000ff
+14:3: Move of 4: is new
+14:3: Move left of 4: left
+14:3: Move right of 4: right
+14:3: Move up of 4: 
+14:3: Move down of 4: down
+14:3: Move speed of 4: 60.0
+38:10: Door width of 2: 2.5
+39:10: Door steps of 2: 1.0
+38:10: Door width of 3: 1.5
+39:10: Door steps of 3: 3.0
+41:12: Door open of 3: 1
+42:12: Door kind of 3: rust
 0 295e130e58cd5784
-28:14: Door kind of 3: visit 16777216
-36:7: Door of 6: is new
-36:7: Door kind of 6: glass
-36:7: Door width of 6: 2.0
-36:7: Door open of 6: 1
-36:7: Door steps of 6: 0.0
-36:7: Door color of 6: #ffffffff
-39:10: Door width of 2: 2.0
-40:10: Door steps of 2: 2.0
-39:10: Door width of 3: 1.0
-40:10: Door steps of 3: 4.0
-39:10: Door width of 6: 1.5
-40:10: Door steps of 6: 1.0
+27:14: Door kind of 3: visit 16777216
+35:7: Door of 6: is new
+35:7: Door kind of 6: glass
+35:7: Door width of 6: 2.0
+35:7: Door open of 6: 1
+35:7: Door steps of 6: 0.0
+35:7: Door color of 6: #ffffffff
+38:10: Door width of 2: 2.0
+39:10: Door steps of 2: 2.0
+38:10: Door width of 3: 1.0
+39:10: Door steps of 3: 4.0
+38:10: Door width of 6: 1.5
+39:10: Door steps of 6: 1.0
 1 2eab30a6384f5647
-28:14: Door kind of 3: visit 16777217
-33:15: Move speed of 4: 65.0
-34:15: Move left of 4: west
-39:10: Door width of 2: 1.5
-40:10: Door steps of 2: 3.0
-39:10: Door width of 3: 0.5
-40:10: Door steps of 3: 5.0
-39:10: Door width of 6: 1.0
-40:10: Door steps of 6: 2.0
+27:14: Door kind of 3: visit 16777217
+32:15: Move speed of 4: 65.0
+33:15: Move left of 4: west
+38:10: Door width of 2: 1.5
+39:10: Door steps of 2: 3.0
+38:10: Door width of 3: 0.5
+39:10: Door steps of 3: 5.0
+38:10: Door width of 6: 1.0
+39:10: Door steps of 6: 2.0
 2 6335b12d31c7337c
-28:14: Door kind of 2: visit 16777218
-28:14: Door kind of 3: visit 16777218
-39:10: Door width of 2: 1.0
-40:10: Door steps of 2: 4.0
-39:10: Door width of 3: 0.0
-doors.na:39:10: Door: `width` must be above 0, got 0.0.
+27:14: Door kind of 2: visit 16777218
+27:14: Door kind of 3: visit 16777218
+38:10: Door width of 2: 1.0
+39:10: Door steps of 2: 4.0
+38:10: Door width of 3: 0.0
+doors.na:38:10: Door: `width` must be above 0, got 0.0.
 exit 1

@@ -18,11 +18,12 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &str); 20] = files![
+const FILES: [(&str, &str); 21] = files![
     "game_check.na",
     "game_commands.na",
     "game_components.na",
     "game_files.na",
+    "game_fix.na",
     "game_lex.na",
     "game_library.na",
     "game_live.na",
@@ -171,12 +172,12 @@ mod tests {
     /// fast loops. `NOIR_RANDOM_GAMES` is how many each of the four seeds gets.
     #[test]
     fn games_do_the_same_as_before() {
-        // Each seed's last line with 25 games. Noira 0.1.76 gave the same with and without its fast loops.
+        // Each seed's last line with 25 games. Noira 0.2.5 gave the same with and without its fast loops.
         const KNOWN: [&str; 4] = [
-            "seed 1, 25 games, 8 stopped, 48 refused, -3352382322931557729",
-            "seed 2, 25 games, 7 stopped, 57 refused, -1834479425077973556",
-            "seed 3, 25 games, 4 stopped, 66 refused, -72386073392193708",
-            "seed 4, 25 games, 8 stopped, 103 refused, -5358286104875971403",
+            "seed 1, 25 games, 8 stopped, 63 refused, -6773803060855255851",
+            "seed 2, 25 games, 9 stopped, 60 refused, 8338318093366948054",
+            "seed 3, 25 games, 4 stopped, 66 refused, -2266820284271549200",
+            "seed 4, 25 games, 4 stopped, 73 refused, -3647675911548999064",
         ];
         let tests = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/noirengine"));
         let place = std::env::temp_dir().join(format!("noirengine-tests-{}", std::process::id()));
@@ -231,6 +232,7 @@ mod tests {
             let mut running = Vec::new();
             for part in [
                 "mistakes",
+                "fix",
                 "scenes",
                 "playing",
                 "replays",
