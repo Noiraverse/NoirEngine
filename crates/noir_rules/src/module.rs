@@ -48,20 +48,39 @@ mod noira_rules {{
     )
 }
 
-/// The body for rules that are a library.
+/// The file in the game's crate with the library for a processor.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn built(file: &str, texts: &[String]) -> String {
-    let mut out = format!(
+pub(crate) fn library_file(arch: &str) -> String {
+    format!("rules-{arch}.library")
+}
+
+/// The body for rules that are a library, whose file is another one for each
+/// processor.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn built(file: &str, texts: &[String], systems: &[&str]) -> String {
+    let mut out = String::new();
+    for arch in systems {
+        let name = library_file(arch);
+        writeln!(
+            out,
+            r#"#[cfg(target_arch = {arch:?})]
+static LIBRARY: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/{name}"));"#
+        )
+        .expect("a string");
+    }
+    write!(
+        out,
         r#"
 use noir_core::World;
 
 static BUILT: noir_cli::Built = noir_cli::Built {{
     file: {file:?},
     texts: &{texts:?},
-    library: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/rules.library")),
+    library: LIBRARY,
 }};
 "#
-    );
+    )
+    .expect("a string");
     for (i, part) in ["start", "tick", "late"].iter().enumerate() {
         writeln!(
             out,

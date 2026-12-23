@@ -7,8 +7,8 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use noira::SceneEntity;
 
@@ -52,13 +52,23 @@ pub(crate) fn scene(entities: &[SceneEntity], ids: bool) -> String {
     out
 }
 
+/// The app's own folder on Android, which has no other place for temporary
+/// files that an app may use.
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Has libraries go into `folder` instead of the system's temporary one.
+pub(crate) fn set_folder(folder: PathBuf) {
+    let _ = FOLDER.set(folder);
+}
+
 /// Where a library can go. Each gets a folder of its own, because the same
 /// file can't be opened twice with memory of its own, and Windows doesn't let
 /// anyone write to one that is in use.
 fn new_file() -> Result<PathBuf, String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!("noir-rules-{}-{number}", std::process::id()));
+    let temporary = FOLDER.get().cloned().unwrap_or_else(std::env::temp_dir);
+    let folder = temporary.join(format!("noir-rules-{}-{number}", std::process::id()));
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("cannot write `{}`: {e}.", folder.display()))?;
     Ok(folder.join(format!("rules{}", std::env::consts::DLL_SUFFIX)))
@@ -67,8 +77,15 @@ fn new_file() -> Result<PathBuf, String> {
 /// Writes a finished library where it can be opened.
 pub(crate) fn unpack(bytes: &[u8]) -> Result<PathBuf, String> {
     let library = new_file()?;
-    std::fs::write(&library, bytes)
-        .map_err(|e| format!("cannot write `{}`: {e}.", library.display()))?;
+    let wrong = |e: std::io::Error| format!("cannot write `{}`: {e}.", library.display());
+    std::fs::write(&library, bytes).map_err(wrong)?;
+    // Newer versions of Android only open what nobody can change.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let read = std::fs::Permissions::from_mode(0o500);
+        std::fs::set_permissions(&library, read).map_err(wrong)?;
+    }
     Ok(library)
 }
 
@@ -94,7 +111,7 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
         std::fs::write(&library, bytes).map_err(wrong)?;
         return Ok(library);
     }
-    let made = make(compiler, parts, &folder, &library).and_then(|()| {
+    let made = make(compiler, parts, &folder, &library, None).and_then(|()| {
         let bytes = std::fs::read(&library).map_err(wrong)?;
         if let Ok(mut last) = LAST.lock() {
             *last = Some((compiler.to_path_buf(), parts.clone(), bytes));
@@ -107,7 +124,25 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
     made
 }
 
-fn make(compiler: &Path, parts: &Parts, folder: &Path, library: &Path) -> Result<(), String> {
+/// Builds the library for another system, as `noira build --for` calls it.
+pub(crate) fn build_for(compiler: &Path, parts: &Parts, system: &str) -> Result<Vec<u8>, String> {
+    let library = new_file()?;
+    let folder = library.parent().expect("it has one");
+    let made = make(compiler, parts, folder, &library, Some(system)).and_then(|()| {
+        std::fs::read(&library).map_err(|e| format!("cannot read `{}`: {e}.", library.display()))
+    });
+    let _ = std::fs::remove_dir_all(folder);
+    made
+}
+
+/// `system` is another system than this one to build for.
+fn make(
+    compiler: &Path,
+    parts: &Parts,
+    folder: &Path,
+    library: &Path,
+    system: Option<&str>,
+) -> Result<(), String> {
     let files = [
         (parts.file.as_str(), &parts.source),
         ("main.scene", &parts.scene),
@@ -121,6 +156,7 @@ fn make(compiler: &Path, parts: &Parts, folder: &Path, library: &Path) -> Result
     let done = Command::new(compiler)
         .current_dir(folder)
         .args(["build", &parts.file, "--library"])
+        .args(system.iter().flat_map(|s| ["--for", s]))
         .args(["--engine", "engine.txt", "--scenes", "others.scene"])
         .arg("--out")
         .arg(library)

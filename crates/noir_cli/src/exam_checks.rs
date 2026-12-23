@@ -5305,22 +5305,27 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
 fn native_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)>, String> {
     let mut games = Vec::new();
     for dir in finished_games(ctx) {
-        let exe = crate::exam::build_game(&dir)?;
-        let out = Command::new(&exe)
-            .args(["run", "--headless", "--seed", "42", "--frames"])
-            .arg(frames.to_string())
-            .current_dir(&dir)
-            .output()
-            .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        let hash = text
-            .lines()
-            .find_map(|l| l.strip_prefix("hash "))
-            .and_then(|h| u64::from_str_radix(h.trim(), 16).ok())
-            .ok_or_else(|| format!("{} printed no hash", exe.display()))?;
+        let hash = native_hash(&crate::exam::build_game(&dir)?, &dir, &[], frames)?;
         games.push((dir, hash));
     }
     Ok(games)
+}
+
+/// The hash after `frames` of the game in `dir`, which `exe` plays with the
+/// options `more`.
+fn native_hash(exe: &Path, dir: &Path, more: &[&str], frames: u64) -> Result<u64, String> {
+    let out = Command::new(exe)
+        .args(["run", "--headless", "--seed", "42", "--frames"])
+        .arg(frames.to_string())
+        .args(more)
+        .current_dir(dir)
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .find_map(|l| l.strip_prefix("hash "))
+        .and_then(|h| u64::from_str_radix(h.trim(), 16).ok())
+        .ok_or_else(|| format!("{} printed no hash", exe.display()))
 }
 
 fn dir_name(dir: &Path) -> String {
@@ -5576,7 +5581,24 @@ fn android_run(ctx: &Ctx) -> Outcome {
     let mut matched = Vec::new();
     let mut wrong = Vec::new();
     let mut bytes = 0;
-    let games = match native_hashes(ctx, FRAMES) {
+    // Games in Noira too, which `noir` plays itself. With NOIR_ANDROID=noira, only those.
+    let games = match std::env::var("NOIR_ANDROID").is_ok_and(|v| v == "noira") {
+        true => Ok(vec![]),
+        false => native_hashes(ctx, FRAMES),
+    };
+    let noira = || {
+        let noir = std::env::current_exe().map_err(|e| e.to_string())?;
+        let examples = ctx.games.parent().unwrap_or(Path::new("")).join("examples");
+        let examples = std::path::absolute(examples).map_err(|e| e.to_string())?;
+        NOIRA_GAMES
+            .iter()
+            .map(|(name, _)| examples.join(name))
+            .map(|dir| {
+                native_hash(&noir, &dir, &["--scene", "main.scene"], FRAMES).map(|hash| (dir, hash))
+            })
+            .collect::<Result<Vec<_>, String>>()
+    };
+    let games = match games.and_then(|g| Ok([g, noira()?].concat())) {
         Ok(g) => g,
         Err(e) => return fail("", e),
     };

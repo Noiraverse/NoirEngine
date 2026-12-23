@@ -227,12 +227,7 @@ impl Game {
     fn scene_with(text: &str, seed: u64, files: &'static [files::BuiltIn]) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
         let read = move |name: &str| find_file(files, name);
-        let mut registry = scene::Registry::new();
-        noir_physics::register(&mut registry);
-        for add in &def.components {
-            add(&mut registry);
-        }
-        rules::declare(&mut registry)?;
+        let registry = registry()?;
         let mut s =
             scene::load_with(text, &registry, seed, &read).map_err(|e| format!("scene {e}"))?;
         noir_core::tilemap::read_files_with(&mut s.world, &read)
@@ -371,6 +366,30 @@ impl Game {
             }
         }
     }
+}
+
+/// Everything that a scene can use: the engine's components, the game's own
+/// and those that its rules declare.
+fn registry() -> Result<scene::Registry, String> {
+    let def = GAME.get_or_init(GameDef::default);
+    let mut registry = scene::Registry::new();
+    noir_physics::register(&mut registry);
+    for add in &def.components {
+        add(&mut registry);
+    }
+    rules::declare(&mut registry)?;
+    Ok(registry)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use noir_rules::Built;
+
+/// Runs one part of a frame of rules that `noir export` built into this game.
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub fn play_built(built: &Built, world: &mut World, event: usize) -> Result<(), String> {
+    noir_rules::play_built(built, registry, world, event)
 }
 
 /// What a scene runs each frame, with the game's systems and its rules.
@@ -734,6 +753,9 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
         WindowManagerFlags::FULLSCREEN | WindowManagerFlags::KEEP_SCREEN_ON,
         WindowManagerFlags::empty(),
     );
+    if let Some(folder) = android.internal_data_path() {
+        noir_rules::set_folder(folder);
+    }
     let mut text = String::new();
     let scene = android
         .asset_manager()

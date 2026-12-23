@@ -1268,6 +1268,14 @@ fn crate_name(game: &Path) -> String {
         .unwrap_or_else(|| "game".into())
 }
 
+/// What an export is for.
+#[derive(Clone, Copy, PartialEq)]
+enum ExportTo {
+    Desktop,
+    Web,
+    Android,
+}
+
 #[doc(hidden)]
 pub use noir_rules::Built;
 
@@ -1283,20 +1291,28 @@ pub fn play_built(built: &Built, world: &mut noir_core::World, event: usize) -> 
 }
 
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
-/// none. A game for this computer can also have them as a library, which then
-/// goes into `dir`.
-fn compiled_rules(game: &Path, dir: &Path, desktop: bool) -> std::io::Result<String> {
+/// none. A game for this computer or Android can also have them as libraries,
+/// which then go into `dir`.
+fn compiled_rules(game: &Path, dir: &Path, to: ExportTo) -> std::io::Result<String> {
     if noir_rules::find(game).is_empty() {
         return Ok(String::new());
     }
     let rules = game::read_scene(game, 0).and_then(|(_, world)| {
-        match noir_rules::built(&world)?.filter(|_| desktop) {
-            Some((module, library)) => fs::create_dir_all(dir)
-                .and_then(|()| fs::write(dir.join("rules.library"), library))
-                .map(|()| module)
-                .map_err(|e| format!("cannot write `{}`: {e}", dir.display())),
-            None => noir_rules::compile(&world),
-        }
+        let built = match to {
+            ExportTo::Desktop => noir_rules::built(&world, false)?,
+            ExportTo::Android => noir_rules::built(&world, true)?,
+            ExportTo::Web => None,
+        };
+        let Some((module, libraries)) = built else {
+            return noir_rules::compile(&world);
+        };
+        fs::create_dir_all(dir)
+            .and_then(|()| {
+                let mut files = libraries.iter();
+                files.try_for_each(|(name, bytes)| fs::write(dir.join(name), bytes))
+            })
+            .map(|()| module)
+            .map_err(|e| format!("cannot write `{}`: {e}", dir.display()))
     });
     rules.map_err(|mut e| {
         // Only the game's own build knows what its Rust code registers.
@@ -1314,7 +1330,7 @@ fn build_noira_game(game: &Path) -> Result<PathBuf, String> {
     let root = need_engine()?;
     let name = crate_name(game);
     let dir = root.join("target/player").join(format!("{name}-desktop"));
-    write_player_crate(&root, game, &dir, &name, true)
+    write_player_crate(&root, game, &dir, &name, ExportTo::Desktop)
         .map_err(|e| format!("cannot build the game in `{}`: {e}", dir.display()))?;
     exam::build_in(&dir, Some(&root.join("target/player-build")))
 }
@@ -1341,7 +1357,11 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
     // the next export then failed to compile.
     let built = root.join("target/player-build");
     let wrap = |e: std::io::Error| format!("cannot write `{}`: {e}", crate_dir.display());
-    write_player_crate(&root, game, &crate_dir, &name, false).map_err(wrap)?;
+    let to = match platform {
+        "web" => ExportTo::Web,
+        _ => ExportTo::Android,
+    };
+    write_player_crate(&root, game, &crate_dir, &name, to).map_err(wrap)?;
     let run = |what: &str, cmd: &mut std::process::Command| -> Result<(), String> {
         match cmd.output() {
             Ok(o) if o.status.success() => Ok(()),
@@ -1442,9 +1462,10 @@ fn write_player_crate(
     game: &Path,
     dir: &Path,
     name: &str,
-    desktop: bool,
+    to: ExportTo,
 ) -> std::io::Result<()> {
-    let rules = compiled_rules(game, dir, desktop)?;
+    let rules = compiled_rules(game, dir, to)?;
+    let desktop = to == ExportTo::Desktop;
     if game.join("src/lib.rs").exists() {
         return Err(std::io::Error::other(
             "web and Android exports need the game's code in src/main.rs and its modules; move what is in src/lib.rs there",
@@ -1991,7 +2012,7 @@ mod tests {
         // A module deleted since the last export must go.
         fs::create_dir_all(out.join("src")).unwrap();
         fs::write(out.join("src/old.rs"), "").unwrap();
-        write_player_crate(&root, &game, &out, "demo", false).unwrap();
+        write_player_crate(&root, &game, &out, "demo", ExportTo::Web).unwrap();
         let main = fs::read_to_string(out.join("src/main.rs")).unwrap();
         assert!(main.starts_with("mod distance;") && main.contains("noir_player_entry"));
         assert!(out.join("src/distance.rs").exists() && out.join("src/logic/mod.rs").exists());
@@ -2010,7 +2031,7 @@ mod tests {
         assert!(is_engine(&engine_root()) && engine_above(&root.join("docs/guide.md")).is_some());
         assert!(engine_above(&tmp).is_none());
         fs::write(game.join("src/lib.rs"), "").unwrap();
-        assert!(write_player_crate(&root, &game, &out, "demo", false).is_err());
+        assert!(write_player_crate(&root, &game, &out, "demo", ExportTo::Web).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
 

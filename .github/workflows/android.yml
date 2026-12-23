@@ -1,0 +1,100 @@
+# Exports the games in Noira for Android, plays each in an emulator, and
+# checks that it reaches the same state as on the desktop. It is separate
+# from CI because it takes long and only few changes can break it.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/noir_player/**
+      - crates/noir_rules/**
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: android
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  emulator:
+    name: games in Noira in the emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
+
+      - name: Linux packages (sound, gamepad)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+
+      # Noira 0.1.0 makes libraries that Android can't load, and 0.1.7 isn't
+      # released yet. So the released one builds it from its source.
+      - name: Noira's compiler
+        run: |
+          mkdir "$RUNNER_TEMP/noira" && cd "$RUNNER_TEMP/noira"
+          curl --fail --silent --show-error --location --output released \
+            https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira
+          echo "e631ba29f2be0fc9ccade10d6b82d5a0e8d66b772773065087d8acc7a70575a2  released" | sha256sum --check
+          chmod +x released
+          git init -q --object-format=sha256 source
+          git -C source fetch -q --depth 1 https://github.com/kynthesis/Noira "$NOIRA_COMMIT"
+          git -C source checkout -q FETCH_HEAD
+          ./released build source/compiler/main.noira --out "$PWD/first"
+          ./first build source/compiler/main.noira --out "$PWD/noira"
+          ./noira version
+          echo "NOIRA_COMPILER=$PWD/noira" >> "$GITHUB_ENV"
+        env:
+          NOIRA_COMMIT: "0f44b3346da619afe9aeb8b0aca10712fb98ed59d9694cd8c4466ff696463ba4"
+
+      - name: Android SDK, emulator and cargo-apk
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" "platform-tools" "emulator" "platforms;android-35" "ndk;28.2.13676358" "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name noir --package "$image" --device pixel_6
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          command -v cargo-apk || cargo install --locked cargo-apk
+
+      - name: Release build
+        run: cargo build --release -q -p noir_cli
+
+      - name: Play the games
+        run: |
+          NOIR_ANDROID=noira ./target/release/noir exam --only platform.android --result exam-android.json
+          # Each export has its rules as libraries, and not through Rust.
+          ls -l target/player/*/rules-aarch64.library target/player/*/rules-x86_64.library
+          test "$(ls target/player/*/rules-aarch64.library | wc -l)" = 3
+
+      - name: What Android said
+        if: failure()
+        run: $ANDROID_HOME/platform-tools/adb logcat -d | grep -i "noir\|linker\|avc\|DEBUG" | tail -200 || true

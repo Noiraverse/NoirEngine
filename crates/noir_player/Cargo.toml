@@ -24,6 +24,7 @@ web-time = "1.1"
 winit = "0.30"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+noir_rules = { path = "../noir_rules" }
 pollster = "1.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

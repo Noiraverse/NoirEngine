@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.186
+
+- `noir export --android` can put rules built by Noira's own compiler into the game, one library for phones and one for the emulator. That needs `NOIRA_COMPILER` set to Noira 0.1.7 or later. With an older one or none, nothing changes. GitHub plays three games in an emulator after each change to this part.
+- An exported game on Linux or macOS leaves no unpacked rules behind when it is killed.
+
 ## v0.0.185
 
 - The renderer uses version 0.33 of glam, its math crate. Every recorded game plays out as before. In a few 3D scenes, up to 12 of a picture's 230,400 pixels change, too little to notice.

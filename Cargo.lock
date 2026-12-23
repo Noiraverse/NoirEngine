@@ -1464,6 +1464,7 @@ dependencies = [
  "noir_core",
  "noir_physics",
  "noir_render",
+ "noir_rules",
  "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",

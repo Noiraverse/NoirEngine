@@ -35,7 +35,7 @@ cargo test -p noir_cli noira
 NOIRA_COMPILER=/path/to/noira cargo test -p noir_cli noira
 ```
 
-`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. The exam checks exported games against recordings, so run that both ways too:
+`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks exported games against recordings, so run that both ways too:
 
 ```sh
 cargo build --release -p noir_cli
@@ -43,7 +43,11 @@ target/release/noir exam --only scenes.noira
 NOIRA_COMPILER=/path/to/noira target/release/noir exam --only scenes.noira
 ```
 
-Games for the web and Android are still exported through Rust.
+Games for Android get two libraries, one for phones and one for the x86_64 emulator. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust, as games for the web always are. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
+
+```sh
+NOIR_ANDROID=noira target/release/noir exam --only platform.android
+```
 
 A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full.
 

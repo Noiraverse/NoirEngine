@@ -269,7 +269,6 @@ pub(crate) struct Library {
     handle: *mut c_void,
     /// Its file. The folder is the library's own and goes away with it.
     path: PathBuf,
-    texts: Vec<String>,
     /// What messages call the game's file.
     file: String,
     calls: [Call; 3],
@@ -412,6 +411,14 @@ impl Library {
         finished: bool,
     ) -> Result<Library, String> {
         let handle = system::open(path)?;
+        // An open file can lose its name everywhere but on Windows. So nothing
+        // is left of it when the game is killed, as Android does to its apps.
+        if finished
+            && cfg!(unix)
+            && let Some(folder) = path.parent()
+        {
+            let _ = std::fs::remove_dir_all(folder);
+        }
         let call = |name: &str| {
             let at = system::find(handle, name);
             assert!(!at.is_null(), "a library from Noira has {name}");
@@ -575,7 +582,6 @@ impl Library {
         Ok(Library {
             handle,
             path: path.into(),
-            texts: texts.into(),
             file: file.into(),
             calls: [call("rules_start"), call("rules_tick"), call("rules_late")],
             events,
@@ -598,10 +604,6 @@ impl Library {
 
     pub(crate) fn path(&self) -> &Path {
         &self.path
-    }
-
-    pub(crate) fn texts(&self) -> &[String] {
-        &self.texts
     }
 
     /// Runs one event of the rules.

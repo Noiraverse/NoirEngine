@@ -70,9 +70,10 @@ pub fn not_a_game(path: &Path) -> Option<String> {
 /// The rules a world plays by.
 struct Program {
     rules: Rules,
-    /// The same rules from Noira's own compiler, which then run instead.
+    /// The same rules from Noira's own compiler, which then run instead, that
+    /// compiler and what it made them from.
     #[cfg(not(target_arch = "wasm32"))]
-    library: Option<library::Library>,
+    library: Option<(library::Library, PathBuf, compiler::Parts)>,
     /// The name of the file they're from, for its mistakes.
     file: String,
     registry: Registry,
@@ -173,7 +174,7 @@ fn compile_library(
     registry: &Registry,
     world: &World,
     others: &[World],
-) -> Result<library::Library, String> {
+) -> Result<(library::Library, PathBuf, compiler::Parts), String> {
     let others: Vec<_> = others.iter().flat_map(|w| entities(registry, w)).collect();
     let parts = compiler::Parts {
         file: file.into(),
@@ -184,7 +185,8 @@ fn compile_library(
     };
     let made = compiler::build(path, &parts)?;
     let texts = compiler::texts(source);
-    library::Library::open(&made, file, &texts, registry, world, false)
+    let library = library::Library::open(&made, file, &texts, registry, world, false)?;
+    Ok((library, path.into(), parts))
 }
 
 /// Rules that `noir export` built into a game as a library.
@@ -228,22 +230,51 @@ pub fn play_built(
     done
 }
 
-/// The rules that `world` plays by, for building into a game for this
-/// computer: a Rust module as [`compile`] gives, which finds the library in
-/// `rules.library` in the game's crate, and that library. Nothing if they
-/// aren't one.
+/// The rules that `world` plays by, for building into a game: a Rust module as
+/// [`compile`] gives, and the libraries that it looks for in the game's crate,
+/// each with the name of its file. The game is for this computer, or for
+/// Android. Nothing if Noira's own compiler doesn't run the rules, or can't
+/// make libraries that Android loads yet.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn built(world: &World) -> Result<Option<(String, Vec<u8>)>, String> {
+#[allow(clippy::type_complexity)]
+pub fn built(
+    world: &World,
+    android: bool,
+) -> Result<Option<(String, Vec<(String, Vec<u8>)>)>, String> {
     let Some(p) = world.resource::<Program>() else {
         return Ok(None);
     };
-    let Some(library) = &p.library else {
+    let Some((library, compiler, parts)) = &p.library else {
         return Ok(None);
     };
-    let bytes = std::fs::read(library.path())
-        .map_err(|e| format!("cannot read `{}`: {e}.", library.path().display()))?;
-    let body = module::built(&p.file, library.texts());
-    Ok(Some((module::wrap(&body, &p.registry), bytes)))
+    let mut files = vec![];
+    if android {
+        // The names that Rust has for the processors of phones and of the emulator.
+        for (arch, system) in [("aarch64", "linux-arm"), ("x86_64", "linux")] {
+            let bytes = compiler::build_for(compiler, parts, system)?;
+            // Before 0.1.7 they had no section headers, which Android wants.
+            if bytes[60..62] == [0, 0] {
+                return Ok(None);
+            }
+            files.push((arch, bytes));
+        }
+    } else {
+        let bytes = std::fs::read(library.path())
+            .map_err(|e| format!("cannot read `{}`: {e}.", library.path().display()))?;
+        files.push((std::env::consts::ARCH, bytes));
+    }
+    let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
+    let body = module::built(&p.file, &compiler::texts(&parts.source), &systems);
+    let files = files.into_iter();
+    let files = files.map(|(arch, bytes)| (module::library_file(arch), bytes));
+    Ok(Some((module::wrap(&body, &p.registry), files.collect())))
+}
+
+/// Has exported games unpack their rules into `folder` for a moment, instead
+/// of the system's folder for temporary files.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_folder(folder: PathBuf) {
+    compiler::set_folder(folder);
 }
 
 /// The rules that `world` plays by as a Rust module to build into a game:
@@ -346,7 +377,7 @@ pub fn carry_on(world: &mut World, mut fresh: World) -> Result<(), String> {
 fn play(p: &mut Program, world: &mut World, event: Event) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(library) = &mut p.library {
-        return library.run(world, event);
+        return library.0.run(world, event);
     }
     let mut engine = Engine::new(world, &p.registry, &p.components, &p.names);
     p.rules.run(event, &mut engine).map_err(|e| {
