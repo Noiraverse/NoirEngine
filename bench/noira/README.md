@@ -30,7 +30,7 @@ The first version of this page said that Noira was 5 to 20 times faster than ord
 
 ## What is compared
 
-- **Noira** is `main.na`, exported with `noir export`. `noir run` reads the rules line by line instead, and this doesn't measure it. With Noira 0.0.37 on the Linux machine, the rules take about 7 ms a frame that way in chase and 11 in horde.
+- **Noira** is `main.na`, exported with `noir export`. These numbers are from when an export turned the rules into Rust. Since NoirEngine v0.0.199, Noira's own compiler builds them for both `noir export` and `noir run`, and this page hasn't been measured again.
 - **Rust** (`rust/src/plain.rs`) uses the fast loops that the engine's docs name, `join` and `join_mut`, and keeps enemies in a plain grid of lists. It has no `unsafe` code.
 - **Rust, tuned** (`rust/src/tuned.rs`) borrows whole component arrays, works on many entities at a time with AVX2, and keeps its grid in flat lists. It is more than twice as long as the ordinary version and has some `unsafe` code. On a processor without AVX2 it does the same work with ordinary code, and ends in the same state.
 

@@ -89,7 +89,7 @@ jobs:
       - name: Play the games
         run: |
           NOIR_ANDROID=noira ./target/release/noir exam --only platform.android --result exam-android.json
-          # Each export has its rules as libraries, and not through Rust.
+          # Each export has its rules as libraries.
           for apk in $(find target/player-build -name "*.apk" ! -name "*-unaligned.apk"); do echo "$apk"; unzip -l "$apk" | grep "lib/"; done | tee inside.txt
           test "$(grep -c lib/arm64-v8a/libnoir_rules.so inside.txt)" = 3
           test "$(grep -c lib/x86_64/libnoir_rules.so inside.txt)" = 3

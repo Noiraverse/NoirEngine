@@ -7,9 +7,8 @@ use noir_core::scene::Registry;
 
 /// A module named `noira_rules` whose `rules()` gives [`noir_core::rules`]
 /// what it needs. `body` is a module with `start`, `tick` and `late`, and
-/// `registry` has the components that the rules declare. A body from the
-/// `noira` crate only knows whole numbers from 0.
-pub(crate) fn wrap(body: &str, registry: &Registry, by_crate: bool) -> String {
+/// `registry` has the components that the rules declare.
+pub(crate) fn wrap(body: &str, registry: &Registry) -> String {
     let engine = registry.engine_schemas();
     let own = registry.schemas().into_iter();
     let own = own.filter(|(name, _)| !engine.iter().any(|(e, _)| e == name));
@@ -17,15 +16,7 @@ pub(crate) fn wrap(body: &str, registry: &Registry, by_crate: bool) -> String {
     for (name, schema) in own {
         let fields: String = schema
             .iter()
-            .map(|(field, default)| match default {
-                FieldData::Int(n) if by_crate => {
-                    format!(
-                        "({field:?}, {}), ",
-                        value(&FieldData::Whole(n.unsigned_abs()))
-                    )
-                }
-                _ => format!("({field:?}, {}), ", value(default)),
-            })
+            .map(|(field, default)| format!("({field:?}, {}), ", value(default)))
             .collect();
         writeln!(declare, "        r.declare({name:?}, vec![{fields}])?;").expect("a string");
     }
@@ -58,18 +49,16 @@ mod noira_rules {{
 }
 
 /// The file in the game's crate with the library for a processor.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn library_file(arch: &str) -> String {
     format!("rules-{arch}.library")
 }
 
 /// The body for rules that are a library, whose file is another one for each
 /// processor. Those that are `installed` with the game aren't built into it.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn built(file: &str, texts: &[String], systems: &[&str], installed: bool) -> String {
     let mut out = String::new();
     let library = match installed {
-        true => format!("Installed({:?})", crate::INSTALLED),
+        true => format!("Installed({:?})", crate::live::INSTALLED),
         false => "Inside(LIBRARY)".into(),
     };
     for arch in systems.iter().filter(|_| !installed) {

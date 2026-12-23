@@ -58,5 +58,5 @@ jobs:
       - name: Play the games
         run: |
           NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web.json
-          # Each export has its rules as a library, and not through Rust.
+          # Each export has its rules as a library.
           test "$(ls target/player/*/rules-wasm32.library | wc -l)" = 3

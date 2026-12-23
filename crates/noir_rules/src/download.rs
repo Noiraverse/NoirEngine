@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 const NOIRA: &str = include_str!("../noira.txt");
 
 /// Where the compiler is on this computer, after downloading it if it isn't
-/// there yet. Nothing if Noira has none for this system.
-pub(crate) fn compiler() -> Result<Option<PathBuf>, String> {
+/// there yet.
+pub(crate) fn compiler() -> Result<PathBuf, String> {
     let version = named(NOIRA).expect("noira.txt names one");
     let system = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => "windows",
@@ -24,12 +24,16 @@ pub(crate) fn compiler() -> Result<Option<PathBuf>, String> {
         ("linux", "aarch64") => "linux-arm",
         ("macos", "aarch64") => "mac",
         ("macos", "x86_64") => "mac-intel",
-        _ => return Ok(None),
+        (os, arch) => {
+            return Err(format!(
+                "there is no Noira {version} for {os} on {arch}, so this computer can't build the game's rules."
+            ));
+        }
     };
     let mut lines = NOIRA.lines().map(|l| l.trim().split_once(' '));
-    let Some((_, sha)) = lines.find_map(|l| l.filter(|(name, _)| *name == system)) else {
-        return Ok(None);
-    };
+    let (_, sha) = lines
+        .find_map(|l| l.filter(|(name, _)| *name == system))
+        .expect("noira.txt has each system");
     let file = match system {
         "windows" => "noira.exe".into(),
         "linux" => "noira".into(),
@@ -49,7 +53,7 @@ pub(crate) fn compiler() -> Result<Option<PathBuf>, String> {
              from {release}/{file} and set the environment variable NOIRA_COMPILER to where it is."
         )
     })?;
-    Ok(Some(path))
+    Ok(path)
 }
 
 /// The folder where Noi keeps every Noira it downloads, by version and

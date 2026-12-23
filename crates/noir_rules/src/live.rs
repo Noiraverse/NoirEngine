@@ -1,0 +1,250 @@
+//! Rules that Noira's compiler has just turned into a library, for `noir run`
+//! and for exporting a game.
+
+use std::path::PathBuf;
+
+use noir_core::World;
+use noir_core::fields::{FieldData, Schema, intern};
+use noir_core::levels::SceneFiles;
+use noir_core::scene::{ClearColor, Registry, SceneGravity, ViewSize};
+
+use crate::library::Library;
+use crate::reload::{self, Start};
+use crate::{Event, FILE, compiler, module};
+
+/// The rules a world plays by.
+struct Program {
+    library: Library,
+    /// The compiler that made it, and what from.
+    compiler: PathBuf,
+    parts: compiler::Parts,
+    registry: Registry,
+    start: Start,
+    /// A mistake that showed while the game ran. The rules rest until a reload.
+    error: Option<String>,
+    quit_on_error: bool,
+}
+
+/// Adds the components that the rules in `source`, the text of `file`,
+/// declare to `registry`.
+pub fn declare(file: &str, source: &str, registry: &mut Registry) -> Result<(), String> {
+    for (name, fields) in compiler::declared(&compiler::path()?, file, source)? {
+        let fields = fields.into_iter();
+        let fields = fields.map(|(name, default)| (intern(&name), default));
+        registry
+            .declare(&name, fields.collect())
+            .map_err(|e| format!("{file}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// The engine's components as Noira declares its own, one a line.
+fn engine_components(registry: &Registry) -> String {
+    let line = |(name, schema): (&str, Schema)| {
+        let field = |(name, default): &(&str, FieldData)| match default {
+            FieldData::Whole(n) => format!(" {name}:whole={n}"),
+            FieldData::Int(n) => format!(" {name}:whole={n}"),
+            FieldData::Text(t) => {
+                let text = t.replace('\\', "\\\\").replace('"', "\\\"");
+                format!(" {name}=\"{text}\"")
+            }
+            value => format!(" {name}={}", value.text()),
+        };
+        let fields: String = schema.iter().map(field).collect();
+        format!("component {name}{fields}\n")
+    };
+    registry.engine_schemas().into_iter().map(line).collect()
+}
+
+/// The things in a loaded scene that have an id, everything it includes too,
+/// each with the names of its components.
+fn things(registry: &Registry, world: &World) -> Vec<compiler::Thing> {
+    let thing = |e| {
+        let kept = registry.keep(world, e);
+        let components = kept.components.into_iter();
+        Some(compiler::Thing {
+            id: kept.name?.0,
+            components: components.map(|(name, _)| name.into()).collect(),
+        })
+    };
+    world.entities().into_iter().filter_map(thing).collect()
+}
+
+/// The folder in the game's crate with the libraries that go into an APK, in
+/// one more folder for each processor.
+pub const ANDROID_LIBRARIES: &str = "libs";
+
+/// What the library is called in an APK. Android only installs `lib*.so`.
+pub(crate) const INSTALLED: &str = "libnoir_rules.so";
+
+/// What a game with built-in rules is for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum BuiltFor {
+    /// The system and processor that this runs on.
+    ThisComputer,
+    /// Phones and the emulator.
+    Android,
+    /// A page.
+    Web,
+}
+
+/// The rules that `world` plays by, for building into a game: a Rust module, whose
+/// `noira_rules::rules()` is for [`noir_core::rules::set`], and the libraries
+/// that it looks for in the game's crate, each with the name of its file.
+#[allow(clippy::type_complexity)]
+pub fn built(world: &World, to: BuiltFor) -> Result<(String, Vec<(String, Vec<u8>)>), String> {
+    let p = world
+        .resource::<Program>()
+        .ok_or_else(|| format!("this game has no {FILE}."))?;
+    let mut files = vec![];
+    // The names that Rust has for the processors.
+    let systems: &[_] = match to {
+        BuiltFor::ThisComputer => {
+            let bytes = std::fs::read(p.library.path())
+                .map_err(|e| format!("cannot read `{}`: {e}.", p.library.path().display()))?;
+            files.push((std::env::consts::ARCH, bytes));
+            &[]
+        }
+        // Phones, and the emulator.
+        BuiltFor::Android => &[("aarch64", "linux-arm"), ("x86_64", "linux")],
+        BuiltFor::Web => &[("wasm32", "web")],
+    };
+    for (arch, system) in systems {
+        let bytes = compiler::build_for(&p.compiler, &p.parts, system)?;
+        files.push((arch, bytes));
+    }
+    let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
+    let texts = compiler::texts(&p.parts.source);
+    let body = module::built(&p.parts.file, &texts, &systems, to == BuiltFor::Android);
+    let files = files.into_iter();
+    let files = files.map(|(arch, bytes)| match (to, arch) {
+        (BuiltFor::Android, "aarch64") => {
+            (format!("{ANDROID_LIBRARIES}/arm64-v8a/{INSTALLED}"), bytes)
+        }
+        (BuiltFor::Android, _) => (format!("{ANDROID_LIBRARIES}/{arch}/{INSTALLED}"), bytes),
+        _ => (module::library_file(arch), bytes),
+    });
+    Ok((module::wrap(&body, &p.registry), files.collect()))
+}
+
+/// Checks the rules in `source`, the text of `file`, against `world`, a scene
+/// just loaded with `registry`, and makes it play by them. `others` are worlds
+/// of the game's other scenes, its levels and prefabs. The error lists every
+/// mistake with its file, line and column.
+pub fn install(
+    file: &str,
+    source: &str,
+    registry: Registry,
+    world: &mut World,
+    others: &[World],
+) -> Result<(), String> {
+    let others: Vec<_> = others.iter().flat_map(|w| things(&registry, w)).collect();
+    let parts = compiler::Parts {
+        file: file.into(),
+        source: source.into(),
+        engine: format!("noira 1\n{}", engine_components(&registry)),
+        scene: compiler::scene(&things(&registry, world), true),
+        others: compiler::scene(&others, false),
+    };
+    let compiler = compiler::path()?;
+    let made = compiler::build(&compiler, &parts)?;
+    let texts = compiler::texts(source);
+    world.insert_resource(Program {
+        library: Library::open(&made, file, &texts, &registry, world, false)?,
+        compiler,
+        parts,
+        start: Start::of(&registry, world),
+        registry,
+        error: None,
+        quit_on_error: false,
+    });
+    Ok(())
+}
+
+/// Whether `world` plays by rules in Noira.
+pub fn installed(world: &World) -> bool {
+    world.resource::<Program>().is_some()
+}
+
+/// The mistake that stopped the rules, if one did: its place and what it is.
+pub fn error(world: &World) -> Option<&str> {
+    match world.resource::<Program>() {
+        Some(p) => p.error.as_deref(),
+        None => noir_core::rules::error(world),
+    }
+}
+
+/// Ends the game at the first mistake, for a run that nobody watches.
+/// Otherwise it waits for a fixed file.
+pub fn quit_on_error(world: &mut World) {
+    if let Some(p) = world.resource_mut::<Program>() {
+        p.quit_on_error = true;
+    }
+    noir_core::rules::quit_on_error(world);
+}
+
+/// Moves a running game to `fresh`, the same game just loaded from its
+/// changed files. What play has changed stays. After an error, `world` is
+/// no longer usable.
+pub fn carry_on(world: &mut World, mut fresh: World) -> Result<(), String> {
+    let (Some(old), Some(mut new)) = (
+        world.remove_resource::<Program>(),
+        fresh.remove_resource::<Program>(),
+    ) else {
+        return Err("only a game with rules in Noira can go on after an edit.".into());
+    };
+    reload::carry_on(
+        world,
+        (&old.registry, &old.start),
+        (&new.registry, &new.start),
+    )?;
+    new.quit_on_error = old.quit_on_error;
+    world.insert_resource(new);
+    if let Some(v) = fresh.remove_resource::<SceneFiles>() {
+        world.insert_resource(v);
+    }
+    if let Some(v) = fresh.remove_resource::<ViewSize>() {
+        world.insert_resource(v);
+    }
+    if let Some(v) = fresh.remove_resource::<ClearColor>() {
+        world.insert_resource(v);
+    }
+    if let Some(v) = fresh.remove_resource::<SceneGravity>() {
+        world.insert_resource(v);
+    }
+    Ok(())
+}
+
+fn run(world: &mut World, event: Event) {
+    // Out of the world while it runs, so the rules can have the rest of it.
+    let Some(mut p) = world.remove_resource::<Program>() else {
+        return;
+    };
+    if p.error.is_none()
+        && let Err(e) = p.library.run(world, event)
+    {
+        p.error = Some(e);
+        if p.quit_on_error {
+            world.insert_resource(noir_core::input::Quit);
+        }
+    }
+    world.insert_resource(p);
+}
+
+/// System: `on start`, in the first frame only. It comes after input and
+/// before anything moves.
+pub fn start(world: &mut World) {
+    if world.frame() == 0 {
+        run(world, Event::Start);
+    }
+}
+
+/// System: `on tick`, before motion and physics.
+pub fn tick(world: &mut World) {
+    run(world, Event::Tick);
+}
+
+/// System: `on late`, after physics.
+pub fn late(world: &mut World) {
+    run(world, Event::Late);
+}

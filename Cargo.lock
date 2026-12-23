@@ -1502,18 +1502,8 @@ dependencies = [
  "js-sys",
  "noir_core",
  "noir_physics",
- "noira",
  "sha2",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "noira"
-version = "0.0.37"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce6dbdbaa4715ffe4f9bf4e25e1c64c56eb60b77fe4281a15d7e722185f509b3"
-dependencies = [
- "libm",
 ]
 
 [[package]]

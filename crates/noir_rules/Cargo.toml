@@ -8,8 +8,6 @@ repository.workspace = true
 
 [dependencies]
 noir_core = { path = "../noir_core" }
-# One exact version: recorded games depend on how it runs.
-noira = "=0.0.37"
 # For the fields of `Counter` and `Again`, which rules can use.
 noir_physics = { path = "../noir_physics" }
 

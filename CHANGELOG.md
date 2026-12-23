@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.203
+
+- Games in Noira need nothing from Rust any more to be checked, run or reloaded. The `noira` crate is gone from NoirEngine, and with it `NOIRA_COMPILER=crate`. All 1,123 test games play the same without it. `noir export` still needs Rust, because it builds the engine into the game.
+- `NOIRA_COMPILER` has to be Noira 0.1.20 or later.
+- If you change the `gravity` line of a scene while a game in Noira runs, it works at once.
+
 ## v0.0.202
 
 - A scene can set the gravity of its 2D bodies with a line such as `gravity 0 0`, next to `view` and `clear`. Before, only Rust code could do that. A saved game and a new level keep their own, and a `Gravity` resource in Rust code still wins. If you change the line while a game in Noira runs, start the game again to see it.

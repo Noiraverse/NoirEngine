@@ -28,40 +28,39 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-[Noira's own compiler](https://github.com/kynthesis/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in Noi's folder, `%LOCALAPPDATA%\noi` or `~/.noi`. `crates/noir_rules/noira.txt` names that version and the SHA-256 of its five files. To try another one, 0.1.0 or later, set the environment variable `NOIRA_COMPILER` to its path.
+[Noira's own compiler](https://github.com/kynthesis/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in Noi's folder, `%LOCALAPPDATA%\noi` or `~/.noi`. `crates/noir_rules/noira.txt` names that version and the SHA-256 of its five files. To try another one, 0.1.20 or later, set the environment variable `NOIRA_COMPILER` to its path.
 
-The `noira` crate, which reads the rules line by line, is still there to compare with. `NOIRA_COMPILER=crate` turns it on. Both must end with the same state hash and stop with the same mistakes, so after a change to `crates/noir_rules`, run its tests both ways:
+After a change to `crates/noir_rules`, run its tests:
 
 ```sh
+cargo test -p noir_rules
 cargo test -p noir_cli noira
-NOIRA_COMPILER=crate cargo test -p noir_cli noira
 ```
 
-`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks exported games against recordings, so run that both ways too:
+`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks exported games against recordings, so run that too:
 
 ```sh
 cargo build --release -p noir_cli
 target/release/noir exam --only scenes.noira
-NOIRA_COMPILER=crate target/release/noir exam --only scenes.noira
 ```
 
-Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
+Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
 
 ```sh
 NOIR_ANDROID=noira target/release/noir exam --only platform.android
 ```
 
-Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. That needs Noira 0.1.20 or later, because rules from earlier ones can skip things there. With an earlier one, they are exported through Rust. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays the three example games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
+Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays the three example games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
 
 ```sh
 NOIR_WEB=noira target/release/noir exam --only platform.web
 ```
 
-The compiler that builds the rules also checks them. Before 0.1.11 it can't tell NoirEngine which components a game declares, so the `noira` crate reads those, and stops at anything in the file that is newer than the crate.
+The compiler that builds the rules also checks them.
 
 A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full. In a browser that doesn't allow this much, it gets less, but at least 32 MB.
 
-A library says which Noira made it, and NoirEngine refuses those from before 0.1.0. In them, a `near` loop could miss something that moved during the loop.
+A library says which Noira made it, and NoirEngine refuses those from before 0.1.20, whose rules could skip things in a page.
 
 ## Proofs
 

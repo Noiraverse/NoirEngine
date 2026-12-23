@@ -1,8 +1,7 @@
 //! Has Noira's own compiler turn a game's rules into a library.
 //!
 //! NoirEngine downloads the version it was tested with. The environment
-//! variable `NOIRA_COMPILER` can be the path of another one, or `crate` to
-//! have the `noira` crate run the rules, for comparing the two.
+//! variable `NOIRA_COMPILER` can be the path of another one.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -11,15 +10,20 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use noir_core::fields::FieldData;
-use noira::SceneEntity;
 
-use crate::Declared;
+/// A component's name, and each of its fields with what it starts as.
+type Declared = (String, Vec<(String, FieldData)>);
 
-/// The compiler to use, or nothing if the `noira` crate has to run the rules.
-pub(crate) fn path() -> Result<Option<PathBuf>, String> {
+/// Something in a scene: its id and the names of its components.
+pub(crate) struct Thing {
+    pub(crate) id: String,
+    pub(crate) components: Vec<String>,
+}
+
+/// The compiler to use.
+pub(crate) fn path() -> Result<PathBuf, String> {
     match std::env::var_os("NOIRA_COMPILER") {
-        Some(path) if path == "crate" => Ok(None),
-        Some(path) if !path.is_empty() && path != "download" => Ok(Some(path.into())),
+        Some(path) if !path.is_empty() && path != "download" => Ok(path.into()),
         _ => crate::download::compiler(),
     }
 }
@@ -37,19 +41,19 @@ pub(crate) struct Parts {
     pub(crate) others: String,
 }
 
-/// The entities as a scene with only their ids and components. The checker
+/// The things as a scene with only their ids and components. The checker
 /// doesn't need the values, because the engine has them. Others can have the
 /// same ids, so they are numbered when `ids` is false.
-pub(crate) fn scene(entities: &[SceneEntity], ids: bool) -> String {
+pub(crate) fn scene(things: &[Thing], ids: bool) -> String {
     let mut out = String::from("noir-scene 1\n");
-    for (i, entity) in entities.iter().enumerate() {
+    for (i, thing) in things.iter().enumerate() {
         match ids {
-            true => writeln!(out, "[{}]", entity.id),
+            true => writeln!(out, "[{}]", thing.id),
             false => writeln!(out, "[other{i}]"),
         }
         .expect("a string");
-        for component in &entity.components {
-            writeln!(out, "{}", component.name).expect("a string");
+        for component in &thing.components {
+            writeln!(out, "{component}").expect("a string");
         }
     }
     out
@@ -118,14 +122,9 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
 }
 
 /// The components that the rules in `source`, the text of `file`, declare.
-/// Nothing if this compiler is from before 0.1.11 and can't say.
-pub(crate) fn declared(
-    compiler: &Path,
-    file: &str,
-    source: &str,
-) -> Result<Option<Vec<Declared>>, String> {
+pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<Vec<Declared>, String> {
     // Loading a game asks several times.
-    type Last = (PathBuf, String, String, Option<String>);
+    type Last = (PathBuf, String, String, String);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
     let known = LAST.lock().ok().and_then(|last| {
         let (by, of, from, said) = last.as_ref()?;
@@ -145,7 +144,7 @@ pub(crate) fn declared(
             said
         }
     };
-    Ok(said.map(|said| read_declared(&said)))
+    Ok(read_declared(&said))
 }
 
 fn ask_declared(
@@ -153,7 +152,7 @@ fn ask_declared(
     folder: &Path,
     file: &str,
     source: &str,
-) -> Result<Option<String>, String> {
+) -> Result<String, String> {
     std::fs::write(folder.join(file), source)
         .map_err(|e| format!("cannot write `{}`: {e}.", folder.join(file).display()))?;
     let done = Command::new(compiler)
@@ -162,9 +161,12 @@ fn ask_declared(
         .output()
         .map_err(|e| cannot_run(compiler, &e))?;
     match done.status.code() {
-        Some(0) => Ok(Some(String::from_utf8_lossy(&done.stdout).into_owned())),
+        Some(0) => Ok(String::from_utf8_lossy(&done.stdout).into_owned()),
         // It shows how to use it, because it doesn't know the word.
-        Some(2) => Ok(None),
+        Some(2) => Err(format!(
+            "Noira's compiler `{}` is too old for this NoirEngine.",
+            compiler.display()
+        )),
         _ => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
     }
 }

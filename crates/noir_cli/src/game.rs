@@ -1807,6 +1807,22 @@ mod tests {
     }
 
     #[test]
+    fn a_new_gravity_line_works_in_a_running_game() {
+        use noir_core::scene::SceneGravity;
+        let (dir, mut g) = noira("gravity", "[a]\nPosition\n", "on tick\n  a.x += 1\n");
+        let gravity = |g: &Game| g.world.resource::<SceneGravity>().and_then(|g| g.0);
+        assert_eq!(gravity(&g), None);
+        let file = dir.join("main.scene");
+        std::fs::write(&file, "noir-scene 1\ngravity 0 50\n[a]\nPosition\n").unwrap();
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        f.set_modified(time).unwrap();
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert_eq!(gravity(&g), Some([0.0, 50.0]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn rules_can_have_three_names_and_the_first_wins() {
         let rules = |step| format!("on tick\n  a.x += {step}\n");
         let (dir, mut g) = noira("names", "[a]\nPosition\n", &rules(1));
