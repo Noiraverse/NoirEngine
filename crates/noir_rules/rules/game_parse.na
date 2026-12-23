@@ -12,8 +12,8 @@ use game_files
 # `calls` has every call, to built-in functions too, in the order they are written.
 # `files` are where they are, from the folder of the first one on, and `homes` has the library of each, or an empty text.
 # `older` says which of them are for an older Noira, and `divided` where those divide two ints. Only `game_fix.na` reads such
-# files.
-record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] uses:[Use] files:[text] homes:[text] older:[bool] divided:[Token]
+# files. `only_here` says which of them only work in games.
+record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] uses:[Use] files:[text] homes:[text] older:[bool] only_here:[bool] divided:[Token]
 
 # A field's type is number, whole, bool, text or color. A `whole` field of the engine has `engine` as its name, and still
 # is a number from 0 to 16777216. A `target` has the name of a component, and starts out empty.
@@ -44,7 +44,7 @@ fn game_parse_from(source: text, file: int, library: bool, older: bool) -> Parse
   let out = ParsedGame(game=game)
   let header = header_of(lexed.lines)
   if header != "" and not (older and is_older_header(header))
-    push(out.mistakes, wrong_first_line(lexed.lines[0], header, library))
+    push(out.mistakes, wrong_first_line(lexed.lines, header, library))
     return out
   if library
     let wrong = only_for_programs(lexed.lines)
@@ -89,13 +89,30 @@ fn header_of(lines: [Line]) -> text
 fn is_older_header(header: text) -> bool
   return header == "1." or header == "2."
 
-fn wrong_first_line(line: Line, header: text, library: bool) -> Mistake
+fn wrong_first_line(lines: [Line], header: text, library: bool) -> Mistake
   let message = "files don't begin with a number any more, so leave out this line."
-  if is_older_header(header) and library
+  if is_older_header(header) and library and is_only_for_games(lines)
+    message = "this library is for an older Noira. Get a newer version of it, or bring it up to date with `noir fix GAME`, with the game's folder."
+  else if is_older_header(header) and library
     message = "this library is for an older Noira. Get a newer version of it, or bring it up to date with `noira fix` and the path of this file."
   else if is_older_header(header)
     message = "this file is for an older Noira. `noir fix` brings it up to date: `noir fix GAME`, with the game's folder."
-  return Mistake(line=line.line, col=1, message=message)
+  return Mistake(line=lines[0].line, col=1, message=message)
+
+# Whether a file has a component, or a function that doesn't say its types. `noira fix` takes such a file for a broken
+# program, so `noir fix` has to bring it up to date.
+fn is_only_for_games(lines: [Line]) -> bool
+  for line in lines
+    let words = line.tokens
+    if line.indent == 0 and length(words) > 1 and words[0].kind == "word"
+      if words[0].text == "component"
+        return true
+      if words[0].text == "fn"
+        for i in 3..length(words)
+          let starts = words[i - 1].text == "(" or words[i - 1].text == ","
+          if starts and words[i].kind == "word" and (i + 1 == length(words) or words[i + 1].text != ":")
+            return true
+  return false
 
 # What keeps a library for programs from working in a game: a name that is a word of games, or something that games don't
 # have. This looks at the words alone, because after one of these nothing in the line would make sense.

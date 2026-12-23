@@ -1953,6 +1953,32 @@ mod tests {
         let e = fix(&dir).unwrap_err();
         assert!(e.starts_with("main.na:3:"), "{e}");
         assert!(read("main.na").starts_with("noira 1\n"));
+
+        // Libraries for games too, and those for programs are left for `noira fix`.
+        std::fs::create_dir(dir.join("libraries")).unwrap();
+        let main = "use patrol\nuse pace\nuse shared\non tick\n  a.x += pace.twice(1)\n";
+        std::fs::write(dir.join("main.na"), main).unwrap();
+        let patrol = "component Patrol at=1\nfn part(n: int) -> int\n  return n / 2\n";
+        std::fs::write(
+            dir.join("libraries/patrol.noi"),
+            format!("noira 2\n{patrol}"),
+        )
+        .unwrap();
+        let pace = "fn twice(x)\n  return x * 2\n";
+        std::fs::write(dir.join("libraries/pace.na"), format!("noira 2\n{pace}")).unwrap();
+        let shared = "noira 2\nfn three(from: number, to: number) -> number\n  return 3.0\n";
+        std::fs::write(dir.join("libraries/shared.na"), shared).unwrap();
+        let e = read_scene(&dir, 1).err().unwrap();
+        assert!(e.contains("libraries/pace.na:1:1:"), "{e}");
+        assert!(e.contains("`noir fix GAME`"), "{e}");
+        fix(&dir).unwrap();
+        assert_eq!(read("libraries/patrol.na"), patrol.replace('/', "//"));
+        assert!(!dir.join("libraries/patrol.noi").exists());
+        assert_eq!(read("libraries/pace.na"), pace);
+        assert_eq!(read("libraries/shared.na"), shared);
+        let e = read_scene(&dir, 1).err().unwrap();
+        assert!(e.starts_with("libraries/shared.na:1:1:"), "{e}");
+        assert!(e.contains("`noira fix`") && e.lines().count() == 1, "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

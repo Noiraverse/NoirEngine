@@ -1,7 +1,7 @@
 noira 1
 # Brings a game up to date that is for a Noira before 0.2.3. Its files began with `noira 1` or `noira 2`, `/` between ints
-# dropped the part after the dot, and `%` rounded toward 0. Libraries stay as they are, because whoever made them has to
-# do that.
+# dropped the part after the dot, and `%` rounded toward 0. A library that programs can use too stays as it is, because
+# `noira fix` does that.
 use lex
 use parse
 use check
@@ -22,7 +22,7 @@ fn fix_game(path: text, engine: text, scenes: text)
   let doubts: [text] = []
   let changed = 0
   for i in 0..length(game.files)
-    if game.older[i] and game.homes[i] == ""
+    if game.older[i] and (game.homes[i] == "" or game.only_here[i])
       let m = Mended(path=read.paths[i], was=lines_of_file(read_file(read.paths[i])))
       m.lines = slice(m.was, 0, length(m.was))
       for sign in game.divided

@@ -148,13 +148,13 @@ NoirEngine 0.0.224 moved to a newer Noira, and games changed with it:
 - `%` rounds down below zero, so `-7 % 3` is 2. It gave -1 before.
 - Files with rules end in `.na`. `main.noi` and `main.noira` don't work any more.
 
-`noir fix` changes the first two in a game's own files, renames the files and lists each line it changed:
+`noir fix` changes the first two in the game's files, renames the files and lists each line it changed:
 
 ```sh
 noir fix mygame
 ```
 
-It can't know what you want below zero, so it lists the lines with a `%` or `//` whose left side could get there. Look at those yourself. If the rules have a mistake, it says so and changes nothing. Libraries stay as they are: get a newer version of each, or run `noira fix` on its file.
+It can't know what you want below zero, so it lists the lines with a `%` or `//` whose left side could get there. Look at those yourself. If the rules have a mistake, it says so and changes nothing. It also changes libraries that only work in games, because they have a `component` or a function that doesn't say its types. Other libraries stay as they are: get a newer version of each, or run `noira fix` on its file.
 
 ## While you edit
 

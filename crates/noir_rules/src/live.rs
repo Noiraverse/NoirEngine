@@ -159,7 +159,8 @@ fn parts(source: &Source, registry: &Registry, world: &World, others: &[World]) 
 
 /// Brings the rules in `source`, which come from the game folder `dir` and
 /// [`Source::read_older`], up to date there. It takes the same as [`install`].
-/// Gives back what changed, as lines to print. Libraries stay as they are.
+/// Gives back what changed, as lines to print. Libraries that programs can use
+/// too stay as they are.
 pub fn fix(
     dir: &Path,
     source: &Source,
@@ -170,7 +171,7 @@ pub fn fix(
     let parts = parts(source, registry, world, others);
     let (mut said, files) = compiler::fix(&compiler::path()?, &parts)?;
     for ((name, old), (_, new)) in source.files.iter().zip(files) {
-        if name.starts_with("libraries/") {
+        if name.starts_with("libraries/") && *old == new {
             continue;
         }
         let path = dir.join(name);

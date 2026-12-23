@@ -35,13 +35,16 @@ fn load_any_game(path: text, older: bool) -> GameFiles
     if exists(file)
       let source = read_file(file)
       let parsed = game_parse_from(source, i, program.homes[i] != "", older)
-      push(game.older, header_of(game_lex(source, 0).lines) != "")
+      let lines = game_lex(source, 0).lines
+      push(game.older, header_of(lines) != "")
+      push(game.only_here, is_only_for_games(lines))
       for m in parsed.mistakes
         push(out.mistakes, m)
       if parsed.game
         add_file(program, files, parsed.game, game, out.mistakes, i)
     else
       push(game.older, false)
+      push(game.only_here, false)
       for u in program.uses
         if asked_by(files, u) == file
           push(out.mistakes, Mistake(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.227
+
+- `noir fix` also converts libraries that only work in games, because they have a `component` or a function that doesn't say its types. Before, neither `noir fix` nor `noira fix` took them. Libraries that programs can use too are still for `noira fix`.
+
 ## v0.0.226
 
 - The API guide for agents is shorter, so that it stays under 16 KB on Windows too, where each line end takes one more byte.
