@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.195
+
+- `noir export --web` with `NOIRA_COMPILER` set to a Noira from before 0.1.20 exports the rules through Rust again, because rules from those versions could skip things in the page. The web test on GitHub builds Noira 0.1.21 for itself.
+- Fixed a test that failed in v0.0.194: it expected the new `int` columns to be refused.
+
 ## v0.0.194
 
 - With `NOIRA_COMPILER` set to Noira 0.1.19 or later, a game's `whole` fields count exactly from -2,147,483,648 to 2,147,483,647, also in the scene file. The engine's own whole fields, such as `wait` of `Again`, still can't go below 0. Recordings made before still play.

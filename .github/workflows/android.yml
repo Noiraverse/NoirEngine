@@ -51,8 +51,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev
 
-      # Noira 0.1.0 makes libraries that Android can't load, and 0.1.7 isn't
-      # released yet. So the released one builds it from its source.
+      # Noira 0.1.0 can't make good libraries for Android and the web, and no
+      # later one is released yet. So the released one builds it from its source.
       - name: Noira's compiler
         run: |
           mkdir "$RUNNER_TEMP/noira" && cd "$RUNNER_TEMP/noira"
@@ -68,7 +68,7 @@ jobs:
           ./noira version
           echo "NOIRA_COMPILER=$PWD/noira" >> "$GITHUB_ENV"
         env:
-          NOIRA_COMMIT: "d0d018a6c78ba419de1398eaeecb5ddc09ad3ce740e252eaeb6f8dbbee3d59f6"
+          NOIRA_COMMIT: "ae037dac67fdf3ee4d5695e37c0decf43800b6d22865cabae672d9b05dd7d24e"
 
       - name: Android SDK, emulator and cargo-apk
         run: |

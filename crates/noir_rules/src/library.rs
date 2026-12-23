@@ -276,6 +276,9 @@ pub(crate) struct Library {
     /// Its file. The folder is the library's own and goes away with it.
     #[cfg(not(target_arch = "wasm32"))]
     path: PathBuf,
+    /// Which Noira made it.
+    #[cfg(not(target_arch = "wasm32"))]
+    made_by: [u32; 3],
     /// What messages call the game's file.
     file: String,
     calls: [system::Call; 3],
@@ -380,15 +383,15 @@ fn color_in(c: [u8; 4]) -> u64 {
 /// don't say who made them.
 const OLDEST: [u32; 3] = [0, 1, 0];
 
-/// Checks the first line of what a library says about itself, `noira 0.1.0`.
-fn new_enough(line: &str) -> Result<(), String> {
+/// Reads the first line of what a library says about itself, `noira 0.1.0`.
+fn new_enough(line: &str) -> Result<[u32; 3], String> {
     let version = line.strip_prefix("noira ").and_then(|v| {
         let mut parts = v.split('.').map(|n| n.parse::<u32>().ok());
         let version = [parts.next()??, parts.next()??, parts.next()??];
         parts.next().is_none().then_some(version)
     });
-    if version.is_some_and(|v| v >= OLDEST) {
-        return Ok(());
+    if let Some(version) = version.filter(|v| *v >= OLDEST) {
+        return Ok(version);
     }
     let [x, y, z] = OLDEST;
     let found = line
@@ -482,14 +485,16 @@ impl Library {
         let about = text_at(table.about);
         // Its first line says which Noira made it.
         let (made_by, about) = about.split_once('\n').unwrap_or((&about, ""));
-        if let Err(e) = new_enough(made_by).and_then(|()| understood(about)) {
+        let made_by = new_enough(made_by).and_then(|v| understood(about).map(|()| v));
+        let made_by = made_by.inspect_err(|_| {
             system::close(&mut handle);
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(folder) = own_folder(path) {
                 let _ = std::fs::remove_dir_all(folder);
             }
-            return Err(e);
-        }
+        })?;
+        #[cfg(target_arch = "wasm32")]
+        let _ = made_by;
         let mut lists = {
             let mut at = table.lists as usize as *const u64;
             std::iter::from_fn(move || {
@@ -623,6 +628,8 @@ impl Library {
             handle,
             #[cfg(not(target_arch = "wasm32"))]
             path: path.into(),
+            #[cfg(not(target_arch = "wasm32"))]
+            made_by,
             file: file.into(),
             calls,
             events,
@@ -646,6 +653,11 @@ impl Library {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn made_by(&self) -> [u32; 3] {
+        self.made_by
     }
 
     /// Runs one event of the rules.
@@ -1301,7 +1313,7 @@ mod tests {
     #[test]
     fn a_library_from_an_old_noira_is_refused() {
         for line in ["noira 0.1.0", "noira 0.1.12", "noira 0.10.0", "noira 1.0.0"] {
-            assert_eq!(new_enough(line), Ok(()), "{line}");
+            assert!(new_enough(line).is_ok(), "{line}");
         }
         for line in [
             "",
@@ -1317,10 +1329,10 @@ mod tests {
 
     #[test]
     fn a_library_with_something_unknown_is_refused() {
-        let known = "component Rock\nname player\naction left\nany action\nevent tick\ncolumn Rock hp whole rw\ncolumn Rock aim Rock r\nexact Counter value r";
+        let known = "component Rock\nname player\naction left\nany action\nevent tick\ncolumn Rock hp whole rw\ncolumn Rock coins int rw\ncolumn Rock aim Rock r\nexact Counter value r";
         assert_eq!(understood(known), Ok(()));
-        let e = understood("component Rock\ncolumn Rock hp int rw").unwrap_err();
-        assert!(e.contains("`Rock.hp` is of the type `int`"), "{e}");
+        let e = understood("component Rock\ncolumn Rock hp long rw").unwrap_err();
+        assert!(e.contains("`Rock.hp` is of the type `long`"), "{e}");
         assert!(understood("mystery 1").is_err());
     }
 }

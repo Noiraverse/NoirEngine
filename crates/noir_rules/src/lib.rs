@@ -325,7 +325,7 @@ pub enum BuiltFor {
 /// The rules that `world` plays by, for building into a game: a Rust module as
 /// [`compile`] gives, and the libraries that it looks for in the game's crate,
 /// each with the name of its file. Nothing if Noira's own compiler doesn't run
-/// the rules, or can't make libraries that Android loads yet.
+/// the rules, or is too old to make good ones for Android or the web.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::type_complexity)]
 pub fn built(
@@ -338,6 +338,10 @@ pub fn built(
     let Some((library, compiler, parts)) = &p.library else {
         return Ok(None);
     };
+    // Before 0.1.20, rules in a page could skip things.
+    if to == BuiltFor::Web && library.made_by() < [0, 1, 20] {
+        return Ok(None);
+    }
     let mut files = vec![];
     // The names that Rust has for the processors.
     let systems: &[_] = match to {
