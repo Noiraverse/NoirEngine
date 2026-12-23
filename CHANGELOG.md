@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.270
+
+- Rules no longer use up their memory over time. A game that moved 10,000 things in 3D ended after 1,000 frames, and one with 10,000 things and `let rocks = all Rock` in `on tick` after a few minutes. What rules make in a frame is given back now.
+
 ## v0.0.269
 
 - A run that stops on a mistake in the rules keeps what was saved before it.

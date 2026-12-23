@@ -468,6 +468,36 @@ fn destroy_slot(w: World, line: int, slot: int)
   w.ids[row] = shift_left(shift_right(thing, 32) + 1, 32)
   push(w.free, row)
 
+# Lists that rules make, such as `let rocks = all Rock`, are only needed until the event is over, but Noira never gives
+# memory back. So an engine calls this before each event. What is kept at `globals + 48` has where the memory of the rules begins at 16, and at 24
+# how much of it is in use for good. When a lot was made after that and nothing in use says where any of it is, nobody
+# needs it. Otherwise something in use grew into it, such as a list of the world, and all of it stays. That happens a few
+# times in a game, because lists that grow get twice the room.
+fn drop_unused(w: World)
+  let kept = load(globals() + 48)
+  let begin = load(kept + 16)
+  let from = begin + load(kept + 24)
+  let end = load(globals())
+  if end - from < 1048576 or end - from < (from - begin) // 4
+    return
+  # The texts of counters are in new memory, and can be made again.
+  for i in 0..length(w.shown)
+    w.shown[i] = ""
+    w.labels[i] = ""
+  let at = begin
+  while at < from
+    let n = load(at)
+    if n >= from and n < end
+      # Kept as a size, because the place itself would be found here.
+      store(kept + 24, end - begin)
+      return
+    at += 8
+  # New memory is always 0.
+  while at < end
+    store(at, 0)
+    at += 8
+  store(globals(), from)
+
 # Lists for loops, which are used again and again. A loop has to give its list back with `done`.
 
 fn take_list(w: World) -> [int]
@@ -557,8 +587,12 @@ fn push_of(w: World, more: text, less: text) -> number
 # Without a field in the name, the thing is new, and the value says how many fields come right after this. The others are as the
 # engine makes them.
 fn note_change(w: World, what: int, row: int, value: int, line: int, col: int)
-  for part in [what, w.ids[row], value, line, col]
-    push(w.changes, part)
+  # A list of these five would take new memory each time, which never comes back.
+  push(w.changes, what)
+  push(w.changes, w.ids[row])
+  push(w.changes, value)
+  push(w.changes, line)
+  push(w.changes, col)
 
 # Degrees after they were radians.
 fn there_and_back(degrees: number) -> number

@@ -164,10 +164,15 @@ fn where_is(l: text, what: text) -> int
       return i
   return -1
 
-# What the engine calls. The game and its world are made once, and `globals + 48` keeps where they are.
+# What the engine calls. The game and its world are made once, and `globals + 48` keeps where they are,
+# and what `drop_unused` has to know.
 fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   open_function(w, "make_game(table: int)")
-  line(w, "store(globals() + 48, alloc_room(16))")
+  line(w, "let begin = load(globals())")
+  open_block(w, "if begin == 0")
+  line(w, "begin = load(table)")
+  w.indent -= 1
+  line(w, "store(globals() + 48, alloc_room())")
   line(w, "let g = Game()")
   let names: [text] = []
   let about = ["noira " + version()]
@@ -224,6 +229,8 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "push(lists, address(w.over))")
   line(w, "store(table + 48, load(address(lists) + 16))")
   line(w, "store(table + 56, address(" + quoted(join(about, "\n")) + "))")
+  line(w, "store(load(globals() + 48) + 16, begin)")
+  line(w, "store(load(globals() + 48) + 24, load(globals()) - begin)")
   open_function(w, "main()")
   line(w, "let table = load(globals() + 24)")
   line(w, "let event = load(globals() + 32)")
@@ -260,6 +267,7 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   w.indent -= 1
   line(w, "store(globals(), from)")
   w.indent -= 1
+  line(w, "drop_unused(w)")
   let i = 0
   for name in ["start", "tick", "late"]
     open_block(w, "if event == " + text(i))
@@ -267,6 +275,6 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
     w.indent -= 1
     i += 1
   line(w, "store(table + 32, w.random)")
-  open_function(w, "alloc_room(size: int) -> int")
-  line(w, "let room = [0, 0]")
+  open_function(w, "alloc_room() -> int")
+  line(w, "let room = [0, 0, 0, 0]")
   line(w, "return load(address(room) + 16)")

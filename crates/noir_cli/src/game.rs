@@ -1833,6 +1833,28 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Noira never gives memory back, and this game makes 1.6 GB of lists. Its rules have 1 GB.
+    #[test]
+    fn lists_that_rules_make_do_not_pile_up() {
+        let dir = std::env::temp_dir().join(format!("noir-lists-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.scene"),
+            "noir-scene 1\n[total]\nPosition\nText text=\"\"\nCounter\n",
+        )
+        .unwrap();
+        let rules = "component Rock\n\non start\n  for i in 0..9999\n    spawn\n      Position x=i\n      Rock\n\non tick\n  for i in 0..199\n    let rocks = all Rock\n    add(total, count(rocks))\n    if frame() % 10 == 0 and i == 0\n      destroy(rocks[0])\n      for j in 0..99\n        spawn\n          Position y=j\n          Rock\n";
+        std::fs::write(dir.join("main.na"), rules).unwrap();
+        let result = dir.join("r.json").display().to_string();
+        let words = ["run", "--headless", "--frames", "100", "--scene"];
+        let mut words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        words.extend([dir.display().to_string(), "--result".into(), result.clone()]);
+        crate::main_with(words);
+        let said = std::fs::read_to_string(&result).unwrap();
+        assert!(said.contains("\"pass\""), "{said}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_damaged_save_is_set_aside() {
         let dir = std::env::temp_dir().join(format!("noir-damaged-{}", std::process::id()));
