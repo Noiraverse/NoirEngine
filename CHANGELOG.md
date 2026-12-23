@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.255
+
+- After `stop`, each `Timer` waits for the next round, in 2D and 3D. A game that brings in enemies with a timer went on with it after GAME OVER, and the lives fell below 0. A timer whose thing has an `Always` goes on, such as one that leaves the end screen by itself. In a scene without an `Again`, timers go on as before.
+- A 2D body stays where it is after `stop`, as in 3D. It kept falling behind GAME OVER, and a camera that follows it fell along.
+- `Touches.thing` is empty while a game waits for the next round. In 3D, what touched the player at the end went on costing lives, because nothing moved apart anymore.
+- A thing with an `Again` can also be the one that `stop` writes on. "GAME OVER" stays there until the text of the `Again` takes its place. Before, it was gone in the next frame.
+
 ## v0.0.254
 
 - `over()` tells rules whether the game is over: from `stop` until `play_again()` is true. So `if over() and play_again()` is all a game needs, without a value of its own. In Rust it's `arcade::over(world)`.

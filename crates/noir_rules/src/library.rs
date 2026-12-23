@@ -1001,10 +1001,7 @@ impl Library {
             match over[0] {
                 0 => drop(world.remove_resource::<Over>()),
                 // `stop` was called, now or again.
-                2 => {
-                    world.insert_resource(Over);
-                    noir_physics::space3d::halt(world);
-                }
+                2 => arcade::end(world),
                 _ => {}
             }
         }

@@ -57,16 +57,27 @@ crate::scene_component! {
 /// The game is over: a resource that is there from `stop` until the player asks for another round
 /// or another level starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Over;
+pub struct Over {
+    /// Whether the scene can ask for another round. Timers and bodies then stand still
+    /// until it does. Otherwise nothing would start them again.
+    pub waits: bool,
+}
+
+/// Whether timers and bodies stand still because the game is over.
+pub fn waits(world: &World) -> bool {
+    world.resource::<Over>().is_some_and(|o| o.waits)
+}
 
 /// For save games.
 pub(crate) fn save_over(world: &World) -> Option<String> {
-    world.resource::<Over>().map(|_| "1".into())
+    world
+        .resource::<Over>()
+        .map(|o| u8::from(o.waits).to_string())
 }
 
 /// Reads what [`save_over`] wrote.
-pub(crate) fn load_over(world: &mut World, _: &str) -> Result<(), String> {
-    world.insert_resource(Over);
+pub(crate) fn load_over(world: &mut World, data: &str) -> Result<(), String> {
+    world.insert_resource(Over { waits: data == "1" });
     Ok(())
 }
 

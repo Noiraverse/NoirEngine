@@ -434,8 +434,8 @@ fn half_extents(c: &rapier2d::prelude::Collider) -> Option<Vector> {
 /// The physics system. Add it to the schedule once, after game logic.
 pub fn step(world: &mut World) {
     let dt = noir_core::time::pace(world).dt;
-    if dt == 0.0 {
-        // Nothing moves in a pause, so nothing starts or stops touching.
+    if dt == 0.0 || noir_core::time::waits(world) {
+        // Nothing moves in a pause or after the end, so nothing starts or stops touching.
         world.insert_resource(Contacts::default());
         return;
     }

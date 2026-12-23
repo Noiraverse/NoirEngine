@@ -258,12 +258,17 @@ fn count(dt: f32, passed: &mut f32, on: &mut bool, total: f32, repeat: bool) -> 
     true
 }
 
-/// System: counts every [`Timer`].
+/// System: counts every [`Timer`]. Once the game is over they wait for the next round, so that
+/// nothing more comes in. One with an `Always` goes on.
 pub fn timers(world: &mut World) {
+    let waits = crate::time::waits(world);
     for e in world.entities_with::<Timer>() {
         let old = *world.get::<Timer>(e).expect("listed");
         let mut t = old;
-        let dt = pace_of(world, e).dt;
+        let dt = match waits && world.get::<crate::time::Always>(e).is_none() {
+            true => 0.0,
+            false => pace_of(world, e).dt,
+        };
         t.done = t.on && dt > 0.0 && count(dt, &mut t.passed, &mut t.on, t.seconds, t.repeat);
         if t != old {
             *world.get_mut::<Timer>(e).expect("listed") = t;
@@ -271,13 +276,19 @@ pub fn timers(world: &mut World) {
     }
 }
 
-/// System: plays every [`Tween`].
+/// System: plays every [`Tween`]. Once the game is over, one that moves by a [`Velocity`], such as
+/// a platform, waits for the next round like the bodies. A text can still slide in.
 pub fn tweens(world: &mut World) {
+    let waits = crate::time::waits(world);
     for e in world.entities_with::<Tween>() {
         let old = *world.get::<Tween>(e).expect("listed");
         let mut t = old;
         t.done = false;
-        let dt = pace_of(world, e).dt;
+        let platform = (t.x != 0.0 || t.y != 0.0) && world.get::<Velocity>(e).is_some();
+        let dt = match waits && platform && world.get::<crate::time::Always>(e).is_none() {
+            true => 0.0,
+            false => pace_of(world, e).dt,
+        };
         if t.on && dt == 0.0 {
             // In a pause.
         } else if t.on {

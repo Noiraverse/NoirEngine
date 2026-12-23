@@ -2172,9 +2172,9 @@ on tick
     fn a_3d_game_that_is_over_stands_still_until_the_next_round() {
         let world = "gravity 0 -9\nbind fire Space\nbind up W\n[cam]\nCamera3d x=0 y=5 z=20\n[floor]\nTransform y=-1\n\
              Body kind=fixed\nCollider3d w=40 h=2 d=40\n[me]\nTransform y=1 x=5\nBody kind=kinematic\n\
-             Collider3d shape=capsule r=0.3 h=1.6\nWalker\n[ball]\nTransform y=6\nBody\nCollider3d shape=ball r=0.5\n\
+             Collider3d shape=capsule r=0.3 h=1.6\nWalker\nTouches\n[pad]\nTransform x=5 y=1\nBody kind=fixed\nCollider3d w=6 h=3 d=60 sensor=true\n[lives]\nText text=\"\"\nCounter\n[ball]\nTransform y=6\nBody\nCollider3d shape=ball r=0.5\n\
              Velocity3d x=3\n[plain]\nTransform y=9 x=-6\nBody\nCollider3d\n[banner]\nPosition\nText text=\"\"\n";
-        let rules = "component Seen over=false rounds=0\non tick\n  banner.Seen.over = over()\n  if frame() == 20\n    \
+        let rules = "component Seen over=false rounds=0\non tick\n  if me.Touches.thing\n    add(lives, -1)\n  banner.Seen.over = over()\n  if frame() == 20\n    \
              stop(banner, \"GAME OVER\")\n    banner.Seen.over = over()\n  if over() and play_again()\n    \
              banner.Seen.rounds += 1\n    banner.Seen.over = over()\n    ball.Velocity3d.x = -3\n";
         for again in [true, false] {
@@ -2216,6 +2216,27 @@ on tick
                 continue;
             }
             assert_eq!(after, before);
+            let touches = |g: &Game| {
+                let me = noir_core::scene::find(&g.world, "me").unwrap();
+                let lives = noir_core::scene::find(&g.world, "lives").unwrap();
+                (
+                    g.world
+                        .get::<noir_physics::touches::Touches>(me)
+                        .unwrap()
+                        .thing,
+                    f64::from(
+                        g.world
+                            .get::<noir_physics::arcade::Counter>(lives)
+                            .unwrap()
+                            .value,
+                    ),
+                )
+            };
+            assert_eq!(
+                touches(&g),
+                (None, -20.0),
+                "one for each frame before the end"
+            );
             g.button("Space", true);
             for _ in 0..30 {
                 assert!(g.step());
@@ -2227,6 +2248,93 @@ on tick
                 later[1][0] < after[1][0] - 1.0 && later[2][1] < after[2][1],
                 "{later:?}"
             );
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_2d_body_stands_still_while_a_game_is_over() {
+        let scene = "gravity 0 600\nbind fire Space\n[hero]\nPosition y=10\nBody\nCollider w=8 h=8\nTouches\n\
+             [ball]\nPosition x=50\nVelocity x=40 y=-90\nBody\nCollider w=8 h=8\n\
+             [lift]\nPosition x=90 y=100\nVelocity\nBody kind=kinematic\nCollider w=50 h=6\nTween x=60 seconds=2 back=true repeat=true\n\
+             [title]\nPosition\nText text=\"\"\nTween x=60 seconds=1\n[banner]\nPosition\nText text=\"\"\nAgain wait=5\n";
+        let rules = "on tick\n  if frame() == 20\n    stop(banner, \"GAME OVER\")\n  if over() and play_again()\n    ball.vx = 40\n";
+        let (dir, mut g) = noira("over_2d", scene, rules);
+        let at = |g: &Game, id| {
+            let e = noir_core::scene::find(&g.world, id).unwrap();
+            let p = g.world.get::<noir_core::components::Position>(e).unwrap();
+            [p.x, p.y]
+        };
+        let all = |g: &Game| [at(g, "hero"), at(g, "ball"), at(g, "lift")];
+        for _ in 0..20 {
+            assert!(g.step());
+        }
+        let (before, title) = (all(&g), at(&g, "title"));
+        for _ in 0..200 {
+            assert!(g.step());
+        }
+        assert_eq!(noir_rules::error(&g.world), None);
+        assert_eq!(all(&g), before);
+        assert!(at(&g, "title")[0] > title[0] + 10.0, "a text still slides");
+        g.button("Space", true);
+        for _ in 0..10 {
+            assert!(g.step());
+        }
+        let after = all(&g);
+        assert!(
+            after[0][1] > before[0][1] + 5.0,
+            "it falls again: {after:?}"
+        );
+        assert!(after[1][0] > before[1][0] + 5.0, "{after:?}");
+        let moved = after[2][0] - before[2][0];
+        assert!(
+            (0.1..10.0).contains(&moved),
+            "the lift goes on from there: {moved}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn timers_wait_while_a_game_is_over() {
+        // The wave comes in the frame that ends the game, so its `done` must not stay true.
+        let scene = "bind fire Space\n[wave]\nTimer seconds=0.1 repeat=true\n[clock]\nTimer seconds=0.1 repeat=true\nAlways\n\
+             Ticks\n[banner]\nPosition\nText text=\"\"\n[again]\nPosition\nText text=\"\"\nAgain wait=5\n";
+        let rules = "component Ticks\ncomponent Enemy\non tick\n  if wave.Timer.done\n    spawn\n      Enemy\n    \
+             if count(all Enemy) == 3\n      stop(banner, \"GAME OVER\")\n  if clock.Timer.done\n    spawn\n      Ticks\n  \
+             if over() and play_again()\n    clear(all Enemy)\n";
+        for waits in [true, false] {
+            let scene = match waits {
+                true => scene.to_string(),
+                false => scene.replace("Again wait=5\n", ""),
+            };
+            let rules = match waits {
+                true => rules.to_string(),
+                false => rules.replace("over() and play_again()", "false"),
+            };
+            let (dir, mut g) = noira(&format!("timers_{waits}"), &scene, &rules);
+            let count = |g: &Game, name: &str| {
+                let dump = g.world.dump();
+                dump.lines().filter(|l| l.trim() == name).count()
+            };
+            for _ in 0..60 {
+                assert!(g.step());
+            }
+            assert_eq!(noir_rules::error(&g.world), None);
+            if waits {
+                assert_eq!(count(&g, "Enemy Enemy"), 3);
+                assert!(noir_core::time::waits(&g.world));
+            } else {
+                assert!(count(&g, "Enemy Enemy") > 7);
+            }
+            assert!(count(&g, "Ticks Ticks") > 8, "one with an Always goes on");
+            g.button("Space", true);
+            for _ in 0..13 {
+                assert!(g.step());
+            }
+            if waits {
+                assert!(!noir_physics::arcade::over(&g.world));
+                assert!((1..3).contains(&count(&g, "Enemy Enemy")), "it goes on");
+            }
             std::fs::remove_dir_all(dir).unwrap();
         }
     }

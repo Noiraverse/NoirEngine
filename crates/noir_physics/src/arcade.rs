@@ -361,14 +361,20 @@ pub fn count(world: &mut World, id: &str, n: impl Into<Amount>) -> Option<f32> {
 }
 
 /// Game over: stops everything that moves and shows `text` on the entity
-/// with scene id `banner`. In a scene with an [`Again`], 3D bodies and
-/// walkers then stay where they are until [`play_again`] is true.
+/// with scene id `banner`. In a scene with an [`Again`], timers, bodies and
+/// walkers then stay as they are until [`play_again`] is true.
 pub fn stop(world: &mut World, banner: &str, text: &str) {
     for e in world.entities_with::<Velocity>() {
         world.insert(e, Velocity { x: 0.0, y: 0.0 });
     }
     noir_core::scene::set_text(world, banner, text);
-    world.insert_resource(Over);
+    end(world);
+}
+
+/// What [`stop`] does besides the text and the 2D speeds.
+pub fn end(world: &mut World) {
+    let waits = !world.entities_with::<Again>().is_empty();
+    world.insert_resource(Over { waits });
     crate::space3d::halt(world);
 }
 
@@ -376,11 +382,6 @@ pub fn stop(world: &mut World, banner: &str, text: &str) {
 /// or another level starts.
 pub fn over(world: &World) -> bool {
     world.resource::<Over>().is_some()
-}
-
-/// Whether 3D stands still because the game is over. Without an [`Again`], nothing would start it again.
-pub(crate) fn frozen(world: &World) -> bool {
-    over(world) && !world.entities_with::<Again>().is_empty()
 }
 
 /// Call it every frame while the game is over. Returns true on the frame the
@@ -402,9 +403,13 @@ pub fn play_again(world: &mut World) -> bool {
         world.remove_resource::<Over>();
     }
     a.ticks = if asked { 0 } else { (a.ticks + 1).min(a.wait) };
-    let text = if a.ticks >= a.wait { &a.text } else { "" };
+    // Until the wait is over the text stays, which may be what `stop` just wrote there.
     if let Some(t) = world.get_mut::<Text>(e) {
-        t.text = text.to_string();
+        if a.ticks >= a.wait {
+            t.text.clone_from(&a.text);
+        } else if asked {
+            t.text.clear();
+        }
     }
     world.insert(e, a);
     asked

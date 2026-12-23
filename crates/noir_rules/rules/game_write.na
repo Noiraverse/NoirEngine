@@ -661,11 +661,13 @@ fn write_known(w: GameWriter)
   line(w, "w.over[0] = 0")
   w.indent -= 1
   line(w, "g.c5_ticks[row] = again_ticks(g.c5_ticks[row], g.c5_wait[row], asked)")
-  open_block(w, "if w.has[3][row]")
-  line(w, "g.c3_text[row] = \"\"")
-  open_block(w, "if g.c5_ticks[row] >= g.c5_wait[row]")
+  # Until the wait is over the text stays, which may be what `stop` just wrote there.
+  open_block(w, "if w.has[3][row] and g.c5_ticks[row] >= g.c5_wait[row]")
   line(w, "g.c3_text[row] = g.c5_text[row]")
-  w.indent -= 2
+  w.indent -= 1
+  open_block(w, "else if w.has[3][row] and asked")
+  line(w, "g.c3_text[row] = \"\"")
+  w.indent -= 1
   line(w, "return asked")
   w.indent -= 2
   line(w, "return false")

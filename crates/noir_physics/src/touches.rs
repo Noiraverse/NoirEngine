@@ -69,6 +69,15 @@ pub fn touches(world: &mut World) {
     if all.is_empty() {
         return;
     }
+    if noir_core::time::waits(world) {
+        // The game is over and nothing moves apart, so what touched at the end would go on costing
+        // lives until the next round.
+        for e in all {
+            let t = world.get_mut::<Touches>(e).expect("listed");
+            (t.thing, t.count, t.started, t.ended) = (None, 0, false, false);
+        }
+        return;
+    }
     for e in all {
         let mut found: Vec<(Entity, Option<[f32; 2]>)> = Vec::new();
         if let Some(p) = world.resource::<Physics>() {

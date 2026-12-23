@@ -351,7 +351,7 @@ pub fn halt(world: &mut World) {
 /// it adds to.
 pub fn step(world: &mut World) {
     let dt = noir_core::time::pace(world).dt;
-    if dt == 0.0 || crate::arcade::frozen(world) {
+    if dt == 0.0 || noir_core::time::waits(world) {
         return;
     }
     let ever = world.knows::<Body>() && world.knows::<Collider3d>();
