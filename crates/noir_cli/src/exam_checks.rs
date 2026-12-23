@@ -5169,6 +5169,7 @@ pub fn agent_docs(ctx: &Ctx, _: &str) -> Outcome {
         "docs/api-2d.md",
         "docs/api-3d.md",
         "docs/api-input.md",
+        "docs/api-world.md",
         "docs/guide.md",
     ] {
         match std::fs::read_to_string(root.join(f)) {

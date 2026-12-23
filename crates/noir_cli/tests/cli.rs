@@ -506,7 +506,7 @@ fn scenes_with_bodies_fall_under_physics() {
     assert!((y - 165.0).abs() < 1.0, "crate rests at y={y}");
 }
 
-/// A whole round of `examples/coins`: every coin, and a jump on the slime. Windows and Linux both
+/// A whole round of `examples/coins`: every coin in both levels, and back to the first one. Windows and Linux both
 /// have to get the same.
 #[test]
 fn coins_plays_as_recorded() {
@@ -530,8 +530,8 @@ fn coins_plays_as_recorded() {
     );
     let dump = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{dump}");
-    assert!(dump.contains("COINS 4"), "{dump}");
-    assert!(!dump.contains("\"slime\""), "{dump}");
+    assert!(dump.contains("COINS 7"), "{dump}");
+    assert!(dump.contains("now: \"main.scene\""), "{dump}");
 }
 
 #[test]

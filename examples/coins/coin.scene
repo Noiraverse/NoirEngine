@@ -1,0 +1,8 @@
+noir-scene 1
+[coin]
+Position
+Body kind=fixed
+Collider shape=ball r=3 sensor=true
+Sprite w=6 h=6 color=#ffd75e
+Touches
+Coin

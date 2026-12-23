@@ -819,13 +819,20 @@ pub fn scene_schedule_starting(
     let mut s = noir_core::Schedule::new();
     s.add_system("input", noir_core::input::update);
     s.add_system("aim", noir_core::aim::aim);
+    s.add_system("begin", noir_core::levels::begin);
     for (name, f) in first {
         s.add_system(name, *f);
+    }
+    if !first.is_empty() {
+        s.add_system("prefabs_start", noir_core::levels::prefabs);
     }
     s.add_system("steer", noir_core::input::steer);
     s.add_system("ui", noir_core::ui::update);
     for (name, f) in systems {
         s.add_system(name, *f);
+    }
+    if !systems.is_empty() {
+        s.add_system("prefabs_tick", noir_core::levels::prefabs);
     }
     s.add_system("seek", arcade::seek);
     s.add_system("clamp", arcade::clamp);
@@ -847,8 +854,10 @@ pub fn scene_schedule_starting(
     }
     if !late.is_empty() {
         // Again, for a game that moves parents at the very end.
+        s.add_system("prefabs_late", noir_core::levels::prefabs);
         s.add_system("attach_late", noir_core::attach::attach);
     }
+    s.add_system("levels", noir_core::levels::levels);
     s
 }
 

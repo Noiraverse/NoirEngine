@@ -100,6 +100,8 @@ Paths are relative to the main scene. Files that a level names, such as its tile
 
 Switching levels removes every entity except those with a `Keep` component: give one to the player and the score. If the new scene has an entity with a kept one's id, the kept one stays. That way each level can hold its own `[hero]` and still be played alone. `view`, `clear` and `gravity` follow the level. Key bindings and the window come from the main scene, so a level that binds an action the main scene lacks is an error. The frame count, the random numbers and a recording carry on, so one replay covers a whole game.
 
+Without code, and from [rules in Noira](noira.md#levels), two components do the same. `Levels` needs a `Keep` beside it: its `next` is the scene to switch to, `now` the one being played, and `began` is true in a level's first frame. `Prefab file=slime.scene` fills its entity with what the file describes, except for components the entity has already, and then it's gone. The engine unpacks them before the first frame and after each part of the game's code. From inside a folder, such as `levels/`, a `Prefab` also finds files beside the main scene.
+
 A prefab is an ordinary scene file. Attach its other entities to the first with [`Parent`](api-2d.md#attaching-entities) and they move together. Each spawned entity's id gets a number added, such as `tank_12_0`, and links inside the prefab follow. Files are read once, so spawning often is cheap.
 
 In a window, saving a level or prefab the game has used restarts the game at its main scene, with the new file. To work on one level, play it alone with `noir run --scene`.

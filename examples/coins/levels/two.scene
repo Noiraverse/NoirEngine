@@ -1,0 +1,38 @@
+noir-scene 1
+# The second level. The score and the keys come from main.scene.
+view 320 184
+clear #1f1626
+
+[level]
+Position
+Tilemap file=two.txt tile=8 legend="##7a4a72" solid="#"
+Body kind=fixed
+
+[hero]
+Position x=30 y=160
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Sprite w=8 h=10 color=#7fd1ae
+Touches
+Hero
+
+[slime1]
+Position x=120 y=163
+Prefab file=slime.scene
+
+[slime2]
+Position x=250 y=163
+Prefab file=slime.scene
+
+[coin1]
+Position x=60 y=136
+Prefab file=coin.scene
+
+[coin2]
+Position x=160 y=128
+Prefab file=coin.scene
+
+[coin3]
+Position x=260 y=136
+Prefab file=coin.scene

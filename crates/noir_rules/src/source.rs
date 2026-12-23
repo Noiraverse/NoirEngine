@@ -14,6 +14,31 @@ pub struct Source {
     pub(crate) older: bool,
 }
 
+/// Each text between quotes in a line of rules and where it starts, up to a comment.
+fn texts_in(line: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    let mut start = None;
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        match (start, c) {
+            (Some(_), '\\') if !escaped => {
+                escaped = true;
+                continue;
+            }
+            (Some(from), '"') if !escaped => {
+                found.push((from, &line[from + 1..i]));
+                start = None;
+            }
+            (None, '"') => start = Some(i),
+            // A color has no space after its `#`.
+            (None, '#') if !line[i + 1..].starts_with(|c: char| c.is_ascii_hexdigit()) => break,
+            _ => {}
+        }
+        escaped = false;
+    }
+    found
+}
+
 impl Source {
     /// Reads `file` in the folder `dir`, and all files after `use` in it and
     /// in those. `looked` gets every place where one of them is or could be,
@@ -23,6 +48,26 @@ impl Source {
     /// could be, because Noira only says which it was when all are right.
     pub fn read(dir: &Path, file: &str, looked: &mut Vec<PathBuf>) -> Result<Source, String> {
         Source::read_with(dir, file, looked, &[".na"])
+    }
+
+    /// Every text in the rules that names a scene file, after its file, line and column. A text
+    /// that is joined to others with `+` is only a part of a name, and left out.
+    pub fn scene_files(&self) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for (name, text) in &self.files {
+            for (at, line) in text.lines().enumerate() {
+                for (col, file) in texts_in(line) {
+                    let (before, after) = (&line[..col], &line[col + file.len() + 2..]);
+                    let part =
+                        before.trim_end().ends_with('+') || after.trim_start().starts_with('+');
+                    if file.ends_with(".scene") && !part {
+                        let col = before.chars().count() + 1;
+                        found.push((format!("{name}:{}:{col}", at + 1), file.to_string()));
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// The same for `noir fix`. The files can be for an older Noira and end in
@@ -174,5 +219,29 @@ mod tests {
         assert!(looked.iter().all(|p| !p.ends_with("secret.na")));
         assert!(looked.iter().all(|p| !p.ends_with("noirengine.na")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod scene_file_tests {
+    use super::*;
+
+    #[test]
+    fn it_finds_whole_names_only() {
+        let text = "on tick\n  g.next = \"levels/two.scene\"\n  # \"no.scene\"\n  a.color = #ffffff\n  \
+                    b.next = \"l\" + n + \".scene\"\n  c.color = #00ff00 g(\"\\\"é\", \"b.scene\")\n";
+        let source = Source {
+            files: vec![("main.na".into(), text.into())],
+            renamed: vec![],
+            older: false,
+        };
+        let found = [
+            ("main.na:2:12", "levels/two.scene"),
+            ("main.na:6:30", "b.scene"),
+        ];
+        assert_eq!(
+            source.scene_files(),
+            found.map(|(a, b)| (a.into(), b.into()))
+        );
     }
 }

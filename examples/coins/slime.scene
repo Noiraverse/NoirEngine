@@ -1,0 +1,10 @@
+noir-scene 1
+# An enemy that walks to and fro. Jump on it, or it gets you.
+[slime]
+Position
+Velocity x=-30
+Body fixed_rotation=true
+Collider w=12 h=8 friction=0
+Sprite w=12 h=8 color=#e05a5a
+Touches
+Slime

@@ -43,6 +43,21 @@ crate::scene_component! {
     pub struct Keep {}
 }
 
+crate::scene_component! {
+    /// Lets rules switch levels: they set `next` to a scene file, named from the main scene's
+    /// folder, and the switch comes at the end of the frame. Setting it to `now` starts the level
+    /// again. `began` is true in the first frame of each level. It needs a [`Keep`], or it would
+    /// go away with the first level.
+    pub struct Levels { next: String = "", now: String = "", began: bool = true }
+}
+
+crate::scene_component! {
+    /// Fills this entity with what a scene file describes: the first entity's components, except
+    /// those that this one has already, and the file's other entities beside it. Then this
+    /// component is gone.
+    pub struct Prefab { file: String = "" }
+}
+
 /// The scene file being played, set by [`change_scene`]; a game still in its
 /// first scene has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +95,7 @@ pub struct SceneFiles {
     read: Read,
     check: Option<Check>,
     actions: Option<Vec<String>>,
+    main: String,
     texts: Rc<RefCell<HashMap<String, String>>>,
     /// Prefabs that loaded once, so they will again.
     good: Rc<RefCell<HashSet<String>>>,
@@ -97,6 +113,7 @@ impl SceneFiles {
             read: Rc::new(read),
             check: None,
             actions: None,
+            main: "main.scene".into(),
             texts: Rc::default(),
             good: Rc::default(),
         }
@@ -113,6 +130,12 @@ impl SceneFiles {
     /// error, because the keys come from the main scene.
     pub fn actions(mut self, actions: Vec<String>) -> Self {
         self.actions = Some(actions);
+        self
+    }
+
+    /// What the main scene's file is called, if that isn't `main.scene`.
+    pub fn main(mut self, name: &str) -> Self {
+        self.main = name.into();
         self
     }
 
@@ -142,6 +165,14 @@ impl SceneFiles {
         let mut added = scene::load_into(world, &text, &self.registry, &include, folder)
             .map_err(|e| format!("in `{file}`, {e}"))?;
         for e in &added.entities {
+            // A level in a folder can use the prefabs beside it, and those beside the main scene.
+            if let Some(p) = added.scene.world.get_mut::<Prefab>(*e)
+                && let Some(beside_main) = p.file.strip_prefix(folder)
+                && self.text(&p.file).is_err()
+                && self.text(beside_main).is_ok()
+            {
+                p.file = beside_main.into();
+            }
             if let Some(t) = added.scene.world.get_mut::<Tilemap>(*e) {
                 let map = self
                     .text(&t.file)
@@ -155,7 +186,38 @@ impl SceneFiles {
     /// Loads `file` into an empty world, to find its mistakes while the game
     /// can still go on without it. `names` are ids it may attach things to.
     fn try_out(&self, file: &str, names: &HashSet<String>) -> Result<scene::Added, String> {
+        self.try_deep(file, names, &mut Vec::new())
+    }
+
+    /// [`SceneFiles::try_out`] for a file that is in a prefab in each of `outer`.
+    fn try_deep(
+        &self,
+        file: &str,
+        names: &HashSet<String>,
+        outer: &mut Vec<String>,
+    ) -> Result<scene::Added, String> {
+        if outer.iter().any(|f| f == file) {
+            return Err(format!(
+                "`{file}` has itself inside, so it would never end."
+            ));
+        }
         let added = self.load(World::new(0), file)?;
+        outer.push(file.into());
+        let inside = added.scene.world.query::<Prefab>();
+        if !inside.is_empty() {
+            let mut names = names.clone();
+            let all = added.scene.world.query::<Name>();
+            names.extend(all.into_iter().map(|(_, n)| n.0.clone()));
+            for (_, p) in inside {
+                let part = self.try_deep(&p.file, &names, outer);
+                let part = part.map_err(|e| format!("in `{file}`, Prefab: {e}"))?;
+                if part.entities.is_empty() {
+                    return Err(format!("`{}` has no entity to spawn.", p.file));
+                }
+            }
+        }
+        outer.pop();
+        keeps(&added.scene.world).map_err(|e| format!("in `{file}`, {e}"))?;
         added
             .check_parents(|id| names.contains(id))
             .map_err(|e| format!("in `{file}`, {e}"))?;
@@ -179,6 +241,14 @@ fn files(world: &World) -> Result<SceneFiles, String> {
 /// [`Keep`] goes, and the new scene's arrive. `view` and `clear` change with
 /// the scene. Keys and the window stay as the main scene set them.
 pub fn change_scene(world: &mut World, file: &str) -> Result<(), String> {
+    let files = check_level(world, file)?;
+    let file = file.to_string();
+    world.defer(move |w| switch(w, &files, &file));
+    Ok(())
+}
+
+/// Finds out if [`change_scene`] would work.
+fn check_level(world: &World, file: &str) -> Result<SceneFiles, String> {
     let files = files(world)?;
     let kept: HashSet<String> = kept_names(world).into_iter().map(|(_, n)| n).collect();
     let new = files.try_out(file, &kept)?;
@@ -189,9 +259,7 @@ pub fn change_scene(world: &mut World, file: &str) -> Result<(), String> {
             "in `{file}`, action `{a}` isn't bound in the game's main scene. Add its `bind` line there: keys come from the main scene."
         ));
     }
-    let file = file.to_string();
-    world.defer(move |w| switch(w, &files, &file));
-    Ok(())
+    Ok(files)
 }
 
 fn kept_names(world: &World) -> Vec<(Entity, String)> {
@@ -254,6 +322,17 @@ fn spawn(
     file: &str,
     place: impl Fn(&mut World, Entity),
 ) -> Result<Entity, String> {
+    let (added, files) = bring(world, file)?;
+    let root = added[0];
+    let name = new_name(world, root, root);
+    link(world, &files, &added, name);
+    place(world, root);
+    crate::attach::attach(world);
+    Ok(root)
+}
+
+/// Finds out if a prefab can be spawned.
+fn check_prefab(world: &World, file: &str) -> Result<SceneFiles, String> {
     let files = files(world)?;
     if !files.good.borrow().contains(file) {
         let names = world
@@ -267,6 +346,12 @@ fn spawn(
         }
         files.good.borrow_mut().insert(file.into());
     }
+    Ok(files)
+}
+
+/// Adds the entities of a prefab, still with the ids they have in the file.
+fn bring(world: &mut World, file: &str) -> Result<(Vec<Entity>, SceneFiles), String> {
+    let files = check_prefab(world, file)?;
     let view = world.resource::<ViewSize>().copied();
     let clear = world.resource::<scene::ClearColor>().copied();
     let gravity = world.resource::<scene::SceneGravity>().copied();
@@ -292,17 +377,30 @@ fn spawn(
         }
         return Err(format!("in `{file}`, {e}"));
     }
-    let root = added.entities[0];
-    let ids: HashMap<String, String> = added
-        .entities
-        .iter()
-        .filter_map(|e| world.get::<Name>(*e))
-        .map(|n| {
-            let new = format!("{}_{}_{}", n.0, root.index(), root.generation());
-            (n.0.clone(), new)
-        })
-        .collect();
-    for e in &added.entities {
+    Ok((added.entities, files))
+}
+
+/// The id of `e` with the number of its prefab's first entity, so that it's the only one.
+fn new_name(world: &World, e: Entity, root: Entity) -> Option<String> {
+    let Name(old) = world.get(e)?;
+    Some(format!("{old}_{}_{}", root.index(), root.generation()))
+}
+
+/// Gives each entity of a prefab an id of its own, the first one `first`, and points the links
+/// between them at those.
+fn link(world: &mut World, files: &SceneFiles, added: &[Entity], first: Option<String>) {
+    let root = added[0];
+    let mut ids: HashMap<String, String> = HashMap::new();
+    for e in added {
+        let new = match *e == root {
+            true => first.clone(),
+            false => new_name(world, *e, root),
+        };
+        if let (Some(Name(old)), Some(new)) = (world.get(*e), new) {
+            ids.insert(old.clone(), new);
+        }
+    }
+    for e in added {
         if let Some(n) = world.get_mut::<Name>(*e)
             && let Some(new) = ids.get(&n.0)
         {
@@ -310,9 +408,154 @@ fn spawn(
         }
         files.registry.relink(world, *e, &ids);
     }
-    place(world, root);
-    crate::attach::attach(world);
-    Ok(root)
+}
+
+/// How many prefabs may be inside one another.
+const DEEPEST: usize = 16;
+
+/// System: gets each frame ready for the rules. It tells every [`Levels`] in its first frame
+/// which level this is, and unpacks what the scene has in a [`Prefab`].
+pub fn begin(world: &mut World) {
+    let new = |e: &Entity| world.get::<Levels>(*e).is_some_and(|l| l.now.is_empty());
+    let all: Vec<Entity> = world.entities_with::<Levels>();
+    for e in all.into_iter().filter(new).collect::<Vec<_>>() {
+        let now = current(world);
+        world.get_mut::<Levels>(e).expect("listed").now = now;
+    }
+    prefabs(world);
+}
+
+/// The scene file being played, as [`change_scene`] takes it.
+fn current(world: &World) -> String {
+    match world.resource::<CurrentScene>() {
+        Some(CurrentScene(file)) => file.clone(),
+        None => {
+            let files = world.resource::<SceneFiles>();
+            files.map_or(String::new(), |f| f.main.clone())
+        }
+    }
+}
+
+/// System: fills in the entities that have a [`Prefab`]. The rules run between two of these, so
+/// what they spawn is whole before anything moves.
+pub fn prefabs(world: &mut World) {
+    let mut waiting = world.entities_with::<Prefab>();
+    if waiting.is_empty() {
+        return;
+    }
+    for _ in 0..DEEPEST {
+        for e in waiting {
+            let file = world.get::<Prefab>(e).map(|p| p.file.clone());
+            if let Some(file) = file
+                && let Err(m) = unpack(world, e, &file)
+            {
+                return crate::rules::stop(world, format!("Prefab: {m}"));
+            }
+        }
+        waiting = world.entities_with::<Prefab>();
+        if waiting.is_empty() {
+            return crate::attach::attach(world);
+        }
+    }
+    let file = &world.get::<Prefab>(waiting[0]).expect("listed").file;
+    let m = format!("Prefab: `{file}` has itself inside, so it would never end.");
+    crate::rules::stop(world, m);
+}
+
+/// Fills `e` with what `file` describes.
+fn unpack(world: &mut World, e: Entity, file: &str) -> Result<(), String> {
+    world.remove::<Prefab>(e);
+    let (added, files) = bring(world, file)?;
+    let root = added[0];
+    let name = match world.get::<Name>(e) {
+        Some(n) => Some(n.0.clone()),
+        None => new_name(world, root, root),
+    };
+    link(world, &files, &added, name);
+    let has = files.registry.keep(world, e).components;
+    let mut kept = files.registry.keep(world, root);
+    let new = |(name, _): &(&str, _)| !has.iter().any(|(n, _)| n == name);
+    kept.components.retain(new);
+    let map = kept.components.iter().any(|(n, _)| *n == "Tilemap");
+    world.despawn(root);
+    files.registry.restore(world, e, kept);
+    if map && let Some(t) = world.get_mut::<Tilemap>(e) {
+        t.fill(&files.text(&t.file)?);
+    }
+    Ok(())
+}
+
+/// System: does what rules asked a [`Levels`] for. Runs last in a frame.
+pub fn levels(world: &mut World) {
+    let all = world.entities_with::<Levels>();
+    if all.is_empty() {
+        return;
+    }
+    let asked = all.iter().find_map(|e| {
+        let l = world.get::<Levels>(*e).expect("listed");
+        (!l.next.is_empty()).then(|| l.next.clone())
+    });
+    let now = asked.clone().unwrap_or_else(|| current(world));
+    for e in all {
+        *world.get_mut::<Levels>(e).expect("listed") = Levels {
+            next: String::new(),
+            now: now.clone(),
+            began: asked.is_some(),
+        };
+    }
+    if let Some(file) = asked
+        && let Err(m) = change_scene(world, &file)
+    {
+        crate::rules::stop(world, format!("Levels: {m}"));
+    }
+}
+
+/// Says what is wrong with a file that a [`Levels`] or [`Prefab`] is about to get, if `field` of
+/// `component` is one. Rules ask before they change anything, so the message has their line.
+pub fn check_field(world: &World, component: &str, field: &str, file: &str) -> Result<(), String> {
+    match (component, field) {
+        ("Levels", "next") if !file.is_empty() => check_level(world, file).map(|_| ()),
+        ("Prefab", "file") => check_prefab(world, file).map(|_| ()),
+        _ => Ok(()),
+    }
+}
+
+/// Reads a level or prefab that the game may use later, to find its mistakes now.
+pub fn read(world: &World, file: &str) -> Result<(), String> {
+    let files = files(world)?;
+    let added = files.load(World::new(0), file)?;
+    keeps(&added.scene.world).map_err(|e| format!("in `{file}`, {e}"))?;
+    match &files.check {
+        Some(check) => check(&added.scene.world).map_err(|e| format!("in `{file}`, {e}")),
+        None => Ok(()),
+    }
+}
+
+/// The id of `e` for a message, as a scene writes it.
+fn id(world: &World, e: Entity) -> String {
+    let name = world.get::<Name>(e);
+    name.map_or(String::new(), |n| format!("[{}]: ", n.0))
+}
+
+/// Finds a [`Levels`] that would go away.
+fn keeps(world: &World) -> Result<(), String> {
+    let lost = |(e, _): &(Entity, &Levels)| world.get::<Keep>(*e).is_none();
+    match world.query::<Levels>().into_iter().find(lost) {
+        Some((e, _)) => Err(format!(
+            "{}`Levels` needs `Keep` too, or it would be gone in the next level.",
+            id(world, e)
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Finds a [`Levels`] or [`Prefab`] in a scene that can't work.
+pub fn check(world: &World) -> Result<(), String> {
+    keeps(world)?;
+    for (e, p) in world.query::<Prefab>() {
+        check_prefab(world, &p.file).map_err(|m| format!("{}Prefab: {m}", id(world, e)))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -403,6 +646,72 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    fn add(w: &mut World, prefab: &str) -> Entity {
+        let e = w.spawn();
+        w.insert(
+            e,
+            Prefab {
+                file: prefab.into(),
+            },
+        );
+        e
+    }
+
+    #[test]
+    fn a_prefab_fills_in_what_is_missing() {
+        let mut w = game();
+        let e = add(&mut w, "tank.scene");
+        w.insert(e, Position { x: 40.0, y: 30.0 });
+        let two = add(&mut w, "tank.scene");
+        prefabs(&mut w);
+        assert_eq!(crate::rules::error(&w), None);
+        assert_eq!(
+            *w.get::<Position>(e).unwrap(),
+            Position { x: 40.0, y: 30.0 }
+        );
+        assert!(w.get::<Prefab>(e).is_none() && w.get::<Prefab>(two).is_none());
+        for e in [e, two] {
+            assert_eq!(w.get::<crate::components::Sprite>(e).unwrap().w, 8.0);
+            // Its turret goes with it, and not with the other tank.
+            let Name(name) = w.get(e).unwrap();
+            let turrets = w.query::<Parent>();
+            let mine = turrets.iter().filter(|(_, p)| p.of == *name);
+            assert_eq!(mine.count(), 1, "{name}");
+        }
+        // Its own view and gravity don't count.
+        assert_eq!(w.resource::<ViewSize>().unwrap().0, [320.0, 180.0]);
+
+        add(&mut w, "bad.scene");
+        prefabs(&mut w);
+        assert!(crate::rules::error(&w).unwrap().contains("line 3"));
+    }
+
+    #[test]
+    fn rules_switch_levels_by_a_field() {
+        let mut w = game();
+        let g = w.spawn();
+        w.insert(g, Levels::default());
+        assert!(check(&w).unwrap_err().contains("`Keep`"));
+        w.insert(g, Keep {});
+        check(&w).unwrap();
+        let read = |w: &World| w.get::<Levels>(g).unwrap().clone();
+        begin(&mut w);
+        assert!(read(&w).began && read(&w).now == "main.scene");
+        levels(&mut w);
+        assert!(!read(&w).began);
+
+        w.get_mut::<Levels>(g).unwrap().next = "levels/two.scene".into();
+        levels(&mut w);
+        w.apply_deferred();
+        assert!(find(&w, "tree").is_some() && find(&w, "rock").is_none());
+        let now = read(&w);
+        assert!(now.began && now.next.is_empty() && now.now == "levels/two.scene");
+
+        w.get_mut::<Levels>(g).unwrap().next = "none.scene".into();
+        levels(&mut w);
+        assert!(crate::rules::error(&w).unwrap().contains("none.scene"));
     }
 
     #[test]

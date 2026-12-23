@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.233
+
+- Rules can switch levels. Give one thing `Levels` and `Keep`, and set `game.Levels.next = "levels/two.scene"`. `now` is the level being played, so `next = now` starts it again, and `began` is true in its first frame.
+- Rules and scenes can use things from a file. `Prefab file="slime.scene"` in a `spawn` or under an `[id]` brings everything the file describes.
+- `noir check` reads each scene file that the rules name. A level that isn't there or has a mistake shows before anyone plays that far.
+- After a change of level, a rule that uses a thing which isn't in the new level could name another thing in its message. Now it names every one that it could be.
+- `examples/coins` has a second level.
+
 ## v0.0.232
 
 - Rules can use the mouse and the sticks of a gamepad. `Pointer` on a thing says where the mouse is, and `over` whether it's on that thing's sprite. `Sticks` has both sticks. The new example `examples/aim` shows them.

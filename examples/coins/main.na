@@ -16,6 +16,11 @@ on tick
     if coin.Touches.thing == hero
       add(score, 1)
       destroy(coin)
+  if count(all Coin) == 0
+    if game.Levels.now == "main.scene"
+      game.Levels.next = "levels/two.scene"
+    else
+      game.Levels.next = "main.scene"
 
   for enemy in all Slime
     if enemy.Touches.left

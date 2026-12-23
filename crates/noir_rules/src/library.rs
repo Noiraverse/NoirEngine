@@ -12,6 +12,7 @@ use std::rc::Rc;
 use noir_core::components::{Name, Position, Sprite, Text, Velocity};
 use noir_core::fields::{Column, FieldData, Schema};
 use noir_core::input::Input;
+use noir_core::levels;
 use noir_core::scene::{ByName, Registry, find};
 use noir_core::storage::Rows;
 use noir_core::{Amount, Component, Entity, Rng, Slots, World};
@@ -1083,6 +1084,14 @@ impl Library {
             missing
                 .map_or(Ok(()), |m| Err(m.to_string()))
                 .and_then(|()| change.make(&mut aside, e))
+                .and_then(|()| {
+                    change.fields.iter().try_for_each(|(field, value)| {
+                        let FieldData::Text(file) = value else {
+                            return Ok(());
+                        };
+                        levels::check_field(world, &change.component, field, file)
+                    })
+                })
                 .map_err(|m| format!("{}: {m}", place(&self.files, line, col)))?;
         }
         Ok(())

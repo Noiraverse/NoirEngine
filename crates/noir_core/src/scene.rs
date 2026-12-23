@@ -903,6 +903,8 @@ impl Registry {
             .register::<crate::touch::TouchPad>()
             .register::<crate::attach::Parent>()
             .register::<crate::levels::Keep>()
+            .register::<crate::levels::Levels>()
+            .register::<crate::levels::Prefab>()
             .register_link::<crate::attach::Parent>(|p| &mut p.of)
             .register_link::<crate::components::Camera2d>(|c| &mut c.target)
             .register_link::<crate::space::Orbit>(|o| &mut o.follow)

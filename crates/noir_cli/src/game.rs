@@ -247,9 +247,20 @@ fn read_scene_tried(
     s.world.insert_resource(
         SceneFiles::new(registry()?, read)
             .check(move |w| check_files(w, &root))
+            .main(&path.file_name().unwrap_or_default().to_string_lossy())
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
+    noir_core::levels::check(&s.world).map_err(|e| format!("scene `{}`: {e}", path.display()))?;
     if let Some(rules) = &rules {
+        // A level with a mistake shows now, and not when someone gets to it.
+        for (place, file) in rules.scene_files() {
+            if scene::inside_folder(&file).is_ok() && !dir.join(&file).is_file() {
+                return Err(format!(
+                    "{place}: there is no file `{file}` in the game's folder. Name it from the folder of `main.scene`, such as \"levels/two.scene\"."
+                ));
+            }
+            noir_core::levels::read(&s.world, &file).map_err(|m| format!("{place}: {m}"))?;
+        }
         let others = other_scenes(dir, &path, &registry()?);
         match fix {
             Some(said) => *said = noir_rules::fix(dir, rules, &registry()?, &s.world, &others)?,
@@ -1981,6 +1992,65 @@ mod tests {
         let e = read_scene(&dir, 1).err().unwrap();
         assert!(e.starts_with("libraries/shared.na:1:1:"), "{e}");
         assert!(e.contains("`noira fix`") && e.lines().count() == 1, "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn noira_rules_switch_levels_and_spawn_prefabs() {
+        let scene = "[game]\nLevels\nKeep\n[hero]\nPosition\n";
+        let slime = "noir-scene 1\n[slime]\nPosition\nVelocity x=60\nSlime hp=9\n[hat]\nParent of=slime y=-5\n";
+        let two = "noir-scene 1\n[boss]\nPosition x=100 y=50\nPrefab file=slime.scene\n";
+        let start = "component Slime hp=1\non tick\n  if frame() == 3\n    spawn\n      Position x=7\n      Prefab file=\"slime.scene\"\n  for s in all Slime\n    s.hp -= 1\n";
+        let next = |file: &str| format!("  if frame() == 9\n    game.Levels.next = \"{file}\"\n");
+        let dir = std::env::temp_dir().join(format!("noir-prefabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let play = |rules: &str, two: &str| -> Result<Game<'static>, String> {
+            for (file, text) in [
+                ("main.scene", format!("noir-scene 1\n{scene}").as_str()),
+                ("slime.scene", slime),
+                ("levels/two.scene", two),
+                ("main.na", rules),
+            ] {
+                std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+                std::fs::write(dir.join(file), text).unwrap();
+            }
+            let (content, world) = read_scene(&dir, 1)?;
+            let mut g = Game::new(content, world, None, &[], 60, &[], false);
+            for _ in 0..12 {
+                g.step();
+            }
+            Ok(g)
+        };
+        let slimes = |g: &Game| {
+            let world = &g.world;
+            let parents = world.query::<noir_core::attach::Parent>();
+            let at = |id: &str| world.get::<Position>(scene::find(world, id)?).copied();
+            let of = parents.first().map(|(_, p)| p.of.clone());
+            (parents.len(), of.clone(), of.and_then(|id| at(&id)))
+        };
+        let g = play(start, two).unwrap();
+        let (hats, _, at) = slimes(&g);
+        assert_eq!((hats, at.unwrap().x), (1, 7.0 + 9.0));
+        let rules = start.to_string() + &next("levels/two.scene");
+        let g = play(&rules, two).unwrap();
+        let (hats, of, at) = slimes(&g);
+        assert_eq!(
+            (hats, of.as_deref(), at.unwrap().y),
+            (1, Some("boss"), 50.0)
+        );
+
+        // Mistakes show before anyone plays.
+        let e = play(&(start.to_string() + &next("levels/tow.scene")), two)
+            .err()
+            .unwrap();
+        assert!(
+            e.contains("main.na:10:24") && e.contains("levels/tow.scene"),
+            "{e}"
+        );
+        let e = play(&rules, "noir-scene 1\n[a]\nPosition x=oh\n")
+            .err()
+            .unwrap();
+        assert!(e.contains("main.na:10:24") && e.contains("line 3"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

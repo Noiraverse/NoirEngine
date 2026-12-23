@@ -375,10 +375,15 @@ fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
   return row
 
 fn name_of(w: World, thing: int) -> text
-  let who = "this thing"
+  let who = ""
   for i in 0..length(w.named)
     if w.named[i] == thing
-      who = "`" + w.scene[i] + "`"
+      # Those that aren't there all look the same, such as after a change of level.
+      if who != ""
+        who += " or "
+      who += "`" + w.scene[i] + "`"
+  if who == ""
+    return "this thing"
   return who
 
 fn no_row(w: World, line: int, col: int, thing: int, kind: int)

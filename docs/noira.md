@@ -175,6 +175,56 @@ on tick
 
 `examples/aim` uses all of it.
 
+### Levels
+
+Each level is a scene file, such as `levels/two.scene`. One thing in `main.scene` gets `Levels` and `Keep`:
+
+```text
+[game]
+Levels
+Keep
+```
+
+Rules set `next` to go somewhere else at the end of the frame:
+
+```
+on tick
+  if count(all Coin) == 0
+    game.Levels.next = "levels/two.scene"
+  if pressed("again")
+    game.Levels.next = game.Levels.now
+```
+
+- Everything goes away with its level, except what has a `Keep`, such as the score. If the new level has something with the same id, the one with `Keep` stays.
+- `now` is the level that is being played, and starts as `main.scene`. Setting `next` to it starts the level again.
+- `began` is true in the first frame of each level. `on start` runs only once in the whole game.
+- Rules know things by the ids in `main.scene`. If they use `hero`, each level needs a `[hero]`, unless the hero has a `Keep`. Reach everything else with a loop, such as `for enemy in all Enemy`.
+- Name levels from the folder of `main.scene`. A level's own images and tilemaps are looked up from the level's folder.
+
+### Things from a file
+
+Describe an enemy once, in a scene file of its own, and use it anywhere with `Prefab`. In rules:
+
+```
+let enemy = spawn
+  Position x=200 y=40
+  Prefab file="slime.scene"
+```
+
+and in a scene or level:
+
+```text
+[slime1]
+Position x=120 y=163
+Prefab file=slime.scene
+```
+
+- It gets all components of the first thing in the file, except those that it has already. So `Position` says where it goes, and a `Slime hp=20` beside it replaces the whole `Slime` of the file.
+- Other things in the file come along. With `Parent of=slime`, they stay attached to it.
+- The file's components are there right after the rules that spawned it. To change them in the spawn itself, write the component there.
+
+`noir check` reads the levels and files that the rules name, and says what is wrong in them. `examples/coins` has two levels made of such files.
+
 ### What touches what
 
 Give a thing with a `Body` and a `Collider` the component `Touches`, and rules can ask what it touches:
@@ -274,4 +324,4 @@ Two things differ from `noir run`:
 
 - `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
-- Rules can't switch levels or spawn prefabs.
+- A level in a folder can't use images or tilemaps from outside of that folder.

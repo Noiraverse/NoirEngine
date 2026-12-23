@@ -234,8 +234,8 @@ pub fn installed(world: &World) -> bool {
 /// The mistake that stopped the rules, if one did: its place and what it is.
 pub fn error(world: &World) -> Option<&str> {
     match world.resource::<Program>() {
-        Some(p) => p.error.as_deref(),
-        None => noir_core::rules::error(world),
+        Some(p) if p.error.is_some() => p.error.as_deref(),
+        _ => noir_core::rules::error(world),
     }
 }
 
@@ -265,6 +265,7 @@ pub fn carry_on(world: &mut World, mut fresh: World) -> Result<(), String> {
     )?;
     new.quit_on_error = old.quit_on_error;
     world.insert_resource(new);
+    noir_core::rules::go_on(world);
     if let Some(v) = fresh.remove_resource::<SceneFiles>() {
         world.insert_resource(v);
     }

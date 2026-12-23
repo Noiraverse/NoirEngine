@@ -232,7 +232,14 @@ impl Game {
     /// Like [`Game::scene`], with `files` for its includes and tilemaps.
     fn scene_with(text: &str, seed: u64, files: &'static [files::BuiltIn]) -> Result<Self, String> {
         let def = GAME.get_or_init(GameDef::default);
-        let read = move |name: &str| find_file(files, name);
+        let main = text.to_string();
+        let read = move |name: &str| {
+            // A level can lead back to it, and it may not be among the files.
+            find_file(files, name).or_else(|e| match name {
+                "main.scene" => Ok(main.clone()),
+                _ => Err(e),
+            })
+        };
         let registry = registry()?;
         let mut s =
             scene::load_with(text, &registry, seed, &read).map_err(|e| format!("scene {e}"))?;

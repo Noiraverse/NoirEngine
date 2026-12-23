@@ -1,13 +1,24 @@
 noir-scene 1
-# Coins: collect every coin, and jump on the slime before it gets you.
-# A/D or Left/Right walk, Space or W jumps. Starts again after a hit.
-# Shows: a Tilemap that bodies stand on, and Touches.
+# Coins: collect every coin to get to the next level, and jump on the slimes
+# before they get you.
+# A/D or Left/Right walk, Space or W jumps.
+# Shows: a Tilemap that bodies stand on, Touches, Levels and Prefab.
 window title=Coins
 view 320 184
 clear #151a2c
 bind left A Left
 bind right D Right
 bind jump Space W Up
+
+[game]
+Levels
+Keep
+
+[score]
+Position x=160 y=12
+Text text="COINS 0"
+Counter label="COINS "
+Keep
 
 [level]
 Position
@@ -25,46 +36,20 @@ Hero
 
 [slime]
 Position x=230 y=163
-Velocity x=-30
-Body fixed_rotation=true
-Collider w=12 h=8 friction=0
-Sprite w=12 h=8 color=#e05a5a
-Touches
-Slime
+Prefab file=slime.scene
 
 [coin1]
 Position x=92 y=144
-Body kind=fixed
-Collider shape=ball r=3 sensor=true
-Sprite w=6 h=6 color=#ffd75e
-Touches
-Coin
+Prefab file=coin.scene
 
 [coin2]
 Position x=128 y=112
-Body kind=fixed
-Collider shape=ball r=3 sensor=true
-Sprite w=6 h=6 color=#ffd75e
-Touches
-Coin
+Prefab file=coin.scene
 
 [coin3]
 Position x=208 y=128
-Body kind=fixed
-Collider shape=ball r=3 sensor=true
-Sprite w=6 h=6 color=#ffd75e
-Touches
-Coin
+Prefab file=coin.scene
 
 [coin4]
 Position x=280 y=144
-Body kind=fixed
-Collider shape=ball r=3 sensor=true
-Sprite w=6 h=6 color=#ffd75e
-Touches
-Coin
-
-[score]
-Position x=160 y=12
-Text text="COINS 0"
-Counter label="COINS "
+Prefab file=coin.scene

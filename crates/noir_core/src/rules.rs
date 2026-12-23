@@ -67,15 +67,25 @@ pub fn quit_on_error(world: &mut World) {
     world.insert_resource(QuitOnError);
 }
 
+/// Stops the game with a message on the screen, as a mistake in its rules does.
+pub fn stop(world: &mut World, message: String) {
+    world.insert_resource(Stopped(message));
+    if world.resource::<QuitOnError>().is_some() {
+        world.insert_resource(crate::input::Quit);
+    }
+}
+
+/// Forgets what [`stop`] said, for rules that were just fixed.
+pub fn go_on(world: &mut World) {
+    world.remove_resource::<Stopped>();
+}
+
 fn run(world: &mut World, part: Part) {
     if error(world).is_some() {
         return;
     }
     if let Err(e) = part(world) {
-        world.insert_resource(Stopped(e));
-        if world.resource::<QuitOnError>().is_some() {
-            world.insert_resource(crate::input::Quit);
-        }
+        stop(world, e);
     }
 }
 
