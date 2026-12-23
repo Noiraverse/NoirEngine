@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.201
+
+- A workflow on GitHub builds ready-made `noir` programs for Windows, Linux and macOS. It tries each one on a machine without Rust and without NoirEngine's source: `noir new demo --noira`, then `noir run`. It publishes nothing.
+
 ## v0.0.200
 
 - `noir` keeps Noira's compiler in the folder of [Noi](https://github.com/kynthesis/Noi), Noira's package manager, and uses the one that Noi downloaded if it is there. The SHA-256 is still checked each time. The old copy in `NoirEngine` in your cache folder isn't used any more, so you can delete it.

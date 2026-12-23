@@ -1,0 +1,144 @@
+# Builds the files of a release, and tries each one on a machine that has
+# neither NoirEngine's source nor Rust. It publishes nothing: the files are at
+# the bottom of the run's page, for a person to check and put in a release.
+name: Release files
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.file }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # An older Linux, because a program needs the C library of the system
+        # it was built on or a newer one.
+        include:
+          - { file: noir.exe, os: windows-latest }
+          - { file: noir-linux, os: ubuntu-22.04 }
+          - { file: noir-linux-arm, os: ubuntu-22.04-arm }
+          - { file: noir-mac, os: macos-latest }
+          - { file: noir-mac-intel, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Linux packages (sound, gamepad)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+
+      - name: Build
+        run: |
+          # So that Windows needs no Visual C++ runtime.
+          if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --release --locked -p noir_cli
+          exe=target/release/noir
+          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+          mkdir files
+          cp "$exe" "files/${{ matrix.file }}"
+          cp crates/noir_rules/noira.txt files/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: files/${{ matrix.file }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.file == 'noir.exe'
+        with:
+          name: noira.txt
+          path: files/noira.txt
+          if-no-files-found: error
+
+  try:
+    name: try ${{ matrix.file }}
+    needs: build
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { file: noir.exe, os: windows-latest }
+          - { file: noir-linux, os: ubuntu-22.04 }
+          - { file: noir-linux-arm, os: ubuntu-22.04-arm }
+          - { file: noir-mac, os: macos-latest }
+          - { file: noir-mac-intel, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.file }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: noira.txt
+
+      - name: Take Rust away
+        run: |
+          rm -rf ~/.cargo ~/.rustup
+          sudo rm -rf /usr/share/rust /etc/skel/.cargo /etc/skel/.rustup 2> /dev/null || true
+          hash -r
+          if command -v cargo || command -v rustc; then echo "Rust is still here"; exit 1; fi
+
+      # Desktops have it, but this machine has no sound.
+      - name: Linux sound library
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2
+
+      - name: Make a game and play it
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then sha256sum noir* ; else chmod +x "${{ matrix.file }}"; shasum -a 256 noir*; fi
+          noir="$PWD/${{ matrix.file }}"
+          "$noir" --version
+          "$noir" new demo --noira
+          "$noir" run --headless --scene demo --frames 600 | tee played
+          # The same on every system.
+          grep -qx "hash 1273e8ca82fd5037" played
+          # The Noira that it got is where Noi looks for it.
+          if [ "$RUNNER_OS" = Windows ]; then ls -l "$LOCALAPPDATA/noi"; else ls -l ~/.noi; fi
+
+          cp noira.txt demo/noi.txt
+          "$noir" run --headless --scene demo --frames 600 | grep -qx "hash 1273e8ca82fd5037"
+          echo "noira 0.0.1" > demo/noi.txt
+          if "$noir" run --headless --scene demo 2> refused > /dev/null; then echo "played with another Noira"; exit 1; fi
+          grep "noi.txt names Noira 0.0.1" refused
+          rm demo/noi.txt
+
+      # Windows and macOS runners can show a window.
+      - name: Play it in a window
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        run: |
+          "./${{ matrix.file }}" run --scene demo --frames 120 2>&1 | tail -20
