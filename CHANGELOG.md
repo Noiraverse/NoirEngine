@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.183
+
+- The tests on GitHub use the current versions of the actions that save and load results.
+
 ## v0.0.182
 
 - GitHub now tests `noir run` and exported games with Noira's own compiler too, on Linux, Windows and macOS.
