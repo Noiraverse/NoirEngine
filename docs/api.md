@@ -10,7 +10,7 @@ The short version. The repository's tests check everything here.
 | `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game into `DIR` (default `GAME/dist`): its executable and every file and folder beside `main.scene` (scenes, images, sounds, fonts, models, levels). It leaves out `src`, `target`, `build`, `Cargo.*`, `tests/`, `scripts/`, `tools/`, `golden/`, dotfiles, and all replays, exam goals, `.rs`, `.md` and script files. A game whose rules are all in Noira is copied and not built, so it needs no Rust, and with a `noir` from a release that goes for `--web` too. Otherwise `--web` and `--android` build the game's code into the browser player or an APK. |
 | `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in as the game runs. A game crate plays without its Rust code; use `cargo run --release -- run` in its folder for all of it. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
-| `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
+| `noir run ... --screenshot FRAME:out.png` | Headless only. A 640x360 PNG after FRAME frames. `--debug` adds outlines. |
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
 | `noir check [GAME] [--speed]` | Lists mistakes in a game's rules and scene. `--speed` also says how each loop runs. |

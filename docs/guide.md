@@ -73,6 +73,25 @@ cargo run -p noir_cli -- run --headless --frames 600 --screenshot 0:start.png --
 
 With no hardware GPU, `noir` falls back to a software one: WARP on Windows, or Mesa's lavapipe on Linux (`sudo apt install mesa-vulkan-drivers`).
 
+### The debug view
+
+F3 in a window opens a view of what the engine sees, and closes it again. `noir run --debug` starts with it open. Each collider has an outline, with the thing's name over it:
+
+| Color | What it is |
+|---|---|
+| Green | A dynamic body |
+| Blue | A kinematic body |
+| Gray | A fixed body, or the edge of solid tiles |
+| Yellow | A sensor |
+| Red | A collider without a `Body`, so nothing can touch it |
+| Purple | A sprite without a collider, or a cross where a named thing has neither |
+
+Numbers stand in the bottom left corner: the frame, how many things and bodies there are, frames per second, the longest frame of the last half second, how long the drawing took on the processor, and the systems that take the most time in a step.
+
+The view also works in pictures, which helps an agent to see why something doesn't touch: add `--debug` to `--screenshot`, or send `{"cmd":"screenshot","path":"a.png","debug":true}`. Pictures leave the times out, so they stay the same in every run. The view only reads the game, so state hashes don't change either.
+
+A game that binds F3 keeps the key for itself. An exported game that is started with a double-click has no debug view.
+
 ## Inputs and replays
 
 Inputs are plain text, one line per action:
@@ -117,7 +136,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 | `{"cmd":"profile"}` | Average and longest time of each system, slowest first. The first call starts the timing |
 | `{"cmd":"state"}` | Frame, state hash, entity count and the full world dump |
 | `{"cmd":"query","component":"Text"}` | Every entity with that component, built-in or the game's own: its `entity`, its scene `id` and its fields as a scene file names them |
-| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder |
+| `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder. `"debug":true` draws the [debug view](#the-debug-view) over it |
 | `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
 | `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
 

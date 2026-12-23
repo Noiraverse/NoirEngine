@@ -18,6 +18,7 @@ use std::sync::{OnceLock, mpsc};
 
 pub mod alloc;
 mod control;
+mod debug;
 mod exam;
 mod exam_checks;
 mod exam_plan;
@@ -126,6 +127,9 @@ Options for run:
   --dump                  Print the final world state as text
   --profile               Time every system: prints a table, slowest first, and
                           adds it to the result JSON
+  --debug                 Start with the debug view: outlines of colliders,
+                          names and numbers, in the window (F3 there opens and
+                          closes it) and in screenshots
   --log FILE              Write JSON log lines to FILE instead of stderr
   --result FILE           Where to write the result JSON (default noir-result.json)
   -h, --help              Show this help
@@ -148,6 +152,7 @@ struct RunArgs {
     record: Option<PathBuf>,
     dump: bool,
     profile: bool,
+    debug: bool,
     log: Option<PathBuf>,
     result: Option<PathBuf>,
     screenshots: Vec<(u64, PathBuf)>,
@@ -300,6 +305,8 @@ pub struct GameDef {
     pub(crate) systems: Vec<(&'static str, System)>,
     pub(crate) late_systems: Vec<(&'static str, System)>,
     pub(crate) components: Vec<fn(&mut Registry)>,
+    /// Started without a command, as a player does.
+    pub(crate) for_players: bool,
 }
 
 static GAME: OnceLock<GameDef> = OnceLock::new();
@@ -357,11 +364,12 @@ impl GameDef {
         if beside.is_some() {
             self.scene = beside;
         }
+        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        self.for_players = args.is_empty();
         if GAME.set(self).is_err() {
             eprintln!("error: GameDef::run was called twice.");
             return ExitCode::from(2);
         }
-        let mut args: Vec<String> = std::env::args().skip(1).collect();
         if args.is_empty() {
             hide_own_console();
             let result = std::env::temp_dir().join("noir-game-result.json");
@@ -723,6 +731,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         if opts.profile {
             game.measure();
         }
+        game.debug = opts.debug.then(Default::default);
         let session = match listener {
             Some(l) if opts.headless => controlled(game, l),
             None if opts.headless => unattended(game),
@@ -947,7 +956,7 @@ fn headless(
                 return;
             }
             let first = offscreen.is_none();
-            match take_shot(&mut offscreen, content, world, path) {
+            match take_shot(&mut offscreen, content, world, path, opts.debug) {
                 Ok(shot) => {
                     if first && let Some(o) = &offscreen {
                         log.event("gpu", &[("adapter", json_str(&o.gpu.adapter_name()))]);
@@ -2282,6 +2291,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             "--headless" => out.headless = true,
             "--dump" => out.dump = true,
             "--profile" => out.profile = true,
+            "--debug" => out.debug = true,
             "--frames" => out.frames = Some(number(value()?)?),
             "--seed" => out.seed = Some(number(value()?)?),
             "--checkpoint-every" => {
@@ -2367,6 +2377,9 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
     }
     if !out.headless && !out.screenshots.is_empty() {
         return Err("`--screenshot` works only with `--headless`. Add `--headless`.".into());
+    }
+    if out.debug && out.headless && out.screenshots.is_empty() && out.control.is_none() {
+        return Err("`--debug` draws over pictures, and this run makes none. Add `--screenshot 60:shot.png`, or leave out `--headless`.".into());
     }
     if out.replay.is_some() {
         for (flag, set) in [
@@ -2520,6 +2533,7 @@ mod tests {
         assert!(err("run --headless --screenshot x:a.png").contains("non-negative"));
         assert!(err("run --headless --screenshot 1:a.jpg").contains(".png"));
         assert!(err("run --screenshot 1:a.png").contains("only with `--headless`"));
+        assert!(err("run --headless --debug").contains("Add `--screenshot"));
     }
 
     #[test]

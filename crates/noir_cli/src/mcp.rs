@@ -148,7 +148,7 @@ impl Mcp {
                 if args["path"].is_null() {
                     self.shots += 1;
                     let name = format!("noir-mcp-{}-{}.png", std::process::id(), self.shots);
-                    json!({ "cmd": "screenshot", "path": name })
+                    json!({ "cmd": "screenshot", "path": name, "debug": args["debug"] })
                 } else {
                     forward("screenshot")
                 }
@@ -472,7 +472,8 @@ fn tools() -> Vec<Value> {
             "noir_screenshot",
             "Render the current state to a 640x360 PNG and return it as an image.",
             &json!({
-                "type": "object", "properties": { "path": { "type": "string", "description": "A file name for the PNG, such as shot.png. It goes in the game's own temp folder, and the reply gives the full path." } }
+                "type": "object", "properties": { "path": { "type": "string", "description": "A file name for the PNG, such as shot.png. It goes in the game's own temp folder, and the reply gives the full path." },
+                    "debug": { "type": "boolean", "description": "Draw outlines of the colliders and the names of things over the picture." } }
             }),
         ),
         tool(

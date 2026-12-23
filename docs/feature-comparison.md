@@ -105,7 +105,7 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 
 MCP is the standard way for an AI agent to use another program.
 
-- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows, Linux and the web. Its profiler times each system, but not the GPU.
+- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows, Linux and the web. Its profiler times each system, but not the GPU. A debug view shows colliders, names and times over the game.
 - **Bevy and Defold:** neither has an official MCP server, but both let an outside program inspect a running game and send it input.
 - **Unity and Unreal:** the MCP servers are in beta (Unity) and experimental (Unreal), and work through the editor.
 - **GameMaker:** the new command-line tool connects to MCP and has Claude Code built in.

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::debug::Meter;
 use crate::online::{Link, Online};
 use noir_core::levels::SceneFiles;
 use noir_core::replay::{Divergence, Runner};
@@ -616,8 +617,13 @@ pub fn take_shot(
     content: &Content,
     world: &World,
     path: &Path,
+    debug: bool,
 ) -> Result<Shot, (u8, String)> {
-    let frame = content.frame_at(world, SHOT_SIZE.0 as f32 / SHOT_SIZE.1 as f32);
+    let size = [SHOT_SIZE.0 as f32, SHOT_SIZE.1 as f32];
+    let mut frame = content.frame_at(world, size[0] / size[1]);
+    if debug {
+        crate::debug::draw(&mut frame, world, size, &[]);
+    }
     shoot(offscreen, &frame, world.frame(), path)
 }
 
@@ -814,6 +820,8 @@ pub struct Game<'a> {
     saved: (u64, std::time::Instant),
     /// What was kept before the first frame.
     saved_first: Vec<String>,
+    /// The debug view, while it is open.
+    pub debug: Option<Meter>,
 }
 
 impl<'a> Game<'a> {
@@ -851,6 +859,7 @@ impl<'a> Game<'a> {
             saved_file: None,
             saved: (0, std::time::Instant::now()),
             saved_first: Vec::new(),
+            debug: None,
         }
     }
 
@@ -903,6 +912,20 @@ impl<'a> Game<'a> {
             _ => {}
         }
         f
+    }
+
+    /// Draws the debug view over a frame from [`Game::frame_for`]. Times are
+    /// left out of screenshots, which have to be the same in every run.
+    pub fn draw_debug(&self, frame: &mut Frame, size: [f32; 2], times: bool) {
+        let lines = self.debug.as_ref().filter(|_| times);
+        crate::debug::draw(frame, &self.world, size, lines.map_or(&[], |m| &m.lines));
+    }
+
+    /// A frame was shown that took `drawing` to put together.
+    pub fn shown(&mut self, drawing: std::time::Duration) {
+        if let Some(m) = &mut self.debug {
+            m.frame(std::time::Instant::now(), drawing, &mut self.schedule);
+        }
     }
 
     fn controls(&self, size: [f32; 2]) -> Vec<touch::Control> {
@@ -1204,6 +1227,16 @@ impl<'a> Game<'a> {
             self.quit |= down;
             return down.then_some(KeyEffect::Quit);
         }
+        // Players of a finished game don't get the debug view by accident.
+        if label == "F3" && self.content.bound(label).is_empty() && !crate::game_def().for_players {
+            if down {
+                self.debug = match self.debug {
+                    Some(_) => None,
+                    None => Some(Meter::default()),
+                };
+            }
+            return None;
+        }
         // A release ends what its press started, even if the key was
         // rebound in between (PLAYBACK-18).
         let actions = if down {
@@ -1499,7 +1532,15 @@ impl<'a> Game<'a> {
                     std::fs::create_dir_all(dir)
                         .map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
                 }
-                let picture = self.frame_for([SHOT_SIZE.0 as f32, SHOT_SIZE.1 as f32]);
+                let debug = match &req["debug"] {
+                    Value::Null => self.debug.is_some(),
+                    v => v.as_bool().ok_or("`debug` must be true or false.")?,
+                };
+                let size = [SHOT_SIZE.0 as f32, SHOT_SIZE.1 as f32];
+                let mut picture = self.frame_for(size);
+                if debug {
+                    self.draw_debug(&mut picture, size, false);
+                }
                 let shot =
                     shoot(&mut self.offscreen, &picture, frame, &path).map_err(|(_, e)| e)?;
                 let reply = json!({
@@ -1721,6 +1762,12 @@ mod tests {
         let mut g = Game::new(content, world, None, &[], 60, &[], true);
         // PLAYBACK-19: menu keys in a scene with no widget.
         assert_eq!(g.content.bound("Up"), ["ui_up"]);
+        // F3 opens the debug view and closes it, and does nothing in the game.
+        g.button("F3", true);
+        g.button("F3", false);
+        assert!(g.debug.is_some() && g.pending.is_empty());
+        g.button("F3", true);
+        assert!(g.debug.is_none());
         // PLAYBACK-18: the release ends the press's action after a rebind.
         g.button("J", true);
         g.world

@@ -365,17 +365,24 @@ impl App<'_> {
         let mut encoder = gfx.gpu.device.create_command_encoder(&Default::default());
         let t = Instant::now();
         let size = [gfx.config.width, gfx.config.height].map(|v| v.max(1) as f32);
-        let frame = self.game.frame_for(size);
-        self.split[1] += t.elapsed();
+        let mut frame = self.game.frame_for(size);
+        if self.game.debug.is_some() {
+            self.game.draw_debug(&mut frame, size, true);
+        }
+        let gathered = t.elapsed();
+        self.split[1] += gathered;
         let t = Instant::now();
         gfx.renderer
             .draw(&gfx.gpu.device, &gfx.gpu.queue, &mut encoder, &view, &frame);
-        self.split[2] += t.elapsed();
+        let drawn = t.elapsed();
+        self.split[2] += drawn;
         let t = Instant::now();
         gfx.gpu.queue.submit([encoder.finish()]);
+        let drawing = gathered + drawn + t.elapsed();
         gfx.window.pre_present_notify();
         gfx.gpu.queue.present(texture);
         self.split[3] += t.elapsed();
+        self.game.shown(drawing);
         if let Some(gaps) = &mut self.gaps {
             let now = Instant::now();
             if let Some(last) = self.last_present.replace(now) {

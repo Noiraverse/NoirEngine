@@ -493,6 +493,7 @@ mygame/tests/win.replay: failed. The goal `plate.finished` wasn't reached: it is
 - Each goal is a line in the recording, such as `goal plate.finished`, so you can also add or change it there.
 - Only the goals count when a recording has some. A small change to the game often makes it play a bit differently from then on, and `noir test` just mentions that. Without a goal, everything has to be the same as when it was recorded.
 - `noir run --headless --scene mygame --replay mygame/tests/win.replay` checks both, and adds the options for screenshots and `--dump` when you want to see why.
+- `noir run --headless --scene mygame --debug --frames 60 --screenshot 60:shot.png` saves a picture with an outline around everything that can be touched, and its name. In a window, F3 shows the same and how long each part of a step takes. [The guide](guide.md#the-debug-view) says what the colors mean.
 - You can write a recording by hand, too. `input 30 jump` presses `jump` in frame 30, and `input 40 jump:up` lets go.
 - The exit code is 0 when all pass, 1 when one fails and 2 when there are none.
 

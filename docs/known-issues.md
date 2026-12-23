@@ -29,7 +29,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 - Pathfinding in 3D, or around anything but solid tiles
 - Bounced light, and shadows from 2D lights
 - Online play for more than two players, with a view for each player, or on the web and Android ([what works](api-input.md#two-players-on-one-computer-or-two))
-- An inspector, debug drawing, and GPU times in the profiler
+- An inspector that changes values in a running game, and GPU times in the profiler
 
 ## Platforms and measurements
 

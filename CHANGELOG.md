@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.248
+
+- F3 in a window opens a debug view: outlines of every collider in 2D and 3D, names, frames per second, and the systems that take the most time. `noir run --debug` starts with it.
+- The same outlines and names go into screenshots with `--debug`, or with `"debug":true` over the control channel and MCP.
+
 ## v0.0.247
 
 - Small games run 17% to 38% faster. A game that has no bodies, tweens, widgets and so on now skips those parts of the engine in every frame. Results stay the same.
