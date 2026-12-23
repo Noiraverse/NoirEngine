@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.179
+
+- With `NOIRA_COMPILER` set, `noir export` also puts rules built by Noira's own compiler into games for Windows, Linux and macOS. The game is still one file. It's switched off for now, like the same step for `noir run`. Seven exported games end the same as before on Linux, and so do 1,122 of 1,123 test games played the way an export plays them. The largest game is about as fast as before.
+- `NOIRA_COMPILER` now needs Noira 0.0.106 or later. With an older one, a `near` loop could miss something that moved during the loop.
+
 ## v0.0.178
 
 - The first step towards Noira's own compiler, switched off for now. With `NOIRA_COMPILER` set to that compiler (0.0.105 or later), `noir run` has it turn a game's rules into machine code and runs that, also after each save. In 1,122 of 1,123 test games, the result is the same as before. The other makes twice as many shots every frame, and now stops with a message instead of getting slower and slower.

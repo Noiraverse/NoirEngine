@@ -181,7 +181,67 @@ fn compile_library(
         others: compiler::scene(&others, false),
     };
     let made = compiler::build(path, &parts)?;
-    library::Library::open(&made, file, source, registry, world)
+    let texts = compiler::texts(source);
+    library::Library::open(&made, file, &texts, registry, world, false)
+}
+
+/// Rules that `noir export` built into a game as a library.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Built {
+    /// The file they're from, for its mistakes.
+    pub file: &'static str,
+    /// The texts in them.
+    pub texts: &'static [&'static str],
+    /// The library itself.
+    pub library: &'static [u8],
+}
+
+/// The library of a world in an exported game.
+#[cfg(not(target_arch = "wasm32"))]
+struct Opened(library::Library);
+
+/// Runs event 0, 1 or 2 of an exported game: start, tick or late. Each world
+/// opens the library once. `registry` has everything the game's scenes use.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn play_built(
+    built: &Built,
+    registry: impl FnOnce() -> Result<Registry, String>,
+    world: &mut World,
+    event: usize,
+) -> Result<(), String> {
+    let mut opened = match world.remove_resource::<Opened>() {
+        Some(opened) => opened,
+        None => {
+            let path = compiler::unpack(built.library)?;
+            let texts: Vec<_> = built.texts.iter().map(|t| t.to_string()).collect();
+            let registry = registry()?;
+            let library =
+                library::Library::open(&path, built.file, &texts, &registry, world, true)?;
+            Opened(library)
+        }
+    };
+    let event = [Event::Start, Event::Tick, Event::Late][event];
+    let done = opened.0.run(world, event);
+    world.insert_resource(opened);
+    done
+}
+
+/// The rules that `world` plays by, for building into a game for this
+/// computer: a Rust module as [`compile`] gives, which finds the library in
+/// `rules.library` in the game's crate, and that library. Nothing if they
+/// aren't one.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn built(world: &World) -> Result<Option<(String, Vec<u8>)>, String> {
+    let Some(p) = world.resource::<Program>() else {
+        return Ok(None);
+    };
+    let Some(library) = &p.library else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(library.path())
+        .map_err(|e| format!("cannot read `{}`: {e}.", library.path().display()))?;
+    let body = module::built(&p.file, library.texts());
+    Ok(Some((module::wrap(&body, &p.registry), bytes)))
 }
 
 /// The rules that `world` plays by as a Rust module to build into a game:

@@ -48,18 +48,40 @@ pub(crate) fn scene(entities: &[SceneEntity], ids: bool) -> String {
     out
 }
 
-/// Builds the library in a folder of its own, because the same file can't be
-/// opened twice with memory of its own, and Windows doesn't let anyone write
-/// to one that is in use.
-pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
-    // A game is often loaded twice in a row from the same files.
-    static LAST: Mutex<Option<(PathBuf, Parts, Vec<u8>)>> = Mutex::new(None);
+/// Where a library can go. Each gets a folder of its own, because the same
+/// file can't be opened twice with memory of its own, and Windows doesn't let
+/// anyone write to one that is in use.
+fn new_file() -> Result<PathBuf, String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("noir-rules-{}-{number}", std::process::id()));
-    let library = folder.join(format!("rules{}", std::env::consts::DLL_SUFFIX));
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("cannot write `{}`: {e}.", folder.display()))?;
+    Ok(folder.join(format!("rules{}", std::env::consts::DLL_SUFFIX)))
+}
+
+/// Writes a finished library where it can be opened.
+pub(crate) fn unpack(bytes: &[u8]) -> Result<PathBuf, String> {
+    let library = new_file()?;
+    std::fs::write(&library, bytes)
+        .map_err(|e| format!("cannot write `{}`: {e}.", library.display()))?;
+    Ok(library)
+}
+
+/// The texts in the rules. A rule can work out which action it asks for, and
+/// that is always one of these.
+pub(crate) fn texts(source: &str) -> Vec<String> {
+    let texts = source.split('"').skip(1).step_by(2);
+    texts.map(String::from).collect()
+}
+
+/// Builds the library in a folder of its own.
+pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
+    // A game is often loaded twice in a row from the same files.
+    static LAST: Mutex<Option<(PathBuf, Parts, Vec<u8>)>> = Mutex::new(None);
+    let library = new_file()?;
+    let folder = library.parent().expect("it has one").to_path_buf();
     let wrong = |e: std::io::Error| format!("cannot write `{}`: {e}.", folder.display());
-    std::fs::create_dir_all(&folder).map_err(wrong)?;
     let known = LAST.lock().ok().and_then(|last| {
         let (by, from, bytes) = last.as_ref()?;
         (by == compiler && from == parts).then(|| bytes.clone())

@@ -1268,13 +1268,36 @@ fn crate_name(game: &Path) -> String {
         .unwrap_or_else(|| "game".into())
 }
 
+#[doc(hidden)]
+pub use noir_rules::Built;
+
+/// Runs one part of a frame of rules that `noir export` built into this game.
+#[doc(hidden)]
+pub fn play_built(built: &Built, world: &mut noir_core::World, event: usize) -> Result<(), String> {
+    let registry = || {
+        let mut r = game::registry();
+        noir_core::rules::declare(&mut r)?;
+        Ok(r)
+    };
+    noir_rules::play_built(built, registry, world, event)
+}
+
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
-/// none.
-fn compiled_rules(game: &Path) -> std::io::Result<String> {
+/// none. A game for this computer can also have them as a library, which then
+/// goes into `dir`.
+fn compiled_rules(game: &Path, dir: &Path, desktop: bool) -> std::io::Result<String> {
     if noir_rules::find(game).is_empty() {
         return Ok(String::new());
     }
-    let rules = game::read_scene(game, 0).and_then(|(_, world)| noir_rules::compile(&world));
+    let rules = game::read_scene(game, 0).and_then(|(_, world)| {
+        match noir_rules::built(&world)?.filter(|_| desktop) {
+            Some((module, library)) => fs::create_dir_all(dir)
+                .and_then(|()| fs::write(dir.join("rules.library"), library))
+                .map(|()| module)
+                .map_err(|e| format!("cannot write `{}`: {e}", dir.display())),
+            None => noir_rules::compile(&world),
+        }
+    });
     rules.map_err(|mut e| {
         // Only the game's own build knows what its Rust code registers.
         if game.join("src/main.rs").is_file() && e.contains("component") {
@@ -1421,7 +1444,7 @@ fn write_player_crate(
     name: &str,
     desktop: bool,
 ) -> std::io::Result<()> {
-    let rules = compiled_rules(game)?;
+    let rules = compiled_rules(game, dir, desktop)?;
     if game.join("src/lib.rs").exists() {
         return Err(std::io::Error::other(
             "web and Android exports need the game's code in src/main.rs and its modules; move what is in src/lib.rs there",

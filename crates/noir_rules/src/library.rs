@@ -267,8 +267,9 @@ impl Change {
 
 pub(crate) struct Library {
     handle: *mut c_void,
-    /// Where its file is. The folder is the library's own and goes away with it.
-    folder: PathBuf,
+    /// Its file. The folder is the library's own and goes away with it.
+    path: PathBuf,
+    texts: Vec<String>,
     /// What messages call the game's file.
     file: String,
     calls: [Call; 3],
@@ -368,22 +369,26 @@ impl Drop for Library {
     fn drop(&mut self) {
         system::close(self.handle);
         // Windows keeps a file for as long as it is in use.
-        let _ = std::fs::remove_dir_all(&self.folder);
+        if let Some(folder) = self.path.parent() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
     }
 }
 
 impl Library {
-    /// Opens the library `path`, made from the rules in `source`, the text of
-    /// `file`. `world` has the components that `registry` declares.
+    /// Opens the library `path`, made from the rules in `file`. `texts` are
+    /// those in the rules, and `world` has the components that `registry`
+    /// declares. With `finished`, the rules work right in the engine's
+    /// columns, and an event that fails can't be taken back.
     pub(crate) fn open(
         path: &Path,
         file: &str,
-        source: &str,
+        texts: &[String],
         registry: &Registry,
         world: &World,
+        finished: bool,
     ) -> Result<Library, String> {
         let handle = system::open(path)?;
-        let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let call = |name: &str| {
             let at = system::find(handle, name);
             assert!(!at.is_null(), "a library from Noira has {name}");
@@ -464,8 +469,8 @@ impl Library {
                 "action" => actions.push(line["action ".len()..].to_string()),
                 // A rule works out which action it asks for, so this could be anything.
                 "any" => {
-                    let texts = source.split('"').skip(1).step_by(2);
-                    actions.extend(texts.flat_map(|t| t.split_whitespace()).map(String::from));
+                    let words = texts.iter().flat_map(|t| t.split_whitespace());
+                    actions.extend(words.map(String::from));
                 }
                 _ => {
                     let component = parts.iter().position(|p| p.name == words[1]).unwrap();
@@ -537,7 +542,8 @@ impl Library {
         };
         Ok(Library {
             handle,
-            folder,
+            path: path.into(),
+            texts: texts.into(),
             file: file.into(),
             calls: [call("rules_start"), call("rules_tick"), call("rules_late")],
             events,
@@ -554,11 +560,19 @@ impl Library {
             ids: Lent::default(),
             free: Lent::default(),
             named: vec![],
-            lend: false,
+            lend: finished,
         })
     }
 
-    /// Runs event 0, 1 or 2 of the rules.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn texts(&self) -> &[String] {
+        &self.texts
+    }
+
+    /// Runs one event of the rules.
     pub(crate) fn run(&mut self, world: &mut World, event: Event) -> Result<(), String> {
         let event = event as usize;
         if !self.events[event] {

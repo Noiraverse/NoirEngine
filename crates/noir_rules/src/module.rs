@@ -48,6 +48,30 @@ mod noira_rules {{
     )
 }
 
+/// The body for rules that are a library.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn built(file: &str, texts: &[String]) -> String {
+    let mut out = format!(
+        r#"
+use noir_core::World;
+
+static BUILT: noir_cli::Built = noir_cli::Built {{
+    file: {file:?},
+    texts: &{texts:?},
+    library: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/rules.library")),
+}};
+"#
+    );
+    for (i, part) in ["start", "tick", "late"].iter().enumerate() {
+        writeln!(
+            out,
+            "pub fn {part}(world: &mut World) -> Result<(), String> {{ noir_cli::play_built(&BUILT, world, {i}) }}"
+        )
+        .expect("a string");
+    }
+    out
+}
+
 fn value(v: &FieldData) -> String {
     match v {
         // By its bits, so it's the same number to the last digit.

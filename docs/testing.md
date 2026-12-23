@@ -28,14 +28,26 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.0.105 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. After a change to `crates/noir_rules`, run its tests both ways:
+`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.0.106 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. After a change to `crates/noir_rules`, run its tests both ways:
 
 ```sh
 cargo test -p noir_cli noira
 NOIRA_COMPILER=/path/to/noira cargo test -p noir_cli noira
 ```
 
+`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. The exam checks exported games against recordings, so run that both ways too:
+
+```sh
+cargo build --release -p noir_cli
+target/release/noir exam --only scenes.noira
+NOIRA_COMPILER=/path/to/noira target/release/noir exam --only scenes.noira
+```
+
+Games for the web and Android are still exported through Rust.
+
 A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full.
+
+NoirEngine can't tell how old the compiler is. With one before 0.0.106, a `near` loop can miss something that moves during the loop.
 
 ## Proofs
 
