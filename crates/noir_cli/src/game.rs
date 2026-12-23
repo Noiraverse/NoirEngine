@@ -174,6 +174,7 @@ fn read_scene_tried(
             // Each name, because a new file can take the place of this one.
             let names = noir_rules::names().map(|f| dir.join(f));
             included.borrow_mut().extend(names);
+            noir_rules::same_noira(dir)?;
             let text = std::fs::read_to_string(file)
                 .map_err(|e| format!("cannot read `{}`: {e}.", file.display()))?;
             Some((name(file), text))

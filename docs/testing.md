@@ -28,7 +28,7 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-[Noira's own compiler](https://github.com/kynthesis/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in your cache folder. To try another one, 0.1.0 or later, set the environment variable `NOIRA_COMPILER` to its path.
+[Noira's own compiler](https://github.com/kynthesis/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in Noi's folder, `%LOCALAPPDATA%\noi` or `~/.noi`. `crates/noir_rules/noira.txt` names that version and the SHA-256 of its five files. To try another one, 0.1.0 or later, set the environment variable `NOIRA_COMPILER` to its path.
 
 The `noira` crate, which reads the rules line by line, is still there to compare with. `NOIRA_COMPILER=crate` turns it on. Both must end with the same state hash and stop with the same mistakes, so after a change to `crates/noir_rules`, run its tests both ways:
 

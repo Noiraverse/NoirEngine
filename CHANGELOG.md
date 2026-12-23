@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.200
+
+- `noir` keeps Noira's compiler in the folder of [Noi](https://github.com/kynthesis/Noi), Noira's package manager, and uses the one that Noi downloaded if it is there. The SHA-256 is still checked each time. The old copy in `NoirEngine` in your cache folder isn't used any more, so you can delete it.
+- If a game's folder has a `noi.txt` that names another Noira than the one NoirEngine uses, `noir` stops and shows both versions.
+- A `noir` without its source says how to get it when a command needs it.
+
 ## v0.0.199
 
 - NoirEngine uses Noira 0.1.24, where it used 0.1.0. Games can use everything that came since, such as `touching`, and `whole` fields count exactly and can go below 0. `noir` downloads the new compiler, about 1.6 MB, the next time you run a game in Noira.

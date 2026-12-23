@@ -14,6 +14,8 @@
 mod compiler;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
+#[cfg(not(target_arch = "wasm32"))]
+pub use download::same_noira;
 mod host;
 mod library;
 mod module;

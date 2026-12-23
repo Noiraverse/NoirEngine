@@ -1,7 +1,7 @@
 //! Gets the one version of Noira's own compiler that this NoirEngine uses.
 //!
-//! It is downloaded once, from Noira's releases, and kept in the user's cache
-//! folder. Recorded games depend on what the compiler makes, so the file has
+//! It is downloaded once, from Noira's releases, and kept where Noi keeps its
+//! own downloads. Recorded games depend on what the compiler makes, so the file has
 //! to be exactly the one that NoirEngine was tested with.
 
 use std::path::{Path, PathBuf};
@@ -10,73 +10,96 @@ use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 
-/// The version, the release that has it, and its file for each system with
-/// the SHA-256 of that file.
-const VERSION: &str = "0.1.24";
-const RELEASE: &str = "https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24";
-const FILES: [(&str, &str, &str); 5] = [
-    (
-        "windows x86_64",
-        "noira.exe",
-        "0c4a935241c2b60ca4a776f8c4affdada2a4e30b36f92d6e581e6a84d329c878",
-    ),
-    (
-        "linux x86_64",
-        "noira",
-        "c65cdebb3ea9be47ebaf680762c7e8d3d137a335e06f08fa555523ee038e836d",
-    ),
-    (
-        "linux aarch64",
-        "noira-linux-arm",
-        "00ad70a24c3cd031c463c6b8058f267699e1e83f5c1bef6aff5e64f8e0e67c42",
-    ),
-    (
-        "macos aarch64",
-        "noira-mac",
-        "4d4cd58a16c0f5456f263d72cddacf473a62f9c5efa30b5ddffebfb576dceaa4",
-    ),
-    (
-        "macos x86_64",
-        "noira-mac-intel",
-        "c714b6fa87fd498a706dab3ae3125490fa91c44d5a4d66644979abdc909d9f4e",
-    ),
-];
+/// The version, and the SHA-256 of its file for each system. It is written
+/// like the first lines of a `noi.txt`, the file of the package manager Noi.
+const NOIRA: &str = include_str!("../noira.txt");
 
 /// Where the compiler is on this computer, after downloading it if it isn't
 /// there yet. Nothing if Noira has none for this system.
 pub(crate) fn compiler() -> Result<Option<PathBuf>, String> {
-    let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
-    let Some((_, file, sha)) = FILES.iter().find(|(name, ..)| *name == system) else {
+    let version = named(NOIRA).expect("noira.txt names one");
+    let system = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => "windows",
+        ("linux", "x86_64") => "linux",
+        ("linux", "aarch64") => "linux-arm",
+        ("macos", "aarch64") => "mac",
+        ("macos", "x86_64") => "mac-intel",
+        _ => return Ok(None),
+    };
+    let mut lines = NOIRA.lines().map(|l| l.trim().split_once(' '));
+    let Some((_, sha)) = lines.find_map(|l| l.filter(|(name, _)| *name == system)) else {
         return Ok(None);
     };
-    let folder = cache().ok_or("cannot find your cache folder to keep Noira's compiler in.")?;
-    let path = folder
-        .join(format!("noira-{VERSION}"))
-        .join(format!("noira{}", std::env::consts::EXE_SUFFIX));
-    get(&path, sha, |to| download(&format!("{RELEASE}/{file}"), to)).map_err(|e| {
+    let file = match system {
+        "windows" => "noira.exe".into(),
+        "linux" => "noira".into(),
+        _ => format!("noira-{system}"),
+    };
+    let release =
+        format!("https://github.com/kynthesis/Noira/releases/download/compiler-v{version}");
+    let folder = kept().ok_or("cannot find your own folder to keep Noira's compiler in.")?;
+    let path = folder.join(format!(
+        "noira-{version}-{sha}{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    get(&path, sha, |to| download(&format!("{release}/{file}"), to)).map_err(|e| {
         format!(
-            "cannot get Noira {VERSION}, which builds the game's rules: {e} NoirEngine downloads \
+            "cannot get Noira {version}, which builds the game's rules: {e} NoirEngine downloads \
              it once, so check your internet connection and try again. Or download it yourself \
-             from {RELEASE}/{file} and set the environment variable NOIRA_COMPILER to where it is."
+             from {release}/{file} and set the environment variable NOIRA_COMPILER to where it is."
         )
     })?;
     Ok(Some(path))
 }
 
-/// The user's folder for files that a program can get again.
-fn cache() -> Option<PathBuf> {
-    let folder = |name: &str| {
-        let path = PathBuf::from(std::env::var_os(name)?);
-        path.is_absolute().then_some(path)
+/// The folder where Noi keeps every Noira it downloads, by version and
+/// SHA-256. Sharing it means that a computer gets each one only once.
+fn kept() -> Option<PathBuf> {
+    let (variable, name) = match cfg!(windows) {
+        true => ("LOCALAPPDATA", "noi"),
+        false => ("HOME", ".noi"),
     };
-    let cache = if cfg!(windows) {
-        folder("LOCALAPPDATA")?
-    } else if cfg!(target_os = "macos") {
-        folder("HOME")?.join("Library/Caches")
-    } else {
-        folder("XDG_CACHE_HOME").or_else(|| Some(folder("HOME")?.join(".cache")))?
-    };
-    Some(cache.join("NoirEngine"))
+    let folder = PathBuf::from(std::env::var_os(variable)?);
+    folder.is_absolute().then(|| folder.join(name))
+}
+
+/// The version that a `noi.txt` names in its first line.
+fn named(text: &str) -> Option<&str> {
+    let mut lines = text.lines().map(str::trim);
+    let first = lines.find(|l| !l.is_empty() && !l.starts_with('#'))?;
+    let version = first.strip_prefix("noira ")?.trim();
+    let whole = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    (version.split('.').count() == 3 && version.split('.').all(whole)).then_some(version)
+}
+
+/// Checks that the `noi.txt` in a game's folder, if it has one, names the
+/// Noira that this NoirEngine plays with. Someone who chose a compiler with
+/// `NOIRA_COMPILER` gets that one.
+pub fn same_noira(folder: &Path) -> Result<(), String> {
+    let chosen = std::env::var_os("NOIRA_COMPILER");
+    if chosen.is_some_and(|c| !c.is_empty() && c != "download") {
+        return Ok(());
+    }
+    let file = folder.join("noi.txt");
+    match std::fs::read_to_string(&file) {
+        Ok(text) => is_ours(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot read `{}`: {e}.", file.display())),
+    }
+}
+
+fn is_ours(text: &str) -> Result<(), String> {
+    let ours = named(NOIRA).expect("noira.txt names one");
+    match named(text) {
+        Some(version) if version == ours => Ok(()),
+        Some(version) => Err(format!(
+            "noi.txt names Noira {version}, but this NoirEngine plays games with Noira {ours}. \
+             Use a NoirEngine that has Noira {version}, or change noi.txt to Noira {ours}."
+        )),
+        None => Err(format!(
+            "noi.txt: the first line has to name a Noira, such as `noira {ours}`."
+        )),
+    }
 }
 
 /// Makes sure that `path` is the file with this SHA-256, and has `fetch`
@@ -147,6 +170,42 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_noi_txt_has_to_name_the_same_noira() {
+        assert_eq!(is_ours(NOIRA), Ok(()));
+        let ours = named(NOIRA).unwrap();
+        let more = format!("# My game\r\n\r\nnoira {ours}\r\nuse something\r\n");
+        assert_eq!(is_ours(&more), Ok(()));
+        let e = is_ours("noira 0.0.7\n").unwrap_err();
+        assert!(e.contains("Noira 0.0.7") && e.contains(ours), "{e}");
+        for wrong in [
+            "",
+            "noira",
+            "noira 1.2",
+            "noira 1.2.x",
+            "use a\nnoira 0.1.24",
+        ] {
+            assert!(
+                is_ours(wrong).unwrap_err().contains("first line"),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn noira_txt_has_a_file_for_each_system() {
+        let hashes: Vec<_> = NOIRA
+            .lines()
+            .skip(1)
+            .map(|l| l.trim().split_once(' '))
+            .collect();
+        let names: Vec<_> = hashes.iter().map(|l| l.unwrap().0).collect();
+        assert_eq!(names, ["windows", "linux", "linux-arm", "mac", "mac-intel"]);
+        for (_, sha) in hashes.into_iter().flatten() {
+            assert!(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+    }
 
     #[test]
     fn a_download_is_kept_only_if_it_is_the_right_file() {

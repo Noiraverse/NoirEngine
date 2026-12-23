@@ -1255,7 +1255,7 @@ fn need_engine() -> Result<PathBuf, String> {
         return Ok(root);
     }
     Err(format!(
-        "the NoirEngine folder this `noir` was built from is gone (`{}`). Run this inside a NoirEngine checkout, or install noir from it again: cargo install --locked --path crates/noir_cli",
+        "this needs Rust and NoirEngine's source, and there is none in `{}`, where this `noir` was built. Get it with `git clone https://github.com/kynthesis/NoirEngine` and run this inside it.",
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)

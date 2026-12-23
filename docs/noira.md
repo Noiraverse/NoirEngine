@@ -12,7 +12,9 @@ noir run --scene examples/flappy
 
 The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.6 MB, and keeps it in your cache folder. After that you don't need the internet.
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.6 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/kynthesis/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows and in `~/.noi` on Linux and Macs. So if you use both, each version is downloaded once.
+
+If the game's folder has a `noi.txt`, its first line has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
 
 Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
 
