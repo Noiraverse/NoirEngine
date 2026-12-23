@@ -1721,6 +1721,8 @@ fn kind_of_value(w: GameWriter, e: Expr) -> GameType
       return item_type(game_kind(w, e.args[0]))
     if e.name == "int"
       return plain_type("whole")
+    if not f and (e.name == "text" or e.name == "+ text")
+      return plain_type("text")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
       return plain_type("whole")
     if is_in(["every", "held", "overlap", "play_again", "pressed"], e.name)
@@ -1950,6 +1952,17 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return length_code(w, list)
   if name == "length"
     return length_code(w, e.args[0])
+  if name == "text" and length(e.args) == 2
+    return "number_text(w, " + code_as(w, e.args[0], plain_type("number")) + ", " + code_as(w, e.args[1], plain_type("number")) + ", true)"
+  if name == "text"
+    return text_code(w, e.args[0])
+  if name == "+ text"
+    if length(e.args) == 0
+      return quoted("")
+    let out = text_code(w, e.args[0])
+    for arg in slice(e.args, 1, length(e.args))
+      out = "joined" + place + ", " + out + ", " + text_code(w, arg) + ")"
+    return out
   if (name == "int" or name == "number") and game_kind(w, e.args[0]).kind == name
     return code(w, e.args[0])
   if name == "int" and w.typed
@@ -2044,6 +2057,17 @@ fn call_code(w: GameWriter, e: Expr) -> text
   else if is_in(["atan2", "lerp", "round", "sign"], name)
     called = name + "_of"
   return called + "(" + slice(rest, 2, length(rest))
+
+# A value as it is shown in a text.
+fn text_code(w: GameWriter, e: Expr) -> text
+  let kind = game_kind(w, e).kind
+  if kind == "text"
+    return code(w, e)
+  if kind == "bool"
+    return "bool_text(" + code(w, e) + ")"
+  if kind == "int" or kind == "whole"
+    return "int_text(w, " + code(w, e) + ")"
+  return "number_text(w, " + code_as(w, e, plain_type("number")) + ", 2.0, false)"
 
 fn length_code(w: GameWriter, list: Expr) -> text
   if w.typed

@@ -61,6 +61,7 @@ on tick
 - `if`, `else if` and `else` choose, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or` and `not`. Numbers have `+`, `-`, `*`, `/`, `//` and `%`.
 - `7 / 2` is 3.5. `7 // 2` is 3, because `//` rounds down to a whole number, and `7 % 2` is the 1 that is left over. Below zero they round down too: `-7 // 2` is -4 and `-7 % 2` is 1. So `x % 320` is always from 0 up to 320, also for something that left the screen on the left.
 - `fn half(x)` is a function of your own, and `return` ends it. It can say its types too, as in `fn half(x: number) -> number`, and then it can also use `int`, a whole number with 64 bits. There, `/` always gives a `number` and `//` is only for `int`. Your own functions win over the ones below with the same name.
+- `"GAME OVER"` is a text. `f"WAVE {n} OF {last}"` puts values into one: numbers, other texts, true and false. `+` joins two texts, and `text(n)` makes one of a number. In quotes, `\"` is a quote, `\n` starts a new line and `\\` is a `\`.
 - `[1, 2, 3]` is a list, and `list[0]` is its first item.
 
 ### Loops
@@ -109,6 +110,7 @@ spawn
 | `destroy(thing)` | Removes it |
 | `clear(all Enemy)` | Removes all of them |
 | `length(list)` | How many items a list has |
+| `text(n)`, `text(n, 1)` | Makes a text of a number, with up to two digits after the dot or with exactly as many as you say |
 | `int(n)`, `number(n)` | Turns a number into an `int` or `whole` without the part after the dot, and back |
 | `held("left")` | Whether the player holds this action |
 | `pressed("fire")` | Whether the player pressed it in this frame |
@@ -153,6 +155,39 @@ on tick
 ```
 
 `friction=0` keeps the hero from sticking to walls. `fixed_rotation=true` keeps it upright.
+
+### Numbers and words on the screen
+
+`show` changes the `Text` of a thing, and `f"..."` puts numbers into it:
+
+```text
+[clock]
+Position x=280 y=8
+Text text=""
+[ammo]
+Position x=280 y=20
+Text text=""
+[gun]
+Gun
+```
+
+```
+component Gun shots=3 most=10
+
+fn two_digits(n)
+  if n < 10
+    return f"0{n}"
+  return text(n)
+
+on tick
+  let seconds = frame() // 60
+  show(clock, f"{seconds // 60}:{two_digits(seconds % 60)}")
+  show(ammo, f"{gun.shots} / {gun.most}")
+```
+
+- A number shows up to two digits after the dot and no zeros at its end: 2.5, or 3. For a number that shouldn't jump about, `{text(n, 1)}` always shows one: 2.5, or 3.0.
+- `{{` and `}}` are plain braces.
+- For a score alone, `Counter` and `add(score, 10)` do the same with less.
 
 ### The mouse and gamepad sticks
 

@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -1113,6 +1113,120 @@ fn counter_text(w: World, label: text) -> text
     # Not `label` itself, because an engine takes that back after the event.
     w.labels[at] = slice(w.shown[at], 0, length(label))
   return w.shown[at]
+
+# Texts that rules make. In an engine they last until the next event, so they all go into one list that is used again and
+# again: `desk_at` is how much of it is taken. Otherwise a game would need more memory in every frame.
+
+# The place for a text of this size, which stays the same however many more there are.
+fn text_room(w: World, size: int) -> int
+  let words = size // 8 + 2
+  if w.desk_at + words > length(w.desk)
+    # The texts so far stay in the old one.
+    let room = larger_int(512, larger_int(words, length(w.desk) * 2))
+    let desk: [int] = []
+    for i in 0..room
+      push(desk, 0)
+    w.desk = desk
+    w.desk_at = 0
+  let at = load(address(w.desk) + 16) + w.desk_at * 8
+  w.desk_at += words
+  store(at, size)
+  return at
+
+fn joined(w: World, l: int, c: int, a: text, b: text) -> text
+  let size = length(a) + length(b)
+  if size > 1000000
+    stop_game(w, l, c, "this text gets longer than a million letters.")
+  let at = text_room(w, size)
+  copy(address(a) + 8, at + 8, length(a))
+  copy(address(b) + 8, at + 8 + length(a), length(b))
+  return text_at(at)
+
+fn bool_text(b: bool) -> text
+  if b
+    return "true"
+  return "false"
+
+fn int_text(w: World, n: int) -> text
+  if n < 0 and opposite(n) == n
+    return "-9223372036854775808"
+  if n < 0
+    return written_number(w, true, opposite(n), 0, 0)
+  return written_number(w, false, n, 0, 0)
+
+# A number rounded to this many digits after the dot, from 0 to 6. Zeros at the end only stay with `full`. It works with
+# whole numbers, so every computer gives the same.
+fn number_text(w: World, n: number, digits: number, full: bool) -> text
+  let places = 0
+  if digits >= 1.0
+    places = truncated(smaller_of(digits, 6.0))
+  let scale = 1
+  for i in 0..places
+    scale *= 10
+  let size = bit_and(bits(n), 2147483647)
+  let power = shift_right(size, 23)
+  if power == 255
+    if bit_and(size, 8388607) != 0
+      return "nan"
+    if n < 0.0
+      return "-inf"
+    return "inf"
+  # The number is `part * 2^power`.
+  let part = bit_and(size, 8388607)
+  if power > 0
+    part += 8388608
+    power -= 1
+  power -= 149
+  let whole = 0
+  let rest = 0
+  if power > 38
+    # Such a number doesn't fit into an int.
+    let large = large_text(f64_of_number(number_at(size)))
+    if n < 0.0
+      return joined(w, 0, 0, "-", large)
+    return large
+  if power >= 0
+    whole = shift_left(part, power)
+  else if power > -62
+    let units = shift_right(part * scale + shift_left(1, -1 - power), 0 - power)
+    whole = units // scale
+    rest = units % scale
+  while not full and places > 0 and rest % 10 == 0
+    rest //= 10
+    places -= 1
+  return written_number(w, n < 0.0 and (whole > 0 or rest > 0), whole, rest, places)
+
+fn written_number(w: World, minus: bool, whole: int, rest: int, places: int) -> text
+  let size = 1
+  let left = whole // 10
+  while left > 0
+    size += 1
+    left //= 10
+  if minus
+    size += 1
+  if places > 0
+    size += places + 1
+  let at = text_room(w, size)
+  # From the last digit to the first.
+  let end = at + 7 + size
+  if places > 0
+    left = rest
+    for i in 0..places
+      store_byte(end, 48 + left % 10)
+      left //= 10
+      end -= 1
+    store_byte(end, 46)
+    end -= 1
+  left = whole
+  let more = true
+  while more
+    store_byte(end, 48 + left % 10)
+    left //= 10
+    end -= 1
+    more = left > 0
+  if minus
+    store_byte(end, 45)
+  return text_at(at)
 
 fn is_whole_count(size: int) -> bool
   if size < 0

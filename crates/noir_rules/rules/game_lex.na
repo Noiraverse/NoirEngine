@@ -31,28 +31,95 @@ fn game_lex(source: text, before: int) -> GameLines
     start = end + 1
   return out
 
-# Games have fewer signs, no ints and no `\\` in texts.
+# Games have fewer signs and no ints.
 fn read_game_line(r: Reader, lines: [Line])
   let line = started_line(r)
   if not line
     return
   while more_tokens(r)
-    let c = r.text[r.at]
-    let token = started_token(r)
-    if is_letter(c) or c == 95
-      read_word(r, token)
-    else if is_digit(c)
-      read_game_number(r, token)
-    else if c == 34
-      read_game_text(r, token)
-    else if c == 35
-      read_color(r, token)
-    else
-      read_sign(r, token, [])
-    push(line.tokens, token)
+    read_game_token(r, line.tokens)
     if r.mistake
       return
   push(lines, line)
+
+fn read_game_token(r: Reader, tokens: [Token])
+  if starts_at(r.text, r.at, [102, 34])
+    read_game_filled(r, tokens)
+    return
+  let c = r.text[r.at]
+  let token = started_token(r)
+  if is_letter(c) or c == 95
+    read_word(r, token)
+  else if is_digit(c)
+    read_game_number(r, token)
+  else if c == 34
+    read_text(r, token)
+  else if c == 35
+    read_color(r, token)
+  else
+    read_sign(r, token, [])
+  push(tokens, token)
+
+# `f"WAVE {n} OF {last}"`. Programs have the same, but the values in it are read as in a game.
+fn read_game_filled(r: Reader, tokens: [Token])
+  let start = r.at
+  push(tokens, fill_token(r, "begin", 2))
+  while true
+    let piece = started_token(r)
+    let bytes: [int] = []
+    while r.at < length(r.text) and not ends_piece(r)
+      let c = r.text[r.at]
+      if c == 92
+        read_escape(r, bytes)
+        if r.mistake
+          return
+      else
+        push(bytes, c)
+        r.at += 1
+        if c == 123 or c == 125
+          # The second of two.
+          r.at += 1
+    if r.at >= length(r.text)
+      wrong(r, start, "this text has no closing `\"` on its line.")
+      return
+    if length(bytes) > 0
+      piece.kind = "text"
+      piece.text = from_bytes(bytes)
+      push(tokens, piece)
+    let c = r.text[r.at]
+    if c == 34
+      push(tokens, fill_token(r, "end", 1))
+      return
+    if c == 125
+      wrong(r, r.at, "this `}` has no `{` before it. Write `}}` for a plain `}` in a text with `f`.")
+      return
+    read_game_hole(r, tokens)
+    if r.mistake
+      return
+
+fn read_game_hole(r: Reader, tokens: [Token])
+  let start = r.at
+  push(tokens, fill_token(r, "{", 1))
+  let depth = 0
+  while more_tokens(r)
+    let c = r.text[r.at]
+    if depth == 0 and c == 125
+      push(tokens, fill_token(r, "}", 1))
+      return
+    if depth == 0 and c == 58
+      wrong(r, r.at, "between `{` and `}` there is only a value. For one digit after the dot, write `{text(n, 1)}`.")
+      return
+    if c == 40 or c == 91
+      depth += 1
+    else if c == 41 or c == 93
+      depth -= 1
+    read_game_token(r, tokens)
+    if r.mistake
+      # A `"` that ends nowhere was probably the end of the whole text.
+      if c != 34
+        return
+      break
+  wrong(r, start, "this `{` has no `}`. Write `{{` for a plain `{` in a text with `f`.")
 
 # A file with the wrong indents has them everywhere, and once is enough to say so.
 fn add_line_mistake(mistakes: [Finding], mistake: Finding)
@@ -121,19 +188,6 @@ fn without_ends(what: text) -> text
   while start < length(what) and space_size(what, start) > 0
     start += space_size(what, start)
   return without_end(slice(what, start, length(what)))
-
-# All text up to the next quote. Games have no `\` in texts.
-fn read_game_text(r: Reader, token: Token)
-  let start = r.at
-  r.at += 1
-  while r.at < length(r.text) and r.text[r.at] != 34
-    r.at += 1
-  if r.at == length(r.text)
-    wrong(r, start, "this text has no closing `\"` on its line.")
-    return
-  token.kind = "text"
-  token.text = slice(r.text, start + 1, r.at)
-  r.at += 1
 
 fn read_game_number(r: Reader, token: Token)
   let start = r.at

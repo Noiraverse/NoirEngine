@@ -174,6 +174,10 @@ impl Input {
     pub fn pressed(&self, action: &str) -> bool {
         self.pressed.iter().any(|a| a == action)
     }
+    /// Every action that is held or that started on this frame.
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        self.held.iter().chain(&self.pressed)
+    }
     /// True only on the frame the action stopped.
     pub fn released(&self, action: &str) -> bool {
         self.released.iter().any(|a| a == action)

@@ -86,7 +86,7 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "round:n:n"]
     push(out, builtin(f))
-  for f in ["int:c:w", "length:L:w", "number:c:n"]
+  for f in ["int:c:w", "length:L:w", "number:c:n", "text:c:t"]
     push(out, builtin(f))
   return out
 
@@ -578,6 +578,8 @@ fn needs(c: GameChecker, e: Expr, want: GameType, got: GameType)
   let hint = ""
   if wanted.kind == "color" and e.kind == "text" and starts_with(e.name, "#")
     hint = " Leave out the quotes: `" + e.name + "`."
+  if wanted.kind == "text" and is_in(["number", "int", "bool"], known(c, got).kind)
+    hint = " `text(...)` makes a text of it, and `f\"SCORE {n}\"` puts it into one."
   bad_expr(c, e, "expected " + description(c, wanted) + ", but this is " + description(c, got) + "." + hint)
 
 # Whether this is an int where a number belongs, which turns it into one. A program is stricter, so what works there means
@@ -1014,12 +1016,16 @@ fn is_int(c: GameChecker, type: GameType) -> bool
 # The type of what takes several values. `whole` is for ints alone, and `mixed` otherwise.
 fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> GameType
   let types: [GameType] = []
-  let ints = c.typed
   for arg in args
     let got = game_value(c, arg)
     if c.wrong
       return got
     push(types, got)
+  return settled_math(c, args, types, whole, mixed)
+
+fn settled_math(c: GameChecker, args: [Expr], types: [GameType], whole: text, mixed: text) -> GameType
+  let ints = c.typed
+  for got in types
     ints = ints and is_int(c, got)
   if ints
     return plain_type(whole)
@@ -1028,6 +1034,58 @@ fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> GameT
     if c.wrong
       return types[i]
   return plain_type(mixed)
+
+# `+` adds two numbers or joins two texts. Joining becomes a call, which no loop of numbers takes for a sum. No function
+# of a game can have the name that it gets.
+fn type_of_plus(c: GameChecker, e: Expr) -> GameType
+  let types: [GameType] = []
+  let texts = false
+  for arg in e.args
+    let got = game_value(c, arg)
+    if c.wrong
+      return got
+    push(types, got)
+    texts = texts or known(c, got).kind == "text"
+  if not texts
+    return settled_math(c, e.args, types, "int", "number")
+  for i in 0..length(e.args)
+    needs(c, e.args[i], plain_type("text"), types[i])
+    if c.wrong
+      return types[i]
+  e.kind = "call"
+  e.name = "+ text"
+  return plain_type("text")
+
+# What can become a text: `text(n)`, or a value inside `f"..."`.
+fn check_shown(c: GameChecker, e: Expr)
+  let got = known(c, game_value(c, e))
+  if c.wrong or is_in(["text", "number", "int", "bool"], got.kind)
+    return
+  # shortcut: the value of a function without types counts as a number here, unless something above says more.
+  if got.kind == "var"
+    needs(c, e, plain_type("number"), got)
+  else
+    bad_expr(c, e, "a text can hold a number, another text, or true or false, but this is " + description(c, got) + ".")
+
+fn check_text_call(c: GameChecker, e: Expr) -> GameType
+  let count = length(e.args)
+  if e.name == "text" and (count == 0 or count > 2)
+    return bad_expr(c, e, "`text` takes 1 value, or 2 with how many digits come after the dot, but this gives it " + text(count) + ".")
+  check_shown(c, e.args[0])
+  if not c.wrong and count == 2 and e.name == "text"
+    let kind = known(c, game_value(c, e.args[0])).kind
+    if kind != "number" and kind != "int"
+      bad_expr(c, e.args[0], "only a number has digits after a dot.")
+    else
+      want(c, e.args[1], plain_type("number"))
+  return plain_type("text")
+
+# The same path again, which can go to another place in the program.
+fn copy_of_path(e: Expr) -> Expr
+  let args: [Expr] = []
+  for arg in e.args
+    push(args, copy_of_path(arg))
+  return Expr(line=e.line, col=e.col, kind=e.kind, name=e.name, meaning=e.meaning, args=args)
 
 # In a function with types, a `whole` field gives an int.
 fn is_own_whole(c: GameChecker, meaning: text) -> bool
@@ -1125,6 +1183,16 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> GameType
     return type_of_math(c, e.args, "bool", "bool")
   if kind == "/" and not in_older(c, e.line)
     return type_of_math(c, e.args, "number", "number")
+  if kind == "filled"
+    for arg in e.args
+      check_shown(c, arg)
+      if c.wrong
+        return plain_type("text")
+    e.kind = "call"
+    e.name = "+ text"
+    return plain_type("text")
+  if kind == "+"
+    return type_of_plus(c, e)
   let type = type_of_math(c, e.args, "int", "number")
   if kind == "/" and is_int(c, type)
     note_divided(c, e.sign_line, e.sign_col)
@@ -1177,6 +1245,10 @@ fn game_type_of_letter(letter: int) -> GameType
 fn check_game_call(c: GameChecker, e: Expr) -> GameType
   # The game's own functions win.
   let f = find_signature(c, e.name)
+  if e.name == "+ text"
+    return plain_type("text")
+  if not f and e.name == "text"
+    return check_text_call(c, e)
   let built_in: Builtin? = none
   if not f
     built_in = find_game_builtin(e.name)
@@ -1435,6 +1507,12 @@ fn check_game_set(c: GameChecker, s: Stmt)
     type = unchecked_game_type(c, target)
   if c.wrong
     return
+  if s.op == "+=" and known(c, type).kind == "text"
+    if path_of(target) == ""
+      bad(c, s.line, s.col, "give this thing a name with `let` first, and then use that here.")
+      return
+    s.args[1] = Expr(line=s.args[1].line, col=s.args[1].col, kind="+", args=[copy_of_path(target), s.args[1]])
+    s.op = "="
   let whole = is_int(c, type) or c.typed and is_own_whole(c, target.meaning)
   if s.op == "/=" and c.typed and whole and in_older(c, s.line)
     note_divided(c, s.sign_line, s.sign_col)

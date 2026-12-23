@@ -16,7 +16,7 @@ use crate::{Built, BuiltIn, play_built};
 pub const PACKED: &str = "main.rules";
 
 /// How the file starts. The number goes up when an older `noir` can't read it.
-const START: &[u8] = b"noir-rules 1\n";
+const START: &[u8] = b"noir-rules 2\n";
 
 /// The name of a game's other files in a web export, packed by [`pack_files`].
 pub const FILES: &str = "main.files";
@@ -74,26 +74,23 @@ pub fn unpack_files<'a>(bytes: &'a [u8]) -> Option<Vec<(&'a str, &'a [u8])>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn pack(file: &str, declared: &str, texts: &[String], library: &[u8]) -> Vec<u8> {
+pub(crate) fn pack(file: &str, declared: &str, library: &[u8]) -> Vec<u8> {
     let parts = [file.as_bytes(), declared.as_bytes(), library];
-    let texts = texts.iter().map(|t| t.as_bytes());
-    join(START, parts.into_iter().chain(texts))
+    join(START, parts.into_iter())
 }
 
 fn unpack(bytes: Vec<u8>, registry: fn() -> Result<Registry, String>) -> Option<Packed> {
     // The game plays by them until it ends.
     let bytes: &'static [u8] = bytes.leak();
     let parts = split(bytes, START)?;
-    let [file, declared, library, texts @ ..] = &parts[..] else {
+    let [file, declared, library] = &parts[..] else {
         return None;
     };
     let text = |part: &&'static [u8]| std::str::from_utf8(part).ok();
-    let texts: Option<Vec<_>> = texts.iter().map(text).collect();
     Some(Packed {
         declared: text(declared)?.into(),
         built: Built {
             file: text(file)?,
-            texts: texts?.leak(),
             library: BuiltIn::Inside(library),
         },
         registry,
@@ -215,14 +212,10 @@ mod tests {
     #[test]
     fn packed_rules_come_out_as_they_went_in() {
         let none = || Ok(Registry::new());
-        let texts = ["jump".to_string(), "".into(), "Tiếng Việt".into()];
-        let bytes = pack("main.na", "component Rock\n", &texts, &[0, 255, 10]);
+        let bytes = pack("main.na", "component Rock\n", &[0, 255, 10]);
         let packed = unpack(bytes.clone(), none).unwrap();
         assert_eq!(packed.declared, "component Rock\n");
-        assert_eq!(
-            (packed.built.file, packed.built.texts),
-            ("main.na", &["jump", "", "Tiếng Việt"][..])
-        );
+        assert_eq!(packed.built.file, "main.na");
         assert!(matches!(
             packed.built.library,
             BuiltIn::Inside([0, 255, 10])

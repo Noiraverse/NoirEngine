@@ -56,7 +56,7 @@ pub(crate) fn library_file(arch: &str) -> String {
 
 /// The body for rules that are a library, whose file is another one for each
 /// processor. Those that are `installed` with the game aren't built into it.
-pub(crate) fn built(file: &str, texts: &[String], systems: &[&str], installed: bool) -> String {
+pub(crate) fn built(file: &str, systems: &[&str], installed: bool) -> String {
     let mut out = String::new();
     let library = match installed {
         true => format!("Installed({:?})", crate::live::INSTALLED),
@@ -78,7 +78,6 @@ use noir_core::World;
 
 static BUILT: noir_cli::Built = noir_cli::Built {{
     file: {file:?},
-    texts: &{texts:?},
     library: noir_cli::BuiltIn::{library},
 }};
 "#

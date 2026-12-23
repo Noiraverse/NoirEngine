@@ -294,6 +294,8 @@ pub(crate) struct Library {
     pairs: Vec<usize>,
     names: Vec<(String, Option<Entity>)>,
     actions: Vec<String>,
+    /// Whether the rules work out names of actions, so that they need all of them.
+    any_action: bool,
     ids: Lent<u64>,
     free: Lent<u64>,
     named: Vec<u64>,
@@ -453,14 +455,12 @@ impl Drop for Library {
 }
 
 impl Library {
-    /// Opens the library `path`, or its bytes on the web, made from the rules in `file`. `texts` are
-    /// those in the rules, and `world` has the components that `registry`
-    /// declares. With `finished`, the rules work right in the engine's
+    /// Opens the library `path`, or its bytes on the web, made from the rules in `file`. `world`
+    /// has the components that `registry` declares. With `finished`, the rules work right in the engine's
     /// columns, and an event that fails can't be taken back.
     pub(crate) fn open(
         path: system::Place,
         file: &str,
-        texts: &[String],
         registry: &Registry,
         world: &World,
         finished: bool,
@@ -518,6 +518,7 @@ impl Library {
         let mut events = [false; 3];
         let (mut parts, mut fields, mut names) = (Vec::<Shared>::new(), vec![], vec![]);
         let mut actions: Vec<String> = vec![];
+        let mut any_action = false;
         for line in about.lines() {
             let mut words: Vec<&str> = line.split(' ').collect();
             if words[0] == "exact" {
@@ -562,10 +563,7 @@ impl Library {
                 "file" => {}
                 "action" => actions.push(line["action ".len()..].to_string()),
                 // A rule works out which action it asks for, so this could be anything.
-                "any" => {
-                    let words = texts.iter().flat_map(|t| t.split_whitespace());
-                    actions.extend(words.map(String::from));
-                }
+                "any" => any_action = true,
                 _ => {
                     let component = parts.iter().position(|p| p.name == words[1]).unwrap();
                     let (kind, column) = match &parts[component].home {
@@ -652,6 +650,7 @@ impl Library {
             fields,
             names,
             actions,
+            any_action,
             ids: Lent::default(),
             free: Lent::default(),
             named: vec![],
@@ -926,7 +925,8 @@ impl Library {
         }
         let (mut down, mut new) = (vec![], vec![]);
         if let Some(input) = world.resource::<Input>() {
-            let mut known: Vec<&String> = self.actions.iter().chain(&asked).collect();
+            let all = input.names().take_while(|_| self.any_action);
+            let mut known: Vec<&String> = self.actions.iter().chain(&asked).chain(all).collect();
             known.sort();
             known.dedup();
             down = known

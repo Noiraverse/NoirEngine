@@ -127,8 +127,6 @@ fn is_program(source: &str) -> bool {
 pub struct Built {
     /// The file they're from, for its mistakes.
     pub file: &'static str,
-    /// The texts in them.
-    pub texts: &'static [&'static str],
     /// The library itself.
     pub library: BuiltIn,
 }
@@ -194,10 +192,8 @@ pub fn play_built(
             };
             #[cfg(target_arch = "wasm32")]
             let BuiltIn::Inside(place) = built.library;
-            let texts: Vec<_> = built.texts.iter().map(|t| t.to_string()).collect();
             let registry = registry()?;
-            let library =
-                library::Library::open(place, built.file, &texts, &registry, world, true)?;
+            let library = library::Library::open(place, built.file, &registry, world, true)?;
             Opened {
                 library,
                 #[cfg(not(target_arch = "wasm32"))]

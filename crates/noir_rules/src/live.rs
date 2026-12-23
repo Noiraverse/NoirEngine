@@ -108,13 +108,7 @@ pub fn built(world: &World, to: BuiltFor) -> Result<(String, Vec<(String, Vec<u8
         files.push((arch, bytes));
     }
     let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
-    let texts = p.parts.source.texts();
-    let body = module::built(
-        p.parts.source.name(),
-        &texts,
-        &systems,
-        to == BuiltFor::Android,
-    );
+    let body = module::built(p.parts.source.name(), &systems, to == BuiltFor::Android);
     let files = files.into_iter();
     let files = files.map(|(arch, bytes)| match (to, arch) {
         (BuiltFor::Android, "aarch64") => {
@@ -140,12 +134,7 @@ pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
     };
     let source = &p.parts.source;
     let declared = compiler::declared(&p.compiler, source)?;
-    Ok(packed::pack(
-        source.name(),
-        &declared,
-        &source.texts(),
-        &library,
-    ))
+    Ok(packed::pack(source.name(), &declared, &library))
 }
 
 fn parts(source: &Source, registry: &Registry, world: &World, others: &[World]) -> compiler::Parts {
@@ -204,9 +193,8 @@ pub fn install(
     let parts = parts(source, &registry, world, others);
     let compiler = compiler::path()?;
     let made = compiler::build(&compiler, &parts)?;
-    let texts = source.texts();
     world.insert_resource(Program {
-        library: Library::open(&made, source.name(), &texts, &registry, world, false)?,
+        library: Library::open(&made, source.name(), &registry, world, false)?,
         compiler,
         parts,
         start: Start::of(&registry, world),

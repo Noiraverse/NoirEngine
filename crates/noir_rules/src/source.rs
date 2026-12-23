@@ -51,7 +51,8 @@ impl Source {
     }
 
     /// Every text in the rules that names a scene file, after its file, line and column. A text
-    /// that is joined to others with `+` is only a part of a name, and left out.
+    /// that is joined to others with `+` is only a part of a name and left out, and so is one with
+    /// values in it, such as `f"levels/{n}.scene"`.
     pub fn scene_files(&self) -> Vec<(String, String)> {
         let mut found = Vec::new();
         for (name, text) in &self.files {
@@ -60,7 +61,8 @@ impl Source {
                     let (before, after) = (&line[..col], &line[col + file.len() + 2..]);
                     let part =
                         before.trim_end().ends_with('+') || after.trim_start().starts_with('+');
-                    if file.ends_with(".scene") && !part {
+                    let filled = before.ends_with('f') && file.contains('{');
+                    if file.ends_with(".scene") && !part && !filled {
                         let col = before.chars().count() + 1;
                         found.push((format!("{name}:{}:{col}", at + 1), file.to_string()));
                     }
@@ -152,16 +154,6 @@ impl Source {
         }
         Ok(())
     }
-
-    /// The texts in the rules. A rule can work out which action it asks for,
-    /// and that is always one of these.
-    pub(crate) fn texts(&self) -> Vec<String> {
-        let texts = |(_, text): &(String, String)| {
-            let texts = text.split('"').skip(1).step_by(2);
-            texts.map(String::from).collect::<Vec<_>>()
-        };
-        self.files.iter().flat_map(texts).collect()
-    }
 }
 
 /// The names after `use` in a file, without `noirengine`, which is no file.
@@ -207,7 +199,6 @@ mod tests {
         all.retain(|name| *name != "no.na");
         all.sort();
         assert_eq!(found, all);
-        assert_eq!(source.texts(), ["b"]);
         for name in [
             "gone.na",
             "libraries/gone.na",
@@ -229,7 +220,7 @@ mod scene_file_tests {
     #[test]
     fn it_finds_whole_names_only() {
         let text = "on tick\n  g.next = \"levels/two.scene\"\n  # \"no.scene\"\n  a.color = #ffffff\n  \
-                    b.next = \"l\" + n + \".scene\"\n  c.color = #00ff00 g(\"\\\"é\", \"b.scene\")\n";
+                    b.next = \"l\" + n + \".scene\"\n  c.next = f\"l{n}.scene\"\n  c.color = #00ff00 g(\"\\\"é\", \"b.scene\")\n";
         let source = Source {
             files: vec![("main.na".into(), text.into())],
             renamed: vec![],
@@ -237,7 +228,7 @@ mod scene_file_tests {
         };
         let found = [
             ("main.na:2:12", "levels/two.scene"),
-            ("main.na:6:30", "b.scene"),
+            ("main.na:7:30", "b.scene"),
         ];
         assert_eq!(
             source.scene_files(),

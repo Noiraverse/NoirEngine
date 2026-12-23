@@ -1948,6 +1948,50 @@ mod tests {
     }
 
     #[test]
+    fn rules_put_numbers_into_texts() {
+        let scene = "bind p2_go space\n[a]\nText text=\"\"\nGun\n[b]\nText text=\"\"\n";
+        let rules = r#"component Gun shots=2.5 k:whole=7 name="Ann \"A\"" full=true
+
+fn named(name, n)
+  return "<" + name + text(n) + ">"
+
+fn typed(i: int, x: number) -> text
+  return f"{i} {i / 2} {x}"
+
+on tick
+  let g = a
+  a.Text.text = f"{g.shots} {g.k} {g.name} {g.full} {{x}} {named("q", 0.1 + 0.2)} {typed(3, 2.5)}"
+  b.Text.text = "A\nB\\ "
+  b.Text.text += f"{text(65.004, 0)} {text(-0.001)} {text(2, 1)} {text(-12.25, 1)} {text(1 / 3, 9)}"
+  b.Text.text += f" {16777216 * 4} {20000000000 * 20000000000} {text(-2.999)} {0.00001} {1 / 0} {f"{1}"}"
+  if pressed(f"p{1 + 1}_go")
+    b.Text.text = "GO"
+"#;
+        let (dir, mut g) = noira("texts", scene, rules);
+        let text = |g: &Game, id| {
+            let e = noir_core::scene::find(&g.world, id).unwrap();
+            let t = g.world.get::<noir_core::components::Text>(e).unwrap();
+            t.text.to_string()
+        };
+        assert!(g.step());
+        assert_eq!(text(&g, "a"), "2.5 7 Ann \"A\" true {x} <q0.3> 3 1.5 2.5");
+        assert_eq!(
+            text(&g, "b"),
+            "A\nB\\ 65 0 2.0 -12.3 0.333333 67108864 400000008016350940000 -3 0 inf 1"
+        );
+        g.button("Space", true);
+        assert!(g.step());
+        assert_eq!(text(&g, "b"), "GO");
+        // The texts of an event are gone after it, so a long game needs no more memory.
+        for _ in 0..3000 {
+            assert!(g.step());
+        }
+        assert_eq!(text(&g, "a"), "2.5 7 Ann \"A\" true {x} <q0.3> 3 1.5 2.5");
+        assert_eq!(noir_rules::error(&g.world), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_noira_game_goes_on_through_edits_and_mistakes() {
         let scene = "[a]\nPosition\n[score]\nText text=\"\"\nCounter\n";
         let rules = "component Walk step=1\non start\n  spawn\n    Walk\non tick\n  for w in all Walk\n    a.x += w.step\n  add(score, 1)\n";

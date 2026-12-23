@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.250
+
+- Rules in Noira can put numbers into texts: `show(ammo, f"{gun.shots} / {gun.most}")`. `text(n)` makes a text of a number, `text(n, 1)` says how many digits come after the dot, and `+` joins two texts. Before, only a `Counter` could show a number.
+- `\"`, `\n`, `\t` and `\\` work in the texts of rules, as in a scene. A single `\` in a text is a mistake now, and the message says what to write.
+- `held` and `pressed` can ask for an action whose name was put together, such as `held(f"p{n}_left")`.
+
 ## v0.0.249
 
 - All 157 of Khronos' glTF sample models open. 16 of them didn't, because they asked for an extension that only refines a surface or had an animation of something other than a moving part.

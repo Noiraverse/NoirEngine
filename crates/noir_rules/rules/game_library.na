@@ -242,6 +242,8 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "w.frame = load(table + 24)")
   line(w, "w.random = load(table + 32)")
   line(w, "w.taken = 0")
+  # The engine has copied the texts that the rules made in the last event.
+  line(w, "w.desk_at = 0")
   line(w, "store(address(w.sounds), 0)")
   line(w, "store(address(w.volumes), 0)")
   line(w, "store(address(w.changes), 0)")

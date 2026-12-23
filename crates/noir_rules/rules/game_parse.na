@@ -258,6 +258,10 @@ fn game_found(p: Parser) -> text
     return ", not a color"
   if token.kind == "number"
     return ", not `" + text(number_of_bits(token.value)) + "`"
+  if token.kind == "fill" and token.text == "}"
+    return ", but this value ends here"
+  if token.kind == "fill"
+    return ", not a text"
   if token.kind == "text"
     return ", not `\"" + token.text + "\"`"
   return ", not `" + token.text + "`"
@@ -611,6 +615,8 @@ fn game_atom(p: Parser) -> Expr
     let inner = game_expr(p)
     game_need(p, ")")
     return inner
+  if start.kind == "fill" and start.text == "begin"
+    return game_filled(p, start)
   if eat(p, "[")
     let list = new_expr(p, start, "list")
     while another_item(p, "]", length(list.args))
@@ -643,6 +649,25 @@ fn game_atom(p: Parser) -> Expr
   else
     fail(p, start, "expected a value" + game_found(p) + ".")
   p.at += 1
+  return out
+
+# `f"WAVE {n}"`: each piece of the text and each value in it.
+fn game_filled(p: Parser, start: Token) -> Expr
+  let out = new_expr(p, start, "filled")
+  p.at += 1
+  while not p.mistake
+    let token = peek(p)
+    p.at += 1
+    if token.kind == "text"
+      push(out.args, Expr(line=token.line, col=token.col, kind="text", name=token.text))
+    else if token.text == "end"
+      return out
+    else
+      push(out.args, game_expr(p))
+      let last = peek(p)
+      if not p.mistake and (last.kind != "fill" or last.text != "}")
+        fail(p, last, "expected `}`" + game_found(p) + ".")
+      p.at += 1
   return out
 
 # What stands between the brackets of a call.
