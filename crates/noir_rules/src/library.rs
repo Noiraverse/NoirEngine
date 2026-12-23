@@ -364,6 +364,29 @@ fn color_in(c: [u8; 4]) -> u64 {
     u32::from_be_bytes(c).into()
 }
 
+/// The oldest Noira whose libraries work here. Those of 0.0.106 and before
+/// don't say who made them.
+const OLDEST: [u32; 3] = [0, 1, 0];
+
+/// Checks the first line of what a library says about itself, `noira 0.1.0`.
+fn new_enough(line: &str) -> Result<(), String> {
+    let version = line.strip_prefix("noira ").and_then(|v| {
+        let mut parts = v.split('.').map(|n| n.parse::<u32>().ok());
+        let version = [parts.next()??, parts.next()??, parts.next()??];
+        parts.next().is_none().then_some(version)
+    });
+    if version.is_some_and(|v| v >= OLDEST) {
+        return Ok(());
+    }
+    let [x, y, z] = OLDEST;
+    let found = line
+        .strip_prefix("noira ")
+        .map_or("an older Noira".into(), |v| format!("Noira {v}"));
+    Err(format!(
+        "these rules were built by {found}, but NoirEngine needs Noira {x}.{y}.{z} or later."
+    ))
+}
+
 impl Drop for Library {
     /// Everything that the engine got from the library was copied, so nobody misses it. Its memory goes back with it.
     fn drop(&mut self) {
@@ -412,6 +435,15 @@ impl Library {
         let code = call("rules_open")(&mut *table);
         assert_eq!(code, 0, "opening runs no rules, so nothing can fail");
         let about = text_at(table.about);
+        // Its first line says which Noira made it.
+        let (made_by, about) = about.split_once('\n').unwrap_or((&about, ""));
+        if let Err(e) = new_enough(made_by) {
+            system::close(handle);
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::remove_dir_all(folder);
+            }
+            return Err(e);
+        }
         let mut lists = {
             let mut at = table.lists as *const *mut List;
             std::iter::from_fn(move || {
@@ -1203,5 +1235,27 @@ fn grow(column: &mut Column, rows: usize) {
         Column::Text(v) => v.resize(rows.max(v.len()), "".into()),
         Column::Color(v) => v.resize(rows.max(v.len()), [0; 4]),
         Column::Target(v) => v.resize(rows.max(v.len()), 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::new_enough;
+
+    #[test]
+    fn a_library_from_an_old_noira_is_refused() {
+        for line in ["noira 0.1.0", "noira 0.1.12", "noira 0.10.0", "noira 1.0.0"] {
+            assert_eq!(new_enough(line), Ok(()), "{line}");
+        }
+        for line in [
+            "",
+            "component Pos 1",
+            "noira 0.0.106",
+            "noira 0.1",
+            "noira 0.1.0.1",
+            "noira v0.1.0",
+        ] {
+            assert!(new_enough(line).is_err(), "{line}");
+        }
     }
 }

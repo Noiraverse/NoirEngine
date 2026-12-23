@@ -28,7 +28,7 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.0.106 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. After a change to `crates/noir_rules`, run its tests both ways:
+`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.1.0 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. After a change to `crates/noir_rules`, run its tests both ways:
 
 ```sh
 cargo test -p noir_cli noira
@@ -47,7 +47,7 @@ Games for the web and Android are still exported through Rust.
 
 A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full.
 
-NoirEngine can't tell how old the compiler is. With one before 0.0.106, a `near` loop can miss something that moves during the loop.
+A library says which Noira made it, and NoirEngine refuses those from before 0.1.0. In them, a `near` loop could miss something that moved during the loop.
 
 ## Proofs
 

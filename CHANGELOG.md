@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.180
+
+- `NOIRA_COMPILER` now needs Noira 0.1.0 or later, the first one that is written only in Noira. NoirEngine refuses rules built by an older one and says why. With NoirEngine 0.0.179, that new compiler makes `noir` crash.
+
 ## v0.0.179
 
 - With `NOIRA_COMPILER` set, `noir export` also puts rules built by Noira's own compiler into games for Windows, Linux and macOS. The game is still one file. It's switched off for now, like the same step for `noir run`. Seven exported games end the same as before on Linux, and so do 1,122 of 1,123 test games played the way an export plays them. The largest game is about as fast as before.
