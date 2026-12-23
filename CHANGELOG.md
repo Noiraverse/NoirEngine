@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.263
+
+- The built-in letters have accents: all of Vietnamese ("TIẾNG VIỆT"), and what most European languages with Latin letters need. They stand above and below the line, so a text is as wide as before. New signs are `[ ] { } \ ~ | $ & @ ^`, curly quotes, dashes, `…`, `€ £ ¥ ₫`, `× ÷ °`, arrows and a heart. All of these were boxes.
+
 ## v0.0.262
 
 - A `Counter` shows up to two digits after the dot, like `text(n)`. After adding 0.1 a few times it said 600.00055. The number itself stays as it was.

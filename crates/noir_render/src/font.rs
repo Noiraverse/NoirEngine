@@ -2,8 +2,13 @@
 //! font sheet that the renderer keeps in its atlas.
 //!
 //! Each glyph is 7 rows of 5 bits, the leftmost pixel in bit 4. Letters
-//! are upper case only; lower case draws as upper case. A character the
-//! font lacks draws as a hollow box. Glyphs advance 6 pixels.
+//! are upper case only; lower case draws as upper case. Accents stand in the
+//! rows above and below, so a text is as wide and as high with them as
+//! without. A character the font lacks draws as a hollow box. Glyphs advance
+//! 6 pixels.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use crate::{Sprite, TextureId};
 
@@ -11,42 +16,308 @@ use crate::{Sprite, TextureId};
 /// draws it from the atlas.
 pub const FONT_TEXTURE: TextureId = TextureId(crate::IMAGE_BASE - 1);
 
-/// Sheet cells, one per character from ' ' to '~', then the hollow box
-/// for any other character.
-const CELLS: u32 = 96;
-/// Cells sit 6 pixels apart with a clear column and a clear row around
-/// each glyph, so sampling at a glyph's edge never reaches its neighbour.
-const CELL_W: u32 = ADVANCE;
-const SHEET_H: u32 = GLYPH_H + 2;
+/// Rows for accents above a letter and below it.
+const ABOVE: u32 = 5;
+const BELOW: u32 = 2;
+/// A letter with its accents. The sixth column is the gap to the next letter, where the horn of
+/// `Ơ` and `Ư` reaches into.
+const WIDE: u32 = GLYPH_W + 1;
+const HIGH: u32 = ABOVE + GLYPH_H + BELOW;
 
-fn cell(c: char) -> u32 {
-    match c {
-        ' '..='~' => c as u32 - ' ' as u32,
-        _ => CELLS - 1,
+/// Sheet cells side by side: in the first line one per character from ' ' to '~', then the hollow
+/// box for any other character. The characters past ASCII are in the lines below.
+const CELLS: u32 = 96;
+/// Cells have a clear column and a clear row around each glyph, so sampling at a glyph's edge never
+/// reaches its neighbour.
+const CELL_W: u32 = WIDE + 2;
+const CELL_H: u32 = HIGH + 2;
+
+/// `HIGH` rows of `WIDE` bits, the leftmost pixel in bit 5.
+type Rows = [u8; HIGH as usize];
+
+/// Every character past ASCII that the font has, in upper case.
+static MORE: LazyLock<BTreeMap<char, Rows>> = LazyLock::new(|| {
+    let mut all = BTreeMap::new();
+    for (base, marks, letters) in ACCENTS {
+        let mut rows = [0; HIGH as usize];
+        place(&mut rows, 0, &glyph(*base), 0);
+        for mark in marks.chars() {
+            let (row, col, pixels) = accent(mark, *base);
+            place(&mut rows, row, pixels, col);
+        }
+        for c in letters.chars() {
+            all.insert(c, rows);
+        }
     }
+    for (c, bits) in SIGNS {
+        let mut rows = [0; HIGH as usize];
+        place(&mut rows, 0, bits, 0);
+        all.insert(*c, rows);
+    }
+    all
+});
+
+/// Adds 5-bit `pixels` from `row` on, counted from the top of the letter, moved right by `col`.
+fn place(rows: &mut Rows, row: i32, pixels: &[u8], col: i32) {
+    for (i, b) in pixels.iter().enumerate() {
+        let wide = b << 1;
+        let at = (row + ABOVE as i32) as usize + i;
+        rows[at] |= if col < 0 { wide << -col } else { wide >> col };
+    }
+}
+
+/// Where an accent goes and what it looks like: the first row, how far to the right, and its rows.
+/// A second one above goes beside the first, and a tilde goes over it.
+fn accent(mark: char, base: char) -> (i32, i32, &'static [u8]) {
+    match mark {
+        '`' => (-3, 0, &[0x08, 0x04]),
+        '\'' => (-3, 0, &[0x02, 0x04]),
+        '^' => (-3, 0, &[0x04, 0x0A]),
+        '~' => (-3, 0, &[0x0D, 0x16]),
+        ':' => (-2, 0, &[0x0A]),
+        'o' => (-4, 0, &[0x04, 0x0A, 0x04]),
+        'v' => (-3, 0, &[0x0A, 0x04]),
+        'u' => (-3, 0, &[0x11, 0x0E]),
+        '?' => (-4, 0, &[0x0C, 0x02, 0x04]),
+        '.' => (-2, 0, &[0x04]),
+        '"' => (-3, 0, &[0x09, 0x12]),
+        '-' => (-2, 0, &[0x0E]),
+        // To the right of a small `^` or `u`.
+        '1' => (-4, 0, &[0x00, 0x08, 0x14]),
+        '2' => (-4, 0, &[0x00, 0x14, 0x08]),
+        '3' => (-4, 1, &[0x02, 0x01]),
+        '4' => (-4, 1, &[0x01, 0x02]),
+        '5' => (-4, 1, &[0x03, 0x01, 0x02]),
+        '6' => (-5, 0, &[0x0D, 0x16]),
+        // Below, and at the side.
+        '_' => (8, 0, &[0x04]),
+        ',' => (7, 0, &[0x04, 0x08]),
+        ';' => (7, 0, &[0x02, 0x03]),
+        'h' => (-1, 1, &[0x01, 0x01]),
+        '/' if base == 'D' => (3, 0, &[0x1C]),
+        _ => (0, 0, &[]),
+    }
+}
+
+/// Letters with accents: the letter without, its accents for [`accent`], and what that makes.
+const ACCENTS: &[(char, &str, &str)] = &[
+    ('A', "`", "À"),
+    ('A', "'", "Á"),
+    ('A', "?", "Ả"),
+    ('A', "~", "Ã"),
+    ('A', "_", "Ạ"),
+    ('A', "^", "Â"),
+    ('A', "13", "Ầ"),
+    ('A', "14", "Ấ"),
+    ('A', "15", "Ẩ"),
+    ('A', "^6", "Ẫ"),
+    ('A', "^_", "Ậ"),
+    ('A', "u", "Ă"),
+    ('A', "23", "Ằ"),
+    ('A', "24", "Ắ"),
+    ('A', "25", "Ẳ"),
+    ('A', "u6", "Ẵ"),
+    ('A', "u_", "Ặ"),
+    ('A', ":", "Ä"),
+    ('A', "o", "Å"),
+    ('A', "-", "Ā"),
+    ('A', ";", "Ą"),
+    ('C', ",", "Ç"),
+    ('C', "'", "Ć"),
+    ('C', "v", "Č"),
+    ('C', "^", "Ĉ"),
+    ('C', ".", "Ċ"),
+    ('D', "/", "ĐÐ"),
+    ('D', "v", "Ď"),
+    ('E', "`", "È"),
+    ('E', "'", "É"),
+    ('E', "?", "Ẻ"),
+    ('E', "~", "Ẽ"),
+    ('E', "_", "Ẹ"),
+    ('E', "^", "Ê"),
+    ('E', "13", "Ề"),
+    ('E', "14", "Ế"),
+    ('E', "15", "Ể"),
+    ('E', "^6", "Ễ"),
+    ('E', "^_", "Ệ"),
+    ('E', ":", "Ë"),
+    ('E', "v", "Ě"),
+    ('E', "-", "Ē"),
+    ('E', ".", "Ė"),
+    ('E', ";", "Ę"),
+    ('G', "u", "Ğ"),
+    ('G', "^", "Ĝ"),
+    ('G', ".", "Ġ"),
+    ('G', ",", "Ģ"),
+    ('H', "^", "Ĥ"),
+    ('I', "`", "Ì"),
+    ('I', "'", "Í"),
+    ('I', "?", "Ỉ"),
+    ('I', "~", "Ĩ"),
+    ('I', "_", "Ị"),
+    ('I', "^", "Î"),
+    ('I', ":", "Ï"),
+    ('I', "-", "Ī"),
+    ('I', ".", "İ"),
+    ('I', ";", "Į"),
+    ('J', "^", "Ĵ"),
+    ('K', ",", "Ķ"),
+    ('L', "'", "Ĺ"),
+    ('L', "v", "Ľ"),
+    ('L', ",", "Ļ"),
+    ('N', "~", "Ñ"),
+    ('N', "'", "Ń"),
+    ('N', "v", "Ň"),
+    ('N', ",", "Ņ"),
+    ('O', "`", "Ò"),
+    ('O', "'", "Ó"),
+    ('O', "?", "Ỏ"),
+    ('O', "~", "Õ"),
+    ('O', "_", "Ọ"),
+    ('O', "^", "Ô"),
+    ('O', "13", "Ồ"),
+    ('O', "14", "Ố"),
+    ('O', "15", "Ổ"),
+    ('O', "^6", "Ỗ"),
+    ('O', "^_", "Ộ"),
+    ('O', "h", "Ơ"),
+    ('O', "h`", "Ờ"),
+    ('O', "h'", "Ớ"),
+    ('O', "h?", "Ở"),
+    ('O', "h~", "Ỡ"),
+    ('O', "h_", "Ợ"),
+    ('O', ":", "Ö"),
+    ('O', "\"", "Ő"),
+    ('O', "-", "Ō"),
+    ('R', "'", "Ŕ"),
+    ('R', "v", "Ř"),
+    ('S', "'", "Ś"),
+    ('S', "v", "Š"),
+    ('S', ",", "ŞȘ"),
+    ('S', "^", "Ŝ"),
+    ('T', "v", "Ť"),
+    ('T', ",", "ŢȚ"),
+    ('U', "`", "Ù"),
+    ('U', "'", "Ú"),
+    ('U', "?", "Ủ"),
+    ('U', "~", "Ũ"),
+    ('U', "_", "Ụ"),
+    ('U', "^", "Û"),
+    ('U', "h", "Ư"),
+    ('U', "h`", "Ừ"),
+    ('U', "h'", "Ứ"),
+    ('U', "h?", "Ử"),
+    ('U', "h~", "Ữ"),
+    ('U', "h_", "Ự"),
+    ('U', ":", "Ü"),
+    ('U', "o", "Ů"),
+    ('U', "\"", "Ű"),
+    ('U', "-", "Ū"),
+    ('U', "u", "Ŭ"),
+    ('U', ";", "Ų"),
+    ('W', "^", "Ŵ"),
+    ('Y', "`", "Ỳ"),
+    ('Y', "'", "Ý"),
+    ('Y', "?", "Ỷ"),
+    ('Y', "~", "Ỹ"),
+    ('Y', "_", "Ỵ"),
+    ('Y', "^", "Ŷ"),
+    ('Y', ":", "Ÿ"),
+    ('Z', "'", "Ź"),
+    ('Z', "v", "Ž"),
+    ('Z', ".", "Ż"),
+];
+
+/// Letters and signs of their own.
+const SIGNS: &[(char, [u8; 7])] = &[
+    ('Æ', [0x0F, 0x14, 0x14, 0x1F, 0x14, 0x14, 0x17]),
+    ('Œ', [0x0F, 0x14, 0x14, 0x17, 0x14, 0x14, 0x0F]),
+    ('Ø', [0x0D, 0x12, 0x15, 0x15, 0x15, 0x09, 0x16]),
+    ('Ł', [0x08, 0x08, 0x0A, 0x0C, 0x18, 0x08, 0x0F]),
+    ('Þ', [0x10, 0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10]),
+    ('ß', [0x0C, 0x12, 0x12, 0x14, 0x12, 0x11, 0x16]),
+    ('ẞ', [0x0C, 0x12, 0x12, 0x14, 0x12, 0x11, 0x16]),
+    ('–', [0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00]),
+    ('—', [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00]),
+    ('…', [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15]),
+    ('‘', [0x04, 0x08, 0x08, 0x00, 0x00, 0x00, 0x00]),
+    ('’', [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00]),
+    ('“', [0x0A, 0x14, 0x14, 0x00, 0x00, 0x00, 0x00]),
+    ('”', [0x05, 0x05, 0x0A, 0x00, 0x00, 0x00, 0x00]),
+    ('•', [0x00, 0x00, 0x0E, 0x0E, 0x0E, 0x00, 0x00]),
+    ('·', [0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00]),
+    ('°', [0x04, 0x0A, 0x04, 0x00, 0x00, 0x00, 0x00]),
+    ('×', [0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x00]),
+    ('÷', [0x00, 0x04, 0x00, 0x1F, 0x00, 0x04, 0x00]),
+    ('¡', [0x04, 0x00, 0x04, 0x04, 0x04, 0x04, 0x04]),
+    ('¿', [0x04, 0x00, 0x04, 0x08, 0x10, 0x11, 0x0E]),
+    ('«', [0x00, 0x05, 0x0A, 0x14, 0x0A, 0x05, 0x00]),
+    ('»', [0x00, 0x14, 0x0A, 0x05, 0x0A, 0x14, 0x00]),
+    ('€', [0x07, 0x08, 0x1E, 0x08, 0x1E, 0x08, 0x07]),
+    ('£', [0x06, 0x09, 0x08, 0x1C, 0x08, 0x08, 0x1F]),
+    ('¥', [0x11, 0x0A, 0x1F, 0x04, 0x1F, 0x04, 0x04]),
+    ('₫', [0x02, 0x07, 0x02, 0x0E, 0x12, 0x0E, 0x1F]),
+    ('←', [0x00, 0x04, 0x08, 0x1F, 0x08, 0x04, 0x00]),
+    ('→', [0x00, 0x04, 0x02, 0x1F, 0x02, 0x04, 0x00]),
+    ('↑', [0x04, 0x0E, 0x15, 0x04, 0x04, 0x04, 0x04]),
+    ('↓', [0x04, 0x04, 0x04, 0x04, 0x15, 0x0E, 0x04]),
+    ('♥', [0x00, 0x0A, 0x1F, 0x1F, 0x0E, 0x04, 0x00]),
+];
+
+/// The upper case letter that a character draws as.
+fn upper(c: char) -> char {
+    let mut all = c.to_uppercase();
+    match (all.next(), all.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
+/// Where a character is in the sheet, and its rows if it's one past ASCII.
+fn cell(c: char) -> (u32, Option<&'static Rows>) {
+    if let ' '..='~' = c {
+        return (c as u32 - ' ' as u32, None);
+    }
+    let c = upper(c);
+    match MORE.keys().position(|k| *k == c) {
+        Some(at) => (CELLS + at as u32, MORE.get(&c)),
+        // `ı` is an `I` in upper case.
+        None if c.is_ascii_graphic() => (c as u32 - ' ' as u32, None),
+        None => (CELLS - 1, None),
+    }
+}
+
+/// The font sheet's size in pixels.
+fn sheet_size() -> (u32, u32) {
+    let lines = 1 + (MORE.len() as u32).div_ceil(CELLS);
+    (CELLS * CELL_W, lines * CELL_H)
 }
 
 /// The font sheet as (width, height, RGBA): white glyphs on clear pixels.
 pub fn sheet() -> (u32, u32, Vec<u8>) {
-    let w = CELLS * CELL_W + 1;
-    let mut px = vec![0u8; (w * SHEET_H * 4) as usize];
-    for k in 0..CELLS {
-        let bits = if k == CELLS - 1 {
-            UNKNOWN
-        } else {
-            glyph(char::from_u32(' ' as u32 + k).expect("ascii"))
+    let (w, h) = sheet_size();
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    let ascii = (0..CELLS).map(|k| {
+        let mut rows = [0; HIGH as usize];
+        let bits = match k == CELLS - 1 {
+            true => UNKNOWN,
+            false => glyph(char::from_u32(' ' as u32 + k).expect("ascii")),
         };
-        for (row, b) in bits.iter().enumerate() {
-            for col in 0..GLYPH_W {
-                if b >> (GLYPH_W - 1 - col) & 1 == 1 {
-                    let (x, y) = (k * CELL_W + 1 + col, row as u32 + 1);
-                    let i = ((y * w + x) * 4) as usize;
+        place(&mut rows, 0, &bits, 0);
+        rows
+    });
+    for (k, rows) in ascii.chain(MORE.values().copied()).enumerate() {
+        let (left, top) = (k as u32 % CELLS * CELL_W + 1, k as u32 / CELLS * CELL_H + 1);
+        for (row, b) in rows.iter().enumerate() {
+            for col in 0..WIDE {
+                if b >> (WIDE - 1 - col) & 1 == 1 {
+                    let i = (((top + row as u32) * w + left + col) * 4) as usize;
                     px[i..i + 4].copy_from_slice(&[255; 4]);
                 }
             }
         }
     }
-    (w, SHEET_H, px)
+    (w, h, px)
 }
 
 /// Width of a pixel-font glyph, in font pixels.
@@ -58,7 +329,7 @@ pub const ADVANCE: u32 = 6;
 
 const UNKNOWN: [u8; 7] = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
 
-/// The glyph's rows, top first; bit 4 is the leftmost pixel. Unknown characters get a hollow box.
+/// The rows of an ASCII character, top first; bit 4 is the leftmost pixel. Others get a hollow box.
 pub fn glyph(c: char) -> [u8; 7] {
     match c.to_ascii_uppercase() {
         ' ' => [0; 7],
@@ -118,6 +389,18 @@ pub fn glyph(c: char) -> [u8; 7] {
         '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
         '?' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
         '_' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F],
+        '$' => [0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04],
+        '&' => [0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D],
+        '@' => [0x0E, 0x11, 0x17, 0x15, 0x17, 0x10, 0x0F],
+        '[' => [0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E],
+        '\\' => [0x00, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00],
+        ']' => [0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E],
+        '^' => [0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00],
+        '`' => [0x08, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+        '{' => [0x06, 0x08, 0x08, 0x10, 0x08, 0x08, 0x06],
+        '|' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        '}' => [0x0C, 0x02, 0x02, 0x01, 0x02, 0x02, 0x0C],
+        '~' => [0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00],
         _ => UNKNOWN,
     }
 }
@@ -134,23 +417,33 @@ pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) ->
     let (w, h) = measure(text);
     let left = center[0] - w as f32 * size / 2.0;
     let top = center[1] - h as f32 * size / 2.0;
-    let sheet_w = (CELLS * CELL_W + 1) as f32;
+    let (sheet_w, sheet_h) = sheet_size();
     text.chars()
         .enumerate()
-        .filter(|(_, c)| glyph(*c) != [0; 7])
+        .filter(|(_, c)| !matches!(c, ' ' | '\u{a0}'))
         .map(|(i, c)| {
-            let u = (cell(c) * CELL_W + 1) as f32;
+            let (k, accents) = cell(c);
+            // Most letters have no accents, and draw only what they need.
+            let (above, w, h) = match accents {
+                Some(_) => (ABOVE, WIDE, HIGH),
+                None => (0, GLYPH_W, GLYPH_H),
+            };
+            let u = k % CELLS * CELL_W + 1;
+            let v = k / CELLS * CELL_H + 1 + ABOVE - above;
             Sprite {
                 texture: Some(FONT_TEXTURE),
                 uv: [
-                    u / sheet_w,
-                    1.0 / SHEET_H as f32,
-                    (u + GLYPH_W as f32) / sheet_w,
-                    (1 + GLYPH_H) as f32 / SHEET_H as f32,
+                    u as f32 / sheet_w as f32,
+                    v as f32 / sheet_h as f32,
+                    (u + w) as f32 / sheet_w as f32,
+                    (v + h) as f32 / sheet_h as f32,
                 ],
                 ..Sprite::rect(
-                    [left + (i as u32 * ADVANCE) as f32 * size, top],
-                    [GLYPH_W as f32 * size, GLYPH_H as f32 * size],
+                    [
+                        left + (i as u32 * ADVANCE) as f32 * size,
+                        top - above as f32 * size,
+                    ],
+                    [w as f32 * size, h as f32 * size],
                     color,
                 )
             }
@@ -161,7 +454,15 @@ pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) ->
 /// Number of lit font pixels in `text`.
 pub fn lit_pixels(text: &str) -> u32 {
     text.chars()
-        .map(|c| glyph(c).iter().map(|b| b.count_ones()).sum::<u32>())
+        .map(|c| match cell(c) {
+            (_, Some(rows)) => rows.iter().map(|b| b.count_ones()).sum::<u32>(),
+            // The last cell is for what the font lacks.
+            (k, None) if k == CELLS - 1 => UNKNOWN.iter().map(|b| b.count_ones()).sum(),
+            (k, None) => {
+                let c = char::from_u32(' ' as u32 + k).expect("ascii");
+                glyph(c).iter().map(|b| b.count_ones()).sum()
+            }
+        })
         .sum()
 }
 
@@ -177,11 +478,33 @@ mod tests {
         // The sheet holds exactly the font's lit pixels, and the box once more.
         let (_, _, px) = sheet();
         let lit = px.chunks(4).filter(|p| p[3] == 255).count() as u32;
-        let all: String = (' '..='~').collect();
+        let all: String = (' '..='~').chain(MORE.keys().copied()).collect();
         assert_eq!(lit, lit_pixels(&all) + lit_pixels("\u{1}"));
         assert_eq!(measure("AB"), (11, 7));
         assert_eq!(glyph('a'), glyph('A'));
-        assert_eq!(glyph('~'), UNKNOWN);
+    }
+
+    #[test]
+    fn letters_with_accents_have_no_boxes() {
+        let box_of = |c: char| cell(c).0 == CELLS - 1;
+        for text in [
+            "Tiếng Việt: Ừ, đường phố, ngõ hẻm, kẻ trộm, nguyễn, cỡ, lẵng, ặ, ỷ, ỵ, 50.000 ₫",
+            "Füße, Æble, Ærø, façade, señor, œuvre, São Paulo, Çağrı İzmir",
+            "Žluťoučký kůň, Łódź, żółw, ștergător, őrült űr, Þór, ąęė",
+            "“Really?” – ‘yes’… 5 × 3 → 15 € [a] {b} \\ ~ | $ & @ ^ `",
+        ] {
+            assert_eq!(text.chars().find(|c| box_of(*c)), None, "{text}");
+            assert_eq!(measure(text).1, GLYPH_H);
+        }
+        assert!(box_of('漢') && box_of('\u{1}'));
+        // Every one looks different, apart from the ones that are the same letter.
+        let same = ['Ð', 'Ș', 'Ț', 'ẞ'];
+        let mut seen = BTreeMap::new();
+        for (c, rows) in MORE.iter().filter(|(c, _)| !same.contains(c)) {
+            assert_eq!(seen.insert(*rows, *c), None, "{c}");
+        }
+        let e = lit_pixels("e");
+        assert!(lit_pixels("é") > e && lit_pixels("ế") > lit_pixels("é"));
     }
 
     #[test]
