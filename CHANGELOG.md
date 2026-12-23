@@ -2,10 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.220
+
+- The docs for games in Noira list the whole language and every function. Before, they sent you to Noira's README.
+- Noira's tests for games are here now and run with NoirEngine's own. They also play 100 random games and check that each does the same as before, so a new Noira can't change how a game plays without anyone noticing.
+- The entry for 0.0.219 said that libraries of games need `try` or `else`. They don't, and it's gone.
+
 ## v0.0.219
 
 - NoirEngine uses Noira 0.1.76. A game with a `noi.txt` has to name that version there. The rules of games are written as before.
-- In a library that starts with `noira 2`, a line that can go wrong needs `try` or `else` now, for example when it turns a text into a number.
 - `noir projects` says so when it can't save the list or the order of your games. Before, it closed.
 - There is no Noira for Linux, Macs and ARM any more, so `noir` can't play games in Noira there unless `NOIRA_COMPILER` names one that you built.
 - GitHub tests NoirEngine and makes its files on Windows only. The web test runs there too, and the Android test only starts by hand.

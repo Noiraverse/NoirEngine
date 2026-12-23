@@ -1,0 +1,2396 @@
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=10 y=20
+|Velocity
+|Sprite w=4 h=4
+|[score]
+|Text
+|Counter label="HP " end_at=5 end_text=DONE
+|[orc]
+|Position x=100
+|Enemy hp=7 target=player
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(player)
+|  player.x = 1
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:10: `player` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (7 % 4 == 3 and -7 % 4 == -3 and 1 - 2 - 3 == -4 and 2 + 3 * 4 == 14)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (sign(-3) == -1 and sign(0) == 0 and sign(9) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for e in all Position
+|    e.vx = 1
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:7: `orc` has no `Velocity`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (min(2, 1) == 1 and max(2, 1) == 2 and abs(-2) == 2 and floor(-1.5) == -2)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  orc.n = 1.5
+$ noira run main.na --frames 1
+main.na:4:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (sqrt(9) == 3 and hypot(3, 4) == 5 and sin(0) == 0 and cos(0) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  orc.n -= 2
+$ noira run main.na --frames 1
+1 frame, hash 8438228401e30663
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let inf = 1 / 0
+|  let nan = 0 / 0
+|  if not (inf > 1 and -inf < 1 and nan != nan and min(nan, 1) == 1 and min(1, nan) != 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let a = [1, 2][2]
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:18: this list has 2 items, counted from 0, and none at 2.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let a = [1, 2][0.5]
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:18: this list has 2 items, counted from 0, and none at 0.5.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (every(1) and frame() == 0 and count(all Enemy) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  clear(all Enemy)
+|  let e = pick(all Enemy)
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:11: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (orc.hp == 7 and orc.n == 1 and orc.target == player and player.y == 20)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if every(0)
+|    return
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:6: `every` takes a whole number of frames from 1 up, and this is 0.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for i in 0..1 / 2
+|    return
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:12: a range goes between whole numbers up to 16777216, and one of these is 0.5. `floor` drops the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  show(player, "")
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:3: `player` has no `Text`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for i in -2..3
+|    if i == 1
+|      continue
+|    n += i
+|  if not (n == -1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for i in 3..0
+|    n = 1
+|  if not (n == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for i in 0..3
+|    spawn
+|      Enemy hp=i
+|  let seen = 0
+|  for e in all Enemy
+|    seen += 1
+|    spawn
+|      Enemy
+|    if seen == 1
+|      destroy(pick([orc]))
+|      clear(all Enemy)
+|  if not (seen == 1 and count(all Enemy) == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 4295a5769387ebea
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for e in all Enemy near player within hypot(90, 20)
+|    n = 1
+|  if not (n == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for e in all Enemy near player within 93
+|    n = 1
+|  if not (n == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(player)
+|  destroy(player)
+|  if not (not player and not orc.target and orc)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash feca352c0f017f2a
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = add(score, 2)
+|  if not (n == 2 and score.Text.text == "HP 2")
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash b296f13f9f47e76d
+score: HP 2
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = add(score, 9)
+|  if not (n == 5 and score.Text.text == "DONE")
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 1bab3b23344ba08b
+score: DONE
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  spawn
+|    Position x=11 y=20
+|    Sprite w=1 h=1
+|    Enemy hp=0
+|  let e = pick(all Enemy)
+|  for other in all Enemy
+|    if other.hp == 0
+|      e = other
+|  if not (overlap(e, player) and overlap(player, player))
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 5aeb4d637b98ffbb
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let r = random(5, 6)
+|  if not (r >= 5 and r < 6)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 23741fb99fac828c
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(score)
+|  if not (true or add(score, 1) == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash f2a274101e822ec9
+exit 0
+@ main.scene
+|[ship]
+|Position x=1
+|Move speed=60
+|Clamp max_x=3
+|[at]
+|Text
+|Counter
+@ main.na
+|noira 1
+|on late
+|  let v = ship.vx
+|  show(at, "")
+|  set(at, ship.x)
+@ steer.replay
+|noir-replay 1
+|seed 1
+|frames 4
+|input 0 right
+|input 3 right:up
+|input 3 left
+$ noira run main.na --replay steer.replay --frames 1
+1 frame, hash 22948e574897ae83
+at: 2
+exit 0
+$ noira run main.na --replay steer.replay --frames 2
+2 frames, hash e2b296ddbb355b93
+at: 3
+exit 0
+$ noira run main.na --replay steer.replay --frames 3
+3 frames, hash 370c14f713c89009
+at: 3
+exit 0
+$ noira run main.na --replay steer.replay --frames 4
+4 frames, hash a0675b88ec6ce206
+at: 2
+exit 0
+@ main.scene
+|[log]
+|Log
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  for e in all Item near a within reach(a)
+|    if act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+lines 60 hash d5870217e8c1e739
+exit 0
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  let items = all Item
+|  let far = reach(a)
+|  let x = a.x
+|  let y = a.y
+|  for e in items
+|    let dx = e.x - x
+|    let dy = e.y - y
+|    if dx * dx + dy * dy < far * far and act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+lines 60 hash d5870217e8c1e739
+exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=1
+@ main.na
+|noira 1
+|on tick
+|  let l = [[1, 2], [3]]
+|  if not (l == [[1, 2], [3]] and l != [[1]] and [] != l and [player] == [player] and [1, 2] != [1, 3])
+|    let fail = [0][1]
+|  if [["a"]] == [["b"]] or [0 / 0] == [0 / 0] or [1] == [1, 1]
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 35ec252e42a8426c
+exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=10 y=20 z=3
+|Flap
+@ main.na
+|noira 1
+$ noira check main.na
+main.na: ok
+exit 0
+$ noira build main.na --out game.exe
+note: the scene also has Flap, Position.z, which Noira doesn't run yet.
+game.exe
+exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+@ main.na
+|noira 1
+|component Enemy speed=30 target:Enemy hp=5 slow=false n=0
+|component Mark
+|
+|on start
+|  for i in 0..203
+|    spawn
+|      Position x=i * 7 - floor(i / 9) * 60 y=i * 3 - floor(i / 7) * 20
+|      Velocity
+|      Enemy hp=1 + i - floor(i / 11) * 11
+|  let enemies = all Enemy
+|  for enemy in all Enemy
+|    enemy.target = enemies[floor(random(0, 203))]
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.vx = 0
+|    if enemy.slow and enemy.target and enemy.target.hp > 3
+|      enemy.n += 1
+|      continue
+|    if not enemy.target or enemy.target.hp > 9
+|      enemy.vy = -1
+|      if enemy.x > 40
+|        continue
+|      enemy.n += 0.5
+|    if enemy.target
+|      let other = enemy.target
+|      if other.speed > 25
+|        enemy.vx = other.x - enemy.x
+|        enemy.n += other.hp
+|    enemy.vy = enemy.n - floor(enemy.n / 5) * 5
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.slow = enemy.n > 12 and enemy.y > 20
+|    enemy.speed = 20 + max(0, enemy.x / 20)
+|  if frame() / 7 == floor(frame() / 7)
+|    for enemy in all Enemy
+|      if random(0, 1) < 0.05
+|        destroy(enemy)
+|  if frame() / 11 == floor(frame() / 11)
+|    for i in 0..6
+|      spawn
+|        Position x=i * 10
+|        Velocity
+|        Enemy
+$ noira run main.na --frames 300
+300 frames, hash 25adbd24c035f00c
+exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+@ main.na
+|noira 1
+|component Rock hits=0
+|component Tree hits=0
+|component Ball
+|on start
+|  for i in 0..400
+|    spawn
+|      Position x=i % 20 * 8 y=floor(i / 20) * 8
+|      Rock
+|    spawn
+|      Position x=i % 20 * 8 + 300 y=floor(i / 20) * 8 + 100
+|      Tree
+|    spawn
+|      Position x=i % 20 * 23 y=floor(i / 20) * 13
+|      Ball
+|on tick
+|  for ball in all Ball
+|    for rock in all Rock near ball within 30
+|      rock.hits += 1
+|    for tree in all Tree near ball within 2
+|      tree.hits += 1
+|  for ball in all Ball
+|    for rock in all Rock near ball within 1
+|      rock.hits += 0.5
+|    for rock in all Rock near ball within 40
+|      rock.hits += 0.25
+$ noira run main.na --frames 4 --hashes
+0 4cc49cc79f5aa302
+1 2be66543e5b64486
+2 6885d64160d66a6c
+3 00d4aacefb6d9ef9
+exit 0
+@ main.na
+|noira 1
+|component Rock hits=0
+|on start
+|  for i in 0..100
+|    spawn
+|      Position x=5 y=5
+|      Rock
+|on tick
+|  let first = pick(all Rock)
+|  for i in 0..20
+|    for rock in all Rock near first within [0 / 0, 3][floor(i / 10)]
+|      rock.hits += 1
+$ noira run main.na --frames 4 --hashes
+0 067b008770e6986c
+1 40552274a8a93914
+2 23925dc01f968f93
+3 cc6b59a8e99fd3df
+exit 0
+@ main.scene
+|noir-scene 1
+|[log]
+|Log
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  for e in all Item near a within reach(a)
+|    if act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+0 d4b153d2864b2cb0
+1 d3bdc876e9b07d0d
+2 c6f9dc5550c1c7fd
+3 0066aadad63bc2f0
+4 76fce9e6ce168faa
+5 9b80626b3cd7472d
+6 8814b2ef5b727b28
+7 23759d6c23b88258
+8 75057938947ccb1b
+9 cd6e9b1f08d8c3ad
+10 d1b68cfda54ebb28
+11 96159365a86c47f5
+12 00185fd601b006df
+13 ccce5ad03b3a6856
+14 f1f706c13c91ce74
+15 a9f958f188fe0220
+16 307c76348ca91847
+17 c25199d8e4284377
+18 a8b05bf096fe32ec
+19 994d1abdc377fb2d
+20 9f544504ce5a2858
+21 ee00d9480111b9bf
+22 4faee7402eca611a
+23 6a60df0bcb23ea00
+24 710c8f4277da40be
+25 bb251922f722a01c
+26 c760867018f9bb7a
+27 4bb0e6f91b7efb8a
+28 3ee8ff1dbacc26e8
+29 f31c72f3abd6f4a0
+30 96286a97a68f7189
+31 3d098683ccca31a1
+32 114de6440b3910c8
+33 55f2437bbd71283e
+34 a918efeea9189b0d
+35 816884cc056d251d
+36 deb6faf519a6a3e6
+37 8ba99d40429aa320
+38 1773b432baf0d3af
+39 c79aa3e476f6119d
+40 af00e42693cbf3a1
+41 70c4baea0303353e
+42 7d83d8760a7b1dc7
+43 384bda0578a22db4
+44 ba6d1813c17ffa23
+45 61ead565292d270d
+46 de46cd2893686f93
+47 b3850d2bf2c17864
+48 110090e427093814
+49 fa8549b714532113
+50 fc964ccee93a2151
+51 b47865ecd2f10750
+52 eff707a04ecc212c
+53 55ad60a6c65b86eb
+54 31b3c8ffe97eac83
+55 0f03ad89dbf437a6
+56 1c750d3a195eaae2
+57 1d06e1e419b8e5f5
+58 7bb33bd7869b9320
+59 c75e4a904fdcae25
+exit 0
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  let items = all Item
+|  let far = reach(a)
+|  let x = a.x
+|  let y = a.y
+|  for e in items
+|    let dx = e.x - x
+|    let dy = e.y - y
+|    if dx * dx + dy * dy < far * far and act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+0 d4b153d2864b2cb0
+1 d3bdc876e9b07d0d
+2 c6f9dc5550c1c7fd
+3 0066aadad63bc2f0
+4 76fce9e6ce168faa
+5 9b80626b3cd7472d
+6 8814b2ef5b727b28
+7 23759d6c23b88258
+8 75057938947ccb1b
+9 cd6e9b1f08d8c3ad
+10 d1b68cfda54ebb28
+11 96159365a86c47f5
+12 00185fd601b006df
+13 ccce5ad03b3a6856
+14 f1f706c13c91ce74
+15 a9f958f188fe0220
+16 307c76348ca91847
+17 c25199d8e4284377
+18 a8b05bf096fe32ec
+19 994d1abdc377fb2d
+20 9f544504ce5a2858
+21 ee00d9480111b9bf
+22 4faee7402eca611a
+23 6a60df0bcb23ea00
+24 710c8f4277da40be
+25 bb251922f722a01c
+26 c760867018f9bb7a
+27 4bb0e6f91b7efb8a
+28 3ee8ff1dbacc26e8
+29 f31c72f3abd6f4a0
+30 96286a97a68f7189
+31 3d098683ccca31a1
+32 114de6440b3910c8
+33 55f2437bbd71283e
+34 a918efeea9189b0d
+35 816884cc056d251d
+36 deb6faf519a6a3e6
+37 8ba99d40429aa320
+38 1773b432baf0d3af
+39 c79aa3e476f6119d
+40 af00e42693cbf3a1
+41 70c4baea0303353e
+42 7d83d8760a7b1dc7
+43 384bda0578a22db4
+44 ba6d1813c17ffa23
+45 61ead565292d270d
+46 de46cd2893686f93
+47 b3850d2bf2c17864
+48 110090e427093814
+49 fa8549b714532113
+50 fc964ccee93a2151
+51 b47865ecd2f10750
+52 eff707a04ecc212c
+53 55ad60a6c65b86eb
+54 31b3c8ffe97eac83
+55 0f03ad89dbf437a6
+56 1c750d3a195eaae2
+57 1d06e1e419b8e5f5
+58 7bb33bd7869b9320
+59 c75e4a904fdcae25
+exit 0
+@ main.scene
+|noir-scene 1
+|[orc]
+|Position
+@ main.na
+|noira 1
+|on tick
+|  let l = [[1, 2], [3]]
+|  if not (l[0][1] == 2 and l == [[1, 2], [3]] and l != [[1]])
+|    destroy(pick([orc]))
+|    orc.x = 1
+$ noira run main.na --frames 1
+1 frame, hash 0ef84226d3c0a171
+exit 0
+@ disk0/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk0/main.scene
+|[player]
+|Position
+$ noira check disk0/main.na
+disk0/main.na: ok
+exit 0
+@ disk1/main.na
+|noira 1
+|on tick
+|  player.x += 1
+$ noira check disk1/main.na
+note: no disk1/main.scene here, so no scene ids are known.
+disk1/main.na:3:3: there is no `player` here or in the scene.
+exit 1
+@ disk2/main.na
+|noira 1
+|on tick
+|  player.x += true
+|  a()
+@ disk2/main.scene
+|[player]
+|Position
+$ noira check disk2/main.na
+disk2/main.na:3:15: expected a number, but this is true or false.
+disk2/main.na:4:3: there is no function `a`.
+exit 1
+@ disk3/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk3/main.scene
+|[player]
+|Position x=a y=b
+$ noira check disk3/main.na
+disk3/main.scene:2:1: expected a number, not `a`.
+disk3/main.scene:2:1: expected a number, not `b`.
+exit 1
+@ disk4/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk4/main.scene
+|[player
+$ noira check disk4/main.na
+disk4/main.scene:1:1: `[player` needs a closing `]`.
+exit 1
+@ disk5/main.na
+|noira 1
+|on tick
+|  let a = 1
+$ noira check disk5/main.na
+note: no disk5/main.scene here, so no scene ids are known.
+disk5/main.na: ok
+exit 0
+@ main.scene
+|noir-scene 1
+|[hero]
+|Position x=1 y=2
+|Hero
+|[orc]
+|Position
+|Rock
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.target = hero
+|  hero.pet = boom
+|  boom.x += 4
+|  if not (boom.life == 20 and hero.pet.x == 5 and boom.y == 7 and boom.target == hero and count(all Boom) == 1)
+|    let a = [0][1]
+|  destroy(boom)
+|  if boom
+|    let a = [0][2]
+|  spawn
+|    Rock
+|  if boom or hero.pet
+|    let a = [0][3]
+|  destroy(boom)
+$ noira run main.na --frames 2
+2 frames, hash 810d2981211ecffc
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Boom
+|  hero.pet = boom
+|  let b = boom
+|  b.life = 8
+|  if hero.pet and hero.pet.life == 8 and pick([boom, b]) == b
+|    return
+|  let a = [0][1]
+$ noira run main.na --frames 2
+2 frames, hash f03129fbf60e25e1
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Boom life=boom.life
+$ noira run main.na --frames 2
+main.na:7:15: `boom` doesn't exist until this block ends.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.vx = 1
+$ noira run main.na --frames 2
+main.na:9:8: a new thing with `Position`, `Boom` has no field `vx`. Its fields are life, target, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.n = 1
+$ noira run main.na --frames 2
+main.na:9:8: a new thing with `Position`, `Boom` has no field `n`. Its fields are life, target, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  destroy(orc)
+|  boom.life = 1
+$ noira run main.na --frames 2
+main.na:10:3: this target may be empty or destroyed. Check it first with `if boom`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  hero.pet = spawn
+|    Boom
+$ noira run main.na --frames 2
+main.na:6:14: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn f()
+|  return spawn
+$ noira run main.na --frames 2
+main.na:6:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = spawn
+|    Boom
+$ noira run main.na --frames 2
+main.na:9:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn Boom
+$ noira run main.na --frames 2
+main.na:6:20: expected the end of the line, not `Boom`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+$ noira run main.na --frames 2
+main.na:6:3: `spawn` needs an indented line for each component, such as `Position x=0 y=0`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let r = spawn
+|    Rock
+|  hero.pet = r
+$ noira run main.na --frames 2
+main.na:8:14: expected a thing with `Boom`, but this is a new thing with `Rock`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for b in all Boom near hero within 5
+|    let boom = spawn
+|      Position
+|      Boom
+|    boom.x = 4
+$ noira run main.na --frames 2
+main.na:10:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for b in all Rock near hero within 5
+|    let boom = spawn
+|      Position
+|      Boom
+|    boom.x = 4
+$ noira run main.na --frames 2
+2 frames, hash de85b51867ae8424
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for i in 0..3
+|    let boom = spawn
+|      Boom life=i
+|    boom.life += 1
+|  for b in all Boom
+|    b.life += 1
+$ noira run main.na --frames 2
+2 frames, hash 076a4a85a96fa1c4
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  let boom = 3
+$ noira run main.na --frames 2
+main.na:9:3: there is already a `boom` here. Leave out `let` to change it, or pick another name.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = hero
+$ noira run main.na --frames 2
+main.na:9:10: expected a new thing with `Position`, `Boom`, but this is `hero`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = pick(all Boom)
+$ noira run main.na --frames 2
+2 frames, hash a77894b71d4d7e93
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn abs(x)
+|  return x + 100
+|fn count(a, b)
+|  return a * b
+|fn destroy(x)
+|  return x
+|fn pick(l)
+|  return 4
+|on start
+|  let max = max(1, 2)
+|  let p = pick(all Hero)
+|  if not (abs(-1) == 99 and count(3, 4) == 12 and max == 2 and p == 4 and destroy(hero) and hero.hp + abs(hero.hp) == 106)
+|    let a = [0][1]
+$ noira run main.na --frames 2
+2 frames, hash b72cdd722bc54c24
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn abs(x)
+|  return x + 100
+|on tick
+|  for r in all Rock
+|    r.n = abs(r.n)
+$ noira run main.na --frames 2
+2 frames, hash b821d0722c95a185
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn hit(b)
+|  b.life = 2
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  hit(boom)
+|  let r = [boom]
+|  for q in r
+|    q.life = 3
+$ noira run main.na --frames 2
+2 frames, hash 34c8b2295b1bba91
+exit 0
+@ main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Sprite w=6 h=6
+|Player
+|[orc]
+|Position x=52 y=50
+|Sprite w=4 h=4
+|Alien
+|[wall]
+|Position x=1 y=1
+|Wall
+|[score]
+|Position
+|Text
+|Counter
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn size(kind)
+|  if kind == 0
+|    return 0
+|  if kind == 1
+|    return 1 / 0
+|  if kind == 2
+|    return 0 / 0
+|  if kind == 3
+|    return random(20, 400)
+|  if kind == 4
+|    return 100000000000000000000
+|  if kind == 5
+|    return 0.00000000000000000001
+|  if kind == 6
+|    return -3
+|  return random(1, 5)
+|fn place(kind)
+|  if kind == 0
+|    return floor(random(0, 40))
+|  if kind == 1
+|    return 1 / 0
+|  if kind == 2
+|    return random(-100000000000000000000, 100000000000000000000)
+|  return random(0, 200)
+|fn check(shot, tick)
+|  let sum = 0
+|  let last = 0
+|  let place = 0
+|  for alien in all Alien
+|    place += 1
+|    if abs(alien.x - shot.x) < (alien.w + shot.w) / 2 and abs(alien.y - shot.y) < (alien.h + shot.h) / 2
+|      sum = (sum * 31 + place) % 65521
+|      if not overlap(alien, shot)
+|        let bad = [0][5]
+|    alien.sum = place
+|  let found = 0
+|  for alien in all Alien touching shot
+|    found = (found * 31 + alien.sum) % 65521
+|    if alien.sum <= last
+|      let bad = [0][6]
+|    last = alien.sum
+|  if found != sum
+|    let bad = [0][7]
+|  found = 0
+|  for alien in [orc, player] touching shot
+|    found += 1
+|  if found > 0
+|    player.n += 1
+|  return sum
+|on start
+|  for i in 0..60
+|    spawn
+|      Position x=place(floor(random(3, 9))) y=random(0, 200)
+|      Sprite w=random(1, 5) h=random(1, 5)
+|      Alien
+|on tick
+|  let seen = 0
+|  for i in 0..20
+|    let shot = spawn
+|      Position x=place(floor(random(0, 12))) y=place(floor(random(3, 12)))
+|      Sprite w=size(floor(random(0, 16))) h=size(floor(random(3, 16)))
+|      Shot
+|    seen += check(shot, i)
+|    if i % 3 == 0
+|      let alien = spawn
+|        Position x=place(floor(random(0, 40))) y=place(floor(random(0, 40)))
+|        Sprite w=size(floor(random(0, 60))) h=size(floor(random(0, 60)))
+|        Alien
+|      seen += check(alien, i)
+|    if i % 5 == 0
+|      let alien = pick(all Alien)
+|      alien.w = size(floor(random(0, 40)))
+|      if i == 10
+|        alien.x = place(floor(random(0, 40)))
+|      if i == 15 and count(all Alien) > 300
+|        destroy(alien)
+|    destroy(shot)
+|  add(score, seen % 1000)
+|  if frame() % 40 == 39
+|    for alien in all Alien
+|      if random(0, 1) < 0.5
+|        destroy(alien)
+$ noira run main.na --frames 600
+600 frames, hash 85b5db4fffddaf9e
+score: 297289
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  # Next to each other, and then a little closer.
+|  orc.x = 55
+|  let n = 0
+|  for a in all Alien touching player
+|    n += 1
+|  orc.x = 54.99
+|  for a in all Alien touching player
+|    n += 10
+|  for p in all Player touching player
+|    n += 100
+|  # Two of size 0 never touch, but one in another box does.
+|  orc.w = 0
+|  orc.h = 0
+|  orc.x = 50
+|  for a in all Alien touching player
+|    n += 1000
+|  for a in all Alien touching orc
+|    n += 10000
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash dedb8168a880f667
+score: 1110
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn touching(a, b)
+|  return a.x < b.x
+|on tick
+|  let touching = touching(player, orc)
+|  if touching
+|    for a in all Alien touching player
+|      a.hp -= 1
+|      if a.hp <= 0
+|        destroy(a)
+|        break
+$ noira run main.na --frames 3
+3 frames, hash fa154f3101b9147c
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  let n = 0
+|  for a in all Alien touching player
+|    n += 1
+|    continue
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash 57782a833294ad57
+score: 1
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn new()
+|  let a = spawn
+|    Position x=50 y=50
+|    Sprite w=5 h=5
+|    Alien
+|  return a
+|on start
+|  let n = 0
+|  for a in all Alien touching new()
+|    n += 1
+|    spawn
+|      Position x=50 y=50
+|      Sprite w=5 h=5
+|      Alien
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash 4b6fca0034879c9f
+score: 1
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching wall
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:31: `touching` needs the size of a thing, and `wall` in the scene has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Wall touching player
+|    a.n = 1
+$ noira run main.na --frames 3
+main.na:7:12: `touching` needs the size of a thing, and `wall` in the scene (line 10) has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  spawn
+|    Position
+|    Alien
+|on tick
+|  for alien in all Alien touching player
+|    alien.hp = 1
+$ noira run main.na --frames 3
+main.na:11:16: `touching` needs the size of a thing, and the `spawn` on line 7 has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  spawn
+|    Sprite w=1 h=1
+|    Alien
+|on tick
+|  for alien in all Alien touching player
+|    alien.hp = 1
+$ noira run main.na --frames 3
+main.na:11:16: `touching` needs a `Position`, and the `spawn` on line 7 has none.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn f(a)
+|  let n = 0
+|  for b in all Alien touching a
+|    n += 1
+|  return n
+|on tick
+|  set(score, f(player))
+|  set(score, f(wall))
+$ noira run main.na --frames 3
+the game stopped in frame 0:
+main.na:8:31: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  let n = 0
+|  for b in [player, wall, orc] touching player
+|    n += 1
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash ee33da0db4bb63fb
+score: 2
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  if overlap(player, wall)
+|    set(score, 1)
+$ noira run main.na --frames 3
+the game stopped in frame 0:
+main.na:7:6: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    alien.x += 1
+$ noira run main.na --frames 3
+main.na:8:5: this could move a thing the `touching` loop is searching. Move it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    alien.w += 1
+$ noira run main.na --frames 3
+main.na:8:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn f(a)
+|  a.h = 2
+|on tick
+|  for alien in all Alien touching player
+|    f(alien)
+$ noira run main.na --frames 3
+main.na:10:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    player.w += 1
+$ noira run main.na --frames 3
+3 frames, hash a54d198513232da5
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching player near player within 5
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:38: expected the end of the line, not `near`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien near player within 5 touching player
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:43: expected the end of the line, not `touching`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching 5
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:31: expected a thing, but this is a number.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in [1, 2] touching player
+|    let b = a
+$ noira run main.na --frames 3
+main.na:7:12: `touching` only works on a list of things, such as `all Enemy`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Player
+|[orc]
+|Position x=53 y=46
+|Velocity x=-1 y=60
+|Enemy range=9 target=player
+|[lost]
+|Enemy
+|[score]
+|Position
+|Text
+|Counter
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  is(round(2.5), 3)
+|  is(round(-2.5), -3)
+|  is(round(0.49999997), 0)
+|  is(round(-0.4), 0)
+|  is(1 / round(-0.4), 1 / 0)
+|  is(round(8388607.5), 8388608)
+|  is(round(16777215), 16777215)
+|  is(round(-1 / 0), -1 / 0)
+|  is(clamp(5, 1, 3), 3)
+|  is(clamp(-5, 1, 3), 1)
+|  is(clamp(2, 1, 3), 2)
+|  is(clamp(2, 5, 3), 3)
+|  is(lerp(10, 20, 0.25), 12.5)
+|  is(lerp(10, 20, 2), 30)
+|  is(distance(player, orc), 5)
+|  is(distance(orc, player), hypot(orc.x - player.x, orc.y - player.y))
+|  is(distance(pick(all Player), pick([orc])), 5)
+|  if orc.target
+|    is(distance(orc.target, orc), 5)
+|  is(atan2(0, 0), 0)
+|  is(atan2(0, -1), pi)
+|  is(atan2(1, 0), pi / 2)
+|  is(atan2(-1, -1), -3 * pi / 4)
+|  is(pi, 3.1415927)
+|  is(dt, 1 / 60)
+|  is(dt * 60, 1)
+$ noira run main.na --frames 90
+90 frames, hash 6bd1b741f2c1f425
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=60 hp=1 target:Player
+|on tick
+|  for enemy in all Enemy
+|    if enemy.hp > 0 and enemy.range > 1 and distance(enemy, player) < enemy.range
+|      enemy.x = clamp(lerp(enemy.x, player.x, 0.1), 0, 320)
+|      enemy.y += enemy.vy * dt
+|      enemy.hp = round(enemy.hp * 1.6) + atan2(enemy.y, enemy.x)
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:6:54: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][7]
+|fn clamp(x)
+|  return x + 1
+|fn distance(dt)
+|  return dt * 2
+|on start
+|  let pi = 3
+|  let lerp = 4
+|  is(clamp(pi), lerp)
+|  is(distance(5), 10)
+|  pi = 5
+|  is(pi, 5)
+|  for dt in 0..2
+|    is(dt * dt, dt)
+$ noira run main.na --frames 90
+90 frames, hash 85376a065692abdf
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  pi = 3
+$ noira run main.na --frames 90
+main.na:5:3: there is no `pi` yet. Write `let pi = ...` to make it.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, pi())
+$ noira run main.na --frames 90
+main.na:5:14: `pi` is a number, so leave out the brackets.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  player.n = player.pi
+$ noira run main.na --frames 90
+main.na:5:21: `player` has no field `pi`. Its fields are n, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, clamp(1, 2))
+$ noira run main.na --frames 90
+main.na:5:14: `clamp` takes 3 values, but this gives it 2.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(player, lost))
+$ noira run main.na --frames 90
+main.na:5:31: `distance` needs a place, and `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(player, 3))
+$ noira run main.na --frames 90
+main.na:5:31: expected a thing, but this is a number.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(orc.target, orc))
+$ noira run main.na --frames 90
+main.na:5:27: this target may be empty or destroyed. Check it first with `if orc.target`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  for enemy in all Enemy
+|    set(score, distance(enemy, player))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:6:25: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn f(a, b)
+|  return distance(a, b)
+|on start
+|  set(score, f(player, orc))
+|  set(score, f(lost, orc))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:5:19: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  let p = player
+|  destroy(pick(all Player))
+|  set(score, distance(p, orc))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:7:23: `player` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag top=2147483647 low=-2147483648 n=5
+|[other]
+|Bag n=20000001
+|[score]
+|Position
+|Text
+|Counter
+|[again]
+|Again
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  same(bag.top + 1, bag.top)
+|  same(bag.top + bag.top, 2147483647)
+|  same(bag.low - 1, bag.low)
+|  same(bag.low + bag.low, -2147483648)
+|  same(-bag.low, 2147483647)
+|  same(-bag.top, -2147483647)
+|  same(abs(bag.low), 2147483647)
+|  same(abs(-bag.n), 5)
+|  same(bag.top * 2, 2147483647)
+|  same(bag.top * bag.low, -2147483648)
+|  same(bag.low * bag.low, 2147483647)
+|  same(bag.low * -1, 2147483647)
+|  same(bag.top + 1 - 1, 2147483646)
+|  same(bag.top - 2 + 1, 2147483646)
+|  same(other.n + 1, 20000002)
+|  same(other.n * 3, 60000003)
+|  same(min(bag.top, other.n), 20000001)
+|  same(max(bag.low, -7), -7)
+|  same(clamp(other.n, 0, 16777217), 16777217)
+|  same(clamp(bag.low, bag.n, bag.top), 5)
+|  same(sign(bag.low) + sign(bag.top) + sign(bag.n - 5), 0)
+$ noira run main.na --frames 5
+5 frames, hash c9de6dc6b88743fd
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  same(-7 % (bag.n - 2), -1)
+|  same(7 % -(bag.n - 2), 1)
+|  same(bag.low % -1, 0)
+|  same(bag.top % 10, 7)
+|  same(other.n % 2, 1)
+|  bag.n = bag.n % 3
+|  same(bag.n, 2)
+|  bag.n = bag.n % (bag.n - 2)
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:14:11: `%` between whole numbers can't have 0 on its right side.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][8]
+|fn twice(n)
+|  return n + n
+|fn half(n)
+|  return n / 2
+|on start
+|  let total = 0
+|  for b in all Bag
+|    total += b.n
+|  same(total, 20000006)
+|  let list = [1, other.n]
+|  same(list[1], 20000001)
+|  let copy = list
+|  same(copy[1] + copy[0], 20000002)
+|  if copy == [1, 20000001]
+|    total -= 6
+|  same(total, 20000000)
+|  same(twice(other.n), 40000002)
+|  is(half(other.n), 10000000)
+|  is(bag.n / 2, 2.5)
+|  let crowd = 0
+|  crowd += 1
+|  is(crowd / 2, 0.5)
+|  let mixed = 0
+|  mixed = bag.n
+|  mixed += 0.25
+|  is(mixed, 5.25)
+|  let from = total
+|  for i in 0..3
+|    from = from * 2 + i
+|  same(from, 160000004)
+|  is(count(all Bag) * bag.n, 10)
+$ noira run main.na --frames 5
+5 frames, hash c9de6dc6b88743fd
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][8]
+|on start
+|  bag.n = 16777217
+|  is(bag.n + bag.part, 16777216)
+|  if bag.n == bag.part * 33554432
+|    is(1, 1)
+|  else
+|    is(1, 2)
+|  if bag.n == 16777216
+|    is(1, 2)
+|  bag.part = bag.n
+|  is(bag.part, 16777216)
+|  bag.part += bag.n
+|  is(bag.part, 33554432)
+|  is(lerp(bag.top, bag.low, 0.5), 0)
+|  is(sqrt(other.n - 20000001 + 16), 4)
+|  is(floor(bag.n / 2), 8388608)
+$ noira run main.na --frames 5
+5 frames, hash 4378ac42dd81ce44
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  bag.n = 8
+|  bag.n /= 2
+|  same(bag.n, 4)
+|  bag.n = floor(bag.n / 3)
+|  same(bag.n, 1)
+|  bag.n += round(1.6)
+|  same(bag.n, 3)
+|  bag.n = 0 * -bag.part
+|  same(1 * bag.n, 0)
+|  bag.n = -16777216 * bag.part * 256
+|  same(bag.n, bag.low)
+|  let new = spawn
+|    Bag n=bag.part * 6 top=-3
+|  same(new.n + new.top, 0)
+|  bag.n = 7
+|  bag.n /= 2
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:22:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 3.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = bag.part * 4294967296
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 2147483648.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = bag.part * 0 / 0
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is NaN. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  spawn
+|    Bag top=1 n=bag.part
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:5:15: `n` holds a whole number from -2147483648 to 2147483647, and this is 0.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = -5
+|  set(score, bag.n)
+|  set(score, other.n)
+|  add(score, other.n)
+|on tick
+|  if frame() == 3
+|    set(score, bag.top)
+|    add(score, bag.top)
+$ noira run main.na --frames 5
+5 frames, hash 176ab40620bd40f1
+score: 4294967295
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  again.wait = bag.n
+|  again.wait = 0 - bag.n
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:5:9: `wait` holds a whole number from 0 to 16777216, and this is -5.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on tick
+|  if every(bag.n - 3) and every(bag.n - 5)
+|    bag.n = 1
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:27: `every` takes a whole number of frames from 1 up, and this is 0.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  for i in 0 - bag.n..bag.n
+|    set(score, i)
+|  for i in 0..other.n
+|    set(score, i)
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:6:12: a range goes between whole numbers up to 16777216, and one of these is 20000000. `floor` drops the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  let list = [bag.n]
+|  set(score, list[bag.n - 5])
+|  set(score, list[bag.n])
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:6:23: this list has 1 item, counted from 0, and none at 5.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = 0.5
+|  bag.n = -0.5
+|  spawn
+|    Bag n=1.5
+$ noira run main.na --frames 5
+main.na:4:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+main.na:5:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+main.na:7:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn f(n)
+|  return n
+|on start
+|  bag.n = 2147483648
+|  bag.n += -2147483649
+|  bag.n = min(bag.top, 3000000000)
+|  let total = 9999999999
+|  total += bag.n
+|  let x = f(bag.n) + f(4000000000)
+|  if bag.n > 5000000000 or bag.n < -2147483648
+|    bag.part = 5000000000
+$ noira run main.na --frames 5
+main.na:6:11: a whole number goes from -2147483648 to 2147483647.
+main.na:7:12: a whole number goes from -2147483648 to 2147483647.
+main.na:8:24: a whole number goes from -2147483648 to 2147483647.
+main.na:9:15: a whole number goes from -2147483648 to 2147483647.
+main.na:11:24: a whole number goes from -2147483648 to 2147483647.
+main.na:12:14: a whole number goes from -2147483648 to 2147483647.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=2147483648
+|component Box n:whole=-2147483649
+|component Can n:whole=2.5
+$ noira run main.na --frames 5
+main.na:2:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+main.na:3:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+main.na:4:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=-0 top:whole=5.0 low:whole=0007 part=0
+|on start
+|  bag.n = 3.0
+|  bag.part = bag.n + bag.top + bag.low
+|  set(score, bag.part)
+$ noira run main.na --frames 5
+5 frames, hash 1ba80b92aa4970b9
+score: -1
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i y=0
+|      Bag n=i top=i low=0 - i
+|  let total = 0
+|  for b in all Bag
+|    if b.n > 3 and b.n < 40
+|      b.top = b.n * 100000000 + b.low
+|      b.part += b.n
+|      b.low -= 3
+|      total += b.top
+|  same(total, 2147483647)
+|  for b in all Bag
+|    if b.top == 399999996
+|      same(b.low, -7)
+$ noira run main.na --frames 5
+5 frames, hash 7e9110f1405d1ebe
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  set(score, bag.n)
+|  add(score, bag.low)
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=-20000001 top=2147483647 low=-2147483648
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+5 frames, hash a4be80992f6fd2e5
+score: -2167483648
+exit 0
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=2e3 top=+7 low=-0
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+5 frames, hash 15951b6c07d23a9d
+score: 2000
+exit 0
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=1.5
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `1.5`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=2147483648
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `2147483648`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=many
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `many`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[game]
+|Game
+@ main.na
+|noira 1
+|component Foe coins:whole=0 debt:whole=5 level:whole=-3 speed=1.5 lit=false
+|component Hunt prey:Foe
+|component Game total:whole=2147483000 left=40
+|on tick
+|  for i in 0..game.left
+|    spawn
+|      Position x=i * 3 y=i
+|      Foe coins=i * 100000000 - 2000000000 debt=20 - i level=i speed=i * 0.75 lit=i > 9
+|      Hunt
+|  game.left = 0
+|  for hunter in all Hunt
+|    if not hunter.prey
+|      hunter.prey = pick(all Foe)
+|  # Everything here goes over a limit for some of them.
+|  for foe in all Foe
+|    let coins = foe.coins
+|    foe.debt += abs(coins * 2 - 2147483647)
+|    foe.level = coins
+|    foe.coins -= foe.level - foe.debt
+|    if coins > foe.debt or foe.speed > foe.level
+|      foe.level = max(coins + game.total, -foe.debt)
+|    else if foe.lit
+|      foe.level *= 70000
+|  # A number goes into a whole field.
+|  for foe in all Foe
+|    foe.speed += 0.25
+|    if foe.level < 1000000 and foe.level > -1000000
+|      foe.level -= floor(foe.speed)
+|    foe.coins += clamp(foe.debt, -7, 1000)
+|    if foe.level < 16777217
+|      foe.speed = foe.level * 0.5
+|  for hunter in all Hunt
+|    if not hunter.prey
+|      continue
+|    hunter.debt = min(hunter.prey.coins, hunter.debt) - 1
+|  game.total -= 1000000000
+$ noira run main.na --frames 6 --hashes
+0 b3546c1a2cc5279c
+1 d907089d050f208a
+2 63fdf1b80eea6f03
+3 105484f8620d43a7
+4 ab7a9477e059941c
+5 48fe304a7111cb22
+exit 0
+@ near/main.na
+|noira 1
+|component Bug hp:whole=5 left:whole=2147483640 n=2
+|component Ball seen=0
+|component Sum hits:whole=0 debt:whole=0
+|
+|on start
+|  spawn
+|    Sum
+|  for i in 0..150
+|    spawn
+|      Position x=random(0, 200) y=random(0, 200)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Bug hp=floor(random(-3, 90)) n=floor(random(0, 5))
+|  for i in 0..30
+|    spawn
+|      Position x=random(0, 200) y=random(0, 200)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Ball
+|
+|on tick
+|  for ball in all Ball
+|    let seen = 0
+|    for bug in all Bug near ball within 25
+|      bug.hp -= 1
+|      bug.left += 5
+|      if bug.hp < 0
+|        bug.hp = bug.left - 2147483600
+|        bug.left -= 40
+|        bug.n += 1
+|      seen += 1
+|    ball.seen = seen
+|  for sum in all Sum
+|    for bug in all Bug
+|      sum.hits += bug.hp
+|      sum.debt -= bug.left
+@ near/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build near/main.na --out near.exe
+note: the scene also has Game, which Noira doesn't run yet.
+near.exe
+exit 0
+$ near.exe --frames 120
+120 frames, hash f09e1d9e60c173e6
+exit 0
+@ taken/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=3
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+@ taken/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build taken/main.na --out taken.exe
+note: the scene also has Game, which Noira doesn't run yet.
+taken.exe
+exit 0
+$ taken.exe --frames 60
+60 frames, hash 3302915ecfaeb646
+exit 0
+@ halves/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=0.5
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+|      if frame() > 5
+|        bug.hp = bug.hp * 0.5
+@ halves/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build halves/main.na --out halves.exe
+note: the scene also has Game, which Noira doesn't run yet.
+halves.exe
+exit 0
+$ halves.exe --frames 60
+the game stopped in frame 0:
+halves/main.na:20:11: `hp` holds a whole number from -2147483648 to 2147483647, and this is 10.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ later/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=3
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+|      if frame() > 5
+|        bug.hp = bug.hp * 0.5
+@ later/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build later/main.na --out later.exe
+note: the scene also has Game, which Noira doesn't run yet.
+later.exe
+exit 0
+$ later.exe --frames 60
+the game stopped in frame 6:
+later/main.na:22:13: `hp` holds a whole number from -2147483648 to 2147483647, and this is -7.5. `floor` and `round` drop the part after the dot.
+exit 1

@@ -1,0 +1,5130 @@
+@ 0/base.na
+|noira 1
+|# Drift: turn, thrust and shoot to break every rock. Big rocks split into two medium ones, and those into
+|# two small ones. Everything wraps around the screen edges. A small orange dot shows where the ship points.
+|
+|component Ship angle=0 turn=4 thrust=160 safe:whole=90 over=false spawned=false
+|component Rock size=16
+|component Bullet life:whole=50
+|
+|on tick
+|  if ship.over
+|    if play_again()
+|      restart()
+|    return
+|  if not ship.spawned
+|    ship.spawned = true
+|    for i in 0..4
+|      let x = 290
+|      let y = 150
+|      if i % 2 == 0
+|        x = 30
+|      if i < 2
+|        y = 30
+|      spawn_rock(x, y, 16)
+|
+|  # Turn, thrust with a little drag, and wrap everything around the edges.
+|  if held("right") and not held("left")
+|    ship.angle += ship.turn / 60
+|  if held("left") and not held("right")
+|    ship.angle -= ship.turn / 60
+|  let dir_x = sin(ship.angle)
+|  let dir_y = -cos(ship.angle)
+|  let push = 0
+|  if held("thrust")
+|    push = ship.thrust / 60
+|  ship.vx = (ship.vx + dir_x * push) * 0.99
+|  ship.vy = (ship.vy + dir_y * push) * 0.99
+|  for thing in all Velocity
+|    # All of it leaves the screen before it comes in on the other side.
+|    let half = thing.w / 2
+|    thing.x = wrap(thing.x + half, 320 + 2 * half) - half
+|    thing.y = wrap(thing.y + half, 180 + 2 * half) - half
+|  point_nose(dir_x, dir_y)
+|  if pressed("fire") and count(all Bullet) < 4
+|    spawn
+|      Position x=ship.x + dir_x * 6 y=ship.y + dir_y * 6
+|      Velocity x=ship.vx + dir_x * 220 y=ship.vy + dir_y * 220
+|      Sprite w=2 h=2 color=#fff080
+|      Bullet
+|    play("blip", 0.25)
+|
+|  let rocks = all Rock
+|  for bullet in all Bullet
+|    bullet.life -= 1
+|    if bullet.life == 0
+|      destroy(bullet)
+|      continue
+|    for rock in rocks
+|      if touching(rock, bullet, 1)
+|        let x = rock.x
+|        let y = rock.y
+|        let size = rock.size
+|        destroy(rock)
+|        destroy(bullet)
+|        add(score, (20 - size) * 5)
+|        play("hit", 0.4)
+|        if size > 6
+|          spawn_rock(x, y, size - 5)
+|          spawn_rock(x, y, size - 5)
+|        break
+|  if count(all Rock) == 0
+|    end("FIELD CLEAR")
+|    return
+|
+|  # A crash costs a life. The new ship can't be hit for a while.
+|  ship.safe = max(ship.safe - 1, 0)
+|  if ship.safe > 0
+|    return
+|  for rock in all Rock
+|    if touching(rock, ship, 4)
+|      play("explosion", 0.6)
+|      ship.x = 160
+|      ship.y = 90
+|      ship.vx = 0
+|      ship.vy = 0
+|      ship.safe = 90
+|      point_nose(dir_x, dir_y)
+|      if add(lives, -1) <= 0
+|        end("GAME OVER")
+|      return
+|
+|fn restart()
+|  clear(all Rock)
+|  clear(all Bullet)
+|  set(score, 0)
+|  set(lives, 3)
+|  show(banner, "")
+|  ship.angle = 0
+|  ship.safe = 90
+|  ship.over = false
+|  ship.spawned = false
+|
+|fn end(text)
+|  ship.over = true
+|  stop(banner, text)
+|
+|# Goes around from 0 to `size`.
+|fn wrap(at, size)
+|  let rest = at % size
+|  if rest < 0
+|    return rest + size
+|  return rest
+|
+|# Puts the dot in front of the ship.
+|fn point_nose(dir_x, dir_y)
+|  nose.x = ship.x + dir_x * 7
+|  nose.y = ship.y + dir_y * 7
+|
+|# Whether something that reaches `r` to each side overlaps the rock.
+|fn touching(rock, thing, r)
+|  let reach = rock.size / 2 + r
+|  return abs(rock.x - thing.x) < reach and abs(rock.y - thing.y) < reach
+|
+|# A rock that heads off in a random direction. Smaller ones are faster.
+|fn spawn_rock(x, y, size)
+|  let angle = random(0, 6.2831855)
+|  let speed = random(15, 25) * 16 / size
+|  spawn
+|    Position x=x y=y
+|    Velocity x=cos(angle) * speed y=sin(angle) * speed
+|    Sprite w=size h=size color=#9a8f80
+|    Rock size=size
+@ 0/main.scene
+|noir-scene 1
+|# Drift: break every rock in the field. Big rocks split in two, twice.
+|# A/D or Left/Right turn, W or Up thrusts, Space fires. 3 lives.
+|window title=Drift
+|view 320 180
+|clear #05060d
+|bind left A Left
+|bind right D Right
+|bind thrust W Up
+|bind fire Space
+|
+|[ship]
+|Position x=160 y=90
+|Velocity
+|Sprite w=8 h=8 color=#e8e8f0
+|Ship
+|
+|[nose]
+|Position x=160 y=84
+|Sprite w=3 h=3 color=#f2a65a
+|
+|[score]
+|Position x=50 y=8
+|Text text="SCORE 0"
+|Counter label="SCORE "
+|
+|[lives]
+|Position x=280 y=8
+|Text text="LIVES 3"
+|Counter value=3 label="LIVES "
+|
+|[banner]
+|Position x=160 y=60
+|Text text=""
+|
+|[again]
+|Position x=160 y=120
+|Text text=""
+|Again action=fire text="FIRE TO PLAY AGAIN"
+@ 0/exam.replay
+|noir-replay 1
+|seed 42
+|frames 660
+|input 1 right
+|input 18 right:up
+|input 18 fire
+|input 19 fire:up
+|input 24 fire
+|input 25 fire:up
+|input 30 fire
+|input 31 fire:up
+|input 36 fire
+|input 37 fire:up
+|input 42 fire
+|input 43 fire:up
+|input 48 fire
+|input 49 fire:up
+|input 54 fire
+|input 55 fire:up
+|input 60 fire
+|input 61 fire:up
+|input 66 fire
+|input 67 fire:up
+|input 70 right
+|input 72 right:up
+|input 72 fire
+|input 73 fire:up
+|input 78 fire
+|input 79 fire:up
+|input 85 right
+|input 86 right:up
+|input 86 fire
+|input 87 fire:up
+|input 92 fire
+|input 93 fire:up
+|input 98 fire
+|input 99 fire:up
+|input 104 fire
+|input 105 fire:up
+|input 110 fire
+|input 111 fire:up
+|input 111 right
+|input 113 right:up
+|input 116 fire
+|input 117 fire:up
+|input 122 right
+|input 123 right:up
+|input 123 fire
+|input 124 fire:up
+|input 124 right
+|input 127 right:up
+|input 129 fire
+|input 130 fire:up
+|input 135 fire
+|input 136 fire:up
+|input 137 right
+|input 138 right:up
+|input 141 fire
+|input 142 fire:up
+|input 147 right
+|input 148 right:up
+|input 148 fire
+|input 149 fire:up
+|input 154 fire
+|input 155 fire:up
+|input 158 right
+|input 159 right:up
+|input 160 fire
+|input 161 fire:up
+|input 164 left
+|input 179 left:up
+|input 179 fire
+|input 180 fire:up
+|input 185 fire
+|input 186 fire:up
+|input 191 fire
+|input 192 fire:up
+|input 197 fire
+|input 198 fire:up
+|input 203 fire
+|input 204 fire:up
+|input 209 fire
+|input 210 fire:up
+|input 211 right
+|input 212 right:up
+|input 215 fire
+|input 216 fire:up
+|input 218 left
+|input 220 left:up
+|input 221 fire
+|input 222 fire:up
+|input 225 left
+|input 229 left:up
+|input 229 fire
+|input 230 fire:up
+|input 231 left
+|input 232 left:up
+|input 235 fire
+|input 236 fire:up
+|input 238 left
+|input 239 left:up
+|input 241 fire
+|input 242 fire:up
+|input 245 left
+|input 246 left:up
+|input 247 fire
+|input 248 fire:up
+|input 251 left
+|input 252 left:up
+|input 253 fire
+|input 254 fire:up
+|input 258 right
+|input 273 right:up
+|input 273 fire
+|input 274 fire:up
+|input 278 right
+|input 279 right:up
+|input 279 fire
+|input 280 fire:up
+|input 285 fire
+|input 286 fire:up
+|input 288 right
+|input 289 right:up
+|input 291 fire
+|input 292 fire:up
+|input 297 right
+|input 298 right:up
+|input 298 fire
+|input 299 fire:up
+|input 303 right
+|input 338 right:up
+|input 338 fire
+|input 339 fire:up
+|input 344 fire
+|input 345 fire:up
+|input 350 fire
+|input 351 fire:up
+|input 356 fire
+|input 357 fire:up
+|input 362 fire
+|input 362 left
+|input 363 fire:up
+|input 363 left:up
+|input 368 fire
+|input 369 fire:up
+|input 370 right
+|input 377 right:up
+|input 377 fire
+|input 378 fire:up
+|input 382 right
+|input 383 right:up
+|input 383 fire
+|input 384 fire:up
+|input 388 right
+|input 389 right:up
+|input 389 fire
+|input 390 fire:up
+|input 394 right
+|input 395 right:up
+|input 395 fire
+|input 396 fire:up
+|input 400 right
+|input 401 right:up
+|input 401 fire
+|input 402 fire:up
+|input 402 left
+|input 403 left:up
+|input 407 fire
+|input 408 fire:up
+|input 409 left
+|input 410 left:up
+|input 413 fire
+|input 414 fire:up
+|input 419 fire
+|input 420 fire:up
+|input 422 left
+|input 423 left:up
+|input 425 fire
+|input 426 fire:up
+|input 429 right
+|input 432 right:up
+|input 435 right
+|input 436 right:up
+|input 436 fire
+|input 437 fire:up
+|input 442 fire
+|input 443 fire:up
+|input 448 fire
+|input 449 fire:up
+|input 451 left
+|input 452 left:up
+|input 454 fire
+|input 455 fire:up
+|input 459 left
+|input 461 left:up
+|input 461 fire
+|input 462 fire:up
+|input 466 right
+|input 475 right:up
+|input 475 fire
+|input 476 fire:up
+|input 476 right
+|input 477 right:up
+|input 481 fire
+|input 482 fire:up
+|input 482 right
+|input 483 right:up
+|input 487 fire
+|input 488 fire:up
+|input 488 right
+|input 489 right:up
+|input 494 right
+|input 495 right:up
+|input 495 fire
+|input 496 fire:up
+|input 496 left
+|input 501 left:up
+|input 501 fire
+|input 502 fire:up
+|input 507 fire
+|input 508 fire:up
+|input 510 right
+|input 511 right:up
+|input 513 fire
+|input 514 fire:up
+|input 519 fire
+|input 520 fire:up
+|input 525 fire
+|input 526 fire:up
+|input 526 right
+|input 527 right:up
+|input 531 right
+|input 532 right:up
+|input 532 fire
+|input 533 fire:up
+|input 538 right
+|input 539 right:up
+|input 539 fire
+|input 540 fire:up
+|input 540 left
+|input 550 left:up
+|input 550 fire
+|input 551 fire:up
+|input 551 left
+|input 552 left:up
+|input 556 fire
+|input 557 fire:up
+|input 561 left
+|input 562 left:up
+|input 562 fire
+|input 563 fire:up
+|input 568 fire
+|input 569 fire:up
+|input 571 left
+|input 572 left:up
+|input 574 fire
+|input 575 fire:up
+|input 575 left
+|input 617 left:up
+|input 617 fire
+|input 618 fire:up
+|input 623 fire
+|input 624 fire:up
+|input 629 fire
+|input 630 fire:up
+|input 635 fire
+|input 636 fire:up
+@ 0/main.na
+|noira 1
+|# Drift: turn, thrust and shoot to break every rock. Big rocks split into two medium ones, and those into
+|# two small ones. Everything wraps around the screen edges. A small orange dot shows where the ship points.
+|
+|component Ship angle=0 turn=4 thrust=160 safe:whole=90 over=false spawned=false
+|component Rock size=16
+|component Bullet life:whole=50
+|
+|on tick
+|  if ship.over
+|    if play_again()
+|      restart()
+|    return
+|  if not ship.spawned
+|    ship.spawned = true
+|    for i in 0..4
+|      let x = 290
+|      let y = 150
+|      if i % 2 == 0
+|        x = 30
+|      if i < 2
+|        y = 30
+|      spawn_rock(x, y, 16)
+|
+|  # Turn, thrust with a little drag, and wrap everything around the edges.
+|  if held("right") and not held("left")
+|    ship.angle += ship.turn / 60
+|  if held("left") and not held("right")
+|    ship.angle -= ship.turn / 60
+|  let dir_x = sin(ship.angle)
+|  let dir_y = -cos(ship.angle)
+|  let push = 0
+|  if held("thrust")
+|    push = ship.thrust / 60
+|  ship.vx = (ship.vx + dir_x * push) * 0.99
+|  ship.vy = (ship.vy + dir_y * push) * 0.99
+|  for thing in all Velocity
+|    # All of it leaves the screen before it comes in on the other side.
+|    let half = thing.w / 2
+|    thing.x = wrap(thing.x + half, 320 + 2 * half) - half
+|    thing.y = wrap(thing.y + half, 180 + 2 * half) - half
+|  point_nose(dir_x, dir_y)
+|  if pressed("fire") and count(all Bullet) < 4
+|    spawn
+|      Position x=ship.x + dir_x * 6 y=ship.y + dir_y * 6
+|      Velocity x=ship.vx + dir_x * 220 y=ship.vy + dir_y * 220
+|      Sprite w=2 h=2 color=#fff080
+|      Bullet
+|    play("blip", 0.25)
+|
+|  let rocks = all Rock
+|  for bullet in all Bullet
+|    bullet.life -= 1
+|    if bullet.life == 0
+|      destroy(bullet)
+|      continue
+|    for rock in rocks
+|      if touching(rock, bullet, 1)
+|        let x = rock.x
+|        let y = rock.y
+|        let size = rock.size
+|        destroy(rock)
+|        destroy(bullet)
+|        add(score, (20 - size) * 5)
+|        play("hit", 0.4)
+|        if size > 6
+|          spawn_rock(x, y, size - 5)
+|          spawn_rock(x, y, size - 5)
+|        break
+|  if count(all Rock) == 0
+|    end("FIELD CLEAR")
+|    return
+|
+|  # A crash costs a life. The new ship can't be hit for a while.
+|  ship.safe = max(ship.safe - 1, 0)
+|  if ship.safe > 0
+|    return
+|  for rock in all Rock
+|    if touching(rock, ship, 4)
+|      play("explosion", 0.6)
+|      ship.x = 160
+|      ship.y = 90
+|      ship.vx = 0
+|      ship.vy = 0
+|      ship.safe = 90
+|      point_nose(dir_x, dir_y)
+|      if add(lives, -1) <= 0
+|        end("GAME OVER")
+|      return
+|
+|fn restart()
+|  clear(all Rock)
+|  clear(all Bullet)
+|  set(score, 0)
+|  set(lives, 3)
+|  show(banner, "")
+|  ship.angle = 0
+|  ship.safe = 90
+|  ship.over = false
+|  ship.spawned = false
+|
+|fn end(text)
+|  ship.over = true
+|  stop(banner, text)
+|
+|# Goes around from 0 to `size`.
+|fn wrap(at, size)
+|  let rest = at % size
+|  if rest < 0
+|    return rest + size
+|  return rest
+|
+|# Puts the dot in front of the ship.
+|fn point_nose(dir_x, dir_y)
+|  nose.x = ship.x + dir_x * 7
+|  nose.y = ship.y + dir_y * 7
+|
+|# Whether something that reaches `r` to each side overlaps the rock.
+|fn touching(rock, thing, r)
+|  let reach = rock.size / 2 + r
+|  return abs(rock.x - thing.x) < reach and abs(rock.y - thing.y) < reach
+|
+|# A rock that heads off in a random direction. Smaller ones are faster.
+|fn spawn_rock(x, y, size)
+|  let angle = random(0, 6.2831855)
+|  let speed = random(15, 25) * 16 / size
+|  spawn
+|    Position x=x y=y
+|    Velocity x=cos(angle) * speed y=sin(angle) * speed
+|    Sprite w=size h=size color=#9a8f80
+|    Rock size=size
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 1/base.na
+|noira 1
+|component Enemy speed=30
+|
+|on tick
+|  for enemy in all Enemy
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = sqrt(dx * dx + dy * dy)
+|    if far > 4
+|      enemy.vx = dx / far * enemy.speed
+|      enemy.vy = dy / far * enemy.speed
+|    else
+|      enemy.vx = 0
+|      enemy.vy = 0
+@ 1/main.scene
+|noir-scene 1
+|
+|[player]
+|Position x=160 y=90
+|
+|[chaser]
+|Position x=20 y=20
+|Velocity
+|Enemy
+@ 1/exam.replay
+|noir-replay 1
+|seed 1
+|frames 300
+@ 1/main.na
+|noira 1
+|component Enemy speed=30
+|
+|on tick
+|  for enemy in all Enemy
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = sqrt(dx * dx + dy * dy)
+|    if far > 4
+|      enemy.vx = dx / far * enemy.speed
+|      enemy.vy = dy / far * enemy.speed
+|    else
+|      enemy.vx = 0
+|      enemy.vy = 0
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 2/base.na
+|noira 1
+|# Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
+|
+|component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
+|component Pipe gap_y=90 passed=false
+|
+|on tick
+|  if bird.dead
+|    if play_again()
+|      restart()
+|    return
+|
+|  bird.vy += bird.gravity / 60
+|  if pressed("flap")
+|    bird.vy = -bird.impulse
+|
+|  if every(bird.every)
+|    let gap_y = random(40, 140)
+|    let top = gap_y - bird.gap / 2
+|    let bottom = gap_y + bird.gap / 2
+|    spawn_pipe(top / 2, top, gap_y, false)
+|    spawn_pipe((bottom + 176) / 2, 176 - bottom, gap_y, true)
+|
+|  let y = bird.y + bird.vy / 60
+|  let hit = y < 4 or y > 172
+|  for pipe in all Pipe
+|    if pipe.x < -20
+|      destroy(pipe)
+|      continue
+|    if abs(pipe.x - bird.x) < (pipe.w + 10) / 2 and abs(pipe.y - y) < (pipe.h + 8) / 2
+|      hit = true
+|    if not pipe.passed and pipe.x < bird.x
+|      pipe.passed = true
+|      add(score, 1)
+|      play("coin", 0.4)
+|  if hit
+|    bird.dead = true
+|    stop(banner, "GAME OVER")
+|    play("hit", 0.6)
+|
+|# The top half of a pair scores once it is passed.
+|fn spawn_pipe(y, h, gap_y, passed)
+|  spawn
+|    Position x=340 y=y
+|    Velocity x=-bird.speed
+|    Sprite w=24 h=h color=#4cb05a
+|    Pipe gap_y=gap_y passed=passed
+|
+|fn restart()
+|  clear(all Pipe)
+|  bird.x = 80
+|  bird.y = 90
+|  bird.vy = 0
+|  bird.dead = false
+|  show(banner, "")
+|  set(score, 0)
+@ 2/main.scene
+|noir-scene 1
+|# Flappy: fly through the gaps. Space, W, Up or the mouse flaps.
+|window title=Flappy
+|view 320 180
+|clear #1d2b3a
+|bind flap Space W Up MouseLeft
+|
+|[ground]
+|Position x=160 y=178
+|Sprite w=320 h=4 color=#5a7d3a
+|
+|[bird]
+|Position x=80 y=90
+|Velocity
+|Sprite w=10 h=8 color=#f2d16b
+|Flap dead=true
+|
+|[score]
+|Position x=160 y=12
+|Text text="SCORE 0"
+|Counter label="SCORE "
+|
+|[banner]
+|Position x=160 y=80
+|Text text=""
+|
+|[again]
+|Position x=160 y=100
+|Text text="SPACE TO FLAP"
+|Again action=flap text="SPACE TO FLAP" ticks=45
+@ 2/exam.replay
+|noir-replay 1
+|seed 42
+|frames 1125
+|input 0 flap
+|input 1 flap:up
+|input 12 flap
+|input 13 flap:up
+|input 47 flap
+|input 48 flap:up
+|input 82 flap
+|input 83 flap:up
+|input 115 flap
+|input 116 flap:up
+|input 150 flap
+|input 151 flap:up
+|input 185 flap
+|input 186 flap:up
+|input 220 flap
+|input 221 flap:up
+|input 255 flap
+|input 256 flap:up
+|input 290 flap
+|input 291 flap:up
+|input 325 flap
+|input 326 flap:up
+|input 350 flap
+|input 351 flap:up
+|input 385 flap
+|input 386 flap:up
+|input 420 flap
+|input 421 flap:up
+|input 472 flap
+|input 473 flap:up
+|input 506 flap
+|input 507 flap:up
+|input 523 flap
+|input 524 flap:up
+|input 540 flap
+|input 541 flap:up
+|input 557 flap
+|input 558 flap:up
+|input 591 flap
+|input 592 flap:up
+|input 630 flap
+|input 631 flap:up
+|input 665 flap
+|input 666 flap:up
+|input 708 flap
+|input 709 flap:up
+|input 743 flap
+|input 744 flap:up
+|input 778 flap
+|input 779 flap:up
+|input 795 flap
+|input 796 flap:up
+|input 830 flap
+|input 831 flap:up
+|input 865 flap
+|input 866 flap:up
+|input 901 flap
+|input 902 flap:up
+|input 936 flap
+|input 937 flap:up
+|input 975 flap
+|input 976 flap:up
+|input 1009 flap
+|input 1010 flap:up
+|input 1044 flap
+|input 1045 flap:up
+|input 1082 flap
+|input 1083 flap:up
+|input 1117 flap
+|input 1118 flap:up
+@ 2/main.na
+|noira 1
+|# Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
+|
+|component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
+|component Pipe gap_y=90 passed=false
+|
+|on tick
+|  if bird.dead
+|    if play_again()
+|      restart()
+|    return
+|
+|  bird.vy += bird.gravity / 60
+|  if pressed("flap")
+|    bird.vy = -bird.impulse
+|
+|  if every(bird.every)
+|    let gap_y = random(40, 140)
+|    let top = gap_y - bird.gap / 2
+|    let bottom = gap_y + bird.gap / 2
+|    spawn_pipe(top / 2, top, gap_y, false)
+|    spawn_pipe((bottom + 176) / 2, 176 - bottom, gap_y, true)
+|
+|  let y = bird.y + bird.vy / 60
+|  let hit = y < 4 or y > 172
+|  for pipe in all Pipe
+|    if pipe.x < -20
+|      destroy(pipe)
+|      continue
+|    if abs(pipe.x - bird.x) < (pipe.w + 10) / 2 and abs(pipe.y - y) < (pipe.h + 8) / 2
+|      hit = true
+|    if not pipe.passed and pipe.x < bird.x
+|      pipe.passed = true
+|      add(score, 1)
+|      play("coin", 0.4)
+|  if hit
+|    bird.dead = true
+|    stop(banner, "GAME OVER")
+|    play("hit", 0.6)
+|
+|# The top half of a pair scores once it is passed.
+|fn spawn_pipe(y, h, gap_y, passed)
+|  spawn
+|    Position x=340 y=y
+|    Velocity x=-bird.speed
+|    Sprite w=24 h=h color=#4cb05a
+|    Pipe gap_y=gap_y passed=passed
+|
+|fn restart()
+|  clear(all Pipe)
+|  bird.x = 80
+|  bird.y = 90
+|  bird.vy = 0
+|  bird.dead = false
+|  show(banner, "")
+|  set(score, 0)
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+@ 3/base.na
+|noira 1
+|component Enemy speed=30 target:Enemy
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.vx = 0
+|    enemy.vy = 0
+|    # The target is empty at first, and it may be destroyed later.
+|    if not enemy.target
+|      continue
+|    let dx = enemy.target.x - enemy.x
+|    let dy = enemy.target.y - enemy.y
+|    let far = sqrt(dx * dx + dy * dy)
+|    if far > 4
+|      enemy.vx = dx / far * enemy.speed
+|      enemy.vy = dy / far * enemy.speed
+@ 3/main.scene
+|noir-scene 1
+|
+|[leader]
+|Position x=160 y=90
+|Velocity
+|Enemy
+|
+|[follower]
+|Position x=20 y=20
+|Velocity
+|Enemy target=leader
+@ 3/exam.replay
+|noir-replay 1
+|seed 1
+|frames 300
+@ 3/main.na
+|noira 1
+|component Enemy speed=30 target:Enemy
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.vx = 0
+|    enemy.vy = 0
+|    # The target is empty at first, and it may be destroyed later.
+|    if not enemy.target
+|      continue
+|    let dx = enemy.target.x - enemy.x
+|    let dy = enemy.target.y - enemy.y
+|    let far = sqrt(dx * dx + dy * dy)
+|    if far > 4
+|      enemy.vx = dx / far * enemy.speed
+|      enemy.vy = dy / far * enemy.speed
+$ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
+lines 300 hash 4e21be25cd7b9bb8
+exit 0
+@ 4/base.na
+|noira 1
+|component Enemy hp=100
+|component Shot damage=1
+|
+|on tick
+|  for shot in all Shot
+|    for enemy in all Enemy near shot within 8
+|      enemy.hp -= shot.damage
+@ 4/main.scene
+|noir-scene 1
+|
+|[bullet]
+|Position x=100 y=90
+|Shot
+|
+|[goblin]
+|Position x=104 y=90
+|Enemy
+@ 4/exam.replay
+|noir-replay 1
+|seed 1
+|frames 300
+@ 4/main.na
+|noira 1
+|component Enemy hp=100
+|component Shot damage=1
+|
+|on tick
+|  for shot in all Shot
+|    for enemy in all Enemy near shot within 8
+|      enemy.hp -= shot.damage
+$ noira run 4/main.na --replay 4/exam.replay --frames 300 --hashes
+lines 300 hash 2e1d7e5b04fb904d
+exit 0
+@ 5/base.na
+|noira 1
+|# Swarm: 40 aliens march side to side and step down at each edge.
+|# Shoot them all before they land. One shot on screen at a time.
+|
+|component Swarm dir=1 speed=12 step=6 bomb_every:whole=45 over=false spawned=false
+|component Alien points=10
+|component Shot up=true
+|
+|on tick
+|  if swarm.over
+|    ship.vx = 0
+|    if play_again()
+|      restart()
+|    return
+|  if not swarm.spawned
+|    spawn_wave()
+|    swarm.spawned = true
+|  let left = count(all Alien)
+|  if left == 0
+|    end("WAVE CLEAR")
+|    return
+|
+|  shoot()
+|  move_shots()
+|  if not swarm.over
+|    march(swarm.speed + (40 - left) * 1.5)
+|
+|fn shoot()
+|  let ready = pressed("fire")
+|  for shot in all Shot
+|    if shot.up
+|      ready = false
+|  if ready
+|    spawn_shot(ship.x, ship.y - 6, true)
+|    play("blip", 0.3)
+|  # The lowest alien in a random column drops a bomb.
+|  if every(swarm.bomb_every)
+|    let low = pick(all Alien)
+|    for alien in all Alien
+|      if abs(alien.x - low.x) < 4 and alien.y > low.y
+|        low = alien
+|    spawn_shot(low.x, low.y + 6, false)
+|
+|fn move_shots()
+|  for shot in all Shot
+|    if shot.y < 0 or shot.y >= 180
+|      destroy(shot)
+|    else if shot.up
+|      for alien in all Alien
+|        if abs(alien.x - shot.x) < 8 and abs(alien.y - shot.y) < 6
+|          add(score, alien.points)
+|          play("hit", 0.4)
+|          destroy(alien)
+|          destroy(shot)
+|          break
+|    else if abs(shot.x - ship.x) < 9 and abs(shot.y - ship.y) < 5
+|      destroy(shot)
+|      play("explosion", 0.5)
+|      if add(lives, -1) <= 0
+|        end("GAME OVER")
+|        return
+|
+|# Turn around and step down when any alien reaches an edge.
+|fn march(speed)
+|  let edge = false
+|  for alien in all Alien
+|    if swarm.dir > 0 and alien.x > 308 or swarm.dir < 0 and alien.x < 12
+|      edge = true
+|  if edge
+|    swarm.dir = -swarm.dir
+|  for alien in all Alien
+|    alien.vx = swarm.dir * speed
+|    if edge
+|      alien.y += swarm.step
+|    if alien.y > 160
+|      end("GAME OVER")
+|      return
+|
+|fn end(text)
+|  swarm.over = true
+|  stop(banner, text)
+|
+|# Four rows of ten; the top rows are worth more.
+|fn spawn_wave()
+|  let colors = [#e06c9f, #e0a050, #9fd356, #5ab8e0]
+|  for row in 0..4
+|    for col in 0..10
+|      spawn
+|        Position x=40 + col * 22 y=30 + row * 14
+|        Velocity
+|        Sprite w=12 h=8 color=colors[row]
+|        Alien points=40 - row * 10
+|
+|fn spawn_shot(x, y, up)
+|  let speed = 90
+|  let color = #ff6060
+|  if up
+|    speed = -260
+|    color = #ffffff
+|  spawn
+|    Position x=x y=y
+|    Velocity y=speed
+|    Sprite w=2 h=6 color=color
+|    Shot up=up
+|
+|fn restart()
+|  swarm.dir = 1
+|  swarm.over = false
+|  swarm.spawned = false
+|  clear(all Alien)
+|  clear(all Shot)
+|  set(score, 0)
+|  set(lives, 3)
+|  show(banner, "")
+@ 5/main.scene
+|noir-scene 1
+|# Swarm: shoot down the whole wave before it lands.
+|# A/D or Left/Right move, Space or W fires. 3 lives.
+|window title=Swarm
+|view 320 180
+|clear #0b0d1a
+|bind left A Left
+|bind right D Right
+|bind fire Space W Up
+|
+|[ship]
+|Position x=160 y=168
+|Velocity
+|Sprite w=14 h=6 color=#7fd1ae
+|Move up= down= speed=140
+|Clamp min_x=10 max_x=310
+|
+|[swarm]
+|Swarm
+|
+|[ground]
+|Position x=160 y=176
+|Sprite w=320 h=2 color=#3b4a6b
+|
+|[score]
+|Position x=50 y=8
+|Text text="SCORE 0"
+|Counter label="SCORE "
+|
+|[lives]
+|Position x=280 y=8
+|Text text="LIVES 3"
+|Counter value=3 label="LIVES "
+|
+|[banner]
+|Position x=160 y=100
+|Text text=""
+|
+|[again]
+|Position x=160 y=120
+|Text text=""
+|Again action=fire text="FIRE TO PLAY AGAIN"
+@ 5/exam.replay
+|noir-replay 1
+|seed 42
+|frames 1379
+|input 1 left
+|input 2 left:up
+|input 2 fire
+|input 3 fire:up
+|input 20 right
+|input 21 right:up
+|input 23 fire
+|input 24 fire:up
+|input 28 right
+|input 29 right:up
+|input 38 right
+|input 39 right:up
+|input 47 fire
+|input 48 fire:up
+|input 48 right
+|input 49 right:up
+|input 55 right
+|input 56 right:up
+|input 64 right
+|input 65 right:up
+|input 74 right
+|input 85 fire
+|input 86 fire:up
+|input 86 right:up
+|input 93 right
+|input 94 right:up
+|input 101 right
+|input 102 right:up
+|input 106 fire
+|input 107 fire:up
+|input 107 right
+|input 108 right:up
+|input 115 right
+|input 116 right:up
+|input 123 right
+|input 124 right:up
+|input 130 right
+|input 130 fire
+|input 131 fire:up
+|input 131 right:up
+|input 135 right
+|input 136 right:up
+|input 143 right
+|input 144 right:up
+|input 150 right
+|input 151 right:up
+|input 157 right
+|input 168 fire
+|input 169 fire:up
+|input 169 right:up
+|input 172 right
+|input 173 right:up
+|input 179 right
+|input 180 right:up
+|input 185 right
+|input 186 right:up
+|input 189 fire
+|input 190 fire:up
+|input 190 right
+|input 191 right:up
+|input 196 right
+|input 197 right:up
+|input 203 right
+|input 204 right:up
+|input 209 right
+|input 210 right:up
+|input 213 fire
+|input 214 fire:up
+|input 214 right
+|input 215 right:up
+|input 219 right
+|input 231 right:up
+|input 234 right
+|input 235 right:up
+|input 238 left
+|input 239 left:up
+|input 239 fire
+|input 240 fire:up
+|input 242 left
+|input 254 left:up
+|input 256 left
+|input 257 left:up
+|input 259 fire
+|input 260 fire:up
+|input 260 left
+|input 261 left:up
+|input 266 left
+|input 267 left:up
+|input 271 left
+|input 272 left:up
+|input 276 left
+|input 277 left:up
+|input 279 fire
+|input 280 fire:up
+|input 280 left
+|input 281 left:up
+|input 284 left
+|input 285 left:up
+|input 289 left
+|input 290 left:up
+|input 294 left
+|input 295 left:up
+|input 299 left
+|input 300 left:up
+|input 302 fire
+|input 303 fire:up
+|input 303 left
+|input 304 left:up
+|input 307 left
+|input 308 left:up
+|input 312 left
+|input 313 left:up
+|input 317 left
+|input 318 left:up
+|input 321 left
+|input 322 left:up
+|input 326 left
+|input 327 left:up
+|input 328 right
+|input 334 fire
+|input 335 fire:up
+|input 335 right:up
+|input 340 left
+|input 341 left:up
+|input 345 left
+|input 346 left:up
+|input 349 left
+|input 350 left:up
+|input 353 left
+|input 354 left:up
+|input 357 fire
+|input 358 fire:up
+|input 358 left
+|input 359 left:up
+|input 361 left
+|input 362 left:up
+|input 365 left
+|input 366 left:up
+|input 369 left
+|input 370 left:up
+|input 374 left
+|input 375 left:up
+|input 378 left
+|input 379 left:up
+|input 382 left
+|input 428 left:up
+|input 428 fire
+|input 429 fire:up
+|input 433 right
+|input 434 right:up
+|input 437 right
+|input 438 right:up
+|input 441 right
+|input 442 right:up
+|input 445 right
+|input 446 right:up
+|input 446 fire
+|input 447 fire:up
+|input 448 right
+|input 449 right:up
+|input 452 right
+|input 453 right:up
+|input 455 right
+|input 456 right:up
+|input 459 right
+|input 460 right:up
+|input 463 right
+|input 464 right:up
+|input 467 right
+|input 467 fire
+|input 468 fire:up
+|input 468 right:up
+|input 470 right
+|input 471 right:up
+|input 474 right
+|input 475 right:up
+|input 477 right
+|input 478 right:up
+|input 481 right
+|input 482 right:up
+|input 485 right
+|input 486 right:up
+|input 488 right
+|input 489 right:up
+|input 492 left
+|input 495 left:up
+|input 495 right
+|input 496 right:up
+|input 496 left
+|input 497 left:up
+|input 497 right
+|input 498 right:up
+|input 498 left
+|input 499 left:up
+|input 499 right
+|input 500 right:up
+|input 500 left
+|input 501 left:up
+|input 501 right
+|input 502 right:up
+|input 502 left
+|input 503 left:up
+|input 503 right
+|input 504 right:up
+|input 504 left
+|input 505 left:up
+|input 505 right
+|input 506 right:up
+|input 506 left
+|input 507 left:up
+|input 507 right
+|input 508 right:up
+|input 508 left
+|input 509 left:up
+|input 509 right
+|input 510 right:up
+|input 510 left
+|input 510 fire
+|input 511 fire:up
+|input 511 left:up
+|input 511 right
+|input 512 right:up
+|input 518 right
+|input 519 right:up
+|input 521 right
+|input 522 right:up
+|input 525 right
+|input 526 right:up
+|input 529 right
+|input 529 fire
+|input 530 fire:up
+|input 530 right:up
+|input 531 right
+|input 532 right:up
+|input 535 right
+|input 536 right:up
+|input 538 right
+|input 539 right:up
+|input 542 right
+|input 543 right:up
+|input 545 right
+|input 546 right:up
+|input 548 right
+|input 549 right:up
+|input 550 fire
+|input 551 fire:up
+|input 551 right
+|input 552 right:up
+|input 554 right
+|input 555 right:up
+|input 558 right
+|input 559 right:up
+|input 561 right
+|input 562 right:up
+|input 564 right
+|input 565 right:up
+|input 568 right
+|input 569 right:up
+|input 571 right
+|input 572 right:up
+|input 574 right
+|input 575 right:up
+|input 575 left
+|input 606 left:up
+|input 606 right
+|input 607 right:up
+|input 607 left
+|input 608 left:up
+|input 608 right
+|input 609 right:up
+|input 609 left
+|input 610 left:up
+|input 610 right
+|input 611 right:up
+|input 611 left
+|input 612 left:up
+|input 612 right
+|input 613 right:up
+|input 613 left
+|input 614 left:up
+|input 614 right
+|input 615 right:up
+|input 615 left
+|input 616 left:up
+|input 616 right
+|input 617 right:up
+|input 617 left
+|input 618 left:up
+|input 618 right
+|input 619 right:up
+|input 619 left
+|input 620 left:up
+|input 620 right
+|input 621 right:up
+|input 621 left
+|input 622 left:up
+|input 622 right
+|input 623 right:up
+|input 623 left
+|input 624 left:up
+|input 624 right
+|input 625 right:up
+|input 625 left
+|input 626 left:up
+|input 626 right
+|input 627 right:up
+|input 627 left
+|input 628 left:up
+|input 628 right
+|input 629 right:up
+|input 629 left
+|input 630 left:up
+|input 630 right
+|input 631 right:up
+|input 631 left
+|input 632 left:up
+|input 632 right
+|input 633 right:up
+|input 633 left
+|input 634 left:up
+|input 634 right
+|input 635 right:up
+|input 635 left
+|input 636 left:up
+|input 636 right
+|input 637 right:up
+|input 637 left
+|input 638 left:up
+|input 638 right
+|input 639 right:up
+|input 639 left
+|input 640 left:up
+|input 640 right
+|input 641 right:up
+|input 641 left
+|input 656 left:up
+|input 656 right
+|input 657 right:up
+|input 657 left
+|input 658 left:up
+|input 658 right
+|input 659 right:up
+|input 659 left
+|input 660 left:up
+|input 660 right
+|input 661 right:up
+|input 661 left
+|input 662 left:up
+|input 662 right
+|input 663 right:up
+|input 663 left
+|input 664 left:up
+|input 664 right
+|input 665 right:up
+|input 665 left
+|input 666 left:up
+|input 666 right
+|input 667 right:up
+|input 667 left
+|input 668 left:up
+|input 668 right
+|input 669 right:up
+|input 669 left
+|input 670 left:up
+|input 670 right
+|input 671 right:up
+|input 671 left
+|input 672 left:up
+|input 672 right
+|input 673 right:up
+|input 673 left
+|input 674 left:up
+|input 674 right
+|input 675 right:up
+|input 675 left
+|input 676 left:up
+|input 676 right
+|input 677 right:up
+|input 677 left
+|input 678 left:up
+|input 678 right
+|input 679 right:up
+|input 679 left
+|input 680 left:up
+|input 680 right
+|input 681 right:up
+|input 681 left
+|input 682 left:up
+|input 682 right
+|input 683 right:up
+|input 683 left
+|input 684 left:up
+|input 684 right
+|input 685 right:up
+|input 685 left
+|input 686 left:up
+|input 686 right
+|input 687 right:up
+|input 687 left
+|input 717 left:up
+|input 717 right
+|input 730 right:up
+|input 730 left
+|input 731 left:up
+|input 731 right
+|input 732 right:up
+|input 732 left
+|input 733 left:up
+|input 733 right
+|input 734 right:up
+|input 734 left
+|input 735 left:up
+|input 735 right
+|input 736 right:up
+|input 736 left
+|input 737 left:up
+|input 737 right
+|input 738 right:up
+|input 738 left
+|input 739 left:up
+|input 739 right
+|input 740 right:up
+|input 740 left
+|input 741 left:up
+|input 741 right
+|input 742 right:up
+|input 742 left
+|input 743 left:up
+|input 743 right
+|input 744 right:up
+|input 744 left
+|input 745 left:up
+|input 745 right
+|input 746 right:up
+|input 746 left
+|input 747 left:up
+|input 747 right
+|input 748 right:up
+|input 748 left
+|input 749 left:up
+|input 749 right
+|input 750 right:up
+|input 750 left
+|input 751 left:up
+|input 751 right
+|input 752 right:up
+|input 752 left
+|input 753 left:up
+|input 753 right
+|input 754 right:up
+|input 754 left
+|input 755 left:up
+|input 755 right
+|input 756 right:up
+|input 756 left
+|input 757 left:up
+|input 757 right
+|input 758 right:up
+|input 758 left
+|input 759 left:up
+|input 759 right
+|input 760 right:up
+|input 760 left
+|input 761 left:up
+|input 761 right
+|input 762 right:up
+|input 762 left
+|input 763 left:up
+|input 763 right
+|input 764 right:up
+|input 764 left
+|input 765 left:up
+|input 765 right
+|input 766 right:up
+|input 766 left
+|input 767 left:up
+|input 767 right
+|input 768 right:up
+|input 768 left
+|input 769 left:up
+|input 769 right
+|input 808 fire
+|input 809 fire:up
+|input 809 right:up
+|input 811 right
+|input 812 right:up
+|input 814 right
+|input 815 right:up
+|input 817 right
+|input 818 right:up
+|input 821 right
+|input 822 right:up
+|input 823 fire
+|input 824 fire:up
+|input 824 right
+|input 825 right:up
+|input 826 right
+|input 827 right:up
+|input 829 right
+|input 830 right:up
+|input 832 right
+|input 833 right:up
+|input 836 right
+|input 837 right:up
+|input 839 right
+|input 840 right:up
+|input 842 right
+|input 842 fire
+|input 843 fire:up
+|input 843 right:up
+|input 844 right
+|input 845 right:up
+|input 847 right
+|input 848 right:up
+|input 850 right
+|input 851 right:up
+|input 852 left
+|input 865 left:up
+|input 865 right
+|input 866 right:up
+|input 866 left
+|input 867 left:up
+|input 867 right
+|input 868 right:up
+|input 868 left
+|input 869 left:up
+|input 869 right
+|input 870 right:up
+|input 870 left
+|input 871 left:up
+|input 871 right
+|input 872 right:up
+|input 872 left
+|input 873 left:up
+|input 873 right
+|input 874 right:up
+|input 874 left
+|input 875 left:up
+|input 875 right
+|input 876 right:up
+|input 876 left
+|input 877 left:up
+|input 877 right
+|input 878 right:up
+|input 878 left
+|input 879 left:up
+|input 879 right
+|input 880 right:up
+|input 880 left
+|input 881 left:up
+|input 881 right
+|input 882 right:up
+|input 882 left
+|input 883 left:up
+|input 883 right
+|input 884 right:up
+|input 884 left
+|input 885 left:up
+|input 885 right
+|input 886 right:up
+|input 886 left
+|input 887 left:up
+|input 887 right
+|input 888 right:up
+|input 888 left
+|input 889 left:up
+|input 889 right
+|input 890 right:up
+|input 890 left
+|input 891 left:up
+|input 891 right
+|input 892 right:up
+|input 892 left
+|input 893 left:up
+|input 893 right
+|input 894 right:up
+|input 894 left
+|input 895 left:up
+|input 895 right
+|input 896 right:up
+|input 896 left
+|input 897 left:up
+|input 897 right
+|input 898 right:up
+|input 898 left
+|input 899 left:up
+|input 899 right
+|input 900 right:up
+|input 900 left
+|input 901 left:up
+|input 901 right
+|input 902 right:up
+|input 902 left
+|input 903 left:up
+|input 903 right
+|input 904 right:up
+|input 904 left
+|input 946 left:up
+|input 946 right
+|input 947 right:up
+|input 947 left
+|input 948 left:up
+|input 948 right
+|input 949 right:up
+|input 949 left
+|input 950 left:up
+|input 950 right
+|input 951 right:up
+|input 951 left
+|input 952 left:up
+|input 952 right
+|input 953 right:up
+|input 953 left
+|input 954 left:up
+|input 954 right
+|input 955 right:up
+|input 955 left
+|input 956 left:up
+|input 956 right
+|input 957 right:up
+|input 957 left
+|input 958 left:up
+|input 958 right
+|input 959 right:up
+|input 959 left
+|input 960 left:up
+|input 960 right
+|input 961 right:up
+|input 961 left
+|input 962 left:up
+|input 962 right
+|input 963 right:up
+|input 963 left
+|input 964 left:up
+|input 964 right
+|input 965 right:up
+|input 965 left
+|input 966 left:up
+|input 966 right
+|input 967 right:up
+|input 967 left
+|input 968 left:up
+|input 968 right
+|input 969 right:up
+|input 969 left
+|input 970 left:up
+|input 970 right
+|input 971 right:up
+|input 971 left
+|input 972 left:up
+|input 972 right
+|input 973 right:up
+|input 973 left
+|input 974 left:up
+|input 974 right
+|input 975 right:up
+|input 975 left
+|input 976 left:up
+|input 976 right
+|input 992 fire
+|input 993 fire:up
+|input 993 right:up
+|input 995 right
+|input 996 right:up
+|input 998 right
+|input 999 right:up
+|input 1001 right
+|input 1002 right:up
+|input 1003 right
+|input 1004 right:up
+|input 1006 right
+|input 1007 right:up
+|input 1009 right
+|input 1010 right:up
+|input 1011 left
+|input 1017 left:up
+|input 1017 fire
+|input 1018 fire:up
+|input 1021 right
+|input 1022 right:up
+|input 1024 right
+|input 1025 right:up
+|input 1027 right
+|input 1028 right:up
+|input 1030 right
+|input 1030 fire
+|input 1031 fire:up
+|input 1031 right:up
+|input 1032 right
+|input 1033 right:up
+|input 1035 right
+|input 1036 right:up
+|input 1037 right
+|input 1038 right:up
+|input 1040 right
+|input 1041 right:up
+|input 1043 right
+|input 1044 right:up
+|input 1046 right
+|input 1046 fire
+|input 1047 fire:up
+|input 1047 right:up
+|input 1048 right
+|input 1049 right:up
+|input 1050 right
+|input 1051 right:up
+|input 1053 right
+|input 1054 right:up
+|input 1056 right
+|input 1057 right:up
+|input 1058 right
+|input 1059 right:up
+|input 1061 right
+|input 1062 right:up
+|input 1064 right
+|input 1065 right:up
+|input 1065 left
+|input 1069 left:up
+|input 1069 right
+|input 1070 right:up
+|input 1070 left
+|input 1071 left:up
+|input 1071 right
+|input 1072 right:up
+|input 1072 left
+|input 1073 left:up
+|input 1073 right
+|input 1074 right:up
+|input 1074 left
+|input 1075 left:up
+|input 1075 right
+|input 1076 right:up
+|input 1076 left
+|input 1076 fire
+|input 1077 fire:up
+|input 1077 left:up
+|input 1077 right
+|input 1078 right:up
+|input 1082 right
+|input 1083 right:up
+|input 1085 right
+|input 1086 right:up
+|input 1088 right
+|input 1089 right:up
+|input 1090 right
+|input 1091 right:up
+|input 1093 left
+|input 1098 left:up
+|input 1098 right
+|input 1099 right:up
+|input 1099 left
+|input 1100 left:up
+|input 1100 right
+|input 1101 right:up
+|input 1101 left
+|input 1102 left:up
+|input 1102 right
+|input 1103 right:up
+|input 1103 left
+|input 1104 left:up
+|input 1104 right
+|input 1105 right:up
+|input 1105 left
+|input 1106 left:up
+|input 1106 right
+|input 1107 right:up
+|input 1107 left
+|input 1132 fire
+|input 1133 fire:up
+|input 1133 left:up
+|input 1134 left
+|input 1135 left:up
+|input 1136 left
+|input 1137 left:up
+|input 1139 left
+|input 1140 left:up
+|input 1141 left
+|input 1142 left:up
+|input 1143 left
+|input 1145 fire
+|input 1146 fire:up
+|input 1146 left:up
+|input 1147 left
+|input 1148 left:up
+|input 1150 left
+|input 1151 left:up
+|input 1152 left
+|input 1153 left:up
+|input 1155 left
+|input 1156 left:up
+|input 1157 left
+|input 1158 left:up
+|input 1160 left
+|input 1161 left:up
+|input 1162 left
+|input 1163 left:up
+|input 1163 fire
+|input 1164 fire:up
+|input 1164 left
+|input 1165 left:up
+|input 1166 left
+|input 1167 left:up
+|input 1169 left
+|input 1170 left:up
+|input 1171 left
+|input 1172 left:up
+|input 1173 left
+|input 1174 left:up
+|input 1176 left
+|input 1177 left:up
+|input 1178 left
+|input 1184 left:up
+|input 1184 right
+|input 1187 fire
+|input 1188 fire:up
+|input 1188 right:up
+|input 1191 left
+|input 1192 left:up
+|input 1193 left
+|input 1194 left:up
+|input 1196 left
+|input 1197 left:up
+|input 1198 left
+|input 1199 left:up
+|input 1200 left
+|input 1208 left:up
+|input 1208 right
+|input 1211 right:up
+|input 1211 fire
+|input 1212 fire:up
+|input 1215 left
+|input 1216 left:up
+|input 1217 left
+|input 1218 left:up
+|input 1219 left
+|input 1220 left:up
+|input 1222 left
+|input 1232 left:up
+|input 1232 right
+|input 1240 fire
+|input 1241 fire:up
+|input 1241 right:up
+|input 1243 left
+|input 1244 left:up
+|input 1245 left
+|input 1246 left:up
+|input 1248 left
+|input 1249 left:up
+|input 1250 left
+|input 1251 left:up
+|input 1252 left
+|input 1253 left:up
+|input 1254 left
+|input 1255 left:up
+|input 1257 left
+|input 1258 left:up
+|input 1259 left
+|input 1260 left:up
+|input 1261 right
+|input 1266 right:up
+|input 1266 fire
+|input 1267 fire:up
+|input 1270 left
+|input 1271 left:up
+|input 1272 left
+|input 1273 left:up
+|input 1274 left
+|input 1275 left:up
+|input 1277 left
+|input 1278 left:up
+|input 1279 left
+|input 1280 left:up
+|input 1281 left
+|input 1282 left:up
+|input 1283 left
+|input 1287 left:up
+|input 1287 right
+|input 1291 right:up
+|input 1291 fire
+|input 1292 fire:up
+|input 1294 left
+|input 1295 left:up
+|input 1296 left
+|input 1297 left:up
+|input 1298 left
+|input 1299 left:up
+|input 1301 left
+|input 1302 left:up
+|input 1303 left
+|input 1312 left:up
+|input 1312 right
+|input 1314 right:up
+|input 1314 fire
+|input 1315 fire:up
+|input 1318 left
+|input 1319 left:up
+|input 1320 left
+|input 1321 left:up
+|input 1322 left
+|input 1335 left:up
+|input 1335 right
+|input 1336 right:up
+|input 1336 fire
+|input 1337 fire:up
+|input 1339 left
+|input 1340 left:up
+|input 1341 left
+|input 1357 left:up
+|input 1357 fire
+|input 1358 fire:up
+|input 1360 left
+@ 5/main.na
+|noira 1
+|# Swarm: 40 aliens march side to side and step down at each edge.
+|# Shoot them all before they land. One shot on screen at a time.
+|
+|component Swarm dir=1 speed=12 step=6 bomb_every:whole=45 over=false spawned=false
+|component Alien points=10
+|component Shot up=true
+|
+|on tick
+|  if swarm.over
+|    ship.vx = 0
+|    if play_again()
+|      restart()
+|    return
+|  if not swarm.spawned
+|    spawn_wave()
+|    swarm.spawned = true
+|  let left = count(all Alien)
+|  if left == 0
+|    end("WAVE CLEAR")
+|    return
+|
+|  shoot()
+|  move_shots()
+|  if not swarm.over
+|    march(swarm.speed + (40 - left) * 1.5)
+|
+|fn shoot()
+|  let ready = pressed("fire")
+|  for shot in all Shot
+|    if shot.up
+|      ready = false
+|  if ready
+|    spawn_shot(ship.x, ship.y - 6, true)
+|    play("blip", 0.3)
+|  # The lowest alien in a random column drops a bomb.
+|  if every(swarm.bomb_every)
+|    let low = pick(all Alien)
+|    for alien in all Alien
+|      if abs(alien.x - low.x) < 4 and alien.y > low.y
+|        low = alien
+|    spawn_shot(low.x, low.y + 6, false)
+|
+|fn move_shots()
+|  for shot in all Shot
+|    if shot.y < 0 or shot.y >= 180
+|      destroy(shot)
+|    else if shot.up
+|      for alien in all Alien
+|        if abs(alien.x - shot.x) < 8 and abs(alien.y - shot.y) < 6
+|          add(score, alien.points)
+|          play("hit", 0.4)
+|          destroy(alien)
+|          destroy(shot)
+|          break
+|    else if abs(shot.x - ship.x) < 9 and abs(shot.y - ship.y) < 5
+|      destroy(shot)
+|      play("explosion", 0.5)
+|      if add(lives, -1) <= 0
+|        end("GAME OVER")
+|        return
+|
+|# Turn around and step down when any alien reaches an edge.
+|fn march(speed)
+|  let edge = false
+|  for alien in all Alien
+|    if swarm.dir > 0 and alien.x > 308 or swarm.dir < 0 and alien.x < 12
+|      edge = true
+|  if edge
+|    swarm.dir = -swarm.dir
+|  for alien in all Alien
+|    alien.vx = swarm.dir * speed
+|    if edge
+|      alien.y += swarm.step
+|    if alien.y > 160
+|      end("GAME OVER")
+|      return
+|
+|fn end(text)
+|  swarm.over = true
+|  stop(banner, text)
+|
+|# Four rows of ten; the top rows are worth more.
+|fn spawn_wave()
+|  let colors = [#e06c9f, #e0a050, #9fd356, #5ab8e0]
+|  for row in 0..4
+|    for col in 0..10
+|      spawn
+|        Position x=40 + col * 22 y=30 + row * 14
+|        Velocity
+|        Sprite w=12 h=8 color=colors[row]
+|        Alien points=40 - row * 10
+|
+|fn spawn_shot(x, y, up)
+|  let speed = 90
+|  let color = #ff6060
+|  if up
+|    speed = -260
+|    color = #ffffff
+|  spawn
+|    Position x=x y=y
+|    Velocity y=speed
+|    Sprite w=2 h=6 color=color
+|    Shot up=up
+|
+|fn restart()
+|  swarm.dir = 1
+|  swarm.over = false
+|  swarm.spawned = false
+|  clear(all Alien)
+|  clear(all Shot)
+|  set(score, 0)
+|  set(lives, 3)
+|  show(banner, "")
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 3c8ba1d4862503d7
+exit 0
+@ 6/base.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position close=false name="a" tint=#102030
+|component Total sum=0 list_sum=0
+|fn far(a, b)
+|  return hypot(a.x - b.x, a.y - b.y)
+|fn heal(e, amount)
+|  if e.hp > 9
+|    return
+|  e.hp += amount
+|fn mix(items, i)
+|  return items[i % 3] * 2
+|on start
+|  spawn
+|    Position x=5 y=6
+|    Enemy hp=2 target=player name="start"
+|on tick
+|  let t = pick(all Total)
+|  if every(7)
+|    spawn
+|      Position x=random(0, 200) y=random(-9, 90)
+|      Velocity x=cos(frame()) * 30 y=sin(frame()) * 30
+|      Sprite w=8 h=6
+|      Enemy hp=floor(random(1, 6)) target=pick(all Position)
+|  for e in all Enemy
+|    if e.target
+|      let goal = e.target
+|      let d = max(far(e, goal), 1)
+|      e.x += (goal.x - e.x) / d
+|      t.sum += sqrt(d) - abs(sign(e.x - 50)) % 3
+|      e.close = d < 40 and not (e.hp == 1 or e.name != "start")
+|    else
+|      e.tint = #ff0000
+|      e.n = min(e.n + 1, 20)
+|    if e.n > 12
+|      destroy(e)
+|      continue
+|    heal(e, 0.25)
+|  for e in all Enemy near player within 45
+|    e.hp -= 1
+|    if e.hp < 0
+|      destroy(e)
+|      add(score, 1)
+|      break
+|  for i in 0..4
+|    t.list_sum += mix([i, 2, 0.5], i) - [[1, 2], [3]][1][0]
+|  if pressed("fire") or held("right") and every(3)
+|    spawn
+|      Position x=player.x y=player.y
+|      Enemy
+|  if count(all Enemy) > 25
+|    clear(all Enemy)
+|    play("boom", 1)
+|  if play_again()
+|    set(score, 0)
+|on late
+|  for e in all Sprite
+|    if overlap(e, player) and e != player
+|      show(banner, "ouch")
+|  if score.Counter.value >= 9
+|    stop(banner, "done")
+@ 6/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+|Total
+@ 6/exam.replay
+|noir-replay 1
+|seed 7
+|frames 400
+|input 3 right
+|input 60 right:up
+|input 61 left
+|input 90 fire
+|input 91 fire:up
+|input 120 left:up
+|input 200 fire
+@ 6/main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position close=false name="a" tint=#102030
+|component Total sum=0 list_sum=0
+|fn far(a, b)
+|  return hypot(a.x - b.x, a.y - b.y)
+|fn heal(e, amount)
+|  if e.hp > 9
+|    return
+|  e.hp += amount
+|fn mix(items, i)
+|  return items[i % 3] * 2
+|on start
+|  spawn
+|    Position x=5 y=6
+|    Enemy hp=2 target=player name="start"
+|on tick
+|  let t = pick(all Total)
+|  if every(7)
+|    spawn
+|      Position x=random(0, 200) y=random(-9, 90)
+|      Velocity x=cos(frame()) * 30 y=sin(frame()) * 30
+|      Sprite w=8 h=6
+|      Enemy hp=floor(random(1, 6)) target=pick(all Position)
+|  for e in all Enemy
+|    if e.target
+|      let goal = e.target
+|      let d = max(far(e, goal), 1)
+|      e.x += (goal.x - e.x) / d
+|      t.sum += sqrt(d) - abs(sign(e.x - 50)) % 3
+|      e.close = d < 40 and not (e.hp == 1 or e.name != "start")
+|    else
+|      e.tint = #ff0000
+|      e.n = min(e.n + 1, 20)
+|    if e.n > 12
+|      destroy(e)
+|      continue
+|    heal(e, 0.25)
+|  for e in all Enemy near player within 45
+|    e.hp -= 1
+|    if e.hp < 0
+|      destroy(e)
+|      add(score, 1)
+|      break
+|  for i in 0..4
+|    t.list_sum += mix([i, 2, 0.5], i) - [[1, 2], [3]][1][0]
+|  if pressed("fire") or held("right") and every(3)
+|    spawn
+|      Position x=player.x y=player.y
+|      Enemy
+|  if count(all Enemy) > 25
+|    clear(all Enemy)
+|    play("boom", 1)
+|  if play_again()
+|    set(score, 0)
+|on late
+|  for e in all Sprite
+|    if overlap(e, player) and e != player
+|      show(banner, "ouch")
+|  if score.Counter.value >= 9
+|    stop(banner, "done")
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash e599e2bfd41e83a5
+exit 0
+@ 7/base.na
+|noira 1
+|component Enemy hp=3 seen=0 n:whole=0 target:Enemy up=true
+|component Total sum=0
+|on start
+|  for i in 0..300
+|    spawn
+|      Position x=random(-200, 500) y=random(0, 300)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Enemy hp=random(1, 9)
+|    if i % 7 == 0
+|      spawn
+|        Position x=i y=i
+|    if i % 50 == 0
+|      spawn
+|        Position x=[0 / 0, 1 / 0, -1 / 0, 100000000, 0, -0][i / 50] y=5
+|        Enemy
+|  for e in all Enemy
+|    e.target = pick(all Enemy)
+|on tick
+|  let t = pick(all Total)
+|  let wave = sin(frame() / 10) * 20
+|  for e in all Enemy near player within [30, 0, -25, 1000, 0.001, 1 / 0, 0 / 0, 90][frame() % 8]
+|    t.sum = t.sum / 2 + e.hp
+|  for i in 0..12
+|    let center = pick(all Enemy)
+|    for e in all Enemy near center within i * 6
+|      e.seen += 1
+|      t.sum = t.sum * 0.9 + e.x
+|      if e.hp < 0
+|        destroy(e)
+|        continue
+|      for other in all Enemy near e within 4
+|        other.hp -= 0.05
+|  for e in all Enemy
+|    let far = 0
+|    if e.up and e.target and e.target.hp > 1
+|      far = hypot(e.target.x - e.x, e.target.y - e.y)
+|      if far > 100 or not e.up
+|        e.vx = (e.target.x - e.x) / far * 30 + wave
+|        continue
+|      e.vy = min(max(-e.vy, -50), 50) % 45
+|    else if e.seen > 20 and player
+|      e.vx = sign(player.x - e.x) * abs(e.vy) - floor(e.x / 9)
+|      e.up = e.vx > 0 == e.up
+|    e.seen *= 0.5
+|    e.n += 1
+|    if e.n >= 40
+|      e.n = 0
+|      e.up = not e.up
+|  if every(5)
+|    spawn
+|      Position x=wave y=wave
+|      Velocity x=9
+|      Enemy target=pick(all Enemy)
+@ 7/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+|Total
+@ 7/exam.replay
+|noir-replay 1
+|seed 3
+|frames 200
+|input 9 right
+@ 7/main.na
+|noira 1
+|component Enemy hp=3 seen=0 n:whole=0 target:Enemy up=true
+|component Total sum=0
+|on start
+|  for i in 0..300
+|    spawn
+|      Position x=random(-200, 500) y=random(0, 300)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Enemy hp=random(1, 9)
+|    if i % 7 == 0
+|      spawn
+|        Position x=i y=i
+|    if i % 50 == 0
+|      spawn
+|        Position x=[0 / 0, 1 / 0, -1 / 0, 100000000, 0, -0][i / 50] y=5
+|        Enemy
+|  for e in all Enemy
+|    e.target = pick(all Enemy)
+|on tick
+|  let t = pick(all Total)
+|  let wave = sin(frame() / 10) * 20
+|  for e in all Enemy near player within [30, 0, -25, 1000, 0.001, 1 / 0, 0 / 0, 90][frame() % 8]
+|    t.sum = t.sum / 2 + e.hp
+|  for i in 0..12
+|    let center = pick(all Enemy)
+|    for e in all Enemy near center within i * 6
+|      e.seen += 1
+|      t.sum = t.sum * 0.9 + e.x
+|      if e.hp < 0
+|        destroy(e)
+|        continue
+|      for other in all Enemy near e within 4
+|        other.hp -= 0.05
+|  for e in all Enemy
+|    let far = 0
+|    if e.up and e.target and e.target.hp > 1
+|      far = hypot(e.target.x - e.x, e.target.y - e.y)
+|      if far > 100 or not e.up
+|        e.vx = (e.target.x - e.x) / far * 30 + wave
+|        continue
+|      e.vy = min(max(-e.vy, -50), 50) % 45
+|    else if e.seen > 20 and player
+|      e.vx = sign(player.x - e.x) * abs(e.vy) - floor(e.x / 9)
+|      e.up = e.vx > 0 == e.up
+|    e.seen *= 0.5
+|    e.n += 1
+|    if e.n >= 40
+|      e.n = 0
+|      e.up = not e.up
+|  if every(5)
+|    spawn
+|      Position x=wave y=wave
+|      Velocity x=9
+|      Enemy target=pick(all Enemy)
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 8/base.na
+|noira 1
+|component Item n=0 other:Item last=false
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=n y=frame()
+|    Velocity x=n
+|    Item n=n other=pick(all Item)
+|  return n
+|fn note(n)
+|  for log in all Log
+|    log.sum = log.sum * 0.7 + n
+|on start
+|  spawn
+|    Item n=1
+|  for i in 0..40
+|    make(i)
+|on tick
+|  for item in all Item
+|    if item.n % 5 == frame() % 5
+|      destroy(item)
+|      make(item_number(1))
+|      if frame() % 3 == 0
+|        make(item_number(2))
+|    else if item.other
+|      note(item.other.n)
+|      item.last = item.other == item
+|  let kept = pick(all Item)
+|  destroy(pick(all Item))
+|  destroy(pick(all Item))
+|  make(7)
+|  if kept
+|    note(kept.n)
+|  for item in all Item near player within make(30) * 3
+|    note(item.n)
+|    if item.n > 60
+|      destroy(item)
+|      make(1)
+|  if every(50)
+|    clear(all Item)
+|    make(3)
+|    make(4)
+|    make(5)
+|on late
+|  for item in all Item
+|    note(item.n)
+|    if item.other and item.other.n > item.n
+|      item.n += 0.25
+|  let first = 0
+|  for item in all Item
+|    if item.n > 9
+|      first = item.n
+|      break
+|    item.vx += 0.5
+|  note(first + late(8))
+|  for item in all Item
+|    if item.other
+|      if item.other.n < 2
+|        for log in all Log
+|          log.sum += item.vx
+|        item.other = item
+|      else if item.n % 4 == 1
+|        item.other.vy += 1
+|        destroy(item.other)
+|        continue
+|    item.vx = item.vx * 0.9 + player.x
+|    if item.vx > 400
+|      player.x -= 9
+|  if count(all Item) > 90
+|    for item in all Item
+|      if item.n > 20
+|        destroy(item)
+|fn late(limit)
+|  for item in all Item
+|    item.vy += 0.25
+|    if item.vy > limit
+|      item.vy = 0
+|      return item.n
+|  return 0
+|fn item_number(n)
+|  return count(all Item) % 11 + n
+@ 8/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+@ 8/exam.replay
+|noir-replay 1
+|seed 5
+|frames 300
+@ 8/main.na
+|noira 1
+|component Item n=0 other:Item last=false
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=n y=frame()
+|    Velocity x=n
+|    Item n=n other=pick(all Item)
+|  return n
+|fn note(n)
+|  for log in all Log
+|    log.sum = log.sum * 0.7 + n
+|on start
+|  spawn
+|    Item n=1
+|  for i in 0..40
+|    make(i)
+|on tick
+|  for item in all Item
+|    if item.n % 5 == frame() % 5
+|      destroy(item)
+|      make(item_number(1))
+|      if frame() % 3 == 0
+|        make(item_number(2))
+|    else if item.other
+|      note(item.other.n)
+|      item.last = item.other == item
+|  let kept = pick(all Item)
+|  destroy(pick(all Item))
+|  destroy(pick(all Item))
+|  make(7)
+|  if kept
+|    note(kept.n)
+|  for item in all Item near player within make(30) * 3
+|    note(item.n)
+|    if item.n > 60
+|      destroy(item)
+|      make(1)
+|  if every(50)
+|    clear(all Item)
+|    make(3)
+|    make(4)
+|    make(5)
+|on late
+|  for item in all Item
+|    note(item.n)
+|    if item.other and item.other.n > item.n
+|      item.n += 0.25
+|  let first = 0
+|  for item in all Item
+|    if item.n > 9
+|      first = item.n
+|      break
+|    item.vx += 0.5
+|  note(first + late(8))
+|  for item in all Item
+|    if item.other
+|      if item.other.n < 2
+|        for log in all Log
+|          log.sum += item.vx
+|        item.other = item
+|      else if item.n % 4 == 1
+|        item.other.vy += 1
+|        destroy(item.other)
+|        continue
+|    item.vx = item.vx * 0.9 + player.x
+|    if item.vx > 400
+|      player.x -= 9
+|  if count(all Item) > 90
+|    for item in all Item
+|      if item.n > 20
+|        destroy(item)
+|fn late(limit)
+|  for item in all Item
+|    item.vy += 0.25
+|    if item.vy > limit
+|      item.vy = 0
+|      return item.n
+|  return 0
+|fn item_number(n)
+|  return count(all Item) % 11 + n
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 9/base.na
+|noira 1
+|component Enemy hp=3 hits=0
+|component Shot life:whole=20
+|component Spark life=6
+|component Total sum=0
+|fn burst(at, n)
+|  for i in 0..n
+|    spawn
+|      Position x=at.x + i y=at.y
+|      Velocity x=random(-30, 30) y=9
+|      Spark
+|fn push(a)
+|  a.x += random(-3, 3)
+|  a.y -= 0.25
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=random(0, 180) y=random(0, 120)
+|      Velocity x=random(-20, 20) y=random(-20, 20)
+|      Enemy hp=random(1, 4)
+|on tick
+|  let t = pick(all Total)
+|  for i in 0..6
+|    spawn
+|      Position x=random(0, 180) y=i * 20
+|      Velocity
+|      Shot
+|  for shot in all Shot
+|    shot.x += 3
+|    shot.life -= 1
+|    for enemy in all Enemy near shot within 9
+|      enemy.hp -= 1
+|      t.sum = t.sum * 0.9 + enemy.x
+|      if enemy.hp <= 0
+|        burst(enemy, 2)
+|        destroy(enemy)
+|        if frame() % 3 == 0 and count(all Enemy) < 100
+|          spawn
+|            Position x=shot.x + 2 y=shot.y
+|            Velocity
+|            Enemy hp=1
+|      if shot.life < 9
+|        destroy(shot)
+|        break
+|    if shot and shot.life <= 0
+|      destroy(shot)
+|  for spark in all Spark
+|    spark.life -= 0.5
+|    if spark.life == 2 and count(all Enemy) < 100
+|      spawn
+|        Position x=spark.x y=spark.y
+|        Velocity
+|        Enemy
+|    if spark.life < 0
+|      destroy(spark)
+|on late
+|  let t = pick(all Total)
+|  let reach = frame() % 4 * 5
+|  for a in all Enemy
+|    let crowd = 0
+|    for b in all Enemy near a within 9
+|      crowd += 1
+|    let shots = 0.5
+|    for shot in all Shot near a within reach
+|      shots += -2
+|    a.hits += crowd
+|    a.vx += shots
+|    if crowd > 3
+|      a.vy = -a.vy
+|  for shot in all Shot
+|    let others = 0
+|    for b in all Enemy near shot within 20
+|      others += 1
+|    shot.vx = others
+|  for a in all Enemy
+|    let crowd = 0
+|    for b in all Enemy near a within 9
+|      b.hits += 1
+|      crowd += 1
+|      t.sum = t.sum * 0.9 + b.y
+|      if b.hits > 40
+|        b.hits = 0
+|        let old = pick(all Enemy)
+|        burst(b, 1)
+|        spawn
+|          Position x=a.x y=b.y
+|          Velocity
+|          Enemy hp=2
+|        destroy(old)
+|        if not a
+|          break
+|    if a and crowd > 2
+|      push(a)
+|  for a in all Enemy near player within 60
+|    for spark in all Spark near a within 20
+|      a.hp -= 0.125
+|      player.x += 0.125
+|      t.sum += spark.x
+|  if frame() % 9 == 0
+|    for b in all Enemy
+|      b.x += 0.5
+|  if count(all Enemy) < 70
+|    for i in 0..25
+|      spawn
+|        Position x=random(0, 180) y=random(0, 120)
+|        Velocity
+|        Enemy
+@ 9/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+|Total
+@ 9/exam.replay
+|noir-replay 1
+|seed 7
+|frames 60
+|input 3 right
+@ 9/main.na
+|noira 1
+|component Enemy hp=3 hits=0
+|component Shot life:whole=20
+|component Spark life=6
+|component Total sum=0
+|fn burst(at, n)
+|  for i in 0..n
+|    spawn
+|      Position x=at.x + i y=at.y
+|      Velocity x=random(-30, 30) y=9
+|      Spark
+|fn push(a)
+|  a.x += random(-3, 3)
+|  a.y -= 0.25
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=random(0, 180) y=random(0, 120)
+|      Velocity x=random(-20, 20) y=random(-20, 20)
+|      Enemy hp=random(1, 4)
+|on tick
+|  let t = pick(all Total)
+|  for i in 0..6
+|    spawn
+|      Position x=random(0, 180) y=i * 20
+|      Velocity
+|      Shot
+|  for shot in all Shot
+|    shot.x += 3
+|    shot.life -= 1
+|    for enemy in all Enemy near shot within 9
+|      enemy.hp -= 1
+|      t.sum = t.sum * 0.9 + enemy.x
+|      if enemy.hp <= 0
+|        burst(enemy, 2)
+|        destroy(enemy)
+|        if frame() % 3 == 0 and count(all Enemy) < 100
+|          spawn
+|            Position x=shot.x + 2 y=shot.y
+|            Velocity
+|            Enemy hp=1
+|      if shot.life < 9
+|        destroy(shot)
+|        break
+|    if shot and shot.life <= 0
+|      destroy(shot)
+|  for spark in all Spark
+|    spark.life -= 0.5
+|    if spark.life == 2 and count(all Enemy) < 100
+|      spawn
+|        Position x=spark.x y=spark.y
+|        Velocity
+|        Enemy
+|    if spark.life < 0
+|      destroy(spark)
+|on late
+|  let t = pick(all Total)
+|  let reach = frame() % 4 * 5
+|  for a in all Enemy
+|    let crowd = 0
+|    for b in all Enemy near a within 9
+|      crowd += 1
+|    let shots = 0.5
+|    for shot in all Shot near a within reach
+|      shots += -2
+|    a.hits += crowd
+|    a.vx += shots
+|    if crowd > 3
+|      a.vy = -a.vy
+|  for shot in all Shot
+|    let others = 0
+|    for b in all Enemy near shot within 20
+|      others += 1
+|    shot.vx = others
+|  for a in all Enemy
+|    let crowd = 0
+|    for b in all Enemy near a within 9
+|      b.hits += 1
+|      crowd += 1
+|      t.sum = t.sum * 0.9 + b.y
+|      if b.hits > 40
+|        b.hits = 0
+|        let old = pick(all Enemy)
+|        burst(b, 1)
+|        spawn
+|          Position x=a.x y=b.y
+|          Velocity
+|          Enemy hp=2
+|        destroy(old)
+|        if not a
+|          break
+|    if a and crowd > 2
+|      push(a)
+|  for a in all Enemy near player within 60
+|    for spark in all Spark near a within 20
+|      a.hp -= 0.125
+|      player.x += 0.125
+|      t.sum += spark.x
+|  if frame() % 9 == 0
+|    for b in all Enemy
+|      b.x += 0.5
+|  if count(all Enemy) < 70
+|    for i in 0..25
+|      spawn
+|        Position x=random(0, 180) y=random(0, 120)
+|        Velocity
+|        Enemy
+$ noira run 9/main.na --replay 9/exam.replay --frames 24 --hashes
+lines 27 hash ca43f42f681a5d7a
+exit 0
+@ 10/base.na
+|noira 1
+|component Bee hits=0 speed=3 seen=false
+|component Dart life=9
+|component Far sum=0
+|on start
+|  for i in 0..150
+|    spawn
+|      Position x=random(0, 60) y=random(0, 40)
+|      Velocity
+|      Bee speed=random(1, 5)
+|  for i in 0..40
+|    spawn
+|      Position x=random(-900000, 900000) y=random(-3, 3)
+|      Velocity
+|      Bee
+|on tick
+|  if frame() == 60
+|    spawn
+|      Position x=1 / 0 y=5
+|      Velocity
+|      Bee
+|    spawn
+|      Position x=0 / 0 y=5
+|      Velocity
+|      Bee
+|  let wide = frame() % 5 * 25
+|  for bee in all Bee
+|    let crowd = 0
+|    for other in all Bee near bee within 4
+|      crowd += 1
+|    let speed = bee.speed / (crowd + 1)
+|    if bee.x > 30
+|      bee.vx = -speed
+|      bee.vy = speed
+|    else
+|      bee.vx = speed
+|      bee.vy = 0
+|  for bee in all Bee
+|    let crowd = 0
+|    for other in all Bee near bee within wide
+|      crowd += 2
+|    if crowd > 20
+|      bee.vy = crowd
+|  for i in 0..9
+|    spawn
+|      Position x=random(0, 60) y=random(0, 40)
+|      Velocity x=random(-90, 90) y=9
+|      Dart
+|  let sums = pick(all Far)
+|  for dart in all Dart
+|    let found = 0
+|    let hit = false
+|    for bee in all Bee near dart within 2 + frame() % 3 * 40
+|      bee.hits += 1
+|      bee.seen = bee.x > dart.x
+|      found += 1
+|      hit = true
+|    dart.life -= 1
+|    sums.sum += found
+|    if hit and found < 9 or dart.life < 0
+|      destroy(dart)
+|  for bee in all Bee near player within -30
+|    bee.speed = max(1, bee.speed * 0.5)
+|  for bee in all Bee
+|    if bee.hits > 400
+|      bee.hits = 0
+|      bee.x = random(0, 60)
+|      for other in all Bee near bee within 6
+|        other.hits -= 1
+|        if other.seen
+|          other.speed += 0.25
+@ 10/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+|[far]
+|Far
+@ 10/exam.replay
+|noir-replay 1
+|seed 9
+|frames 120
+|input 5 right
+@ 10/main.na
+|noira 1
+|component Bee hits=0 speed=3 seen=false
+|component Dart life=9
+|component Far sum=0
+|on start
+|  for i in 0..150
+|    spawn
+|      Position x=random(0, 60) y=random(0, 40)
+|      Velocity
+|      Bee speed=random(1, 5)
+|  for i in 0..40
+|    spawn
+|      Position x=random(-900000, 900000) y=random(-3, 3)
+|      Velocity
+|      Bee
+|on tick
+|  if frame() == 60
+|    spawn
+|      Position x=1 / 0 y=5
+|      Velocity
+|      Bee
+|    spawn
+|      Position x=0 / 0 y=5
+|      Velocity
+|      Bee
+|  let wide = frame() % 5 * 25
+|  for bee in all Bee
+|    let crowd = 0
+|    for other in all Bee near bee within 4
+|      crowd += 1
+|    let speed = bee.speed / (crowd + 1)
+|    if bee.x > 30
+|      bee.vx = -speed
+|      bee.vy = speed
+|    else
+|      bee.vx = speed
+|      bee.vy = 0
+|  for bee in all Bee
+|    let crowd = 0
+|    for other in all Bee near bee within wide
+|      crowd += 2
+|    if crowd > 20
+|      bee.vy = crowd
+|  for i in 0..9
+|    spawn
+|      Position x=random(0, 60) y=random(0, 40)
+|      Velocity x=random(-90, 90) y=9
+|      Dart
+|  let sums = pick(all Far)
+|  for dart in all Dart
+|    let found = 0
+|    let hit = false
+|    for bee in all Bee near dart within 2 + frame() % 3 * 40
+|      bee.hits += 1
+|      bee.seen = bee.x > dart.x
+|      found += 1
+|      hit = true
+|    dart.life -= 1
+|    sums.sum += found
+|    if hit and found < 9 or dart.life < 0
+|      destroy(dart)
+|  for bee in all Bee near player within -30
+|    bee.speed = max(1, bee.speed * 0.5)
+|  for bee in all Bee
+|    if bee.hits > 400
+|      bee.hits = 0
+|      bee.x = random(0, 60)
+|      for other in all Bee near bee within 6
+|        other.hits -= 1
+|        if other.seen
+|          other.speed += 0.25
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 11/base.na
+|noira 1
+|component Rock hits=0
+|component Ball life=0
+|component Dust
+|component Log sum=0
+|fn note(n)
+|  for log in all Log
+|    log.sum = log.sum * 0.75 + n
+|on tick
+|  let count = [0, 1, 7, 8, 9, 63, 64, 65, 500][frame() % 9]
+|  clear(all Rock)
+|  clear(all Ball)
+|  for i in 0..[500, 64, 9, 200, 0][frame() % 5]
+|    spawn
+|      Position x=i % 20 * 8 y=floor(i / 20) * 8
+|      Rock
+|    if i % 3 == 0
+|      spawn
+|        Dust
+|  for i in 0..count
+|    spawn
+|      Position x=i % 25 * 8 - 8 y=floor(i / 25) * 4
+|      Velocity x=60
+|      Ball life=1 + i % 3
+|  for ball in all Ball
+|    let hit = 0
+|    for rock in all Rock near ball within 8
+|      rock.hits += 1
+|      hit += 1
+|    ball.life -= 1
+|    if ball.x == 16 and frame() % 2 == 0
+|      for rock in all Rock near ball within 8.000001
+|        rock.hits += 0.5
+|        hit = 9
+|    note(hit)
+|    if ball.life <= 0
+|      destroy(ball)
+|    else if hit == 1 and frame() % 4 == 1
+|      spawn
+|        Position x=ball.x y=ball.y
+|        Rock
+|      destroy(pick(all Ball))
+|    else if hit == 2 and frame() % 4 == 2
+|      destroy(pick(all Rock))
+|      if count(all Dust) > 0
+|        destroy(pick(all Dust))
+|  for rock in all Rock
+|    note(rock.hits)
+|  for ball in all Ball
+|    let hit = false
+|    for rock in all Rock near ball within 0.5
+|      hit = true
+|    if hit
+|      ball.x += 0.25
+|      note(ball.x)
+|    for other in all Ball near ball within 4
+|      other.life -= 0.125
+|  if count(all Dust) > 300
+|    clear(all Dust)
+@ 11/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+|[sums]
+|Log
+@ 11/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ 11/main.na
+|noira 1
+|component Rock hits=0
+|component Ball life=0
+|component Dust
+|component Log sum=0
+|fn note(n)
+|  for log in all Log
+|    log.sum = log.sum * 0.75 + n
+|on tick
+|  let count = [0, 1, 7, 8, 9, 63, 64, 65, 500][frame() % 9]
+|  clear(all Rock)
+|  clear(all Ball)
+|  for i in 0..[500, 64, 9, 200, 0][frame() % 5]
+|    spawn
+|      Position x=i % 20 * 8 y=floor(i / 20) * 8
+|      Rock
+|    if i % 3 == 0
+|      spawn
+|        Dust
+|  for i in 0..count
+|    spawn
+|      Position x=i % 25 * 8 - 8 y=floor(i / 25) * 4
+|      Velocity x=60
+|      Ball life=1 + i % 3
+|  for ball in all Ball
+|    let hit = 0
+|    for rock in all Rock near ball within 8
+|      rock.hits += 1
+|      hit += 1
+|    ball.life -= 1
+|    if ball.x == 16 and frame() % 2 == 0
+|      for rock in all Rock near ball within 8.000001
+|        rock.hits += 0.5
+|        hit = 9
+|    note(hit)
+|    if ball.life <= 0
+|      destroy(ball)
+|    else if hit == 1 and frame() % 4 == 1
+|      spawn
+|        Position x=ball.x y=ball.y
+|        Rock
+|      destroy(pick(all Ball))
+|    else if hit == 2 and frame() % 4 == 2
+|      destroy(pick(all Rock))
+|      if count(all Dust) > 0
+|        destroy(pick(all Dust))
+|  for rock in all Rock
+|    note(rock.hits)
+|  for ball in all Ball
+|    let hit = false
+|    for rock in all Rock near ball within 0.5
+|      hit = true
+|    if hit
+|      ball.x += 0.25
+|      note(ball.x)
+|    for other in all Ball near ball within 4
+|      other.life -= 0.125
+|  if count(all Dust) > 300
+|    clear(all Dust)
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 91b981ec34ee18e8
+exit 0
+@ new/base.na
+|noira 1
+|component Player pet:Shot n=0
+|component Enemy hp=2 foe:Player
+|component Shot life=20 target:Enemy
+|fn sign(x)
+|  if x > 3
+|    return 2
+|  return x - 1
+|fn launch(from, speed)
+|  let shot = spawn
+|    Position x=from.x y=from.y
+|    Velocity x=speed y=sign(speed)
+|    Sprite w=random(1, 30) h=30
+|    Shot life=30
+|  for enemy in all Enemy near from within 40
+|    shot.target = enemy
+|  if shot
+|    shot.life += sign(speed)
+|  return shot
+|on tick
+|  if every(7)
+|    let shot = launch(player, random(-9, 9))
+|    player.pet = shot
+|    if count(all Shot) > 6
+|      destroy(shot)
+|    if shot
+|      shot.vx *= 2
+|  if every(11)
+|    for i in 0..3
+|      let enemy = spawn
+|        Position x=random(0, 100) y=i * 20
+|        Velocity x=1 - i
+|        Sprite w=4 h=4
+|        Enemy hp=i
+|      enemy.hp += 1
+|      enemy.x -= sign(i)
+|      if i > 1
+|        enemy.foe = player
+|  for shot in all Shot
+|    shot.life -= 1
+|    if shot.target
+|      shot.x += sign(shot.target.x - shot.x) * 0.1
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|      if enemy.hp <= 0
+|        let part = spawn
+|          Position x=enemy.x y=enemy.y
+|          Sprite w=30 h=1
+|          Shot life=3
+|        part.life += 1
+|        destroy(enemy)
+|        add(score, 1)
+|    if shot.life < 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    player.w += 0.5
+|    if overlap(enemy, player)
+|      enemy.hp += 0.25
+|  if player.w > 40
+|    player.w = 2
+|  if player.pet
+|    player.x = player.pet.x * 0.5
+|  player.n = sign(player.n)
+|  for enemy in all Enemy
+|    if distance(enemy, player) < 40 * pi
+|      enemy.vx = clamp(lerp(enemy.vx, round(enemy.y * 0.7) - 20, dt * 9), -30, 30 + dt)
+|      enemy.hp = lerp(enemy.hp, clamp(enemy.hp, 1, 6), 0.5)
+|  player.n += round(atan2(player.y - 40, player.x - 50) * 8) * dt
+@ new/main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Sprite w=6 h=6
+|Player
+|[a]
+|Position x=30 y=40
+|Velocity x=10 y=5
+|Sprite w=5 h=5
+|Enemy hp=3
+|[b]
+|Position x=70 y=20
+|Velocity x=-8 y=9
+|Sprite w=5 h=5
+|Enemy hp=4
+|[score]
+|Position
+|Text
+|Counter
+@ new/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ new/main.na
+|noira 1
+|component Player pet:Shot n=0
+|component Enemy hp=2 foe:Player
+|component Shot life=20 target:Enemy
+|fn sign(x)
+|  if x > 3
+|    return 2
+|  return x - 1
+|fn launch(from, speed)
+|  let shot = spawn
+|    Position x=from.x y=from.y
+|    Velocity x=speed y=sign(speed)
+|    Sprite w=random(1, 30) h=30
+|    Shot life=30
+|  for enemy in all Enemy near from within 40
+|    shot.target = enemy
+|  if shot
+|    shot.life += sign(speed)
+|  return shot
+|on tick
+|  if every(7)
+|    let shot = launch(player, random(-9, 9))
+|    player.pet = shot
+|    if count(all Shot) > 6
+|      destroy(shot)
+|    if shot
+|      shot.vx *= 2
+|  if every(11)
+|    for i in 0..3
+|      let enemy = spawn
+|        Position x=random(0, 100) y=i * 20
+|        Velocity x=1 - i
+|        Sprite w=4 h=4
+|        Enemy hp=i
+|      enemy.hp += 1
+|      enemy.x -= sign(i)
+|      if i > 1
+|        enemy.foe = player
+|  for shot in all Shot
+|    shot.life -= 1
+|    if shot.target
+|      shot.x += sign(shot.target.x - shot.x) * 0.1
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|      if enemy.hp <= 0
+|        let part = spawn
+|          Position x=enemy.x y=enemy.y
+|          Sprite w=30 h=1
+|          Shot life=3
+|        part.life += 1
+|        destroy(enemy)
+|        add(score, 1)
+|    if shot.life < 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    player.w += 0.5
+|    if overlap(enemy, player)
+|      enemy.hp += 0.25
+|  if player.w > 40
+|    player.w = 2
+|  if player.pet
+|    player.x = player.pet.x * 0.5
+|  player.n = sign(player.n)
+|  for enemy in all Enemy
+|    if distance(enemy, player) < 40 * pi
+|      enemy.vx = clamp(lerp(enemy.vx, round(enemy.y * 0.7) - 20, dt * 9), -30, 30 + dt)
+|      enemy.hp = lerp(enemy.hp, clamp(enemy.hp, 1, 6), 0.5)
+|  player.n += round(atan2(player.y - 40, player.x - 50) * 8) * dt
+$ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
+lines 301 hash ec85e328b025a6d4
+exit 0
+@ crowd/base.na
+|noira 1
+|# Things that look for each other all the time, so that they are kept in squares.
+|component Enemy hp=4 speed=20 near=0
+|component Shot life=60 power=1
+|component Spark age=20
+|component Game seed=5 score=0 missing:whole=150
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|fn fire(from)
+|  spawn
+|    Position x=from.x y=from.y
+|    Velocity x=(roll() - 2048) * 0.06 y=(roll() - 2048) * 0.06
+|    Shot power=1 + roll() % 3
+|on tick
+|  for i in 0..game.missing
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=3
+|      Enemy speed=10 + roll() * 0.01
+|  game.missing = 0
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 14
+|      crowd += 1
+|    enemy.near = crowd
+|    if crowd > 5
+|      enemy.hp -= 0.01
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = hypot(dx, dy) + 1
+|    enemy.vx = dx / far * enemy.speed
+|    enemy.vy = dy / far * enemy.speed
+|  for shot in all Shot
+|    let hit = false
+|    for enemy in all Enemy near shot within 6
+|      enemy.hp -= shot.power
+|      hit = true
+|    shot.life -= 1
+|    if hit or shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      game.score += 1
+|      game.missing += 1
+|      if random(0, 1) < 0.3
+|        spawn
+|          Position x=enemy.x y=enemy.y
+|          Velocity y=-9
+|          Spark
+|      destroy(enemy)
+|  for spark in all Spark
+|    spark.age -= 1
+|    if spark.age <= 0
+|      destroy(spark)
+|  for i in 0..3
+|    fire(player)
+|  if frame() % 40 == 7
+|    game.missing += 20
+|    let one = pick(all Enemy)
+|    one.hp = 0.5
+@ crowd/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=160 y=100
+|Velocity x=6 y=-3
+|Sprite w=16 h=12
+@ crowd/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ crowd/main.na
+|noira 1
+|# Things that look for each other all the time, so that they are kept in squares.
+|component Enemy hp=4 speed=20 near=0
+|component Shot life=60 power=1
+|component Spark age=20
+|component Game seed=5 score=0 missing:whole=150
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|fn fire(from)
+|  spawn
+|    Position x=from.x y=from.y
+|    Velocity x=(roll() - 2048) * 0.06 y=(roll() - 2048) * 0.06
+|    Shot power=1 + roll() % 3
+|on tick
+|  for i in 0..game.missing
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=3
+|      Enemy speed=10 + roll() * 0.01
+|  game.missing = 0
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 14
+|      crowd += 1
+|    enemy.near = crowd
+|    if crowd > 5
+|      enemy.hp -= 0.01
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = hypot(dx, dy) + 1
+|    enemy.vx = dx / far * enemy.speed
+|    enemy.vy = dy / far * enemy.speed
+|  for shot in all Shot
+|    let hit = false
+|    for enemy in all Enemy near shot within 6
+|      enemy.hp -= shot.power
+|      hit = true
+|    shot.life -= 1
+|    if hit or shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      game.score += 1
+|      game.missing += 1
+|      if random(0, 1) < 0.3
+|        spawn
+|          Position x=enemy.x y=enemy.y
+|          Velocity y=-9
+|          Spark
+|      destroy(enemy)
+|  for spark in all Spark
+|    spark.age -= 1
+|    if spark.age <= 0
+|      destroy(spark)
+|  for i in 0..3
+|    fire(player)
+|  if frame() % 40 == 7
+|    game.missing += 20
+|    let one = pick(all Enemy)
+|    one.hp = 0.5
+$ noira run crowd/main.na --replay crowd/exam.replay --frames 300 --hashes
+lines 300 hash 01daefb60220a7ce
+exit 0
+@ boxes/base.na
+|noira 1
+|# The same with boxes of many sizes, and enemies that are made in more than one way.
+|component Enemy hp=3 heat=0
+|component Shot life=40
+|component Armor n=2
+|component Game seed=77 score=0
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=(roll() - 2048) * 0.01
+|      Sprite w=2 + roll() * 0.002 h=5
+|      Enemy hp=2 + roll() % 3
+|on tick
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 20
+|      crowd += 1
+|    enemy.heat = crowd
+|    if enemy.x > 330
+|      enemy.vx = -20
+|    if enemy.x < 0
+|      enemy.vx = 15
+|  for shot in all Shot
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|    shot.life -= 1
+|    if shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    enemy.heat += 1
+|    enemy.vy = 4
+|  for enemy in all Enemy near player within 30
+|    game.score += enemy.heat * 0.1
+|    enemy.w = enemy.w * 0.99 + 0.05
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      destroy(enemy)
+|  if count(all Enemy) < 160
+|    let extra = spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=8
+|      Sprite w=4 + roll() % 9 h=4
+|      Enemy
+|      Armor n=roll()
+|    extra.hp += extra.n % 4
+|  if frame() % 3 == 0
+|    spawn
+|      Position x=player.x y=player.y
+|      Velocity x=(roll() - 2048) * 0.05 y=(roll() - 2048) * 0.05
+|      Sprite w=3 h=3
+|      Shot
+@ boxes/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=160 y=100
+|Velocity x=6 y=-3
+|Sprite w=16 h=12
+@ boxes/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ boxes/main.na
+|noira 1
+|# The same with boxes of many sizes, and enemies that are made in more than one way.
+|component Enemy hp=3 heat=0
+|component Shot life=40
+|component Armor n=2
+|component Game seed=77 score=0
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=(roll() - 2048) * 0.01
+|      Sprite w=2 + roll() * 0.002 h=5
+|      Enemy hp=2 + roll() % 3
+|on tick
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 20
+|      crowd += 1
+|    enemy.heat = crowd
+|    if enemy.x > 330
+|      enemy.vx = -20
+|    if enemy.x < 0
+|      enemy.vx = 15
+|  for shot in all Shot
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|    shot.life -= 1
+|    if shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    enemy.heat += 1
+|    enemy.vy = 4
+|  for enemy in all Enemy near player within 30
+|    game.score += enemy.heat * 0.1
+|    enemy.w = enemy.w * 0.99 + 0.05
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      destroy(enemy)
+|  if count(all Enemy) < 160
+|    let extra = spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=8
+|      Sprite w=4 + roll() % 9 h=4
+|      Enemy
+|      Armor n=roll()
+|    extra.hp += extra.n % 4
+|  if frame() % 3 == 0
+|    spawn
+|      Position x=player.x y=player.y
+|      Velocity x=(roll() - 2048) * 0.05 y=(roll() - 2048) * 0.05
+|      Sprite w=3 h=3
+|      Shot
+$ noira run boxes/main.na --replay boxes/exam.replay --frames 300 --hashes
+lines 300 hash 9e9a9db19a898537
+exit 0
+@ wide/base.na
+|noira 1
+|component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
+|component Coin worth:whole=16777215 old:whole=0 near:Coin
+|fn twice(n)
+|  return n + n
+|fn worth_of(coin, more)
+|  if more > 3
+|    return coin.worth - more
+|  return max(coin.worth * more, -2147483648)
+|on tick
+|  let total = 0
+|  let list = [2147483647, purse.coins]
+|  let crowd = 0
+|  for coin in all Coin
+|    coin.old += 1
+|    crowd += 1
+|    total += coin.worth
+|    if coin.old > 20
+|      coin.worth = -coin.worth
+|      coin.old = -3
+|    if coin.worth % 3 == 0
+|      coin.worth += coin.old * 7
+|    coin.x += coin.old * 0.125
+|    if coin.near
+|      coin.near.worth -= 1
+|  if every(3)
+|    let coin = spawn
+|      Position x=random(0, 90) y=crowd
+|      Velocity x=-9 y=3
+|      Coin worth=floor(random(-9, 9)) * 16777217
+|    coin.worth += 16777217
+|    coin.near = pick(all Coin)
+|    if count(all Coin) > 30
+|      destroy(pick(all Coin))
+|  for coin in all Coin near purse within 40
+|    purse.n += 1
+|    if coin.worth > purse.debt
+|      purse.debt += abs(coin.worth) * purse.n
+|  purse.coins = clamp(purse.coins + total, -2147483000, list[1] + 100)
+|  purse.debt = min(purse.debt, twice(purse.coins)) - 3
+|  purse.share = purse.coins / 7 + purse.debt * 0.5
+|  if purse.n > 20
+|    purse.n = purse.n % 7 - sign(purse.debt)
+|    purse.coins = -2147483648 + purse.n
+|  for coin in all Coin
+|    if coin.worth > 2147483640 or worth_of(coin, purse.n) == 5
+|      coin.worth = round(purse.share / 1000)
+|  if list == [2147483647, 2147483647]
+|    purse.coins -= 5
+|  if every(5)
+|    set(score, purse.debt)
+|    add(score, purse.coins)
+@ wide/main.scene
+|noir-scene 1
+|[purse]
+|Position x=50 y=50
+|Purse
+|[a]
+|Position x=30 y=40
+|Velocity x=10 y=5
+|Coin
+|[b]
+|Position x=70 y=20
+|Coin worth=-2147483640 near=a
+|[score]
+|Position
+|Text
+|Counter
+@ wide/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ wide/main.na
+|noira 1
+|component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
+|component Coin worth:whole=16777215 old:whole=0 near:Coin
+|fn twice(n)
+|  return n + n
+|fn worth_of(coin, more)
+|  if more > 3
+|    return coin.worth - more
+|  return max(coin.worth * more, -2147483648)
+|on tick
+|  let total = 0
+|  let list = [2147483647, purse.coins]
+|  let crowd = 0
+|  for coin in all Coin
+|    coin.old += 1
+|    crowd += 1
+|    total += coin.worth
+|    if coin.old > 20
+|      coin.worth = -coin.worth
+|      coin.old = -3
+|    if coin.worth % 3 == 0
+|      coin.worth += coin.old * 7
+|    coin.x += coin.old * 0.125
+|    if coin.near
+|      coin.near.worth -= 1
+|  if every(3)
+|    let coin = spawn
+|      Position x=random(0, 90) y=crowd
+|      Velocity x=-9 y=3
+|      Coin worth=floor(random(-9, 9)) * 16777217
+|    coin.worth += 16777217
+|    coin.near = pick(all Coin)
+|    if count(all Coin) > 30
+|      destroy(pick(all Coin))
+|  for coin in all Coin near purse within 40
+|    purse.n += 1
+|    if coin.worth > purse.debt
+|      purse.debt += abs(coin.worth) * purse.n
+|  purse.coins = clamp(purse.coins + total, -2147483000, list[1] + 100)
+|  purse.debt = min(purse.debt, twice(purse.coins)) - 3
+|  purse.share = purse.coins / 7 + purse.debt * 0.5
+|  if purse.n > 20
+|    purse.n = purse.n % 7 - sign(purse.debt)
+|    purse.coins = -2147483648 + purse.n
+|  for coin in all Coin
+|    if coin.worth > 2147483640 or worth_of(coin, purse.n) == 5
+|      coin.worth = round(purse.share / 1000)
+|  if list == [2147483647, 2147483647]
+|    purse.coins -= 5
+|  if every(5)
+|    set(score, purse.debt)
+|    add(score, purse.coins)
+$ noira run wide/main.na --replay wide/exam.replay --frames 300 --hashes
+lines 301 hash 8bfba81dc20a838b
+exit 0
+@ 1/main.na 1/base.na
+|-12
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 595e66e4937c2213
+exit 0
+@ 7/main.na 7/base.na
+|+24   for i in 2..12
+|-24
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 0/main.na 0/base.na
+|+114 # Puts the dot in front of the ship.
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 10/main.na 10/base.na
+|+10       Bee speed=random(1, 1)
+|-10
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 0b370877bd43e9e8
+exit 0
+@ 10/main.na 10/base.na
+|+44   for i in 3..9
+|-44
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 3d13bc52967985e2
+exit 0
+@ 7/main.na 7/base.na
+|+45     e.seen *= 2.5
+|-45
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 1/main.na 1/base.na
+|+3 on tick
+|-4
+|+6     let dx = player.x + enemy.x
+|-6
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 995975ac82a3bf22
+exit 0
+@ 8/main.na 8/base.na
+|+51     if item.n > 1.5
+|-51
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 9/main.na 9/base.na
+|+4 component Total sum=0
+|-5
+|-33
+|-54
+|+103     for i in 100..25
+|-103
+$ noira run 9/main.na --replay 9/exam.replay --frames 26 --hashes
+lines 29 hash c8e717449e532c2a
+exit 0
+@ 8/main.na 8/base.na
+|+73         destroy(item)
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 2/main.na 2/base.na
+|+13 
+|+53   bird.y = 90
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+@ 7/main.na 7/base.na
+|+19     e.target = pick(all Enemy)
+|+28       e.seen += 1
+|+46     e.n += 0.5
+|+46     if e.n >= 1.5
+|-46
+|-47
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash dfd23fe504d3b547
+exit 1
+@ 5/main.na 5/base.na
+|+62 # Turn around and step down when any alien reaches an edge.
+|-63
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 3c8ba1d4862503d7
+exit 0
+@ 9/main.na 9/base.na
+|+13   a.x += random(-3, 7)
+|-13
+|+32       enemy.hp += 1
+|-32
+|+80       crowd += 1
+|-106
+$ noira run 9/main.na --replay 9/exam.replay --frames 57 --hashes
+lines 60 hash 621ba74dc939ae9c
+exit 0
+@ 8/main.na 8/base.na
+|+24         make(item_number(3))
+|-24
+|+67     item.vx = item.vx * 0.9 + player.x
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 5/main.na 5/base.na
+|+104 
+|-105
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 3c8ba1d4862503d7
+exit 0
+@ 2/main.na 2/base.na
+|+5 component Pipe gap_y=0.5 passed=false
+|-5
+|+16     bird.vy = -bird.impulse
+|+39 
+|-40
+|+53   bird.vy = 3
+|-53
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash b3cb9b9db44014ef
+exit 0
+@ 10/main.na 10/base.na
+|+60     if hit and found < 9 and dart.life < 0
+|-60
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 26f1c3c4539f2c93
+exit 0
+@ 8/main.na 8/base.na
+|+64         item.other.vy += 1
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 2/main.na 2/base.na
+|-55
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+@ 7/main.na 7/base.na
+|+38       far = hypot(e.target.x - e.x, e.target.y - e.y)
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 7316b5aa9071c108
+exit 1
+@ 10/main.na 10/base.na
+|-11
+|+34       bee.vx = -speed
+|+41       crowd += 1.5
+|-41
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 25b27ec8c7e2c0cc
+exit 0
+@ 9/main.na 9/base.na
+|+42       if not shot.life < 9
+|-42
+|+101       b.x += 7.5
+|-101
+$ noira run 9/main.na --replay 9/exam.replay --frames 29 --hashes
+lines 32 hash 705c467ae1b33f9a
+exit 0
+@ 10/main.na 10/base.na
+|+54       bee.seen = bee.x > dart.x
+|-55
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 2/main.na 2/base.na
+|+18     let gap_y = random(40, 1.5)
+|-18
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 2f83be1cddf70845
+exit 0
+@ 11/main.na 11/base.na
+|+23       Velocity x=1.5
+|-23
+|+31     if ball.x == -1 and frame() % 2 == 0
+|-31
+|+36     note(hit)
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 1b9117135c4a281d
+exit 0
+@ 9/main.na 9/base.na
+|+68     if crowd <= 3
+|-68
+|+74       others += 1
+$ noira run 9/main.na --replay 9/exam.replay --frames 27 --hashes
+lines 30 hash 64582ada4e8b9ad6
+exit 0
+@ 6/main.na 6/base.na
+|+31       e.tint = #ff0000
+|+32       e.n = min(e.n + 2, 20)
+|-32
+|-33
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash 7690bb88d7dc65a9
+exit 0
+@ 2/main.na 2/base.na
+|+3 component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
+|-4
+|+19     let top = gap_y - bird.gap % 3
+|-19
+|-40
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash b672aaab6f1dc6dd
+exit 0
+@ 10/main.na 10/base.na
+|+55       bee.seen = bee.x <= dart.x
+|-55
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 32db191c7e6ab551
+exit 0
+@ 7/main.na 7/base.na
+|+9       Enemy hp=random(1, -1)
+|-9
+|+53       Velocity x=1
+|-53
+$ noira run 7/main.na --replay 7/exam.replay --frames 200 --hashes
+lines 203 hash 8e667ed9652f2d31
+exit 0
+@ 10/main.na 10/base.na
+|+62       destroy(dart)
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 6/main.na 6/base.na
+|+21       Velocity x=cos(frame()) / 30 y=sin(frame()) * 30
+|-21
+|+27       let d = min(far(e, goal), 1)
+|-27
+|-30
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash 7a7f4fb3057d9436
+exit 0
+@ 5/main.na 5/base.na
+|+5 
+|+23   move_shots()
+|-24
+|-60
+|+92         Alien points=40 + row * 10
+|-92
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 41317dc826146b69
+exit 0
+@ 3/main.na 3/base.na
+|+13     let far = sin(dx * dx + dy * dy)
+|-13
+$ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
+lines 300 hash df1b12de84dc799b
+exit 0
+@ 7/main.na 7/base.na
+|-28
+|+41       e.vy = min(max(-e.vy, -50), 50) % 7
+|-41
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 7/main.na 7/base.na
+|+10     if i % 7 == 1
+|-10
+|-13
+|+39         e.vx = (e.target.x - e.x) / far * 30 - wave
+|-39
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash a37d236a280ac337
+exit 1
+@ 7/main.na 7/base.na
+|+36     if e.up and e.target and e.target.hp <= 1
+|-36
+|+42     else if e.seen > 20 or player
+|-42
+|+47     if e.n < 40
+|-47
+|+50   if every(-1)
+|-50
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash b69386716dd019b3
+exit 1
+@ 5/main.na 5/base.na
+|-54
+|+112   set(lives, 3)
+|-113
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 8be9a3c044d0526a
+exit 0
+@ 9/main.na 9/base.na
+|-87
+$ noira run 9/main.na --replay 9/exam.replay --frames 6 --hashes
+lines 7 hash fd55a4f149a840bc
+exit 1
+@ 4/main.na 4/base.na
+|+7     for enemy in all Enemy near shot within 1
+|+7       enemy.hp -= shot.damage
+|-7
+$ noira run 4/main.na --replay 4/exam.replay --frames 300 --hashes
+lines 300 hash 03c11ac2719026f4
+exit 0
+@ 8/main.na 8/base.na
+|-35
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 1/main.na 1/base.na
+|-13
+|+15       enemy.vx = 2
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 5/main.na 5/base.na
+|+17     spawn_wave()
+|+36     play("blip", 0.3)
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 777f28c1dd86f622
+exit 0
+@ 5/main.na 5/base.na
+|+84 # Four rows of ten; the top rows are worth more.
+|-91
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash cbed5d6f933ff7a1
+exit 0
+@ 3/main.na 3/base.na
+|+11     let dy = enemy.target.y - enemy.y
+|-12
+|-16
+$ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
+lines 300 hash ea28097f26d72980
+exit 0
+@ 1/main.na 1/base.na
+|-12
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 595e66e4937c2213
+exit 0
+@ 11/main.na 11/base.na
+|+22       Position x=i % 25 / 8 - 8 y=floor(i / 25) * 4
+|-22
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 9d2f12cdb6d4faa5
+exit 0
+@ 10/main.na 10/base.na
+|-34
+|+42       crowd += 2
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 1b3ddc5cada33826
+exit 0
+@ 8/main.na 8/base.na
+|+38       make(-1)
+|-38
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 1/main.na 1/base.na
+|-14
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 6/main.na 6/base.na
+|+29       e.close = d < 40 and not (e.hp == 1 or e.name != "start")
+|-30
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash e599e2bfd41e83a5
+exit 0
+@ 6/main.na 6/base.na
+|+28       t.sum += sqrt(d) - abs(sign(e.x - 50)) % 3
+|+29       e.close = d < 40 and not (e.hp != 1 or e.name != "start")
+|-29
+|-30
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash e599e2bfd41e83a5
+exit 0
+@ 1/main.na 1/base.na
+|+14       enemy.vy = 1.5
+|-14
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 10/main.na 10/base.na
+|+47       Velocity x=random(-90, 90) y=7
+|-47
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 0889d3f869b644c3
+exit 0
+@ 9/main.na 9/base.na
+|+44         continue
+|-44
+|-82
+$ noira run 9/main.na --replay 9/exam.replay --frames 13 --hashes
+lines 14 hash 1b98405359cc4e6e
+exit 1
+@ 2/main.na 2/base.na
+|+13   bird.vy -= bird.gravity / 60
+|-13
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash ea3be7a393f32ea4
+exit 0
+@ 11/main.na 11/base.na
+|+22       Position x=i % 25 * 8 * 8 y=floor(i / 25) * 4
+|-22
+|-33
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash b77614a7bd7728b6
+exit 0
+@ 7/main.na 7/base.na
+|+28       t.sum = t.sum * 3.9 + e.x
+|-28
+|+30         continue
+|-31
+|+39         e.vx = (e.target.x * e.x) / far * 30 + wave
+|-39
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 8/main.na 8/base.na
+|-35
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 11/main.na 11/base.na
+|+15       Position x=i % 20 - 8 y=floor(i / 20) * 8
+|-15
+|+23       Velocity x=100
+|-23
+|+43     else if hit == 2 or frame() % 4 == 2
+|-43
+$ noira run 11/main.na --replay 11/exam.replay --frames 15 --hashes
+lines 16 hash cd86fa5f91ab9b56
+exit 1
+@ 11/main.na 11/base.na
+|+22       Velocity x=60
+|-23
+|+33         rock.hits += 2.5
+|-33
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 1623b55e52acfc51
+exit 0
+@ 7/main.na 7/base.na
+|-37
+|+39         e.vx = (e.target.x - e.x) / far - 30 + wave
+|-39
+|-44
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 9/main.na 9/base.na
+|+37         if frame() % 3 != 0 and count(all Enemy) < 100
+|-37
+$ noira run 9/main.na --replay 9/exam.replay --frames 22 --hashes
+lines 25 hash a716ab6329d6ca8b
+exit 0
+@ 6/main.na 6/base.na
+|+6   return hypot(a.x - b.x, a.y - b.y)
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash e599e2bfd41e83a5
+exit 0
+@ 11/main.na 11/base.na
+|+38     else if hit != 1 and frame() % 4 == 1
+|-38
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash d52831ad132e85a0
+exit 0
+@ 11/main.na 11/base.na
+|+10   clear(all Rock)
+|-11
+|+43     else if hit == 2 and frame() % 4 == -1
+|-43
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash e60a4a0a511d66dd
+exit 0
+@ 7/main.na 7/base.na
+|+43       e.vx = sign(player.x + e.x) * abs(e.vy) - floor(e.x / 9)
+|-43
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 5/main.na 5/base.na
+|+109   clear(all Alien)
+|-110
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 3c8ba1d4862503d7
+exit 0
+@ 11/main.na 11/base.na
+|+43     else if hit == 2 and frame() % 4 == 100
+|-43
+|+57       other.life -= 7.125
+|+57   if count(all Dust) <= 300
+|-57
+|-58
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 0090ce5fdb55c617
+exit 0
+@ 8/main.na 8/base.na
+|+21       make(item_number(1))
+|-22
+|+64         item.other.vy += 1
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 9/main.na 9/base.na
+|+37         if frame() % 3 == 0 or count(all Enemy) < 100
+|-37
+|+44         continue
+|-44
+$ noira run 9/main.na --replay 9/exam.replay --frames 12 --hashes
+lines 13 hash 7496d2aea40a5ecc
+exit 1
+@ 11/main.na 11/base.na
+|-43
+|+58   if count(all Dust) > 1.5
+|-58
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 94cebe52e6dd617b
+exit 0
+@ 1/main.na 1/base.na
+|+12       enemy.vy = dy / far * enemy.speed
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 7/main.na 7/base.na
+|+38       if far > 100 and not e.up
+|-38
+|+47     if not e.n >= 40
+|-47
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 0/main.na 0/base.na
+|+56       break
+|-56
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 928f726b1d9c104c
+exit 0
+@ 7/main.na 7/base.na
+|+2 component Enemy hp=1 seen=0 n:whole=0 target:Enemy up=true
+|-2
+|+50   if every(0.5)
+|-50
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 11/main.na 11/base.na
+|+22       Position x=i % 3 * 8 - 8 y=floor(i / 25) * 4
+|-22
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash ce1333b9655a925c
+exit 0
+@ 9/main.na 9/base.na
+|-102
+$ noira run 9/main.na --replay 9/exam.replay --frames 27 --hashes
+lines 30 hash 529c53062eb7d28f
+exit 0
+@ 0/main.na 0/base.na
+|+53     bullet.life -= 100
+|-53
+|+126   let speed = random(15, 7) * 16 / size
+|-126
+$ noira run 0/main.na --replay 0/exam.replay --frames 19 --hashes
+lines 23 hash ff3534d779e877d6
+exit 0
+@ 9/main.na 9/base.na
+|+102       b.x += 0.5
+$ noira run 9/main.na --replay 9/exam.replay --frames 34 --hashes
+lines 37 hash 469b6c573285d4b7
+exit 0
+@ 8/main.na 8/base.na
+|+7     Item n=n other=pick(all Item)
+|-8
+|-65
+|+82   return count(all Item) % 11 + n
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 915d811fa6225b36
+exit 1
+@ 7/main.na 7/base.na
+|+13     if i % 50 != 0
+|-13
+|+38       far = hypot(e.target.x - e.x, e.target.y - e.y)
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash cb7c3c02123226f6
+exit 1
+@ 1/main.na 1/base.na
+|+6     let dx = player.x * enemy.x
+|-6
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 7dd2198e8873fde0
+exit 0
+@ 0/main.na 0/base.na
+|+33   if not held("thrust")
+|-33
+|+43   if pressed("fire") and count(all Bullet) < 1
+|-43
+|+121   return floor(rock.x - thing.x) < reach and abs(rock.y - thing.y) < reach
+|-121
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 80966fc6bd324eed
+exit 0
+@ 0/main.na 0/base.na
+|+51 
+|+60         let size = rock.size
+|-61
+|-86
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 8/main.na 8/base.na
+|+36     if item.n > 2
+|-36
+|-41
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 0/main.na 0/base.na
+|+24   # Turn, thrust with a little drag, and wrap everything around the edges.
+|-25
+|-75
+|-98
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash ef624b8377eeaa6c
+exit 0
+@ 10/main.na 10/base.na
+|+58     dart.life += 1
+|-58
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 308716f283efc1f9
+exit 0
+@ 9/main.na 9/base.na
+|+37         if frame() / 3 == 0 and count(all Enemy) < 100
+|-37
+|+94       push(a)
+|+94   for a in all Enemy near player within 1.5
+|-94
+$ noira run 9/main.na --replay 9/exam.replay --frames 37 --hashes
+lines 40 hash 615a11356f2d1b48
+exit 0
+@ 9/main.na 9/base.na
+|+16   for i in 100..90
+|-16
+$ noira run 9/main.na --replay 9/exam.replay --frames 35 --hashes
+lines 38 hash f821442cfc068b50
+exit 0
+@ 7/main.na 7/base.na
+|-40
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 1/main.na 1/base.na
+|-13
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 3/main.na 3/base.na
+|-6
+|+15       enemy.vy = dy / far * enemy.speed
+|-16
+$ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
+lines 300 hash 4e21be25cd7b9bb8
+exit 0
+@ 10/main.na 10/base.na
+|+31     let speed = bee.speed / (crowd - 1)
+|-31
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 2083751d9fc9bf83
+exit 0
+@ 9/main.na 9/base.na
+|+102   if count(all Enemy) < 0.5
+|-102
+$ noira run 9/main.na --replay 9/exam.replay --frames 35 --hashes
+lines 38 hash cfbe8ba0ed25ff3a
+exit 0
+@ 10/main.na 10/base.na
+|+42     if not crowd > 20
+|-42
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash d8f3213486f65916
+exit 0
+@ 11/main.na 11/base.na
+|+49     note(rock.hits)
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 7e79ef02c36d071d
+exit 0
+@ 7/main.na 7/base.na
+|+28       t.sum = t.sum * 3.9 + e.x
+|-28
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 9/main.na 9/base.na
+|+79       b.hits += 1
+$ noira run 9/main.na --replay 9/exam.replay --frames 18 --hashes
+lines 21 hash c2beaac49cc94422
+exit 0
+@ 5/main.na 5/base.na
+|+72     alien.vx = swarm.dir / speed
+|-72
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 2d522409cce0da70
+exit 0
+@ 2/main.na 2/base.na
+|+29     if abs(pipe.x - bird.x) < (pipe.w + 10) / 2 and abs(pipe.y - y) < (pipe.h + 8) / 2
+|-30
+|+34       play("coin", 0.4)
+|-34
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 401 hash 5cb9fa170a417555
+exit 1
+@ 11/main.na 11/base.na
+|+8     log.sum = log.sum - 0.75 + n
+|-8
+|+28       hit += 1
+|-29
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 6ee95094e8ecd719
+exit 0
+@ 9/main.na 9/base.na
+|+78       b.hits += 0.5
+|-78
+|+99       t.sum += spark.x
+$ noira run 9/main.na --replay 9/exam.replay --frames 32 --hashes
+lines 35 hash cfdebcffb2457d59
+exit 0
+@ 10/main.na 10/base.na
+|+47       Dart
+|-48
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 5/main.na 5/base.na
+|+56     else if floor(shot.x - ship.x) < 9 and abs(shot.y - ship.y) < 5
+|-56
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash b87c1a4a61a32976
+exit 0
+@ 1/main.na 1/base.na
+|+11       enemy.vx = dx / far * enemy.speed
+|+14       enemy.vy = 7
+|-14
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 7/main.na 7/base.na
+|+29       t.sum = t.sum * 0.9 + e.x
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 7316b5aa9071c108
+exit 1
+@ 0/main.na 0/base.na
+|+47       Bullet
+|-48
+|-71
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 713e059bf85e4869
+exit 0
+@ 11/main.na 11/base.na
+|+35         hit = 9
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 91b981ec34ee18e8
+exit 0
+@ 6/main.na 6/base.na
+|+28       e.x += (goal.x - e.x) * d
+|-28
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash b5d5b16428c16753
+exit 0
+@ 2/main.na 2/base.na
+|+51   clear(all Pipe)
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+@ 7/main.na 7/base.na
+|+29       t.sum = t.sum * 0.9 + e.x
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 7316b5aa9071c108
+exit 1
+@ 8/main.na 8/base.na
+|+13     log.sum = log.sum * 0.7 + n
+|+76     item.vy += 0.25
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 11/main.na 11/base.na
+|+8     log.sum = log.sum * 2.75 + n
+|-8
+|+15       Position x=i % 20 * 8 y=floor(i * 20) * 8
+|-15
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 8a821d12fa09b02a
+exit 0
+@ 0/main.na 0/base.na
+|+115   nose.x = ship.x + dir_x * 100
+|-115
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 66aaef314bdaf363
+exit 0
+@ 9/main.na 9/base.na
+|+45     if shot and shot.life <= 3
+|-45
+|+102   if count(all Enemy) >= 70
+|-102
+$ noira run 9/main.na --replay 9/exam.replay --frames 17 --hashes
+lines 20 hash c1700dccd1a4fcbb
+exit 0
+@ 7/main.na 7/base.na
+|+43       e.up = e.vx <= 0 == e.up
+|-43
+|-44
+|+46     e.n -= 1
+|-46
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 10/main.na 10/base.na
+|+23       Position x=3 / 0 y=5
+|-23
+|+68       bee.x = random(0, 60)
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 5462bf0fa6f9cddc
+exit 0
+@ 8/main.na 8/base.na
+|+22       destroy(item)
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 11/main.na 11/base.na
+|+15       Rock
+|-16
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 91b981ec34ee18e8
+exit 0
+@ 1/main.na 1/base.na
+|-10
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash ca335b72ce74d3f4
+exit 0
+@ 11/main.na 11/base.na
+|+23       Ball life=1 + i % 3
+|-24
+|+36     if ball.life <= 7
+|-36
+|+58       other.life -= 0.125
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 289f72883ccb3c58
+exit 0
+@ 5/main.na 5/base.na
+|+25   if swarm.over
+|-25
+|+63 # Turn around or step down when any alien reaches an edge.
+|-63
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 1e64cc175ca5dbd8
+exit 0
+@ 7/main.na 7/base.na
+|+45     e.seen *= 7.5
+|-45
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 11/main.na 11/base.na
+|-15
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 5cf773a88335cec7
+exit 0
+@ 8/main.na 8/base.na
+|+62       else if item.n % 4 != 1
+|-62
+|+68       player.x += 9
+|-68
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 11/main.na 11/base.na
+|-38
+|+49     note(rock.hits)
+|+57       other.life += 0.125
+|-57
+$ noira run 11/main.na --replay 11/exam.replay --frames 2 --hashes
+lines 3 hash 801126100aaee950
+exit 1
+@ 2/main.na 2/base.na
+|+11 
+|-12
+|+32     if pipe.passed and pipe.x < bird.x
+|-32
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 1e1f133f620a66ab
+exit 0
+@ 9/main.na 9/base.na
+|+33       t.sum = t.sum - 0.9 + enemy.x
+|-33
+|+80       t.sum = t.sum / 0.9 + b.y
+|-80
+$ noira run 9/main.na --replay 9/exam.replay --frames 24 --hashes
+lines 27 hash 19058de57923e010
+exit 0
+@ 10/main.na 10/base.na
+|-11
+|+59     dart.life -= 1
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash f235e6c8d28ff4a6
+exit 0
+@ 8/main.na 8/base.na
+|+28   destroy(pick(all Item))
+|-30
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 6/main.na 6/base.na
+|-55
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash 45c4388d0c5278a6
+exit 0
+@ 11/main.na 11/base.na
+|+17     if i % 0 == 0
+|-17
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 32d1a7ba37700b54
+exit 0
+@ 11/main.na 11/base.na
+|+24       Ball life=1 - i % 3
+|-24
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 289f72883ccb3c58
+exit 0
+@ 8/main.na 8/base.na
+|+28   destroy(pick(all Item))
+|-30
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 5/main.na 5/base.na
+|+80   stop(banner, text)
+|-81
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 3c8ba1d4862503d7
+exit 0
+@ 11/main.na 11/base.na
+|+56     for other in all Ball near ball within 2
+|-56
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 91b981ec34ee18e8
+exit 0
+@ 2/main.na 2/base.na
+|+20     spawn_pipe(top / 2, top, gap_y, false)
+|-21
+|-23
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+@ 1/main.na 1/base.na
+|-10
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash ca335b72ce74d3f4
+exit 0
+@ 2/main.na 2/base.na
+|+30     if abs(pipe.x - bird.x) < (pipe.w + 10) % 2 and abs(pipe.y - y) < (pipe.h + 8) / 2
+|-30
+|-34
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 8c69df1c0ef27580
+exit 0
+@ 0/main.na 0/base.na
+|+87       if add(lives, -1) > 0
+|-87
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 7/main.na 7/base.na
+|+41     else if e.seen > 20 and player
+|-42
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash a0952dcd362ccda3
+exit 1
+@ 11/main.na 11/base.na
+|+56     for other in all Ball near ball within 7
+|-56
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 53c4dc307b49785e
+exit 0
+@ 5/main.na 5/base.na
+|+3 # Swarm: 40 aliens march side to side and step down at each edge.
+|-61
+|-69
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash 218f3827d7d16ef6
+exit 0
+@ 8/main.na 8/base.na
+|+51     if item.n > 2
+|-51
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 10/main.na 10/base.na
+|+26   let wide = frame() % 0 * 25
+|-26
+|+34     else
+|-35
+|+53     for bee in all Bee near dart within 100 + frame() % 3 * 40
+|-53
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 6cb5784889d95e46
+exit 0
+@ 7/main.na 7/base.na
+|-19
+|+41       e.vy = min(min(-e.vy, -50), 50) % 45
+|-41
+|+44       e.up = e.vx > 3 == e.up
+|-44
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 0/main.na 0/base.na
+|-69
+|+87       point_nose(dir_x, dir_y)
+$ noira run 0/main.na --replay 0/exam.replay --frames 59 --hashes
+lines 60 hash 6546c5e08b5d40eb
+exit 1
+@ 11/main.na 11/base.na
+|-30
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash d3cf6056c09e5285
+exit 0
+@ 3/main.na 3/base.na
+|-15
+$ noira run 3/main.na --replay 3/exam.replay --frames 300 --hashes
+lines 300 hash 519d25c8b628a4f4
+exit 0
+@ 8/main.na 8/base.na
+|-54
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 7/main.na 7/base.na
+|-30
+|+45     e.seen *= 3.5
+|+45     e.n -= 1
+|-45
+|-46
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 9/main.na 9/base.na
+|+96       player.x += 0.125
+|-97
+$ noira run 9/main.na --replay 9/exam.replay --frames 24 --hashes
+lines 27 hash ca43f42f681a5d7a
+exit 0
+@ 10/main.na 10/base.na
+|+17   if frame() != 60
+|-17
+|+63     bee.speed = min(1, bee.speed - 0.5)
+|-63
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 9da3a9e5faf8dc72
+exit 0
+@ 11/main.na 11/base.na
+|+10   let count = [0, 0.5, 7, 8, 9, 63, 64, 65, 500][frame() % 9]
+|-10
+|+34         rock.hits += 0.5
+|+38     else if hit == 1 or frame() % 4 == 1
+|-38
+$ noira run 11/main.na --replay 11/exam.replay --frames 2 --hashes
+lines 3 hash 59884455ca15f234
+exit 1
+@ 11/main.na 11/base.na
+|-11
+|-28
+|+30     ball.life -= 100
+|-30
+$ noira run 11/main.na --replay 11/exam.replay --frames 8 --hashes
+lines 11 hash f91494e31b849979
+exit 0
+@ 9/main.na 9/base.na
+|-18
+|+43         break
+|-44
+$ noira run 9/main.na --replay 9/exam.replay --frames 1 --hashes
+lines 2 hash 71e9c99eff22843a
+exit 1
+@ 8/main.na 8/base.na
+|+10   return n
+|+49       item.n += 0.25
+|+69   if count(all Item) > 1
+|-69
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 10/main.na 10/base.na
+|-14
+|+55       bee.seen = bee.x <= dart.x
+|-55
+|+67       bee.x = random(0, 1.5)
+|-67
+$ noira run 10/main.na --replay 10/exam.replay --frames 1 --hashes
+lines 2 hash 84a3a9cb07748150
+exit 1
+@ 11/main.na 11/base.na
+|+3 component Dust
+|-4
+|+22       Velocity x=60
+|-23
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash bd29dee89a79f6af
+exit 0
+@ 7/main.na 7/base.na
+|+22   for e in all Enemy near player within [30, 0, -25, 1000, 0.001, 1 / 0, 0 / 0, 90][frame() / 8]
+|-22
+|+34         other.hp -= 0.05
+|+42       e.vy = min(max(-e.vy, -50), 50) % 45
+|+47     if e.n < 40
+|-47
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 7316b5aa9071c108
+exit 1
+@ 0/main.na 0/base.na
+|+25   if held("right") and not held("left")
+|-26
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 10/main.na 10/base.na
+|+39     let crowd = -1
+|-39
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 87bc624716dee0af
+exit 0
+@ 7/main.na 7/base.na
+|+28       t.sum = t.sum - 0.9 + e.x
+|-28
+|+44       e.up = e.vx <= 0 == e.up
+|-44
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 9/main.na 9/base.na
+|+75     shot.vx = others
+$ noira run 9/main.na --replay 9/exam.replay --frames 24 --hashes
+lines 27 hash ca43f42f681a5d7a
+exit 0
+@ 7/main.na 7/base.na
+|+41         continue
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 7316b5aa9071c108
+exit 1
+@ 9/main.na 9/base.na
+|+40             Enemy hp=1
+|-41
+|-97
+$ noira run 9/main.na --replay 9/exam.replay --frames 38 --hashes
+lines 41 hash 720cf60d2062883b
+exit 0
+@ 1/main.na 1/base.na
+|+4 
+|+6     let dx = player.x + enemy.x
+|+6     let dy = player.y + enemy.y
+|-6
+|-7
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash aba922317477ae5d
+exit 0
+@ 8/main.na 8/base.na
+|+58       if item.other.n < 7
+|-58
+$ noira run 8/main.na --replay 8/exam.replay --frames 1 --hashes
+lines 2 hash 4e78929980a10481
+exit 1
+@ 11/main.na 11/base.na
+|-24
+$ noira run 11/main.na --replay 11/exam.replay --frames 15 --hashes
+lines 18 hash 9ca5e53bb7aeedf8
+exit 0
+@ 7/main.na 7/base.na
+|+2 component Enemy hp=3 seen=-1 n:whole=0 target:Enemy up=true
+|-2
+|+38       if far > 100 and not e.up
+|-38
+|+47     if e.n < 40
+|-47
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 9/main.na 9/base.na
+|-78
+|+99   if frame() % 0.5 == 0
+|-99
+$ noira run 9/main.na --replay 9/exam.replay --frames 52 --hashes
+lines 55 hash dfb883bf6d5c7c94
+exit 0
+@ 7/main.na 7/base.na
+|-30
+|+41       e.vy = min(min(-e.vy, -50), 50) % 45
+|-41
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 7/main.na 7/base.na
+|+43       e.vx = sign(player.x - e.x) * abs(e.vy) - floor(e.x / 2)
+|-43
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 11/main.na 11/base.na
+|-44
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash ddbf8d8643ff69f1
+exit 0
+@ 10/main.na 10/base.na
+|+36       bee.vy = 0
+|-37
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 10/main.na 10/base.na
+|+31     let speed = bee.speed % (crowd + 1)
+|-31
+|-34
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash fc9b10261da917c8
+exit 0
+@ 11/main.na 11/base.na
+|-2
+|+4 component Rock hits=100
+|+43       destroy(pick(all Ball))
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash bac12f9eb1b748de
+exit 0
+@ 0/main.na 0/base.na
+|+73     return
+|+106 # Goes around from 100 to `size`.
+|-106
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 8b54e9ba2ed7a24c
+exit 0
+@ 7/main.na 7/base.na
+|+42     else if e.seen > 1 and player
+|-42
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 5/main.na 5/base.na
+|-8
+|+103     Sprite w=-1 h=6 color=color
+|-103
+|-108
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash bfcd65c52d62c8a7
+exit 0
+@ 7/main.na 7/base.na
+|+23     t.sum = t.sum / 0 + e.hp
+|-23
+|+50   if not every(5)
+|-50
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 7/main.na 7/base.na
+|+15         Position x=[0 / 0, 1.5 / 0, -1 / 0, 100000000, 0, -0][i / 50] y=5
+|-15
+|-31
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 11/main.na 11/base.na
+|+31     if ball.x == 0.5 and frame() % 2 == 0
+|-31
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 78972a2fc4a6cae8
+exit 0
+@ 10/main.na 10/base.na
+|+17   if frame() != 60
+|-17
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 9da3a9e5faf8dc72
+exit 0
+@ 11/main.na 11/base.na
+|+22       Position x=i % 25 / 8 - 8 y=floor(i / 25) * 4
+|-22
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash 9d2f12cdb6d4faa5
+exit 0
+@ 1/main.na 1/base.na
+|+2 
+|-3
+|+14       enemy.vy = 2
+|-14
+$ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
+lines 300 hash 5b1ab22e9c7db091
+exit 0
+@ 9/main.na 9/base.na
+|+37         if frame() / 3 == 0 and count(all Enemy) < 100
+|-37
+$ noira run 9/main.na --replay 9/exam.replay --frames 30 --hashes
+lines 33 hash 52d620ff936297d1
+exit 0
+@ 11/main.na 11/base.na
+|+43       destroy(pick(all Ball))
+$ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
+lines 93 hash a4e7ee67ed7f73b4
+exit 0
+@ 7/main.na 7/base.na
+|+15         Position x=[0 / 0, 1 / 0.5, -1 / 0, 100000000, 0, -0][i / 50] y=5
+|-15
+|+49       e.n = 0
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 0/main.na 0/base.na
+|+56       break
+|-56
+|+70     end("FIELD CLEAR")
+|-71
+|+114 # Puts the dot in front of the ship.
+$ noira run 0/main.na --replay 0/exam.replay --frames 660 --hashes
+lines 664 hash 77f92e90e79371d5
+exit 0
+@ 10/main.na 10/base.na
+|+33       bee.vy = speed
+|-34
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 4b297b89bf74b0a4
+exit 0
+@ 7/main.na 7/base.na
+|-37
+|+39         e.vx = (e.target.x * e.x) / far * 30 + wave
+|-39
+|-48
+|+50   if every(-1)
+|-50
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ae10d298e8d461e
+exit 1
+@ 7/main.na 7/base.na
+|+27       e.seen -= 1
+|-27
+$ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
+lines 2 hash 8ec7b729970680fd
+exit 1
+@ 5/main.na 5/base.na
+|+2 # Swarm: 40 aliens march side to side or step down at each edge.
+|-2
+|+93 fn spawn_shot(x, y, up)
+|+94   let speed = 100
+|-94
+|-95
+|-99
+$ noira run 5/main.na --replay 5/exam.replay --frames 1379 --hashes
+lines 1383 hash c2188a8b7714a4b1
+exit 0
+@ 2/main.na 2/base.na
+|+25   let hit = y < 4 or y <= 172
+|-25
+|+52   bird.x = 80
+$ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
+lines 1128 hash 507933f13abd6db7
+exit 0
+@ 10/main.na 10/base.na
+|+23       Position x=0 * 0 y=5
+|-23
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 85e281d6ee4f8b0f
+exit 0
+@ 10/main.na 10/base.na
+|+3 component Dart life=2
+|-3
+|+69         other.hits -= 0
+|-69
+$ noira run 10/main.na --replay 10/exam.replay --frames 120 --hashes
+lines 123 hash 35f771502c2a3c9a
+exit 0
+@ 6/main.na 6/base.na
+|-52
+$ noira run 6/main.na --replay 6/exam.replay --frames 400 --hashes
+lines 403 hash e599e2bfd41e83a5
+exit 0
+@ 12/base.na
+|noira 1
+|on tick
+|  for i in 0..1600
+|    spawn
+|      Position x=i
+@ 12/main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=100 y=50
+|Velocity
+|Sprite w=12 h=12
+|Move speed=70
+|Clamp min_x=10 max_x=200
+|[score]
+|Text text=""
+|Counter label="HITS " end_at=9 end_text=ALL
+|[banner]
+|Text text=""
+|[again]
+|Text text=""
+|Again action=fire wait=20
+|[total]
+@ 12/exam.replay
+|noir-replay 1
+|seed 1
+|frames 60
+@ 12/main.na
+|noira 1
+|on tick
+|  for i in 0..1600
+|    spawn
+|      Position x=i
+$ noira run 12/main.na --replay 12/exam.replay --frames 1 --hashes
+lines 4 hash 9fbc197882c73e1a
+exit 0

@@ -1,0 +1,43 @@
+tests/plan/main.na:21:3: eight at a time.
+tests/plan/main.na:26:3: one at a time, because of this line:
+  tests/plan/main.na:28:5: this changes another thing than `enemy`.
+tests/plan/main.na:30:3: eight at a time, but one at a time for those that get to one of these lines:
+  tests/plan/main.na:31:5: this is for those that have something near.
+tests/plan/main.na:31:5: with a grid. One search for all things finds those that have nothing near, and only the others get one of their own.
+tests/plan/main.na:34:3: one at a time, because of this line:
+  tests/plan/main.na:35:5: `most` is from outside of the loop, so each round needs what the one before made of it.
+tests/plan/main.na:38:3: one at a time, because of this line:
+  tests/plan/main.na:39:5: `hurt` is a function of this game, and those run for one thing at a time.
+tests/plan/main.na:43:3: one at a time, because it can make more things with `Shot`.
+tests/plan/main.na:49:3: one at a time, because of this line:
+  tests/plan/main.na:53:15: `random` works for one thing at a time.
+tests/plan/main.na:55:3: one at a time, because of this line:
+  tests/plan/main.na:56:5: this changes another thing than `shot`.
+tests/plan/main.na:64:3: with a grid, one search for each round of the loop around it.
+tests/plan/main.na: ok
+exit 0
+examples/swarm/main.na:26:3: eight at a time, but one at a time for those that get to one of these lines:
+  examples/swarm/main.na:28:7: `edge` is from outside of the loop, so each round needs what the one before made of it.
+  examples/swarm/main.na:30:7: `landed` is from outside of the loop, so each round needs what the one before made of it.
+examples/swarm/main.na:40:3: eight at a time, but one at a time for those that get to one of these lines:
+  examples/swarm/main.na:42:7: `ready` is from outside of the loop, so each round needs what the one before made of it.
+examples/swarm/main.na:49:5: eight at a time, but one at a time for those that get to one of these lines:
+  examples/swarm/main.na:51:9: `low` is from outside of the loop, so each round needs what the one before made of it.
+examples/swarm/main.na:60:7: one at a time, because `break` can end it early.
+examples/swarm/main.na:78:3: eight at a time, but one at a time for those that get to one of these lines:
+  examples/swarm/main.na:81:7: this moves `alien`. That is faster with its `vx` and `vy`, where those can do it.
+examples/swarm/main.na: ok
+exit 0
+benchmarks/rules/game/main.na:33:3: eight at a time.
+benchmarks/rules/game/main.na:36:5: with a grid, one search that counts for all things at once.
+benchmarks/rules/game/main.na:56:3: eight at a time, but one at a time for those that get to one of these lines:
+  benchmarks/rules/game/main.na:58:5: this is for those that have something near.
+  benchmarks/rules/game/main.na:63:7: `destroy` works for one thing at a time.
+benchmarks/rules/game/main.na:58:5: with a grid. One search for all things finds those that have nothing near, and only the others get one of their own.
+benchmarks/rules/game/main.na:65:3: eight at a time, but one at a time for those that get to one of these lines:
+  benchmarks/rules/game/main.na:69:7: this changes another thing than `enemy`.
+  benchmarks/rules/game/main.na:79:7: this changes another thing than `enemy`.
+benchmarks/rules/game/main.na:83:3: eight at a time, but one at a time for those that get to one of these lines:
+  benchmarks/rules/game/main.na:86:7: `destroy` works for one thing at a time.
+benchmarks/rules/game/main.na: ok
+exit 0

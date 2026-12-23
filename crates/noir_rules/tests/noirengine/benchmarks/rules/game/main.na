@@ -1,0 +1,86 @@
+noira 1
+# A whole game: 10,000 enemies hunt a player who fires 100 shots a frame. They slow down in a crowd, die after
+# three hits, burst into sparks and come back somewhere else.
+component Enemy hp=3 speed=60
+component Shot life=0
+component Spark life=0
+component Game sx=1 sy=1 missing:whole=10000 score=0 hurt=0
+
+fn roll()
+  let sx = game.sx * 1229 + 1
+  let sy = game.sy * 1013 + 7
+  game.sx = sx - floor(sx / 4096) * 4096
+  game.sy = sy - floor(sy / 2039) * 2039
+
+on tick
+  for i in 0..game.missing
+    roll()
+    spawn
+      Position x=game.sx * 0.75 y=game.sy * 0.75
+      Velocity
+      Enemy
+  game.missing = 0
+
+  if player.x > 2400
+    player.vx = -90
+  if player.x < 600
+    player.vx = 90
+  if player.y > 1100
+    player.vy = -60
+  if player.y < 400
+    player.vy = 60
+
+  for enemy in all Enemy
+    # It counts itself, so this is never 0.
+    let crowd = 0
+    for other in all Enemy near enemy within 16
+      crowd += 1
+    let dx = player.x - enemy.x
+    let dy = player.y - enemy.y
+    let far = sqrt(dx * dx + dy * dy)
+    let speed = enemy.speed / crowd
+    if far > 4
+      enemy.vx = dx / far * speed
+      enemy.vy = dy / far * speed
+    else
+      enemy.vx = 0
+      enemy.vy = 0
+
+  for i in 0..100
+    roll()
+    spawn
+      Position x=player.x y=player.y
+      Velocity x=(game.sx - 2048) * 0.125 y=(game.sy - 1019) * 0.25
+      Shot life=64 + floor(game.sx / 64)
+
+  for shot in all Shot
+    let hit = false
+    for enemy in all Enemy near shot within 8
+      enemy.hp -= 1
+      hit = true
+    shot.life -= 1
+    if hit or shot.life <= 0
+      destroy(shot)
+
+  for enemy in all Enemy
+    let dx = player.x - enemy.x
+    let dy = player.y - enemy.y
+    if enemy.hp <= 0
+      game.score += 1
+      game.missing += 1
+      for i in 0..8
+        let pair = floor(i / 2)
+        spawn
+          Position x=enemy.x y=enemy.y
+          Velocity x=pair * 40 - 60 y=(i - pair * 2) * 100 - 50
+          Spark life=30
+      destroy(enemy)
+    else if dx * dx + dy * dy < 144
+      game.hurt += 1
+      game.missing += 1
+      destroy(enemy)
+
+  for spark in all Spark
+    spark.life -= 1
+    if spark.life <= 0
+      destroy(spark)

@@ -1,0 +1,66 @@
+noira 1
+# Loops for `game-plan`, whose answers are in plan.txt.
+component Enemy hp=3 speed=2
+component Shot life=1
+component Total score=0 hits:whole=0
+
+on start
+  for i in 0..5
+    spawn
+      Position x=i
+      Velocity
+      Enemy
+    spawn
+      Position y=i
+      Velocity
+      Shot
+
+on tick
+  let most = 0
+  # Each only touches its own thing, but reads one of the scene.
+  for enemy in all Enemy
+    enemy.vx = (player.x - enemy.x) * enemy.speed
+  # Goes above both loops over enemies.
+  total.score = 0
+  # Can be done with the first one. Adding 1 gives the same in any order, and adding a fraction doesn't.
+  for enemy in all Enemy
+    enemy.vy += 1
+    total.score += 1
+  # Changes what other turns read.
+  for enemy in all Enemy
+    for other in all Enemy near enemy within 5
+      other.vx += 1
+  # Can't be done with the one above, which looks for the enemies that this destroys.
+  for enemy in all Enemy
+    most = max(most, enemy.hp)
+    if enemy.hp <= 0
+      destroy(enemy)
+  for shot in all Shot
+    hurt(shot)
+    if shot.life < 0
+      destroy(shot)
+  # Would also go through what this spawns.
+  for shot in all Shot
+    if shot.life > 5
+      spawn
+        Position
+        Velocity
+        Shot
+  for shot in all Shot
+    shot.life -= 0.1
+    if shot.y > 100
+      continue
+    shot.vy = random(0, 5)
+  # `hits` is a whole number, so this can stop the game.
+  for shot in all Shot
+    total.hits += shot.life
+  let list = all Shot
+  for shot in list
+    if shot
+      shot.life = 1
+      break
+
+fn hurt(shot)
+  for enemy in all Enemy near shot within 3
+    enemy.hp -= 1
+    shot.life -= 1

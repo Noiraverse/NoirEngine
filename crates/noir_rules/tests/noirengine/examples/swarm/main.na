@@ -1,0 +1,118 @@
+noira 1
+# Swarm: 40 aliens march side to side and step down at each edge.
+# Shoot them all before they land. One shot on screen at a time.
+
+component Swarm dir=1 speed=12 step=6 bomb_every:whole=45 over=false spawned=false
+component Alien points=10
+component Shot up=true
+
+on tick
+  if swarm.over
+    ship.vx = 0
+    if play_again()
+      restart()
+    return
+  if not swarm.spawned
+    spawn_wave()
+    swarm.spawned = true
+  let left = count(all Alien)
+  if left == 0
+    end("WAVE CLEAR")
+    return
+
+  # Everything below goes by where the aliens are now, before they march.
+  let edge = false
+  let landed = false
+  for alien in all Alien
+    if swarm.dir > 0 and alien.x > 308 or swarm.dir < 0 and alien.x < 12
+      edge = true
+    if alien.y > 160
+      landed = true
+  let shots = all Shot
+  shoot()
+  let lost = move_shots(shots)
+  march(edge, swarm.speed + (40 - left) * 1.5)
+  if lost or landed
+    end("GAME OVER")
+
+fn shoot()
+  let ready = pressed("fire")
+  for shot in all Shot
+    if shot.up
+      ready = false
+  if ready
+    spawn_shot(ship.x, ship.y - 6, true)
+    play("blip", 0.3)
+  # The lowest alien in a random column drops a bomb.
+  if every(swarm.bomb_every)
+    let low = pick(all Alien)
+    for alien in all Alien
+      if abs(alien.x - low.x) < 4 and alien.y > low.y
+        low = alien
+    spawn_shot(low.x, low.y + 6, false)
+
+# Moves on what was in the air before this frame. True when a bomb took the last life.
+fn move_shots(shots)
+  for shot in shots
+    if shot.y < 0 or shot.y >= 180
+      destroy(shot)
+    else if shot.up
+      for alien in all Alien
+        if abs(alien.x - shot.x) < 8 and abs(alien.y - shot.y) < 6
+          add(score, alien.points)
+          play("hit", 0.4)
+          destroy(alien)
+          destroy(shot)
+          break
+    else if abs(shot.x - ship.x) < 9 and abs(shot.y - ship.y) < 5
+      destroy(shot)
+      play("explosion", 0.5)
+      if add(lives, -1) <= 0
+        return true
+  return false
+
+# Turn around and step down at an edge.
+fn march(edge, speed)
+  if edge
+    swarm.dir = -swarm.dir
+  for alien in all Alien
+    alien.vx = swarm.dir * speed
+    if edge
+      alien.y += swarm.step
+
+fn end(text)
+  swarm.over = true
+  stop(banner, text)
+
+# Four rows of ten; the top rows are worth more.
+fn spawn_wave()
+  let colors = [#e06c9f, #e0a050, #9fd356, #5ab8e0]
+  for row in 0..4
+    for col in 0..10
+      spawn
+        Position x=40 + col * 22 y=30 + row * 14
+        Velocity
+        Sprite w=12 h=8 color=colors[row]
+        Alien points=40 - row * 10
+
+fn spawn_shot(x, y, up)
+  let speed = 90
+  let color = #ff6060
+  if up
+    speed = -260
+    color = #ffffff
+  spawn
+    Position x=x y=y
+    Velocity y=speed
+    Sprite w=2 h=6 color=color
+    Shot up=up
+
+fn restart()
+  swarm.dir = 1
+  swarm.over = false
+  swarm.spawned = false
+  clear(all Alien)
+  clear(all Shot)
+  set(score, 0)
+  set(lives, 3)
+  show(banner, "")

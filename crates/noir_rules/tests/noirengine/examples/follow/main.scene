@@ -1,0 +1,11 @@
+noir-scene 1
+
+[leader]
+Position x=160 y=90
+Velocity
+Enemy
+
+[follower]
+Position x=20 y=20
+Velocity
+Enemy target=leader

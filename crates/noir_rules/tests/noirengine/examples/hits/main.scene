@@ -1,0 +1,9 @@
+noir-scene 1
+
+[bullet]
+Position x=100 y=90
+Shot
+
+[goblin]
+Position x=104 y=90
+Enemy

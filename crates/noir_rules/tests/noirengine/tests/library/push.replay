@@ -1,0 +1,8 @@
+noir-replay 1
+seed 0
+frames 150
+input 10 push
+input 30 jump
+input 60 push:up
+input 61 jump:up
+input 80 jump

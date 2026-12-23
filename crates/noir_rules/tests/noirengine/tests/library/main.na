@@ -1,0 +1,61 @@
+noira 1
+# Rules that use a bit of everything, for `library.py`. It has no scene, so they make everything themselves.
+component Ball mass=1 hot=false tint=#ff8000 name="ball"
+component Wall
+component Score points:whole=0 best=0 large:whole=16777210 low:whole=-2147483640
+
+fn far(a, b)
+  return hypot(a.x - b.x, a.y - b.y)
+
+on start
+  spawn
+    Score
+    Text text="none yet" size=20
+    Counter label="hits " end_at=40 end_text="done"
+  for i in 0..60
+    spawn
+      Position x=random(0, 400) y=random(0, 300)
+      Velocity x=random(-90, 90) y=random(-60, 60)
+      Ball mass=random(1, 5) hot=i > 40
+  spawn
+    Position x=200 y=150
+    Wall
+
+on tick
+  for ball in all Ball
+    let crowd = 0
+    for other in all Ball near ball within 30
+      crowd += 1
+    if crowd > 3
+      ball.hot = true
+      ball.name = "crowded"
+      ball.tint = #20c040
+    if ball.hot
+      ball.mass -= 0.125
+    if ball.x < 0 or ball.x > 400
+      ball.vx = -ball.vx
+    if ball.y < 0 or ball.y > 300
+      ball.vy = -ball.vy
+    if ball.mass <= 0
+      for score in all Score
+        score.points += 1
+        score.large += score.points
+        score.low -= 1
+        add(score, 1)
+      play("pop", 0.5)
+      destroy(ball)
+  if every(5) or pressed("jump")
+    spawn
+      Position x=random(0, 400) y=0
+      Velocity y=50
+      Ball name="late one"
+  if held("push")
+    for ball in all Ball
+      ball.vx += sin(frame() / 10) * 8
+
+on late
+  for wall in all Wall
+    for ball in all Ball near wall within 25
+      ball.vx = ball.x - wall.x
+      for score in all Score
+        score.best = max(score.best, far(ball, wall))

@@ -1,0 +1,16 @@
+noira 1
+component Enemy speed=30 target:Enemy
+
+on tick
+  for enemy in all Enemy
+    enemy.vx = 0
+    enemy.vy = 0
+    # The target is empty at first, and it may be destroyed later.
+    if not enemy.target
+      continue
+    let dx = enemy.target.x - enemy.x
+    let dy = enemy.target.y - enemy.y
+    let far = sqrt(dx * dx + dy * dy)
+    if far > 4
+      enemy.vx = dx / far * enemy.speed
+      enemy.vy = dy / far * enemy.speed

@@ -1,0 +1,114 @@
+$ asteroids --replay examples/asteroids/exam.replay
+660 frames, hash ff4c59c8b1d65342
+score: SCORE 1560
+lives: LIVES 3
+banner: FIELD CLEAR
+again: 
+exit 0
+$ asteroids --frames 600 --hashes
+lines 604 hash 0a800597ec8c6fd7
+exit 0
+$ chase --frames 600
+600 frames, hash 565ed3ef637fbb54
+exit 0
+$ flappy --replay examples/flappy/exam.replay
+1125 frames, hash ff058efabd128894
+score: SCORE 10
+banner: 
+again: 
+exit 0
+$ flappy --replay examples/flappy/exam.replay --hashes
+lines 1128 hash 352053f0382a290b
+exit 0
+$ flappy --frames 600
+600 frames, hash 8b2a44bb83461593
+score: SCORE 0
+banner: 
+again: SPACE TO FLAP
+exit 0
+$ follow --frames 600
+600 frames, hash d91615b47f4bea7f
+exit 0
+$ hits --frames 600
+600 frames, hash a990869e907591e5
+exit 0
+$ swarm --replay examples/swarm/exam.replay
+1379 frames, hash b37d6f1a4a225f65
+score: SCORE 1000
+lives: LIVES 3
+banner: WAVE CLEAR
+again: 
+exit 0
+$ swarm --frames 600
+600 frames, hash c13e3b9559005fb2
+score: SCORE 0
+lives: LIVES 1
+banner: 
+again: 
+exit 0
+$ hits
+This game has no window yet. Play it with `--frames N` or `--replay FILE`.
+exit 2
+$ hits --frames
+This game has no window yet. Play it with `--frames N` or `--replay FILE`.
+exit 2
+$ rules-chase --frames 10 --hashes
+0 8bf06637f21f139b
+1 d7f08a827d950f03
+2 832380f1c16e6430
+3 3e8c53a89770c005
+4 6f16a4d8839e6432
+5 3e5b31a73178f736
+6 e8050bcda2adc1b6
+7 3312d8bded8b0bb9
+8 fc3ac46a4230a61a
+9 2a46312f5a191a40
+exit 0
+$ rules-follow --frames 10 --hashes
+0 180ee94f6a453dfc
+1 8d30e9506239654e
+2 bf15861496338095
+3 6497008a37688cba
+4 094000ab620894e4
+5 60c0e433c7fe43b2
+6 412a34545477f47e
+7 7cf8075b8f8602ef
+8 2d2e3c00f13164c4
+9 0983d95c63b10ec9
+exit 0
+$ rules-game --frames 10 --hashes
+0 82eb5ce6fec147bc
+1 029a8c5cb809285a
+2 2cd03d4e834ad36d
+3 7810f54c2804091d
+4 62e606295161cca2
+5 470dc414e6a3e751
+6 c707996614caa560
+7 205d87ef49cfe29f
+8 5a5e559d3e365bbe
+9 c6660e9851dab42c
+exit 0
+$ rules-hits --frames 10 --hashes
+0 37a8c89616e09483
+1 51be98b0bce0e477
+2 2f439e4ea29fb738
+3 8859fe8717e816d6
+4 fb99ff23ea2bc255
+5 0bdf31342c3dfc45
+6 4390a27f0b429565
+7 f60f9f34ccf39e3f
+8 a3c11a6f5b7540a5
+9 a09340def313a2ca
+exit 0
+$ rules-spray --frames 10 --hashes
+0 3a10b2c6c6a9d4ee
+1 e1ce58b905b77432
+2 71038340b86a4ac8
+3 df5480f98e744192
+4 ff086a2ef39d8e16
+5 a260c4f116ea9253
+6 a27c3292fc7167c0
+7 6dddbd09e96b4f85
+8 8cdbdccf095cdf63
+9 e78ba508d1e97ab6
+exit 0

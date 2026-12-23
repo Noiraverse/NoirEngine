@@ -1,0 +1,28 @@
+noira 1
+# 10,000 enemies walk toward the player.
+component Enemy speed=30
+
+on start
+  let sx = 1
+  let sy = 1
+  for i in 0..10000
+    sx = sx * 1229 + 1
+    sx = sx - floor(sx / 4096) * 4096
+    sy = sy * 1013 + 7
+    sy = sy - floor(sy / 2039) * 2039
+    spawn
+      Position x=sx * 0.75 y=sy * 0.75
+      Velocity
+      Enemy
+
+on tick
+  for enemy in all Enemy
+    let dx = player.x - enemy.x
+    let dy = player.y - enemy.y
+    let far = sqrt(dx * dx + dy * dy)
+    if far > 4
+      enemy.vx = dx / far * enemy.speed
+      enemy.vy = dy / far * enemy.speed
+    else
+      enemy.vx = 0
+      enemy.vy = 0

@@ -1,0 +1,40 @@
+noira 1
+# Prints the sine, cosine and `atan2` of many numbers. `tests/all/runtime.out` has what is right.
+use game_runtime
+use game_rows
+
+fn main()
+  let w = new_world([], 11, -1, [], [])
+  # Where the way to work them out changes, and one before and after.
+  for edge in [0, 8388608, 964689920, 1061752794, 1075235811, 1081824209, 1085271519, 1088565717, 1305022427, 2139095040]
+    for i in 0..3
+      one(w, edge + i - 1)
+  for i in 0..5000
+    one(w, next_random(w))
+    one(w, bits(between(w, -10.0, 10.0)))
+    one(w, bits(between(w, -9999.0, 9999.0)))
+    # Near a quarter of a circle, little is left.
+    one(w, bits(number(below(w, 99999)) * 1.5707964))
+    # Large ones.
+    one(w, 1305022427 + below(w, 834072613))
+  let edges = [0, 1, 8388608, 964689920, 1054867456, 1060110336, 1065353216, 1066926080, 1075576832, 1283457024, 2139095040]
+  for a in edges
+    for b in edges
+      for i in 0..36
+        both(w, a + i % 3 - 1 + i / 18 * 2147483648, b + i / 3 % 3 - 1 + i / 9 % 2 * 2147483648)
+  for i in 0..5000
+    both(w, next_random(w), next_random(w))
+    both(w, bits(between(w, -10.0, 10.0)), bits(between(w, -10.0, 10.0)))
+
+fn both(w: World, y: int, x: int)
+  print(text(shown(atan2_of(number_at(bit_and(y, 4294967295)), number_at(bit_and(x, 4294967295))))))
+
+fn one(w: World, b: int)
+  let n = number_at(bit_and(b, 4294967295))
+  print(text(shown(sine(w, n))) + " " + text(shown(cosine(w, n))) + " " + text(length(w.lists)))
+
+# Which NaN a sum gives differs between processors.
+fn shown(n: number) -> int
+  if n != n
+    return 2143289344
+  return bits(n)

@@ -1,0 +1,9 @@
+noir-scene 1
+
+[player]
+Position x=160 y=90
+
+[chaser]
+Position x=20 y=20
+Velocity
+Enemy

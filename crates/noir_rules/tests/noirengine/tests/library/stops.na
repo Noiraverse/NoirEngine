@@ -1,0 +1,16 @@
+noira 1
+# Rules that stop with a mistake, for `library.py`. What the start did stays, and nothing of the last tick does.
+component Ball size=1
+
+on start
+  for i in 0..5
+    spawn
+      Position x=i
+      Ball
+
+on tick
+  for ball in all Ball
+    ball.size += 1
+    if ball.size > 20 and ball.x == 3
+      let last = [1, 2][ball.x]
+      ball.size = last

@@ -1,0 +1,127 @@
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy hq=1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: `Enemy` has no field `hq`. Did you mean `hp`?
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy hp=lots
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: expected a number, not `lots`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy n=1.5
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: expected a whole number from -2147483648 to 2147483647, not `1.5`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy target=b
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: expected the id of an entity with `Position`, not `b`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Sprite color=red
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: expected a color such as `#ff8800`, not `red`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy
+|Enemy
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:6:1: `b` already has a `Enemy` on line 5.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|[a]
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: the id `a` is already used on line 2.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Text text="a
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: a `"` is never closed on this line.
+exit 1
+@ main.scene
+|noir-scene 1
+|[a]
+|Position
+|[b]
+|Enemy 5
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  return
+$ noira check main.na
+main.scene:5:1: expected `field=value`, not `5`.
+exit 1

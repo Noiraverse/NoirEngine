@@ -1,0 +1,3 @@
+noira 1
+# The shapes that NoirEngine gives to its things.
+component Collider shape="box" w=1 h=1 r=1 restitution=0 friction=0.5 density=1 sensor=false

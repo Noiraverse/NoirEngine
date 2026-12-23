@@ -1,0 +1,187 @@
+noira 1
+# What `crowd_game.na` should become. Prints the hash of each frame. `tests/all/runtime.out` has what is right.
+use game_runtime
+use game_rows
+
+# Components count as in every game: Position is 0, Velocity 1, Item 8 and Tag 9.
+record Game x:[number] y:[number] vx:[number] vy:[number] n:[number] placed:[bool] tag_n:[number] friend:[int]
+
+fn main()
+  let names = ["Position", "Velocity", "Sprite", "Text", "Counter", "Again", "Move", "Clamp", "Item", "Tag"]
+  let x: [number] = []
+  let y: [number] = []
+  let w = new_world(names, 42, 0, x, y)
+  let g = Game(x=x, y=y)
+  spawn_at(w, g, 0.0, 0.0)
+  let frames = 600
+  for frame in 0..frames
+    if frame == 0
+      place_all(w, g)
+    tick(w, g)
+    move_all(w, g)
+    late(w, g)
+    end_frame(w)
+    print(text(frame) + " " + hash_shown(hash_all(w, g)))
+
+fn grow_game(g: Game, row: int)
+  while length(g.x) <= row
+    push(g.x, 0.0)
+    push(g.y, 0.0)
+    push(g.vx, 0.0)
+    push(g.vy, 0.0)
+    push(g.n, 0.0)
+    push(g.placed, false)
+    push(g.tag_n, 0.0)
+    push(g.friend, 0)
+
+fn spawn_at(w: World, g: Game, x: number, y: number) -> int
+  let row = new_row(w)
+  grow_game(g, row)
+  g.x[row] = x
+  g.y[row] = y
+  w.has[0][row] = true
+  return row
+
+fn add_velocity(w: World, g: Game, row: int, x: number, y: number)
+  g.vx[row] = x
+  g.vy[row] = y
+  w.has[1][row] = true
+
+fn add_item(w: World, g: Game, row: int, n: number, placed: bool)
+  g.n[row] = n
+  g.placed[row] = placed
+  w.has[8][row] = true
+  moved(w, row)
+
+fn add_tag(w: World, g: Game, row: int, n: number, friend: int)
+  g.tag_n[row] = n
+  g.friend[row] = friend
+  w.has[9][row] = true
+  moved(w, row)
+
+fn pick_item(w: World, g: Game) -> int
+  let items = all_things(w, 8)
+  let item = items[below(w, length(items))]
+  done(w, items)
+  return item
+
+fn place_all(w: World, g: Game)
+  for i in 0..90
+    let x = between(w, -90.0, 90.0)
+    let y = between(w, -90.0, 90.0)
+    let vx = between(w, -200.0, 200.0)
+    let vy = between(w, -200.0, 200.0)
+    let row = spawn_at(w, g, x, y)
+    add_velocity(w, g, row, vx, vy)
+    add_item(w, g, row, number(i), true)
+  for i in 0..50
+    let x = between(w, -90.0, 90.0)
+    let y = between(w, -90.0, 90.0)
+    let friend = pick_item(w, g)
+    add_tag(w, g, spawn_at(w, g, x, y), number(i), friend)
+  let row = new_row(w)
+  grow_game(g, row)
+  g.n[row] = 1.0
+  g.placed[row] = false
+  w.has[8][row] = true
+
+fn tick(w: World, g: Game)
+  let items = all_things(w, 8)
+  for item in items
+    let row = row_in(item)
+    if is_here(w, item) and g.placed[row]
+      let near_tags = near_things(w, 9, g.x[row], g.y[row], 12.0)
+      for tag in near_tags
+        if not is_here(w, tag)
+          continue
+        let at = row_in(tag)
+        g.tag_n[at] = g.tag_n[at] * 0.5 + g.n[row]
+        if g.tag_n[at] > 100.0
+          destroy_thing(w, tag)
+          g.n[row] = 0.0
+          if between(w, 0.0, 1.0) < 0.3
+            break
+      done(w, near_tags)
+      g.n[row] = g.n[row] * 0.75 + number(search(w, 8, g.x[row], g.y[row], 20.0))
+  done(w, items)
+  let tags = all_things(w, 9)
+  for tag in tags
+    if not is_here(w, tag)
+      continue
+    let row = row_in(tag)
+    if is_here(w, g.friend[row])
+      let friend = row_of(w, 1, 1, g.friend[row], 8)
+      if g.placed[friend] and between(w, 0.0, 1.0) < 0.2
+        g.x[row] = g.x[friend] + 3.0
+        moved(w, row)
+        g.n[friend] += 1.0
+        let others = near_things(w, 8, g.x[row], g.y[row], 5.0)
+        for other in others
+          g.n[row_in(other)] -= 0.5
+        done(w, others)
+    else
+      g.friend[row] = pick_item(w, g)
+  done(w, tags)
+  let middle = near_things(w, 8, 0.0, 0.0, 30.0)
+  for item in middle
+    if is_here(w, item)
+      g.n[row_in(item)] += 0.125
+      if between(w, 0.0, 1.0) < 0.02
+        destroy_thing(w, item)
+        let x = between(w, -9000.0, 9000.0)
+        let y = between(w, -90.0, 90.0)
+        add_item(w, g, spawn_at(w, g, x, y), 3.0, true)
+  done(w, middle)
+  if is_every(w, 1, 1, 3.0)
+    destroy_thing(w, pick_item(w, g))
+    let x = between(w, -90.0, 90.0)
+    let y = between(w, -90.0, 90.0)
+    let vx = between(w, -200.0, 200.0)
+    let row = spawn_at(w, g, x, y)
+    add_velocity(w, g, row, vx, 0.0)
+    add_item(w, g, row, 0.0, true)
+  if is_every(w, 1, 1, 2.0)
+    let x = between(w, -90.0, 90.0)
+    let y = between(w, -90.0, 90.0)
+    let friend = pick_item(w, g)
+    add_tag(w, g, spawn_at(w, g, x, y), number(w.frame), friend)
+  let crowds = count_all(w, 9, 11.0, 1)
+  for row in 0..length(w.ids)
+    if w.has[9][row]
+      let x = g.x[row]
+      let y = g.y[row]
+      g.tag_n[row] += number(search(w, 8, x, y, 14.0)) + crowds[row]
+
+fn move_all(w: World, g: Game)
+  let second = 60.0
+  for row in 0..length(g.x)
+    if w.has[0][row] and w.has[1][row]
+      g.x[row] += g.vx[row] * (1.0 / second)
+      g.y[row] += g.vy[row] * (1.0 / second)
+  all_moved(w)
+
+fn late(w: World, g: Game)
+  let close = count_all(w, 9, 1.5, 0)
+  for row in 0..length(w.ids)
+    if w.has[9][row]
+      if close[row] > 1.0 or search(w, 8, g.x[row], g.y[row], 150.0) < 9
+        g.tag_n[row] += 0.25
+  for row in 0..length(w.ids)
+    if w.has[8][row] and g.placed[row] and search(w, 9, g.x[row], g.y[row], 9.0) > 2
+      g.x[row] = between(w, -90.0, 90.0)
+      moved(w, row)
+      g.n[row] += number(search(w, 8, g.x[row], g.y[row], 13.0))
+
+fn hash_all(w: World, g: Game) -> int
+  let hash = hash_start(w)
+  for row in 0..length(w.ids)
+    hash = hash_row(w, hash, row)
+    if w.has[0][row]
+      hash = hash_number(hash_number(hash_int4(hash, 0), g.x[row]), g.y[row])
+    if w.has[1][row]
+      hash = hash_number(hash_number(hash_int4(hash, 1), g.vx[row]), g.vy[row])
+    if w.has[8][row]
+      hash = hash_bool(hash_number(hash_int4(hash, 8), g.n[row]), g.placed[row])
+    if w.has[9][row]
+      hash = hash_int8(hash_number(hash_int4(hash, 9), g.tag_n[row]), g.friend[row])
+  return hash

@@ -1,0 +1,95 @@
+noira 1
+# Reads options and replays and counts. `tests/all/runtime.out` has what is right.
+use game_runtime
+use game_rows
+
+fn main()
+  let words = args()
+  let what = words[0]
+  let rest: [text] = []
+  for i in 1..length(words)
+    push(rest, words[i])
+  if what == "options"
+    options(rest)
+  else if what == "replay"
+    replay(rest)
+  else
+    counters()
+
+# Each word is one line of options, with `|` between its words.
+fn options(all_of_them: [text])
+  for line in all_of_them
+    let words: [text] = []
+    let from = 0
+    for i in 0..length(line) + 1
+      if i == length(line) or line[i] == 124
+        if i > from
+          push(words, slice(line, from, i))
+        from = i + 1
+    let o = read_options(words)
+    if o.right
+      print(o.file + " " + text(o.frames) + " " + o.replay + " " + text(o.hashes))
+    else
+      print("wrong")
+
+# Plays a file, and says at each frame which of the actions are held and pressed.
+fn replay(words: [text])
+  let r = load_replay(words[0])
+  print(text(r.seed) + " " + text(r.frames))
+  let w = new_world([], r.seed, -1, [], [])
+  for frame in 0..12
+    play_input(w, r)
+    let line = text(w.random)
+    for action in ["flap", "left", "up", "a:b", ""]
+      line += " " + text(is_held(w, action)) + text(is_pressed(w, action))
+    print(line + " " + text(one_pressed(w, " left  up")))
+    end_frame(w)
+
+fn counters()
+  let w = new_world([], 3, -1, [], [])
+  let now = 0.0
+  let ticks = 0.0
+  for i in 0..20000
+    let n = floor_of(between(w, -9.0, 30.0))
+    let end = floor_of(between(w, -20.0, 200.0))
+    let kind = i % 10
+    if kind == 1
+      n = n + 0.5
+    else if kind == 2
+      n = n * 1000000007.0
+    else if kind == 3
+      n = n * 12345678900.0
+    else if kind == 4
+      end = end + 0.25
+    else if kind == 5
+      now = number_at(next_random(w))
+    else if kind == 6
+      n = -n
+    else if kind == 7
+      end = now
+    else if kind == 8
+      now = floor_of(n / 3.0)
+    else if kind == 9
+      n = number_at(next_random(w))
+    if i % 97 == 0
+      n = [1.0 / 0.0, 0.0 / 0.0, -0.0, 0.0][i / 97 % 4]
+    # The digits of powers of two are the hardest to round.
+    if i % 89 == 0
+      now = number_at(shift_left(127 + i / 89 % 127, 23))
+    if i % 3 == 0
+      count_from(w, n)
+    else
+      count_more(w, now, n)
+    let ended = count_ended(w, now, end)
+    now = count_value(w)
+    let delay = positive(end)
+    ticks = again_ticks(ticks, delay, i % 5 == 0 and ticks >= delay)
+    print(text(shown(now)) + " " + text(ended) + " " + counter_text(w, "") + counter_text(w, [" ", " é "][i % 2]) + " " + text(shown(ticks)))
+    if positive(now) == 1.0 / 0.0 or now != now
+      now = 5.0
+
+# Which NaN a sum gives differs between processors.
+fn shown(n: number) -> int
+  if n != n
+    return 2143289344
+  return bits(n)

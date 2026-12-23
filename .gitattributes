@@ -7,3 +7,6 @@ manager/**/*.txt text eol=lf
 
 # The part that reads games, built the same on every system.
 crates/noir_rules/rules/* text eol=lf
+
+# Its tests compare byte by byte.
+crates/noir_rules/tests/noirengine/** -text

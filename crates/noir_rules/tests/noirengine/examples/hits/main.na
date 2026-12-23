@@ -1,0 +1,8 @@
+noira 1
+component Enemy hp=100
+component Shot damage=1
+
+on tick
+  for shot in all Shot
+    for enemy in all Enemy near shot within 8
+      enemy.hp -= shot.damage

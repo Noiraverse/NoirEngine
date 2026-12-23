@@ -1,0 +1,73 @@
+noira 1
+# Searches in `lanes.na` that each processor has its own code for, against simple loops.
+use game_runtime
+use game_rows
+
+fn main()
+  let seed = 7
+  let bad = 0
+  let some = 0
+  let kept = 0
+  for round in 0..3000
+    let count = round % 41
+    let ids: [int] = []
+    let things: [int] = []
+    let has: [bool] = []
+    let placed: [bool] = []
+    let items: [number] = []
+    let out: [number] = []
+    let rows: [number] = []
+    let mode = round % 5
+    for i in 0..count + 8
+      seed = bit_and(seed * 1103515245 + 12345, 2147483647)
+      let r = seed / 1024
+      push(has, mode == 0 or (mode != 1 and r % 7 < 5))
+      push(placed, mode == 0 or r / 7 % 4 != 0)
+      push(ids, (r / 28 % 3 + 1) * 4294967296 + i + 1)
+      push(items, number(r % 100000) - 5.5)
+      push(out, 0.0)
+      push(rows, 0.0)
+    for i in 0..count + 8
+      seed = bit_and(seed * 1103515245 + 12345, 2147483647)
+      let r = seed / 1024
+      let k = r % 6
+      let thing = 0
+      if count > 0
+        thing = ids[r / 6 % count]
+      if k == 0
+        thing = 0
+      if k == 1
+        thing += 4294967296
+      if k == 2 and mode > 2
+        thing = r
+      if k == 3 and mode > 2
+        thing = 4294967295
+      push(things, thing)
+    let whole = count - count % 4
+    let right = true
+    let fine = find_targets(ids, things, has, rows, whole, count)
+    for i in 0..whole
+      let row = bit_and(things[i], 4294967295) - 1
+      let want = -1
+      if row >= 0 and row < count
+        if ids[row] == things[i]
+          want = row
+          right = right and has[row]
+          some += 1
+      if small(rows, i) != want
+        bad += 1
+    if fine != right
+      bad += 1
+    let n = pack(has, placed, items, out, count)
+    let m = pack(has, placed, rows, rows, count)
+    let at = 0
+    for i in 0..count
+      if has[i] and placed[i]
+        # Not every processor has `pack`.
+        if n != -1 and (out[at] != items[i] or small(rows, at) != i)
+          bad += 1
+        at += 1
+    if n != -1 and n != at or m != n
+      bad += 1
+    kept += at
+  print(text(bad) + " wrong of " + text(some) + " found and " + text(kept) + " kept")

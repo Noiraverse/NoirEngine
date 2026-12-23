@@ -1,0 +1,4 @@
+noira 1
+# What the engine in `library.py` has of its own. The rules of `doors.na` don't use the last one.
+component Door kind="wood" width=2 open=false steps:whole=0 color=#ffffff
+component Window glass="clear"

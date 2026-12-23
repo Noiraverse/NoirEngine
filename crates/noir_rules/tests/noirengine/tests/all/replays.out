@@ -1,0 +1,60 @@
+@ main.scene
+|[player]
+|Position
+@ main.na
+|noira 1
+|on tick
+|  if held("fire")
+|    player.x += 1
+@ good.replay
+|# made by hand
+|
+|noir-replay 1
+|seed 7
+|# hi
+|frames 9
+|input 3 fire
+|input 3 pointer:1,2
+$ noira run main.na --replay good.replay --hashes
+0 2093c00829fa7420
+1 ef251a7234bc95e3
+2 a2132dd08be48c72
+3 cd04e72844ab9540
+4 953c985af2bfe3cc
+5 151f00f694e7817f
+6 4a45dbc2020f0b2e
+7 d2bea219a3abb579
+8 c9d2fc850c1e8228
+exit 0
+$ noira run main.na --replay good.replay --frames 4
+4 frames, hash cd04e72844ab9540
+exit 0
+$ noira run main.na --replay good.replay
+9 frames, hash c9d2fc850c1e8228
+exit 0
+@ first.replay
+|seed 7
+$ noira run main.na --replay first.replay
+first.replay:1: the first line must be `noir-replay 1`.
+exit 2
+@ seedless.replay
+|noir-replay 1
+|frames 9
+$ noira run main.na --replay seedless.replay
+seedless.replay:1: this replay has no `seed` line.
+exit 2
+@ stick.replay
+|noir-replay 1
+|input 0 stick:left:1,0
+$ noira run main.na --replay stick.replay
+stick.replay:2: Noira can't play the input of a gamepad stick yet.
+exit 2
+@ odd.replay
+|noir-replay 1
+|seed x
+$ noira run main.na --replay odd.replay
+odd.replay:2: `seed x` has a number that can't be read.
+exit 2
+$ noira run main.na --replay gone.replay
+gone.replay: there is no such file.
+exit 2

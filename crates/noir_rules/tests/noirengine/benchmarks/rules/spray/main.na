@@ -1,0 +1,21 @@
+noira 1
+# A gun fires 100 shots a frame, and each lives for 64 to 127 frames. About 9,500 are alive at once.
+component Gun sx=1 sy=1
+component Shot life=0
+
+on tick
+  for i in 0..100
+    let sx = gun.sx * 1229 + 1
+    sx = sx - floor(sx / 4096) * 4096
+    let sy = gun.sy * 1013 + 7
+    sy = sy - floor(sy / 2039) * 2039
+    gun.sx = sx
+    gun.sy = sy
+    spawn
+      Position x=gun.x y=gun.y
+      Velocity x=(sx - 2048) * 0.125 y=(sy - 1019) * 0.25
+      Shot life=64 + floor(sx / 64)
+  for shot in all Shot
+    shot.life -= 1
+    if shot.life <= 0
+      destroy(shot)

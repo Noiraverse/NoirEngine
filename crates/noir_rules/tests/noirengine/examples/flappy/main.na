@@ -1,0 +1,56 @@
+noira 1
+# Flappy: flap through the gaps. Hitting a pipe, the ground or the sky ends the run.
+
+component Flap impulse=170 gravity=600 gap=60 every:whole=90 speed=70 dead=false
+component Pipe gap_y=90 passed=false
+
+on tick
+  if bird.dead
+    if play_again()
+      restart()
+    return
+
+  bird.vy += bird.gravity / 60
+  if pressed("flap")
+    bird.vy = -bird.impulse
+
+  if every(bird.every)
+    let gap_y = random(40, 140)
+    let top = gap_y - bird.gap / 2
+    let bottom = gap_y + bird.gap / 2
+    spawn_pipe(top / 2, top, gap_y, false)
+    spawn_pipe((bottom + 176) / 2, 176 - bottom, gap_y, true)
+
+  let y = bird.y + bird.vy / 60
+  let hit = y < 4 or y > 172
+  for pipe in all Pipe
+    if pipe.x < -20
+      destroy(pipe)
+      continue
+    if abs(pipe.x - bird.x) < (pipe.w + 10) / 2 and abs(pipe.y - y) < (pipe.h + 8) / 2
+      hit = true
+    if not pipe.passed and pipe.x < bird.x
+      pipe.passed = true
+      add(score, 1)
+      play("coin", 0.4)
+  if hit
+    bird.dead = true
+    stop(banner, "GAME OVER")
+    play("hit", 0.6)
+
+# The top half of a pair scores once it is passed.
+fn spawn_pipe(y, h, gap_y, passed)
+  spawn
+    Position x=340 y=y
+    Velocity x=-bird.speed
+    Sprite w=24 h=h color=#4cb05a
+    Pipe gap_y=gap_y passed=passed
+
+fn restart()
+  clear(all Pipe)
+  bird.x = 80
+  bird.y = 90
+  bird.vy = 0
+  bird.dead = false
+  show(banner, "")
+  set(score, 0)

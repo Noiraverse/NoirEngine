@@ -16,7 +16,7 @@ The first time you run a game in Noira, `noir` downloads Noira's compiler, about
 
 If the game's folder has a `noi.txt`, its line `noira VERSION` has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
 
-Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/Noiraverse/Noira#the-language-so-far) lists the whole language.
+Noira is young and its syntax will change, so a game may need edits after an update. [The whole language](#the-whole-language) for games is further down.
 
 ## What it looks like
 
@@ -53,7 +53,74 @@ on tick
 - Rules can read and change any engine component. Fields have the names they have in a scene file, such as `crate.Body.kind = "fixed"`. `x y`, `vx vy` and `w h` belong to `Position`, `Velocity` and `Sprite`. For those fields of other components, write the component too, as in `crate.Transform.x`.
 - `component Enemy hp=3` declares a component of the game's own. The scene can then use it, and saves, replays and `query` include it.
 - To play without gravity, put `gravity 0 0` above the first `[id]` in the scene.
-- `play("coin", 0.4)` plays a sound at that volume.
+
+## The whole language
+
+### Lines and names
+
+- The first line is `noira 1` or `noira 2`, and both are the same for a game. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
+- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true or false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
+- `thing.speed` reads a field. If two components of a thing have a field with the same name, write `thing.Enemy.hp`. Things in the scene can be used by their id, like `player` above.
+- `let` makes a name and `=` changes it. `+=`, `-=`, `*=` and `/=` work something out with the old value.
+- `if`, `else if` and `else` choose, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or` and `not`. Numbers have `+`, `-`, `*`, `/` and `%`.
+- `fn half(x)` is a function of your own, and `return` ends it. It can say its types too, as in `fn half(x: number) -> number`, and then it can also use `int`, a whole number with 64 bits. Your own functions win over the ones below with the same name.
+- `[1, 2, 3]` is a list, and `list[0]` is its first item.
+
+### Loops
+
+- `for enemy in all Enemy` visits every enemy. `near shot within 8` after it visits only the close ones, and `touching shot` those whose box touches the shot's. The box is the engine's `Collider`, or without one the `Sprite`, and it doesn't turn with the thing.
+- `for i in 0..4` counts from 0 to 3, and `for item in list` visits what is in a list.
+- `break` ends a loop, and `continue` goes on with the next round.
+
+There is no `while` in a game and a function can't call itself, so every frame finishes. There are no global variables either. Everything that a game remembers is in components, where saves and replays find it.
+
+### Making and removing things
+
+- `spawn` makes a new thing from the components in the lines under it. A loop that is already running doesn't visit it.
+- To do something with the new thing, write `let rocket = spawn` and use `rocket` below the block. To keep it for later frames, store it in a field that refers to a thing: `player.pet = rocket`.
+- Such a field is empty at first, and what it refers to can be destroyed. So ask `if enemy.target` before you use `enemy.target.x`. `noir check` lists the lines where you didn't.
+
+```
+spawn
+  Position x=ship.x y=ship.y - 6
+  Velocity y=-260
+  Sprite w=2 h=6 color=#ffffff
+  Shot
+```
+
+### Functions
+
+| Function | What it does |
+|---|---|
+| `abs(n)` | `n` without its minus sign |
+| `sign(n)` | -1, 0 or 1 |
+| `min(a, b)`, `max(a, b)` | The smaller or the larger one |
+| `clamp(n, low, high)` | `n`, but not below `low` or above `high` |
+| `floor(n)`, `round(n)` | The whole number below, or the nearest one |
+| `sqrt(n)` | The square root |
+| `hypot(x, y)` | How long the way `x`, `y` is |
+| `lerp(a, b, t)` | From `a` at `t` 0 to `b` at `t` 1 |
+| `sin(n)`, `cos(n)`, `atan2(y, x)` | Angles are in radians |
+| `distance(a, b)` | How far apart two things are |
+| `overlap(a, b)` | Whether the boxes of two things touch |
+| `random(low, high)` | A number from `low` up to but not including `high`. The same run always gets the same ones |
+| `pick(list)` | One item by chance, as in `pick(all Enemy)` |
+| `every(n)` | True once every `n` frames |
+| `frame()` | How many frames have been played |
+| `count(all Enemy)` | How many there are |
+| `destroy(thing)` | Removes it |
+| `clear(all Enemy)` | Removes all of them |
+| `length(list)` | How many items a list has |
+| `int(n)`, `number(n)` | Turns a number into an `int` or `whole` without the part after the dot, and back |
+| `held("left")` | Whether the player holds this action |
+| `pressed("fire")` | Whether the player pressed it in this frame |
+| `add(score, n)`, `set(score, n)` | Changes the `Counter` of a thing and its text, and gives the new value |
+| `show(banner, "READY")` | Changes the `Text` of a thing |
+| `stop(banner, "GAME OVER")` | Shows that text and stops everything that moves |
+| `play_again()` | Call it in every frame after the end. True once the player asks for another round, which needs a thing with `Again` |
+| `play("coin", 0.4)` | Plays a sound at that volume |
+
+`pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `expect`, `match`, `test`, `wait` and `while` can't be names, because they may get a meaning later.
 
 ## Check without playing
 

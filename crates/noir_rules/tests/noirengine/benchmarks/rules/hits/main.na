@@ -1,0 +1,31 @@
+noira 1
+# 1,000 moving shots hurt every enemy they touch, out of 10,000.
+component Enemy hp=100
+component Shot damage=1
+
+on start
+  let sx = 1
+  let sy = 1
+  for i in 0..10000
+    sx = sx * 1229 + 1
+    sx = sx - floor(sx / 4096) * 4096
+    sy = sy * 1013 + 7
+    sy = sy - floor(sy / 2039) * 2039
+    spawn
+      Position x=sx * 0.75 y=sy * 0.75
+      Velocity y=15
+      Enemy
+  for i in 0..1000
+    sx = sx * 1229 + 1
+    sx = sx - floor(sx / 4096) * 4096
+    sy = sy * 1013 + 7
+    sy = sy - floor(sy / 2039) * 2039
+    spawn
+      Position x=sx * 0.75 y=sy * 0.75
+      Velocity x=60
+      Shot
+
+on tick
+  for shot in all Shot
+    for enemy in all Enemy near shot within 8
+      enemy.hp -= shot.damage

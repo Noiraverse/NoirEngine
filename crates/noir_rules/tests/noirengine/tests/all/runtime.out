@@ -1,0 +1,734 @@
+$ runtime-numbers
+lines 4000 hash 36a73c018935eabd
+exit 0
+$ runtime-crowd
+lines 600 hash 31d20c233788bc8b
+exit 0
+$ runtime-angles
+lines 39386 hash 87ca341e67b53ded
+exit 0
+$ runtime-playing counters
+lines 20000 hash 11e2e487f5145f49
+exit 0
+$ runtime-playing options a a|b a|--frames|3 --frames|3|a|--hashes --frames|+007 --frames|+ --frames|-1 --frames|4294967295 --frames|4294967296 --frames|3|--frames|4 --frames --frames|x --replay|r --replay|--hashes --replay|r|--replay|s --replay --hashes --hashes|--hashes|a --replay|r|--hashes|--frames|2|g -x a|- --hashes|--frames|0
+a -1  false
+wrong
+a 3  false
+a 3  true
+ 7  false
+wrong
+wrong
+ 4294967295  false
+wrong
+wrong
+wrong
+wrong
+ -1 r false
+ -1 --hashes false
+wrong
+wrong
+wrong
+wrong
+g 2 r true
+wrong
+wrong
+ 0  true
+exit 0
+@ 0.replay
+|noir-replay 1
+|seed 9
+|frames 5
+$ runtime-playing replay 0.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 1.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 0 flap
+$ runtime-playing replay 1.replay
+9 5
+1660488831021171831 truetrue falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 2.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 flap
+|input 1 left
+|input 3 flap:up
+|input 4 flap
+$ runtime-playing replay 2.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truetrue truetrue falsefalse falsefalse falsefalse true
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truetrue truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse truefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 3.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 2 a:b
+|input 5 a:b:up
+$ runtime-playing replay 3.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse truetrue falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse truefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse truefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 4.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 2 up
+|input 2 up:up
+|input 3 left:up
+$ runtime-playing replay 4.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsetrue falsefalse falsefalse true
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 5.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 3 flap:up
+|input 3 flap
+$ runtime-playing replay 5.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truetrue falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 6.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 :up
+$ runtime-playing replay 6.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 7.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 :
+$ runtime-playing replay 7.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 8.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 4294967296 flap
+$ runtime-playing replay 8.replay
+8.replay:4: `input 4294967296 flap` has a number that can't be read.
+exit 2
+@ 9.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input x flap
+$ runtime-playing replay 9.replay
+9.replay:4: `input x flap` has a number that can't be read.
+exit 2
+@ 10.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input -1 flap
+$ runtime-playing replay 10.replay
+10.replay:4: `input -1 flap` has a number that can't be read.
+exit 2
+@ 11.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input +2 flap
+$ runtime-playing replay 11.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truetrue falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 truefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 12.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1
+$ runtime-playing replay 12.replay
+12.replay:4: Noira can't read `input 1` in a replay.
+exit 2
+@ 13.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 flap up
+$ runtime-playing replay 13.replay
+13.replay:4: Noira can't read `input 1 flap up` in a replay.
+exit 2
+@ 14.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 stick:left:0.5:1
+$ runtime-playing replay 14.replay
+14.replay:4: Noira can't play the input of a gamepad stick yet.
+exit 2
+@ 15.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input 1 pointer:4:5
+$ runtime-playing replay 15.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 16.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input x pointer:4:5
+$ runtime-playing replay 16.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 17.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|input x stick:4
+$ runtime-playing replay 17.replay
+17.replay:4: Noira can't play the input of a gamepad stick yet.
+exit 2
+@ 18.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|seed x
+$ runtime-playing replay 18.replay
+18.replay:4: `seed x` has a number that can't be read.
+exit 2
+@ 19.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|seed
+$ runtime-playing replay 19.replay
+19.replay:4: Noira can't read `seed` in a replay.
+exit 2
+@ 20.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|seed 18446744073709551616
+$ runtime-playing replay 20.replay
+20.replay:4: `seed 18446744073709551616` has a number that can't be read.
+exit 2
+@ 21.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|frames 1 2
+$ runtime-playing replay 21.replay
+21.replay:4: Noira can't read `frames 1 2` in a replay.
+exit 2
+@ 22.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|frames -1
+$ runtime-playing replay 22.replay
+22.replay:4: `frames -1` has a number that can't be read.
+exit 2
+@ 23.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|checkpoint
+$ runtime-playing replay 23.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 24.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|checkpoint_every 5
+$ runtime-playing replay 24.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 25.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|checkpoint 5 a b
+$ runtime-playing replay 25.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 26.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|noir-replay 1
+$ runtime-playing replay 26.replay
+26.replay:4: Noira can't read `noir-replay 1` in a replay.
+exit 2
+@ 27.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|what is this
+$ runtime-playing replay 27.replay
+27.replay:4: Noira can't read `what is this` in a replay.
+exit 2
+@ 28.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|Input 1 flap
+$ runtime-playing replay 28.replay
+28.replay:4: Noira can't read `Input 1 flap` in a replay.
+exit 2
+@ 29.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|  input   2	left  # no
+$ runtime-playing replay 29.replay
+29.replay:4: Noira can't read `  input   2	left  # no` in a replay.
+exit 2
+@ 30.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|# input x
+$ runtime-playing replay 30.replay
+9 5
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+1660488831021171831 falsefalse falsefalse falsefalse falsefalse falsefalse false
+exit 0
+@ 31.replay
+|noir-replay 1
+|seed 9
+|frames 5
+|é 1
+$ runtime-playing replay 31.replay
+31.replay:4: Noira can't read `é 1` in a replay.
+exit 2
+$ runtime-stopping whole 0
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is NaN.
+exit 1
+$ runtime-stopping whole 1
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is inf.
+exit 1
+$ runtime-stopping whole 2
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is -1.
+exit 1
+$ runtime-stopping whole 3
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is 0.5.
+exit 1
+$ runtime-stopping whole 4
+
+exit 0
+$ runtime-stopping whole 5
+
+exit 0
+$ runtime-stopping whole 6
+
+exit 0
+$ runtime-stopping whole 7
+
+exit 0
+$ runtime-stopping whole 8
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is 16777218.
+exit 1
+$ runtime-stopping whole 9
+the game stopped in frame 12:
+main.na:3:14: `hp` holds a whole number from 0 to 16777216, and this is -16777216.
+exit 1
+$ runtime-stopping whole 10
+
+exit 0
+$ runtime-stopping range 0
+the game stopped in frame 12:
+main.na:3:14: a range goes between whole numbers up to 16777216, and one of these is NaN. `floor` drops the part after the dot.
+exit 1
+$ runtime-stopping range 1
+the game stopped in frame 12:
+main.na:3:14: a range goes between whole numbers up to 16777216, and one of these is inf. `floor` drops the part after the dot.
+exit 1
+$ runtime-stopping range 2
+
+exit 0
+$ runtime-stopping range 3
+the game stopped in frame 12:
+main.na:3:14: a range goes between whole numbers up to 16777216, and one of these is 0.5. `floor` drops the part after the dot.
+exit 1
+$ runtime-stopping range 4
+
+exit 0
+$ runtime-stopping range 5
+
+exit 0
+$ runtime-stopping range 6
+
+exit 0
+$ runtime-stopping range 7
+
+exit 0
+$ runtime-stopping range 8
+the game stopped in frame 12:
+main.na:3:14: a range goes between whole numbers up to 16777216, and one of these is 16777218. `floor` drops the part after the dot.
+exit 1
+$ runtime-stopping range 9
+
+exit 0
+$ runtime-stopping range 10
+
+exit 0
+$ runtime-stopping every 0
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is NaN.
+exit 1
+$ runtime-stopping every 1
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is inf.
+exit 1
+$ runtime-stopping every 2
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is -1.
+exit 1
+$ runtime-stopping every 3
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is 0.5.
+exit 1
+$ runtime-stopping every 4
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is 0.
+exit 1
+$ runtime-stopping every 5
+true
+exit 0
+$ runtime-stopping every 6
+true
+exit 0
+$ runtime-stopping every 7
+false
+exit 0
+$ runtime-stopping every 8
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is 16777218.
+exit 1
+$ runtime-stopping every 9
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is -16777216.
+exit 1
+$ runtime-stopping every 10
+the game stopped in frame 12:
+main.na:3:14: `every` takes a whole number of frames from 1 up, and this is -0.
+exit 1
+$ runtime-stopping one 0
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at NaN.
+exit 1
+$ runtime-stopping one 1
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at inf.
+exit 1
+$ runtime-stopping one 2
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at -1.
+exit 1
+$ runtime-stopping one 3
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at 0.5.
+exit 1
+$ runtime-stopping one 4
+0
+exit 0
+$ runtime-stopping one 5
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at 1.
+exit 1
+$ runtime-stopping one 6
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at 2.
+exit 1
+$ runtime-stopping one 7
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at 16777216.
+exit 1
+$ runtime-stopping one 8
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at 16777218.
+exit 1
+$ runtime-stopping one 9
+the game stopped in frame 12:
+main.na:3:14: this list has 1 item, counted from 0, and none at -16777216.
+exit 1
+$ runtime-stopping one 10
+0
+exit 0
+$ runtime-stopping two 0
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at NaN.
+exit 1
+$ runtime-stopping two 1
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at inf.
+exit 1
+$ runtime-stopping two 2
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at -1.
+exit 1
+$ runtime-stopping two 3
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at 0.5.
+exit 1
+$ runtime-stopping two 4
+0
+exit 0
+$ runtime-stopping two 5
+1
+exit 0
+$ runtime-stopping two 6
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at 2.
+exit 1
+$ runtime-stopping two 7
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at 16777216.
+exit 1
+$ runtime-stopping two 8
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at 16777218.
+exit 1
+$ runtime-stopping two 9
+the game stopped in frame 12:
+main.na:3:14: this list has 2 items, counted from 0, and none at -16777216.
+exit 1
+$ runtime-stopping two 10
+0
+exit 0
+$ runtime-stopping some 0
+the game stopped in frame 12:
+main.na:3:14: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+$ runtime-stopping some 1
+
+exit 0
+$ runtime-stopping some 2
+
+exit 0
+$ runtime-stopping some 3
+the game stopped in frame 12:
+main.na:3:14: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+$ runtime-stopping some 4
+
+exit 0
+$ runtime-stopping some 5
+
+exit 0
+$ runtime-stopping some 6
+the game stopped in frame 12:
+main.na:3:14: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+$ runtime-stopping some 7
+
+exit 0
+$ runtime-stopping some 8
+
+exit 0
+$ runtime-stopping some 9
+the game stopped in frame 12:
+main.na:3:14: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+$ runtime-stopping some 10
+
+exit 0
+$ runtime-stopping alive 0
+the game stopped in frame 12:
+main.na:3:14: this thing has no `Tag`.
+exit 1
+$ runtime-stopping named 0
+the game stopped in frame 12:
+main.na:3:14: `boss` has no `Tag`.
+exit 1
+$ runtime-stopping gone 0
+the game stopped in frame 12:
+main.na:3:14: this thing was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+$ runtime-stopping named_gone 0
+the game stopped in frame 12:
+main.na:3:14: `boss` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+$ runtime-lanes
+0 wrong of 29685 found and 31195 kept
+exit 0

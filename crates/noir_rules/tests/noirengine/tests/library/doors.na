@@ -1,0 +1,43 @@
+noira 1
+# Rules for a component that only the engine has, for `library.py`. A door can't be 0 wide, which only the engine knows.
+# It also knows which names the actions of a `Move` can have.
+# A counter goes on where the usual numbers would lose the last digit, and one door shows it.
+component Clock turns=0
+
+on start
+  spawn
+    Clock
+  spawn
+    Position x=5
+    Door width=3
+  spawn
+    Door kind="iron" steps=2 color=#ff8000
+  spawn
+    Move up="" speed=60
+  spawn
+    Text
+    Counter value=16777214 end_at=1 label="visit "
+
+on tick
+  for visits in all Counter
+    if frame() == 4
+      visits.end_at = 16777220
+    add(visits, 1)
+    for door in all Door
+      if door.steps > 2
+        door.kind = visits.text
+  for clock in all Clock
+    clock.turns += 1
+    if clock.turns == 3
+      for mover in all Move
+        mover.speed += 5
+        mover.left = "west"
+    if clock.turns == 2
+      spawn
+        Door kind="glass" open=true
+  for door in all Door
+    door.width -= 0.5
+    door.steps += 1
+    if door.kind == "iron"
+      door.open = not door.open
+      door.kind = "rust"

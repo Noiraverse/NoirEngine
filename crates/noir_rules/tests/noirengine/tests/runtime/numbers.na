@@ -1,0 +1,43 @@
+noira 1
+# Prints what the runtime makes of many numbers. `tests/all/runtime.out` has what is right.
+use game_runtime
+use game_rows
+
+fn main()
+  let w = new_world([], 7, -1, [], [])
+  let hash = hash_start(w)
+  for i in 0..4000
+    let a = number_at(next_random(w))
+    let b = number_at(next_random(w))
+    # Every other one is of a size that games have, and some are whole.
+    if i % 2 == 0
+      a = between(w, -9.0, 9.0)
+      b = between(w, -99999.0, 99999.0)
+    if i % 8 == 0
+      a = floor_of(a)
+      b = floor_of(b)
+    if i % 11 == 0
+      a = [0.0, -0.0, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1.0, -1.0, 8388608.0, -8388607.5][i / 11 % 9]
+    if i % 13 == 0
+      b = [0.0, -0.0, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1.0, -1.0, 8388608.0, -8388607.5][i / 13 % 9]
+    let out = [shown(a), shown(b), shown(smaller_of(a, b)), shown(larger_of(a, b)), shown(sign_of(a)), shown(positive(a))]
+    for n in [floor_of(a), root(a), root(b), hypotenuse(a, b), clamped(a, b, -5.0, 5.0), clamped(a, 60.0, b, b)]
+      push(out, shown(n))
+    push(out, shown(between(w, a, b)))
+    push(out, shown(next_down(a)))
+    push(out, below(w, 1 + i))
+    hash = hash_number(hash_number(hash, a), b)
+    hash = hash_bool(hash_color(hash, shown(a)), a < b)
+    hash = hash_int8(hash_text(hash, text(i) + "é"), w.random)
+    let words: [text] = []
+    for n in out
+      push(words, text(n))
+    push(words, text(is_whole(a)))
+    push(words, text(boxes_touch(a, b, 9.0, 9.0, 1.0, 1.0, b, a)))
+    print(join(words, " ") + " " + hash_shown(hash))
+
+# Which NaN a sum gives differs between processors.
+fn shown(n: number) -> int
+  if n != n
+    return 2143289344
+  return bits(n)

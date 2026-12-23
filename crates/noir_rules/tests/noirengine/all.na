@@ -1,0 +1,466 @@
+noira 1
+# The tests of `noirengine`, the framework for games. They come from Noira, which had it before.
+#
+#   all GAMES FOLDER PART [--record]
+#
+# `tool.rs` in crates/noir_rules/src builds this and `games.na`, and starts GAMES in every part at once. What it builds
+# goes into FOLDER, which has to be new or empty. PART is one of the names in `main` below.
+#
+# Every test is a file such as `tests/all/playing.out`. It has a line `$ words` for each time that a program runs, then
+# everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the hash of it.
+# `--record` writes down what happens now instead of comparing, so look at every change it makes.
+#
+# The first word says what runs: `noira`, which is GAMES, or the path of a program that it built. A line `@ main.na`
+# writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
+# `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
+
+record Tests compiler="" folder="" write=false count=0 failed:[text]
+
+fn main()
+  let words = args()
+  let write = length(words) == 4 and words[3] == "--record"
+  if length(words) != 3 and not write
+    print_error("usage: all GAMES FOLDER PART [--record]")
+    exit(2)
+  make_folder(words[1])
+  let t = Tests(compiler=words[0], folder=words[1], write=write)
+  let part = words[2]
+  if part == "examples"
+    let games: [text] = []
+    for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
+      push(games, built(t, "examples/" + name + "/main.na", name))
+    for name in ["chase", "follow", "game", "hits", "spray"]
+      push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
+    compare(t, "tests/all/examples.out", games, "")
+  else if part == "broken"
+    test_broken(t)
+  else if part == "runtime"
+    test_runtime(t)
+  else if part == "plan"
+    test_plan(t)
+    test_components(t)
+  else if part == "library"
+    test_library(t)
+  else
+    compare(t, "tests/all/" + part + ".out", [], t.folder)
+  print(part + ": " + text(t.count - length(t.failed)) + " of " + text(t.count) + " passed")
+  if length(t.failed) > 0 or t.count == 0
+    exit(1)
+
+# Builds a file and says where the program is, or gives back "" when it can't be built.
+fn built(t: Tests, file: text, name: text) -> text
+  let program = t.folder + "/" + name + ".exe"
+  let said = t.folder + "/" + name + ".said"
+  let words = ["build", file, "--out", program]
+  let code = exit_code(start(t.compiler, words, "", said))
+  if code == 0
+    return program
+  t.count += 1
+  fail(t, "build " + file, "", read_file(said) + "exit " + text(code))
+  return ""
+
+# The runtime for games by itself, next to a program that calls it.
+fn test_runtime(t: Tests)
+  let programs: [text] = []
+  for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
+    let files = [name + ".na", "game_runtime.na", "math.na", "game_rows.na"]
+    let own = t.folder + "/" + name
+    make_folder(own)
+    write_file(own + "/" + files[0], read_file("tests/runtime/" + files[0]))
+    # What NoirEngine and the compiler share.
+    for file in slice(files, 1, 4)
+      write_file(own + "/" + file, read_file(environment("FILES") + "/" + file))
+    write_file(own + "/files.txt", join(files, "\n") + "\n")
+    let program = t.folder + "/runtime-" + name + ".exe"
+    let said = output_of(t, environment("NOIRA"), ["build", own + "/files.txt", "--runtime-functions", "--out", program], "", false)
+    check_that(t, "build " + name, said[length(said) - 1] == "exit 0", join(said, "\n"))
+    push(programs, program)
+  compare(t, "tests/all/runtime.out", programs, t.folder)
+
+# What is found out about the loops of a game, and how they run then. Somebody checked `plan.txt` by hand.
+fn test_plan(t: Tests)
+  let plan = join(output_of(t, t.compiler, ["game-plan", "tests/plan/main.na"], "", false), "\n")
+  let planned = "== tests/plan/main.na\n" + join(lines_of(read_file("tests/plan/plan.txt")), "\n") + "\nexit 0"
+  check_that(t, "the plan of a game's loops", plan == planned, plan)
+  for file in ["tests/plan/main.na", "examples/swarm/main.na", "benchmarks/rules/game/main.na"]
+    let speed = join(output_of(t, t.compiler, ["check", "--speed", file], "", false), "\n")
+    check_that(t, "how the loops of " + file + " run", length(split_at(read_file("tests/plan/speed.txt"), speed + "\n")) > 1, speed)
+
+# What a game declares, for an engine that has to know it before it loads the scene.
+fn test_components(t: Tests)
+  let said = join(output_of(t, t.compiler, ["components", "tests/components/main.na"], "", false), "\n")
+  let expected = read_file("tests/components/main.out") + "exit 0"
+  check_that(t, "the components of a game", said == expected, said)
+  let file = t.folder + "/components.na"
+  write_file(file, "noira 1\ncomponent Rock speed\n")
+  said = join(output_of(t, t.compiler, ["components", file], "", false), "\n")
+  check_that(t, "components with a mistake", said == file + ":2:21: expected `=`, but the line ends here.\nexit 1", said)
+
+# Rules as a library, in the small engines of `tests/library.py` and `tests/library.mjs`. They have to do the same as in a
+# program.
+fn test_library(t: Tests)
+  engine_names(t)
+  other_scenes(t)
+  let python = "python3"
+  if on_windows()
+    python = "python"
+  if is_command(t, python)
+    play_library(t, python, "tests/library.py", [])
+    own_components(t, python)
+  else
+    print("There is no Python here, so no library was loaded into it.")
+  if is_command(t, "node")
+    play_library(t, "node", "tests/library.mjs", ["--for", "web"])
+  else
+    print("There is no Node here, so nothing was tested for browsers.")
+
+# An engine with a component of its own gets every change to it, and can refuse one.
+fn own_components(t: Tests, python: text)
+  let balls = t.folder + "/balls.dll"
+  output_of(t, t.compiler, ["build", "tests/library/balls.na", "--out", balls, "--library", "--engine", "tests/library/balls-engine.na"], "", false)
+  let played = output_of(t, python, ["tests/library.py", balls, "6"], "", false)
+  check_that(t, "boxes that come from the engine", played[length(played) - 1] == "exit 0" and length(played) > 30, join(played, "\n"))
+  let library = t.folder + "/doors.dll"
+  let words = ["build", "tests/library/doors.na", "--out", library, "--library", "--engine", "tests/library/engine.na"]
+  output_of(t, t.compiler, words, "", false)
+  let got: [text] = []
+  for line in output_of(t, python, ["tests/library.py", library, "9"], "", false)
+    push(got, line)
+  let expected = lines_of(read_file("tests/library/doors.out"))
+  check_that(t, "a component that only the engine has", join(got, "\n") == join(expected, "\n"), join(got, "\n"))
+
+# Levels have things too, and a rule may use what only those have.
+fn other_scenes(t: Tests)
+  let file = "tests/library/coins.na"
+  let library = t.folder + "/coins.dll"
+  let note = "note: no tests/library/main.scene here, so no scene ids are known.\n"
+  let words = ["build", file, "--out", library, "--library"]
+  let without = join(output_of(t, t.compiler, words, "", false), "\n")
+  check_that(t, "a component that only a level has, without the level", without == note + file + ":12:12: a thing with `Coin` has no field `w`. Its fields are worth.\nexit 1", without)
+  push(words, "--scenes")
+  push(words, "tests/library/levels.scene")
+  let with_it = join(output_of(t, t.compiler, words, "", false), "\n")
+  check_that(t, "a component that only a level has", with_it == note + library + "\nexit 0", with_it)
+
+# Fields of the engine can have names that rules can't give to theirs, and a thing in a level isn't a name.
+fn engine_names(t: Tests)
+  let folder = t.folder + "/names"
+  make_folder(folder)
+  write_file(folder + "/engine.na", "noira 1\ncomponent Emitter on=true rate=5\ncomponent Size x=1\ncomponent Motor speed=3\n")
+  write_file(folder + "/main.scene", "noir-scene 1\n[fire]\nEmitter on=false\nSize x=2\nMotor\n")
+  write_file(folder + "/level.scene", "noir-scene 1\n[boulder]\nRock\nMotor\n")
+  let rock = "component Rock speed=1\non tick\n  for r in all Rock\n    r.speed += 1\n"
+  let fire = "on tick\n  fire.on = not fire.Emitter.on\n  fire.rate += 1\n  spawn\n    Emitter on=false\n"
+  refuses_rules(t, folder, false, fire, "")
+  refuses_rules(t, folder, false, "component Own on=true\n", ":2:15: `on` is a word Noira uses itself; pick another name.")
+  refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no field `x`. It has none.")
+  refuses_rules(t, folder, false, rock, "")
+  refuses_rules(t, folder, true, rock, ":5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.")
+  refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: there is no `boulder` here or in the scene")
+
+# Looks whether these rules can't be built and what is said then, or whether they can when `wrong` is empty.
+fn refuses_rules(t: Tests, folder: text, level: bool, rules: text, wrong: text)
+  write_file(folder + "/main.na", "noira 1\n" + rules)
+  let words = ["build", folder + "/main.na", "--out", folder + "/names.dll", "--library", "--engine", folder + "/engine.na"]
+  if level
+    push(words, "--scenes")
+    push(words, folder + "/level.scene")
+  let said = join(output_of(t, t.compiler, words, "", false), "\n")
+  let right = length(split_at(said, "exit 0")) > 1
+  if wrong != ""
+    right = length(split_at(said, "main.na" + wrong)) > 1
+  check_that(t, "names that the engine has: " + rules, right, said)
+
+fn play_library(t: Tests, program: text, engine: text, more: [text])
+  for name in ["main", "stops"]
+    let file = "tests/library/" + name + ".na"
+    let library = t.folder + "/rules-" + name + "-" + program + ".dll"
+    let words = ["build", file, "--out", library, "--library"]
+    for word in more
+      push(words, word)
+    output_of(t, t.compiler, words, "", false)
+    let replay = "tests/library/push.replay"
+    let expected: [text] = []
+    for line in output_of(t, built(t, file, "library-" + name), ["--replay", replay, "--hashes"], "", false)
+      if begins(line, "tests/library/")
+        push(expected, slice(line, length("tests/library/"), length(line)))
+      else if not begins(line, "the game stopped")
+        push(expected, line)
+    let got: [text] = []
+    let sounds = 0
+    for line in output_of(t, program, [engine, library, "150", replay], "", false)
+      if begins(line, "sound pop 0.5")
+        sounds += 1
+      else
+        push(got, line)
+    let same = length(got) > 15 and join(got, "\n") == join(expected, "\n") and (sounds > 0) == (name == "main")
+    check_that(t, file + " in " + engine, same, join(got, "\n"))
+
+# Windows has a `python` that only says where to get Python, so this has to start it.
+fn is_command(t: Tests, name: text) -> bool
+  let said = t.folder + "/said.txt"
+  if on_windows()
+    return exit_code(start("cmd", ["/c", name + " --version"], "", said)) == 0
+  return exit_code(start("sh", ["-c", name + " --version"], "", said)) == 0
+
+# Puts other words in the place of some in real files, or leaves them out.
+# `tests/all/broken.out` has the hash of everything that is said about 40 of them.
+fn test_broken(t: Tests)
+  let odd = ["\"", "$", "(", "]", from_bytes([9]), "\n", "é", "#", "0.1.2", "..", from_bytes([13, 10]), "-"]
+  let random = 1
+  let before = lines_of(read_file("tests/all/broken.out"))
+  let now: [text] = []
+  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
+    let folder = t.folder + "/broken/" + name
+    make_folder(folder)
+    let source = "examples/" + name + "/main.na"
+    write_file(folder + "/main.scene", read_file("examples/" + name + "/main.scene"))
+    let words = pieces_of(read_file(source))
+    let given = ["game-typed"]
+    for i in 0..400
+      random = random * 48271 % 2147483647
+      let at = random % length(words)
+      random = random * 48271 % 2147483647
+      let other = words[random % length(words)]
+      random = random * 48271 % 2147483647
+      if i % 3 == 1
+        other = odd[random % length(odd)]
+      if i % 3 == 2
+        other = ""
+      write_file(folder + "/" + text(i) + ".na", join(slice(words, 0, at), "") + other + join(slice(words, at + 1, length(words)), ""))
+      push(given, text(i) + ".na")
+      if i % 40 == 39
+        let got = output_of(t, t.compiler, given, folder, true)
+        push(now, name + " up to " + text(i) + ": " + got[0])
+        let right = got[1] == "exit 0" and (t.write or length(before) >= length(now) and before[length(now) - 1] == now[length(now) - 1])
+        check_that(t, "broken files: " + now[length(now) - 1], right, got[1])
+        given = ["game-typed"]
+  if t.write
+    write_file("tests/all/broken.out", join(now, "\n") + "\n")
+
+# Cut after each space, end of a line, bracket, dot and comma.
+fn pieces_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what)
+    let c = what[i]
+    if c == 32 or c == 10 or c == 40 or c == 44 or c == 46
+      push(out, slice(what, from, i + 1))
+      from = i + 1
+  return out
+
+fn compare(t: Tests, file: text, programs: [text], folder: text)
+  let lines = lines_of(read_file(file))
+  let recorded: [text] = []
+  let i = 0
+  while i < length(lines)
+    let line = lines[i]
+    let words = words_of(line)
+    i += 1
+    if begins(line, "@")
+      let content: [text] = []
+      push(recorded, line)
+      while i < length(lines) and begins(lines[i], "|")
+        push(recorded, lines[i])
+        push(content, slice(lines[i], 1, length(lines[i])) + "\n")
+        i += 1
+      let place = folder + "/" + words[1]
+      make_folder(slice(place, 0, last_slash(place)))
+      if length(words) > 2
+        content = changed(read_file(folder + "/" + words[2]), content)
+      write_file(place, join(content, ""))
+      continue
+    let expected: [text] = []
+    while i < length(lines) and not begins(lines[i], "$") and not begins(lines[i], "@")
+      push(expected, lines[i])
+      i += 1
+    push(recorded, line)
+    let program = ""
+    let first = 2
+    if length(programs) == 1
+      program = programs[0]
+      first = 1
+    else if length(programs) > 1
+      for other in programs
+        if other == t.folder + "/" + words[1] + ".exe"
+          program = other
+    else if words[1] == "noira"
+      program = t.compiler
+    else
+      program = folder + "/" + words[1]
+    let given: [text] = []
+    for j in first..length(words)
+      if words[j] == "ME"
+        push(given, path_from(program, folder))
+      else
+        push(given, words[j])
+    # When it couldn't be built, that has failed already.
+    if program == ""
+      continue
+    let got = output_of(t, program, given, folder, length(expected) > 0 and begins(expected[0], "lines "))
+    for part in got
+      push(recorded, part)
+    t.count += 1
+    if not t.write and join(got, "\n") != join(expected, "\n")
+      fail(t, file + " " + line, join(expected, "\n"), join(got, "\n"))
+  if t.write
+    write_file(file, join(recorded, "\n") + "\n")
+
+fn changed(base: text, changes: [text]) -> [text]
+  let out: [text] = []
+  let lines = lines_of(base)
+  let next = 0
+  for i in 0..length(lines) + 1
+    let kept = i < length(lines)
+    while next < length(changes) and number_in(changes[next]) == i + 1
+      let change = changes[next]
+      if change[0] == 45
+        kept = false
+      else
+        let from = 1
+        while change[from] != 32
+          from += 1
+        push(out, slice(change, from + 1, length(change)))
+      next += 1
+    if kept
+      push(out, lines[i] + "\n")
+  return out
+
+# In `-12` or `+12 x`.
+fn number_in(change: text) -> int
+  let n = 0
+  let i = 1
+  while change[i] >= 48 and change[i] <= 57
+    n = n * 10 + change[i] - 48
+    i += 1
+  return n
+
+fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) -> [text]
+  let said = t.folder + "/said.txt"
+  let code = exit_code(start(program, given, folder, said))
+  let out = lines_of(read_file(said))
+  let me = path_from(program, folder)
+  if has(given, me)
+    for i in 0..length(out)
+      out[i] = join(split_at(out[i], me), "ME")
+  if short
+    out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
+  push(out, "exit " + text(code))
+  return out
+
+# The path of a program from the folder that it is in.
+fn path_from(program: text, folder: text) -> text
+  if begins(program, folder + "/")
+    return "." + slice(program, length(folder), length(program))
+  return program
+
+fn last_slash(path: text) -> int
+  let end = length(path)
+  while end > 0 and path[end - 1] != 47
+    end -= 1
+  return end - 1
+
+fn make_folder(folder: text)
+  if exists(folder)
+    return
+  if on_windows()
+    run("cmd", ["/c", "mkdir", with_backslashes(folder)])
+  else
+    run("mkdir", ["-p", folder])
+
+fn on_windows() -> bool
+  # Linux has the first, and what loads every program on a Mac is the second.
+  return not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
+
+# `mkdir` on Windows takes what follows a / as an option.
+fn with_backslashes(path: text) -> text
+  let out: [int] = []
+  for i in 0..length(path)
+    let c = path[i]
+    if c == 47
+      c = 92
+    push(out, c)
+  return from_bytes(out)
+
+fn fail(t: Tests, name: text, expected: text, got: text)
+  push(t.failed, name)
+  print("FAILED " + name)
+  let a = lines_of(expected)
+  let b = lines_of(got)
+  let i = 0
+  while i < length(a) and i < length(b) and a[i] == b[i]
+    i += 1
+  if length(a) > 0
+    print("  line " + text(i + 1) + " should be: " + line_at(a, i))
+    print("  and is: " + line_at(b, i))
+  else
+    print(got)
+
+fn line_at(lines: [text], i: int) -> text
+  if i < length(lines)
+    return lines[i]
+  return "(nothing)"
+
+# Without the \r that Windows can put at the end of a line.
+fn lines_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) and i > from or i < length(what) and what[i] == 10
+      let to = i
+      if to > from and what[to - 1] == 13
+        to -= 1
+      push(out, slice(what, from, to))
+      from = i + 1
+  return out
+
+fn words_of(line: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(line) + 1
+    if i == length(line) or line[i] == 32
+      if i > from
+        push(out, slice(line, from, i))
+      from = i + 1
+  return out
+
+fn begins(what: text, start: text) -> bool
+  return length(what) >= length(start) and slice(what, 0, length(start)) == start
+
+# FNV-1a with 64 bits, as for the state of a game.
+fn hash_of(what: text) -> text
+  let hash = -3750763034362895 * 1000 - 579
+  for i in 0..length(what)
+    hash = (hash + what[i] - bit_and(hash, what[i]) * 2) * 1099511628211
+  let out: [int] = []
+  for i in 0..16
+    let digit = bit_and(shift_right(hash, 60 - i * 4), 15)
+    if digit > 9
+      digit += 39
+    push(out, 48 + digit)
+  return from_bytes(out)
+
+fn split_at(what: text, mark: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  let i = 0
+  while i + length(mark) <= length(what)
+    if what[i] == mark[0] and slice(what, i, i + length(mark)) == mark
+      push(out, slice(what, from, i))
+      i += length(mark)
+      from = i
+    else
+      i += 1
+  push(out, slice(what, from, length(what)))
+  return out
+
+fn has(list: [text], word: text) -> bool
+  for other in list
+    if other == word
+      return true
+  return false
+
+fn check_that(t: Tests, name: text, right: bool, said: text)
+  t.count += 1
+  if not right
+    fail(t, name, "", said)

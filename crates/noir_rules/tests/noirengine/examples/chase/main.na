@@ -1,0 +1,14 @@
+noira 1
+component Enemy speed=30
+
+on tick
+  for enemy in all Enemy
+    let dx = player.x - enemy.x
+    let dy = player.y - enemy.y
+    let far = sqrt(dx * dx + dy * dy)
+    if far > 4
+      enemy.vx = dx / far * enemy.speed
+      enemy.vy = dy / far * enemy.speed
+    else
+      enemy.vx = 0
+      enemy.vy = 0

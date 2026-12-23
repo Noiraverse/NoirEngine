@@ -1,0 +1,865 @@
+@ main.na
+|noira 1
+|use physics
+|use draw
+|use level
+|
+|record Body mass=9
+|
+|fn main()
+|  let world = physics.load("world.txt")
+|  print(load("map.txt") + " " + text(world.bodies[0].mass) + " " + text(Body().mass))
+|  let own: physics.Body = physics.Body(mass=5, next=physics.Body())
+|  own.next = none
+|  push(world.bodies, own)
+|  print(text(physics.weight(world)))
+|  print(draw.letters() + text(length(draw.shapes())))
+|  let maybe: physics.Body? = none
+|  if not maybe
+|    maybe = own
+|  if maybe
+|    print(text(maybe.mass))
+|  let physics = 4
+|  print(text(physics + 1))
+|  draw.fall(3)
+@ level.na
+|noira 1
+|use physics
+|fn load(file: text) -> text
+|  return "level " + file + text(physics.weight(physics.load("")))
+@ libraries/physics.na
+|noira 1
+|record Body mass=2 next:Body
+|record World bodies:[Body]
+|fn load(file: text) -> World
+|  let world = World()
+|  push(world.bodies, Body())
+|  return world
+|fn weight(world: World) -> int
+|  let sum = 0
+|  for b in world.bodies
+|    sum += b.mass
+|  return sum
+|fn unused() -> Body?
+|  return none
+@ libraries/draw/draw.na
+|noira 1
+|use pixel
+|use physics
+|fn letters() -> text
+|  return embed("letters.txt")
+|fn shapes() -> [int]
+|  return load(physics.weight(physics.load("")))
+|fn fall(at: int)
+|  drop(at)
+@ libraries/draw/pixel.na
+|noira 1
+|use draw
+|fn load(count: int) -> [int]
+|  let out: [int] = []
+|  for i in 0..count
+|    push(out, length(letters()))
+|  return out
+|fn drop(at: int)
+|  print(text([1, 2][at]))
+@ libraries/draw/letters.txt
+|abc
+@ libraries/wrong.na
+|noira 1
+|fn run()
+|  print("")
+|fn Big()
+|  print("")
+|record small a=1
+@ libraries/two.na
+|noira 1
+|use one
+|fn a()
+|  one.a()
+@ libraries/one.na
+|noira 1
+|use level
+|fn a()
+|  level.load("")
+@ physics.na
+|noira 1
+|fn load()
+|  print("")
+@ libraries/two/two.na
+|noira 1
+|fn a()
+|  print("")
+@ libraries/own/own.na
+|noira 1
+|use physics
+|fn a()
+|  print(weight() + embed("gone.txt"))
+@ libraries/own/physics.na
+|noira 1
+|fn weight() -> text
+|  return "own"
+@ bad.na
+|noira 1
+|use own
+|fn main()
+|  own.a()
+@ libraries/own/gone.txt
+|there
+@ game/main.na
+|noira 1
+|use patrol
+|use hud
+|use wind
+|
+|component Guard speed=20
+|
+|on start
+|  spawn
+|    Position x=5 y=5
+|    Velocity x=20 y=0
+|    Patrol
+|    Guard
+|
+|on tick
+|  for guard in all Patrol
+|    patrol.turn_at_edges(guard)
+|    if frame() == 100
+|      show_place(guard.x)
+|  let a = clamp(5)
+|  let b = wind.strength(300)
+|  if frame() == 120
+|    show(score, "b")
+|    wind.strength(-1)
+|
+|fn clamp(x)
+|  return x
+@ game/hud.na
+|noira 1
+|use wind
+|fn show_place(x)
+|  set(score, floor(x) + clamp(wind.strength(50)))
+@ game/main.scene
+|noir-scene 1
+|[score]
+|Position x=50 y=8
+|Text text="0"
+|Counter label="P "
+@ game/libraries/patrol/patrol.na
+|noira 1
+|use edges
+|component Patrol left=0 right=30
+|fn turn_at_edges(thing)
+|  if outside(thing)
+|    thing.vx = -thing.vx
+@ game/libraries/patrol/edges.na
+|noira 1
+|fn outside(thing)
+|  return thing.x > thing.right and thing.vx > 0 or thing.x < thing.left and thing.vx < 0
+@ game/libraries/wind.na
+|noira 1
+|fn strength(x)
+|  let list = [1, 2]
+|  if x < 0
+|    return list[5]
+|  return clamp(x, 0, 10)
+$ noira check game/main.na
+game/main.na: ok
+exit 0
+$ noira check --speed game/main.na
+game/main.na:16:3: one at a time, because of this line:
+  game/main.na:17:5: `patrol.turn_at_edges` is a function of this game, and those run for one thing at a time.
+game/main.na: ok
+exit 0
+$ noira components game/main.na
+file main.na
+file libraries/patrol/patrol.na
+file hud.na
+file libraries/wind.na
+file libraries/patrol/edges.na
+component Guard
+field speed number 1101004800
+component Patrol
+field left number 0
+field right number 1106247680
+exit 0
+$ noira run game/main.na --frames 110
+110 frames, hash 8e9646a45da14ad8
+score: P 31
+exit 0
+$ noira run game/main.na --frames 130
+the game stopped in frame 120:
+game/libraries/wind.na:5:17: this list has 2 items, counted from 0, and none at 5.
+exit 1
+@ game/bad.na
+|noira 1
+|use wind
+|use hud
+|on tick
+|  wind.stregth(1)
+|  hud.show_place(1)
+|  patrol.outside(score)
+|  let a = clmp(1)
+$ noira check game/bad.na
+game/bad.na:5:3: `wind` has no function `stregth`. Did you mean `strength`?
+game/bad.na:6:3: `hud` is a file of your own, so leave out the `hud.` here.
+game/bad.na:7:3: there is no library `patrol` here. Libraries need a `use` line.
+exit 1
+@ game/bad.na
+|noira 1
+|use patrol
+|on tick
+|  for a in all Patrol
+|    patrol.outside(a)
+|  score.move(1)
+$ noira check game/bad.na
+game/bad.na:5:5: `outside` is in another file of `patrol`, and only that library can use it.
+game/bad.na:6:3: there is no library `score` here. Libraries need a `use` line.
+exit 1
+@ game/bad.na
+|noira 1
+|use nothing
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/bad.na:2:5: can't use this file. can't read game/nothing.na, and there is none in `libraries` either
+exit 1
+@ game/bad.na
+|noira 1
+|use patrol
+|component Patrol a=1
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/libraries/patrol/patrol.na:3:1: there is already a component `Patrol`.
+game/libraries/patrol/edges.na:3:26: expected a number, but this is text.
+exit 1
+@ game/libraries/late.na
+|noira 1
+|on tick
+|  set(score, 1)
+|fn Big()
+|  help()
+|  show_place(1)
+|  let a = 1 +
+@ game/bad.na
+|noira 1
+|use late
+|use hud
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/libraries/late.na:2:1: only the game's first file can have `on tick`. Make this a function, and call it from there.
+game/libraries/late.na:7:14: expected a value, but the line ends here.
+exit 1
+@ game/libraries/late.na
+|noira 1
+|fn Big()
+|  help()
+|  show_place(1)
+$ noira check game/bad.na
+game/libraries/late.na:3:3: there is no function `help` in this library.
+game/libraries/late.na:4:3: there is no function `show_place` in this library.
+exit 1
+@ game/libraries/one.na
+|noira 1
+|use two
+|fn a()
+|  two.a()
+@ game/libraries/two.na
+|noira 1
+|use one
+|fn a()
+|  one.a()
+@ game/bad.na
+|noira 1
+|use one
+|on tick
+|  one.a()
+$ noira check game/bad.na
+game/libraries/one.na:2:5: `one` and `two` use each other. One of them has to work without the other.
+exit 1
+@ game/libraries/one.na
+|noira 1
+|fn a()
+|  two()
+|fn two()
+|  a()
+$ noira check game/bad.na
+game/libraries/one.na:5:3: `one.a` ends up calling itself here. Noira has no recursion; use a `for` loop.
+exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn abs(x: number) -> number
+|  if x < 0.0
+|    return -x
+|  return x
+|fn total(list: [number], twice: bool) -> number
+|  let sum = 0.0
+|  for x in list
+|    sum += abs(x)
+|  if twice
+|    return sum * 2.0
+|  return sum
+|fn name_of(a: text) -> text
+|  return a
+@ game/program.na
+|noira 2
+|use typed
+|fn main()
+|  print(text(typed.total([1.0, -2.0], true)))
+@ game/both.na
+|noira 1
+|use typed
+|on tick
+|  set(score, typed.total([1, -2], true))
+|  show(score, typed.name_of("n"))
+$ noira check game/both.na
+game/both.na: ok
+exit 0
+$ noira run game/both.na --frames 2
+2 frames, hash 54227a0f87b5367b
+score: n
+exit 0
+@ game/both.na
+|noira 2
+|use typed
+|on tick
+|  set(score, typed.total([1, -2], true))
+|  show(score, typed.name_of("n"))
+$ noira check game/both.na
+game/both.na: ok
+exit 0
+$ noira run game/both.na --frames 2
+2 frames, hash 54227a0f87b5367b
+score: n
+exit 0
+@ game/bad.na
+|noira 2
+|fn f(a: int)
+|  return a
+|fn g(a: [bool) -> bool
+|  return a
+|fn h(a) -> Guard
+|  return a
+|fn k(a) -
+|  return a
+|on tick
+|  h(1)
+$ noira check game/bad.na
+game/bad.na:4:14: expected `]`, not `)`.
+game/bad.na:6:12: a type here is `int`, `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.
+game/bad.na:8:10: expected `>`, but the line ends here.
+exit 1
+@ game/bad.na
+|noira 2
+|use typed
+|fn g(a: [bool]) -> bool
+|  return a
+|fn h(a) -> number
+|  a.x = 1
+|fn i(a: text)
+|  return a.x
+|on tick
+|  typed.abs(true)
+|  g([1])
+$ noira check game/bad.na
+game/bad.na:4:10: expected true or false, but this is a list of true and false.
+game/bad.na:5:1: `h` returns a value on some paths but can also end without one.
+game/bad.na:8:10: expected a thing, but this is text.
+game/bad.na:10:13: expected a number, but this is true or false.
+game/bad.na:11:5: expected a list of true and false, but this is a list of numbers.
+exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn second(take list: [number]) -> [number]
+|  let mine = copy(list)
+|  let all_of_it = take mine
+|  return all_of_it
+|fn sum(list: [number]) -> number
+|  let sum = 0.0
+|  for x in list
+|    sum += x
+|  return sum
+@ game/program.na
+|noira 2
+|use typed
+|fn main()
+|  print(text(typed.sum(typed.second([1.0, 2.0]))))
+@ game/both.na
+|noira 1
+|use typed
+|on tick
+|  let take = 1
+|  let copy = take
+|  set(score, typed.sum(typed.second([1, 2])) + copy)
+$ noira run game/both.na --frames 2
+2 frames, hash 97938ff8239e41bb
+score: P 4
+exit 0
+@ game/bad.na
+|noira 2
+|fn copy(a)
+|  return a
+|on tick
+|  let list = [[1]]
+|  for take a in list
+|    let b = 1
+|  let c = take list[0]
+|  let d = copy(1, 2)
+|  let e = take score.x
+|  let take = 2
+|  let f = take + copy(take)
+$ noira check game/bad.na
+game/bad.na:2:4: `copy` is a built-in function; pick another name.
+game/bad.na:6:7: `for take` empties the list, and lists never change in a game. Leave out `take`.
+game/bad.na:8:11: a game can only `take` a name. A field or an item would be empty after that, so leave out `take`.
+game/bad.na:9:11: `copy` takes 1 value, but this gives it 2.
+game/bad.na:10:11: a game can only `take` a name. A field or an item would be empty after that, so leave out `take`.
+exit 1
+@ game/bad.na
+|noira 1
+|on tick
+|  let a = copy([1])
+|  let b = take a
+$ noira check game/bad.na
+game/bad.na:4:16: expected the end of the line, not `a`.
+exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn far(x: number, y: number) -> number
+|  return max(hypot(x, y), floor(1.5)) + sin(min(x, 0.0))
+@ game/program.na
+|noira 2
+|use typed
+|# The library still means the one of Noira.
+|fn min(a: number, b: number) -> number
+|  return 1000.0
+|fn main()
+|  print(text(typed.far(3.0, 4.0)) + " " + text(min(1.0, 2.0)))
+@ game/both.na
+|noira 2
+|use typed
+|fn max(a, b)
+|  return 1000
+|on tick
+|  set(score, typed.far(3, 4))
+|  set(score, max(1, 2))
+$ noira run game/both.na --frames 1
+1 frame, hash 07b847e59255abc8
+score: P 1000
+exit 0
+@ game/libraries/typed.na
+|noira 2
+|fn far(x: number) -> number
+|  return min(x)
+@ names/main.na
+|noira 2
+|use patrol
+|component Patrol speed=2
+|on tick
+|  for g in all Patrol
+|    patrol.turn(g, score)
+|  patrol.follow(guard, player)
+|  add(score, patrol.sums(3))
+@ names/main.scene
+|noir-scene 1
+|[guard]
+|Position x=5 y=5
+|Velocity
+|Patrol
+|Text text=hi
+|[player]
+|Position x=50 y=5
+|[score]
+|Position x=1 y=1
+|Text text="0"
+|Counter
+|[orc]
+|Position x=1 y=1
+|[label]
+|Position x=1 y=1
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(guard, score)
+|  let guard_here = guard.x + 1
+|  guard.x = guard_here
+|  for player in all Patrol near guard within 50
+|    let other = player.speed
+|    if every(10) and other > 1
+|      let orc = spawn
+|        Position x=guard.x y=score.y
+|        Text text="new"
+|      show(orc, "x")
+|fn follow(guard, player)
+|  let label = "hi"
+|  guard.vx = player.x - guard.x
+|  label = "no"
+|  show(guard, label)
+|fn sums(n)
+|  let score = 0
+|  for guard in 0..n
+|    score += guard
+|  return score
+$ noira check --speed names/main.na
+names/main.na:5:3: one at a time, because of this line:
+  names/main.na:6:5: `patrol.turn` is a function of this game, and those run for one thing at a time.
+names/libraries/patrol.na:5:3: with a grid, one search for each round of the loop around it.
+names/main.na: ok
+exit 0
+$ noira run names/main.na --frames 60
+60 frames, hash 58de8eba8a0ca578
+guard: no
+score: 180
+exit 0
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(aa, ee)
+|  let aa_here = aa.x + 1
+|  aa.x = aa_here
+|  for bb in all Patrol near aa within 50
+|    let other = bb.speed
+|    if every(10) and other > 1
+|      let cc = spawn
+|        Position x=aa.x y=ee.y
+|        Text text="new"
+|      show(cc, "x")
+|fn follow(aa, bb)
+|  let dd = "hi"
+|  aa.vx = bb.x - aa.x
+|  dd = "no"
+|  show(aa, dd)
+|fn sums(n)
+|  let ee = 0
+|  for aa in 0..n
+|    ee += aa
+|  return ee
+$ noira run names/main.na --frames 60
+60 frames, hash 58de8eba8a0ca578
+guard: no
+score: 180
+exit 0
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(guard, score)
+|  set(score, 1)
+|  player.x = 1
+|  let a = scor.x
+|fn follow(guard, player)
+|  orc = 2
+|fn sums(n)
+|  return pi
+$ noira check names/main.na
+names/libraries/patrol.na:4:3: there is no `player` in this library. A game has to hand over what is in its scene.
+names/libraries/patrol.na:5:11: there is no `scor` in this library. A game has to hand over what is in its scene. Did you mean `score`?
+names/libraries/patrol.na:7:3: there is no `orc` yet. Write `let orc = ...` to make it.
+exit 1
+@ libraries/near.na
+|noira 2
+|fn half(n: int) -> int
+|  return n / 2
+@ calls.na
+|noira 2
+|export fn twice(n: int) -> int
+|  return n * 2
+|on tick
+|  twice(2)
+$ noira check calls.na
+calls.na:4:1: only games have this, and a file with `fn main()` or `export fn` is a program.
+exit 1
+@ calls.na
+|noira 2
+|export fn twice(n: int) -> int
+|  return n * 2
+|fn main()
+|  print(text(twice(4)))
+@ game.na
+|noira 2
+|use near
+|on tick
+|  near.half(2)
+@ libraries/near.na
+|noira 2
+|export fn half(n)
+|  return n / 2
+$ noira check game.na
+note: no main.scene here, so no scene ids are known.
+libraries/near.na:2:1: a line here starts with `component`, `on`, `fn` or `use`, not `export`.
+exit 1
+@ calls.na
+|noira 1
+|library "kernel32.dll"
+|  fn tick() -> int = "GetTickCount64"
+|export fn now() -> int
+|  return tick()
+@ ints/libraries/calc.na
+|noira 2
+|fn middle(items: [number]) -> number
+|  return items[length(items) / 2]
+|fn rest(a: int, b: int) -> int
+|  return a % b
+|fn share(a: int, b: int) -> int
+|  return a / b
+|fn sum_to(n: int) -> int
+|  let sum = 0
+|  for i in 0..n
+|    if i == 5
+|      continue
+|    sum += i * 2 - 1
+|    sum -= -i / 2
+|  return sum
+|fn mixed(a: int, b: number) -> number
+|  let c = number(a) / 2.0 + b
+|  c *= 1.5
+|  if a > 2 and not (b < 1.0)
+|    return c + number(a)
+|  return min(c, max(b, 4.0))
+|fn large(a: int) -> int
+|  let b = a * 1000000007
+|  b *= 1000000009
+|  b /= 3
+|  return b % 1000003
+|fn picked(items: [int], i: int) -> int
+|  let best = items[i]
+|  for n in items
+|    best = max(best, abs(n) - sign(n))
+|  return clamp(best, -9, 90)
+|fn is_even(n: int) -> bool
+|  return n % 2 == 0
+|fn twice(items: [int]) -> [int]
+|  return [items[0] * 2, items[1] * 2, -items[2]]
+|fn down(n: number) -> int
+|  return int(n) + int(floor(n))
+|fn nothing(n: int) -> int
+|  for i in n..0
+|    return 9
+|  return 0
+|fn huge() -> int
+|  return 5000000000
+@ ints/program.na
+|noira 2
+|use calc
+|fn main()
+|  let xs = [1.5, 2.5, 3.5]
+|  let ns = [4, -100, 7]
+|  print(text(calc.middle(xs)))
+|  print(text(calc.rest(-7, 3)))
+|  print(text(calc.share(-7, 2)))
+|  print(text(calc.sum_to(12)))
+|  print(text(calc.mixed(3, 1.25)))
+|  print(text(calc.mixed(1, 0.5)))
+|  print(text(calc.large(12345)))
+|  print(text(calc.picked(ns, 1)))
+|  print(text(calc.picked(calc.twice(ns), 2)))
+|  print(text(calc.is_even(6)))
+|  print(text(calc.down(-2.5)))
+|  print(text(calc.nothing(4)))
+|  print(text(calc.nothing(-1)))
+@ ints/main.scene
+|noir-scene 1
+|[out]
+|Text text="hi"
+|Counter value=0
+|[man]
+|Position x=5
+@ ints/game.na
+|noira 1
+|use calc
+|on tick
+|  let xs = [1.5, 2.5, 3.5]
+|  let ns = [4, -100, 7]
+|  if frame() == 0
+|    let ok = true
+|    if calc.middle(xs) != 2.5
+|      set(out, 1)
+|      ok = false
+|    if calc.rest(-7, 3) != -1
+|      set(out, 2)
+|      ok = false
+|    if calc.share(-7, 2) != -3
+|      set(out, 3)
+|      ok = false
+|    if calc.sum_to(12) != 139
+|      set(out, 4)
+|      ok = false
+|    if calc.mixed(3, 1.25) != 7.125
+|      set(out, 5)
+|      ok = false
+|    if calc.mixed(1, 0.5) != 1.5
+|      set(out, 6)
+|      ok = false
+|    if calc.large(12345) != 425767
+|      set(out, 7)
+|      ok = false
+|    if calc.picked(ns, 1) != 90
+|      set(out, 8)
+|      ok = false
+|    if calc.picked(calc.twice(ns), 2) != 90
+|      set(out, 9)
+|      ok = false
+|    if (calc.is_even(6)) != true
+|      set(out, 10)
+|      ok = false
+|    if calc.down(-2.5) != -5
+|      set(out, 11)
+|      ok = false
+|    if calc.nothing(4) != 0
+|      set(out, 12)
+|      ok = false
+|    if calc.nothing(-1) != 9
+|      set(out, 13)
+|      ok = false
+|    if ok
+|      set(out, 1000)
+|    if calc.huge() == 2147483647
+|      add(out, 1)
+|    add(out, int(2.75) / 4)
+$ noira run ints/game.na --frames 1
+1 frame, hash e238e72823d61679
+out: 1001.5
+exit 0
+@ ints/main.scene
+|noir-scene 1
+|[out]
+|Text text="hi"
+|Counter value=0
+|[man]
+|Bag
+|Position x=5
+@ ints/libraries/odd.na
+|noira 2
+|component Bag coins:whole=7 weight=2
+|fn spend(owner, by: int)
+|  owner.coins -= by
+|  owner.coins /= 2
+|fn halved(owner, by: number)
+|  let h = owner.coins / 2
+|  owner.weight = h
+|fn halved2(owner, by: number)
+|  owner.weight = number(owner.coins) / 2
+|  owner.coins = owner.coins * 3 + int(by)
+|  owner.coins *= 1.5
+|fn ring(owner, count: int, wide: number)
+|  for i in 0..count
+|    let b = spawn
+|      Bag coins=i * 10 weight=wide * i
+|      Position x=i * 5
+|    b.x += 1
+|fn total(by: number) -> int
+|  let sum = 0
+|  for b in all Bag
+|    sum += b.coins
+|    b.weight += by
+|  return sum
+|fn mean(items: [number]) -> number
+|  let n = 0.0
+|  n += 0.5
+|  return items[0]
+|fn most(items: [int]) -> number
+|  let xs = [1, 2.5, items[0]]
+|  return mean([1, 2]) + xs[1]
+|fn grid(at: number, items: [int]) -> int
+|  return items[int(at)]
+|fn plain(n) 
+|  return n * 2
+|fn both(n: int) -> int
+|  return int(plain(n)) + count(all Bag) + frame()
+@ ints/things.na
+|noira 1
+|use odd
+|component Info a=0 b=0 c=0 d=0 e=0 f=0 g=0
+|on tick
+|  odd.spend(man, 2)
+|  let i = spawn
+|    Info a=man.coins
+|  odd.halved(man, 2)
+|  i.b = man.weight
+|  odd.halved2(man, 2)
+|  i.c = man.coins
+|  i.d = man.weight
+|  odd.ring(man, 3, 2)
+|  i.e = odd.total(0.5)
+|  let list = [4, 5]
+|  i.f = odd.most(list) * 100 + odd.grid(1, list)
+|  i.g = odd.both(4)
+|  let coins = odd.total(1) / 8
+|  man.coins = odd.total(0)
+|  show(out, "hi")
+|  set(out, coins)
+|  let half = 3
+|  if every(3)
+|    odd.ring(man, half, 2)
+$ noira run ints/things.na --frames 1
+1 frame, hash e8d892ba792eba94
+out: 5.25
+exit 0
+$ noira check --speed ints/things.na
+ints/libraries/odd.na:21:3: one at a time, because this function uses ints.
+ints/things.na: ok
+exit 0
+@ ints/libraries/bad.na
+|noira 2
+|fn a(n: int) -> int
+|  return 5 / (n - n)
+|fn b(xs: [number], i: int) -> number
+|  return xs[i]
+@ ints/stops.na
+|noira 1
+|use bad
+|on tick
+|  let x = bad.a(3)
+$ noira run ints/stops.na --frames 1
+note: the scene also has Bag, which Noira doesn't run yet.
+the game stopped in frame 0:
+ints/libraries/bad.na:3:10: `/` between ints can't have 0 on its right side.
+exit 1
+@ ints/stops.na
+|noira 1
+|use bad
+|on tick
+|  let x = bad.b([1, 2], 7)
+$ noira run ints/stops.na --frames 1
+note: the scene also has Bag, which Noira doesn't run yet.
+the game stopped in frame 0:
+ints/libraries/bad.na:5:13: this list has 2 items, counted from 0, and none at 7.
+exit 1
+@ ints/stops.na
+|noira 1
+|use bad
+|on tick
+|  let x = bad.b([1, 2], -1)
+$ noira run ints/stops.na --frames 1
+note: the scene also has Bag, which Noira doesn't run yet.
+the game stopped in frame 0:
+ints/libraries/bad.na:5:13: this list has 2 items, counted from 0, and none at -1.
+exit 1
+@ ints/wrong.na
+|noira 2
+|component Bag coins:whole=7 weight=2
+|fn halved(owner, by: number)
+|  owner.weight = owner.coins / 2
+|fn mean(items: [number]) -> number
+|  let n = 0
+|  n += 0.5
+|  return items[0.0] + n
+|fn half(n: int) -> int
+|  return n * 0.5
+|fn long() -> int
+|  return 1234567890123456789
+|on tick
+|  half(true)
+$ noira check ints/wrong.na
+ints/wrong.na:4:18: this divides two ints, which drops the part after the dot. Write `number(...)` around one of them to keep it, or give this a name with `let` first.
+ints/wrong.na:7:8: `n` is an int, and this is a number. `int(...)` drops the part after the dot. If `n` should be a number, start it with one that has a dot, such as `0.0`.
+ints/wrong.na:8:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
+ints/wrong.na:10:10: expected an int, but this is a number. `int(...)` drops the part after the dot.
+ints/wrong.na:12:10: this is too large for an int.
+ints/wrong.na:14:8: expected a number, but this is true or false.
+exit 1
+@ ints/wrong.na
+|noira 1
+|use odd
+|on tick
+|  odd.grid(1, [1, 2.5])
+$ noira check ints/wrong.na
+ints/wrong.na:4:15: this list has to hold ints, and somewhere it gets a number.
+exit 1
