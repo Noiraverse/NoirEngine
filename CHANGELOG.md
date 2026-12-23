@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.198
+
+- The [roadmap](docs/roadmap.md) says that Noice, Noira's own graphics library, will later draw NoirEngine's games in 2D and 3D, and what has to hold before it replaces the Rust version.
+
 ## v0.0.197
 
 - `noir new NAME --noira` makes a game with its rules in Noira: a `main.scene` and a `main.na`. `noir run --scene NAME` plays it straight away, without a Rust build. Without `--noira`, `noir new` still makes a game in Rust.
