@@ -102,7 +102,8 @@ Options for run:
                           game left off (headless default 600;
                           in a window, close after N frames, else run until closed)
   --seed S                RNG seed, a non-negative integer (default 0)
-  --checkpoint-every N    Take a state hash every N frames (default 60)
+  --checkpoint-every N    Take a state hash every N frames (default 60; in a
+                          window only with this, --record or --replay)
   --replay FILE           Feed inputs from FILE and check its checkpoints.
                           Seed, frames and checkpoint spacing come from FILE.
   --record FILE           Save seed, inputs and checkpoints to FILE
@@ -719,12 +720,20 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         } else {
             opts.frames.map(|_| rec.frames)
         };
+        // Hashing a world with 100,000 things takes about as long as six frames, which would be a
+        // stutter in every second. So a window only does it for something that needs it.
+        let hashes = opts.headless
+            || opts.control.is_some()
+            || opts.record.is_some()
+            || opts.replay.is_some()
+            || opts.checkpoint_every.is_some()
+            || with.is_some();
         let mut game = Game::new(
             content,
             world,
             limit,
             &rec.inputs,
-            rec.checkpoint_every,
+            if hashes { rec.checkpoint_every } else { 0 },
             &rec.checkpoints,
             opts.headless && with.is_none(),
         );

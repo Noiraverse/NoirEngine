@@ -170,7 +170,8 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         };
         println!(
             "{}",
-            serde_json::json!({"event": "frame_stats", "frames": ms.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99), "seconds": ms.iter().sum::<f64>() / 1000.0,
+            serde_json::json!({"event": "frame_stats", "frames": ms.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99),
+                "slowest_ms": at(1.0), "seconds": ms.iter().sum::<f64>() / 1000.0,
                 "split_ms": app.split.map(|d| d.as_secs_f64() * 1000.0 / (gaps.len() + 60) as f64)})
         );
     }

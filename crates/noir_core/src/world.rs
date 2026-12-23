@@ -73,7 +73,8 @@ trait AnyStorage {
     fn name(&self) -> &'static str;
     fn type_name(&self) -> &'static str;
     fn clear(&mut self, slot: usize);
-    fn debug(&self, slot: usize) -> Option<String>;
+    /// Writes the component as `{:?}` does, if the entity in this slot has one.
+    fn debug(&self, slot: usize, before: &str, out: &mut String);
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
@@ -88,8 +89,12 @@ impl AnyStorage for Declared {
     fn clear(&mut self, slot: usize) {
         self.remove(slot);
     }
-    fn debug(&self, slot: usize) -> Option<String> {
-        self.debug_text(slot)
+    fn debug(&self, slot: usize, before: &str, out: &mut String) {
+        if crate::storage::has(self.has(), slot) {
+            out.push_str(before);
+            self.debug_text(slot, out);
+            out.push('\n');
+        }
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -109,8 +114,11 @@ impl<T: Component> AnyStorage for Storage<T> {
     fn clear(&mut self, slot: usize) {
         self.remove(slot);
     }
-    fn debug(&self, slot: usize) -> Option<String> {
-        self.get(slot).map(|v| format!("{v:?}"))
+    fn debug(&self, slot: usize, before: &str, out: &mut String) {
+        if let Some(v) = self.get(slot) {
+            out.push_str(before);
+            let _ = writeln!(out, "{v:?}");
+        }
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -697,11 +705,12 @@ impl World {
     /// byte-identical dumps.
     pub fn dump(&self) -> String {
         let mut out = String::new();
-        self.write_dump(&mut out);
+        self.write_dump(&mut out, |_| {});
         out
     }
 
-    fn write_dump(&self, out: &mut impl Write) {
+    /// Adds the dump to `out`, and calls `take` with that after each thing, so that it can empty it.
+    fn write_dump(&self, out: &mut String, mut take: impl FnMut(&mut String)) {
         let mut storages: Vec<&dyn AnyStorage> = self.storages.values().map(|s| &**s).collect();
         storages.extend(self.declared.iter().map(|d| d as &dyn AnyStorage));
         // The full type name breaks a tie between two components with one NAME (CORE-2).
@@ -711,31 +720,51 @@ impl World {
         // Two runs that drew different random numbers aren't the same state (CORE-7).
         let [state, inc] = self.rng.state();
         let _ = writeln!(out, "rng {state:016x} {inc:016x}");
+        let named: Vec<(String, &dyn AnyStorage)> = storages
+            .into_iter()
+            .map(|s| (format!("  {} ", s.name()), s))
+            .collect();
         for e in self.entities() {
             let _ = writeln!(out, "entity {e}");
-            for s in &storages {
-                if let Some(text) = s.debug(e.index as usize) {
-                    let _ = writeln!(out, "  {} {text}", s.name());
-                }
+            for (before, s) in &named {
+                s.debug(e.index as usize, before, out);
             }
+            take(out);
         }
     }
 
     /// 64-bit FNV-1a hash of [`World::dump`].
     pub fn state_hash(&self) -> u64 {
-        // Hashes the dump as it is written, without building the whole string.
-        struct Fnv(u64);
-        impl Write for Fnv {
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                for b in s.bytes() {
-                    self.0 = (self.0 ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
-                }
-                Ok(())
-            }
+        fn fnv(hash: u64, text: &str) -> u64 {
+            text.bytes().fold(hash, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
         }
-        let mut h = Fnv(0xcbf2_9ce4_8422_2325);
-        self.write_dump(&mut h);
-        h.0
+        const START: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut text = String::new();
+        // Hashing takes nearly as long as writing, so with many things another thread does it.
+        // Few aren't worth a thread, and a browser has none.
+        if self.len() < 2_000 || cfg!(target_family = "wasm") {
+            let mut hash = START;
+            self.write_dump(&mut text, |part| {
+                hash = fnv(hash, part);
+                part.clear();
+            });
+            return fnv(hash, &text);
+        }
+        std::thread::scope(|s| {
+            let (give, take) = std::sync::mpsc::sync_channel::<String>(4);
+            let hash = s.spawn(move || take.iter().fold(START, |h, part| fnv(h, &part)));
+            self.write_dump(&mut text, |part| {
+                if part.len() > 1 << 16 {
+                    let next = String::with_capacity(part.capacity());
+                    let _ = give.send(std::mem::replace(part, next));
+                }
+            });
+            let _ = give.send(text);
+            drop(give);
+            hash.join().expect("hashing can't fail")
+        })
     }
 
     #[inline]

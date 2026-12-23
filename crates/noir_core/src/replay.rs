@@ -227,14 +227,12 @@ pub struct Runner<'a> {
 }
 
 impl<'a> Runner<'a> {
-    /// # Panics
-    /// If `checkpoint_every` is 0.
+    /// With a `checkpoint_every` of 0 it takes no checkpoints.
     pub fn new(
         inputs: &'a [(u64, String)],
         checkpoint_every: u64,
         expected: &'a [(u64, u64)],
     ) -> Self {
-        assert!(checkpoint_every > 0, "checkpoint_every must be at least 1");
         Runner {
             inputs,
             next_input: 0,
@@ -283,7 +281,7 @@ impl<'a> Runner<'a> {
         world.set_actions(Vec::new());
 
         let done = world.frame();
-        if !done.is_multiple_of(self.checkpoint_every) {
+        if self.checkpoint_every == 0 || !done.is_multiple_of(self.checkpoint_every) {
             return Ok(());
         }
         let hash = world.state_hash();
@@ -311,8 +309,6 @@ impl<'a> Runner<'a> {
 /// mismatch. It also stops when the game inserts [`Quit`](crate::input::Quit).
 /// Returns the checkpoints taken.
 ///
-/// # Panics
-/// If `checkpoint_every` is 0.
 pub fn run(
     world: &mut World,
     schedule: &Schedule,
@@ -373,5 +369,17 @@ mod tests {
         let taken = run(&mut world, &schedule, 300, &[], 60, &[]).unwrap();
         assert_eq!(world.frame(), 101);
         assert_eq!(taken.len(), 1);
+    }
+
+    #[test]
+    fn a_window_plays_without_checkpoints() {
+        let mut runner = Runner::new(&[], 0, &[]);
+        let mut world = World::new(1);
+        for _ in 0..130 {
+            runner
+                .step(&mut world, &Schedule::new(), Vec::new())
+                .unwrap();
+        }
+        assert_eq!((world.frame(), runner.taken.len()), (130, 0));
     }
 }

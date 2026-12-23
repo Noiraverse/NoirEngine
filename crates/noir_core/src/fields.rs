@@ -5,7 +5,7 @@
 //! kept one column per field, so a loop over one field touches nothing else.
 
 use std::collections::BTreeSet;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -319,20 +319,16 @@ impl Declared {
     }
 
     /// The component as `derive(Debug)` would print it.
-    pub(crate) fn debug_text(&self, slot: usize) -> Option<String> {
-        if !has(&self.has, slot) {
-            return None;
+    pub(crate) fn debug_text(&self, slot: usize, out: &mut String) {
+        out.push_str(self.name);
+        let mut between = " { ";
+        for ((name, _), c) in self.schema.iter().zip(&self.columns) {
+            let _ = write!(out, "{between}{name}: {:?}", c.get(slot));
+            between = ", ";
         }
-        if self.columns.is_empty() {
-            return Some(self.name.into());
+        if !self.columns.is_empty() {
+            out.push_str(" }");
         }
-        let fields: Vec<String> = self
-            .schema
-            .iter()
-            .zip(&self.columns)
-            .map(|((name, _), c)| format!("{name}: {:?}", c.get(slot)))
-            .collect();
-        Some(format!("{} {{ {} }}", self.name, fields.join(", ")))
     }
 }
 

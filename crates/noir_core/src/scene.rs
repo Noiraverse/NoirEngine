@@ -23,7 +23,7 @@
 //! A [`Registry`] lists the components a file may use. It starts with the
 //! built-ins (`Position`, `Velocity`, `Sprite`); games register their own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::components::{Name, Position, Sprite, Text, Velocity};
@@ -1450,7 +1450,7 @@ impl Added {
             return Ok(());
         }
         let w = &self.scene.world;
-        let ids: std::collections::HashSet<&str> = w
+        let ids: HashSet<&str> = w
             .query::<Name>()
             .into_iter()
             .map(|(_, n)| n.0.as_str())
@@ -1518,7 +1518,7 @@ fn load_inner(
         window: WindowSettings::default(),
     };
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
-    let mut ids: Vec<String> = Vec::new();
+    let mut ids: HashSet<String> = HashSet::new();
     let mut header = false;
     // Components the current entity got from `include`, for overrides to merge into.
     let mut base: Prefab = Vec::new();
@@ -1574,10 +1574,9 @@ fn load_inner(
             if !valid_id(id) {
                 return Err(err(format!("id `{id}` may only use a-z, 0-9 and _.")));
             }
-            if ids.iter().any(|x| x == id) {
+            if !ids.insert(id.to_string()) {
                 return Err(err(format!("id `{id}` is used twice; ids must be unique.")));
             }
-            ids.push(id.to_string());
             let e = next(&mut saved, &mut scene.world)?;
             scene.world.insert(e, Name(id.to_string()));
             entities.push(e);
@@ -1921,7 +1920,7 @@ pub fn save_game(scene: &Scene, registry: &Registry) -> String {
             out += &format!("state {} {data}\n", s.name);
         }
     }
-    let mut used = std::collections::HashSet::new();
+    let mut used = HashSet::new();
     for e in w.entities() {
         match w.get::<Name>(e) {
             Some(Name(id)) if valid_id(id) && used.insert(id) => out += &format!("\n[{id}]\n"),

@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.256
+
+- A game in a window doesn't stutter once a second anymore. The engine took a hash of everything in every 60th frame, also when nobody asked for it, and with 20,000 sprites that took about 50 ms. Now a window only does it with `--record`, `--replay`, `--control`, `--checkpoint-every` or a game for two. Exported games had the same stutter.
+- The hash is the same as before and takes about 40% less time.
+- A scene file with 100,000 things opens in under a second instead of ten.
+- The numbers of `NOIR_BENCH_STATS` include the slowest frame, and the sprite test of the exam shows it. The test looks at the usual frame, so it never saw this stutter.
+
 ## v0.0.255
 
 - After `stop`, each `Timer` waits for the next round, in 2D and 3D. A game that brings in enemies with a timer went on with it after GAME OVER, and the lives fell below 0. A timer whose thing has an `Always` goes on, such as one that leaves the end screen by itself. In a scene without an `Again`, timers go on as before.

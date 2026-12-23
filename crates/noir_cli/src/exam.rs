@@ -967,6 +967,7 @@ fn sprites(_: &Ctx, _: &str) -> Outcome {
     };
     let schedule = sample::schedule();
     let mut best = 0;
+    let mut slowest = Duration::ZERO;
     let mut n = 1000;
     let slow = loop {
         let mut world = sample::world_with(1, n);
@@ -987,12 +988,17 @@ fn sprites(_: &Ctx, _: &str) -> Outcome {
             break Some((n, median));
         }
         best = n;
+        slowest = times[times.len() - 1];
         if n >= 1 << 20 {
             break None;
         }
         n *= 2;
     };
-    let mut metric = format!("{best} sprites at 60 fps on {}", o.gpu.adapter_name());
+    let mut metric = format!(
+        "{best} sprites at 60 fps on {}, slowest frame {:.1} ms",
+        o.gpu.adapter_name(),
+        slowest.as_secs_f64() * 1000.0
+    );
     if let Some((n, t)) = slow {
         metric += &format!(" ({n} took {:.1} ms a frame)", t.as_secs_f64() * 1000.0);
     }
