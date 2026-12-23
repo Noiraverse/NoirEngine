@@ -43,6 +43,21 @@ pub(crate) fn check(root: &Root) -> Result<(), String> {
             }
         }
     }
+    let targets = root.meshes.iter().flat_map(|m| &m.primitives);
+    for t in targets.flat_map(|p| p.targets.iter().flatten()) {
+        for i in [t.positions, t.normals].into_iter().flatten() {
+            uses.layout(i)?;
+        }
+    }
+    // The copies of a mesh, which the gltf crate knows nothing about.
+    for e in root.nodes.iter().filter_map(|n| n.extensions.as_ref()) {
+        let copies = e.others.get("EXT_mesh_gpu_instancing");
+        let attributes = copies.and_then(|e| e["attributes"].as_object());
+        for i in attributes.into_iter().flat_map(|a| a.values()) {
+            let i = i.as_u64().and_then(|i| u32::try_from(i).ok());
+            uses.layout(Index::new(i.unwrap_or(u32::MAX)))?;
+        }
+    }
     for i in root.skins.iter().filter_map(|s| s.inverse_bind_matrices) {
         uses.typed(i, &[Type::Mat4], &[C::F32])?;
     }

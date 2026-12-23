@@ -6,4 +6,5 @@
 - [The exam](exam.md): every check and its pass bar
 - [Checking the engine's code](testing.md): fuzzing, proofs and memory safety
 - [Engine comparison](engine-comparison.md), [feature tables](feature-comparison.md) and [what a game costs an agent](agent-cost.md)
+- [How the Khronos sample models look](gltf-models.md)
 - [Known issues](known-issues.md), the [roadmap](roadmap.md) and the [changelog](../CHANGELOG.md)

@@ -53,7 +53,8 @@ struct Globals {
 struct Material {
     // rgb: emitted light; w: how far the normal map bends the surface.
     emissive: vec4<f32>,
-    // x: how much the occlusion map counts; y: 1 with a normal map; z: 1 when unlit.
+    // x: how much the occlusion map counts; y: 1 with a normal map; z: 1 when unlit;
+    // w: a bit for each texture that is laid out by `uv2`, then one for glass.
     more: vec4<f32>,
 };
 @group(2) @binding(6) var<uniform> material: Material;
@@ -140,6 +141,7 @@ struct Out {
     @location(6) @interpolate(flat) cutoff: f32,
     // 1 where metallic and roughness are the mesh's own, so its map counts.
     @location(7) @interpolate(flat) own_mr: vec2<f32>,
+    @location(8) uv2: vec2<f32>,
 };
 
 fn tone(table: u32, byte: u32) -> f32 {
@@ -183,6 +185,7 @@ fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {
     out.mr = select(v.mr, pbr, pbr >= vec2<f32>(0.0));
     out.own_mr = select(vec2<f32>(1.0), vec2<f32>(0.0), pbr >= vec2<f32>(0.0));
     out.uv = v.uv;
+    out.uv2 = v.uv2;
     return out;
 }
 
@@ -229,16 +232,25 @@ fn bumped(n: vec3<f32>, world: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     return normalize(t / lengths.x * bend.x + b / lengths.y * bend.y + n * max(texel.z, 1e-3));
 }
 
+// Whether a pipeline draws materials that are glass or lie by `uv2`. The rest
+// skip the questions.
+override RARE: bool = false;
+
+// Where to sample the texture that has this bit in the material.
+fn place(v: Out, map: u32) -> vec2<f32> {
+    return select(v.uv, v.uv2, RARE && (u32(material.more.w) & map) != 0u);
+}
+
 @fragment
 fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let texel = textureSample(base_tex, map_sampler, v.uv);
-    let rough_metal = textureSample(rough_tex, map_sampler, v.uv).bg;
-    let glow = textureSample(emissive_tex, map_sampler, v.uv).rgb * material.emissive.rgb;
-    let open = mix(1.0, textureSample(occlusion_tex, map_sampler, v.uv).r, material.more.x);
+    let texel = textureSample(base_tex, map_sampler, place(v, 1u));
+    let rough_metal = textureSample(rough_tex, map_sampler, place(v, 2u)).bg;
+    let glow = textureSample(emissive_tex, map_sampler, place(v, 8u)).rgb * material.emissive.rgb;
+    let open = mix(1.0, textureSample(occlusion_tex, map_sampler, place(v, 16u)).r, material.more.x);
     let face = normalize(v.normal);
     var bent = face;
     if (material.more.y > 0.5) {
-        bent = bumped(face, v.world, v.uv);
+        bent = bumped(face, v.world, place(v, 4u));
     }
     var alpha = v.color.a;
     if (v.cutoff == 0.0) {
@@ -251,6 +263,10 @@ fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>
     let n = bent * side;
     let view = normalize(g.eye.xyz - v.world);
     let base = v.color.rgb * texel.rgb;
+    if (RARE && (u32(material.more.w) & 32u) != 0u) {
+        // Dark or deeply colored glass lets less through.
+        alpha = v.color.a * texel.a * (1.0 - (1.0 - v.alpha) * dot(base, vec3<f32>(1.0 / 3.0)));
+    }
     if (material.more.z > 0.5) {
         return vec4<f32>(base, alpha);
     }

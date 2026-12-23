@@ -113,8 +113,9 @@ pub(crate) struct Vertex {
     pub(crate) color: [f32; 4],
     /// Metallic and roughness, unless the instance sets its own.
     pub(crate) mr: [f32; 2],
-    /// Where the base color texture is sampled.
+    /// Where the textures are sampled: most of them, and those in [`Look::second`].
     pub(crate) uv: [f32; 2],
+    pub(crate) uv2: [f32; 2],
     /// Below 0: alpha is ignored. 0: it blends. Above: pixels under it are cut out.
     pub(crate) cutoff: f32,
 }
@@ -205,6 +206,8 @@ struct Kind {
     mirrored: bool,
     double_sided: bool,
     blend: bool,
+    /// See [`Look::rare`].
+    rare: bool,
     /// For the HDR target with 4x MSAA.
     hdr: bool,
 }
@@ -704,6 +707,8 @@ impl MeshPass {
         // Each instance's `casts`, in the order they're drawn.
         let mut casts: Vec<u8> = Vec::with_capacity(all.len());
         for run in &runs {
+            // All that stand still share the same joints.
+            let mut rest = None;
             let model = models.get(mesh(run.start)).copied().flatten();
             let skin = model
                 .and_then(|m| Some(&m.skin.as_ref()?.0))
@@ -716,7 +721,11 @@ impl MeshPass {
                     let base = palette.len() as u32;
                     match frame.poses.get(i.pose as usize) {
                         Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
-                        None => skin.rest_pose(&mut palette),
+                        None if rest.is_some() => return rest.unwrap_or(base),
+                        None => {
+                            skin.rest_pose(&mut palette);
+                            rest = Some(base);
+                        }
                     }
                     base
                 });
@@ -736,6 +745,7 @@ impl MeshPass {
             mirrored: i.mirrored(),
             double_sided: p.look.double_sided,
             blend,
+            rare: p.look.rare(),
             hdr,
         };
         // Solid parts draw first, in any order, since depth sorts them out.
@@ -1105,7 +1115,10 @@ fn mesh_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("RARE", f64::from(u8::from(kind.rare)))],
+                ..Default::default()
+            },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: kind.blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1161,8 +1174,8 @@ fn sky_pipeline(
     })
 }
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-    0 => Float32x3, 1 => Float32x3, 7 => Float32x4, 8 => Float32x2, 11 => Float32x2, 13 => Float32
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x3, 7 => Float32x4, 8 => Float32x2, 11 => Float32x2, 14 => Float32x2, 13 => Float32
 ];
 const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
@@ -1371,7 +1384,7 @@ fn texture_view(
 struct Material {
     /// Linear RGB, then how far the normal map bends the surface.
     emissive: [f32; 4],
-    /// Occlusion strength, then 1 for a normal map, then 1 for unlit.
+    /// Occlusion strength, then 1 for a normal map, then 1 for unlit, then a bit for each map on `uv2` and one for glass.
     more: [f32; 4],
 }
 
@@ -1394,7 +1407,10 @@ fn material_group(
                 look.occlusion,
                 flag(look.maps[NORMAL_MAP].is_some()),
                 flag(look.unlit),
-                0.0,
+                (0..5)
+                    .map(|i| flag(look.second[i]) * (1 << i) as f32)
+                    .sum::<f32>()
+                    + flag(look.glass) * 32.0,
             ],
         }),
         usage: wgpu::BufferUsages::UNIFORM,
@@ -1620,6 +1636,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         color: [1.0; 4],
                         mr: [0.0, 1.0],
                         uv: [0.0; 2],
+                        uv2: [0.0; 2],
                         cutoff: -1.0,
                     });
                 }
@@ -1634,6 +1651,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                     color: [1.0; 4],
                     mr: [0.0, 1.0],
                     uv: [0.0; 2],
+                    uv2: [0.0; 2],
                     cutoff: -1.0,
                 });
             }
@@ -1661,6 +1679,7 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
                         color: [1.0; 4],
                         mr: [0.0, 1.0],
                         uv: [0.0; 2],
+                        uv2: [0.0; 2],
                         cutoff: -1.0,
                     });
                 }

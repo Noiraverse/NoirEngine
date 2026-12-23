@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.249
+
+- All 157 of Khronos' glTF sample models open. 16 of them didn't, because they asked for an extension that only refines a surface or had an animation of something other than a moving part.
+- A model with moving parts but no skin plays its animations with a `Skeleton`, and a file can have several skins.
+- Glass is see-through. Copies of a mesh (`EXT_mesh_gpu_instancing`), hidden nodes, triangle strips and fans, WebP images, a second way to lay out textures, and the starting shape of morph targets work.
+- Models with many images load about twice as fast.
+- [A new page](docs/gltf-models.md) lists what doesn't look right yet.
+
 ## v0.0.248
 
 - F3 in a window opens a debug view: outlines of every collider in 2D and 3D, names, frames per second, and the systems that take the most time. `noir run --debug` starts with it.

@@ -11,7 +11,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## 3D drawing
 
 - See-through meshes that cross or surround each other can blend in the wrong order, and cut-out textures cast the shadow of their whole shape.
-- Only a glTF file's first skin is used.
 
 ## Physics and replays
 
@@ -26,6 +25,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Not built yet
 
+- Sheen, bending glass, morph animations and lights from glTF files, and files compressed with Draco, meshopt or KTX2 ([the full list](gltf-models.md))
 - Pathfinding in 3D, or around anything but solid tiles
 - Bounced light, and shadows from 2D lights
 - Online play for more than two players, with a view for each player, or on the web and Android ([what works](api-input.md#two-players-on-one-computer-or-two))

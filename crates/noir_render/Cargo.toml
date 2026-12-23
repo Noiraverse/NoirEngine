@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = "0.34"
-gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_pbrSpecularGlossiness", "extensions"] }
 png = "0.18"
 fontdue = "0.9"
 pollster = "1.0"
@@ -17,6 +17,7 @@ pollster = "1.0"
 wgpu = { version = "31.0", default-features = false, features = ["std", "dx12", "metal", "vulkan", "wgsl", "webgpu"] }
 noir_core = { path = "../noir_core" }
 zune-jpeg = "0.5.17"
+image-webp = "0.2.5"
 
 [target.'cfg(not(windows))'.dependencies]
 wgpu = { version = "31.0", features = ["gles"] }

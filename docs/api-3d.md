@@ -25,7 +25,7 @@ Mesh shape=cube color=#d06040
 
 ## Skinned animation
 
-A glTF model with a skin plays its animations when the entity also has a `Skeleton`:
+A glTF model plays its animations when the entity also has a `Skeleton`. That goes for a character with a skin and for a model with moving parts, such as a windmill:
 
 ```
 [hero]
@@ -38,7 +38,7 @@ Skeleton clip=walk speed=1 looping=true
 |---|---|---|
 | `Skeleton` | `clip`: the glTF animation's name, empty for the first one; `speed`: 1 is normal speed; `looping`: wrap around or hold the last frame; `time`: seconds into the clip, advanced each step | first clip, 1, true, 0 |
 
-A system can switch clips by changing `clip` and setting `time` back to 0. Joints follow translation, rotation and scale keys. Cubic-spline keys play as straight lines between their values, and only the file's first skin is used.
+A system can switch clips by changing `clip` and setting `time` back to 0. Joints follow translation, rotation and scale keys. Cubic-spline keys play as straight lines between their values.
 
 ## Materials
 
@@ -209,10 +209,10 @@ A game can also set `Camera3d` fields itself every frame.
 
 ## glTF models
 
-`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color times any vertex colors. A PNG or JPEG base color texture is sampled per pixel, with mipmaps and the wrap and filter modes the file asks for, so a low-poly model keeps its texture detail and pixel art stays sharp. A mesh without normals gets flat faces.
+`Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color times any vertex colors. A PNG, JPEG or WebP base color texture is sampled per pixel, with mipmaps and the wrap and filter modes the file asks for, so a low-poly model keeps its texture detail and pixel art stays sharp. A mesh without normals gets flat faces.
 
 Materials can be `doubleSided`, cut out by alpha (`MASK`) or see-through (`BLEND`). Cut-out parts still cast the shadow of their whole shape. In a file with a skin, a mesh without one follows its node, so a sword under a hand joint moves with the hand. Saving the model file while the game runs swaps it in; after editing a texture or `.bin` beside it, save the model too.
 
-The loader reads `KHR_texture_transform` and `KHR_mesh_quantization`. `KHR_materials_unlit` models show their colors without lighting, and `KHR_materials_emissive_strength` makes glowing parts brighter. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+The loader reads `KHR_texture_transform`, `KHR_mesh_quantization`, `KHR_node_visibility` and `EXT_mesh_gpu_instancing`. Glass (`KHR_materials_transmission`) is see-through and tinted by its color. `KHR_materials_unlit` models show their colors without lighting, and `KHR_materials_emissive_strength` makes glowing parts brighter. A file that requires a compression extension, such as Draco or meshopt, is an error naming the extension. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
 
-Normal, metallic-roughness, occlusion and emissive textures are used too. A glowing part doesn't light what's around it, but it blooms with `Post`. One of these textures that uses another UV set or texture transform than the base color is left out.
+Normal, metallic-roughness, occlusion and emissive textures are used too. A glowing part doesn't light what's around it, but it blooms with `Post`. They can lie on the mesh in two different ways (UV sets or texture transforms), and one that needs a third is left out. [The Khronos sample models](gltf-models.md) shows what else a file may have and how it looks here.

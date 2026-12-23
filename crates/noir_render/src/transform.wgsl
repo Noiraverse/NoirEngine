@@ -7,6 +7,7 @@ struct In {
     // Metallic and roughness from the mesh, and from the instance (below 0: use the mesh's).
     @location(8) mr: vec2<f32>,
     @location(11) uv: vec2<f32>,
+    @location(14) uv2: vec2<f32>,
     // glTF alpha mode: below 0 opaque, 0 blended, above 0 cut out below it.
     @location(13) cutoff: f32,
     @location(2) at: vec3<f32>,
