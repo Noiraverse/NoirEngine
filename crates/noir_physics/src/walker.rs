@@ -55,7 +55,7 @@ const GAP: f32 = 0.01;
 pub fn walk(world: &mut World) {
     let walkers = world.entities_with::<Walker>();
     let dt = noir_core::time::pace(world).dt;
-    if walkers.is_empty() || dt == 0.0 {
+    if walkers.is_empty() || dt == 0.0 || crate::arcade::frozen(world) {
         return;
     }
     // Before the first step there's no solver to ask what is in the way.

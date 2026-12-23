@@ -281,6 +281,10 @@ fn switch(world: &mut World, files: &SceneFiles, file: &str) {
             world.despawn(e);
         }
     }
+    // The lowest free slot comes first again, so that the new things have the order of the file.
+    // The focus in a menu goes by it, and what is drawn on top.
+    world.free_slots_in_order();
+    world.remove_resource::<crate::time::Over>();
     let kept: HashSet<String> = kept_names(world).into_iter().map(|(_, n)| n).collect();
     let live = std::mem::replace(world, World::new(0));
     let added = files
@@ -609,6 +613,21 @@ mod tests {
         let mut w = scene::load(FILES[0].1, &Registry::new(), 3).unwrap().world;
         w.insert_resource(SceneFiles::new(Registry::new(), read).actions(vec!["go".into()]));
         w
+    }
+
+    #[test]
+    fn things_of_a_level_keep_the_order_of_its_file() {
+        let mut w = game();
+        for _ in 0..3 {
+            change_scene(&mut w, "levels/two.scene").unwrap();
+            w.apply_deferred();
+            let text = files(&w).unwrap().text("levels/two.scene").unwrap();
+            let places: Vec<_> = (w.query::<Name>().iter())
+                .filter(|(_, n)| n.0 != "hero")
+                .filter_map(|(_, n)| text.find(&format!("[{}]", n.0)))
+                .collect();
+            assert!(places.len() > 1 && places.is_sorted(), "{text}: {places:?}");
+        }
     }
 
     #[test]

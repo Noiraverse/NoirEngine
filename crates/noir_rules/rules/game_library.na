@@ -221,6 +221,7 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
         push(about, "exact Counter " + name + " " + how_used(u))
   # Last, so that an engine without components of its own can leave it alone.
   line(w, "push(lists, address(w.changes))")
+  line(w, "push(lists, address(w.over))")
   line(w, "store(table + 48, load(address(lists) + 16))")
   line(w, "store(table + 56, address(" + quoted(join(about, "\n")) + "))")
   open_function(w, "main()")

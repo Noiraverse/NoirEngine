@@ -15,8 +15,9 @@ use noir_core::input::Input;
 use noir_core::levels;
 use noir_core::scene::{ByName, Registry, find};
 use noir_core::storage::Rows;
+use noir_core::time::Over;
 use noir_core::{Amount, Component, Entity, Rng, Slots, World};
-use noir_physics::arcade::{Again, Clamp, Counter};
+use noir_physics::arcade::{self, Again, Clamp, Counter};
 use noir_physics::touches::Touches;
 
 use crate::{Event, system};
@@ -288,6 +289,8 @@ pub(crate) struct Library {
     fixed: [*mut List; 7],
     /// What the rules did to components that only the engine knows.
     changes: *mut List,
+    /// One number: 1 while the game is over.
+    over: *mut List,
     parts: Vec<Shared>,
     fields: Vec<Field>,
     /// The first of every two fields that are x and y of a `Position` or `Velocity`, used in the same way.
@@ -645,6 +648,7 @@ impl Library {
             _stack: stack,
             fixed,
             changes: lists.next().unwrap(),
+            over: lists.next().unwrap(),
             parts,
             pairs,
             fields,
@@ -942,6 +946,8 @@ impl Library {
         }
         lend(held, &mut down);
         lend(pressed, &mut new);
+        let mut over = vec![u64::from(arcade::over(world))];
+        lend(self.over, &mut over);
         let [state, step] = world.rng.state();
         self.table.frame = world.frame() as i64;
         self.table.random = state;
@@ -989,6 +995,17 @@ impl Library {
                 change
                     .make(world, e)
                     .expect("it was fine on a thing just like it");
+            }
+        }
+        if result.is_ok() {
+            match over[0] {
+                0 => drop(world.remove_resource::<Over>()),
+                // `stop` was called, now or again.
+                2 => {
+                    world.insert_resource(Over);
+                    noir_physics::space3d::halt(world);
+                }
+                _ => {}
             }
         }
         drop(texts);

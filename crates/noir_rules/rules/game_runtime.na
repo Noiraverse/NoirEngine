@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -29,6 +29,8 @@ fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) 
     push(w.squares, Squares(sizes=[0, 0, 0]))
   # 2 / pi in digits of 24 bits.
   w.circle = two_over_pi()
+  # 0 while the game is on, 1 when it's over, and 2 when it was stopped in this event.
+  w.over = [0]
   return w
 
 # Bits.
@@ -1350,6 +1352,9 @@ fn again_ticks(ticks: number, delay: number, asked: bool) -> number
   return next
 
 # What the player does.
+
+fn is_over(w: World) -> bool
+  return w.over[0] > 0
 
 fn is_held(w: World, action: text) -> bool
   return in_texts(w.held, action)

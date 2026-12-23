@@ -443,6 +443,11 @@ impl World {
         self.frame += 1;
     }
 
+    /// Makes new entities take the lowest free indices first.
+    pub(crate) fn free_slots_in_order(&mut self) {
+        self.slots.free.sort_unstable_by(|a, b| b.cmp(a));
+    }
+
     /// Creates an entity, reusing the most recently freed index if any.
     pub fn spawn(&mut self) -> Entity {
         let Slots { ids, free } = &mut self.slots;

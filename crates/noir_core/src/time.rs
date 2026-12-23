@@ -54,6 +54,22 @@ crate::scene_component! {
     pub struct Always {}
 }
 
+/// The game is over: a resource that is there from `stop` until the player asks for another round
+/// or another level starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Over;
+
+/// For save games.
+pub(crate) fn save_over(world: &World) -> Option<String> {
+    world.resource::<Over>().map(|_| "1".into())
+}
+
+/// Reads what [`save_over`] wrote.
+pub(crate) fn load_over(world: &mut World, _: &str) -> Result<(), String> {
+    world.insert_resource(Over);
+    Ok(())
+}
+
 /// How much time passes in one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pace {

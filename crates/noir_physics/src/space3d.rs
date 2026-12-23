@@ -329,11 +329,29 @@ fn ended_by_removal(p: &Physics3d, gone: &[Entity]) -> Vec<Contact> {
     out
 }
 
+/// Takes the speed from every 3D body and [`crate::walker::Walker`].
+pub fn halt(world: &mut World) {
+    for e in world.entities_with::<Velocity3d>() {
+        world.insert(e, Velocity3d::default());
+    }
+    for e in world.entities_with::<crate::walker::Walker>() {
+        if let Some(w) = world.get_mut::<crate::walker::Walker>(e) {
+            (w.vy, w.wish) = (0.0, 0);
+        }
+    }
+    if let Some(p) = world.resource_mut::<Physics3d>() {
+        for (_, b) in p.world.bodies.iter_mut().filter(|(_, b)| b.is_dynamic()) {
+            b.set_linvel(Vector::ZERO, false);
+            b.set_angvel(Vector::ZERO, false);
+        }
+    }
+}
+
 /// The 3D physics system. Run it after [`crate::step`], whose [`Contacts`]
 /// it adds to.
 pub fn step(world: &mut World) {
     let dt = noir_core::time::pace(world).dt;
-    if dt == 0.0 {
+    if dt == 0.0 || crate::arcade::frozen(world) {
         return;
     }
     let ever = world.knows::<Body>() && world.knows::<Collider3d>();

@@ -116,8 +116,9 @@ spawn
 | `pressed("fire")` | Whether the player pressed it in this frame |
 | `add(score, n)`, `set(score, n)` | Changes the `Counter` of a thing and its text, and gives the new value |
 | `show(banner, "READY")` | Changes the `Text` of a thing |
-| `stop(banner, "GAME OVER")` | Shows that text and stops everything that moves |
-| `play_again()` | Call it in every frame after the end. True once the player asks for another round, which needs a thing with `Again` |
+| `stop(banner, "GAME OVER")` | The game is over: shows that text and stops everything that moves. In 3D, bodies and a `Walker` stay where they are until the next round |
+| `over()` | True from `stop` until `play_again()` is true or another level starts |
+| `play_again()` | Ask it in every frame after the end, as in `if over() and play_again()`. True once the player wants another round, which needs a thing with `Again` |
 | `play("coin", 0.4)` | Plays a sound at that volume. `play("hit", 0.4, random(0.9, 1.1))` also gives it a pitch, so that no two hits sound the same: 1 is as recorded, 2 twice as fast and high, and 0.5 half |
 
 `pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `match` and `while` can't be names, because they may get a meaning later.

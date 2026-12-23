@@ -2169,6 +2169,69 @@ on tick
     }
 
     #[test]
+    fn a_3d_game_that_is_over_stands_still_until_the_next_round() {
+        let world = "gravity 0 -9\nbind fire Space\nbind up W\n[cam]\nCamera3d x=0 y=5 z=20\n[floor]\nTransform y=-1\n\
+             Body kind=fixed\nCollider3d w=40 h=2 d=40\n[me]\nTransform y=1 x=5\nBody kind=kinematic\n\
+             Collider3d shape=capsule r=0.3 h=1.6\nWalker\n[ball]\nTransform y=6\nBody\nCollider3d shape=ball r=0.5\n\
+             Velocity3d x=3\n[plain]\nTransform y=9 x=-6\nBody\nCollider3d\n[banner]\nPosition\nText text=\"\"\n";
+        let rules = "component Seen over=false rounds=0\non tick\n  banner.Seen.over = over()\n  if frame() == 20\n    \
+             stop(banner, \"GAME OVER\")\n    banner.Seen.over = over()\n  if over() and play_again()\n    \
+             banner.Seen.rounds += 1\n    banner.Seen.over = over()\n    ball.Velocity3d.x = -3\n";
+        for again in [true, false] {
+            let more = if again {
+                "Seen\n[again]\nPosition\nText text=\"\"\nAgain wait=5\n"
+            } else {
+                "Seen\n[again]\nPosition\nText text=\"\"\n"
+            };
+            let rules = if again {
+                rules.to_string()
+            } else {
+                rules.replace("over() and play_again()", "false")
+            };
+            let (dir, mut g) = noira(&format!("over_{again}"), &format!("{world}{more}"), &rules);
+            let state = |g: &Game| {
+                let at = |id| {
+                    let e = noir_core::scene::find(&g.world, id).unwrap();
+                    let t = g.world.get::<noir_core::space::Transform>(e).unwrap();
+                    [t.x, t.y, t.z]
+                };
+                [at("me"), at("ball"), at("plain")]
+            };
+            g.button("W", true);
+            for _ in 0..20 {
+                assert!(g.step());
+            }
+            let before = state(&g);
+            assert!(!noir_physics::arcade::over(&g.world));
+            for _ in 0..30 {
+                assert!(g.step());
+            }
+            assert!(noir_physics::arcade::over(&g.world));
+            assert_eq!(noir_rules::error(&g.world), None);
+            let after = state(&g);
+            if !again {
+                // Nothing would start it again, so it only lost its speed.
+                assert!(after[1][1] < before[1][1] && (after[1][0] - before[1][0]).abs() < 0.1);
+                std::fs::remove_dir_all(dir).unwrap();
+                continue;
+            }
+            assert_eq!(after, before);
+            g.button("Space", true);
+            for _ in 0..30 {
+                assert!(g.step());
+            }
+            assert!(!noir_physics::arcade::over(&g.world));
+            let later = state(&g);
+            assert!(later[0][2] < after[0][2] - 1.0, "it walks: {later:?}");
+            assert!(
+                later[1][0] < after[1][0] - 1.0 && later[2][1] < after[2][1],
+                "{later:?}"
+            );
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn a_noira_game_goes_on_through_edits_and_mistakes() {
         let scene = "[a]\nPosition\n[score]\nText text=\"\"\nCounter\n";
         let rules = "component Walk step=1\non start\n  spawn\n    Walk\non tick\n  for w in all Walk\n    a.x += w.step\n  add(score, 1)\n";

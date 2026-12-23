@@ -21,6 +21,7 @@ use noir_core::components::{Position, Text, Velocity};
 use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
+use noir_core::time::Over;
 use noir_core::{Amount, Component, Entity, World, scene_component};
 
 use crate::{Body, BodyKind, Collider, Contacts, Shape};
@@ -360,12 +361,26 @@ pub fn count(world: &mut World, id: &str, n: impl Into<Amount>) -> Option<f32> {
 }
 
 /// Game over: stops everything that moves and shows `text` on the entity
-/// with scene id `banner`.
+/// with scene id `banner`. In a scene with an [`Again`], 3D bodies and
+/// walkers then stay where they are until [`play_again`] is true.
 pub fn stop(world: &mut World, banner: &str, text: &str) {
     for e in world.entities_with::<Velocity>() {
         world.insert(e, Velocity { x: 0.0, y: 0.0 });
     }
     noir_core::scene::set_text(world, banner, text);
+    world.insert_resource(Over);
+    crate::space3d::halt(world);
+}
+
+/// Whether the game is over: true from [`stop`] until [`play_again`] is true
+/// or another level starts.
+pub fn over(world: &World) -> bool {
+    world.resource::<Over>().is_some()
+}
+
+/// Whether 3D stands still because the game is over. Without an [`Again`], nothing would start it again.
+pub(crate) fn frozen(world: &World) -> bool {
+    over(world) && !world.entities_with::<Again>().is_empty()
 }
 
 /// Call it every frame while the game is over. Returns true on the frame the
@@ -383,6 +398,9 @@ pub fn play_again(world: &mut World) -> bool {
         && world
             .resource::<Input>()
             .is_some_and(|i| a.action.split_whitespace().any(|name| i.pressed(name)));
+    if asked {
+        world.remove_resource::<Over>();
+    }
     a.ticks = if asked { 0 } else { (a.ticks + 1).min(a.wait) };
     let text = if a.ticks >= a.wait { &a.text } else { "" };
     if let Some(t) = world.get_mut::<Text>(e) {

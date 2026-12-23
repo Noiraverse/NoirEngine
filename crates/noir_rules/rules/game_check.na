@@ -80,7 +80,7 @@ fn game_builtins() -> [Builtin]
   let out: [Builtin] = []
   for f in ["abs:n:n", "add:en:n", "clear:l:-", "cos:n:n", "count:l:w", "destroy:e:-", "every:n:b", "floor:n:n", "frame::w"]
     push(out, builtin(f))
-  for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b"]
+  for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "over::b", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b"]
     push(out, builtin(f))
   for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))

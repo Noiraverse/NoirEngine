@@ -955,6 +955,7 @@ impl Registry {
                 crate::levels::save_current,
                 crate::levels::load_current,
             )
+            .register_state("over", crate::time::save_over, crate::time::load_over)
             .engine_ends_here();
         r
     }

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.254
+
+- `over()` tells rules whether the game is over: from `stop` until `play_again()` is true. So `if over() and play_again()` is all a game needs, without a value of its own. In Rust it's `arcade::over(world)`.
+- `stop` works in 3D. Bodies and a `Walker` stay where they are until the player asks for another round. Before, balls rolled on after the end and the player could walk off the floor.
+- A level that starts a second time has its things in the order of the file again. The focus of a menu went to the last button after coming back to it, so Enter could press START OVER instead of PLAY. Recordings of games with levels don't match anymore after the first change of level, so make them again. They still reach their goals.
+
 ## v0.0.253
 
 - Models that were made to do harm open or fail at once. One with 200,000 nodes inside each other hung the game, and a small `.glb` that names its data thousands of times filled the memory.

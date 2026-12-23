@@ -610,6 +610,7 @@ fn write_known(w: GameWriter)
   line(w, "g.c3_text[row_of(w, l, c, thing, 3)] = what")
   open_function(w, "stop_all(w: World, g: Game, l: int, c: int, thing: int, what: text)")
   line(w, "show_text(w, g, l, c, thing, what)")
+  line(w, "w.over[0] = 2")
   open_block(w, "for row in 0.." + count_code(w))
   open_block(w, "if w.has[1][row]")
   line(w, "g.c1_x[row] = 0.0")
@@ -656,6 +657,9 @@ fn write_known(w: GameWriter)
   open_rows(w)
   open_block(w, "if w.has[5][row]")
   line(w, "let asked = g.c5_ticks[row] >= g.c5_wait[row] and one_pressed(w, g.c5_action[row])")
+  open_block(w, "if asked")
+  line(w, "w.over[0] = 0")
+  w.indent -= 1
   line(w, "g.c5_ticks[row] = again_ticks(g.c5_ticks[row], g.c5_wait[row], asked)")
   open_block(w, "if w.has[3][row]")
   line(w, "g.c3_text[row] = \"\"")
@@ -1725,7 +1729,7 @@ fn kind_of_value(w: GameWriter, e: Expr) -> GameType
       return plain_type("text")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
       return plain_type("whole")
-    if is_in(["every", "held", "overlap", "play_again", "pressed"], e.name)
+    if is_in(["every", "held", "over", "overlap", "play_again", "pressed"], e.name)
       return plain_type("bool")
     return plain_type("number")
   if is_in(["neg", "+", "-", "*", "//", "%"], kind) and is_whole_math(w, e.args)
@@ -2010,6 +2014,8 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "play_pitched(w" + rest
   if name == "play"
     return "play_sound(w" + rest
+  if name == "over"
+    return "is_over(w)"
   if name == "play_again"
     return "ask_again(w, g)"
   if (name == "abs" or name == "sign") and is_int_math(w, e.args)
