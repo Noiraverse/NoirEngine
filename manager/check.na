@@ -1,4 +1,4 @@
-noira 1
+noira 2
 # Works the project manager in a hidden window as a person would, with events that go through SDL3, and says what came of
 # it. `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
 use desk
@@ -15,11 +15,11 @@ record Check failed=0 done=0
 fn main()
   let data = args()[0]
   let games = args()[1]
-  let window = open_window("NoirEngine", 640, 400, 8)
+  let window = noice.open_window("NoirEngine", 640, 400, 8)
   let m = load_manager(data, args()[2], "0.0.0")
   let font = manager_shapes()
-  let ui = Ui(follow=false)
-  let input = Input(x=-1.0, y=-1.0)
+  let ui = noice.Ui(follow=false)
+  let input = noice.Input(x=-1.0, y=-1.0)
   let t = Check()
   same(t, "an empty list", text(length(m.projects)), "0")
   steps(window, m, font, ui, input)
@@ -106,6 +106,32 @@ fn main()
   same(t, "a click on the third game", m.projects[m.chosen].name, "swarm")
   picture(window, m, font, ui, input, data + "list.bmp")
 
+  # Typing in the list searches it. The arrow down goes back to the list.
+  type_text(window, "FLXP")
+  steps(window, m, font, ui, input)
+  key(window, 80, 0)
+  key(window, 42, 0)
+  steps(window, m, font, ui, input)
+  same(t, "a search with a typing mistake taken out", m.search + " " + m.projects[m.chosen].name, "FLP swarm")
+  picture(window, m, font, ui, input, data + "nothing.bmp")
+  type_text(window, "A")
+  key(window, 77, 0)
+  type_text(window, "p")
+  key(window, 81, 0)
+  steps(window, m, font, ui, input)
+  same(t, "a search", m.search + " " + m.projects[m.chosen].name + " " + text(ui.focus), "FLAPp flappy 1")
+  picture(window, m, font, ui, input, data + "search.bmp")
+  key(window, 41, 0)
+  steps(window, m, font, ui, input)
+  same(t, "Escape shows all", text(length(rows_of(m))), "6")
+  mouse(window, 1025, 300.0, 53.0)
+  steps(window, m, font, ui, input)
+  same(t, "a click on the order", text(m.by_name) + " " + m.projects[rows_of(m)[0]].name, "true broken")
+  picture(window, m, font, ui, input, data + "by-name.bmp")
+  mouse(window, 1025, 300.0, 53.0)
+  mouse(window, 1025, 200.0, 220.0)
+  steps(window, m, font, ui, input)
+
   mouse(window, 1025, 560.0, 180.0)
   steps(window, m, font, ui, input)
   same(t, "Remove", names(m), "maze_2 broken flappy old_maze một thư mục có tên rất dài để xem nó vừa không")
@@ -130,53 +156,53 @@ fn names(m: Manager) -> text
   return join(out, " ")
 
 # Enough turns for all that waits, because each key gets its own.
-fn steps(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input)
+fn steps(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui, input: noice.Input)
   for i in 0..12
     if not turn(window, m, font, ui, input, 1)
       exit(1)
 
-fn until_done(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input, what: text)
+fn until_done(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui, input: noice.Input, what: text)
   steps(window, m, font, ui, input)
   while busy(m, what)
     steps(window, m, font, ui, input)
   steps(window, m, font, ui, input)
 
-fn picture(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input, file: text)
+fn picture(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui, input: noice.Input, file: text)
   draw(window, m, font, ui, input)
   let from = sdl_render_read_pixels(window.renderer, 0)
-  must(from != 0)
-  must(sdl_save_bmp(from, file))
+  noice.must(from != 0)
+  noice.must(sdl_save_bmp(from, file))
 
-fn new_event(window: Window, kind: int) -> bytes
+fn new_event(window: noice.Window, kind: int) -> bytes
   let e = bytes(128)
   put_int32(e, 0, kind)
   put_int32(e, 16, sdl_get_window_id(window.handle))
   return e
 
 # In the size that the program draws in. The button comes up again right after it went down.
-fn mouse(window: Window, kind: int, x: number, y: number)
+fn mouse(window: noice.Window, kind: int, x: number, y: number)
   for what in [kind, kind + 1]
     let e = new_event(window, what)
     put_byte(e, 24, 1)
     put_number(e, 28, x * 2.0)
     put_number(e, 32, y * 2.0)
-    must(sdl_push_event(e))
+    noice.must(sdl_push_event(e))
 
-fn wheel(window: Window, turned: number)
+fn wheel(window: noice.Window, turned: number)
   let e = new_event(window, 1027)
   put_number(e, 28, turned)
-  must(sdl_push_event(e))
+  noice.must(sdl_push_event(e))
 
-fn key(window: Window, which: int, held: int)
+fn key(window: noice.Window, which: int, held: int)
   let e = new_event(window, 768)
   put_int32(e, 24, which)
   put_int32(e, 32, held)
-  must(sdl_push_event(e))
+  noice.must(sdl_push_event(e))
 
-fn type_text(window: Window, what: text)
+fn type_text(window: noice.Window, what: text)
   let e = new_event(window, 771)
   put_address(e, 24, what)
-  must(sdl_push_event(e))
+  noice.must(sdl_push_event(e))
 
 # The address of a text that stays, because the event is only read later.
 fn put_address(e: bytes, place: int, what: text)
@@ -184,7 +210,7 @@ fn put_address(e: bytes, place: int, what: text)
   put_int32(e, place, at % 4294967296)
   put_int32(e, place + 4, at / 4294967296)
 
-fn drop(window: Window, file: text)
+fn drop(window: noice.Window, file: text)
   let e = new_event(window, 4096)
   put_address(e, 40, file)
-  must(sdl_push_event(e))
+  noice.must(sdl_push_event(e))

@@ -1,8 +1,7 @@
-noira 1
+noira 2
 # NoirEngine's project manager: the list of games on this computer, and what can be done with them. This file needs no
-# window, so its tests run with the released Noira. `desk.na` puts it on the screen.
+# window. `desk.na` puts it on the screen.
 use noice
-use pixel
 
 # One game. `changed` is when its files last changed, as changed_at() gives it, and `when` says that in words.
 #   found            whether there is a game in the folder
@@ -17,14 +16,19 @@ record Job id=0 what="" path="" output=""
 
 # `page` is "list", "new" or "import". `data` is the folder for the list and the pictures, and ends with a slash.
 # `noir` and `cargo` are where those programs are, or "". `open` is a folder that the system should show.
-#   top, visible     the first project on the screen, and how many fit
+#   top, visible     the first row of the list on the screen, and how many fit
+#   search           what the person looks for in the names and folders
+#   by_name          whether the list is sorted by name, and not by the last change
+#   in_view          the path of the chosen game when the list last moved to it, or ""
 #   notice, bad      a line for the person, and whether something went wrong
 #   launched         when the last game was started, as clock() gives it
 #   blocked          why the list can't be saved, or ""
-record Manager data="" noir="" cargo="" version="" home="" page="list" last_page="list" projects:[Project] chosen=0 top=0 visible=5 name="" folder="" notice="" bad=false blocked="" open="" launched=0 jobs:[Job]
+record Manager data="" noir="" cargo="" version="" home="" page="list" last_page="" projects:[Project] chosen=0 top=0 visible=5 search="" by_name=false in_view="" name="" folder="" notice="" bad=false blocked="" open="" launched=0 jobs:[Job]
 
 fn new_manager(data: text, home: text, noir: text, cargo: text) -> Manager
   let m = Manager(data=data, home=home, noir=noir, cargo=cargo)
+  let order = data + "order.txt"
+  m.by_name = can_read(order) and read_file(order) == "name"
   let list = data + "projects.txt"
   if exists(list)
     if can_read(list)
@@ -155,8 +159,11 @@ fn find_on(path: text, program: text) -> text
       start = i + 1
   return ""
 
-# The newest is first.
+# The newest is first in the file.
 fn add(m: Manager, path: text)
+  # The search could hide the game.
+  m.search = ""
+  m.in_view = ""
   let at = find(m, path)
   if at >= 0
     m.chosen = at
@@ -164,13 +171,61 @@ fn add(m: Manager, path: text)
     say(m, last_part(path) + " is already in the list.", false)
     return
   let items = [look_at(m, path)]
-  for p in m.projects
+  for take p in m.projects
     push(items, p)
   m.projects = items
   m.chosen = 0
   m.page = "list"
   say(m, "", false)
   save(m)
+
+fn sort_by(m: Manager, name: bool)
+  m.by_name = name
+  m.in_view = ""
+  let order = "change"
+  if name
+    order = "name"
+  write_file(m.data + "order.txt", order)
+
+# The games to show, in order, as their places in `projects`.
+# shortcut: letters that aren't in ASCII come after z, and `Ế` isn't found with `ế`. Use Noira's own sorting and searching
+# when it has them.
+fn rows_of(m: Manager) -> [int]
+  let out: [int] = []
+  for i in 0..length(m.projects)
+    let p = m.projects[i]
+    if not contains(p.name, m.search) and not contains(p.path, m.search)
+      continue
+    push(out, i)
+    let at = length(out) - 1
+    while at > 0 and goes_before(p, m.projects[out[at - 1]], m.by_name)
+      out[at] = out[at - 1]
+      at -= 1
+    out[at] = i
+  return out
+
+fn row_of(rows: [int], which: int) -> int
+  for i in 0..length(rows)
+    if rows[i] == which
+      return i
+  return -1
+
+# Games without a folder have no last change, so they come last there.
+fn goes_before(a: Project, b: Project, by_name: bool) -> bool
+  if not by_name
+    return a.changed > b.changed
+  for i in 0..smaller(length(a.name), length(b.name))
+    let one = small_letter(a.name[i])
+    let other = small_letter(b.name[i])
+    if one != other
+      return one < other
+  return length(a.name) < length(b.name)
+
+fn contains(what: text, part: text) -> bool
+  for i in 0..length(what) - length(part) + 1
+    if same_path(slice(what, i, i + length(part)), part)
+      return true
+  return false
 
 fn import_folder(m: Manager, typed: text)
   let path = clean_path(typed)
@@ -185,12 +240,19 @@ fn remove(m: Manager)
   if m.chosen >= length(m.projects)
     return
   let gone = m.projects[m.chosen].name
+  let row = larger(0, row_of(rows_of(m), m.chosen))
   let items: [Project] = []
-  for i in 0..length(m.projects)
+  let i = 0
+  for take p in m.projects
     if i != m.chosen
-      push(items, m.projects[i])
+      push(items, p)
+    i += 1
   m.projects = items
-  m.chosen = larger(0, smaller(m.chosen, length(items) - 1))
+  # The next one in the list is chosen now, or the last one.
+  let rows = rows_of(m)
+  m.chosen = 0
+  if length(rows) > 0
+    m.chosen = rows[smaller(row, length(rows) - 1)]
   say(m, "Took " + gone + " off the list. Its files are still there.", false)
   save(m)
 
@@ -319,7 +381,7 @@ fn busy(m: Manager, what: text) -> bool
 fn work(m: Manager) -> bool
   let left: [Job] = []
   let ended: [Job] = []
-  for j in m.jobs
+  for take j in m.jobs
     if finished(j.id)
       push(ended, j)
     else
@@ -392,7 +454,7 @@ fn without(line: text, path: text) -> text
     if i + long < length(line) and same_path(clean_path(slice(line, i, i + long)), path) and (line[i + long] == 47 or line[i + long] == 92)
       i += long + 1
     else
-      let next = i + bytes_at(line, i)
+      let next = i + noice.bytes_at(line, i)
       out += slice(line, i, next)
       i = next
   return out
@@ -408,129 +470,174 @@ fn open_page(m: Manager, page: text)
   say(m, "", false)
 
 # The font with the manager's own pictures.
-fn manager_shapes() -> Shapes
-  return pixel_letters(embed("art.txt"))
+fn manager_shapes() -> noice.Shapes
+  return noice.pixel_letters(embed("art.txt"))
 
 # Draws a frame, 640 by 400, and does what the person asked for in it.
-fn show_manager(m: Manager, font: Shapes, ui: Ui, input: Input)
+fn show_manager(m: Manager, font: noice.Shapes, ui: noice.Ui, input: noice.Input)
   if m.page != m.last_page
     # What was under the mouse isn't there any more.
     empty(ui.last)
+    ui.typing = -1
     ui.focus = 0
+    # The search is before the list.
+    if m.page == "list"
+      ui.focus = 1
     m.last_page = m.page
-  begin(ui, input)
-  shape(ui, font, 1, 14.0, 10.0, 1.0, cream())
-  shape(ui, font, 2, 14.0, 10.0, 1.0, slate())
+  noice.begin(ui, input)
+  noice.shape(ui, font, 1, 14.0, 10.0, 1.0, noice.cream())
+  noice.shape(ui, font, 2, 14.0, 10.0, 1.0, noice.slate())
   let title = "Projects"
   if m.page == "new"
     title = "New project"
   else if m.page == "import"
     title = "Import a project"
-  write(ui, font, title, 93.0, 12.0, 2.0, cream())
-  write(ui, font, "NoirEngine " + m.version, 94.0, 42.0, 1.0, slate())
-  box(ui, 0.0, 67.0, 640.0, 2.0, edge())
-  box(ui, 484.0, 69.0, 156.0, 331.0, panel())
-  box(ui, 484.0, 69.0, 2.0, 331.0, edge())
-  shape(ui, font, 3, 564.0, 338.0, 1.0, cream())
-  box(ui, 498.0, 390.0, 128.0, 2.0, slate())
+  noice.write(ui, font, title, 93.0, 12.0, 2.0, noice.cream())
+  noice.write(ui, font, "NoirEngine " + m.version, 94.0, 42.0, 1.0, noice.slate())
+  noice.box(ui, 0.0, 67.0, 640.0, 2.0, noice.edge())
+  noice.box(ui, 484.0, 69.0, 156.0, 331.0, noice.panel())
+  noice.box(ui, 484.0, 69.0, 2.0, 331.0, noice.edge())
+  noice.shape(ui, font, 3, 564.0, 338.0, 1.0, noice.cream())
+  noice.box(ui, 498.0, 390.0, 128.0, 2.0, noice.slate())
   if m.page == "list"
     show_list(m, font, ui)
   else
     show_form(m, font, ui)
   if m.notice != ""
     show_notice(m, font, ui)
-  finish(ui)
+  noice.finish(ui)
 
 # At the bottom, on two lines when it is long.
-fn show_notice(m: Manager, font: Shapes, ui: Ui)
-  let color = slate()
+fn show_notice(m: Manager, font: noice.Shapes, ui: noice.Ui)
+  let color = noice.slate()
   if m.bad
-    color = cream()
-    write(ui, font, "!", 16.0, 369.0, 1.0, color)
+    color = noice.cream()
+    noice.write(ui, font, "!", 16.0, 369.0, 1.0, color)
   let end = length(m.notice)
-  while end > 0 and width_of(font, slice(m.notice, 0, end)) > 440.0
+  while end > 0 and noice.width_of(font, slice(m.notice, 0, end)) > 440.0
     end -= 1
     while end > 0 and m.notice[end] != 32
       end -= 1
-  write(ui, font, slice(m.notice, 0, end), 26.0, 369.0, 1.0, color)
+  noice.write(ui, font, slice(m.notice, 0, end), 26.0, 369.0, 1.0, color)
   if end < length(m.notice)
-    write(ui, font, start_of(font, slice(m.notice, end, length(m.notice)), 440.0), 26.0, 383.0, 1.0, color)
+    noice.write(ui, font, noice.start_of(font, slice(m.notice, end, length(m.notice)), 440.0), 26.0, 383.0, 1.0, color)
 
-fn show_list(m: Manager, font: Shapes, ui: Ui)
-  let count = length(m.projects)
-  let me = place(ui, 14.0, 81.0, 456.0, number(m.visible) * 58.0 - 8.0)
+fn show_list(m: Manager, font: noice.Shapes, ui: noice.Ui)
+  # Typing in the list searches it.
+  if ui.focus == 1 and ui.typed != "" and ui.typed != " "
+    ui.focus = 0
+  let looked_for = m.search
+  let search = ui.count
+  m.search = noice.pixel_edit(ui, font, m.search, 270.0, 16.0, 160.0)
+  if m.search == "" and ui.focus != search
+    noice.write(ui, font, "Search", 280.0, 22.0, 1.0, noice.slate())
+  if ui.escape
+    m.search = ""
+  if ui.ok and ui.focus == search
+    ui.ok = false
+    ui.focus = search + 1
+  let rows = rows_of(m)
+  let count = length(rows)
+  let at = row_of(rows, m.chosen)
+  if count > 0 and (at < 0 or m.search != looked_for)
+    at = 0
+    m.chosen = rows[0]
+  let me = noice.place(ui, 14.0, 81.0, 456.0, number(m.visible) * 58.0 - 8.0)
   let row = int((ui.mouse_y - 81.0) / 58.0) + m.top
   let on_row = ui.over == me and row < count and ui.mouse_y - 81.0 - number(row - m.top) * 58.0 <= 50.0
   let before = m.chosen
   if ui.click and on_row
-    m.chosen = row
-  if ui.focus == me and ui.step != 0 and m.chosen + ui.step >= 0 and m.chosen + ui.step < count
-    m.chosen += ui.step
+    m.chosen = rows[row]
+  if ui.focus == me and ui.step != 0 and at + ui.step >= 0 and at + ui.step < count
+    m.chosen = rows[at + ui.step]
     ui.step = 0
-    m.top = between_ints(m.top, m.chosen - m.visible + 1, m.chosen)
   if m.chosen != before and m.bad
     say(m, "", false)
   if ui.wheel != 0.0
     m.top -= int(ui.wheel)
+  if count > 0 and m.projects[m.chosen].path != m.in_view
+    m.in_view = m.projects[m.chosen].path
+    at = row_of(rows, m.chosen)
+    m.top = between_ints(m.top, at - m.visible + 1, at)
   m.top = between_ints(m.top, 0, larger(0, count - m.visible))
   let run_it = ui.focus == me and ui.ok
   for i in m.top..smaller(count, m.top + m.visible)
-    show_project(font, ui, m.projects[i], 81.0 + number(i - m.top) * 58.0, i == m.chosen, on_row and i == row, ui.focus == me)
-  if count == 0
-    write(ui, font, "No projects yet.", 26.0, 92.0, 1.0, cream())
-    write(ui, font, "Make one with New, or drop the folder of a game on this window.", 26.0, 110.0, 1.0, slate())
+    show_project(font, ui, m.projects[rows[i]], 81.0 + number(i - m.top) * 58.0, rows[i] == m.chosen, on_row and i == row, ui.focus == me)
+  if length(m.projects) == 0
+    noice.write(ui, font, "No projects yet.", 26.0, 92.0, 1.0, noice.cream())
+    noice.write(ui, font, "Make one with New, or drop the folder of a game on this window.", 26.0, 110.0, 1.0, noice.slate())
+  else if count == 0
+    noice.write(ui, font, "No project has that in its name or folder.", 26.0, 92.0, 1.0, noice.cream())
+    noice.write(ui, font, "Escape shows all of them again.", 26.0, 110.0, 1.0, noice.slate())
   if count > m.visible
     let all_of_it = number(m.visible) * 58.0 - 8.0
-    box(ui, 476.0, 81.0, 2.0, all_of_it, raised())
-    box(ui, 476.0, 81.0 + all_of_it * number(m.top) / number(count), 2.0, all_of_it * number(m.visible) / number(count), slate())
-  if pixel_button(ui, font, "Import", Look(icon=5), 438.0, 16.0, 88.0)
+    noice.box(ui, 476.0, 81.0, 2.0, all_of_it, noice.raised())
+    noice.box(ui, 476.0, 81.0 + all_of_it * number(m.top) / number(count), 2.0, all_of_it * number(m.visible) / number(count), noice.slate())
+  show_order(m, font, ui)
+  if noice.pixel_button(ui, font, "Import", noice.Look(icon=5), 438.0, 16.0, 88.0)
     open_page(m, "import")
-  if pixel_button(ui, font, "New", Look(icon=4), 534.0, 16.0, 92.0)
+  if noice.pixel_button(ui, font, "New", noice.Look(icon=4), 534.0, 16.0, 92.0)
     open_page(m, "new")
   if count == 0
     return
   let p = m.projects[m.chosen]
-  write(ui, font, start_of(font, p.name, 128.0), 498.0, 81.0, 1.0, cream())
-  if pixel_button(ui, font, "Run", Look(icon=6, main=true, off=not p.found or busy(m, "build")), 498.0, 103.0, 128.0) or run_it
+  noice.write(ui, font, noice.start_of(font, p.name, 128.0), 498.0, 81.0, 1.0, noice.cream())
+  if noice.pixel_button(ui, font, "Run", noice.Look(icon=6, main=true, off=not p.found or busy(m, "build")), 498.0, 103.0, 128.0) or run_it
     play(m)
-  if pixel_button(ui, font, "Open folder", Look(icon=7, off=not p.found), 498.0, 135.0, 128.0)
+  if noice.pixel_button(ui, font, "Open folder", noice.Look(icon=7, off=not p.found), 498.0, 135.0, 128.0)
     m.open = p.path
-  if pixel_button(ui, font, "Remove", Look(icon=8), 498.0, 167.0, 128.0)
+  if noice.pixel_button(ui, font, "Remove", noice.Look(icon=8), 498.0, 167.0, 128.0)
     remove(m)
-  write(ui, font, "Takes it off the list.", 498.0, 199.0, 1.0, slate())
-  write(ui, font, "Your files stay.", 498.0, 213.0, 1.0, slate())
+  noice.write(ui, font, "Takes it off the list.", 498.0, 199.0, 1.0, noice.slate())
+  noice.write(ui, font, "Your files stay.", 498.0, 213.0, 1.0, noice.slate())
 
-fn show_project(font: Shapes, ui: Ui, p: Project, y: number, chosen: bool, over: bool, focus: bool)
+# A line under the search that changes the order when it is pressed.
+fn show_order(m: Manager, font: noice.Shapes, ui: noice.Ui)
+  let what = "Sorted by last change"
+  if m.by_name
+    what = "Sorted by name"
+  let wide = noice.width_of(font, what)
+  let me = noice.place(ui, 270.0, 45.0, wide, 16.0)
+  let color = noice.slate()
+  if ui.focus == me or ui.over == me
+    color = noice.cream()
+  noice.write(ui, font, what, 270.0, 46.0, 1.0, color)
+  if ui.focus == me
+    noice.box(ui, 270.0, 61.0, wide, 1.0, color)
+  if noice.pressed(ui, me)
+    sort_by(m, not m.by_name)
+
+fn show_project(font: noice.Shapes, ui: noice.Ui, p: Project, y: number, chosen: bool, over: bool, focus: bool)
   if chosen or over
-    box(ui, 14.0, y, 456.0, 50.0, panel())
+    noice.box(ui, 14.0, y, 456.0, 50.0, noice.panel())
   # The picture goes on top of this when there is one.
-  box(ui, 24.0, y + 7.0, 64.0, 36.0, raised())
-  let color = cream()
+  noice.box(ui, 24.0, y + 7.0, 64.0, 36.0, noice.raised())
+  let color = noice.cream()
   let right = p.when
   if not p.found
-    color = slate()
+    color = noice.slate()
     right = "folder not found"
-    shape(ui, font, 8, 51.0, y + 20.0, 1.0, edge())
+    noice.shape(ui, font, 8, 51.0, y + 20.0, 1.0, noice.edge())
   let room = 456.0 - 88.0 - 12.0
-  write(ui, font, start_of(font, p.name, room - width_of(font, right) - 12.0), 102.0, y + 9.0, 1.0, color)
-  write(ui, font, right, 458.0 - width_of(font, right), y + 9.0, 1.0, slate())
-  write(ui, font, end_of(font, p.path, room), 102.0, y + 27.0, 1.0, slate())
+  noice.write(ui, font, noice.start_of(font, p.name, room - noice.width_of(font, right) - 12.0), 102.0, y + 9.0, 1.0, color)
+  noice.write(ui, font, right, 458.0 - noice.width_of(font, right), y + 9.0, 1.0, noice.slate())
+  noice.write(ui, font, noice.end_of(font, p.path, room), 102.0, y + 27.0, 1.0, noice.slate())
   if not chosen
     return
   # The selection box of Noice's logo.
-  let line = slate()
+  let line = noice.slate()
   if focus
-    line = cream()
-  blocky(ui, 14.0, y, 456.0, 50.0, line, -1)
+    line = noice.cream()
+  noice.frame(ui, 14.0, y, 456.0, 50.0, line, -1)
   for column in 0..3
     for row in 0..3
       if column != 1 or row != 1
         let left = 12.0 + number(column) * 226.0
         let top = y - 2.0 + number(row) * 23.0
-        box(ui, left, top, 8.0, 8.0, line)
-        box(ui, left + 2.0, top + 2.0, 4.0, 4.0, night())
+        noice.box(ui, left, top, 8.0, 8.0, line)
+        noice.box(ui, left + 2.0, top + 2.0, 4.0, 4.0, noice.night())
 
-fn show_form(m: Manager, font: Shapes, ui: Ui)
+fn show_form(m: Manager, font: noice.Shapes, ui: noice.Ui)
   let y = 92.0
   let fields = 1
   let what = "Import"
@@ -539,19 +646,19 @@ fn show_form(m: Manager, font: Shapes, ui: Ui)
     fields = 2
     what = "Create"
     icon = 4
-    write(ui, font, "Name", 26.0, y, 1.0, slate())
-    m.name = pixel_edit(ui, font, m.name, 26.0, y + 18.0, 432.0)
+    noice.write(ui, font, "Name", 26.0, y, 1.0, noice.slate())
+    m.name = noice.pixel_edit(ui, font, m.name, 26.0, y + 18.0, 432.0)
     y += 60.0
-  write(ui, font, "Folder", 26.0, y, 1.0, slate())
-  m.folder = pixel_edit(ui, font, m.folder, 26.0, y + 18.0, 432.0)
+  noice.write(ui, font, "Folder", 26.0, y, 1.0, noice.slate())
+  m.folder = noice.pixel_edit(ui, font, m.folder, 26.0, y + 18.0, 432.0)
   if m.page == "new"
-    write(ui, font, end_of(font, "It will be in " + clean_path(m.folder) + "/" + m.name, 432.0), 26.0, y + 50.0, 1.0, slate())
+    noice.write(ui, font, noice.end_of(font, "It will be in " + clean_path(m.folder) + "/" + m.name, 432.0), 26.0, y + 50.0, 1.0, noice.slate())
   else
-    write(ui, font, "The folder that has main.scene in it. You can also drop it here.", 26.0, y + 50.0, 1.0, slate())
+    noice.write(ui, font, "The folder that has main.scene in it. You can also drop it here.", 26.0, y + 50.0, 1.0, noice.slate())
   if ui.typed != "" and m.bad
     say(m, "", false)
-  let sure = pixel_button(ui, font, what, Look(icon=icon, main=true, off=busy(m, "new")), 26.0, y + 76.0, 100.0)
-  if pixel_button(ui, font, "Cancel", Look(icon=8), 134.0, y + 76.0, 100.0) or ui.escape
+  let sure = noice.pixel_button(ui, font, what, noice.Look(icon=icon, main=true, off=busy(m, "new")), 26.0, y + 76.0, 100.0)
+  if noice.pixel_button(ui, font, "Cancel", noice.Look(icon=8), 134.0, y + 76.0, 100.0) or ui.escape
     open_page(m, "list")
   else if sure or ui.ok and ui.focus < fields
     if m.page == "new"
@@ -561,3 +668,18 @@ fn show_form(m: Manager, font: Shapes, ui: Ui)
 
 fn between_ints(x: int, low: int, high: int) -> int
   return smaller(larger(x, low), high)
+
+# Keeps the memory of the list for the next frame.
+fn empty(items: [number])
+  while length(items) > 0
+    pop(items)
+
+fn smaller(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn larger(a: int, b: int) -> int
+  if a > b
+    return a
+  return b

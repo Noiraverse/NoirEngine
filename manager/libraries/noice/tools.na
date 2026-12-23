@@ -1,0 +1,41 @@
+noira 2
+# Small helpers for the other files.
+
+# Keeps the memory of the list for the next frame.
+fn empty(items: [number])
+  while length(items) > 0
+    pop(items)
+
+# Where the last letter begins, and where the first one ends. Letters that aren't in ASCII have more bytes, and all but the
+# first are from 128 to 191.
+fn last_letter(what: text) -> int
+  let i = larger(0, length(what) - 1)
+  while i > 0 and what[i] >= 128 and what[i] < 192
+    i -= 1
+  return i
+
+fn first_end(what: text) -> int
+  let i = smaller(1, length(what))
+  while i < length(what) and what[i] >= 128 and what[i] < 192
+    i += 1
+  return i
+
+fn part(x: number) -> number
+  return between(x, 0.0, 1.0)
+
+fn between(x: number, low: number, high: number) -> number
+  if x < low
+    return low
+  if x > high
+    return high
+  return x
+
+fn smaller(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn larger(a: int, b: int) -> int
+  if a > b
+    return a
+  return b

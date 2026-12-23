@@ -14,9 +14,10 @@ macro_rules! sources {
 }
 
 /// What the program is built from, and the license of its letters.
-const SOURCES: [(&str, &str); 9] = sources!(
-    "noice.na" "pixel.na" "window.na" "manager.na" "desk.na" "projects.na" "letters.txt"
-    "letters-license.txt" "art.txt"
+const SOURCES: [(&str, &str); 10] = sources!(
+    "manager.na" "desk.na" "projects.na" "art.txt" "libraries/noice/noice.na"
+    "libraries/noice/pixel.na" "libraries/noice/window.na" "libraries/noice/tools.na"
+    "libraries/noice/letters.txt" "libraries/noice/letters-license.txt"
 );
 
 /// SDL3 as its makers release it. The file has its license in it.
@@ -99,7 +100,7 @@ fn keep_own_output() {
 /// Puts the program into `folder`, with SDL3 and the licenses next to it.
 fn build(compiler: &Path, folder: &Path) -> Result<(), String> {
     let wrong = |e: std::io::Error| format!("cannot write to `{}`: {e}.", folder.display());
-    fs::create_dir_all(folder).map_err(wrong)?;
+    fs::create_dir_all(folder.join("libraries/noice")).map_err(wrong)?;
     for (name, source) in SOURCES {
         fs::write(folder.join(name), source).map_err(wrong)?;
     }

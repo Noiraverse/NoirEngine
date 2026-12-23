@@ -1,4 +1,4 @@
-noira 1
+noira 2
 # Tests of the project manager without a window, for the released Noira. `tests.exe FOLDER/` needs an empty folder.
 use manager
 
@@ -43,9 +43,40 @@ fn main()
   m.blocked = "Can't read it"
   remove(m)
   same(t, "a list that couldn't be read isn't overwritten", read_file(data + "projects.txt"), "C:/gone/one" + from_bytes([10]))
+
+  # Search and order.
+  delete_file(data + "projects.txt")
+  let s = new_manager(data, "", "", "")
+  for name in ["b/Pong", "a/maze", "b/apple", "a/Maze_2"]
+    push(s.projects, look_at(s, "C:/" + name))
+  s.projects[1].changed = 5
+  s.projects[2].changed = 9
+  same(t, "by last change, and then as added", order(s), "apple maze Pong Maze_2")
+  sort_by(s, true)
+  same(t, "the order is kept", text(new_manager(data, "", "", "").by_name), "true")
+  same(t, "by name", order(s), "apple maze Maze_2 Pong")
+  s.search = "MAZE"
+  same(t, "a search in names", order(s), "maze Maze_2")
+  s.search = "c:/b"
+  same(t, "a search in folders", order(s), "apple Pong")
+  s.search = "a much longer text than any of the folders"
+  same(t, "a search without a result", order(s), "")
+  s.search = ""
+  s.chosen = 1
+  remove(s)
+  same(t, "the next in the list is chosen after Remove", s.projects[s.chosen].name, "Maze_2")
+  s.chosen = 0
+  remove(s)
+  same(t, "the last one is chosen when the last was removed", s.projects[s.chosen].name, "Maze_2")
   if t.failed > 0
     exit(1)
   print("all tests passed")
+
+fn order(m: Manager) -> text
+  let out: [text] = []
+  for i in rows_of(m)
+    push(out, m.projects[i].name)
+  return join(out, " ")
 
 fn same(t: Tests, what: text, got: text, expected: text)
   if got != expected

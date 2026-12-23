@@ -1,0 +1,41 @@
+noira 2
+# The two fonts.
+use noice
+
+fn letters(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    if what[i] < 128 or what[i] >= 192
+      out += 1
+  return out
+
+# NoirEngine's font: 7 rows of 5 dots for each letter from the space to `~`, then a hollow box for all others. A row is
+# one character, 48 and its bits. The first dot is worth 16. Small letters look like capitals.
+fn dots() -> text
+  return "00000004444404:::0000::O:O::OAAAAAOHI248C3OAAAAAO44800002488842842224804E>E40044O4400000<48000O00000000<<01248@0>ACEIA>4<4444>>A1248OO2421A>26:BO22O@N11A>68@NAA>O124888>AA>AA>>AA?12<0<<0<<00<<0<48248@84200O0O008421248>A12404OAAAAAO>AAOAAANAANAAN>A@@@A>LBAAABLO@@N@@OO@@N@@@>A@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAAIECAA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEE:AA:4:AAAAA:444O1248@OOAAAAAOOAAAAAOOAAAAAOOAAAAAO000000OOAAAAAO>AAOAAANAANAAN>A@@@A>LBAAABLO@@N@@OO@@N@@@>A@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAAIECAA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEE:AA:4:AAAAA:444O1248@OOAAAAAOOAAAAAOOAAAAAOOAAAAAOOAAAAAO"
+
+fn shapes(source: text) -> Shapes
+  let out = Shapes(source=source)
+  let i = 0
+  while i < length(source)
+    let numbers = [0, 0]
+    for k in 0..2
+      while source[i] != 32
+        numbers[k] = numbers[k] * 10 + source[i] - 48
+        i += 1
+      i += 1
+    while length(out.starts) <= numbers[0]
+      push(out.starts, -1)
+      push(out.widths, 0)
+    out.starts[numbers[0]] = i
+    out.widths[numbers[0]] = numbers[1]
+    while source[i] != 10
+      i += 1
+    i += 1
+  return out
+
+# Shape 0 stands for all that are missing.
+fn known(from: Shapes, which: int) -> int
+  if which < 0 or which >= length(from.starts) or from.starts[which] < 0
+    return 0
+  return which

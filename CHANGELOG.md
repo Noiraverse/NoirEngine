@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.213
+
+- `noir projects` can search your games by name or folder: just start typing. The line under the search sorts them by last change or by name, and it's remembered. Last change comes first now, and before that it was the order in which you added them.
+- Its text boxes have a cursor that moves with the arrows, Home, End and the mouse, and Delete works.
+- It gives memory back while it's open. In a test that drew it 200,000 times, it stayed at about 76 MB.
+- It uses Noice 0.0.13 as a library, in `manager/libraries/noice`.
+
 ## v0.0.212
 
 - NoirEngine moved to https://github.com/Noiraverse/NoirEngine, together with Noira, Noi and Noice. `noir` downloads Noira and the web player from there.

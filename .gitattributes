@@ -2,5 +2,5 @@
 *.sh text eol=lf
 
 # `noir projects` has these in it, and reads them byte by byte.
-manager/*.na text eol=lf
-manager/*.txt text eol=lf
+manager/**/*.na text eol=lf
+manager/**/*.txt text eol=lf
