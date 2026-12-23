@@ -49,25 +49,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev
 
-      # Noira 0.1.0 can't make good libraries for Android and the web, and no
-      # later one is released yet. So the released one builds it from its source.
-      - name: Noira's compiler
-        run: |
-          mkdir "$RUNNER_TEMP/noira" && cd "$RUNNER_TEMP/noira"
-          curl --fail --silent --show-error --location --output released \
-            https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira
-          echo "e631ba29f2be0fc9ccade10d6b82d5a0e8d66b772773065087d8acc7a70575a2  released" | sha256sum --check
-          chmod +x released
-          git init -q --object-format=sha256 source
-          git -C source fetch -q --depth 1 https://github.com/kynthesis/Noira "$NOIRA_COMMIT"
-          git -C source checkout -q FETCH_HEAD
-          ./released build source/compiler/main.na --out "$PWD/first"
-          ./first build source/compiler/main.na --out "$PWD/noira"
-          ./noira version
-          echo "NOIRA_COMPILER=$PWD/noira" >> "$GITHUB_ENV"
-        env:
-          NOIRA_COMMIT: "ae037dac67fdf3ee4d5695e37c0decf43800b6d22865cabae672d9b05dd7d24e"
-
       - name: Release build and wasm-bindgen
         run: |
           version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')

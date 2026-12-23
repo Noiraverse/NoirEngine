@@ -12,33 +12,33 @@ use sha2::{Digest, Sha256};
 
 /// The version, the release that has it, and its file for each system with
 /// the SHA-256 of that file.
-const VERSION: &str = "0.1.0";
-const RELEASE: &str = "https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0";
+const VERSION: &str = "0.1.24";
+const RELEASE: &str = "https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24";
 const FILES: [(&str, &str, &str); 5] = [
     (
         "windows x86_64",
         "noira.exe",
-        "6c1116b9436083e7640bfd8ba0da2e21dedb1bfec3b9b15ee6b3dc6fba8428bc",
+        "0c4a935241c2b60ca4a776f8c4affdada2a4e30b36f92d6e581e6a84d329c878",
     ),
     (
         "linux x86_64",
         "noira",
-        "e631ba29f2be0fc9ccade10d6b82d5a0e8d66b772773065087d8acc7a70575a2",
+        "c65cdebb3ea9be47ebaf680762c7e8d3d137a335e06f08fa555523ee038e836d",
     ),
     (
         "linux aarch64",
         "noira-linux-arm",
-        "9c0294a006ce0daef3343eb2769513316a50330c5495207537e3972ac11b505d",
+        "00ad70a24c3cd031c463c6b8058f267699e1e83f5c1bef6aff5e64f8e0e67c42",
     ),
     (
         "macos aarch64",
         "noira-mac",
-        "668f3392cd0ae975dd1507d33693053d75ff1ec22524083f8467601614cf19c0",
+        "4d4cd58a16c0f5456f263d72cddacf473a62f9c5efa30b5ddffebfb576dceaa4",
     ),
     (
         "macos x86_64",
         "noira-mac-intel",
-        "7c967c431729cbca668ec6dc6961b64373ddb7bbf20a4fbaa1a52d93642b16de",
+        "c714b6fa87fd498a706dab3ae3125490fa91c44d5a4d66644979abdc909d9f4e",
     ),
 ];
 

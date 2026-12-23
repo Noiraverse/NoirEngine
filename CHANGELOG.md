@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.199
+
+- NoirEngine uses Noira 0.1.24, where it used 0.1.0. Games can use everything that came since, such as `touching`, and `whole` fields count exactly and can go below 0. `noir` downloads the new compiler, about 1.6 MB, the next time you run a game in Noira.
+- Noira's own compiler now also builds the rules of games for the web and Android. `NOIRA_COMPILER=crate` still exports them through Rust.
+- 1,117 of 1,123 test games end the same as in Rust, or stop with the same mistakes. Five differ because `whole` fields can now go below 0, and one makes twice as many shots every frame until its memory is full. The 647 that can be exported for the web play there as on the desktop.
+
 ## v0.0.198
 
 - The [roadmap](docs/roadmap.md) says that Noice, Noira's own graphics library, will later draw NoirEngine's games in 2D and 3D, and what has to hold before it replaces the Rust version.

@@ -12,7 +12,7 @@ noir run --scene examples/flappy
 
 The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.3 MB, and keeps it in your cache folder. After that you don't need the internet.
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.6 MB, and keeps it in your cache folder. After that you don't need the internet.
 
 Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
 
@@ -68,13 +68,13 @@ A run whose files changed can't be recorded, because no replay could play it aga
 
 ## Exporting
 
-`noir export` builds the rules into the game, for desktop, web and Android. For the web and Android they still go through Rust, until NoirEngine moves to a newer Noira:
+`noir export` builds the rules into the game, for desktop, web and Android:
 
 ```sh
 noir export examples/flappy --out flappy-dist
 ```
 
-Exported rules play exactly like the ones `noir run` reads, frame for frame, and they are far faster. In a test with 10,000 enemies chasing the player, they take about 0.02 ms a frame instead of 7.
+Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
 
 [A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.6 to 7 times faster than ordinary Rust there, and slower than Rust tuned by hand.
 
@@ -85,7 +85,6 @@ Two things differ from `noir run`:
 
 ## What doesn't work yet
 
-- `noir run` plays the rules line by line, so a game with tens of thousands of moving things can be slow until you export it. With 10,000 enemies and 2,500 shots that hit the ones near them, the rules take about 11 ms of the 16.7 in a frame on a cloud machine.
 - `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
 - Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.
