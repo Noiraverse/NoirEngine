@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.189
+
+- Spheres less than about 3 pixels wide on screen are drawn with fewer triangles. A far view of 100,000 mixed shapes takes 9.3 ms a frame on a Radeon Pro WX 2100, where it took 12.3, and 9.9 on an Intel UHD 770, where it took 14.8. In that view, about 1 pixel in 400 changes noticeably, all on the edges of tiny spheres. Nothing flickers or jumps as the camera moves.
+
 ## v0.0.188
 
 - The Android tests on GitHub start their emulator themselves, because the first version of them could not find it.

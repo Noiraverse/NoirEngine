@@ -1550,7 +1550,7 @@ fn upload(
 /// Built-in spheres with fewer triangles, and the radius on screen in pixels
 /// below which each stands in for the full one. There its outline is less
 /// than a tenth of a pixel off.
-const COARSE: [(&str, f32); 2] = [("sphere 16", 12.0), ("sphere 8", 3.0)];
+const COARSE: [(&str, f32); 3] = [("sphere 16", 12.0), ("sphere 8", 3.0), ("sphere 4", 1.5)];
 
 /// Which sphere stands in for one of `radius` pixels: 0 for the full one, then
 /// those of [`COARSE`].
@@ -1639,20 +1639,24 @@ pub(crate) fn shape(name: &str) -> Option<(Vec<Vertex>, Vec<u32>)> {
             }
             i.extend([0, 1, 2, 0, 2, 3]);
         }
-        "sphere" | "sphere 16" | "sphere 8" => {
+        "sphere" | "sphere 16" | "sphere 8" | "sphere 4" => {
             let rings = match name {
                 "sphere" => 32u32,
                 "sphere 16" => 16,
+                "sphere 4" => 4,
                 _ => 8,
             };
             let segs = rings * 2;
+            // Seen from the side the coarsest is about an octagon, which covers a
+            // tenth less than its circle. So it's made that much larger.
+            let radius = if rings == 4 { 0.5 * 1.054 } else { 0.5 };
             for r in 0..=rings {
                 let phi = std::f32::consts::PI * r as f32 / rings as f32;
                 for s in 0..=segs {
                     let theta = std::f32::consts::TAU * s as f32 / segs as f32;
                     let n = [phi.sin() * theta.cos(), phi.cos(), -phi.sin() * theta.sin()];
                     v.push(Vertex {
-                        pos: n.map(|c| c * 0.5),
+                        pos: n.map(|c| c * radius),
                         normal: n,
                         color: [1.0; 4],
                         mr: [0.0, 1.0],
@@ -1688,7 +1692,14 @@ mod tests {
     /// away from the centre.
     #[test]
     fn shapes_wind_outward() {
-        for name in ["cube", "sphere", "sphere 16", "sphere 8", "plane"] {
+        for name in [
+            "cube",
+            "sphere",
+            "sphere 16",
+            "sphere 8",
+            "sphere 4",
+            "plane",
+        ] {
             let (v, i) = shape(name).unwrap();
             for t in i.chunks(3) {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|k| v[k as usize].pos);
