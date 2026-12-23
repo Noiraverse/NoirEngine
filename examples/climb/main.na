@@ -1,0 +1,42 @@
+component Hero speed=70 jump=270 start_x=30 start_y=160
+component Rock
+
+fn back_to_start()
+  hero.x = hero.start_x
+  hero.y = hero.start_y
+  hero.vx = 0
+  hero.vy = 0
+
+on tick
+  hero.vx = 0
+  if held("left")
+    hero.vx = -hero.speed
+  if held("right")
+    hero.vx = hero.speed
+  if pressed("jump") and hero.Touches.below
+    hero.vy = -hero.jump
+
+  if rocks.Timer.done
+    spawn
+      Position x=random(60, 310) y=-6
+      Velocity x=random(-20, 20) y=0
+      Body
+      Collider w=7 h=7
+      Sprite w=7 h=7 color=#c46a4a
+      Timer seconds=3
+      Tween on=false grow=0 seconds=0.3
+      Rock
+
+  for rock in all Rock
+    # An old rock shrinks away, and then it goes.
+    if rock.Timer.done
+      rock.Tween.on = true
+    if rock.Tween.done
+      destroy(rock)
+    else if overlap(rock, hero)
+      destroy(rock)
+      back_to_start()
+
+  if overlap(hero, star)
+    add(score, 1)
+    back_to_start()

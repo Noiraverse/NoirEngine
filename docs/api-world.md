@@ -69,6 +69,17 @@ fn scatter(world: &mut World) {
 }
 ```
 
+## Timers and tweens
+
+| Component | Fields |
+|---|---|
+| `Timer` | `seconds` (1); `repeat` (`false`); `on` (`true`); `passed`: seconds so far (0); `done`: true for one frame at the end |
+| `Tween` | `x`, `y`, `z`: how far it moves (0); `turn`: degrees (0); `grow`: times as large (1); `fade`: how much of the color's alpha stays, 0 to 1 (1); `seconds` one way (1); `ease`: `linear`, `in`, `out`, `in_out`, `overshoot` or `bounce` (`in_out`); `reverse`, `back` and `repeat` (`false`); `on`, `passed` and `done` as in `Timer` |
+
+A tween counts from how its thing is when it starts, and leaves alone what it doesn't change. It moves a `Position`, a `Transform` or the offset of a `Parent`. A 2D thing with a `Velocity` gets the speed that takes it there, so a kinematic platform carries and pushes others. `turn` is the `Angle`, or `yaw` in 3D. `grow` and `fade` change `Sprite` and `Text`, and `grow` the `scale` of a `Transform` too.
+
+Both run right after the game's own systems, so those see `done` in the next frame. [Timers in Noira](noira.md#timers-and-things-that-move-by-themselves) has examples.
+
 ## Music and volume
 
 | Component | Fields |

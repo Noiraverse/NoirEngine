@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.235
+
+- Things can move, turn, grow and fade by themselves. `Tween x=60 seconds=2 back=true repeat=true` on a platform makes a lift, and what stands on it rides along. `fade=0` lets a thing disappear, and `reverse=true` slides or fades it in. There are six ways to speed up and slow down.
+- `Timer seconds=3 repeat=true` counts for a game, and `wave.Timer.done` is true once each time.
+- A `Tween` that can't work, such as one on a body that falls, is a mistake with a clear message.
+- The new example `examples/climb` has lifts, falling rocks and a title that fades out.
+
 ## v0.0.234
 
 - Rules can play music. `Music sound=day` on a thing plays `sounds/day.ogg` over and over. Another `sound` fades over to that track, an empty one ends the music, and `fade` says how many seconds that takes. With `Keep` it goes on through a change of level, and it plays again after loading a saved game.

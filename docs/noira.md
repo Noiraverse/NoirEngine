@@ -175,6 +175,48 @@ on tick
 
 `examples/aim` uses all of it.
 
+### Timers, and things that move by themselves
+
+`Timer` counts seconds. `Tween` moves, turns, grows or fades its thing over some seconds:
+
+```text
+[wave]
+Timer seconds=3 repeat=true
+[lift]
+Position x=90 y=140
+Velocity
+Body kind=kinematic
+Collider w=50 h=6
+Sprite w=50 h=6 color=#8f86c4
+Tween x=60 seconds=2 back=true repeat=true
+```
+
+```
+component Rock
+
+on tick
+  if wave.Timer.done
+    spawn
+      Position x=random(20, 300) y=0
+      Velocity y=60
+      Sprite w=8 h=8 color=#c46a4a
+      Tween turn=180 fade=0 seconds=2
+      Rock
+  for rock in all Rock
+    if rock.Tween.done
+      destroy(rock)
+```
+
+- Both start by themselves. With `on=false` they wait until a rule sets `on = true`, as in `door.Tween.on = true`. At the end they turn themselves off, unless `repeat=true`.
+- `done` is true in one `on tick`, right after the end. `passed` is how many seconds are over, and `passed = 0` starts again.
+- `x` and `y` say how far it moves from where it is when the tween starts, and `turn` how many degrees it turns. `grow=2` makes it twice as large, and `fade=0` lets it disappear.
+- `back=true` goes there and back, which takes twice the `seconds`. `reverse=true` ends with how the thing is now. So `Tween x=-200 fade=0 reverse=true` slides and fades it in from the left.
+- `ease` is `linear`, `in` (starts slowly), `out` (ends slowly), `in_out`, `overshoot` or `bounce`. It's `in_out` if you leave it out.
+- A thing has one `Timer` and one `Tween`. For a second timer, use another thing, such as `[wave]` above. It needs nothing else.
+- A platform that carries others needs `Body kind=kinematic` and a `Velocity`. A thing with `Parent` moves and turns relative to its parent.
+
+`examples/climb` has lifts, falling rocks and a title that fades out.
+
 ### Levels
 
 Each level is a scene file, such as `levels/two.scene`. One thing in `main.scene` gets `Levels` and `Keep`:

@@ -1,0 +1,66 @@
+noir-scene 1
+# Climb: ride the lifts up to the star, and keep away from the falling rocks.
+# A/D or Left/Right walk, Space or W jumps.
+# Shows: Tween and Timer.
+window title=Climb
+view 320 180
+clear #171326
+bind left A Left
+bind right D Right
+bind jump Space W Up
+
+[ground]
+Position x=160 y=174
+Body kind=fixed
+Collider w=320 h=12
+Sprite w=320 h=12 color=#4a4366
+
+[lift1]
+Position x=90 y=140
+Velocity
+Body kind=kinematic
+Collider w=50 h=6
+Sprite w=50 h=6 color=#8f86c4
+Tween x=60 seconds=2 back=true repeat=true
+
+[lift2]
+Position x=230 y=130
+Velocity
+Body kind=kinematic
+Collider w=50 h=6
+Sprite w=50 h=6 color=#8f86c4
+Tween y=-60 seconds=2.5 back=true repeat=true
+
+[ledge]
+Position x=110 y=60
+Body kind=fixed
+Collider w=110 h=6
+Sprite w=110 h=6 color=#4a4366
+
+[star]
+Position x=70 y=48
+Sprite w=8 h=8 color=#ffd166
+Angle
+Tween turn=360 grow=1.4 seconds=1.2 ease=linear repeat=true
+
+[hero]
+Position x=30 y=160
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Sprite w=8 h=10 color=#7fd1ae
+Touches
+Hero
+
+[rocks]
+Timer seconds=1.5 repeat=true
+
+[score]
+Position x=160 y=12
+Text text="STARS 0"
+Counter label="STARS "
+
+[title]
+Position x=160 y=90
+Text text="CLIMB" size=4
+Tween y=-30 fade=0 seconds=1.5 ease=in

@@ -22,6 +22,7 @@ pub mod query;
 pub mod space3d;
 pub mod tiles;
 pub mod touches;
+pub mod tweens;
 pub mod walker;
 
 use std::collections::BTreeMap;
@@ -834,6 +835,8 @@ pub fn scene_schedule_starting(
     if !systems.is_empty() {
         s.add_system("prefabs_tick", noir_core::levels::prefabs);
     }
+    s.add_system("timers", noir_core::tween::timers);
+    s.add_system("tweens", noir_core::tween::tweens);
     s.add_system("seek", arcade::seek);
     s.add_system("clamp", arcade::clamp);
     s.add_system("motion", motion);
