@@ -76,17 +76,17 @@ jobs:
         run: |
           noir=./target/release/noir
           os=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          for only in core.determinism core.replay physics "platform.$os" games; do
+          for only in core.determinism core.replay physics "platform.$os" games scenes.noira; do
             echo "== noir exam --only $only"
             $noir exam --only "$only" --result "exam-$only.json"
           done
 
-      - name: Games with rules built by Noira's own compiler
+      - name: Games with rules run by the noira crate
         env:
-          NOIRA_COMPILER: download
+          NOIRA_COMPILER: crate
         run: |
           cargo test -q -p noir_cli noira
-          ./target/release/noir exam --only scenes.noira --result exam-noira.json
+          ./target/release/noir exam --only scenes.noira --result exam-noira-crate.json
 
       - name: Record hashes
         run: |

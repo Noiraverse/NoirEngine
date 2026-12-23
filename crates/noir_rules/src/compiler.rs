@@ -1,8 +1,8 @@
 //! Has Noira's own compiler turn a game's rules into a library.
 //!
-//! This is only on when the environment variable `NOIRA_COMPILER` is the path
-//! of that compiler, or `download` for the version that NoirEngine gets by
-//! itself. Otherwise the `noira` crate runs the rules.
+//! NoirEngine downloads the version it was tested with. The environment
+//! variable `NOIRA_COMPILER` can be the path of another one, or `crate` to
+//! have the `noira` crate run the rules, for comparing the two.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -15,12 +15,12 @@ use noira::SceneEntity;
 
 use crate::Declared;
 
-/// The compiler to use, if someone asked for it.
+/// The compiler to use, or nothing if the `noira` crate has to run the rules.
 pub(crate) fn path() -> Result<Option<PathBuf>, String> {
     match std::env::var_os("NOIRA_COMPILER") {
-        Some(path) if path == "download" => crate::download::compiler().map(Some),
-        Some(path) if !path.is_empty() => Ok(Some(path.into())),
-        _ => Ok(None),
+        Some(path) if path == "crate" => Ok(None),
+        Some(path) if !path.is_empty() && path != "download" => Ok(Some(path.into())),
+        _ => crate::download::compiler(),
     }
 }
 

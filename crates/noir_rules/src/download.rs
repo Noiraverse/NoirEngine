@@ -43,13 +43,12 @@ const FILES: [(&str, &str, &str); 5] = [
 ];
 
 /// Where the compiler is on this computer, after downloading it if it isn't
-/// there yet.
-pub(crate) fn compiler() -> Result<PathBuf, String> {
+/// there yet. Nothing if Noira has none for this system.
+pub(crate) fn compiler() -> Result<Option<PathBuf>, String> {
     let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
-    let (_, file, sha) = FILES
-        .iter()
-        .find(|(name, ..)| *name == system)
-        .ok_or_else(|| format!("Noira {VERSION} has no compiler for {system}."))?;
+    let Some((_, file, sha)) = FILES.iter().find(|(name, ..)| *name == system) else {
+        return Ok(None);
+    };
     let folder = cache().ok_or("cannot find your cache folder to keep Noira's compiler in.")?;
     let path = folder
         .join(format!("noira-{VERSION}"))
@@ -61,7 +60,7 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
              from {RELEASE}/{file} and set the environment variable NOIRA_COMPILER to where it is."
         )
     })?;
-    Ok(path)
+    Ok(Some(path))
 }
 
 /// The user's folder for files that a program can get again.

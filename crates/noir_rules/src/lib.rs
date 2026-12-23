@@ -374,7 +374,10 @@ pub fn built(
         (BuiltFor::Android, _) => (format!("{ANDROID_LIBRARIES}/{arch}/{INSTALLED}"), bytes),
         _ => (module::library_file(arch), bytes),
     });
-    Ok(Some((module::wrap(&body, &p.registry), files.collect())))
+    Ok(Some((
+        module::wrap(&body, &p.registry, false),
+        files.collect(),
+    )))
 }
 
 /// The rules that `world` plays by as a Rust module to build into a game:
@@ -389,7 +392,7 @@ pub fn compile(world: &World) -> Result<String, String> {
         )
     })?;
     let body = noira::compile_module(rules, &p.file).map_err(|e| format!("{}:{e}", p.file))?;
-    Ok(module::wrap(&body, &p.registry))
+    Ok(module::wrap(&body, &p.registry, true))
 }
 
 /// Checks the rules in `source`, the text of `file`, against `world`, a scene just loaded with

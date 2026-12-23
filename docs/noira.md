@@ -10,6 +10,8 @@ noir run --scene examples/flappy
 
 The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.3 MB, and keeps it in your cache folder. After that you don't need the internet.
+
 Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
 
 ## What it looks like
@@ -64,7 +66,7 @@ A run whose files changed can't be recorded, because no replay could play it aga
 
 ## Exporting
 
-`noir export` turns the rules into Rust and builds them into the game, for desktop, web and Android:
+`noir export` builds the rules into the game, for desktop, web and Android. For the web and Android they still go through Rust, until NoirEngine moves to a newer Noira:
 
 ```sh
 noir export examples/flappy --out flappy-dist

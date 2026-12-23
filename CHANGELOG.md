@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.196
+
+- Games in Noira are now built by Noira's own compiler, in `noir run` and in exports for Windows, Linux and macOS. In `noir run`, 200 frames of the largest test game take 0.26 s where they took 2.9, and a small game starts about 45 ms later. 1,122 of 1,123 test games end the same as before. The other makes twice as many shots every frame, and now stops with a message.
+- The first time you run a game in Noira, `noir` downloads the compiler (Noira 0.1.0, about 1.3 MB) and checks that it is the right file. It works without internet after that.
+- `NOIRA_COMPILER=crate` brings back the old way for comparing. Games for Android and the web still go through Rust, until NoirEngine moves to a newer Noira.
+
+## v0.0.196
+
+- Fixed games in Noira with a `whole` field that crashed at the start when exported with v0.0.194 or v0.0.195. Only exports through Rust had this, which are the ones without `NOIRA_COMPILER`.
+
 ## v0.0.195
 
 - `noir export --web` with `NOIRA_COMPILER` set to a Noira from before 0.1.20 exports the rules through Rust again, because rules from those versions could skip things in the page. The web test on GitHub builds Noira 0.1.21 for itself.

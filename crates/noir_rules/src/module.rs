@@ -7,8 +7,9 @@ use noir_core::scene::Registry;
 
 /// A module named `noira_rules` whose `rules()` gives [`noir_core::rules`]
 /// what it needs. `body` is a module with `start`, `tick` and `late`, and
-/// `registry` has the components that the rules declare.
-pub(crate) fn wrap(body: &str, registry: &Registry) -> String {
+/// `registry` has the components that the rules declare. A body from the
+/// `noira` crate only knows whole numbers from 0.
+pub(crate) fn wrap(body: &str, registry: &Registry, by_crate: bool) -> String {
     let engine = registry.engine_schemas();
     let own = registry.schemas().into_iter();
     let own = own.filter(|(name, _)| !engine.iter().any(|(e, _)| e == name));
@@ -16,7 +17,15 @@ pub(crate) fn wrap(body: &str, registry: &Registry) -> String {
     for (name, schema) in own {
         let fields: String = schema
             .iter()
-            .map(|(field, default)| format!("({field:?}, {}), ", value(default)))
+            .map(|(field, default)| match default {
+                FieldData::Int(n) if by_crate => {
+                    format!(
+                        "({field:?}, {}), ",
+                        value(&FieldData::Whole(n.unsigned_abs()))
+                    )
+                }
+                _ => format!("({field:?}, {}), ", value(default)),
+            })
             .collect();
         writeln!(declare, "        r.declare({name:?}, vec![{fields}])?;").expect("a string");
     }

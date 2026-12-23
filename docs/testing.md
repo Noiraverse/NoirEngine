@@ -28,11 +28,13 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.1.0 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. With `NOIRA_COMPILER=download`, NoirEngine downloads the version it was tested with, checks that it is exactly that file, and keeps it in your cache folder. After a change to `crates/noir_rules`, run its tests both ways:
+[Noira's own compiler](https://github.com/kynthesis/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in your cache folder. To try another one, 0.1.0 or later, set the environment variable `NOIRA_COMPILER` to its path.
+
+The `noira` crate, which reads the rules line by line, is still there to compare with. `NOIRA_COMPILER=crate` turns it on. Both must end with the same state hash and stop with the same mistakes, so after a change to `crates/noir_rules`, run its tests both ways:
 
 ```sh
 cargo test -p noir_cli noira
-NOIRA_COMPILER=/path/to/noira cargo test -p noir_cli noira
+NOIRA_COMPILER=crate cargo test -p noir_cli noira
 ```
 
 `noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks exported games against recordings, so run that both ways too:
@@ -40,7 +42,7 @@ NOIRA_COMPILER=/path/to/noira cargo test -p noir_cli noira
 ```sh
 cargo build --release -p noir_cli
 target/release/noir exam --only scenes.noira
-NOIRA_COMPILER=/path/to/noira target/release/noir exam --only scenes.noira
+NOIRA_COMPILER=crate target/release/noir exam --only scenes.noira
 ```
 
 Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
