@@ -32,7 +32,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 
 ## Not in the build
 
-`noir projects` downloads the first of these when it needs it, and the program that it opens has the letters of the second in it. Both licenses are in the folder of that program.
+`noir projects` downloads the first of these on Windows and Macs, and the program that it opens has the letters of the second in it. The license of the letters is in the folder of that program, and on Windows the one of SDL too.
 
 | What | Version | License | Used for |
 |---|---|---|---|

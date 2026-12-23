@@ -6,10 +6,11 @@ use noice
 # One game. `changed` is when its files last changed, as changed_at() gives it, and `when` says that in words.
 #   found            whether there is a game in the folder
 #   picture, shown   the file with its picture, and that picture on the graphics card, or 0
+#   key              its name in small letters without accents, to search and sort
 #   tried            whether a picture was asked for since the game changed
 #   built            whether a game written in Rust was run from here, so that its own code can make its picture
 #   result           the file that the running game writes when it ends, or ""
-record Project path="" name="" found=false rust=false changed=0 when="" picture="" shown=0 tried=false built=false result=""
+record Project path="" name="" key="" found=false rust=false changed=0 when="" picture="" shown=0 tried=false built=false result=""
 
 # A program that was started. `what` is "build", "new" or "picture", `path` the game it is for, and `output` what it said.
 record Job id=0 what="" path="" output=""
@@ -56,7 +57,7 @@ fn save(m: Manager)
 
 # What is in a folder now.
 fn look_at(m: Manager, path: text) -> Project
-  let p = Project(path=path, name=last_part(path))
+  let p = Project(path=path, name=last_part(path), key=plain(last_part(path)))
   refresh(m, p)
   return p
 
@@ -90,6 +91,7 @@ fn number_of(path: text) -> int
   return out
 
 # A path as this program writes it: `/` between folders, none at the end, and no quotes around it.
+# shortcut: a `\` in the name of a folder, which Linux and Macs allow, becomes `/` too. Such a game isn't found.
 fn clean_path(typed: text) -> text
   let out: [int] = []
   for i in 0..length(typed)
@@ -129,7 +131,10 @@ fn lines_of(what: text) -> [text]
   return out
 
 # Windows sees no difference between A and a in a path.
+# Names of files in capitals or not are the same on Windows and Macs.
 fn same_path(a: text, b: text) -> bool
+  if starts_with(platform(), "linux")
+    return a == b
   if length(a) != length(b)
     return false
   for i in 0..length(a)
@@ -151,8 +156,11 @@ fn find(m: Manager, path: text) -> int
 # Where a program is, from the folders in PATH, or "".
 fn find_on(path: text, program: text) -> text
   let start = 0
+  let between = 58
+  if platform() == "windows"
+    between = 59
   for i in 0..length(path) + 1
-    if i == length(path) or path[i] == 59
+    if i == length(path) or path[i] == between
       let file = clean_path(slice(path, start, i)) + "/" + program
       if i > start and exists(file)
         return file
@@ -187,21 +195,24 @@ fn sort_by(m: Manager, name: bool)
     order = "name"
   write_file(m.data + "order.txt", order)
 
+record Row which=0 key="" age=0
+
 # The games to show, in order, as their places in `projects`.
-# shortcut: letters that aren't in ASCII come after z, and `Ế` isn't found with `ế`. Use Noira's own sorting and searching
-# when it has them.
 fn rows_of(m: Manager) -> [int]
-  let out: [int] = []
+  let rows: [Row] = []
+  let looked_for = plain(m.search)
   for i in 0..length(m.projects)
     let p = m.projects[i]
-    if not contains(p.name, m.search) and not contains(p.path, m.search)
-      continue
-    push(out, i)
-    let at = length(out) - 1
-    while at > 0 and goes_before(p, m.projects[out[at - 1]], m.by_name)
-      out[at] = out[at - 1]
-      at -= 1
-    out[at] = i
+    if contains(p.key, looked_for) or contains(plain(p.path), looked_for)
+      push(rows, Row(which=i, key=p.key, age=0 - p.changed))
+  # Games without a folder have no last change, so they come last there.
+  if m.by_name
+    sort(rows, by=key)
+  else
+    sort(rows, by=age)
+  let out: [int] = []
+  for r in rows
+    push(out, r.which)
   return out
 
 fn row_of(rows: [int], which: int) -> int
@@ -210,22 +221,9 @@ fn row_of(rows: [int], which: int) -> int
       return i
   return -1
 
-# Games without a folder have no last change, so they come last there.
-fn goes_before(a: Project, b: Project, by_name: bool) -> bool
-  if not by_name
-    return a.changed > b.changed
-  for i in 0..smaller(length(a.name), length(b.name))
-    let one = small_letter(a.name[i])
-    let other = small_letter(b.name[i])
-    if one != other
-      return one < other
-  return length(a.name) < length(b.name)
-
-fn contains(what: text, part: text) -> bool
-  for i in 0..length(what) - length(part) + 1
-    if same_path(slice(what, i, i + length(part)), part)
-      return true
-  return false
+# Small letters without accents, so that `duong` finds `Đường`.
+fn plain(what: text) -> text
+  return without_accents(lower(what))
 
 fn import_folder(m: Manager, typed: text)
   let path = clean_path(typed)

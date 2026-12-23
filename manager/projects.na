@@ -5,6 +5,9 @@ use desk
 
 fn main()
   let given = args()
+  # `noir projects` asks this first. Without SDL3 the program doesn't get here.
+  if length(given) == 1 and given[0] == "--can-start"
+    return
   while length(given) < 3
     push(given, "")
   # 32 lets the person change the size of the window.

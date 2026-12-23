@@ -320,10 +320,13 @@ fn letter_at(what: text, i: int) -> int
 
 # The end of the text, after "...", when all of it is wider than `room`.
 fn end_of(font: Shapes, what: text, room: number) -> text
-  if width_of(font, what) <= room
+  let wide = width_of(font, what)
+  if wide <= room
     return what
+  wide += width_of(font, "...")
   let i = 0
-  while i < length(what) and width_of(font, "..." + slice(what, i, length(what))) > room
+  while i < length(what) and wide > room
+    wide -= number(font.widths[known(font, letter_at(what, i))])
     i += bytes_at(what, i)
   return "..." + slice(what, i, length(what))
 
@@ -331,8 +334,12 @@ fn end_of(font: Shapes, what: text, room: number) -> text
 fn start_of(font: Shapes, what: text, room: number) -> text
   if width_of(font, what) <= room
     return what
+  let wide = width_of(font, "...")
   let end = 0
-  while end < length(what) and width_of(font, slice(what, 0, end + bytes_at(what, end)) + "...") <= room
+  while end < length(what)
+    wide += number(font.widths[known(font, letter_at(what, end))])
+    if wide > room
+      break
     end += bytes_at(what, end)
   return slice(what, 0, end) + "..."
 
@@ -422,7 +429,8 @@ fn pixel_edit(ui: Ui, font: Shapes, value: text, left: number, top: number, w: n
 #   dropped   a file or folder that was dropped on the window, or ""
 #   busy      whether anything happened in the last call
 #   woke      whether the window got the keyboard back since the last call
-record Window handle=0 renderer=0 w=0 h=0 event:bytes corners:bytes dropped="" busy=false woke=false
+#   by_keys          whether Noice works out the typed letters from the keys, because the system doesn't send any
+record Window handle=0 renderer=0 w=0 h=0 event:bytes corners:bytes dropped="" busy=false woke=false by_keys=false
 
 fn open_window(title: text, w: int, h: int, flags: int) -> Window
   # Video and gamepads.
@@ -434,9 +442,10 @@ fn open_window(title: text, w: int, h: int, flags: int) -> Window
   # 4 scales by whole numbers only, so every dot has the same size.
   must(sdl_set_render_logical_presentation(renderer, w, h, 4))
   must(sdl_set_window_minimum_size(handle, w, h))
-  must(sdl_set_render_vsync(renderer, 1))
-  must(sdl_start_text_input(handle))
-  return Window(handle=handle, renderer=renderer, w=w, h=h, event=bytes(128), corners=bytes(192000))
+  # A window works without these two. Wayland can't turn on typing everywhere, as in WSL.
+  sdl_set_render_vsync(renderer, 1)
+  let types = sdl_start_text_input(handle)
+  return Window(handle=handle, renderer=renderer, w=w, h=h, event=bytes(128), corners=bytes(192000), by_keys=not types)
 
 fn must(worked: bool)
   if not worked
@@ -490,13 +499,15 @@ fn draw_boxes(window: Window, ui: Ui)
     let top = ui.boxes[i * 4 + 1]
     let right = left + ui.boxes[i * 4 + 2]
     let bottom = top + ui.boxes[i * 4 + 3]
-    let color = ui.colors[i]
-    corner(window, at, left, top, color)
-    corner(window, at + 1, right, top, color)
-    corner(window, at + 2, left, bottom, color)
-    corner(window, at + 3, right, top, color)
-    corner(window, at + 4, right, bottom, color)
-    corner(window, at + 5, left, bottom, color)
+    let red = shade(ui.colors[i], 65536)
+    let green = shade(ui.colors[i], 256)
+    let blue = shade(ui.colors[i], 1)
+    corner(window.corners, at, left, top, red, green, blue)
+    corner(window.corners, at + 1, right, top, red, green, blue)
+    corner(window.corners, at + 2, left, bottom, red, green, blue)
+    corner(window.corners, at + 3, right, top, red, green, blue)
+    corner(window.corners, at + 4, right, bottom, red, green, blue)
+    corner(window.corners, at + 5, left, bottom, red, green, blue)
     at += 6
     if at == 6000 or i == length(ui.colors) - 1
       must(sdl_render_geometry(window.renderer, 0, window.corners, at, 0, 0))

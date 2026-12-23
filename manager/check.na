@@ -3,7 +3,7 @@ noira 2
 # it. `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
 use desk
 
-library "SDL3.dll"
+library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
   fn sdl_push_event(event: bytes) -> bool = "SDL_PushEvent"
   fn sdl_get_window_id(window: int) -> int32 = "SDL_GetWindowID"
   fn sdl_strdup(what: text) -> int = "SDL_strdup"
@@ -138,6 +138,7 @@ fn main()
   same(t, "the files stay", text(exists(games + "/swarm/main.scene")), "true")
   let again = load_manager(data, args()[2], "0.0.0")
   same(t, "the saved list", names(again), names(m))
+  same(t, "a link to a folder on Linux and Macs", file_link("/a b"), "file:///a%20b")
   same(t, "a link to a folder", file_link("C:/a b/ế"), "file:///C:/a%20b/%E1%BA%BF")
   if t.failed > 0
     exit(1)

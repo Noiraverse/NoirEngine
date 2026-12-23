@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.218
+
+- The search of `noir projects` finds letters with other accents or none, so `duong` finds `Đường`. Names with accents are sorted with the others now, and no longer after z.
+- Drawing the window of `noir projects` takes less work, most of all when the folders have long names.
+- Only Windows on x64 is supported for now. Linux, Macs, ARM and Android are paused, and the README says so.
+- GitHub works the project manager in a window on Windows with every change.
+- `noir projects` can start on Linux and Macs too, but both are paused, so nobody tests it there. On Linux it needs SDL 3.4 or later from your system.
+
 ## v0.0.217
 
 - Macs are paused for now. Releases have no files for them, and GitHub doesn't build or test there. The code for Macs with an Apple processor stays, so that they can come back.

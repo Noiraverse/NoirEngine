@@ -2,16 +2,19 @@ noira 2
 # What the window needs of SDL3.
 use noice
 
-# What Noice uses of SDL3, which has to be next to the program. An `int` is an address, and 0 is none.
-library "SDL3.dll"
+# What Noice uses of SDL3, which has to be next to the program or where the system keeps its libraries. An `int` is an
+# address, and 0 is none.
+library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
   fn sdl_init(what: int32) -> bool = "SDL_Init"
   fn sdl_quit() = "SDL_Quit"
   fn sdl_get_error() -> text = "SDL_GetError"
+  fn sdl_get_platform() -> text = "SDL_GetPlatform"
   fn sdl_show_simple_message_box(kind: int32, title: text, what: text, window: int) -> bool = "SDL_ShowSimpleMessageBox"
   fn sdl_free(what: int) = "SDL_free"
   fn sdl_create_window(title: text, w: int32, h: int32, flags: int) -> int = "SDL_CreateWindow"
   fn sdl_set_window_minimum_size(window: int, w: int32, h: int32) -> bool = "SDL_SetWindowMinimumSize"
   fn sdl_start_text_input(window: int) -> bool = "SDL_StartTextInput"
+  fn sdl_get_key_from_scancode(key: int32, held: int32, as_event: bool) -> int32 = "SDL_GetKeyFromScancode"
   fn sdl_get_clipboard_text() -> int = "SDL_GetClipboardText"
   fn sdl_wait_event_timeout(event: bytes, longest: int32) -> bool = "SDL_WaitEventTimeout"
   fn sdl_poll_event(event: bytes) -> bool = "SDL_PollEvent"
@@ -35,7 +38,11 @@ library "SDL3.dll"
 fn take(window: Window, input: Input, kind: int) -> bool
   let e = window.event
   if kind == 768
-    return take_key(input, get_int32(e, 24), get_byte(e, 32))
+    let held = get_byte(e, 32) + get_byte(e, 33) * 256
+    # Not with Ctrl, the left Alt or Cmd.
+    if window.by_keys and bit_and(held, 3520) == 0
+      input.typed += letter(sdl_get_key_from_scancode(get_int32(e, 24), held, false))
+    return take_key(input, get_int32(e, 24), held)
   if kind == 771
     input.typed += get_text(e, 24)
   else if kind == 1024
@@ -67,7 +74,20 @@ fn take(window: Window, input: Input, kind: int) -> bool
     window.woke = true
   return false
 
-# Keys by their place on the keyboard. The first two bits of `held` are Shift, and the next four but two are Ctrl.
+# A letter from its number in Unicode, or "" for keys such as Enter and the arrows.
+# shortcut: no accents that take two keys, and no input methods such as Telex. SDL3 sends those itself where it can.
+fn letter(n: int) -> text
+  if n < 32 or n == 127 or n >= 1114112
+    return ""
+  if n < 128
+    return from_bytes([n])
+  if n < 2048
+    return from_bytes([192 + n / 64, 128 + n % 64])
+  if n < 65536
+    return from_bytes([224 + n / 4096, 128 + n / 64 % 64, 128 + n % 64])
+  return from_bytes([240 + n / 262144, 128 + n / 4096 % 64, 128 + n / 64 % 64, 128 + n % 64])
+
+# Keys by their place on the keyboard. In `held`, bits 1 and 2 are Shift, 64 and 128 are Ctrl, and 1024 and 2048 are Cmd.
 fn take_key(input: Input, key: int, held: int) -> bool
   if key == 42
     input.typed += from_bytes([8])
@@ -75,7 +95,8 @@ fn take_key(input: Input, key: int, held: int) -> bool
   if key == 76
     input.typed += from_bytes([127])
     return false
-  if key == 25 and bit_and(held, 192) != 0
+  # Elsewhere, Cmd is the Windows key, which does something else with V.
+  if key == 25 and (bit_and(held, 192) != 0 or bit_and(held, 3072) != 0 and sdl_get_platform() == "macOS")
     let copied = sdl_get_clipboard_text()
     input.typed += text_at(copied)
     sdl_free(copied)
@@ -103,14 +124,13 @@ fn text_at(address: int) -> text
   put_int32(place, 4, address / 4294967296)
   return get_text(place, 0)
 
-fn corner(window: Window, n: int, x: number, y: number, color: int)
-  let c = window.corners
+fn corner(c: bytes, n: int, x: number, y: number, red: number, green: number, blue: number)
   let at = n * 32
   put_number(c, at, x)
   put_number(c, at + 4, y)
-  put_number(c, at + 8, shade(color, 65536))
-  put_number(c, at + 12, shade(color, 256))
-  put_number(c, at + 16, shade(color, 1))
+  put_number(c, at + 8, red)
+  put_number(c, at + 12, green)
+  put_number(c, at + 16, blue)
   put_number(c, at + 20, 1.0)
 
 fn shade(color: int, place: int) -> number

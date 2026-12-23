@@ -8,7 +8,7 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 | Exam score | Games | Platforms |
 |---|---|---|
-| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux tested in CI without a window; Macs are paused |
+| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows on x64, and the web for games; Linux, Macs, ARM and Android are paused |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 
@@ -51,7 +51,7 @@ Twelve AI agents each got this repo and a short description of a game. All twelv
 
 ### On Android
 
-The sample games also run on an Android phone, at 60 fps and with the same results as on a PC. Touch controls show from the start, but have only been tried in the emulator so far. Games made for a wide screen don't have a proper upright layout yet.
+Android is paused for now, so this may not hold for the newest version. The sample games also run on an Android phone, at 60 fps and with the same results as on a PC. Touch controls show from the start, but have only been tried in the emulator so far. Games made for a wide screen don't have a proper upright layout yet.
 
 <table>
 <tr>
@@ -135,28 +135,16 @@ A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `m
 
 Download `noir` from the [latest release](https://github.com/Noiraverse/NoirEngine/releases/latest). It is one file, and you don't need Rust.
 
-| System | File |
-|---|---|
-| Windows | `noir.exe` |
-| Linux | `noir-linux`, or `noir-linux-arm` for 64-bit ARM processors |
+Only Windows on x64 is supported for now: get `noir.exe`. Linux, Macs, ARM and Android are paused. Their code is still in the repository, but NoirEngine may not work there, even if a release has a file for Linux.
 
-Macs are paused for now: there is no file for them, and nobody tests NoirEngine there. The code for Macs with an Apple processor is still in the repository.
-
-On Linux, this gets it and lets you run it. On ARM, write `noir-linux-arm` in the address:
-
-```sh
-curl -Lo noir https://github.com/Noiraverse/NoirEngine/releases/latest/download/noir-linux
-chmod +x noir
-```
-
-Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir` on Windows, or `./noir` on Linux:
+Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir`:
 
 ```sh
 noir new mygame --noira      # a folder with main.scene and main.na
 noir run --scene mygame      # play it in a window; it changes when you save a file
 noir export mygame           # mygame/dist, ready to zip
 noir export mygame --web     # mygame/dist-web, for any web host
-noir projects                # a window with all your games (Windows only so far)
+noir projects                # a window with all your games
 ```
 
 The first time, `noir` downloads Noira's compiler, about 2 MB. After that you can play without internet.
@@ -176,7 +164,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 ### Build it from source
 
-You need this for games with Rust code of their own, for Android, and to change the engine. Install Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
+You need this for games with Rust code of their own and to change the engine. Install Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, which is paused, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
