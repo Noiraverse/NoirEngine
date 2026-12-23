@@ -15,7 +15,7 @@ If you can't install `libasound2-dev` and `libudev-dev`, or the machine has no s
 Get the engine and install the `noir` command:
 
 ```sh
-git clone https://github.com/kynthesis/NoirEngine
+git clone https://github.com/Noiraverse/NoirEngine
 cd NoirEngine
 cargo install --locked --path crates/noir_cli
 ```

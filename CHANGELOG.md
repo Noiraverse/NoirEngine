@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.212
+
+- NoirEngine moved to https://github.com/Noiraverse/NoirEngine, together with Noira, Noi and Noice. `noir` downloads Noira and the web player from there.
+- NoirEngine uses Noira 0.1.36, so games can have several files and use libraries without setting `NOIRA_COMPILER`. docs/noira.md describes how.
+- `noir new NAME --noira` begins the game with `noira 2`. For a game that is the same as `noira 1`.
+
 ## v0.0.211
 
 - A game in Noira can have several files and use libraries, as Noira allows since 0.1.35. `use patrol` finds `patrol.na` in the same folder or in `libraries`. `noir run` reloads when any of them changes, also while one is missing or has a mistake, and a mistake names its own file. This needs a newer Noira than the 0.1.24 that NoirEngine downloads, so set `NOIRA_COMPILER` to one until NoirEngine moves to it.
@@ -60,7 +66,7 @@ Each release of NoirEngine, newest first. Every commit to main is a release, and
 
 ## v0.0.200
 
-- `noir` keeps Noira's compiler in the folder of [Noi](https://github.com/kynthesis/Noi), Noira's package manager, and uses the one that Noi downloaded if it is there. The SHA-256 is still checked each time. The old copy in `NoirEngine` in your cache folder isn't used any more, so you can delete it.
+- `noir` keeps Noira's compiler in the folder of [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, and uses the one that Noi downloaded if it is there. The SHA-256 is still checked each time. The old copy in `NoirEngine` in your cache folder isn't used any more, so you can delete it.
 - If a game's folder has a `noi.txt` that names another Noira than the one NoirEngine uses, `noir` stops and shows both versions.
 - A `noir` without its source says how to get it when a command needs it.
 
@@ -304,7 +310,7 @@ The engine stores components in a new way, so games with many things run faster.
 
 ## v0.0.150
 
-Games can have their rules in [Noira](https://github.com/kynthesis/Noira) instead of Rust ([docs](docs/noira.md)). State hashes and replays don't change.
+Games can have their rules in [Noira](https://github.com/Noiraverse/Noira) instead of Rust ([docs](docs/noira.md)). State hashes and replays don't change.
 
 - `noir run` plays by the `main.noira` next to a game's scene. The rules can use every engine component, and drawing, sound, physics, input and replays work as in a Rust game.
 - An edit to the rules or the scene reaches the running game as you save it, and the game goes on from where it was. Games without a `main.noira` still start over when their scene changes.
@@ -314,7 +320,7 @@ Games can have their rules in [Noira](https://github.com/kynthesis/Noira) instea
 
 ## v0.0.149
 
-Groundwork for games whose rules are written in [Noira](https://github.com/kynthesis/Noira). You can't run one yet. State hashes and replays don't change.
+Groundwork for games whose rules are written in [Noira](https://github.com/Noiraverse/Noira). You can't run one yet. State hashes and replays don't change.
 
 - A game file can describe its own components, with no Rust type behind them. They load from scenes, go into saves and count in state hashes like any other. Each field's values sit together in one array.
 - Code can read and change any component's fields by name while a game runs, and gets a message when a value isn't allowed.

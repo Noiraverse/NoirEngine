@@ -19,11 +19,11 @@ Swapping game code into a running game comes after that.
 
 ## 3. Moving to Noira, one part at a time
 
-The long-term goal is an engine written in [Noira](https://github.com/kynthesis/Noira), the language its games are written in. Rust stays until Noira can give memory back while a program runs, and can open windows and draw everywhere. So far it does that on Windows only, in the project manager of `noir projects`.
+The long-term goal is an engine written in [Noira](https://github.com/Noiraverse/Noira), the language its games are written in. Rust stays until Noira can give memory back while a program runs, and can open windows and draw everywhere. So far it does that on Windows only, in the project manager of `noir projects`.
 
 After that, parts move over one at a time, starting with small ones such as the random number generator or saves. A part only moves if every recorded game still gives the same results and it is at least as fast as the Rust version. Graphics and physics move last.
 
-Graphics move to [Noice](https://github.com/kynthesis/Noice), Noira's own graphics library. It will draw what `noir_render` draws today, in 2D and 3D and with the same shaders. Noice's first version only opens windows and draws simple 2D, so this comes later. At first it is an option that is off by default. It replaces the Rust version when every saved screenshot in the exam still matches and it is at least as fast.
+Graphics move to [Noice](https://github.com/Noiraverse/Noice), Noira's own graphics library. It will draw what `noir_render` draws today, in 2D and 3D and with the same shaders. Noice's first version only opens windows and draws simple 2D, so this comes later. At first it is an option that is off by default. It replaces the Rust version when every saved screenshot in the exam still matches and it is at least as fast.
 
 ## 4. Graphics
 

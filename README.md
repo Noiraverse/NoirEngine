@@ -137,7 +137,7 @@ You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
-git clone https://github.com/kynthesis/NoirEngine
+git clone https://github.com/Noiraverse/NoirEngine
 cd NoirEngine
 cargo install --locked --path crates/noir_cli   # keep this folder: games build against it
 

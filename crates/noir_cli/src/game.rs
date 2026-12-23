@@ -1813,6 +1813,56 @@ mod tests {
     }
 
     #[test]
+    fn a_noira_game_goes_on_when_a_library_changes() {
+        let scene = "[a]\nPosition\nWalk\n[score]\nText text=\"\"\nCounter\n";
+        let (dir, mut g) = noira("libraries", scene, "component Walk\n");
+        let x = |g: &Game| {
+            let a = noir_core::scene::find(&g.world, "a").unwrap();
+            g.world.get::<Position>(a).unwrap().x
+        };
+        let walk = "component Pace step=1\nfn go(w)\n  w.x += 1\n";
+        let main = "use walk\nuse score\ncomponent Walk\non tick\n  for w in all Walk\n    walk.go(w)\n  scored()\n";
+        save_file(&dir, "libraries/walk.na", walk, 1);
+        save_file(&dir, "main.na", main, 1);
+        // One file is still missing, and the game waits for it.
+        let e = g.reload_if_changed().unwrap().unwrap_err();
+        assert!(e.contains("main.na:3:") && e.contains("score.na"), "{e}");
+        save_file(&dir, "score.na", "fn scored()\n  add(score, 1)\n", 1);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(g.step());
+        assert_eq!(x(&g), 1.0);
+
+        // A mistake in the library, and a fix.
+        save_file(&dir, "libraries/walk.na", &walk.replace("w.x", "w.y.z"), 2);
+        let e = g.reload_if_changed().unwrap().unwrap_err();
+        assert!(e.contains("libraries/walk.na:4:"), "{e}");
+        save_file(&dir, "libraries/walk.na", &walk.replace("+= 1", "+= 5"), 3);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(g.step());
+        assert_eq!(x(&g), 6.0);
+
+        // One that only shows during play, in the third file.
+        save_file(
+            &dir,
+            "score.na",
+            "fn scored()\n  let l = [1]\n  a.x = l[3]\n",
+            4,
+        );
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        g.step();
+        let e = noir_rules::error(&g.world).unwrap();
+        assert!(e.starts_with("score.na:4:"), "{e}");
+        // And one in something that only the engine knows.
+        let bad = "fn scored()\n  spawn\n    Position\n    Collider w=0 - 1 h=1\n";
+        save_file(&dir, "score.na", bad, 5);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        g.step();
+        let e = noir_rules::error(&g.world).unwrap();
+        assert!(e.starts_with("score.na:3:"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_new_gravity_line_works_in_a_running_game() {
         use noir_core::scene::SceneGravity;
         let (dir, mut g) = noira("gravity", "[a]\nPosition\n", "on tick\n  a.x += 1\n");

@@ -40,7 +40,7 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
         _ => format!("noira-{system}"),
     };
     let release =
-        format!("https://github.com/kynthesis/Noira/releases/download/compiler-v{version}");
+        format!("https://github.com/Noiraverse/Noira/releases/download/compiler-v{version}");
     let folder = kept().ok_or("cannot find your own folder to keep Noira's compiler in.")?;
     let path = folder.join(format!(
         "noira-{version}-{sha}{}",

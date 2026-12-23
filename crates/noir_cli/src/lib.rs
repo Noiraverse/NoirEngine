@@ -955,7 +955,7 @@ fn hello(world: &mut World) {
 }
 "#;
 
-const STARTER_RULES: &str = r#"noira 1
+const STARTER_RULES: &str = r#"noira 2
 # NAME: a NoirEngine game.
 # `noi run` in this folder plays it in a window, and so does
 # `noir run --scene NAME` in the folder above. Edit this file while the game is
@@ -1298,7 +1298,7 @@ fn need_engine() -> Result<PathBuf, String> {
         return Ok(root);
     }
     Err(format!(
-        "this needs Rust and NoirEngine's source, and there is none in `{}`, where this `noir` was built. Get it with `git clone https://github.com/kynthesis/NoirEngine` and run this inside it.",
+        "this needs Rust and NoirEngine's source, and there is none in `{}`, where this `noir` was built. Get it with `git clone https://github.com/Noiraverse/NoirEngine` and run this inside it.",
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)
@@ -1580,7 +1580,7 @@ fn export_packed_web(game: &Path, out: &Path, sha: &str) -> Result<(), String> {
     let version = version.split(' ').next().unwrap_or_default();
     let place = cache()?.join(format!("noir-web-{version}-{sha}.player"));
     let url = format!(
-        "https://github.com/kynthesis/NoirEngine/releases/download/v{version}/{WEB_PLAYER_FILE}"
+        "https://github.com/Noiraverse/NoirEngine/releases/download/v{version}/{WEB_PLAYER_FILE}"
     );
     noir_rules::download(&place, sha, &url)
         .map_err(|e| format!("cannot get the player for web pages from {url}: {e}"))?;

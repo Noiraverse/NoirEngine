@@ -2,7 +2,7 @@
 
 `noir projects` opens a window with your NoirEngine games. It lists them with a picture, a folder and a date, and it can make, import, run and remove them. Removing takes a game off the list and leaves its files alone.
 
-It is written in [Noira](https://github.com/kynthesis/Noira) with [Noice](https://github.com/kynthesis/Noice), and only works on Windows with an x64 processor so far. The first time, `noir projects` builds it and downloads [SDL 3.4.22](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22), which it draws with. After that it opens without internet.
+It is written in [Noira](https://github.com/Noiraverse/Noira) with [Noice](https://github.com/Noiraverse/Noice), and only works on Windows with an x64 processor so far. The first time, `noir projects` builds it and downloads [SDL 3.4.22](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22), which it draws with. After that it opens without internet.
 
 ## Files
 

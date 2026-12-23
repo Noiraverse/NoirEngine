@@ -1,6 +1,6 @@
 # Games in Noira
 
-[Noira](https://github.com/kynthesis/Noira) is a small language for game rules. Put a `main.na` next to a game's `main.scene`, and `noir run` plays by it. There is no Rust code to write and nothing to compile:
+[Noira](https://github.com/Noiraverse/Noira) is a small language for game rules. Put a `main.na` next to a game's `main.scene`, and `noir run` plays by it. There is no Rust code to write and nothing to compile:
 
 ```sh
 noir run --scene examples/flappy
@@ -12,11 +12,11 @@ All eleven sample games are in `examples/`, from `examples/pong` to the 3D shoot
 
 The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.6 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/kynthesis/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows and in `~/.noi` on Linux and Macs. So if you use both, each version is downloaded once.
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.8 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows and in `~/.noi` on Linux and Macs. So if you use both, each version is downloaded once.
 
 If the game's folder has a `noi.txt`, its line `noira VERSION` has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
 
-Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/kynthesis/Noira#the-language-so-far) lists the whole language.
+Noira is young and its syntax will change, so a game may need edits after an update. Its [README](https://github.com/Noiraverse/Noira#the-language-so-far) lists the whole language.
 
 ## What it looks like
 
@@ -38,7 +38,7 @@ Sprite w=8 h=8 color=#ff6060
 `main.na` says what happens:
 
 ```
-noira 1
+noira 2
 
 on tick
   let dx = player.x - enemy.x
@@ -55,9 +55,15 @@ on tick
 - To play without gravity, put `gravity 0 0` above the first `[id]` in the scene.
 - `play("coin", 0.4)` plays a sound at that volume.
 
+## More than one file
+
+`use hud` on a line of its own adds `hud.na` from the same folder. `use patrol` also finds `libraries/patrol.na`, where Noi puts the libraries that a game uses. A library's functions have its name in front, as in `patrol.turn(guard)`.
+
+Only `main.na` can have `on start`, `on tick` and `on late`. The first line can be `noira 1` or `noira 2`, and both are the same for a game. Begin a library with `noira 2`, because then programs can use it too.
+
 ## While you edit
 
-Save either file and the running game picks it up. What play has changed stays, such as a score or a position. What is still at its starting value follows the file, so a new `speed=60` works at once.
+Save any of the files and the running game picks it up. What play has changed stays, such as a score or a position. What is still at its starting value follows the file, so a new `speed=60` works at once.
 
 If a file has a mistake, the game goes on with the version it had, and the log says where the mistake is and often how to fix it:
 
