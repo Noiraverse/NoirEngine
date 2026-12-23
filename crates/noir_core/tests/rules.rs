@@ -18,6 +18,7 @@ fn move_all(w: &mut World, by: f32) {
 fn compiled_rules_run_in_their_places_and_stop_at_a_mistake() {
     rules::set(Compiled {
         declare: |r| r.declare("Hp", schema("now=5")).map(|_| ()),
+        open: |_| Ok(()),
         start: |w| {
             move_all(w, 100.0);
             Ok(())

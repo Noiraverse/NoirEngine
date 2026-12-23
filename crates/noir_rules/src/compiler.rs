@@ -9,11 +9,6 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use noir_core::fields::FieldData;
-
-/// A component's name, and each of its fields with what it starts as.
-type Declared = (String, Vec<(String, FieldData)>);
-
 /// Something in a scene: its id and the names of its components.
 pub(crate) struct Thing {
     pub(crate) id: String,
@@ -121,8 +116,9 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
     made
 }
 
-/// The components that the rules in `source`, the text of `file`, declare.
-pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<Vec<Declared>, String> {
+/// The components that the rules in `source`, the text of `file`, declare, as
+/// `noira components` prints them.
+pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<String, String> {
     // Loading a game asks several times.
     type Last = (PathBuf, String, String, String);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
@@ -130,8 +126,8 @@ pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<Vec<
         let (by, of, from, said) = last.as_ref()?;
         (by == compiler && of == file && from == source).then(|| said.clone())
     });
-    let said = match known {
-        Some(said) => said,
+    match known {
+        Some(said) => Ok(said),
         None => {
             let library = new_file()?;
             let folder = library.parent().expect("it has one");
@@ -141,10 +137,9 @@ pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<Vec<
             if let Ok(mut last) = LAST.lock() {
                 *last = Some((compiler.into(), file.into(), source.into(), said.clone()));
             }
-            said
+            Ok(said)
         }
-    };
-    Ok(read_declared(&said))
+    }
 }
 
 fn ask_declared(
@@ -169,35 +164,6 @@ fn ask_declared(
         )),
         _ => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
     }
-}
-
-/// Reads what `noira components` prints.
-fn read_declared(said: &str) -> Vec<Declared> {
-    let mut out: Vec<Declared> = vec![];
-    for line in said.lines() {
-        if let Some(name) = line.strip_prefix("component ") {
-            out.push((name.into(), vec![]));
-            continue;
-        }
-        let mut words = line.splitn(4, ' ').skip(1);
-        let (Some(name), Some(kind), Some((_, fields))) =
-            (words.next(), words.next(), out.last_mut())
-        else {
-            continue;
-        };
-        let value = words.next().unwrap_or("");
-        let bits = || value.parse::<u32>().unwrap_or(0);
-        let default = match kind {
-            "number" => FieldData::Number(f32::from_bits(bits())),
-            "whole" => FieldData::Int(value.parse().unwrap_or(0)),
-            "bool" => FieldData::Bool(value == "true"),
-            "text" => FieldData::Text(value.into()),
-            "color" => FieldData::Color(bits().to_be_bytes()),
-            _ => FieldData::Target(None),
-        };
-        fields.push((name.into(), default));
-    }
-    out
 }
 
 fn cannot_run(compiler: &Path, e: &std::io::Error) -> String {
@@ -245,26 +211,5 @@ fn make(
     match done.status.success() {
         true => Ok(()),
         false => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_a_game_declares_is_read() {
-        let said = "component Rock\nfield speed number 1069547520\nfield hp whole 3\nfield debt whole -2147483648\nfield name text Big rock: # 1\nfield none text \nfield on bool true\nfield tint color 4286578943\nfield aim target\ncomponent Empty\n";
-        let declared = read_declared(said);
-        let texts: Vec<_> = declared[0]
-            .1
-            .iter()
-            .map(|(name, value)| format!("{name}={}", value.text()))
-            .collect();
-        assert_eq!(
-            texts.join(","),
-            "speed=1.5,hp=3,debt=-2147483648,name=Big rock: # 1,none=,on=true,tint=#ff8000,aim="
-        );
-        assert_eq!(declared[1], ("Empty".to_string(), vec![]));
     }
 }

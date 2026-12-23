@@ -362,9 +362,22 @@ fn hide_own_console() {
     }
 }
 
-/// The `noir` command line. Game crates call [`GameDef::run`] instead.
+/// The `noir` command line. Game crates call [`GameDef::run`] instead. In an
+/// exported game without Rust code, this is the game.
 pub fn main() -> ExitCode {
-    main_with(std::env::args().skip(1).collect())
+    let exe = std::env::current_exe().ok();
+    let rules = exe.and_then(|exe| Some(exe.parent()?.join(noir_rules::PACKED)));
+    let Some(rules) = rules.filter(|f| f.is_file()) else {
+        return main_with(std::env::args().skip(1).collect());
+    };
+    let played = fs::read(&rules)
+        .map_err(|e| format!("cannot read it: {e}."))
+        .and_then(|bytes| noir_rules::play_packed(bytes, full_registry));
+    if let Err(e) = played {
+        eprintln!("error: `{}`: {e}", rules.display());
+        return ExitCode::from(2);
+    }
+    GameDef::new().run()
 }
 
 fn main_with(args: Vec<String>) -> ExitCode {
@@ -931,8 +944,9 @@ fn hello(world: &mut World) {
 
 const STARTER_RULES: &str = r#"noira 1
 # NAME: a NoirEngine game.
-# `noir run --scene NAME` plays it in a window. Edit this file while the game
-# is open: saving reloads it. The language: docs/noira.md in the NoirEngine
+# `noi run` in this folder plays it in a window, and so does
+# `noir run --scene NAME` in the folder above. Edit this file while the game is
+# open: saving reloads it. The language: docs/noira.md in the NoirEngine
 # repository.
 
 on tick
@@ -1107,6 +1121,9 @@ fn new_game(args: &[String]) -> ExitCode {
 /// its scene and assets, in one folder that runs anywhere on this platform,
 /// or the browser player or an Android APK with the game's scene inside.
 fn export_game(args: &[String]) -> ExitCode {
+    // Another game's program has that game's code in it, and a debug build
+    // is slow. Those build the engine again.
+    let plays_others = GAME.get().is_none() && !cfg!(debug_assertions);
     let mut rest = args.iter();
     let (mut game, mut out, mut platform, mut bad) = (None, None, "desktop", false);
     while let Some(a) = rest.next() {
@@ -1161,19 +1178,30 @@ fn export_game(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     let start = std::time::Instant::now();
-    let built = if noira {
-        build_noira_game(&game)
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let built = if noira && plays_others && !game.join("src/main.rs").is_file() {
+        // The game is a copy of this program, which finds the rules next to it.
+        let rules = game::read_scene(&game, 0).and_then(|(_, world)| noir_rules::pack(&world));
+        let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"));
+        let name = format!("{}{suffix}", crate_name(&game)).into();
+        rules.and_then(|rules| Ok((exe?, name, Some(rules))))
     } else {
-        exam::build_game(&game)
+        let exe = match noira {
+            true => build_noira_game(&game),
+            false => exam::build_game(&game),
+        };
+        exe.map(|exe| {
+            let name = PathBuf::from(exe.file_name().unwrap_or_default());
+            (exe, name, None)
+        })
     };
-    let exe = match built {
-        Ok(exe) => exe,
+    let (exe, exe_name, rules) = match built {
+        Ok(built) => built,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::from(2);
         }
     };
-    let exe_name = PathBuf::from(exe.file_name().unwrap_or_default());
     let copied = fs::create_dir_all(&out)
         .and_then(|()| remove_last_export(&out))
         .and_then(|()| {
@@ -1185,6 +1213,10 @@ fn export_game(args: &[String]) -> ExitCode {
             // subfolders included (TOOLS-2, TEST-3).
             let mut files = vec![exe_name.clone()];
             copy_tree(&game, &out, Path::new(""), &mut files, true)?;
+            if let Some(rules) = rules {
+                fs::write(out.join(noir_rules::PACKED), rules)?;
+                files.push(noir_rules::PACKED.into());
+            }
             let list: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
             fs::write(out.join(EXPORT_LIST), list)
         });
@@ -1323,12 +1355,14 @@ pub use noir_rules::{Built, BuiltIn};
 /// Runs one part of a frame of rules that `noir export` built into this game.
 #[doc(hidden)]
 pub fn play_built(built: &Built, world: &mut noir_core::World, event: usize) -> Result<(), String> {
-    let registry = || {
-        let mut r = game::registry();
-        noir_core::rules::declare(&mut r)?;
-        Ok(r)
-    };
-    noir_rules::play_built(built, registry, world, event)
+    noir_rules::play_built(built, full_registry, world, event)
+}
+
+/// Everything that a scene of this game can use.
+fn full_registry() -> Result<Registry, String> {
+    let mut r = game::registry();
+    noir_core::rules::declare(&mut r)?;
+    Ok(r)
 }
 
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
@@ -1737,6 +1771,7 @@ fn not_shipped(name: &str) -> bool {
             | "golden"
             | "Cargo.toml"
             | "Cargo.lock"
+            | "noi.txt"
             | "exam.goal"
             | "exam.replay"
             | "noir-result.json"

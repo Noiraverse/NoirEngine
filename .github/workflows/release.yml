@@ -80,7 +80,6 @@ jobs:
   try:
     name: try ${{ matrix.file }}
     needs: build
-    if: always()
     strategy:
       fail-fast: false
       matrix:
@@ -136,9 +135,45 @@ jobs:
           grep "noi.txt names Noira 0.0.1" refused
           rm demo/noi.txt
 
+          "$noir" export demo
+          exe=demo/dist/demo
+          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+          "$exe" run --headless --frames 600 | grep -qx "hash 1273e8ca82fd5037"
+
       # Windows and macOS runners can show a window.
       - name: Play it in a window
         if: runner.os != 'Linux'
         timeout-minutes: 5
         run: |
           "./${{ matrix.file }}" run --scene demo --frames 120 2>&1 | tail -20
+
+  # What Noi reads to know each program's version and SHA-256.
+  fingerprints:
+    needs: try
+    runs-on: ubuntu-22.04
+    steps:
+      # noir-linux needs it to say its version.
+      - run: sudo apt-get update && sudo apt-get install -y libasound2
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Write noirengine.txt
+        run: |
+          cd files
+          chmod +x noir-linux
+          version=$(./noir-linux --version | cut -d ' ' -f 2)
+          echo "noirengine $version" > noirengine.txt
+          for pair in windows:noir.exe linux:noir-linux linux-arm:noir-linux-arm mac:noir-mac mac-intel:noir-mac-intel; do
+            echo "  ${pair%%:*} $(sha256sum "${pair#*:}" | cut -d ' ' -f 1)" >> noirengine.txt
+          done
+          cat noirengine.txt noira.txt
+          echo "commit $GITHUB_SHA"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noirengine.txt
+          path: files/noirengine.txt
+          if-no-files-found: error

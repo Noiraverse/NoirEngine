@@ -245,6 +245,8 @@ impl Game {
         let actions = s.binds.iter().map(|(a, _)| a.clone()).collect();
         s.world
             .insert_resource(SceneFiles::new(registry, read).actions(actions));
+        // If this fails, the first frame tries again and shows why.
+        let _ = rules::open(&mut s.world);
         Ok(Game {
             world: s.world,
             schedule: schedule(def),

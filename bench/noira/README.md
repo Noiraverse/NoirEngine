@@ -13,24 +13,24 @@ python tools/bench_noira.py --window    # whole frames too, drawn in a window
 
 ## Results
 
-Milliseconds a frame for the rules alone. Lower is better.
+Milliseconds a frame for the rules alone, without what happens once at the start. Lower is better.
 
-| Game | Computer | Noira | Rust | Rust, tuned |
-|---|---|---|---|---|
-| chase | Windows PC | 0.007 | 0.05 | 0.005 |
-| horde | Windows PC | 0.20 | 0.32 | 0.14 |
-| chase | Linux cloud machine | 0.013 | 0.096 | 0.010 |
-| horde | Linux cloud machine | 0.308 | 0.653 | 0.291 |
+| Game | Noira | Rust | Rust, tuned |
+|---|---|---|---|
+| chase | 0.017 | 0.049 | 0.005 |
+| horde | 0.181 | 0.315 | 0.142 |
 
-Noira is about 7 times faster than ordinary Rust in chase, and about 2 times faster in horde (1.6 with Noira 0.0.18). Tuned Rust is the fastest in both.
+Noira is about 3 times faster than ordinary Rust in chase, and 1.7 times faster in horde. Tuned Rust is the fastest in both.
 
-The Linux numbers are with Noira 0.0.21, the median of 5 rounds of 600 frames on a shared machine whose speed changes over the day. The PC's are with Noira 0.0.18, whose search for nearby things was slower. That search takes most of the time in horde, where 0.0.18 took 0.426 on the Linux machine.
+This was measured on 23 December 2026 on a Windows PC with a Core i7-14700K, with NoirEngine 0.0.199 and Noira 0.1.24. Each number is the median of 7 runs. In NoirEngine 0.0.195, which exported Noira through Rust, chase took 0.006 and horde 0.142.
+
+`noir run` uses the same machine code. The rules of chase take 0.029 ms a frame there and those of horde 0.201, where they took 3.4 and 6.0 with 0.0.195.
 
 The first version of this page said that Noira was 5 to 20 times faster than ordinary Rust and level with tuned Rust. The Rust versions could be written better, and these are the better ones.
 
 ## What is compared
 
-- **Noira** is `main.na`, exported with `noir export`. These numbers are from when an export turned the rules into Rust. Since NoirEngine v0.0.199, Noira's own compiler builds them for both `noir export` and `noir run`, and this page hasn't been measured again.
+- **Noira** is `main.na`, exported with `noir export`. Noira's own compiler builds it.
 - **Rust** (`rust/src/plain.rs`) uses the fast loops that the engine's docs name, `join` and `join_mut`, and keeps enemies in a plain grid of lists. It has no `unsafe` code.
 - **Rust, tuned** (`rust/src/tuned.rs`) borrows whole component arrays, works on many entities at a time with AVX2, and keeps its grid in flat lists. It is more than twice as long as the ordinary version and has some `unsafe` code. On a processor without AVX2 it does the same work with ordinary code, and ends in the same state.
 

@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.207
+
+- `noir export` needs no Rust and no NoirEngine source any more for desktop games whose rules are all in Noira. It takes less than a second, where it took minutes the first time. The game is a copy of `noir` with the finished rules in `main.rules` beside it, so keep the files together. All 555 test games that can be exported play as in `noir run`. Web, Android and games with Rust code are built as before.
+- Exported games load their rules before the first frame. Since v0.0.196 that happened in the first frame, which took 11 to 16 ms on a fast Windows PC.
+- [The benchmark](bench/noira/README.md) has new numbers for games built by Noira's own compiler. Exported games are slower than in v0.0.195, by about 0.01 to 0.04 ms a frame.
+- The first lines of a new game in Noira name `noi run` too.
+- The release workflow also exports a game without Rust, and writes `noirengine.txt` with the SHA-256 of each program, for Noi.
+
 ## v0.0.206
 
 - The Web workflow on GitHub plays all eleven sample games in Noira in Chrome, where it played three. All of them end the same as on the desktop after 120 frames. It also runs when an example changes.

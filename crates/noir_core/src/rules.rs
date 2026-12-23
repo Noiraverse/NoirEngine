@@ -17,6 +17,9 @@ pub type Part = fn(&mut World) -> Result<(), String>;
 pub struct Compiled {
     /// Adds the components the rules declare.
     pub declare: fn(&mut Registry) -> Result<(), String>,
+    /// Gets a world that was just loaded ready to play, so the first frame
+    /// doesn't have to wait.
+    pub open: Part,
     /// Runs in the first frame, after input and before anything moves.
     pub start: Part,
     /// Runs every frame, before motion and physics.
@@ -40,6 +43,12 @@ pub fn compiled() -> Option<&'static Compiled> {
 /// Adds the components that compiled rules declare, if there are any.
 pub fn declare(registry: &mut Registry) -> Result<(), String> {
     compiled().map_or(Ok(()), |r| (r.declare)(registry))
+}
+
+/// Gets a world that was just loaded ready to play by compiled rules, if there
+/// are any.
+pub fn open(world: &mut World) -> Result<(), String> {
+    compiled().map_or(Ok(()), |r| (r.open)(world))
 }
 
 /// The mistake that stopped a world's compiled rules.

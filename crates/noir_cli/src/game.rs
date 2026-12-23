@@ -250,6 +250,7 @@ fn read_scene_tried(
         let others = other_scenes(dir, &path, &registry()?);
         noir_rules::install(file, rules, registry()?, &mut s.world, &others)?;
     }
+    noir_core::rules::open(&mut s.world)?;
     let mut files = included.into_inner().clone();
     files.sort();
     files.dedup();

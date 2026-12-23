@@ -20,6 +20,8 @@ mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod module;
 #[cfg(not(target_arch = "wasm32"))]
+mod packed;
+#[cfg(not(target_arch = "wasm32"))]
 mod reload;
 mod system;
 
@@ -34,6 +36,8 @@ use noir_core::scene::Registry;
 pub use download::same_noira;
 #[cfg(not(target_arch = "wasm32"))]
 pub use live::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use packed::{PACKED, play_packed};
 
 /// The name a game's rules usually have, next to its `main.scene`.
 pub const FILE: &str = "main.na";
@@ -136,8 +140,9 @@ impl Drop for Turn {
     }
 }
 
-/// Runs event 0, 1 or 2 of an exported game: start, tick or late. Each world
-/// opens the library once. `registry` has everything the game's scenes use.
+/// Runs event 0, 1 or 2 of an exported game: start, tick or late. Another
+/// number only opens the library, which each world does once. `registry` has
+/// everything the game's scenes use.
 pub fn play_built(
     built: &Built,
     registry: impl FnOnce() -> Result<Registry, String>,
@@ -165,8 +170,10 @@ pub fn play_built(
             }
         }
     };
-    let event = [Event::Start, Event::Tick, Event::Late][event];
-    let done = opened.library.run(world, event);
+    let done = match [Event::Start, Event::Tick, Event::Late].get(event) {
+        Some(event) => opened.library.run(world, *event),
+        None => Ok(()),
+    };
     world.insert_resource(opened);
     done
 }

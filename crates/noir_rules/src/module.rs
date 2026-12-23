@@ -6,7 +6,7 @@ use noir_core::fields::FieldData;
 use noir_core::scene::Registry;
 
 /// A module named `noira_rules` whose `rules()` gives [`noir_core::rules`]
-/// what it needs. `body` is a module with `start`, `tick` and `late`, and
+/// what it needs. `body` is a module with `open`, `start`, `tick` and `late`, and
 /// `registry` has the components that the rules declare.
 pub(crate) fn wrap(body: &str, registry: &Registry) -> String {
     let engine = registry.engine_schemas();
@@ -30,6 +30,7 @@ mod noira_rules {{
     pub fn rules() -> noir_core::rules::Compiled {{
         noir_core::rules::Compiled {{
             declare,
+            open: module::open,
             start: module::start,
             tick: module::tick,
             late: module::late,
@@ -83,7 +84,7 @@ static BUILT: noir_cli::Built = noir_cli::Built {{
 "#
     )
     .expect("a string");
-    for (i, part) in ["start", "tick", "late"].iter().enumerate() {
+    for (i, part) in ["start", "tick", "late", "open"].iter().enumerate() {
         writeln!(
             out,
             "pub fn {part}(world: &mut World) -> Result<(), String> {{ noir_cli::play_built(&BUILT, world, {i}) }}"

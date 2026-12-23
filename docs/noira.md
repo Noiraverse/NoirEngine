@@ -71,15 +71,17 @@ A run whose files changed can't be recorded, because no replay could play it aga
 
 ## Exporting
 
-`noir export` builds the rules into the game, for desktop, web and Android:
+`noir export` makes a game that others can play, for desktop, web and Android:
 
 ```sh
 noir export examples/flappy --out flappy-dist
 ```
 
+For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. Keep them together. Web and Android exports, and games with Rust code of their own, still need Rust and [NoirEngine's source](https://github.com/kynthesis/NoirEngine).
+
 Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
 
-[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.6 to 7 times faster than ordinary Rust there, and slower than Rust tuned by hand.
+[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.7 to 3 times faster than ordinary Rust there, and slower than Rust tuned by hand.
 
 Two things differ from `noir run`:
 

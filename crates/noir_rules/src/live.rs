@@ -4,13 +4,13 @@
 use std::path::PathBuf;
 
 use noir_core::World;
-use noir_core::fields::{FieldData, Schema, intern};
+use noir_core::fields::{FieldData, Schema};
 use noir_core::levels::SceneFiles;
 use noir_core::scene::{ClearColor, Registry, SceneGravity, ViewSize};
 
 use crate::library::Library;
 use crate::reload::{self, Start};
-use crate::{Event, FILE, compiler, module};
+use crate::{Event, FILE, compiler, module, packed};
 
 /// The rules a world plays by.
 struct Program {
@@ -28,14 +28,8 @@ struct Program {
 /// Adds the components that the rules in `source`, the text of `file`,
 /// declare to `registry`.
 pub fn declare(file: &str, source: &str, registry: &mut Registry) -> Result<(), String> {
-    for (name, fields) in compiler::declared(&compiler::path()?, file, source)? {
-        let fields = fields.into_iter();
-        let fields = fields.map(|(name, default)| (intern(&name), default));
-        registry
-            .declare(&name, fields.collect())
-            .map_err(|e| format!("{file}: {e}"))?;
-    }
-    Ok(())
+    let declared = compiler::declared(&compiler::path()?, file, source)?;
+    packed::add_declared(file, &declared, registry)
 }
 
 /// The engine's components as Noira declares its own, one a line.
@@ -125,6 +119,24 @@ pub fn built(world: &World, to: BuiltFor) -> Result<(String, Vec<(String, Vec<u8
         _ => (module::library_file(arch), bytes),
     });
     Ok((module::wrap(&body, &p.registry), files.collect()))
+}
+
+/// The rules that `world` plays by as a [`PACKED`](crate::PACKED) file for
+/// this computer.
+pub fn pack(world: &World) -> Result<Vec<u8>, String> {
+    let p = world
+        .resource::<Program>()
+        .ok_or_else(|| format!("this game has no {FILE}."))?;
+    let library = std::fs::read(p.library.path())
+        .map_err(|e| format!("cannot read `{}`: {e}.", p.library.path().display()))?;
+    let (file, source) = (&p.parts.file, &p.parts.source);
+    let declared = compiler::declared(&p.compiler, file, source)?;
+    Ok(packed::pack(
+        file,
+        &declared,
+        &compiler::texts(source),
+        &library,
+    ))
 }
 
 /// Checks the rules in `source`, the text of `file`, against `world`, a scene

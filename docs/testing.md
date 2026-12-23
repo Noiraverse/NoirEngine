@@ -37,7 +37,7 @@ cargo test -p noir_rules
 cargo test -p noir_cli noira
 ```
 
-`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks three exported games against recordings, and plays the others with `noir run`, so run that too:
+`noir export` puts that library into `main.rules`, next to a copy of `noir` that becomes the game (`crates/noir_rules/src/packed.rs`). A game with Rust code of its own is built with Cargo instead and has the library inside, and so does any game that a debug build of `noir` exports. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks three exported games against recordings, and plays the others with `noir run`, so run that too:
 
 ```sh
 cargo build --release -p noir_cli
