@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.260
+
+- `stop` stops everything in a scene without an `Again` too: timers, bodies and walkers stand still there for good, or until another level starts. Before, such a game went on spawning behind GAME OVER. A game that starts another round by itself needs an `Again` and `play_again()` for it.
+
 ## v0.0.259
 
 - `noir check` names an `Again` that no key answers. A game could say PLAY AGAIN? without a way to do so, because the scene had no `bind` for it. `noir run` plays such a game and writes a `warning`.

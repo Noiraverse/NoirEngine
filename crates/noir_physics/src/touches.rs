@@ -69,7 +69,7 @@ pub fn touches(world: &mut World) {
     if all.is_empty() {
         return;
     }
-    if noir_core::time::waits(world) {
+    if noir_core::time::over(world) {
         // The game is over and nothing moves apart, so what touched at the end would go on costing
         // lives until the next round.
         for e in all {

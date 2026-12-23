@@ -2146,6 +2146,30 @@ mod tests {
             ),
             &[],
         );
+        // What works in a scene or in another language gets a way out here.
+        for (line, says) in [
+            (
+                "spawn\n    Position\n    Body kind=fixed",
+                "put it in quotes: `\"fixed\"`.",
+            ),
+            ("hero.Body.kind = fixed", "put it in quotes: `\"fixed\"`."),
+            ("cube.x = 2", "Write `cube.Transform.x`."),
+            ("let l = [1]\n  l[0] = 2", "change its field instead."),
+            (
+                "let l = \"ab\"\n  if l[0] == \"a\"\n    return",
+                "`Tilemap`",
+            ),
+            ("hero.x = 2 ^ 3", "Write `x * x` for a square."),
+        ] {
+            let scene = format!("{scene}Body\nCollider\n[cube]\nTransform\n");
+            lines(
+                &read(
+                    &scene,
+                    &format!("component Enemy hp=3\non tick\n  {line}\n"),
+                ),
+                &[says],
+            );
+        }
         // The end of a game needs a key that gets the player out of it.
         let good = good.replace("lefft", "left").replace("jumpp", "coin");
         let end = |line: &str| format!("{scene}[end]\nPosition\nText text=\"\"\n{line}\n");
@@ -2244,12 +2268,6 @@ on tick
             assert!(noir_physics::arcade::over(&g.world));
             assert_eq!(noir_rules::error(&g.world), None);
             let after = state(&g);
-            if !again {
-                // Nothing would start it again, so it only lost its speed.
-                assert!(after[1][1] < before[1][1] && (after[1][0] - before[1][0]).abs() < 0.1);
-                std::fs::remove_dir_all(dir).unwrap();
-                continue;
-            }
             assert_eq!(after, before);
             let touches = |g: &Game| {
                 let me = noir_core::scene::find(&g.world, "me").unwrap();
@@ -2272,6 +2290,11 @@ on tick
                 (None, -20.0),
                 "one for each frame before the end"
             );
+            if !again {
+                // Nothing starts another round, so it stays that way.
+                std::fs::remove_dir_all(dir).unwrap();
+                continue;
+            }
             g.button("Space", true);
             for _ in 0..30 {
                 assert!(g.step());
@@ -2355,12 +2378,8 @@ on tick
                 assert!(g.step());
             }
             assert_eq!(noir_rules::error(&g.world), None);
-            if waits {
-                assert_eq!(count(&g, "Enemy Enemy"), 3);
-                assert!(noir_core::time::waits(&g.world));
-            } else {
-                assert!(count(&g, "Enemy Enemy") > 7);
-            }
+            assert_eq!(count(&g, "Enemy Enemy"), 3);
+            assert!(noir_core::time::over(&g.world));
             assert!(count(&g, "Ticks Ticks") > 8, "one with an Always goes on");
             g.button("Space", true);
             for _ in 0..13 {
@@ -2369,6 +2388,8 @@ on tick
             if waits {
                 assert!(!noir_physics::arcade::over(&g.world));
                 assert!((1..3).contains(&count(&g, "Enemy Enemy")), "it goes on");
+            } else {
+                assert_eq!(count(&g, "Enemy Enemy"), 3, "nothing starts another round");
             }
             std::fs::remove_dir_all(dir).unwrap();
         }
