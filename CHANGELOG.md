@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.271
+
+- Characters that ride against a wall stop there. The platform pressed them up to 1.3 pixels into each other and threw them back.
+- The guide says that `vx` is the speed in the world while a hero is in the air, and how it keeps a platform's speed in a jump.
+
 ## v0.0.270
 
 - Rules no longer use up their memory over time. A game that moved 10,000 things in 3D ended after 1,000 frames, and one with 10,000 things and `let rocks = all Rock` in `on tick` after a few minutes. What rules make in a frame is given back now.

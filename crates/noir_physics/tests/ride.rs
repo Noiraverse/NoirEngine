@@ -185,6 +185,28 @@ fn a_ride_goes_on_after_a_saved_game() {
     assert_eq!(s.world.state_hash(), loaded.world.state_hash());
 }
 
+/// The first of three reaches a wall while the platform goes on under them.
+#[test]
+fn riders_at_a_wall_are_not_pressed_into_each_other() {
+    let mut s = sc(&(LIFT.to_string()
+        + "[wall]\nPosition x=150 y=110\nBody kind=fixed\nCollider w=10 h=50\n"
+        + "[a]\nPosition x=120 y=130\nVelocity\nBody fixed_rotation=true\nCollider w=8 h=10 friction=0\n"
+        + "[b]\nPosition x=100 y=130\nVelocity\nBody fixed_rotation=true\nCollider w=8 h=10\n"
+        + "[c]\nPosition x=70 y=130\nVelocity\nBody\nCollider w=8 h=8\n"));
+    play(&mut s.world, 75, |w| {
+        let [a, b, c] = ["a", "b", "c"].map(|n| at(w, n)[0]);
+        assert!(
+            a < 141.2 && a - b > 7.5 && b - c > 7.5,
+            "{}: {a} {b} {c}",
+            w.frame()
+        );
+    });
+    // Nothing throws them back.
+    assert!((at(&s.world, "a")[0] - 141.0).abs() < 0.1);
+    assert!((at(&s.world, "b")[0] - 133.0).abs() < 0.2);
+    assert!(speed(&mut s.world, "b").x.abs() < 1.0);
+}
+
 #[test]
 fn it_rides_in_3d() {
     let lift = "[lift]\nTransform\nBody kind=kinematic\nCollider3d w=4 h=0.4 d=4\n";

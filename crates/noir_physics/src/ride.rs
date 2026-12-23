@@ -129,6 +129,47 @@ macro_rules! rides {
                 slowest
             }
 
+            /// Whether a wall is in the way of something that would move at `v`, or something else that
+            /// a wall stops. Carrying it on would press them into each other.
+            fn blocked(
+                w: &PhysicsWorld,
+                h: RigidBodyHandle,
+                v: Vector,
+                next: Option<f32>,
+                pile: u32,
+            ) -> bool {
+                let Some(way) = v.try_normalize() else {
+                    return false;
+                };
+                let me = &w.bodies[h];
+                me.colliders().iter().copied().any(|c| {
+                    w.contact_pairs_with(c).any(|pair| {
+                        let first = pair.collider1 == c;
+                        let side = if first { 1.0 } else { -1.0 };
+                        let ahead = pair.manifolds().iter().any(|m| {
+                            !m.data.solver_contacts.is_empty()
+                                && (m.data.normal * side).dot(way) > -STANDING
+                        });
+                        let other = if first {
+                            pair.collider2
+                        } else {
+                            pair.collider1
+                        };
+                        let body = w.colliders.get(other).and_then(|c| c.parent());
+                        ahead
+                            && match body.and_then(|b| Some((b, w.bodies.get(b)?))) {
+                                Some((b, body)) if body.is_dynamic() => {
+                                    pile > 0 && blocked(w, b, v, next, pile - 1)
+                                }
+                                Some((_, body)) if body.is_kinematic() => {
+                                    speed(body, me.translation(), next).dot(way) < v.length() * 0.99
+                                }
+                                _ => true,
+                            }
+                    })
+                })
+            }
+
             /// How fast a platform moves at the point `at`: in the step that comes, if `next` says how
             /// long that takes, or in the last one.
             fn speed(platform: &RigidBody, at: Vector, next: Option<f32>) -> Vector {
@@ -151,7 +192,14 @@ macro_rules! rides {
                     return Vec::new();
                 };
                 let ride = |h: RigidBodyHandle| {
-                    (h, w.bodies[h].linvel(), ground(w, h, up, Some(dt), PILE))
+                    let ground = ground(w, h, up, Some(dt), PILE).map(|v| {
+                        if blocked(w, h, v, Some(dt), PILE) {
+                            Vector::ZERO
+                        } else {
+                            v
+                        }
+                    });
+                    (h, w.bodies[h].linvel(), ground)
                 };
                 let rides: Vec<Ride> = riders.into_iter().map(ride).collect();
                 for (h, own, carry) in &rides {
