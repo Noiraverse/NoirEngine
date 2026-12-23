@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.262
+
+- A `Counter` shows up to two digits after the dot, like `text(n)`. After adding 0.1 a few times it said 600.00055. The number itself stays as it was.
+- The guide says how far a number counts, and that `coins:whole=0` and a `Counter` go further.
+
 ## v0.0.261
 
 - A window with `--frames` or `--replay` ends when the rules stop with a mistake, with exit code 2. It used to stay open forever. Without them it still waits until you save a fix.

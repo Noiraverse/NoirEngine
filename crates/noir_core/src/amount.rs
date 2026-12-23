@@ -24,6 +24,27 @@ impl Amount {
     }
 }
 
+impl Amount {
+    /// The number for a player to read: with up to two digits after the dot, like `text(n)` in
+    /// rules. So 600 and ten times 0.1 don't show as 601.0002.
+    pub fn short(self) -> String {
+        if self.is_whole() || !self.0.is_finite() {
+            return self.to_string();
+        }
+        // Exact: an `f32` with a fraction has few enough digits for this.
+        let hundredths = (self.0.abs() * 100.0 + 0.5).floor();
+        let rounded = hundredths / 100.0;
+        format!(
+            "{}",
+            if self.0 < 0.0 && hundredths > 0.0 {
+                -rounded
+            } else {
+                rounded
+            }
+        )
+    }
+}
+
 impl From<f64> for Amount {
     /// Keeps a whole number as it is, and rounds any other to an `f32`.
     fn from(v: f64) -> Self {
@@ -165,5 +186,28 @@ mod tests {
         // A fraction makes it an f32 again.
         assert_eq!((a + 0.5_f32.into()).to_string(), "16777218");
         assert_eq!(Amount::from(0.1_f64), Amount::from(0.1_f32));
+    }
+
+    #[test]
+    fn a_player_reads_two_digits_after_the_dot() {
+        let short = |v: f32| Amount::from(v).short();
+        let mut n = Amount::from(600.0_f32);
+        for _ in 0..10 {
+            n = n + Amount::from(0.1_f32);
+        }
+        assert_eq!((n.short(), n == 601.0), ("601".into(), false));
+        for (v, says) in [
+            (0.5, "0.5"),
+            (0.125, "0.13"),
+            (-0.125, "-0.13"),
+            (-0.001, "0"),
+            (1234.567, "1234.57"),
+            (8388607.5, "8388607.5"),
+            (99.999, "100"),
+            (3.0, "3"),
+            (f32::INFINITY, "inf"),
+        ] {
+            assert_eq!(short(v), says);
+        }
     }
 }

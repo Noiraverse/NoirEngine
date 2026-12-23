@@ -1248,7 +1248,9 @@ fn count_text(w: World) -> text
     return sign + large_text(size)
   if size < shift_left(1076, 52) and f64_same(f64_of_int(f64_to_int(size)), size)
     return sign + text(f64_to_int(size))
-  return text(f64_to_number(w.count))
+  # Like `text(n)` in a rule. This one is kept, so it can't stay in the place that the next event uses again.
+  let short = number_text(w, f64_to_number(w.count), 2.0, false)
+  return slice(short, 0, length(short))
 
 # The fewest digits that are still nearer to this 64-bit number than to the ones next to it, and then zeros.
 fn large_text(size: int) -> text

@@ -2161,7 +2161,7 @@ mod tests {
             ),
             ("hero.x = 2 ^ 3", "Write `x * x` for a square."),
         ] {
-            let scene = format!("{scene}Body\nCollider\n[cube]\nTransform\n");
+            let scene = format!("{scene}Body\nCollider w=8 h=8\n[cube]\nTransform\n");
             lines(
                 &read(
                     &scene,
@@ -2693,6 +2693,44 @@ on tick
             assert_eq!(text(&g), shown, "{edit}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_counter_shows_the_same_from_rules_and_from_the_engine() {
+        let scene = "[score]\nPosition\nText text=\"\"\nCounter label=\"S \"\n[n]\nPosition\n";
+        let rules = "on tick\n  set(score, n.x)\n";
+        let (dir, mut g) = noira("counter_text", scene, rules);
+        let own = |w: &World, id| noir_core::scene::find(w, id).unwrap();
+        let mut rng = noir_core::Rng::new(9);
+        for i in 0..2_000 {
+            let bits = rng.next_u32();
+            let v = match i % 4 {
+                0 => f32::from_bits(bits),
+                1 => (bits % 2_000) as f32 / 200.0 - 5.0,
+                2 => (bits % 100_000) as f32 * 0.005,
+                _ => bits as f32 / 1_000.0,
+            };
+            if v.is_nan() {
+                continue;
+            }
+            let e = own(&g.world, "n");
+            g.world
+                .get_mut::<noir_core::components::Position>(e)
+                .unwrap()
+                .x = v;
+            assert!(g.step());
+            let e = own(&g.world, "score");
+            assert_eq!(noir_rules::error(&g.world), None);
+            let said = g
+                .world
+                .get::<noir_core::components::Text>(e)
+                .unwrap()
+                .text
+                .clone();
+            let right = format!("S {}", noir_core::Amount::from(v).short());
+            assert_eq!(said, right, "{v:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

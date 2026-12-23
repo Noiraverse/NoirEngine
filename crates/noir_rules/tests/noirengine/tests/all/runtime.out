@@ -11,7 +11,7 @@ $ runtime-angles
 lines 39386 hash 87ca341e67b53ded
 exit 0
 $ runtime-playing counters
-lines 20000 hash 11e2e487f5145f49
+lines 20000 hash f80fbd7c7d701a8f
 exit 0
 $ runtime-playing options a a|b a|--frames|3 --frames|3|a|--hashes --frames|+007 --frames|+ --frames|-1 --frames|4294967295 --frames|4294967296 --frames|3|--frames|4 --frames --frames|x --replay|r --replay|--hashes --replay|r|--replay|s --replay --hashes --hashes|--hashes|a --replay|r|--hashes|--frames|2|g -x a|- --hashes|--frames|0
 a -1  false

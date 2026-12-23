@@ -55,7 +55,7 @@ on tick
 ### Lines and names
 
 - Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
-- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true or false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
+- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true or false, text or color. A number keeps about seven digits, so `coins += 1` does nothing anymore once there are 16,777,216. For more, write `coins:whole=0`. It holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. A `Counter` counts exactly even further. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
 - `thing.speed` reads a field. If two components of a thing have a field with the same name, write `thing.Enemy.hp`. Things in the scene can be used by their id, like `player` above.
 - `let` makes a name and `=` changes it. `+=`, `-=`, `*=`, `/=` and `//=` work something out with the old value.
 - `if`, `else if` and `else` choose, with `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or` and `not`. Numbers have `+`, `-`, `*`, `/`, `//` and `%`.
@@ -114,7 +114,7 @@ spawn
 | `int(n)`, `number(n)` | Turns a number into an `int` or `whole` without the part after the dot, and back |
 | `held("left")` | Whether the player holds this action |
 | `pressed("fire")` | Whether the player pressed it in this frame |
-| `add(score, n)`, `set(score, n)` | Changes the `Counter` of a thing and its text, and gives the new value |
+| `add(score, n)`, `set(score, n)` | Changes the `Counter` of a thing and its text, and gives the new value. The text has up to two digits after the dot |
 | `show(banner, "READY")` | Changes the `Text` of a thing |
 | `stop(banner, "GAME OVER")` | The game is over: shows that text and stops everything that moves. Things with a `Body`, a `Walker` and each `Timer` then stand still until `play_again()` is true or another level starts, and `Touches.thing` is empty. A `Timer` whose thing has an `Always` goes on |
 | `over()` | True from `stop` until `play_again()` is true or another level starts |

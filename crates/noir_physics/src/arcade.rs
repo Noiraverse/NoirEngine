@@ -453,7 +453,7 @@ pub fn set_count(world: &mut World, id: &str, value: impl Into<Amount>) -> Optio
     let text = if c.end_at >= 0.0 && c.value == c.end_at {
         c.end_text.clone()
     } else {
-        format!("{}{}", c.label, c.value)
+        format!("{}{}", c.label, c.value.short())
     };
     if let Some(t) = world.get_mut::<Text>(e) {
         t.text = text;
