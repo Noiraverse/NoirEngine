@@ -1,0 +1,119 @@
+noira 1
+# The project manager in its window.
+use window
+use manager
+
+library "SDL3.dll"
+  fn sdl_get_pref_path(company: text, program: text) -> text = "SDL_GetPrefPath"
+  fn sdl_get_user_folder(which: int32) -> text = "SDL_GetUserFolder"
+  fn sdl_open_url(link: text) -> bool = "SDL_OpenURL"
+  fn sdl_get_current_time(now: bytes) -> bool = "SDL_GetCurrentTime"
+  fn sdl_time_to_date_time(time: int, date: bytes, here: bool) -> bool = "SDL_TimeToDateTime"
+
+# `data` is where the list is kept, or "" for the usual folder of this person. `noir` is the program to use, or "" for the
+# one on PATH.
+fn load_manager(data: text, noir: text, version: text) -> Manager
+  let folder = data
+  if folder == ""
+    let place = sdl_get_pref_path("NoirMoon", "NoirEngine")
+    must(place != "")
+    folder = clean_path(place) + "/"
+  let home = sdl_get_user_folder(0)
+  must(home != "")
+  let path = environment("PATH")
+  let engine = noir
+  if engine == ""
+    engine = find_on(path, "noir.exe")
+  let m = new_manager(folder, clean_path(home), engine, find_on(path, "cargo.exe"))
+  m.version = version
+  return m
+
+# Waits for the person or a program, `longest` milliseconds at most, and shows what came of it. False when the window was
+# closed.
+fn turn(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input, longest: int) -> bool
+  if not next_input(window, input, longest)
+    return false
+  if window.woke
+    refresh_all(m)
+  if window.dropped != ""
+    import_folder(m, window.dropped)
+  if not work(m) and not window.busy
+    # The picture on the screen still holds. Noira doesn't give memory back yet, so each one that isn't drawn helps.
+    return true
+  fill_in(window, m)
+  # Twice, because a click changes what the next frame shows.
+  paint(window, m, font, ui, input)
+  forget_input(input)
+  fill_in(window, m)
+  paint(window, m, font, ui, input)
+  if m.open != ""
+    if not sdl_open_url(file_link(m.open))
+      say(m, "Can't open that folder.", true)
+    m.open = ""
+  return true
+
+fn paint(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input)
+  draw(window, m, font, ui, input)
+  must(sdl_render_present(window.renderer))
+
+fn draw(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input)
+  let list = m.page == "list"
+  show_manager(m, font, ui, input)
+  clear(window, night())
+  draw_boxes(window, ui)
+  if list
+    for i in m.top..smaller(length(m.projects), m.top + m.visible)
+      if m.projects[i].found and m.projects[i].shown > 0
+        draw_picture(window, m.projects[i].shown, 24.0, 88.0 + number(i - m.top) * 58.0, 64.0, 36.0)
+
+# The dates and pictures that aren't there yet.
+fn fill_in(window: Window, m: Manager)
+  for p in m.projects
+    if p.found and p.when == ""
+      p.when = in_words(p.changed)
+    if p.found and p.shown == 0 and exists(p.picture)
+      p.shown = load_picture(window, p.picture, 64, 36)
+
+# A time from changed_at() for people. Windows counts from 1601 in steps of 100 nanoseconds, and SDL3 from 1970.
+# shortcut: "today" stays until the file changes or the program starts again.
+fn in_words(changed: int) -> text
+  let now = bytes(8)
+  must(sdl_get_current_time(now))
+  let now_is = shift_left(get_int32(now, 4), 32) + bit_and(get_int32(now, 0), 4294967295)
+  let then_on = day_of((changed - 116444736000000000) * 100)
+  let time = two(then_on[3]) + ":" + two(then_on[4])
+  let day = 86400000000000
+  if same_day(then_on, day_of(now_is))
+    return "today, " + time
+  if same_day(then_on, day_of(now_is - day))
+    return "yesterday, " + time
+  return text(then_on[0]) + "-" + two(then_on[1]) + "-" + two(then_on[2])
+
+# Year, month, day, hour and minute on this computer's clock.
+fn day_of(time: int) -> [int]
+  let at = bytes(40)
+  must(sdl_time_to_date_time(time, at, true))
+  let out: [int] = []
+  for i in 0..5
+    push(out, get_int32(at, i * 4))
+  return out
+
+fn same_day(a: [int], b: [int]) -> bool
+  return a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
+
+fn two(n: int) -> text
+  if n < 10
+    return "0" + text(n)
+  return text(n)
+
+# The address of a folder, as file:///C:/a%20b.
+fn file_link(path: text) -> text
+  let digits = "0123456789ABCDEF"
+  let out = "file:///"
+  for i in 0..length(path)
+    let c = path[i]
+    if small_letter(c) >= 97 and small_letter(c) <= 122 or c >= 45 and c <= 58 or c == 95
+      out += slice(path, i, i + 1)
+    else
+      out += "%" + slice(digits, c / 16, c / 16 + 1) + slice(digits, c % 16, c % 16 + 1)
+  return out

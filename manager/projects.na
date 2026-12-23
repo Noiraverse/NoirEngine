@@ -1,0 +1,22 @@
+noira 1
+# NoirEngine's project manager, which `noir projects` builds and opens. `projects.exe FOLDER/ NOIR VERSION` keeps its list
+# in that folder, or in the usual one when it is "", and uses that `noir`.
+use desk
+
+fn main()
+  let given = args()
+  while length(given) < 3
+    push(given, "")
+  # 32 lets the person change the size of the window.
+  let window = open_window("NoirEngine", 640, 400, 32)
+  let m = load_manager(given[0], given[1], given[2])
+  let font = manager_shapes()
+  let ui = Ui(follow=false)
+  let input = Input(x=-1.0, y=-1.0)
+  let open = true
+  while open
+    let longest = 1000
+    if length(m.jobs) > 0
+      longest = 100
+    open = turn(window, m, font, ui, input, longest)
+  sdl_quit()

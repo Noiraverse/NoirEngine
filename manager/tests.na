@@ -1,0 +1,53 @@
+noira 1
+# Tests of the project manager without a window, for the released Noira. `tests.exe FOLDER/` needs an empty folder.
+use manager
+
+record Tests failed=0
+
+fn main()
+  let t = Tests()
+  let data = args()[0]
+  same(t, "a path from Windows", clean_path("  " + from_bytes([34]) + "C:" + from_bytes([92]) + "a b" + from_bytes([92, 34]) + " "), "C:/a b")
+  same(t, "a path to the scene", clean_path("C:/games/pong/main.scene"), "C:/games/pong")
+  same(t, "parts of a path", last_part("C:/a/b") + " " + parent_of("C:/a/b"), "b C:/a")
+  same(t, "lines", join(lines_of("a" + from_bytes([13, 10, 10]) + "b"), "|"), "a||b")
+  same(t, "good names", text(good_name("a_b-2")) + " " + text(good_name("2a")) + " " + text(good_name("Ab")) + " " + text(good_name("")), "true false false false")
+  same(t, "the folder in a message", without("scene `C:/Trò/x" + from_bytes([92]) + "main.scene`: mê", "C:/Trò/x"), "scene `main.scene`: mê")
+  let quote = from_bytes([34])
+  let slash = from_bytes([92])
+  let said = "{" + quote + "status" + quote + ":" + quote + "fail" + quote + "," + quote + "reason" + quote + ":" + quote + "a" + slash + slash + "b " + slash + quote + "ế" + slash + quote + slash + "nc" + quote + "}"
+  same(t, "fields of JSON", field_in(said, "status") + "|" + field_in(said, "reason") + "|" + field_in(said, "missing"), "fail|a" + slash + "b " + quote + "ế" + quote + " c|")
+  same(t, "a program that isn't on PATH", find_on("C:/nowhere;;C:/also nowhere", "noir.exe"), "")
+  same(t, "a program on PATH", find_on("C:/nowhere;" + data, "saved.txt"), "")
+  write_file(data + "saved.txt", "")
+  same(t, "a program on PATH, now it's there", find_on("C:/nowhere;" + data, "saved.txt"), data + "saved.txt")
+
+  # Without `noir` nothing starts.
+  write_file(data + "projects.txt", "C:/gone/one" + from_bytes([13, 10]) + "c:/GONE/One" + from_bytes([10]) + "C:/gone/two" + from_bytes([10]))
+  let m = new_manager(data, "C:/Users/x", "", "")
+  same(t, "the same folder twice", text(length(m.projects)), "2")
+  work(m)
+  play(m)
+  same(t, "a game that is gone doesn't run", text(length(m.jobs)), "0")
+  open_page(m, "new")
+  same(t, "where new games go", m.folder, "C:/gone")
+  m.name = "a"
+  create(m)
+  same(t, "no NoirEngine", m.notice, "Can't find noir. Install NoirEngine first.")
+  m.noir = "C:/nowhere/noir.exe"
+  create(m)
+  same(t, "NoirEngine is gone", m.notice + " " + text(length(m.jobs)), "Can't start C:/nowhere/noir.exe 0")
+  m.chosen = 1
+  remove(m)
+  same(t, "removed the last one", text(m.chosen) + " " + read_file(data + "projects.txt"), "0 C:/gone/one" + from_bytes([10]))
+  m.blocked = "Can't read it"
+  remove(m)
+  same(t, "a list that couldn't be read isn't overwritten", read_file(data + "projects.txt"), "C:/gone/one" + from_bytes([10]))
+  if t.failed > 0
+    exit(1)
+  print("all tests passed")
+
+fn same(t: Tests, what: text, got: text, expected: text)
+  if got != expected
+    t.failed += 1
+    print("FAILED: " + what + "\n  expected: " + expected + "\n  got: " + got)

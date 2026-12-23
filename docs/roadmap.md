@@ -19,7 +19,7 @@ Swapping game code into a running game comes after that.
 
 ## 3. Moving to Noira, one part at a time
 
-The long-term goal is an engine written in [Noira](https://github.com/kynthesis/Noira), the language its games are written in. Rust stays until Noira can open windows and draw, which it can't do yet. It also has to give memory back while a program runs.
+The long-term goal is an engine written in [Noira](https://github.com/kynthesis/Noira), the language its games are written in. Rust stays until Noira can give memory back while a program runs, and can open windows and draw everywhere. So far it does that on Windows only, in the project manager of `noir projects`.
 
 After that, parts move over one at a time, starting with small ones such as the random number generator or saves. A part only moves if every recorded game still gives the same results and it is at least as fast as the Rust version. Graphics and physics move last.
 

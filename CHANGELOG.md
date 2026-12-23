@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.208
+
+- `noir projects` opens a window with your games, where you can make, import, run and remove them. NoirEngine still has no editor. The window is written in Noira with Noice, and only works on Windows with an x64 processor so far. The first time, it downloads SDL 3.4.22 from SDL's own release, checks its SHA-256, and keeps it for later.
+
 ## v0.0.207
 
 - `noir export` needs no Rust and no NoirEngine source any more for desktop games whose rules are all in Noira. It takes less than a second, where it took minutes the first time. The game is a copy of `noir` with the finished rules in `main.rules` beside it, so keep the files together. All 555 test games that can be exported play as in `noir run`. Web, Android and games with Rust code are built as before.

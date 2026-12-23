@@ -1,0 +1,563 @@
+noira 1
+# NoirEngine's project manager: the list of games on this computer, and what can be done with them. This file needs no
+# window, so its tests run with the released Noira. `desk.na` puts it on the screen.
+use noice
+use pixel
+
+# One game. `changed` is when its files last changed, as changed_at() gives it, and `when` says that in words.
+#   found            whether there is a game in the folder
+#   picture, shown   the file with its picture, and that picture on the graphics card, or 0
+#   tried            whether a picture was asked for since the game changed
+#   built            whether a game written in Rust was run from here, so that its own code can make its picture
+#   result           the file that the running game writes when it ends, or ""
+record Project path="" name="" found=false rust=false changed=0 when="" picture="" shown=0 tried=false built=false result=""
+
+# A program that was started. `what` is "build", "new" or "picture", `path` the game it is for, and `output` what it said.
+record Job id=0 what="" path="" output=""
+
+# `page` is "list", "new" or "import". `data` is the folder for the list and the pictures, and ends with a slash.
+# `noir` and `cargo` are where those programs are, or "". `open` is a folder that the system should show.
+#   top, visible     the first project on the screen, and how many fit
+#   notice, bad      a line for the person, and whether something went wrong
+#   launched         when the last game was started, as clock() gives it
+#   blocked          why the list can't be saved, or ""
+record Manager data="" noir="" cargo="" version="" home="" page="list" last_page="list" projects:[Project] chosen=0 top=0 visible=5 name="" folder="" notice="" bad=false blocked="" open="" launched=0 jobs:[Job]
+
+fn new_manager(data: text, home: text, noir: text, cargo: text) -> Manager
+  let m = Manager(data=data, home=home, noir=noir, cargo=cargo)
+  let list = data + "projects.txt"
+  if exists(list)
+    if can_read(list)
+      for path in lines_of(read_file(list))
+        if path != "" and find(m, path) < 0
+          push(m.projects, look_at(m, path))
+    else
+      # Saving would throw away what is in there.
+      m.blocked = "Can't read " + list
+      say(m, m.blocked, true)
+  return m
+
+fn say(m: Manager, what: text, bad: bool)
+  m.notice = what
+  m.bad = bad
+
+fn save(m: Manager)
+  if m.blocked != ""
+    say(m, m.blocked + ", so the list wasn't saved.", true)
+    return
+  let out = ""
+  for p in m.projects
+    out += p.path + from_bytes([10])
+  write_file(m.data + "projects.txt", out)
+
+# What is in a folder now.
+fn look_at(m: Manager, path: text) -> Project
+  let p = Project(path=path, name=last_part(path))
+  refresh(m, p)
+  return p
+
+fn refresh(m: Manager, p: Project)
+  p.found = exists(p.path + "/main.scene")
+  if not p.found
+    p.when = ""
+    p.changed = 0
+    return
+  p.rust = exists(p.path + "/Cargo.toml") and not exists(p.path + "/main.na")
+  let latest = 0
+  for file in ["/main.scene", "/main.na", "/src/main.rs"]
+    if exists(p.path + file)
+      latest = larger(latest, changed_at(p.path + file))
+  if latest == p.changed
+    return
+  p.changed = latest
+  p.when = ""
+  p.tried = false
+  p.picture = m.data + "picture-" + text(number_of(p.path)) + ".png"
+
+fn refresh_all(m: Manager)
+  for p in m.projects
+    refresh(m, p)
+
+# A number for a path, the same every time, to name its picture.
+fn number_of(path: text) -> int
+  let out = 7
+  for i in 0..length(path)
+    out = (out * 31 + path[i]) % 1000000007
+  return out
+
+# A path as this program writes it: `/` between folders, none at the end, and no quotes around it.
+fn clean_path(typed: text) -> text
+  let out: [int] = []
+  for i in 0..length(typed)
+    if typed[i] == 92
+      push(out, 47)
+    else if typed[i] != 34 and (length(out) > 0 or typed[i] != 32)
+      push(out, typed[i])
+  while length(out) > 0 and (out[length(out) - 1] == 32 or out[length(out) - 1] == 47)
+    pop(out)
+  let path = from_bytes(out)
+  if ends_with(path, "/main.scene")
+    return slice(path, 0, length(path) - 11)
+  return path
+
+fn ends_with(what: text, end: text) -> bool
+  return length(what) >= length(end) and slice(what, length(what) - length(end), length(what)) == end
+
+fn last_part(path: text) -> text
+  let i = length(path)
+  while i > 0 and path[i - 1] != 47
+    i -= 1
+  return slice(path, i, length(path))
+
+fn parent_of(path: text) -> text
+  return clean_path(slice(path, 0, length(path) - length(last_part(path))))
+
+fn lines_of(what: text) -> [text]
+  let out: [text] = []
+  let start = 0
+  for i in 0..length(what) + 1
+    if i == length(what) or what[i] == 10
+      let end = i
+      if end > start and what[end - 1] == 13
+        end -= 1
+      push(out, slice(what, start, end))
+      start = i + 1
+  return out
+
+# Windows sees no difference between A and a in a path.
+fn same_path(a: text, b: text) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if small_letter(a[i]) != small_letter(b[i])
+      return false
+  return true
+
+fn small_letter(c: int) -> int
+  if c >= 65 and c <= 90
+    return c + 32
+  return c
+
+fn find(m: Manager, path: text) -> int
+  for i in 0..length(m.projects)
+    if same_path(m.projects[i].path, path)
+      return i
+  return -1
+
+# Where a program is, from the folders in PATH, or "".
+fn find_on(path: text, program: text) -> text
+  let start = 0
+  for i in 0..length(path) + 1
+    if i == length(path) or path[i] == 59
+      let file = clean_path(slice(path, start, i)) + "/" + program
+      if i > start and exists(file)
+        return file
+      start = i + 1
+  return ""
+
+# The newest is first.
+fn add(m: Manager, path: text)
+  let at = find(m, path)
+  if at >= 0
+    m.chosen = at
+    m.page = "list"
+    say(m, last_part(path) + " is already in the list.", false)
+    return
+  let items = [look_at(m, path)]
+  for p in m.projects
+    push(items, p)
+  m.projects = items
+  m.chosen = 0
+  m.page = "list"
+  say(m, "", false)
+  save(m)
+
+fn import_folder(m: Manager, typed: text)
+  let path = clean_path(typed)
+  if path == ""
+    say(m, "Type the folder of a game first.", true)
+  else if not exists(path + "/main.scene")
+    say(m, "There is no main.scene in that folder.", true)
+  else
+    add(m, path)
+
+fn remove(m: Manager)
+  if m.chosen >= length(m.projects)
+    return
+  let gone = m.projects[m.chosen].name
+  let items: [Project] = []
+  for i in 0..length(m.projects)
+    if i != m.chosen
+      push(items, m.projects[i])
+  m.projects = items
+  m.chosen = larger(0, smaller(m.chosen, length(items) - 1))
+  say(m, "Took " + gone + " off the list. Its files are still there.", false)
+  save(m)
+
+# Makes a game with its rules in Noira. That needs NoirEngine 0.0.197 or later.
+fn create(m: Manager)
+  let folder = clean_path(m.folder)
+  if busy(m, "new")
+    return
+  if m.noir == ""
+    say(m, "Can't find noir. Install NoirEngine first.", true)
+  else if m.name == "" or folder == ""
+    say(m, "A new game needs a name and a folder.", true)
+  else if not good_name(m.name)
+    say(m, "Use only a-z, 0-9, - and _ in the name, and start with a letter.", true)
+  else
+    let path = folder + "/" + m.name
+    if begin_job(m, "new", path, m.noir, ["new", path, "--noira"], "")
+      say(m, "Making " + m.name + "...", false)
+
+fn good_name(name: text) -> bool
+  for i in 0..length(name)
+    let c = name[i]
+    let letter = c >= 97 and c <= 122
+    if not letter and (i == 0 or not (c >= 48 and c <= 57 or c == 45 or c == 95))
+      return false
+  return name != ""
+
+fn play(m: Manager)
+  if m.chosen >= length(m.projects) or busy(m, "build")
+    return
+  let p = m.projects[m.chosen]
+  refresh(m, p)
+  if not p.found
+    return
+  if m.noir == ""
+    say(m, "Can't find noir. Install NoirEngine first.", true)
+  else if p.rust and m.cargo == ""
+    say(m, "Can't find cargo, which builds games written in Rust.", true)
+  else if p.rust
+    if begin_job(m, "build", p.path, m.cargo, ["build", "--release", "--manifest-path", p.path + "/Cargo.toml"], p.path)
+      say(m, "Building " + p.name + "...", false)
+  else
+    launch_game(m, p)
+
+# Starts a game that stays open when this program closes. It can't be asked how it is doing, but it writes a file when it
+# ends.
+fn launch_game(m: Manager, p: Project)
+  # A second click, or a key that is held down, doesn't open the game twice.
+  if p.result != "" and clock() - m.launched < 2000000
+    return
+  let result = m.data + "run-" + text(number_of(p.path)) + ".json"
+  delete_file(result)
+  let program = m.noir
+  let given = ["run", "--scene", p.path, "--result", result]
+  if p.rust
+    program = m.cargo
+    given = ["run", "--release", "--manifest-path", p.path + "/Cargo.toml", "--", "run", "--result", result]
+  if start_alone(program, given, p.path)
+    p.result = result
+    m.launched = clock()
+    say(m, running(p), false)
+  else
+    say(m, "Can't start " + program, true)
+
+fn running(p: Project) -> text
+  return "Running " + p.name + "..."
+
+# True when the game has ended.
+fn look_for_result(m: Manager, p: Project) -> bool
+  if p.result == "" or not can_read(p.result)
+    return false
+  let said = read_file(p.result)
+  # It may not be written to its end yet.
+  if not ends_with(said, "}") and not ends_with(said, "}" + from_bytes([10]))
+    return false
+  p.result = ""
+  let reason = field_in(said, "reason")
+  if field_in(said, "status") == "fail"
+    say(m, p.name + ": " + without(reason, p.path), true)
+  else if m.notice == running(p)
+    say(m, "", false)
+  if p.rust
+    p.built = true
+    p.tried = false
+  return true
+
+# The text of a field in JSON that `noir` wrote, or "".
+fn field_in(json: text, name: text) -> text
+  let start = from_bytes([34]) + name + from_bytes([34, 58, 34])
+  let i = 0
+  while i + length(start) <= length(json) and slice(json, i, i + length(start)) != start
+    i += 1
+  i += length(start)
+  let out: [int] = []
+  while i < length(json) and json[i] != 34
+    if json[i] == 92 and i + 1 < length(json)
+      i += 1
+      # A new line becomes a space.
+      if json[i] == 110
+        push(out, 32)
+      else
+        push(out, json[i])
+    else
+      push(out, json[i])
+    i += 1
+  return from_bytes(out)
+
+# False when it can't be started.
+fn begin_job(m: Manager, what: text, path: text, program: text, given: [text], folder: text) -> bool
+  let output = m.data + what + ".log"
+  let id = start(program, given, folder, output)
+  if id == 0
+    if what != "picture"
+      say(m, "Can't start " + program, true)
+    return false
+  push(m.jobs, Job(id=id, what=what, path=path, output=output))
+  return true
+
+fn busy(m: Manager, what: text) -> bool
+  for j in m.jobs
+    if j.what == what
+      return true
+  return false
+
+# Looks which programs have ended, and starts the next picture. True when something changed.
+fn work(m: Manager) -> bool
+  let left: [Job] = []
+  let ended: [Job] = []
+  for j in m.jobs
+    if finished(j.id)
+      push(ended, j)
+    else
+      push(left, j)
+  m.jobs = left
+  for j in ended
+    job_ended(m, j, exit_code(j.id))
+  if m.noir != "" and not busy(m, "picture")
+    for p in m.projects
+      if p.found and not p.tried
+        p.tried = true
+        if p.built or not exists(p.picture) or changed_at(p.picture) < p.changed
+          take_picture(m, p)
+          break
+  let changed = length(ended) > 0
+  for p in m.projects
+    if look_for_result(m, p)
+      changed = true
+  return changed
+
+# Half a second into the game, when there is something to see. A game written in Rust that wasn't built yet only has its
+# scene, and `noir` can't show that when it uses parts of the game's own.
+fn take_picture(m: Manager, p: Project)
+  let shot = ["run", "--headless", "--frames", "30", "--screenshot", "30:" + p.picture, "--result", m.data + "picture.json"]
+  let program = m.noir
+  let given = ["--scene", p.path]
+  if p.built and m.cargo != ""
+    program = m.cargo
+    given = ["run", "--release", "--manifest-path", p.path + "/Cargo.toml", "--"]
+    for word in shot
+      push(given, word)
+  else
+    for word in given
+      push(shot, word)
+    given = shot
+  begin_job(m, "picture", p.path, program, given, "")
+
+fn job_ended(m: Manager, j: Job, code: int)
+  let at = find(m, j.path)
+  if j.what == "picture"
+    # Without a picture the place stays empty, and Run says what is wrong with the game.
+    if at >= 0
+      m.projects[at].shown = 0
+    return
+  if code == 0 and j.what == "new"
+    add(m, j.path)
+    if not m.bad
+      say(m, "Made " + last_part(j.path) + ".", false)
+  else if code == 0
+    say(m, "", false)
+    if at >= 0
+      launch_game(m, m.projects[at])
+  else
+    say(m, mistake_in(j.output, j.path), true)
+
+# The line that says what went wrong, out of all that a program wrote. The game's folder is left out of it, because the
+# person knows which game it is.
+fn mistake_in(file: text, path: text) -> text
+  if can_read(file)
+    for line in lines_of(read_file(file))
+      if length(line) > 7 and slice(line, 0, 5) == "error"
+        return without(line, path)
+  return "It stopped with a mistake. See " + file
+
+fn without(line: text, path: text) -> text
+  let out = ""
+  let i = 0
+  let long = length(path)
+  while i < length(line)
+    if i + long < length(line) and same_path(clean_path(slice(line, i, i + long)), path) and (line[i + long] == 47 or line[i + long] == 92)
+      i += long + 1
+    else
+      let next = i + bytes_at(line, i)
+      out += slice(line, i, next)
+      i = next
+  return out
+
+fn open_page(m: Manager, page: text)
+  m.page = page
+  m.name = ""
+  m.folder = ""
+  if page == "new"
+    m.folder = m.home + "/Games"
+    if length(m.projects) > 0
+      m.folder = parent_of(m.projects[0].path)
+  say(m, "", false)
+
+# The font with the manager's own pictures.
+fn manager_shapes() -> Shapes
+  return pixel_letters(embed("art.txt"))
+
+# Draws a frame, 640 by 400, and does what the person asked for in it.
+fn show_manager(m: Manager, font: Shapes, ui: Ui, input: Input)
+  if m.page != m.last_page
+    # What was under the mouse isn't there any more.
+    empty(ui.last)
+    ui.focus = 0
+    m.last_page = m.page
+  begin(ui, input)
+  shape(ui, font, 1, 14.0, 10.0, 1.0, cream())
+  shape(ui, font, 2, 14.0, 10.0, 1.0, slate())
+  let title = "Projects"
+  if m.page == "new"
+    title = "New project"
+  else if m.page == "import"
+    title = "Import a project"
+  write(ui, font, title, 93.0, 12.0, 2.0, cream())
+  write(ui, font, "NoirEngine " + m.version, 94.0, 42.0, 1.0, slate())
+  box(ui, 0.0, 67.0, 640.0, 2.0, edge())
+  box(ui, 484.0, 69.0, 156.0, 331.0, panel())
+  box(ui, 484.0, 69.0, 2.0, 331.0, edge())
+  shape(ui, font, 3, 564.0, 338.0, 1.0, cream())
+  box(ui, 498.0, 390.0, 128.0, 2.0, slate())
+  if m.page == "list"
+    show_list(m, font, ui)
+  else
+    show_form(m, font, ui)
+  if m.notice != ""
+    show_notice(m, font, ui)
+  finish(ui)
+
+# At the bottom, on two lines when it is long.
+fn show_notice(m: Manager, font: Shapes, ui: Ui)
+  let color = slate()
+  if m.bad
+    color = cream()
+    write(ui, font, "!", 16.0, 369.0, 1.0, color)
+  let end = length(m.notice)
+  while end > 0 and width_of(font, slice(m.notice, 0, end)) > 440.0
+    end -= 1
+    while end > 0 and m.notice[end] != 32
+      end -= 1
+  write(ui, font, slice(m.notice, 0, end), 26.0, 369.0, 1.0, color)
+  if end < length(m.notice)
+    write(ui, font, start_of(font, slice(m.notice, end, length(m.notice)), 440.0), 26.0, 383.0, 1.0, color)
+
+fn show_list(m: Manager, font: Shapes, ui: Ui)
+  let count = length(m.projects)
+  let me = place(ui, 14.0, 81.0, 456.0, number(m.visible) * 58.0 - 8.0)
+  let row = int((ui.mouse_y - 81.0) / 58.0) + m.top
+  let on_row = ui.over == me and row < count and ui.mouse_y - 81.0 - number(row - m.top) * 58.0 <= 50.0
+  let before = m.chosen
+  if ui.click and on_row
+    m.chosen = row
+  if ui.focus == me and ui.step != 0 and m.chosen + ui.step >= 0 and m.chosen + ui.step < count
+    m.chosen += ui.step
+    ui.step = 0
+    m.top = between_ints(m.top, m.chosen - m.visible + 1, m.chosen)
+  if m.chosen != before and m.bad
+    say(m, "", false)
+  if ui.wheel != 0.0
+    m.top -= int(ui.wheel)
+  m.top = between_ints(m.top, 0, larger(0, count - m.visible))
+  let run_it = ui.focus == me and ui.ok
+  for i in m.top..smaller(count, m.top + m.visible)
+    show_project(font, ui, m.projects[i], 81.0 + number(i - m.top) * 58.0, i == m.chosen, on_row and i == row, ui.focus == me)
+  if count == 0
+    write(ui, font, "No projects yet.", 26.0, 92.0, 1.0, cream())
+    write(ui, font, "Make one with New, or drop the folder of a game on this window.", 26.0, 110.0, 1.0, slate())
+  if count > m.visible
+    let all_of_it = number(m.visible) * 58.0 - 8.0
+    box(ui, 476.0, 81.0, 2.0, all_of_it, raised())
+    box(ui, 476.0, 81.0 + all_of_it * number(m.top) / number(count), 2.0, all_of_it * number(m.visible) / number(count), slate())
+  if pixel_button(ui, font, "Import", Look(icon=5), 438.0, 16.0, 88.0)
+    open_page(m, "import")
+  if pixel_button(ui, font, "New", Look(icon=4), 534.0, 16.0, 92.0)
+    open_page(m, "new")
+  if count == 0
+    return
+  let p = m.projects[m.chosen]
+  write(ui, font, start_of(font, p.name, 128.0), 498.0, 81.0, 1.0, cream())
+  if pixel_button(ui, font, "Run", Look(icon=6, main=true, off=not p.found or busy(m, "build")), 498.0, 103.0, 128.0) or run_it
+    play(m)
+  if pixel_button(ui, font, "Open folder", Look(icon=7, off=not p.found), 498.0, 135.0, 128.0)
+    m.open = p.path
+  if pixel_button(ui, font, "Remove", Look(icon=8), 498.0, 167.0, 128.0)
+    remove(m)
+  write(ui, font, "Takes it off the list.", 498.0, 199.0, 1.0, slate())
+  write(ui, font, "Your files stay.", 498.0, 213.0, 1.0, slate())
+
+fn show_project(font: Shapes, ui: Ui, p: Project, y: number, chosen: bool, over: bool, focus: bool)
+  if chosen or over
+    box(ui, 14.0, y, 456.0, 50.0, panel())
+  # The picture goes on top of this when there is one.
+  box(ui, 24.0, y + 7.0, 64.0, 36.0, raised())
+  let color = cream()
+  let right = p.when
+  if not p.found
+    color = slate()
+    right = "folder not found"
+    shape(ui, font, 8, 51.0, y + 20.0, 1.0, edge())
+  let room = 456.0 - 88.0 - 12.0
+  write(ui, font, start_of(font, p.name, room - width_of(font, right) - 12.0), 102.0, y + 9.0, 1.0, color)
+  write(ui, font, right, 458.0 - width_of(font, right), y + 9.0, 1.0, slate())
+  write(ui, font, end_of(font, p.path, room), 102.0, y + 27.0, 1.0, slate())
+  if not chosen
+    return
+  # The selection box of Noice's logo.
+  let line = slate()
+  if focus
+    line = cream()
+  blocky(ui, 14.0, y, 456.0, 50.0, line, -1)
+  for column in 0..3
+    for row in 0..3
+      if column != 1 or row != 1
+        let left = 12.0 + number(column) * 226.0
+        let top = y - 2.0 + number(row) * 23.0
+        box(ui, left, top, 8.0, 8.0, line)
+        box(ui, left + 2.0, top + 2.0, 4.0, 4.0, night())
+
+fn show_form(m: Manager, font: Shapes, ui: Ui)
+  let y = 92.0
+  let fields = 1
+  let what = "Import"
+  let icon = 5
+  if m.page == "new"
+    fields = 2
+    what = "Create"
+    icon = 4
+    write(ui, font, "Name", 26.0, y, 1.0, slate())
+    m.name = pixel_edit(ui, font, m.name, 26.0, y + 18.0, 432.0)
+    y += 60.0
+  write(ui, font, "Folder", 26.0, y, 1.0, slate())
+  m.folder = pixel_edit(ui, font, m.folder, 26.0, y + 18.0, 432.0)
+  if m.page == "new"
+    write(ui, font, end_of(font, "It will be in " + clean_path(m.folder) + "/" + m.name, 432.0), 26.0, y + 50.0, 1.0, slate())
+  else
+    write(ui, font, "The folder that has main.scene in it. You can also drop it here.", 26.0, y + 50.0, 1.0, slate())
+  if ui.typed != "" and m.bad
+    say(m, "", false)
+  let sure = pixel_button(ui, font, what, Look(icon=icon, main=true, off=busy(m, "new")), 26.0, y + 76.0, 100.0)
+  if pixel_button(ui, font, "Cancel", Look(icon=8), 134.0, y + 76.0, 100.0) or ui.escape
+    open_page(m, "list")
+  else if sure or ui.ok and ui.focus < fields
+    if m.page == "new"
+      create(m)
+    else
+      import_folder(m, m.folder)
+
+fn between_ints(x: int, low: int, high: int) -> int
+  return smaller(larger(x, low), high)

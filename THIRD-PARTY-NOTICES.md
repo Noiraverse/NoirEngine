@@ -30,6 +30,15 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | winit | 0.30.13 | Apache-2.0 | Windows, keyboard and touch input |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | Reading JPEG textures in glTF models |
 
+## Not in the build
+
+`noir projects` downloads the first of these when it needs it, and the program that it opens has the letters of the second in it. Both licenses are in the folder of that program.
+
+| What | Version | License | Used for |
+|---|---|---|---|
+| [SDL](https://github.com/libsdl-org/SDL) | 3.4.22 | Zlib | The window of the project manager |
+| [Ark Pixel Font](https://github.com/TakWolf/ark-pixel-font) | 2026.11.10 | OFL-1.1 | The letters of the project manager |
+
 ## Every crate in the build
 
 This list covers all platforms, so a Windows build uses only part of it. To regenerate it after a dependency change, run `cargo metadata --format-version 1` and list each non-workspace package with its `license` field.

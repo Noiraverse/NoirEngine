@@ -66,6 +66,19 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Noira's own compiler, which is downloaded if it isn't there yet.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn noira() -> Result<PathBuf, String> {
+    compiler::path()
+}
+
+/// Makes sure that `path` is the file with this SHA-256, and downloads it from
+/// `url` if not.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn download(path: &Path, sha: &str, url: &str) -> Result<(), String> {
+    download::file(path, sha, url)
+}
+
 /// What to tell someone who plays or exports `path`, a game folder or a file
 /// in one, if its Noira file is a program that runs once and not a game.
 pub fn not_a_game(path: &Path) -> Option<String> {

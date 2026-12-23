@@ -1,0 +1,190 @@
+noira 1
+# Works the project manager in a hidden window as a person would, with events that go through SDL3, and says what came of
+# it. `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
+use desk
+
+library "SDL3.dll"
+  fn sdl_push_event(event: bytes) -> bool = "SDL_PushEvent"
+  fn sdl_get_window_id(window: int) -> int32 = "SDL_GetWindowID"
+  fn sdl_strdup(what: text) -> int = "SDL_strdup"
+  fn sdl_render_read_pixels(renderer: int, part: int) -> int = "SDL_RenderReadPixels"
+  fn sdl_save_bmp(surface: int, file: text) -> bool = "SDL_SaveBMP"
+
+record Check failed=0 done=0
+
+fn main()
+  let data = args()[0]
+  let games = args()[1]
+  let window = open_window("NoirEngine", 640, 400, 8)
+  let m = load_manager(data, args()[2], "0.0.0")
+  let font = manager_shapes()
+  let ui = Ui(follow=false)
+  let input = Input(x=-1.0, y=-1.0)
+  let t = Check()
+  same(t, "an empty list", text(length(m.projects)), "0")
+  steps(window, m, font, ui, input)
+  picture(window, m, font, ui, input, data + "empty.bmp")
+
+  drop(window, games + "/flappy")
+  steps(window, m, font, ui, input)
+  drop(window, games + "/swarm/main.scene")
+  steps(window, m, font, ui, input)
+  drop(window, games + "/swarm")
+  steps(window, m, font, ui, input)
+  same(t, "a game that is there already", m.notice, "swarm is already in the list.")
+  drop(window, games)
+  steps(window, m, font, ui, input)
+  same(t, "a folder without a game", m.notice, "There is no main.scene in that folder.")
+  same(t, "games that were dropped", names(m), "swarm flappy")
+
+  # Import, with the folder typed. Backspace takes `ế` back.
+  mouse(window, 1025, 480.0, 28.0)
+  steps(window, m, font, ui, input)
+  same(t, "a click on Import", m.page, "import")
+  type_text(window, games + "/brokenế")
+  key(window, 42, 0)
+  steps(window, m, font, ui, input)
+  picture(window, m, font, ui, input, data + "import.bmp")
+  key(window, 40, 0)
+  steps(window, m, font, ui, input)
+  same(t, "a folder that was typed", names(m), "broken swarm flappy")
+
+  # New, with a name that isn't allowed first.
+  mouse(window, 1025, 580.0, 28.0)
+  steps(window, m, font, ui, input)
+  type_text(window, "Maze")
+  key(window, 40, 0)
+  steps(window, m, font, ui, input)
+  same(t, "a bad name", text(m.bad) + " " + m.page, "true new")
+  for i in 0..4
+    key(window, 42, 0)
+  type_text(window, "mê")
+  key(window, 42, 0)
+  type_text(window, "aze_2")
+  steps(window, m, font, ui, input)
+  same(t, "the name", m.name, "maze_2")
+  picture(window, m, font, ui, input, data + "new.bmp")
+  key(window, 43, 0)
+  key(window, 43, 0)
+  key(window, 44, 0)
+  until_done(window, m, font, ui, input, "new")
+  same(t, "Tab to Create, and the space bar", names(m), "maze_2 broken swarm flappy")
+  same(t, "its rules are in Noira", text(m.projects[0].rust) + " " + text(exists(m.projects[0].path + "/main.na")), "false true")
+  same(t, "the new game", m.notice + " " + text(m.projects[0].found), "Made maze_2. true")
+
+  # The list goes down with the arrows, and then to the buttons.
+  mouse(window, 1025, 200.0, 100.0)
+  key(window, 81, 0)
+  steps(window, m, font, ui, input)
+  same(t, "the arrow down", m.projects[m.chosen].name, "broken")
+  key(window, 40, 0)
+  steps(window, m, font, ui, input)
+  while m.projects[m.chosen].result != ""
+    steps(window, m, font, ui, input)
+  same(t, "Enter runs, and shows what went wrong", text(m.bad) + " " + m.notice, "true broken: scene `main.scene`, line 3: Position: `x` must be a number, got `oops`.")
+  picture(window, m, font, ui, input, data + "error.bmp")
+
+  # All pictures, and a game whose folder is gone.
+  until_done(window, m, font, ui, input, "picture")
+  for i in 0..4
+    until_done(window, m, font, ui, input, "picture")
+  push(m.projects, look_at(m, "E:/Backup/old_maze"))
+  push(m.projects, look_at(m, games + "/Trò chơi của tôi/một thư mục có tên rất dài để xem nó vừa không"))
+  let shown = 0
+  for p in m.projects
+    if p.shown > 0
+      shown += 1
+  same(t, "pictures", text(shown), "3")
+  wheel(window, -3.0)
+  steps(window, m, font, ui, input)
+  same(t, "the wheel stops at the end", text(m.top), "1")
+  picture(window, m, font, ui, input, data + "scrolled.bmp")
+  wheel(window, 1.0)
+  steps(window, m, font, ui, input)
+  mouse(window, 1025, 200.0, 220.0)
+  steps(window, m, font, ui, input)
+  same(t, "a click on the third game", m.projects[m.chosen].name, "swarm")
+  picture(window, m, font, ui, input, data + "list.bmp")
+
+  mouse(window, 1025, 560.0, 180.0)
+  steps(window, m, font, ui, input)
+  same(t, "Remove", names(m), "maze_2 broken flappy old_maze một thư mục có tên rất dài để xem nó vừa không")
+  same(t, "the files stay", text(exists(games + "/swarm/main.scene")), "true")
+  let again = load_manager(data, args()[2], "0.0.0")
+  same(t, "the saved list", names(again), names(m))
+  same(t, "a link to a folder", file_link("C:/a b/ế"), "file:///C:/a%20b/%E1%BA%BF")
+  if t.failed > 0
+    exit(1)
+  print("all " + text(t.done) + " checks passed")
+
+fn same(t: Check, what: text, got: text, expected: text)
+  t.done += 1
+  if got != expected
+    t.failed += 1
+    print("FAILED: " + what + "\n  expected: " + expected + "\n  got: " + got)
+
+fn names(m: Manager) -> text
+  let out: [text] = []
+  for p in m.projects
+    push(out, p.name)
+  return join(out, " ")
+
+# Enough turns for all that waits, because each key gets its own.
+fn steps(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input)
+  for i in 0..12
+    if not turn(window, m, font, ui, input, 1)
+      exit(1)
+
+fn until_done(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input, what: text)
+  steps(window, m, font, ui, input)
+  while busy(m, what)
+    steps(window, m, font, ui, input)
+  steps(window, m, font, ui, input)
+
+fn picture(window: Window, m: Manager, font: Shapes, ui: Ui, input: Input, file: text)
+  draw(window, m, font, ui, input)
+  let from = sdl_render_read_pixels(window.renderer, 0)
+  must(from != 0)
+  must(sdl_save_bmp(from, file))
+
+fn new_event(window: Window, kind: int) -> bytes
+  let e = bytes(128)
+  put_int32(e, 0, kind)
+  put_int32(e, 16, sdl_get_window_id(window.handle))
+  return e
+
+# In the size that the program draws in. The button comes up again right after it went down.
+fn mouse(window: Window, kind: int, x: number, y: number)
+  for what in [kind, kind + 1]
+    let e = new_event(window, what)
+    put_byte(e, 24, 1)
+    put_number(e, 28, x * 2.0)
+    put_number(e, 32, y * 2.0)
+    must(sdl_push_event(e))
+
+fn wheel(window: Window, turned: number)
+  let e = new_event(window, 1027)
+  put_number(e, 28, turned)
+  must(sdl_push_event(e))
+
+fn key(window: Window, which: int, held: int)
+  let e = new_event(window, 768)
+  put_int32(e, 24, which)
+  put_int32(e, 32, held)
+  must(sdl_push_event(e))
+
+fn type_text(window: Window, what: text)
+  let e = new_event(window, 771)
+  put_address(e, 24, what)
+  must(sdl_push_event(e))
+
+# The address of a text that stays, because the event is only read later.
+fn put_address(e: bytes, place: int, what: text)
+  let at = sdl_strdup(what)
+  put_int32(e, place, at % 4294967296)
+  put_int32(e, place + 4, at / 4294967296)
+
+fn drop(window: Window, file: text)
+  let e = new_event(window, 4096)
+  put_address(e, 40, file)
+  must(sdl_push_event(e))

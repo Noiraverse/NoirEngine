@@ -24,6 +24,7 @@ mod exam_plan;
 mod game;
 mod mcp;
 mod online;
+mod projects;
 mod window;
 
 /// The text of a file in the running scene's folder, by its path there
@@ -62,6 +63,7 @@ const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME [--noira]
        noir export GAME [--web | --android] [--out DIR]
+       noir projects
        noir mcp
        noir exam [--only PREFIX]
 
@@ -72,6 +74,9 @@ Commands:
   export Build GAME (a game folder) in release mode and copy what a player
          needs into DIR (default GAME/dist): the executable, its .scene
          files and its sounds/, images/, fonts/, levels/ and models/
+  projects
+         Open a window with your games, to make, import, run and remove them
+         (Windows only so far)
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
@@ -368,7 +373,12 @@ pub fn main() -> ExitCode {
     let exe = std::env::current_exe().ok();
     let rules = exe.and_then(|exe| Some(exe.parent()?.join(noir_rules::PACKED)));
     let Some(rules) = rules.filter(|f| f.is_file()) else {
-        return main_with(std::env::args().skip(1).collect());
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        // Here and not in `main_with`, because games have no project manager.
+        return match args.first().is_some_and(|a| a == "projects") {
+            true => projects::main(&args[1..]),
+            false => main_with(args),
+        };
     };
     let played = fs::read(&rules)
         .map_err(|e| format!("cannot read it: {e}."))

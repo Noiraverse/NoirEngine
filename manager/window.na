@@ -1,0 +1,221 @@
+noira 1
+# A window that draws what a `Ui` wants, and tells it what the mouse, the keys and gamepads did.
+# It draws through SDL3's own 2D drawing. The widgets know nothing of it, so another way to draw can take its place.
+use noice
+
+# What Noice uses of SDL3, which has to be next to the program. An `int` is an address, and 0 is none.
+library "SDL3.dll"
+  fn sdl_init(what: int32) -> bool = "SDL_Init"
+  fn sdl_quit() = "SDL_Quit"
+  fn sdl_get_error() -> text = "SDL_GetError"
+  fn sdl_show_simple_message_box(kind: int32, title: text, what: text, window: int) -> bool = "SDL_ShowSimpleMessageBox"
+  fn sdl_free(what: int) = "SDL_free"
+  fn sdl_create_window(title: text, w: int32, h: int32, flags: int) -> int = "SDL_CreateWindow"
+  fn sdl_set_window_minimum_size(window: int, w: int32, h: int32) -> bool = "SDL_SetWindowMinimumSize"
+  fn sdl_start_text_input(window: int) -> bool = "SDL_StartTextInput"
+  fn sdl_get_clipboard_text() -> int = "SDL_GetClipboardText"
+  fn sdl_wait_event_timeout(event: bytes, longest: int32) -> bool = "SDL_WaitEventTimeout"
+  fn sdl_poll_event(event: bytes) -> bool = "SDL_PollEvent"
+  fn sdl_convert_event_to_render_coordinates(renderer: int, event: bytes) -> bool = "SDL_ConvertEventToRenderCoordinates"
+  fn sdl_open_gamepad(which: int32) -> int = "SDL_OpenGamepad"
+  fn sdl_create_renderer(window: int, name: int) -> int = "SDL_CreateRenderer"
+  fn sdl_set_render_logical_presentation(renderer: int, w: int32, h: int32, how: int32) -> bool = "SDL_SetRenderLogicalPresentation"
+  fn sdl_set_render_vsync(renderer: int, on_or_off: int32) -> bool = "SDL_SetRenderVSync"
+  fn sdl_set_render_draw_color_float(renderer: int, red: number, green: number, blue: number, alpha: number) -> bool = "SDL_SetRenderDrawColorFloat"
+  fn sdl_render_clear(renderer: int) -> bool = "SDL_RenderClear"
+  fn sdl_render_geometry(renderer: int, picture: int, corners: bytes, count: int32, order: int, order_count: int32) -> bool = "SDL_RenderGeometry"
+  fn sdl_render_texture(renderer: int, picture: int, from: int, to: bytes) -> bool = "SDL_RenderTexture"
+  fn sdl_render_present(renderer: int) -> bool = "SDL_RenderPresent"
+  fn sdl_load_png(file: text) -> int = "SDL_LoadPNG"
+  fn sdl_scale_surface(from: int, w: int32, h: int32, how: int32) -> int = "SDL_ScaleSurface"
+  fn sdl_destroy_surface(surface: int) = "SDL_DestroySurface"
+  fn sdl_create_texture_from_surface(renderer: int, from: int) -> int = "SDL_CreateTextureFromSurface"
+  fn sdl_set_texture_scale_mode(picture: int, how: int32) -> bool = "SDL_SetTextureScaleMode"
+
+# `w` and `h` are the size that a program draws in. `corners` has room for 1000 boxes.
+#   dropped   a file or folder that was dropped on the window, or ""
+#   busy      whether anything happened in the last call
+#   woke      whether the window got the keyboard back since the last call
+record Window handle=0 renderer=0 w=0 h=0 event:bytes corners:bytes dropped="" busy=false woke=false
+
+fn open_window(title: text, w: int, h: int, flags: int) -> Window
+  # Video and gamepads.
+  must(sdl_init(8224))
+  let handle = sdl_create_window(title, w * 2, h * 2, flags)
+  must(handle != 0)
+  let renderer = sdl_create_renderer(handle, 0)
+  must(renderer != 0)
+  # 4 scales by whole numbers only, so every dot has the same size.
+  must(sdl_set_render_logical_presentation(renderer, w, h, 4))
+  must(sdl_set_window_minimum_size(handle, w, h))
+  must(sdl_set_render_vsync(renderer, 1))
+  must(sdl_start_text_input(handle))
+  return Window(handle=handle, renderer=renderer, w=w, h=h, event=bytes(128), corners=bytes(192000))
+
+fn must(worked: bool)
+  if not worked
+    # A program built with --window has nowhere to print. 16 is for a mistake.
+    let what = "SDL3: " + sdl_get_error()
+    print_error(what)
+    sdl_show_simple_message_box(16, "This program has to stop", what, 0)
+    exit(1)
+
+fn forget_input(input: Input)
+  input.click = false
+  input.ok = false
+  input.up = false
+  input.under = false
+  input.left = false
+  input.right = false
+  input.space = false
+  input.escape = false
+  input.next = 0
+  input.wheel = 0.0
+  input.typed = ""
+
+# Waits for something to happen, `longest` milliseconds at most, and puts it into `input`. False when the person closed
+# the window. It stops after a click or a key, so each of them gets a frame of its own.
+fn next_input(window: Window, input: Input, longest: int) -> bool
+  forget_input(input)
+  window.dropped = ""
+  window.woke = false
+  let e = window.event
+  let more = sdl_wait_event_timeout(e, longest)
+  window.busy = more
+  while more
+    sdl_convert_event_to_render_coordinates(window.renderer, e)
+    let kind = get_int32(e, 0)
+    if kind == 256
+      return false
+    if take(window, input, kind)
+      return true
+    more = sdl_poll_event(e)
+  return true
+
+# True when the next event has to wait for the next frame.
+fn take(window: Window, input: Input, kind: int) -> bool
+  let e = window.event
+  if kind == 768
+    return take_key(input, get_int32(e, 24), get_byte(e, 32))
+  if kind == 771
+    input.typed += get_text(e, 24)
+  else if kind == 1024
+    input.x = get_number(e, 28)
+    input.y = get_number(e, 32)
+  else if (kind == 1025 or kind == 1026) and get_byte(e, 24) == 1
+    input.x = get_number(e, 28)
+    input.y = get_number(e, 32)
+    input.down = kind == 1025
+    input.click = input.down
+    return true
+  else if kind == 1027
+    input.wheel += get_number(e, 28)
+  else if kind == 1617
+    let button = get_byte(e, 20)
+    input.ok = button == 0
+    input.escape = button == 1
+    input.up = button == 11
+    input.under = button == 12
+    input.left = button == 13
+    input.right = button == 14
+    return true
+  else if kind == 1619
+    sdl_open_gamepad(get_int32(e, 16))
+  else if kind == 4096
+    window.dropped = get_text(e, 40)
+    return true
+  else if kind == 526
+    window.woke = true
+  return false
+
+# Keys by their place on the keyboard. The first two bits of `held` are Shift, and the next four but two are Ctrl.
+fn take_key(input: Input, key: int, held: int) -> bool
+  if key == 42
+    input.typed += from_bytes([8])
+    return false
+  if key == 25 and bit_and(held, 192) != 0
+    let copied = sdl_get_clipboard_text()
+    input.typed += text_at(copied)
+    sdl_free(copied)
+    return false
+  input.ok = key == 40 or key == 88
+  input.space = key == 44
+  input.escape = key == 41
+  input.up = key == 82
+  input.under = key == 81
+  input.left = key == 80
+  input.right = key == 79
+  if key == 43
+    input.next = 1
+    if bit_and(held, 3) != 0
+      input.next = -1
+  return true
+
+fn text_at(address: int) -> text
+  let place = bytes(8)
+  put_int32(place, 0, address % 4294967296)
+  put_int32(place, 4, address / 4294967296)
+  return get_text(place, 0)
+
+fn clear(window: Window, back: int)
+  must(sdl_set_render_draw_color_float(window.renderer, shade(back, 65536), shade(back, 256), shade(back, 1), 1.0))
+  must(sdl_render_clear(window.renderer))
+
+fn draw_boxes(window: Window, ui: Ui)
+  let at = 0
+  for i in 0..length(ui.colors)
+    let left = ui.boxes[i * 4]
+    let top = ui.boxes[i * 4 + 1]
+    let right = left + ui.boxes[i * 4 + 2]
+    let bottom = top + ui.boxes[i * 4 + 3]
+    let color = ui.colors[i]
+    corner(window, at, left, top, color)
+    corner(window, at + 1, right, top, color)
+    corner(window, at + 2, left, bottom, color)
+    corner(window, at + 3, right, top, color)
+    corner(window, at + 4, right, bottom, color)
+    corner(window, at + 5, left, bottom, color)
+    at += 6
+    if at == 6000 or i == length(ui.colors) - 1
+      must(sdl_render_geometry(window.renderer, 0, window.corners, at, 0, 0))
+      at = 0
+
+fn corner(window: Window, n: int, x: number, y: number, color: int)
+  let c = window.corners
+  let at = n * 32
+  put_number(c, at, x)
+  put_number(c, at + 4, y)
+  put_number(c, at + 8, shade(color, 65536))
+  put_number(c, at + 12, shade(color, 256))
+  put_number(c, at + 16, shade(color, 1))
+  put_number(c, at + 20, 1.0)
+
+fn shade(color: int, place: int) -> number
+  return number(color / place % 256) / 255.0
+
+# A PNG on the graphics card, made `w` by `h` large, or -1 when it can't be read.
+fn load_picture(window: Window, file: text, w: int, h: int) -> int
+  let from = sdl_load_png(file)
+  if from == 0
+    return -1
+  # Halves first, because one large step would skip most dots. 1 mixes the dots.
+  for size in [4, 2, 1]
+    let smaller_one = sdl_scale_surface(from, w * size, h * size, 1)
+    sdl_destroy_surface(from)
+    if smaller_one == 0
+      return -1
+    from = smaller_one
+  let out = sdl_create_texture_from_surface(window.renderer, from)
+  sdl_destroy_surface(from)
+  if out == 0
+    return -1
+  must(sdl_set_texture_scale_mode(out, 0))
+  return out
+
+fn draw_picture(window: Window, picture: int, left: number, top: number, w: number, h: number)
+  let to = window.corners
+  put_number(to, 0, left)
+  put_number(to, 4, top)
+  put_number(to, 8, w)
+  put_number(to, 12, h)
+  must(sdl_render_texture(window.renderer, picture, 0, to))

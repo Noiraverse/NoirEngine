@@ -56,6 +56,12 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Makes sure that `path` is the file with this SHA-256, and downloads it from
+/// `url` if not.
+pub(crate) fn file(path: &Path, sha: &str, url: &str) -> Result<(), String> {
+    get(path, sha, |to| download(url, to))
+}
+
 /// The folder where Noi keeps every Noira it downloads, by version and
 /// SHA-256. Sharing it means that a computer gets each one only once.
 fn kept() -> Option<PathBuf> {

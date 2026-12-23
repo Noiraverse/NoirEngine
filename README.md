@@ -145,6 +145,7 @@ noir run             # the built-in sample in a window
 noir new mygame      # a new game folder
 cargo run --release --manifest-path mygame/Cargo.toml -- run   # play it with its code
 noir export mygame   # mygame/dist, ready to zip
+noir projects        # a window with all your games (Windows only so far)
 ```
 
 A scene is plain text that a person or an agent can read, write and diff:

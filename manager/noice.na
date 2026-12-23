@@ -1,0 +1,250 @@
+noira 1
+# Buttons, sliders and lists. A program calls them between `begin` and `finish` in every frame, in the same order. They
+# say what happened, and add what to draw to `ui.boxes` and `ui.colors`. They behave and look like NoirEngine's.
+
+# What the mouse, the keys and a gamepad did since the last frame. All but `down` are true for one frame.
+#   click, down                  the left button was pressed, and it is down
+#   ok, up, under, left, right   Enter or A, and the arrows. `under` is the one that points down
+#   space, escape, next          the space bar, Escape, and Tab as 1 or -1 with Shift
+#   wheel                        how far the wheel turned, above 0 when away from the person
+#   typed                        what was typed, in order. Character 8 in it takes back the letter before it
+record Input x=0.0 y=0.0 click=false down=false ok=false up=false under=false left=false right=false space=false escape=false next=0 wheel=0.0 typed=""
+
+# `x` is the middle of the next widget and `y` its top. The program sets both, and `y` moves down by itself.
+#   boxes, colors   what to draw: left, top, width and height of each box, and its color as rgb() makes it
+#   focus           the widget that the keys work, counted from 0. Set it to 0 when another menu opens
+#   over, held      the widget under the mouse and the slider that it drags, or -1
+#   follow          whether the focus goes where the mouse goes. Without it, only a click moves the focus
+#   places          the widgets of this frame as left, top, width and height. `last` has those of the frame before
+record Ui x=0.0 y=0.0 gap=6.0 boxes:[number] colors:[int] click=false ok=false left=false right=false focus=0 over=-1 held=-1 count=0 step=0 places:[number] last:[number] mouse_x=-1.0 mouse_y=-1.0 follow=true space=false escape=false next=0 wheel=0.0 typed=""
+
+fn rgb(red: int, green: int, blue: int) -> int
+  return red * 65536 + green * 256 + blue
+
+fn begin(ui: Ui, input: Input)
+  ui.click = input.click
+  ui.ok = input.ok
+  ui.left = input.left
+  ui.right = input.right
+  ui.space = input.space
+  ui.escape = input.escape
+  ui.next = input.next
+  ui.wheel = input.wheel
+  ui.typed = input.typed
+  empty(ui.boxes)
+  while length(ui.colors) > 0
+    pop(ui.colors)
+  empty(ui.places)
+  ui.count = 0
+  ui.step = 0
+  if input.under
+    ui.step += 1
+  if input.up
+    ui.step -= 1
+  if not input.down and not input.click
+    ui.held = -1
+  # Later widgets are on top, and they aren't known yet. So the mouse works what was there in the last frame, which is
+  # also what the person saw.
+  ui.over = -1
+  for i in 0..length(ui.last) / 4
+    if input.x >= ui.last[i * 4] and input.x <= ui.last[i * 4] + ui.last[i * 4 + 2]
+      if input.y >= ui.last[i * 4 + 1] and input.y <= ui.last[i * 4 + 1] + ui.last[i * 4 + 3]
+        ui.over = i
+  let moved = input.x != ui.mouse_x or input.y != ui.mouse_y
+  if ui.held < 0 and ui.over >= 0 and (moved and ui.follow or input.click)
+    ui.focus = ui.over
+  ui.mouse_x = input.x
+  ui.mouse_y = input.y
+
+fn finish(ui: Ui)
+  ui.focus = larger(0, smaller(ui.focus + ui.step, ui.count - 1))
+  if ui.next != 0 and ui.count > 0
+    ui.focus = (ui.focus + ui.next + ui.count) % ui.count
+  if ui.held >= ui.count
+    ui.held = -1
+  let old = ui.last
+  ui.last = ui.places
+  ui.places = old
+
+# Whether it was pressed in this frame.
+fn button(ui: Ui, label: text) -> bool
+  let w = 60.0
+  let h = 14.0
+  let left = ui.x - w / 2.0
+  let top = ui.y
+  let me = place(ui, left, top, w, h)
+  let color = rgb(58, 68, 102)
+  if ui.focus == me
+    color = rgb(90, 105, 136)
+  box(ui, left, top, w, h, color)
+  write_centered(ui, label, ui.x, top + h / 2.0, 1.0, rgb(255, 255, 255))
+  outline(ui, me, left, top, w, h)
+  return pressed(ui, me)
+
+fn pressed(ui: Ui, me: int) -> bool
+  return ui.click and ui.over == me or (ui.ok or ui.space) and ui.focus == me
+
+# The text of a text box, with what the person typed into it.
+# shortcut: letters come and go at the end only. Add a cursor when people edit longer texts.
+fn edited(ui: Ui, me: int, value: text) -> text
+  if ui.focus != me or ui.typed == ""
+    return value
+  let out: [int] = []
+  for i in 0..length(value)
+    push(out, value[i])
+  for i in 0..length(ui.typed)
+    let c = ui.typed[i]
+    if c == 8
+      # A letter that isn't in ASCII has more bytes, and all but its first are from 128 to 191.
+      while length(out) > 0 and out[length(out) - 1] >= 128 and out[length(out) - 1] < 192
+        pop(out)
+      if length(out) > 0
+        pop(out)
+    else if c >= 32 and c != 127
+      push(out, c)
+  return from_bytes(out)
+
+# Gives the value back, with what the person changed. An arrow moves it by a tenth of the way.
+fn slider(ui: Ui, label: text, value: number, low: number, high: number) -> number
+  let w = 80.0
+  let h = 8.0
+  let left = ui.x - w / 2.0
+  write_centered(ui, label, ui.x, ui.y + 3.5, 1.0, rgb(255, 255, 255))
+  let top = ui.y + 10.0
+  let me = place(ui, left, top, w, h)
+  let out = value
+  if ui.click and ui.over == me
+    ui.held = me
+  if ui.held == me
+    out = low + part((ui.mouse_x - left) / w) * (high - low)
+  if ui.focus == me and ui.left != ui.right
+    let way = (high - low) / 10.0
+    if ui.left
+      way = -way
+    out = between(out + way, low, high)
+  let at = 0.0
+  if high != low
+    at = part((out - low) / (high - low))
+  box(ui, left, top + h / 2.0 - 1.0, w, 2.0, rgb(58, 68, 102))
+  box(ui, left + at * w - h / 4.0, top, h / 2.0, h, rgb(232, 236, 245))
+  outline(ui, me, left, top, w, h)
+  return out
+
+# Gives back which item is chosen, counted from 0. The arrows go through the items first, and then on to the next widget.
+fn choice(ui: Ui, items: [text], chosen: int) -> int
+  let w = 80.0
+  let h = 12.0
+  let left = ui.x - w / 2.0
+  let top = ui.y
+  let count = length(items)
+  let me = place(ui, left, top, w, h * number(count))
+  let out = chosen
+  if count > 0 and ui.click and ui.over == me
+    out = smaller(int((ui.mouse_y - top) / h), count - 1)
+  if ui.focus == me and ui.step != 0 and out + ui.step >= 0 and out + ui.step < count
+    out += ui.step
+    ui.step = 0
+  for i in 0..count
+    let color = rgb(58, 68, 102)
+    if i == out
+      color = rgb(90, 105, 136)
+    let row = top + number(i) * h
+    box(ui, left, row, w, h, color)
+    write_centered(ui, items[i], ui.x, row + h / 2.0, 1.0, rgb(255, 255, 255))
+  outline(ui, me, left, top, w, h * number(count))
+  return out
+
+# A line of text that the keys skip.
+fn label(ui: Ui, what: text, size: number)
+  write_centered(ui, what, ui.x, ui.y + 3.5 * size, size, rgb(255, 255, 255))
+  ui.y += 7.0 * size + ui.gap
+
+fn box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
+  push(ui.boxes, left)
+  push(ui.boxes, top)
+  push(ui.boxes, w)
+  push(ui.boxes, h)
+  push(ui.colors, color)
+
+# Text with its middle at `x` and `y`. `size` is how large a dot of the font is.
+# shortcut: a box for each row of dots, about 12 for a letter. Use a picture of the font when a screen is full of text.
+fn write_centered(ui: Ui, what: text, x: number, y: number, size: number, color: int)
+  let font = dots()
+  let left = x - number(letters(what) * 6 - 1) * size / 2.0
+  let top = y - 3.5 * size
+  for i in 0..length(what)
+    let c = what[i]
+    # The other bytes of a letter that isn't in ASCII.
+    if c >= 128 and c < 192
+      continue
+    let from = 95
+    if c >= 32 and c < 127
+      from = c - 32
+    for row in 0..7
+      let line = font[from * 7 + row] - 48
+      let start = -1
+      for dot in 0..6
+        let lit = dot < 5 and bit_and(shift_right(line, 4 - dot), 1) == 1
+        if lit and start < 0
+          start = dot
+        else if not lit and start >= 0
+          box(ui, left + number(start) * size, top + number(row) * size, number(dot - start) * size, size, color)
+          start = -1
+    left += 6.0 * size
+
+fn letters(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    if what[i] < 128 or what[i] >= 192
+      out += 1
+  return out
+
+# NoirEngine's font: 7 rows of 5 dots for each letter from the space to `~`, then a hollow box for all others. A row is
+# one character, 48 and its bits. The first dot is worth 16. Small letters look like capitals.
+fn dots() -> text
+  return "00000004444404:::0000::O:O::OAAAAAOHI248C3OAAAAAO44800002488842842224804E>E40044O4400000<48000O00000000<<01248@0>ACEIA>4<4444>>A1248OO2421A>26:BO22O@N11A>68@NAA>O124888>AA>AA>>AA?12<0<<0<<00<<0<48248@84200O0O008421248>A12404OAAAAAO>AAOAAANAANAAN>A@@@A>LBAAABLO@@N@@OO@@N@@@>A@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAAIECAA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEE:AA:4:AAAAA:444O1248@OOAAAAAOOAAAAAOOAAAAAOOAAAAAO000000OOAAAAAO>AAOAAANAANAAN>A@@@A>LBAAABLO@@N@@OO@@N@@@>A@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAAIECAA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEE:AA:4:AAAAA:444O1248@OOAAAAAOOAAAAAOOAAAAAOOAAAAAOOAAAAAO"
+
+# Adds a widget and gives back its number. The next one goes under it.
+fn place(ui: Ui, left: number, top: number, w: number, h: number) -> int
+  push(ui.places, left)
+  push(ui.places, top)
+  push(ui.places, w)
+  push(ui.places, h)
+  ui.y = top + h + ui.gap
+  ui.count += 1
+  return ui.count - 1
+
+# A white line around the widget that has the focus.
+fn outline(ui: Ui, me: int, left: number, top: number, w: number, h: number)
+  if ui.focus != me
+    return
+  let white = rgb(255, 255, 255)
+  box(ui, left - 1.0, top - 1.0, w + 2.0, 1.0, white)
+  box(ui, left - 1.0, top + h, w + 2.0, 1.0, white)
+  box(ui, left - 1.0, top, 1.0, h, white)
+  box(ui, left + w, top, 1.0, h, white)
+
+# Keeps the memory of the list for the next frame.
+fn empty(items: [number])
+  while length(items) > 0
+    pop(items)
+
+fn part(x: number) -> number
+  return between(x, 0.0, 1.0)
+
+fn between(x: number, low: number, high: number) -> number
+  if x < low
+    return low
+  if x > high
+    return high
+  return x
+
+fn smaller(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn larger(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
