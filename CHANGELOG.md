@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.187
+
+- The renderer uses glam 0.34. Recorded games play out as before, and pictures of 3D scenes look the same.
+
 ## v0.0.186
 
 - `noir export --android` can put rules built by Noira's own compiler into the game, one library for phones and one for the emulator. That needs `NOIRA_COMPILER` set to Noira 0.1.7 or later. With an older one or none, nothing changes. GitHub plays three games in an emulator after each change to this part.
