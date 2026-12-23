@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 
@@ -86,6 +87,9 @@ fn get(
     sha: &str,
     fetch: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    // Two threads would write to the same `part`.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let right = |path: &Path| std::fs::read(path).is_ok_and(|bytes| hash(&bytes) == sha);
     if right(path) {
         return Ok(());
@@ -166,6 +170,27 @@ mod tests {
         std::fs::write(&path, "abd").unwrap();
         assert_eq!(get(&path, sha, write("abc")), Ok(()));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "abc");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn threads_that_start_together_download_once() {
+        let folder = std::env::temp_dir().join(format!("noir-threads-{}", std::process::id()));
+        let path = folder.join("noira");
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let count = std::sync::atomic::AtomicU32::new(0);
+        let fetch = |to: &Path| {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::fs::write(to, "a").map_err(|e| e.to_string())?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::fs::write(to, "abc").map_err(|e| e.to_string())
+        };
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| assert_eq!(get(&path, sha, fetch), Ok(())));
+            }
+        });
+        assert_eq!(count.into_inner(), 1);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

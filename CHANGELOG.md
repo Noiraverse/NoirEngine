@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.184
+
+- `NOIRA_COMPILER=download` no longer fails when several parts of one `noir` need Noira's compiler for the first time at the same moment.
+
 ## v0.0.183
 
 - The tests on GitHub use the current versions of the actions that save and load results.
