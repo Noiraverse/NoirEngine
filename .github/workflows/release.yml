@@ -147,6 +147,18 @@ jobs:
         run: |
           "./${{ matrix.file }}" run --scene demo --frames 120 2>&1 | tail -20
 
+      # It is only for Windows so far. `noir` itself ends once the window is open.
+      - name: Open the project manager
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: |
+          ./noir.exe projects
+          ls -l "$LOCALAPPDATA"/NoirEngine/projects-*/projects.exe "$LOCALAPPDATA"/NoirEngine/projects-*/SDL3.dll
+          sleep 10
+          tasklist //FI "IMAGENAME eq projects.exe" | tee open
+          grep -q projects.exe open
+          taskkill //F //IM projects.exe
+
   # What Noi reads to know each program's version and SHA-256.
   fingerprints:
     needs: try

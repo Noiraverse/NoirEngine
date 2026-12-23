@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.209
+
+- The release workflow also opens the project manager on Windows, on a machine without Rust and without NoirEngine's source.
+
 ## v0.0.208
 
 - `noir projects` opens a window with your games, where you can make, import, run and remove them. NoirEngine still has no editor. The window is written in Noira with Noice, and only works on Windows with an x64 processor so far. The first time, it downloads SDL 3.4.22 from SDL's own release, checks its SHA-256, and keeps it for later.
