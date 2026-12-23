@@ -9,6 +9,7 @@ use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterCo
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::groups::Passing;
 use crate::space3d::{Physics3d, collider, filter, rotation};
 use crate::{Body, BodyKind};
 
@@ -63,8 +64,9 @@ pub fn walk(world: &mut World) {
     };
     let input = world.resource::<Input>().cloned().unwrap_or_default();
     let ahead = ahead(world);
+    let passing = Passing::of(world);
     for e in walkers {
-        walk_one(world, dt, &mut p, &input, ahead, e);
+        walk_one(world, dt, &passing, &mut p, &input, ahead, e);
     }
     world.insert_resource(p);
 }
@@ -86,12 +88,18 @@ fn ahead(world: &World) -> (f32, f32) {
 
 /// How far the moving platform under a standing character takes it this
 /// frame, and how many degrees it turns it.
-fn carried(p: &Physics3d, dt: f32, e: Entity, shape: &dyn Shape, pose: &Pose) -> (Vector, f32) {
+fn carried(
+    p: &Physics3d,
+    dt: f32,
+    others: QueryFilter,
+    shape: &dyn Shape,
+    pose: &Pose,
+) -> (Vector, f32) {
     let still = (Vector::ZERO, 0.0);
     let reach = ShapeCastOptions::with_max_time_of_impact(0.05 + GAP);
     let under = p
         .world
-        .cast_shape(pose, Vector::NEG_Y, shape, reach, filter(p, Some(e)));
+        .cast_shape(pose, Vector::NEG_Y, shape, reach, others);
     let Some(ground) = under
         .and_then(|(h, _)| p.world.colliders[h].parent())
         .map(|b| &p.world.bodies[b])
@@ -108,6 +116,7 @@ fn carried(p: &Physics3d, dt: f32, e: Entity, shape: &dyn Shape, pose: &Pose) ->
 fn walk_one(
     world: &mut World,
     dt: f32,
+    passing: &Passing,
     p: &mut Physics3d,
     input: &Input,
     ahead: (f32, f32),
@@ -173,9 +182,12 @@ fn walk_one(
             .then_some(CharacterLength::Absolute(step.max(0.05))),
         ..KinematicCharacterController::default()
     };
+    let mine = crate::key(e);
+    let meets = |_: ColliderHandle, c: &Collider| !passing.apart(mine, c.user_data);
+    let others = filter(p, Some(e)).predicate(&meets);
     let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
     let (carry, spin) = if w.air == 0 && !rising {
-        carried(p, dt, e, me.shape(), &pose)
+        carried(p, dt, others, me.shape(), &pose)
     } else {
         (Vector::ZERO, 0.0)
     };
@@ -188,14 +200,15 @@ fn walk_one(
         p.world.narrow_phase.query_dispatcher(),
         &none,
         &p.world.colliders,
-        filter(p, Some(e)),
+        others,
     );
     let moved = control.move_shape(dt, &query, me.shape(), &pose, want, |h| hits.push(h));
     let tracked = p.tracked.get(e).expect("checked at the top").body;
     let world3d = &mut p.world;
     let skip = QueryFilter::default()
         .exclude_sensors()
-        .exclude_rigid_body(tracked);
+        .exclude_rigid_body(tracked)
+        .predicate(&meets);
     let mut query = world3d.broad_phase.as_query_pipeline_mut(
         world3d.narrow_phase.query_dispatcher(),
         &mut world3d.bodies,

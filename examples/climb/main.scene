@@ -1,14 +1,15 @@
 noir-scene 1
 # Climb: ride the lifts up to the star, and keep away from the falling rocks.
-# A/D or Left/Right walk, Space or W jumps, P pauses.
+# A/D or Left/Right walk, Space or W jumps, S or Down climbs down, P pauses.
 # The most stars you ever got stay on the screen, also next time.
-# Shows: Tween, Timer, Time, Always and Saved.
+# Shows: Tween, Timer, Time, Always, Saved, OneWay and Group.
 window title=Climb
 view 320 180
 clear #171326
 bind left A Left
 bind right D Right
 bind jump Space W Up
+bind down S Down
 bind pause P
 
 [game]
@@ -41,6 +42,8 @@ Position x=110 y=60
 Body kind=fixed
 Collider w=110 h=6
 Sprite w=110 h=6 color=#4a4366
+OneWay
+Group name=ledge
 
 [star]
 Position x=70 y=48
@@ -55,6 +58,7 @@ Body fixed_rotation=true
 Collider w=8 h=10 friction=0
 Sprite w=8 h=10 color=#7fd1ae
 Touches
+Group name=hero
 Hero
 
 [rocks]

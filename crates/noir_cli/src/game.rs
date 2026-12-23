@@ -366,6 +366,7 @@ fn check_files(world: &World, dir: &Path) -> Result<(), String> {
     noir_physics::tiles::check(world)?;
     noir_physics::touches::check(world)?;
     noir_physics::tweens::check(world)?;
+    noir_physics::groups::check(world)?;
     use noir_core::{components, space, tilemap};
     let images = world
         .query::<components::Image>()

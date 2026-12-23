@@ -391,6 +391,43 @@ on tick
 
 `examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
 
+### What passes through what
+
+`OneWay` makes a platform to jump up through: it holds only what lands on it from above. `Group` lets things of one kind ignore another:
+
+```text
+bind down S Down
+[ledge]
+Position x=110 y=60
+Body kind=fixed
+Collider w=110 h=6
+Sprite w=110 h=6 color=#4a4366
+OneWay
+Group name=ledge
+[hero]
+Position x=110 y=40
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Sprite w=8 h=10 color=#7fd1ae
+Group name=hero
+```
+
+```
+on tick
+  hero.Group.ignores = ""
+  if held("down")
+    hero.Group.ignores = "ledge"
+```
+
+- `ignores` lists the names of groups, as in `Group name=rock ignores="rock coin"`. These rocks pass through each other and through coins. It's enough if one of the two ignores the other. A thing without a `Group` meets everything.
+- What is ignored doesn't show up in `Touches` either. `overlap`, `near` and `touching` in rules only look at places, so they ignore no one.
+- The rule above lets the hero climb down through the ledge.
+- `OneWay` works on a `Tilemap` too. Put the platforms in a map of their own, and the solid ground in another.
+- `Group` also works in 3D, and `OneWay` in 2D only.
+
+`examples/climb` has a ledge to jump up through, and rocks that ignore each other.
+
 ## Check without playing
 
 ```sh

@@ -21,6 +21,10 @@ on tick
     hero.vx = -hero.speed
   if held("right")
     hero.vx = hero.speed
+  # Rocks and lifts still hold while the ledge doesn't.
+  hero.Group.ignores = ""
+  if held("down")
+    hero.Group.ignores = "ledge"
   if pressed("jump") and hero.Touches.below
     hero.vy = -hero.jump
     play("jump", 0.3, random(0.9, 1.1))
@@ -32,6 +36,7 @@ on tick
       Body
       Collider w=7 h=7
       Sprite w=7 h=7 color=#c46a4a
+      Group name="rock" ignores="rock"
       Timer seconds=3
       Tween on=false grow=0 seconds=0.3
       Rock

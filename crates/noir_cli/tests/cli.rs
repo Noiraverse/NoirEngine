@@ -534,6 +534,34 @@ fn coins_plays_as_recorded() {
     assert!(dump.contains("now: \"main.scene\""), "{dump}");
 }
 
+/// A round of `examples/climb`: up on both lifts, down through the ledge, a pause, and up again to the star. Windows
+/// and Linux both have to get the same.
+#[test]
+fn climb_plays_as_recorded() {
+    let dir = temp_dir("climb");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let (game, played) = (
+        format!("{root}/examples/climb"),
+        format!("{root}/crates/noir_cli/tests/climb.replay"),
+    );
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--scene",
+            &game,
+            "--replay",
+            &played,
+            "--dump",
+        ],
+    );
+    let dump = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{dump}");
+    assert!(dump.contains("STARS 1"), "{dump}");
+    assert!(dump.contains("BEST 1"), "{dump}");
+}
+
 #[test]
 fn exam_only_with_a_typo_fails() {
     // TOOLS-9: an --only prefix that matches nothing used to run nothing and exit 0.

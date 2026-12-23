@@ -23,6 +23,7 @@ use rapier3d::glamx::EulerRot;
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::groups::Passing;
 use crate::{Body, BodyKind, Contact, Contacts, key, keyed, not_negative, positive};
 
 /// Earth gravity, in meters per second squared, pointing down.
@@ -143,8 +144,19 @@ pub(crate) fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
     .build()
 }
 
+/// The hooks of a thing with a [`Group`](crate::groups::Group) that ignores others.
+const ASK: ActiveHooks =
+    ActiveHooks::FILTER_CONTACT_PAIRS.union(ActiveHooks::FILTER_INTERSECTION_PAIR);
+
 /// Matches a live Rapier body to edited components, touching only what differs.
-fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: &Collider3d) {
+fn refit(
+    w: &mut PhysicsWorld,
+    h: RigidBodyHandle,
+    e: Entity,
+    body: &Body,
+    col: &Collider3d,
+    passing: &Passing,
+) {
     let rb = &w.bodies[h];
     let (kind, locked) = (kind(body.kind), body.fixed_rotation);
     if rb.body_type() != kind || rb.is_rotation_locked() != [locked; 3] {
@@ -154,6 +166,8 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     }
     let c = w.bodies[h].colliders()[0];
     let (old, new) = (&w.colliders[c], collider(e, body, col));
+    let mut hooks = new.active_hooks();
+    hooks.set(ASK, passing.asks(e));
     let size = |c: &Collider| {
         let s = c.shape();
         (
@@ -168,7 +182,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         && old.restitution() == new.restitution()
         && old.friction() == new.friction()
         && old.is_sensor() == new.is_sensor()
-        && old.active_hooks() == new.active_hooks()
+        && old.active_hooks() == hooks
     {
         return;
     }
@@ -182,7 +196,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     old.set_restitution(new.restitution());
     old.set_friction(new.friction());
     old.set_sensor(new.is_sensor());
-    old.set_active_hooks(new.active_hooks());
+    old.set_active_hooks(hooks);
     old.set_active_collision_types(new.active_collision_types());
     w.wake_up(h, true);
 }
@@ -192,6 +206,8 @@ pub(crate) struct Physics3d {
     pub(crate) tracked: BySlot<Tracked>,
     /// The Rapier joint made for each entity's [`Joint3d`](crate::joints3d::Joint3d).
     pub(crate) joints: BTreeMap<Entity, ImpulseJointHandle>,
+    /// What passed through what in the last step; `None` right after a load.
+    pub(crate) passing: Option<Passing>,
 }
 
 pub(crate) fn rotation(t: &Transform) -> Rotation {
@@ -209,9 +225,16 @@ const GRAZE: f32 = 0.03;
 
 /// Drops a contact that only catches a corner. A box resting on flush tiles sinks
 /// a hair into them, so the next tile's side looks like a wall to run into.
-struct NoGrazes;
+struct NoGrazes<'a>(&'a Passing);
 
-impl PhysicsHooks for NoGrazes {
+impl PhysicsHooks for NoGrazes<'_> {
+    fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
+        self.filter_intersection_pair(c).then(SolverFlags::default)
+    }
+    fn filter_intersection_pair(&self, c: &PairFilterContext) -> bool {
+        let data = |h: ColliderHandle| c.colliders[h].user_data;
+        !self.0.apart(data(c.collider1), data(c.collider2))
+    }
     fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
         let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
         let (Some(ha), Some(hb)) = (half_extents(a), half_extents(b)) else {
@@ -321,8 +344,10 @@ pub fn step(world: &mut World) {
             world: w,
             tracked: BySlot::default(),
             joints: BTreeMap::new(),
+            passing: Some(Passing::default()),
         }
     });
+    let passing = Passing::of(world);
     let (bodies, colliders) = (world.view::<Body>(), world.view::<Collider3d>());
     let gone: Vec<Entity> = p
         .tracked
@@ -368,7 +393,7 @@ pub fn step(world: &mut World) {
             continue;
         };
         if t.spec != Some((body, col)) {
-            refit(&mut p.world, t.body, e, &body, &col);
+            refit(&mut p.world, t.body, e, &body, &col, &passing);
             t.spec = Some((body, col));
         }
         if at != t.at {
@@ -393,9 +418,25 @@ pub fn step(world: &mut World) {
         t.vel = vel;
     }
     crate::joints3d::sync(&mut p, world);
+    if passing != Passing::default() || p.passing.as_ref().is_none_or(|b| *b != passing) {
+        let changed = p.passing.as_ref().map(|b| passing.changed(b));
+        for (e, t) in p.tracked.iter() {
+            for c in p.world.bodies[t.body].colliders().to_vec() {
+                let mut wanted = p.world.colliders[c].active_hooks();
+                wanted.set(ASK, passing.asks(e));
+                if p.world.colliders[c].active_hooks() != wanted {
+                    p.world.colliders[c].set_active_hooks(wanted);
+                }
+            }
+            if changed.as_ref().is_some_and(|c| c.contains(&e)) {
+                p.world.wake_up_all(true);
+            }
+        }
+    }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
-    p.world.step_with_events(&NoGrazes, &events);
+    p.world.step_with_events(&NoGrazes(&passing), &events);
+    p.passing = Some(passing);
     // Out of the world, so each body's rows are found without a lookup.
     let mut places = world.take_rows::<Transform>();
     let mut velocities = world.take_rows::<Velocity3d>();
@@ -670,6 +711,7 @@ pub(crate) fn load_state(world: &mut World, data: &str) -> Result<(), String> {
         world: snap.world,
         tracked,
         joints,
+        passing: None,
     });
     Ok(())
 }

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.240
+
+- `OneWay` makes a platform, or a tilemap, that a hero can jump up through and stand on.
+- `Group name=rock ignores="rock coin"` lets things pass through each other, in 2D and 3D. Rules can change it during play, for example so that a hero climbs down through a ledge.
+- `examples/climb` has both.
+
 ## v0.0.239
 
 - A sound can have a pitch. `play("hit", 0.4, random(0.9, 1.1))` makes each hit sound a bit different. In Rust it's `noir_core::audio::play_pitched`.

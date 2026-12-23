@@ -16,6 +16,7 @@
 #![deny(missing_docs)]
 
 pub mod arcade;
+pub mod groups;
 pub mod joints;
 pub mod joints3d;
 pub mod query;
@@ -29,6 +30,7 @@ pub mod walker;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use groups::Passing;
 use noir_core::components::{Camera2d, Position, Velocity};
 use noir_core::fields::FieldData;
 use noir_core::scene::{Fields, Registry, SceneComponent};
@@ -233,7 +235,14 @@ fn collider(e: Entity, body: &Body, col: &Collider) -> rapier2d::prelude::Collid
 
 /// Matches a live Rapier body to edited components, touching only what differs. A tilemap has no
 /// `col`: [`tiles::Tiles::fit`] takes care of its colliders.
-fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: Option<&Collider>) {
+fn refit(
+    w: &mut PhysicsWorld,
+    h: RigidBodyHandle,
+    e: Entity,
+    body: &Body,
+    col: Option<&Collider>,
+    passing: &Passing,
+) {
     let rb = &w.bodies[h];
     let (kind, locked) = (body.kind.rapier(), body.fixed_rotation);
     if rb.body_type() != kind || rb.is_rotation_locked() != locked {
@@ -244,6 +253,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     let Some(col) = col else { return };
     let c = w.bodies[h].colliders()[0];
     let (old, new) = (&w.colliders[c], collider(e, body, col));
+    let hooks = new.active_hooks() | groups::hooks(passing, e);
     let size = |c: &rapier2d::prelude::Collider| {
         let s = c.shape();
         (
@@ -257,7 +267,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
         && old.restitution() == new.restitution()
         && old.friction() == new.friction()
         && old.is_sensor() == new.is_sensor()
-        && old.active_hooks() == new.active_hooks()
+        && old.active_hooks() == hooks
     {
         return;
     }
@@ -271,7 +281,7 @@ fn refit(w: &mut PhysicsWorld, h: RigidBodyHandle, e: Entity, body: &Body, col: 
     old.set_restitution(new.restitution());
     old.set_friction(new.friction());
     old.set_sensor(new.is_sensor());
-    old.set_active_hooks(new.active_hooks());
+    old.set_active_hooks(hooks);
     old.set_active_collision_types(new.active_collision_types());
     w.wake_up(h, true);
 }
@@ -325,6 +335,8 @@ struct Physics {
     tracked: BySlot<Tracked>,
     /// The Rapier joint made for each entity's [`joints::Joint`].
     joints: BTreeMap<Entity, ImpulseJointHandle>,
+    /// What passed through what in the last step; `None` right after a load.
+    passing: Option<Passing>,
 }
 
 fn key(e: Entity) -> u128 {
@@ -375,15 +387,24 @@ const GRAZE: f32 = 0.3;
 
 /// Drops a contact that only catches a corner. A box resting on flush tiles sinks
 /// a hair into them, so the next tile's side looks like a wall to run into.
-struct NoGrazes<'a>(&'a BySlot<Tracked>);
+struct NoGrazes<'a>(&'a BySlot<Tracked>, &'a Passing, f32);
 
 impl PhysicsHooks for NoGrazes<'_> {
+    fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
+        self.filter_intersection_pair(c).then(SolverFlags::default)
+    }
+    fn filter_intersection_pair(&self, c: &PairFilterContext) -> bool {
+        let data = |h: ColliderHandle| c.colliders[h].user_data;
+        !self.1.apart(data(c.collider1), data(c.collider2))
+    }
     fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
         let tiles = |c: &rapier2d::prelude::Collider| {
             let t = self.0.get(keyed(c.user_data)?)?;
             t.tiles.as_ref()
         };
-        if tiles::no_seams(c, tiles) {
+        // Both, because each may have something to drop.
+        let seams = tiles::no_seams(c, tiles);
+        if groups::one_way(c, self.1, self.2) || seams {
             return;
         }
         let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
@@ -427,6 +448,7 @@ pub fn step(world: &mut World) {
             world: w,
             tracked: BySlot::default(),
             joints: BTreeMap::new(),
+            passing: Some(Passing::default()),
         }
     });
     let line = world.resource::<noir_core::scene::SceneGravity>();
@@ -460,6 +482,7 @@ pub fn step(world: &mut World) {
         p.world.remove_body(t.body);
     }
 
+    let passing = Passing::of(world);
     let mut tiles_gone = Vec::new();
     let positions = world.view::<Position>();
     let velocities = world.view::<Velocity>();
@@ -511,7 +534,7 @@ pub fn step(world: &mut World) {
             continue;
         };
         if t.spec != Some((body, col)) {
-            refit(&mut p.world, t.body, e, &body, col.as_ref());
+            refit(&mut p.world, t.body, e, &body, col.as_ref(), &passing);
             t.spec = Some((body, col));
         }
         if let Some(map) = map.filter(|m| t.tiles.as_ref().is_none_or(|t| !t.same(m))) {
@@ -535,9 +558,19 @@ pub fn step(world: &mut World) {
     }
 
     joints::sync(&mut p, world);
+    if passing != Passing::default() || p.passing.as_ref().is_none_or(|b| *b != passing) {
+        let base = |t: &Tracked| match (t.map, &t.spec) {
+            (true, _) => ActiveHooks::MODIFY_SOLVER_CONTACTS,
+            (false, Some((body, _))) => hooks(body),
+            (false, None) => ActiveHooks::empty(),
+        };
+        groups::sync(&mut p.world, &p.tracked, &passing, p.passing.as_ref(), base);
+    }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
-    p.world.step_with_events(&NoGrazes(&p.tracked), &events);
+    p.world
+        .step_with_events(&NoGrazes(&p.tracked, &passing, dt), &events);
+    p.passing = Some(passing);
 
     // Out of the world, so each body's rows are found without a lookup.
     let mut positions = world.take_rows::<Position>();
@@ -629,6 +662,8 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register_link::<joints3d::Joint3d>(|j| &mut j.to)
         .register::<walker::Walker>()
         .register::<touches::Touches>()
+        .register::<groups::Group>()
+        .register::<groups::OneWay>()
         .register_state("physics", save_state, load_state)
         .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
@@ -1049,7 +1084,7 @@ mod tests {
         assert!(
             reg.schemas()
                 .iter()
-                .all(|(n, s)| !s.is_empty() || ["Always", "Keep", "Saved"].contains(n)),
+                .all(|(n, s)| !s.is_empty() || ["Always", "Keep", "OneWay", "Saved"].contains(n)),
             "{:?}",
             reg.schemas()
                 .iter()
@@ -1257,6 +1292,7 @@ fn load_state(world: &mut World, data: &str) -> Result<(), String> {
         world: snap.world,
         tracked,
         joints,
+        passing: None,
     });
     Ok(())
 }
