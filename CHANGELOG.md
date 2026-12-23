@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.265
+
+- An exported game only plays. It used to be the whole `noir` and also answered `exam`, `new`, `check` and `--control`.
+- `noir` and every exported game are smaller: 23 MB instead of 31 on Linux, and 19 MB with the program from a release, which is built with more care now.
+- `saved.txt` is on the disk before it takes the place of the old one, so a power cut can't damage it. The game writes it on the side and doesn't wait for a slow disk.
+- The guide shows how to write a short break, such as a second between two points.
+
 ## v0.0.264
 
 - Rules can make many more things. With an `Image`, a `Body` or most other parts of the engine, they ran out of memory at 167,000 things, and now it's more than a million. They have up to 1 GB instead of 256 MB, and each new thing takes less of it.

@@ -5756,6 +5756,17 @@ pub fn platform_export(ctx: &Ctx, _: &str) -> Outcome {
     if !runs {
         problems.push(format!("the desktop export of {name} didn't run"));
     }
+    // A player gets the game and not the tool that made it.
+    for words in [
+        &["exam"][..],
+        &["new", "x"],
+        &["run", "--control", "127.0.0.1:0"],
+    ] {
+        let done = Command::new(&exe).args(words).current_dir(&desk).output();
+        if !done.is_ok_and(|o| o.status.code() == Some(2)) {
+            problems.push(format!("the desktop export of {name} answers {words:?}"));
+        }
+    }
     // Web: the exported folder, served alone, plays main.scene.
     let web = temp("export-web");
     match crate::export_player(&game, &web, "web") {

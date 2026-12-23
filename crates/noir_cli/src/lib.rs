@@ -430,6 +430,16 @@ pub fn main() -> ExitCode {
 }
 
 fn main_with(args: Vec<String>) -> ExitCode {
+    // An exported game is for players. It plays, also in a test, and does nothing else.
+    if is_exported() {
+        let not_a_game = |a: &String| a == "--control" || a == "--record";
+        if args.first().is_some_and(|a| a != "run") || args.iter().any(not_a_game) {
+            eprintln!(
+                "error: this is a finished game. Start it without anything behind its name. `run --headless --frames 60` plays it without a window."
+            );
+            return ExitCode::from(2);
+        }
+    }
     match args.first().map(String::as_str) {
         Some("mcp") => return mcp::serve(),
         Some("exam") => return exam::main(&args[1..]),
@@ -2129,6 +2139,12 @@ fn player_file(path: &Path) -> bool {
                 | "ogg"
         )
     )
+}
+
+/// Whether this program is a game that `noir export` made.
+fn is_exported() -> bool {
+    let exe = std::env::current_exe().ok();
+    exe.is_some_and(|exe| exe.with_file_name(EXPORT_LIST).is_file())
 }
 
 /// Lists the files an export wrote, so the next export can remove them first.

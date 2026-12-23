@@ -287,6 +287,29 @@ on tick
 
 `examples/climb` pauses with P.
 
+For a short break, such as a second between two points, use the same `Time` and a `Timer` that goes on. `stop` is for the end of a round, because after it everything waits for the player:
+
+```text
+[game]
+Time
+[rest]
+Timer seconds=1 on=false
+Always
+```
+
+```
+on tick
+  if rest.Timer.done
+    game.Time.speed = 1
+    show(banner, "")
+  if game.Time.speed > 0 and ball.x > 330
+    add(score, 1)
+    show(banner, "POINT!")
+    ball.x = 160
+    game.Time.speed = 0
+    rest.Timer.on = true
+```
+
 ### Best scores and saved progress
 
 `Saved` keeps a thing's own components from one run of the game to the next:
@@ -584,7 +607,7 @@ A run whose files changed can't be recorded, because no replay could play it aga
 noir export examples/flappy --out flappy-dist
 ```
 
-For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. Keep them together. With a `noir` from a release, a web export needs no Rust either. It downloads the player for web pages once, about 15 MB, and puts the rules in `main.rules` and the game's other files in `main.files` beside the page. Android exports and games with Rust code need Rust and NoirEngine's source, and so does a web export with a `noir` that you built yourself.
+For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. It only plays that game, and has none of the other commands. Keep them together. With a `noir` from a release, a web export needs no Rust either. It downloads the player for web pages once, about 15 MB, and puts the rules in `main.rules` and the game's other files in `main.files` beside the page. Android exports and games with Rust code need Rust and NoirEngine's source, and so does a web export with a `noir` that you built yourself.
 
 Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
 

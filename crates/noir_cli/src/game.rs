@@ -141,9 +141,27 @@ pub fn write_saved(file: &Path, world: &World) -> Result<(), String> {
     let Some(store) = world.resource::<Store>().filter(|s| s.changes > 0) else {
         return Ok(());
     };
-    // A crash half way leaves the old file whole.
+    let earlier = SAVING.lock().map_or(None, |mut s| s.take());
+    if let Some(earlier) = earlier {
+        let _ = earlier.join();
+    }
+    write_whole(file, &store.text())
+}
+
+/// The save that is on its way to the disk while the game goes on.
+static SAVING: std::sync::Mutex<Option<std::thread::JoinHandle<Result<(), String>>>> =
+    std::sync::Mutex::new(None);
+
+/// A crash or a power cut half way leaves the old file whole.
+fn write_whole(file: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
     let new = file.with_extension("new");
-    std::fs::write(&new, store.text())
+    std::fs::File::create(&new)
+        .and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            // Otherwise the new name can be on the disk before what is in it.
+            f.sync_all()
+        })
         .and_then(|()| std::fs::rename(&new, file))
         .map_err(|e| format!("cannot save `{}`: {e}.", file.display()))
 }
@@ -1004,17 +1022,29 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Writes [`SAVED_FILE`] when something changed, once a second at most.
+    /// Writes [`SAVED_FILE`] when something changed, once a second at most. A slow disk takes longer
+    /// than a frame, so that happens beside the game.
     fn keep_saved(&mut self) {
         let Some(file) = &self.saved_file else { return };
-        let changes = self.world.resource::<Store>().map_or(0, |s| s.changes);
-        if changes == self.saved.0 || self.saved.1.elapsed().as_secs() < 1 {
+        let Some(store) = self.world.resource::<Store>() else {
+            return;
+        };
+        if store.changes == self.saved.0 || self.saved.1.elapsed().as_secs() < 1 {
             return;
         }
-        self.saved = (changes, std::time::Instant::now());
-        if let Err(e) = write_saved(file, &self.world) {
-            eprintln!("{{\"event\":\"save_failed\",\"reason\":{}}}", json!(e));
+        let Ok(mut saving) = SAVING.lock() else {
+            return;
+        };
+        if saving.as_ref().is_some_and(|s| !s.is_finished()) {
+            return;
         }
+        self.saved = (store.changes, std::time::Instant::now());
+        let (file, text) = (file.clone(), store.text());
+        *saving = Some(std::thread::spawn(move || {
+            write_whole(&file, &text).inspect_err(|e| {
+                eprintln!("{{\"event\":\"save_failed\",\"reason\":{}}}", json!(e));
+            })
+        }));
     }
 
     /// Plays with another computer from here on.

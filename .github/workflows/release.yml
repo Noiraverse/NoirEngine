@@ -95,8 +95,8 @@ jobs:
         run: |
           # So that Windows needs no Visual C++ runtime.
           if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
-          cargo build --release --locked -p noir_cli
-          exe=target/release/noir
+          cargo build --profile dist --locked -p noir_cli
+          exe=target/dist/noir
           if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
           mkdir files
           cp "$exe" "files/${{ matrix.file }}"

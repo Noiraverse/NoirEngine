@@ -70,7 +70,7 @@ NOIR_WEB=noira target/release/noir exam --only platform.web
 
 The compiler that builds the rules also checks them.
 
-A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full. In a browser that doesn't allow this much, it gets less, but at least 32 MB.
+A library gets 1 GB of memory for the lists and texts that its rules make, or less on a computer that can't promise so much, and says so when that is full. Only what it uses is really taken. In a browser it gets 256 MB or less, but at least 32 MB.
 
 A library says which Noira made it, and NoirEngine refuses those from before 0.1.20, whose rules could skip things in a page.
 
