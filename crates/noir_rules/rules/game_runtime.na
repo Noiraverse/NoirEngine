@@ -869,10 +869,11 @@ fn count_all(w: World, kind: int, far: number, which: int) -> [number]
     settle(s)
   else
     list_things(w, kind)
-  let size = s.sizes[2]
   # A few are faster without squares.
-  if size > 16
+  if s.sizes[2] > 16
     find_side(w, kind, far)
+  # Not before `find_side`, because that can leave out what moved or went.
+  let size = s.sizes[2]
   while length(counts) < count_slots(w)
     push(counts, 0.0)
   let limit = far * far

@@ -1,0 +1,36 @@
+noira 1
+# Things that move between two searches, a wide one and then a close one. The close one makes new squares, and what moved is
+# in the old list twice. Each count has to be the same as one that looks at everything. Prints how many were compared.
+use game_runtime
+use game_rows
+
+fn main()
+  let x: [number] = []
+  let y: [number] = []
+  let w = new_world(["Position", "Tag"], 42, 0, x, y)
+  for i in 0..100
+    let row = new_row(w)
+    push(x, between(w, 0.0, 60.0))
+    push(y, between(w, 0.0, 60.0))
+    w.has[0][row] = true
+    w.has[1][row] = true
+  let compared = 0
+  for round in 0..200
+    for far in [40.0, 2.0]
+      for i in 0..10
+        let row = below(w, 100)
+        x[row] = between(w, 0.0, 60.0)
+        moved(w, row)
+      let counts = count_all(w, 1, far, 0)
+      for row in 0..100
+        let right = 0.0
+        for other in 0..100
+          let dx = x[other] - x[row]
+          let dy = y[other] - y[row]
+          if dx * dx + dy * dy < far * far
+            right += 1.0
+        if counts[row] != right
+          print("round " + text(round) + ": " + text(row) + " has " + text(counts[row]) + " and not " + text(right))
+          exit(1)
+        compared += 1
+  print(text(compared))

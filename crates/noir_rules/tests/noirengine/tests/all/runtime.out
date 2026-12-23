@@ -4,6 +4,9 @@ exit 0
 $ runtime-crowd
 lines 600 hash 31d20c233788bc8b
 exit 0
+$ runtime-counting
+40000
+exit 0
 $ runtime-angles
 lines 39386 hash 87ca341e67b53ded
 exit 0

@@ -61,7 +61,7 @@ fn built(t: Tests, file: text, name: text) -> text or mistake
 # The runtime for games by itself, next to a program that calls it.
 fn test_runtime(t: Tests) or mistake
   let programs: [text] = []
-  for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
+  for name in ["numbers", "playing", "crowd", "counting", "stopping", "angles", "lanes"]
     let files = [name + ".na", "game_runtime.na", "math.na", "game_rows.na"]
     let own = t.folder + "/" + name
     try make_folder(own)

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.225
+
+- A loop that counts what is near each thing could get some counts wrong, or stop the game with an error, when things had moved since a wider search in the same frame. It counts right now. Of 1,000 random games, this changed one.
+
 ## v0.0.224
 
 - NoirEngine uses Noira 0.2.5. A game with a `noi.txt` has to name that version there.
