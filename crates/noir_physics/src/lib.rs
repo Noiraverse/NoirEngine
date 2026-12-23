@@ -20,6 +20,7 @@ pub mod groups;
 pub mod joints;
 pub mod joints3d;
 pub mod query;
+mod ride;
 pub mod saved;
 pub mod space3d;
 pub mod tiles;
@@ -577,10 +578,13 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let riders = ride::riders(&bodies, &p.tracked, |t| t.body);
+    let rides = ride::flat::start(&mut p.world, riders, dt);
     let swings = joints::swings(&p.world);
     p.world
         .step_with_events(&NoGrazes(&p.tracked, &passing, dt), &events);
     joints::keep_swinging(&mut p.world, swings);
+    ride::flat::end(&mut p.world, rides);
     p.passing = Some(passing);
 
     // Out of the world, so each body's rows are found without a lookup.

@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.266
+
+- A character rides on a platform that moves sideways again, also with `friction=0`. That stopped in v0.0.258. It now goes exactly with the platform, in 2D and 3D, also when the rules set `vx` to 0 in each frame or a crate lies between the two. Before v0.0.258, such a hero slid back.
+- `climb` has a new recording, because its hero no longer has to walk against the lift.
+- While it stands there, `vx` is its speed on the platform. When it jumps or walks off, it takes the platform's speed along.
+- A character is a dynamic `Body` with `fixed_rotation=true`. Everything else is carried by its friction as before, and a platform with `friction=0` is ice.
+
 ## v0.0.265
 
 - An exported game only plays. It used to be the whole `noir` and also answered `exam`, `new`, `check` and `--control`.
