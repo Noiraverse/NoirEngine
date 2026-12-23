@@ -392,6 +392,40 @@ on tick
 
 `examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
 
+### What touches what in 3D
+
+All of this works the same in 3D, with a `Collider3d` instead of a `Collider`. A pickup is then a sensor that the player walks through, with no distances to work out:
+
+```text
+[ground]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=20 h=1 d=20
+[player]
+Transform y=1
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+Walker speed=4 jump=6
+[gem1]
+Transform x=3 y=1 scale=0.4
+Mesh color=#ffd166
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Touches
+Gem
+```
+
+```
+component Gem
+
+on tick
+  for gem in all Gem
+    if gem.Touches.thing == player
+      destroy(gem)
+```
+
+`examples/shards` is a small game with this.
+
 ### What passes through what
 
 `OneWay` makes a platform to jump up through: it holds only what lands on it from above. `Group` lets things of one kind ignore another:

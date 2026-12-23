@@ -1,0 +1,22 @@
+component Shard
+component Plate finished=false
+
+on tick
+  if plate.finished
+    return
+  if player.Transform.y < -5
+    player.Transform.x = -4
+    player.Transform.y = 1
+    player.Transform.z = 4
+  for shard in all Shard
+    if shard.Touches.thing == player
+      add(score, 1)
+      play("coin", 0.4)
+      destroy(shard)
+  # The plate counts only once every shard is found. Standing there early is no problem.
+  if count(all Shard) == 0
+    plate.Mesh.color = #7fe0b0
+    if plate.Touches.thing == player
+      plate.finished = true
+      show(banner, "FINISHED")
+      play("coin", 0.5, 1.5)

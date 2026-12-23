@@ -562,6 +562,34 @@ fn climb_plays_as_recorded() {
     assert!(dump.contains("BEST 1"), "{dump}");
 }
 
+/// A round of `examples/shards`, where the 3D sensors do the work: all five shards, one of them by a jump, and then the
+/// plate.
+#[test]
+fn shards_plays_as_recorded() {
+    let dir = temp_dir("shards");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let (game, played) = (
+        format!("{root}/examples/shards"),
+        format!("{root}/crates/noir_cli/tests/shards.replay"),
+    );
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--scene",
+            &game,
+            "--replay",
+            &played,
+            "--dump",
+        ],
+    );
+    let dump = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{dump}");
+    assert!(dump.contains("SHARDS 5"), "{dump}");
+    assert!(dump.contains("Plate { finished: true }"), "{dump}");
+}
+
 #[test]
 fn exam_only_with_a_typo_fails() {
     // TOOLS-9: an --only prefix that matches nothing used to run nothing and exit 0.

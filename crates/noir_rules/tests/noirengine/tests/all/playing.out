@@ -2492,3 +2492,11 @@ exit 1
 $ noira check round/main.na
 round/main.na:2:15: `Counter` has no field `color`. `Sprite` and `Text` have one. Its fields are value, label, end_at, end_text.
 exit 1
+@ round/main.na
+|on tick
+|  spawn
+|    Position
+|    Sprite color="#ffffff"
+$ noira check round/main.na
+round/main.na:4:18: expected a color, but this is text. Leave out the quotes: `#ffffff`.
+exit 1

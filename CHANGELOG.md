@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.242
+
+- `examples/shards`, a small 3D game whose pickups are sensors with `Touches`. The docs show how to do this in 3D.
+- When rules give a text where a color goes, the message says to leave out the quotes.
+
 ## v0.0.241
 
 - When rules use something they destroyed, the message says what it was and where that happened: ``this `Shot` was destroyed in line 41``. It was "this thing was destroyed".

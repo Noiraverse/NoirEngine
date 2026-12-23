@@ -1,0 +1,9 @@
+noir-scene 1
+[shard]
+Transform y=0.8 yaw=30 scale=0.4
+Mesh color=#ffd166 metallic=0.4 roughness=0.3
+Body kind=kinematic
+Collider3d shape=ball r=0.4 sensor=true
+Touches
+Tween y=0.3 turn=180 seconds=1.2 back=true repeat=true
+Shard

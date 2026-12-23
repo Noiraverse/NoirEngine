@@ -120,6 +120,8 @@ fn jump_pad(world: &mut World) {
 
 To fix one 3D entity to another, such as a gun to a hand, use [`Parent`](api-2d.md#attaching-entities). To let the two move against each other, use a joint.
 
+From rules in Noira, and without code of your own, [`Touches`](noira.md#what-touches-what) says what a 3D thing touches.
+
 ### Joints
 
 A `Joint3d` ties its entity's body to the body named `to`:

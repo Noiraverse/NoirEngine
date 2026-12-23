@@ -575,7 +575,10 @@ fn needs(c: GameChecker, e: Expr, want: GameType, got: GameType)
   let wanted = known(c, want)
   if wanted.kind == "maybe"
     wanted = as_kind(wanted, "thing")
-  bad_expr(c, e, "expected " + description(c, wanted) + ", but this is " + description(c, got) + ".")
+  let hint = ""
+  if wanted.kind == "color" and e.kind == "text" and starts_with(e.name, "#")
+    hint = " Leave out the quotes: `" + e.name + "`."
+  bad_expr(c, e, "expected " + description(c, wanted) + ", but this is " + description(c, got) + "." + hint)
 
 # Whether this is an int where a number belongs, which turns it into one. A program is stricter, so what works there means
 # the same here.

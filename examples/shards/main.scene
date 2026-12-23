@@ -1,0 +1,71 @@
+noir-scene 1
+# A small 3D room: pick up the five shards, then stand on the plate.
+# WASD or the arrows walk, Space jumps. The rules are in main.na.
+# Shows: Touches in 3D, sensors, Walker, Tween.
+window title="Shards"
+clear #14121f
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+bind jump Space
+
+[camera]
+Camera3d fov=55
+Orbit follow=player distance=9 yaw=25 pitch=40 left= right= up= down=
+[sun]
+Sun x=-0.4 y=-1 z=-0.5 ambient=0.35
+
+[floor]
+Transform y=-0.5
+Scale x=12 y=1 z=12
+Mesh color=#3a4256
+Body kind=fixed
+Collider3d w=12 h=1 d=12
+[block]
+Transform x=2 y=0.4 z=-1
+Scale x=3 y=0.8 z=3
+Mesh color=#5b6ea8
+Body kind=fixed
+Collider3d w=3 h=0.8 d=3
+
+[player]
+Transform x=-4 y=1 z=4
+Scale x=0.6 y=1.8 z=0.6
+Mesh shape=sphere color=#7fe0b0
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+Walker speed=4 jump=6
+
+# Each shard is a sensor, so it feels the player and stops nobody. shard.scene has the rest of it.
+[shard1]
+Transform x=-4 y=0.8 z=0 yaw=30 scale=0.4
+Prefab file=shard.scene
+[shard2]
+Transform x=-3 y=0.8 z=-4 yaw=30 scale=0.4
+Prefab file=shard.scene
+[shard3]
+Transform x=2 y=1.8 z=-1 yaw=30 scale=0.4
+Prefab file=shard.scene
+[shard4]
+Transform x=4.5 y=0.8 z=-4 yaw=30 scale=0.4
+Prefab file=shard.scene
+[shard5]
+Transform x=0.5 y=0.8 z=3.5 yaw=30 scale=0.4
+Prefab file=shard.scene
+[plate]
+Transform x=4 y=0.05 z=4
+Scale x=2 y=0.1 z=2
+Mesh color=#6b6f80
+Body kind=fixed
+Collider3d w=2 h=1 d=2 sensor=true
+Touches
+Plate
+
+[score]
+Anchor x=0.5 y=0 dy=10
+Text text="SHARDS 0"
+Counter label="SHARDS "
+[banner]
+Anchor x=0.5 y=0.25
+Text text="" size=3
