@@ -1862,6 +1862,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// After an edit there can be things with parts that the new rules never
+    /// put together. The checker can't know that those move, so a search has
+    /// to notice it while it runs.
+    #[test]
+    fn a_search_notices_what_moves_after_an_edit() {
+        let scene = "[player]\nPosition\n[log]\nLog\n";
+        let parts = "component A n=0\ncomponent B m=0\ncomponent Log said=0\n";
+        let spawn = "on start\n  for i in 0..9\n    spawn\n      Position x=[1, 90, 2, 90, 3, 90, 90, 90, 4][i]\n      A n=i\n";
+        let (dir, mut g) = noira("moves", scene, &format!("{parts}{spawn}      B m=i\n"));
+        assert!(g.step());
+        let search = "on tick\n  log.said = 0\n  for a in all A near player within 10\n    log.said = log.said * 10 + a.n\n    for b in all B\n      if a.n == 2 and b.m == 6\n        b.x = 5\n      if a.n == 2 and b.m == 4\n        b.x = 90\n";
+        save_rules(&dir, &format!("{parts}{spawn}{search}"), 1);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        assert!(g.step());
+        let r = g.handle(r#"{"cmd":"query","component":"Log"}"#);
+        // 4 is gone before its turn, and 6 has come in.
+        assert_eq!(r["entities"][0]["said"], 268.0, "{r}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_new_gravity_line_works_in_a_running_game() {
         use noir_core::scene::SceneGravity;

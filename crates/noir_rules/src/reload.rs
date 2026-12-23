@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn an_edit_keeps_what_play_changed_and_follows_the_rest() {
-        let scene = "[a]\nPosition x=1 y=1\nSprite w=4 h=4\nEnemy hp=9\n[b]\nPosition\n[gone]\nPosition\n[h]\nHunter target=a\n";
+        let scene = "[a]\nPosition x=1 y=1\nSprite w=4 h=4\nEnemy hp=9\n[b]\nPosition\nSprite w=1 h=1\n[gone]\nPosition\n[h]\nHunter target=a\n";
         let (old, mut w, old_start) = load_with("hp=5 speed=30 tag=1", scene);
         let a = find(&w, "a").unwrap();
         w.get_mut::<Position>(a).unwrap().x = 50.0;
@@ -195,6 +195,8 @@ mod tests {
             assert_eq!(enemy(&w, e, "tag"), Some(FieldData::Text("x".into())));
             assert_eq!(enemy(&w, e, "armor"), Some(FieldData::Number(1.0)));
         }
+        // The file no longer gives `b` a sprite.
+        assert_eq!(w.get::<Sprite>(find(&w, "b").unwrap()), None);
         assert!(find(&w, "gone").is_none() && find(&w, "new").is_some());
         let h = find(&w, "h").unwrap();
         let hunters = w.declared_place("Hunter").unwrap();

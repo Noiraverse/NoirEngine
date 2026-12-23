@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.221
+
+- Two more tests for editing a game while it runs, which Noira had and NoirEngine didn't. One is for a search that has to notice what moves, the other for a component that the scene no longer has. Both already worked.
+
 ## v0.0.220
 
 - The docs for games in Noira list the whole language and every function. Before, they sent you to Noira's README.
