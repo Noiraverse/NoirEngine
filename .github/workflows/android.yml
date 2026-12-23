@@ -63,12 +63,12 @@ jobs:
           git init -q --object-format=sha256 source
           git -C source fetch -q --depth 1 https://github.com/kynthesis/Noira "$NOIRA_COMMIT"
           git -C source checkout -q FETCH_HEAD
-          ./released build source/compiler/main.noira --out "$PWD/first"
-          ./first build source/compiler/main.noira --out "$PWD/noira"
+          ./released build source/compiler/main.na --out "$PWD/first"
+          ./first build source/compiler/main.na --out "$PWD/noira"
           ./noira version
           echo "NOIRA_COMPILER=$PWD/noira" >> "$GITHUB_ENV"
         env:
-          NOIRA_COMMIT: "0f44b3346da619afe9aeb8b0aca10712fb98ed59d9694cd8c4466ff696463ba4"
+          NOIRA_COMMIT: "d0d018a6c78ba419de1398eaeecb5ddc09ad3ce740e252eaeb6f8dbbee3d59f6"
 
       - name: Android SDK, emulator and cargo-apk
         run: |

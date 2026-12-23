@@ -10,7 +10,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use noir_core::fields::FieldData;
 use noira::SceneEntity;
+
+use crate::Declared;
 
 /// The compiler to use, if someone asked for it.
 pub(crate) fn path() -> Result<Option<PathBuf>, String> {
@@ -124,6 +127,91 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
     made
 }
 
+/// The components that the rules in `source`, the text of `file`, declare.
+/// Nothing if this compiler is from before 0.1.11 and can't say.
+pub(crate) fn declared(
+    compiler: &Path,
+    file: &str,
+    source: &str,
+) -> Result<Option<Vec<Declared>>, String> {
+    // Loading a game asks several times.
+    type Last = (PathBuf, String, String, Option<String>);
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let known = LAST.lock().ok().and_then(|last| {
+        let (by, of, from, said) = last.as_ref()?;
+        (by == compiler && of == file && from == source).then(|| said.clone())
+    });
+    let said = match known {
+        Some(said) => said,
+        None => {
+            let library = new_file()?;
+            let folder = library.parent().expect("it has one");
+            let said = ask_declared(compiler, folder, file, source);
+            let _ = std::fs::remove_dir_all(folder);
+            let said = said?;
+            if let Ok(mut last) = LAST.lock() {
+                *last = Some((compiler.into(), file.into(), source.into(), said.clone()));
+            }
+            said
+        }
+    };
+    Ok(said.map(|said| read_declared(&said)))
+}
+
+fn ask_declared(
+    compiler: &Path,
+    folder: &Path,
+    file: &str,
+    source: &str,
+) -> Result<Option<String>, String> {
+    std::fs::write(folder.join(file), source)
+        .map_err(|e| format!("cannot write `{}`: {e}.", folder.join(file).display()))?;
+    let done = Command::new(compiler)
+        .current_dir(folder)
+        .args(["components", file])
+        .output()
+        .map_err(|e| cannot_run(compiler, &e))?;
+    match done.status.code() {
+        Some(0) => Ok(Some(String::from_utf8_lossy(&done.stdout).into_owned())),
+        // It shows how to use it, because it doesn't know the word.
+        Some(2) => Ok(None),
+        _ => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
+    }
+}
+
+/// Reads what `noira components` prints.
+fn read_declared(said: &str) -> Vec<Declared> {
+    let mut out: Vec<Declared> = vec![];
+    for line in said.lines() {
+        if let Some(name) = line.strip_prefix("component ") {
+            out.push((name.into(), vec![]));
+            continue;
+        }
+        let mut words = line.splitn(4, ' ').skip(1);
+        let (Some(name), Some(kind), Some((_, fields))) =
+            (words.next(), words.next(), out.last_mut())
+        else {
+            continue;
+        };
+        let value = words.next().unwrap_or("");
+        let bits = || value.parse::<u32>().unwrap_or(0);
+        let default = match kind {
+            "number" => FieldData::Number(f32::from_bits(bits())),
+            "whole" => FieldData::Whole(bits()),
+            "bool" => FieldData::Bool(value == "true"),
+            "text" => FieldData::Text(value.into()),
+            "color" => FieldData::Color(bits().to_be_bytes()),
+            _ => FieldData::Target(None),
+        };
+        fields.push((name.into(), default));
+    }
+    out
+}
+
+fn cannot_run(compiler: &Path, e: &std::io::Error) -> String {
+    format!("cannot run Noira's compiler `{}`: {e}.", compiler.display())
+}
+
 /// Builds the library for another system, as `noira build --for` calls it.
 pub(crate) fn build_for(compiler: &Path, parts: &Parts, system: &str) -> Result<Vec<u8>, String> {
     let library = new_file()?;
@@ -161,9 +249,30 @@ fn make(
         .arg("--out")
         .arg(library)
         .output()
-        .map_err(|e| format!("cannot run Noira's compiler `{}`: {e}.", compiler.display()))?;
+        .map_err(|e| cannot_run(compiler, &e))?;
     match done.status.success() {
         true => Ok(()),
         false => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_game_declares_is_read() {
+        let said = "component Rock\nfield speed number 1069547520\nfield hp whole 3\nfield name text Big rock: # 1\nfield none text \nfield on bool true\nfield tint color 4286578943\nfield aim target\ncomponent Empty\n";
+        let declared = read_declared(said);
+        let texts: Vec<_> = declared[0]
+            .1
+            .iter()
+            .map(|(name, value)| format!("{name}={}", value.text()))
+            .collect();
+        assert_eq!(
+            texts.join(","),
+            "speed=1.5,hp=3,name=Big rock: # 1,none=,on=true,tint=#ff8000,aim="
+        );
+        assert_eq!(declared[1], ("Empty".to_string(), vec![]));
     }
 }

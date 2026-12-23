@@ -69,7 +69,9 @@ pub fn not_a_game(path: &Path) -> Option<String> {
 
 /// The rules a world plays by.
 struct Program {
-    rules: Rules,
+    /// What the `noira` crate makes of them. Newer rules can be a mistake to
+    /// it, which only matters if it has to run or export them.
+    rules: Result<Rules, String>,
     /// The same rules from Noira's own compiler, which then run instead, that
     /// compiler and what it made them from.
     #[cfg(not(target_arch = "wasm32"))]
@@ -93,27 +95,49 @@ fn list(file: &str, errors: &[Error]) -> String {
 /// Adds the components that the rules in `source`, the text of `file`,
 /// declare to `registry`.
 pub fn declare(file: &str, source: &str, registry: &mut Registry) -> Result<(), String> {
-    for c in noira::declared(source).map_err(|e| list(file, &[e]))? {
-        let field = |(name, kind)| {
-            let default = match kind {
-                FieldDefault::Number(n) => FieldData::Number(n),
-                FieldDefault::Whole(n) => FieldData::Whole(n),
-                FieldDefault::Bool(b) => FieldData::Bool(b),
-                FieldDefault::Text(t) => FieldData::Text(t.into()),
-                FieldDefault::Color(c) => FieldData::Color(c),
-                FieldDefault::Target(_) => FieldData::Target(None),
-            };
-            (intern(name), default)
-        };
-        let fields = c
-            .fields
-            .iter()
-            .map(|f| field((f.name.as_str(), f.default.clone())));
+    #[cfg(not(target_arch = "wasm32"))]
+    let declared = match compiler::path()? {
+        Some(path) => compiler::declared(&path, file, source)?,
+        None => None,
+    };
+    #[cfg(target_arch = "wasm32")]
+    let declared = None;
+    let declared = match declared {
+        Some(declared) => declared,
+        None => declared_by_crate(file, source)?,
+    };
+    for (name, fields) in declared {
+        let fields = fields.into_iter();
+        let fields = fields.map(|(name, default)| (intern(&name), default));
         registry
-            .declare(&c.name, fields.collect())
+            .declare(&name, fields.collect())
             .map_err(|e| format!("{file}: {e}"))?;
     }
     Ok(())
+}
+
+/// A component's name, and each of its fields with what it starts as.
+type Declared = (String, Vec<(String, FieldData)>);
+
+/// The components that a game declares, as the `noira` crate reads them.
+fn declared_by_crate(file: &str, source: &str) -> Result<Vec<Declared>, String> {
+    let default = |kind| match kind {
+        FieldDefault::Number(n) => FieldData::Number(n),
+        FieldDefault::Whole(n) => FieldData::Whole(n),
+        FieldDefault::Bool(b) => FieldData::Bool(b),
+        FieldDefault::Text(t) => FieldData::Text(t.into()),
+        FieldDefault::Color(c) => FieldData::Color(c),
+        FieldDefault::Target(_) => FieldData::Target(None),
+    };
+    let declared = noira::declared(source).map_err(|e| list(file, &[e]))?;
+    let component = |c: noira::Component| {
+        let fields = c.fields.into_iter();
+        (
+            c.name,
+            fields.map(|f| (f.name, default(f.default))).collect(),
+        )
+    };
+    Ok(declared.into_iter().map(component).collect())
 }
 
 /// The engine's components as Noira declares its own, one a line.
@@ -283,7 +307,12 @@ pub fn compile(world: &World) -> Result<String, String> {
     let p = world
         .resource::<Program>()
         .ok_or_else(|| format!("this game has no {}.", FILE))?;
-    let body = noira::compile_module(&p.rules, &p.file).map_err(|e| format!("{}:{e}", p.file))?;
+    let rules = p.rules.as_ref().map_err(|e| {
+        format!(
+            "{e}\nThe rules have no mistakes for Noira's own compiler. But this export still goes through Rust, which doesn't know everything that is new in Noira."
+        )
+    })?;
+    let body = noira::compile_module(rules, &p.file).map_err(|e| format!("{}:{e}", p.file))?;
     Ok(module::wrap(&body, &p.registry))
 }
 
@@ -298,7 +327,6 @@ pub fn install(
     world: &mut World,
     others: &[World],
 ) -> Result<(), String> {
-    let rules = check(file, source, &registry, world, others)?;
     #[cfg(not(target_arch = "wasm32"))]
     let library = match compiler::path()? {
         Some(path) => Some(compile_library(
@@ -306,6 +334,14 @@ pub fn install(
         )?),
         None => None,
     };
+    let rules = check(file, source, &registry, world, others);
+    #[cfg(not(target_arch = "wasm32"))]
+    let runs = library.is_none();
+    #[cfg(target_arch = "wasm32")]
+    let runs = true;
+    if runs && let Err(e) = rules {
+        return Err(e);
+    }
     world.insert_resource(Program {
         rules,
         #[cfg(not(target_arch = "wasm32"))]
@@ -379,8 +415,9 @@ fn play(p: &mut Program, world: &mut World, event: Event) -> Result<(), String> 
     if let Some(library) = &mut p.library {
         return library.0.run(world, event);
     }
+    let rules = p.rules.as_mut().map_err(|e| e.clone())?;
     let mut engine = Engine::new(world, &p.registry, &p.components, &p.names);
-    p.rules.run(event, &mut engine).map_err(|e| {
+    rules.run(event, &mut engine).map_err(|e| {
         engine.undo();
         format!("{}:{e}", p.file)
     })

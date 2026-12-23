@@ -386,6 +386,37 @@ fn new_enough(line: &str) -> Result<(), String> {
     ))
 }
 
+/// Checks that NoirEngine knows everything in the rest of what a library says
+/// about itself. A newer Noira can have more.
+fn understood(about: &str) -> Result<(), String> {
+    for line in about.lines() {
+        let words: Vec<&str> = line.split(' ').collect();
+        let unknown = match words[..] {
+            [
+                "column",
+                _,
+                _,
+                "number" | "whole" | "bool" | "color" | "text",
+                _,
+            ] => None,
+            // A target has the name of a component, which starts with a capital.
+            ["column", _, _, kind, _] if kind.starts_with(|c: char| c.is_uppercase()) => None,
+            ["column", component, field, kind, _] => Some(format!(
+                "`{component}.{field}` is of the type `{kind}` there"
+            )),
+            ["component" | "name" | "event", _] | ["exact", _, _, _] => None,
+            ["action", ..] | ["any", "action"] => None,
+            _ => Some(format!("they say `{line}`")),
+        };
+        if let Some(unknown) = unknown {
+            return Err(format!(
+                "these rules were built by a Noira that is too new for this NoirEngine: {unknown}, which it doesn't know."
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Drop for Library {
     /// Everything that the engine got from the library was copied, so nobody misses it. Its memory goes back with it.
     fn drop(&mut self) {
@@ -444,7 +475,7 @@ impl Library {
         let about = text_at(table.about);
         // Its first line says which Noira made it.
         let (made_by, about) = about.split_once('\n').unwrap_or((&about, ""));
-        if let Err(e) = new_enough(made_by) {
+        if let Err(e) = new_enough(made_by).and_then(|()| understood(about)) {
             system::close(handle);
             if let Some(folder) = path.parent() {
                 let _ = std::fs::remove_dir_all(folder);
@@ -1242,7 +1273,7 @@ fn grow(column: &mut Column, rows: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::new_enough;
+    use super::{new_enough, understood};
 
     #[test]
     fn a_library_from_an_old_noira_is_refused() {
@@ -1259,5 +1290,14 @@ mod tests {
         ] {
             assert!(new_enough(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn a_library_with_something_unknown_is_refused() {
+        let known = "component Rock\nname player\naction left\nany action\nevent tick\ncolumn Rock hp whole rw\ncolumn Rock aim Rock r\nexact Counter value r";
+        assert_eq!(understood(known), Ok(()));
+        let e = understood("component Rock\ncolumn Rock hp int rw").unwrap_err();
+        assert!(e.contains("`Rock.hp` is of the type `int`"), "{e}");
+        assert!(understood("mystery 1").is_err());
     }
 }

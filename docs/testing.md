@@ -49,6 +49,8 @@ Games for Android get two libraries, one for phones and one for the x86_64 emula
 NOIR_ANDROID=noira target/release/noir exam --only platform.android
 ```
 
+The compiler that builds the rules also checks them. Before 0.1.11 it can't tell NoirEngine which components a game declares, so the `noira` crate reads those, and stops at anything in the file that is newer than the crate.
+
 A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full.
 
 A library says which Noira made it, and NoirEngine refuses those from before 0.1.0. In them, a `near` loop could miss something that moved during the loop.

@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.190
+
+- With `NOIRA_COMPILER` set to Noira 0.1.11 or later, games can use everything that is new in Noira, such as `touching`. Noira's own compiler now checks the rules by itself, where the `noira` crate used to refuse what it doesn't know. It also lists every mistake at once in more cases. Games for the web can't use the new parts yet, and `noir export --web` says so.
+- NoirEngine refuses rules from a Noira that is too new for it, and names what it doesn't know, where it would have misread them or crashed.
+
 ## v0.0.189
 
 - Spheres less than about 3 pixels wide on screen are drawn with fewer triangles. A far view of 100,000 mixed shapes takes 9.3 ms a frame on a Radeon Pro WX 2100, where it took 12.3, and 9.9 on an Intel UHD 770, where it took 14.8. In that view, about 1 pixel in 400 changes noticeably, all on the edges of tiny spheres. Nothing flickers or jumps as the camera moves.
