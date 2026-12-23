@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.182
+
+- GitHub now tests `noir run` and exported games with Noira's own compiler too, on Linux, Windows and macOS.
+
 ## v0.0.181
 
 - With `NOIRA_COMPILER=download`, NoirEngine gets Noira's own compiler by itself. It downloads Noira 0.1.0 once, checks the file's SHA-256 each time, and works without internet after that. If the download fails, the message says why and how to do it by hand.

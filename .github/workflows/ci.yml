@@ -81,6 +81,13 @@ jobs:
             $noir exam --only "$only" --result "exam-$only.json"
           done
 
+      - name: Games with rules built by Noira's own compiler
+        env:
+          NOIRA_COMPILER: download
+        run: |
+          cargo test -q -p noir_cli noira
+          ./target/release/noir exam --only scenes.noira --result exam-noira.json
+
       - name: Record hashes
         run: |
           noir=./target/release/noir
