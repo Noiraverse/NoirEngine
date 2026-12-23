@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.245
+
+- The comparison with other engines is up to date for NoirEngine. It now says that games can be written in Noira, and that web games don't have gamepads yet.
+
 ## v0.0.244
 
 - Two web games on the same site don't share what they save any more when neither has a window title. The folder of the page tells them apart.

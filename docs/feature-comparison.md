@@ -1,6 +1,6 @@
 # Features next to other engines
 
-What NoirEngine v0.0.145 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
+What NoirEngine v0.0.245 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
 
 **How to read the tables**
 
@@ -11,13 +11,13 @@ What NoirEngine v0.0.145 has and doesn't have, beside eight engines people alrea
 | 🧩 | Needs an add-on from the community |
 | ❌ | Not built in, or not mentioned in the sources below |
 
-NoirEngine's column was checked against its code and [known issues](known-issues.md). The others come from their official docs and source packages, read on 2026-12-22 and [listed at the end](#sources). They weren't tested by hand.
+NoirEngine's column was checked against its code on 2026-12-23 and [known issues](known-issues.md). The others come from their official docs and source packages, read on 2026-12-22 and [listed at the end](#sources). They weren't tested by hand.
 
 ## At a glance
 
 | Engine | Good for | Cost and license | You write | Visual editor |
 |---|---|---|---|---|
-| **NoirEngine 0.0.145** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Rust and text scenes | None, by design |
+| **NoirEngine 0.0.245** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Text scenes, with rules in Noira or Rust | None, by design |
 | **Godot 4.8** | 2D and 3D games of most sizes | Free, MIT | GDScript, C#, C++ | Yes |
 | **Bevy 0.20** | Rust programmers who want full control | Free, MIT or Apache-2.0 | Rust | No |
 | **Fyrox 1.0** | Rust games made with an editor | Free, MIT | Rust | Yes |
@@ -64,12 +64,12 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | Spawn a saved object (prefab) while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Attach objects to each other | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ |
 | Menus and UI | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Gamepad | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Gamepad | 🟡 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Touch | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Pathfinding | 🟡 | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Online multiplayer | 🟡 | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
+- **NoirEngine:** the UI has buttons, sliders and lists. Gamepads work on desktop and not yet in web games. Levels, prefabs, contacts, tweens, timers, pausing, saved progress and music work from the scene and from rules in Noira, without Rust. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
@@ -114,7 +114,7 @@ MCP is the standard way for an AI agent to use another program.
 
 ## What this means
 
-NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same. The everyday tools for building a game are there now: levels, prefabs, attached objects and touch. Online play has started, for two computers. It is still behind on bounced light, bigger online games, iPhones and consoles.
+NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same or still reaches its goal. The everyday tools for building a game are there now: levels, prefabs, contacts, tweens, timers, saved progress and touch. Online play has started, for two computers. It is still behind on bounced light, bigger online games, iPhones and consoles.
 
 If you're choosing an engine today for a game you plan to sell, one of the other eight is the safer pick.
 
