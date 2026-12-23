@@ -4,7 +4,7 @@
 
 use noir_core::input::Input;
 use noir_core::space::{Camera3d, FirstPerson, Transform};
-use noir_core::{Entity, FIXED_DT, World, math};
+use noir_core::{Entity, World, math};
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
@@ -53,7 +53,8 @@ const GAP: f32 = 0.01;
 /// [`crate::space3d::step`], which carries the move into the solver.
 pub fn walk(world: &mut World) {
     let walkers = world.entities_with::<Walker>();
-    if walkers.is_empty() {
+    let dt = noir_core::time::pace(world).dt;
+    if walkers.is_empty() || dt == 0.0 {
         return;
     }
     // Before the first step there's no solver to ask what is in the way.
@@ -63,7 +64,7 @@ pub fn walk(world: &mut World) {
     let input = world.resource::<Input>().cloned().unwrap_or_default();
     let ahead = ahead(world);
     for e in walkers {
-        walk_one(world, &mut p, &input, ahead, e);
+        walk_one(world, dt, &mut p, &input, ahead, e);
     }
     world.insert_resource(p);
 }
@@ -85,7 +86,7 @@ fn ahead(world: &World) -> (f32, f32) {
 
 /// How far the moving platform under a standing character takes it this
 /// frame, and how many degrees it turns it.
-fn carried(p: &Physics3d, e: Entity, shape: &dyn Shape, pose: &Pose) -> (Vector, f32) {
+fn carried(p: &Physics3d, dt: f32, e: Entity, shape: &dyn Shape, pose: &Pose) -> (Vector, f32) {
     let still = (Vector::ZERO, 0.0);
     let reach = ShapeCastOptions::with_max_time_of_impact(0.05 + GAP);
     let under = p
@@ -98,13 +99,20 @@ fn carried(p: &Physics3d, e: Entity, shape: &dyn Shape, pose: &Pose) -> (Vector,
     else {
         return still;
     };
-    let mut by = ground.velocity_at_point(pose.translation) * FIXED_DT;
+    let mut by = ground.velocity_at_point(pose.translation) * dt;
     // Going down it follows by snapping: the platform is still in the way now.
     by.y = by.y.max(0.0);
-    (by, (ground.angvel().y * FIXED_DT).to_degrees())
+    (by, (ground.angvel().y * dt).to_degrees())
 }
 
-fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f32), e: Entity) {
+fn walk_one(
+    world: &mut World,
+    dt: f32,
+    p: &mut Physics3d,
+    input: &Input,
+    ahead: (f32, f32),
+    e: Entity,
+) {
     let (Some(mut w), Some(&body), Some(&col), Some(&at)) = (
         world.get::<Walker>(e).cloned(),
         world.get::<Body>(e),
@@ -139,7 +147,7 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
     // Standing, it has no fall to press into the ground, which would make the
     // sweep below stall now and then. Snapping keeps its feet down instead.
     if w.air > 0 {
-        w.vy = (w.vy - w.gravity * FIXED_DT).max(-MAX_FALL);
+        w.vy = (w.vy - w.gravity * dt).max(-MAX_FALL);
     }
     let mut rising = w.vy > 0.0;
     if w.wish > 0 && w.air <= GRACE && !rising {
@@ -167,11 +175,11 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
     };
     let pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
     let (carry, spin) = if w.air == 0 && !rising {
-        carried(p, e, me.shape(), &pose)
+        carried(p, dt, e, me.shape(), &pose)
     } else {
         (Vector::ZERO, 0.0)
     };
-    let want = Vector::new(dx * w.speed, w.vy, dz * w.speed) * FIXED_DT + carry;
+    let want = Vector::new(dx * w.speed, w.vy, dz * w.speed) * dt + carry;
     let mut hits = Vec::new();
     // Handing it no bodies turns off Rapier's own carrying by moving platforms,
     // which only works while the character presses into one.
@@ -182,7 +190,7 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
         &p.world.colliders,
         filter(p, Some(e)),
     );
-    let moved = control.move_shape(FIXED_DT, &query, me.shape(), &pose, want, |h| hits.push(h));
+    let moved = control.move_shape(dt, &query, me.shape(), &pose, want, |h| hits.push(h));
     let tracked = p.tracked.get(e).expect("checked at the top").body;
     let world3d = &mut p.world;
     let skip = QueryFilter::default()
@@ -194,7 +202,7 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
         &mut world3d.colliders,
         skip,
     );
-    control.solve_character_collision_impulses(FIXED_DT, &mut query, me.shape(), me.mass(), &hits);
+    control.solve_character_collision_impulses(dt, &mut query, me.shape(), me.mass(), &hits);
 
     if moved.grounded && !rising {
         (w.vy, w.air) = (0.0, 0);
@@ -209,7 +217,7 @@ fn walk_one(world: &mut World, p: &mut Physics3d, input: &Input, ahead: (f32, f3
     if w.turn > 0.0 && (dx, dz) != (0.0, 0.0) {
         // glTF models look along +Z.
         let off = (math::atan2(dx, dz).to_degrees() - yaw + 180.0).rem_euclid(360.0) - 180.0;
-        let most = w.turn * FIXED_DT;
+        let most = w.turn * dt;
         yaw += off.clamp(-most, most);
         yaw = (yaw + 180.0).rem_euclid(360.0) - 180.0;
     }

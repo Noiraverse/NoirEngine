@@ -309,6 +309,10 @@ fn ended_by_removal(p: &Physics3d, gone: &[Entity]) -> Vec<Contact> {
 /// The 3D physics system. Run it after [`crate::step`], whose [`Contacts`]
 /// it adds to.
 pub fn step(world: &mut World) {
+    let dt = noir_core::time::pace(world).dt;
+    if dt == 0.0 {
+        return;
+    }
     let mut p = world.remove_resource::<Physics3d>().unwrap_or_else(|| {
         let mut w = PhysicsWorld::new();
         w.integration_parameters.dt = FIXED_DT;
@@ -382,7 +386,7 @@ pub fn step(world: &mut World) {
         }
         if let Some(v) = speed.filter(|v| rb.is_kinematic() && *v != Vector::ZERO) {
             rb.set_next_kinematic_position(Pose::from_parts(
-                pose.translation + v * FIXED_DT,
+                pose.translation + v * dt,
                 pose.rotation,
             ));
         }
@@ -390,6 +394,7 @@ pub fn step(world: &mut World) {
     }
     crate::joints3d::sync(&mut p, world);
     let events = Collect::default();
+    p.world.integration_parameters.dt = dt;
     p.world.step_with_events(&NoGrazes, &events);
     // Out of the world, so each body's rows are found without a lookup.
     let mut places = world.take_rows::<Transform>();

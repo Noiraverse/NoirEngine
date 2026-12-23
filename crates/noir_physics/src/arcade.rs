@@ -21,7 +21,7 @@ use noir_core::components::{Position, Text, Velocity};
 use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
-use noir_core::{Amount, Component, Entity, FIXED_DT, World, scene_component};
+use noir_core::{Amount, Component, Entity, World, scene_component};
 
 use crate::{Body, BodyKind, Collider, Contacts, Shape};
 
@@ -128,6 +128,10 @@ pub fn register(r: &mut Registry) -> &mut Registry {
 /// Before physics: walks every [`Seek`] toward its target.
 pub fn seek(world: &mut World) {
     use noir_core::components::Sprite;
+    let dt = noir_core::time::pace(world).dt;
+    if dt == 0.0 {
+        return;
+    }
     for e in world.entities_with::<Seek>() {
         let mut s = world.get::<Seek>(e).cloned().expect("listed above");
         let Some(at) = world.get::<Position>(e).copied() else {
@@ -145,7 +149,7 @@ pub fn seek(world: &mut World) {
         let near = |x: f32, y: f32| math::hypot(x - at.x, y - at.y);
         let v = match goal.copied() {
             Some(g) if near(g.x, g.y) > s.stop => {
-                let step = s.speed * FIXED_DT;
+                let step = s.speed * dt;
                 if s.tick == 0 || (!s.stuck && near(s.x, s.y) < step) {
                     let way = noir_core::nav::path(world, [at.x, at.y], [g.x, g.y], size);
                     // No way: stand still, and look again next time.
@@ -155,7 +159,7 @@ pub fn seek(world: &mut World) {
                 }
                 let d = near(s.x, s.y);
                 // The last step lands on the point instead of passing it.
-                let k = s.speed.min(d / FIXED_DT) / d.max(1e-6);
+                let k = s.speed.min(d / dt) / d.max(1e-6);
                 s.tick = (s.tick + 1) % s.every.max(1);
                 Velocity {
                     x: (s.x - at.x) * k,
@@ -174,6 +178,10 @@ pub fn seek(world: &mut World) {
 
 /// Before physics: [`Clamp`] limits.
 pub fn clamp(world: &mut World) {
+    let dt = noir_core::time::pace(world).dt;
+    if dt == 0.0 {
+        return;
+    }
     for e in world.entities_with::<Clamp>() {
         let (Some(c), Some(p), Some(v)) = (
             world.get::<Clamp>(e),
@@ -182,7 +190,6 @@ pub fn clamp(world: &mut World) {
         ) else {
             continue;
         };
-        let dt = noir_core::FIXED_DT;
         // Not `f32::clamp`, which panics when the limits are the wrong way round.
         let x = (p.x + v.x * dt).max(c.min_x).min(c.max_x);
         let y = (p.y + v.y * dt).max(c.min_y).min(c.max_y);

@@ -107,6 +107,7 @@ crate::scene_component! {
 /// its shake. The shake comes from a hash of `tick`, not the world's random
 /// numbers, so adding a shake leaves the rest of a game's randomness alone.
 pub fn follow(world: &mut World) {
+    let pace = crate::time::pace(world);
     for e in world.entities_with::<Camera2d>() {
         let c = world.get::<Camera2d>(e).unwrap();
         let goal = if c.target.is_empty() {
@@ -121,7 +122,7 @@ pub fn follow(world: &mut World) {
             c.x += (p.x - c.x) * c.follow;
             c.y += (p.y - c.y) * c.follow;
         }
-        c.tick = c.tick.wrapping_add(1);
+        c.tick = c.tick.wrapping_add(pace.ticks);
         let noise = |salt: u32| {
             let mut h = c.tick.wrapping_mul(0x9e37_79b9) ^ salt.wrapping_mul(0x85eb_ca6b);
             h ^= h >> 15;
@@ -130,7 +131,7 @@ pub fn follow(world: &mut World) {
             (h & 0xffff) as f32 / 32767.5 - 1.0
         };
         (c.ox, c.oy) = (c.shake * noise(1), c.shake * noise(2));
-        c.shake = (c.shake - c.fade * crate::FIXED_DT).max(0.0);
+        c.shake = (c.shake - c.fade * pace.dt).max(0.0);
     }
 }
 
@@ -254,11 +255,12 @@ crate::scene_component! {
 /// Built-in system: advances every [`Animation`] by one frame.
 pub fn animate(world: &mut World) {
     for e in world.entities_with::<Animation>() {
+        let ticks = crate::time::pace_of(world, e).ticks;
         let a = world.get_mut::<Animation>(e).unwrap();
         let step = a.tick / a.every.max(1);
         let n = a.count.max(1);
         let cell = a.first + if a.looping { step % n } else { step.min(n - 1) };
-        a.tick = a.tick.saturating_add(1);
+        a.tick = a.tick.saturating_add(ticks);
         if let Some(img) = world.get_mut::<Image>(e) {
             img.cell = cell;
         }

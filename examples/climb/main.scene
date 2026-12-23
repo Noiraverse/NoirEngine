@@ -1,13 +1,17 @@
 noir-scene 1
 # Climb: ride the lifts up to the star, and keep away from the falling rocks.
-# A/D or Left/Right walk, Space or W jumps.
-# Shows: Tween and Timer.
+# A/D or Left/Right walk, Space or W jumps, P pauses.
+# Shows: Tween, Timer, Time and Always.
 window title=Climb
 view 320 180
 clear #171326
 bind left A Left
 bind right D Right
 bind jump Space W Up
+bind pause P
+
+[game]
+Time
 
 [ground]
 Position x=160 y=174
@@ -59,6 +63,12 @@ Timer seconds=1.5 repeat=true
 Position x=160 y=12
 Text text="STARS 0"
 Counter label="STARS "
+
+[paused]
+Position x=160 y=90
+Text text="" size=2
+Tween y=-6 seconds=0.6 back=true repeat=true
+Always
 
 [title]
 Position x=160 y=90

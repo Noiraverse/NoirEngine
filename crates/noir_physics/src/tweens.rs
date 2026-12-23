@@ -1,14 +1,15 @@
-//! Finds a [`Tween`] that can't do what it says.
+//! Finds a [`Tween`] or an [`Always`] that can't do what it says.
 
-use noir_core::World;
 use noir_core::attach::Parent;
 use noir_core::components::{Name, Position, Velocity};
 use noir_core::space::Transform;
+use noir_core::time::Always;
 use noir_core::tween::Tween;
+use noir_core::{Entity, World};
 
 use crate::{Body, BodyKind};
 
-/// Finds a thing in a scene whose [`Tween`] can't work.
+/// Finds a thing in a scene whose [`Tween`] or [`Always`] can't work.
 pub fn check(world: &World) -> Result<(), String> {
     for (e, t) in world.query::<Tween>() {
         let (flat, deep) = (world.get::<Position>(e), world.get::<Transform>(e));
@@ -29,10 +30,20 @@ pub fn check(world: &World) -> Result<(), String> {
             _ => None,
         };
         if let Some(m) = mistake {
-            let name = world.get::<Name>(e);
-            let name = name.map_or(String::new(), |n| format!("[{}]: ", n.0));
-            return Err(format!("{name}{m}"));
+            return Err(about(world, e, m));
+        }
+    }
+    for (e, _) in world.query::<Always>() {
+        if world.get::<Body>(e).is_some() {
+            let m = "`Always` doesn't work with a `Body`, because all bodies move together.";
+            return Err(about(world, e, m));
         }
     }
     Ok(())
+}
+
+fn about(world: &World, e: Entity, mistake: &str) -> String {
+    let name = world.get::<Name>(e);
+    let name = name.map_or(String::new(), |n| format!("[{}]: ", n.0));
+    format!("{name}{mistake}")
 }

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.236
+
+- A game can pause and play in slow motion. Give one thing a `Time`. `game.Time.speed = 0` stops everything that the engine moves, and 0.5 makes it half as fast. After a pause the game goes on exactly as if there had been none.
+- `Always` keeps a thing going in a pause, such as a menu that slides in.
+- `examples/climb` pauses with P.
+
 ## v0.0.235
 
 - Things can move, turn, grow and fade by themselves. `Tween x=60 seconds=2 back=true repeat=true` on a platform makes a lift, and what stands on it rides along. `fade=0` lets a thing disappear, and `reverse=true` slides or fades it in. There are six ways to speed up and slow down.

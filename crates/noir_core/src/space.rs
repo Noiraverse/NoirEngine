@@ -154,8 +154,9 @@ crate::scene_component! {
 /// Built-in system: advances every [`Skeleton`]'s clock.
 pub fn skeletons(world: &mut crate::World) {
     for e in world.entities_with::<Skeleton>() {
+        let dt = crate::time::pace_of(world, e).dt;
         let s = world.get_mut::<Skeleton>(e).unwrap();
-        s.time += crate::FIXED_DT * s.speed;
+        s.time += dt * s.speed;
     }
 }
 

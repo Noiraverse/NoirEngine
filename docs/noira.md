@@ -217,6 +217,39 @@ on tick
 
 `examples/climb` has lifts, falling rocks and a title that fades out.
 
+### Pause and slow motion
+
+One thing gets a `Time`, and its `speed` says how fast everything goes. 0 is a pause, 0.5 is half as fast:
+
+```text
+[game]
+Time
+[paused]
+Position x=160 y=90
+Text text="" size=2
+Tween y=-6 seconds=0.6 back=true repeat=true
+Always
+```
+
+```
+on tick
+  if pressed("pause")
+    game.Time.speed = 1 - game.Time.speed
+    show(paused, "")
+    if game.Time.speed == 0
+      show(paused, "PAUSED")
+  if game.Time.speed == 0
+    return
+```
+
+- It works on everything that the engine moves: velocities, physics, `Timer`, `Tween`, `Animation`, `Emitter` and `Skeleton`. Music, sounds and buttons go on.
+- Your own rules run in a pause too, so that they can end it. The `return` above skips the rest of `on tick`. Give `on late` the same two lines if you have one.
+- For what your rules move themselves in slow motion, use `dt * game.Time.speed` in place of `dt`. `every(n)` and `frame()` count every frame.
+- A thing with `Always` goes on at the normal speed, such as a menu that slides in. It doesn't work for a thing with a `Body`.
+- `speed` can be up to 4.
+
+`examples/climb` pauses with P.
+
 ### Levels
 
 Each level is a scene file, such as `levels/two.scene`. One thing in `main.scene` gets `Levels` and `Keep`:

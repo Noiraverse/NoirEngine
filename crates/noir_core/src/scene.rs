@@ -883,6 +883,8 @@ impl Registry {
             .register::<crate::input::Move>()
             .register::<crate::aim::Pointer>()
             .register::<crate::aim::Sticks>()
+            .register::<crate::time::Time>()
+            .register::<crate::time::Always>()
             .register::<crate::tween::Timer>()
             .register::<crate::tween::Tween>()
             .register::<crate::audio::Music>()
@@ -1915,23 +1917,34 @@ pub fn motion(world: &mut World) {
 
 /// [`motion`] for all but the entities whose slots have a bit in `skip`.
 pub fn motion_except(world: &mut World, skip: &[u64]) {
+    let dt = crate::time::pace(world).dt;
+    // These go at the normal speed, so they take their steps one by one when the rest doesn't.
+    let always = match dt == FIXED_DT {
+        true => Vec::new(),
+        false => world.view::<crate::time::Always>().has().to_vec(),
+    };
+    let bits = |set: &[u64], i: usize| set.get(i).copied().unwrap_or(0);
     let v = world.take_rows::<Velocity>();
     let mut p = world.take_rows::<Position>();
-    let step = |p: &mut Position, v: &Velocity| {
-        p.x += v.x * FIXED_DT;
-        p.y += v.y * FIXED_DT;
+    let step = |p: &mut Position, v: &Velocity, dt: f32| {
+        p.x += v.x * dt;
+        p.y += v.y * dt;
     };
     let (ps, vs) = (p.data.as_chunks_mut::<64>().0, v.data.as_chunks::<64>().0);
     for (i, (ps, vs)) in ps.iter_mut().zip(vs).enumerate() {
-        let moves = p.has[i] & v.has[i] & !skip.get(i).copied().unwrap_or(0);
+        let all = p.has[i] & v.has[i] & !bits(skip, i);
+        for slot in slots(&[all & bits(&always, i)]) {
+            step(&mut ps[slot], &vs[slot], FIXED_DT);
+        }
+        let moves = all & !bits(&always, i);
         if moves == u64::MAX {
             // All 64, so the compiler can do several at once.
             for (p, v) in ps.iter_mut().zip(vs) {
-                step(p, v);
+                step(p, v, dt);
             }
         } else {
             for slot in slots(&[moves]) {
-                step(&mut ps[slot], &vs[slot]);
+                step(&mut ps[slot], &vs[slot], dt);
             }
         }
     }

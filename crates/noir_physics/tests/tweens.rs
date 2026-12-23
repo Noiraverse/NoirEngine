@@ -63,6 +63,9 @@ fn a_tween_that_cannot_work_is_a_mistake() {
     };
     assert!(says("Velocity\n", "").contains("[lift]: a `Tween` that moves a `Body` needs"));
     assert!(says(" kind=kinematic", "").contains("Use `Body kind=kinematic`"));
+    assert!(
+        says("Velocity\n", "Velocity\nAlways\n").contains("[lift]: `Always` doesn't work with")
+    );
     let alone = load("noir-scene 1\n[a]\nTween x=5\n");
     let m = noir_physics::tweens::check(&alone).unwrap_err();
     assert!(m.contains("[a]: `Tween` needs a `Position`"), "{m}");

@@ -8,7 +8,8 @@ use crate::components::{Angle, Position, Sprite, Text, Velocity};
 use crate::fields::{Schema, schema};
 use crate::scene::{Fields, SceneComponent};
 use crate::space::Transform;
-use crate::{Component, Entity, FIXED_DT, World};
+use crate::time::pace_of;
+use crate::{Component, Entity, World};
 
 /// Counts to `seconds`. `done` is true for one frame at the end, for the next `on tick`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -244,11 +245,11 @@ impl SceneComponent for Tween {
     }
 }
 
-/// Counts one frame of something that takes `total` seconds. True at its end.
-fn count(passed: &mut f32, on: &mut bool, total: f32, repeat: bool) -> bool {
-    *passed += FIXED_DT;
+/// Counts one frame of `dt` seconds for something that takes `total`. True at its end.
+fn count(dt: f32, passed: &mut f32, on: &mut bool, total: f32, repeat: bool) -> bool {
+    *passed += dt;
     // Sums of 1/60 are a bit off, so the frame that is closest counts.
-    if *passed < total - FIXED_DT / 2.0 {
+    if *passed < total - dt / 2.0 {
         return false;
     }
     let rest = *passed - total;
@@ -262,7 +263,8 @@ pub fn timers(world: &mut World) {
     for e in world.entities_with::<Timer>() {
         let old = *world.get::<Timer>(e).expect("listed");
         let mut t = old;
-        t.done = t.on && count(&mut t.passed, &mut t.on, t.seconds, t.repeat);
+        let dt = pace_of(world, e).dt;
+        t.done = t.on && dt > 0.0 && count(dt, &mut t.passed, &mut t.on, t.seconds, t.repeat);
         if t != old {
             *world.get_mut::<Timer>(e).expect("listed") = t;
         }
@@ -275,14 +277,17 @@ pub fn tweens(world: &mut World) {
         let old = *world.get::<Tween>(e).expect("listed");
         let mut t = old;
         t.done = false;
-        if t.on {
+        let dt = pace_of(world, e).dt;
+        if t.on && dt == 0.0 {
+            // In a pause.
+        } else if t.on {
             let from = *t.from.get_or_insert_with(|| start(world, e));
             let total = if t.back { t.seconds * 2.0 } else { t.seconds };
-            let at = t.passed + FIXED_DT;
-            t.done = count(&mut t.passed, &mut t.on, total, t.repeat);
+            let at = t.passed + dt;
+            t.done = count(dt, &mut t.passed, &mut t.on, total, t.repeat);
             let way = if t.done { total } else { at } / t.seconds;
             let k = t.ease.at(if t.back && way > 1.0 { 2.0 - way } else { way });
-            t.steers = change(world, e, &t, from, if t.reverse { 1.0 - k } else { k });
+            t.steers = change(world, e, dt, &t, from, if t.reverse { 1.0 - k } else { k });
             if !t.on {
                 t.from = None;
             }
@@ -330,7 +335,7 @@ fn turns_flat(world: &World, e: Entity) -> bool {
 /// Puts a thing `k` of the way from its start. It leaves alone what the tween doesn't change, so
 /// that rules can. True if the thing has a `Velocity`, which then takes it there. That way a
 /// platform carries and pushes others.
-fn change(world: &mut World, e: Entity, t: &Tween, from: [f32; STARTS], k: f32) -> bool {
+fn change(world: &mut World, e: Entity, dt: f32, t: &Tween, from: [f32; STARTS], k: f32) -> bool {
     let mut steers = false;
     let flat = turns_flat(world, e);
     let turn = from[3] + t.turn * k;
@@ -356,10 +361,10 @@ fn change(world: &mut World, e: Entity, t: &Tween, from: [f32; STARTS], k: f32) 
             if let Some(v) = world.get_mut::<Velocity>(e) {
                 steers = moves[0] || moves[1];
                 if moves[0] {
-                    v.x = (to[0] - at.x) / FIXED_DT;
+                    v.x = (to[0] - at.x) / dt;
                 }
                 if moves[1] {
-                    v.y = (to[1] - at.y) / FIXED_DT;
+                    v.y = (to[1] - at.y) / dt;
                 }
             } else if let Some(p) = world.get_mut::<Position>(e) {
                 set([&mut p.x, &mut p.y, &mut 0.0]);

@@ -411,6 +411,12 @@ fn half_extents(c: &rapier2d::prelude::Collider) -> Option<Vector> {
 
 /// The physics system. Add it to the schedule once, after game logic.
 pub fn step(world: &mut World) {
+    let dt = noir_core::time::pace(world).dt;
+    if dt == 0.0 {
+        // Nothing moves in a pause, so nothing starts or stops touching.
+        world.insert_resource(Contacts::default());
+        return;
+    }
     let mut p = world.remove_resource::<Physics>().unwrap_or_else(|| {
         let mut w = PhysicsWorld::new();
         w.integration_parameters.dt = FIXED_DT;
@@ -529,6 +535,7 @@ pub fn step(world: &mut World) {
 
     joints::sync(&mut p, world);
     let events = Collect::default();
+    p.world.integration_parameters.dt = dt;
     p.world.step_with_events(&NoGrazes(&p.tracked), &events);
 
     // Out of the world, so each body's rows are found without a lookup.
@@ -835,6 +842,7 @@ pub fn scene_schedule_starting(
     if !systems.is_empty() {
         s.add_system("prefabs_tick", noir_core::levels::prefabs);
     }
+    s.add_system("time", noir_core::time::time);
     s.add_system("timers", noir_core::tween::timers);
     s.add_system("tweens", noir_core::tween::tweens);
     s.add_system("seek", arcade::seek);
@@ -1036,7 +1044,7 @@ mod tests {
         assert!(
             reg.schemas()
                 .iter()
-                .all(|(n, s)| !s.is_empty() || *n == "Keep"),
+                .all(|(n, s)| !s.is_empty() || ["Always", "Keep"].contains(n)),
             "{:?}",
             reg.schemas()
                 .iter()

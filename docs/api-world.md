@@ -80,6 +80,15 @@ A tween counts from how its thing is when it starts, and leaves alone what it do
 
 Both run right after the game's own systems, so those see `done` in the next frame. [Timers in Noira](noira.md#timers-and-things-that-move-by-themselves) has examples.
 
+## Pause and slow motion
+
+| Component | Fields |
+|---|---|
+| `Time` | `speed` of everything the engine moves, from 0, a pause, to 4 (1) |
+| `Always` | none: its thing goes on at the normal speed. Not for a thing with a `Body` |
+
+Every frame still runs, with your systems in it, but less time passes in each. A `Velocity` stays what it is. `noir_core::time::pace(world)` gives this frame's `dt` in seconds and its whole `ticks`, for your own systems. It's worked out right after them, so a new `speed` counts in the same frame for the engine and in the next for `pace`. Only the first `Time` counts. In a pause no contacts start or stop, and the walking of a `Walker` waits.
+
 ## Music and volume
 
 | Component | Fields |

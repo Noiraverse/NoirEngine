@@ -15,7 +15,7 @@ use std::fmt::{self, Write};
 
 use crate::components::Position;
 use crate::scene::{Fields, SceneComponent, color_text};
-use crate::{Component, FIXED_DT, Rng, World};
+use crate::{Component, Rng, World};
 
 /// One live particle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -240,25 +240,26 @@ pub fn update(world: &mut World) {
             .get::<Position>(e)
             .copied()
             .unwrap_or(Position { x: 0.0, y: 0.0 });
+        let dt = crate::time::pace_of(world, e).dt;
         let em = world.get_mut::<Emitter>(e).unwrap();
         let (life, gravity) = (em.life, em.gravity);
         em.particles.retain_mut(|p| {
-            p.age += FIXED_DT;
-            p.vy += gravity * FIXED_DT;
-            p.x += p.vx * FIXED_DT;
-            p.y += p.vy * FIXED_DT;
+            p.age += dt;
+            p.vy += gravity * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
             p.age < life
         });
         // Never more than MAX_PARTICLES alive, whatever rate and burst say (CODE-4).
         let room = |em: &Emitter| MAX_PARTICLES.saturating_sub(em.particles.len());
-        if em.on && !em.burst_done {
+        if em.on && dt > 0.0 && !em.burst_done {
             em.burst_done = true;
             for _ in 0..(em.burst as usize).min(room(em)) {
                 em.spawn(at.x, at.y);
             }
         }
         if em.on {
-            em.carry += em.rate * FIXED_DT;
+            em.carry += em.rate * dt;
             if em.carry >= 1.0 {
                 // Spawns the whole part at once; a huge rate used to loop for ever.
                 let n = (em.carry as usize).min(room(em));

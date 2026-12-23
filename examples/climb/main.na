@@ -8,6 +8,14 @@ fn back_to_start()
   hero.vy = 0
 
 on tick
+  if pressed("pause")
+    game.Time.speed = 1 - game.Time.speed
+    show(paused, "")
+    if game.Time.speed == 0
+      show(paused, "PAUSED")
+  if game.Time.speed == 0
+    return
+
   hero.vx = 0
   if held("left")
     hero.vx = -hero.speed
