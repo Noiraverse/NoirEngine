@@ -688,7 +688,14 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     if opts.headless || opts.frames.is_some() || opts.replay.is_some() {
         noir_rules::quit_on_error(&mut world);
     }
-    let rules_failed = |world: &World| noir_rules::error(world).map(|e| fail(2, e));
+    let keep = |world: &World| match &saved_file {
+        Some(file) => game::write_saved(file, world).map_err(|e| fail(2, e)),
+        None => Ok(()),
+    };
+    // What the player had before the mistake counts.
+    let rules_failed = |world: &World| {
+        noir_rules::error(world).map(|e| keep(world).err().unwrap_or_else(|| fail(2, e)))
+    };
     let (world, checkpoints, inputs) = if opts.headless && opts.control.is_none() && with.is_none()
     {
         report.frames = Some(rec.frames);
@@ -830,9 +837,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         (session.world, session.checkpoints, inputs)
     };
 
-    if let Some(file) = &saved_file {
-        game::write_saved(file, &world).map_err(|e| fail(2, e))?;
-    }
+    keep(&world)?;
     for (f, h) in &checkpoints {
         log.event("checkpoint", &[("frame", f.to_string()), ("hash", hex(*h))]);
     }

@@ -313,12 +313,13 @@ impl Game {
     }
 
     /// Writes what the game keeps for its next run when that changed, once a second at most.
-    fn keep_saved(&mut self, now: Instant) {
+    /// With `leaving`, it writes at once, because the player may not come back.
+    fn keep_saved(&mut self, now: Instant, leaving: bool) {
         let Some(store) = self.world.resource::<Store>() else {
             return;
         };
         let soon = |t: Instant| now - t < Duration::from_secs(1);
-        if store.changes != self.saved.0 && !self.saved.1.is_some_and(soon) {
+        if store.changes != self.saved.0 && (leaving || !self.saved.1.is_some_and(soon)) {
             self.saved = (store.changes, Some(now));
             write_saved(&self.title, &store.text());
         }
@@ -620,7 +621,7 @@ impl App {
             self.behind -= STEP;
             self.game.step();
         }
-        self.game.keep_saved(now);
+        self.game.keep_saved(now, false);
         self.sound.play(&self.game.world);
     }
 
@@ -677,8 +678,13 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
 
     // Android takes the surface away when the app goes to the background.
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.game.keep_saved(Instant::now(), true);
         self.gfx = None;
         self.sound.out = None;
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.game.keep_saved(Instant::now(), true);
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, gfx: Result<Gfx, String>) {
@@ -709,6 +715,10 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            // A browser says no more than this before it closes a tab.
+            WindowEvent::Focused(false) | WindowEvent::Occluded(true) => {
+                self.game.keep_saved(Instant::now(), true);
+            }
             WindowEvent::Resized(size) => {
                 if let Some(gfx) = &mut self.gfx
                     && size.width > 0

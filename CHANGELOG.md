@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.269
+
+- A run that stops on a mistake in the rules keeps what was saved before it.
+- Copies of one game that save at the same moment no longer get in each other's way.
+- On the web and Android, a game saves at once when the player leaves it. The last second could be lost.
+- A damaged `main.rules` in an exported game is named. It could end the game without a word.
+
 ## v0.0.268
 
 - The comparison with other engines says what wasn't fair. The sprites and the physics steps have no winner now, because NoirEngine was tuned with that sprite test and each engine's physics ran with other settings. Box2D 3.2, which is faster than our physics, is in it.

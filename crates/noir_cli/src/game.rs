@@ -155,7 +155,8 @@ static SAVING: std::sync::Mutex<Option<std::thread::JoinHandle<Result<(), String
 /// A crash or a power cut half way leaves the old file whole.
 fn write_whole(file: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
-    let new = file.with_extension("new");
+    // Two copies of a game can save at the same moment.
+    let new = file.with_extension(format!("{}.new", std::process::id()));
     std::fs::File::create(&new)
         .and_then(|mut f| {
             f.write_all(text.as_bytes())?;
@@ -163,6 +164,7 @@ fn write_whole(file: &Path, text: &str) -> Result<(), String> {
             f.sync_all()
         })
         .and_then(|()| std::fs::rename(&new, file))
+        .inspect_err(|_| drop(std::fs::remove_file(&new)))
         .map_err(|e| format!("cannot save `{}`: {e}.", file.display()))
 }
 
@@ -1799,6 +1801,36 @@ mod tests {
 
     fn game() -> Game<'static> {
         Game::new(Content::Sample, sample::world(42), None, &[], 60, &[], true)
+    }
+
+    #[test]
+    fn a_run_that_ends_with_a_mistake_keeps_its_save() {
+        let dir = std::env::temp_dir().join(format!("noir-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("main.scene"),
+            "noir-scene 1\n[best]\nPosition\nText text=\"\"\nCounter\nSaved\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("main.na"),
+            "component Rock\n\non tick\n  add(best, 1)\n  if frame() == 9\n    spawn\n      Position x=1 y=1\n      Rock\n    for rock in all Rock\n      destroy(rock)\n      rock.x = 5\n",
+        )
+        .unwrap();
+        let file = dir.join("s.txt");
+        let args = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let words = ["run", "--headless", "--frames", "20", "--scene"];
+        let mut words = args(&words);
+        words.extend([
+            dir.display().to_string(),
+            "--saved".into(),
+            file.display().to_string(),
+        ]);
+        words.extend(["--result".into(), dir.join("r.json").display().to_string()]);
+        crate::main_with(words);
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.contains("best Counter value=9"), "{kept}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

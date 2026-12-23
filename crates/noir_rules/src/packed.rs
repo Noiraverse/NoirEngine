@@ -16,7 +16,7 @@ use crate::{Built, BuiltIn, play_built};
 pub const PACKED: &str = "main.rules";
 
 /// How the file starts. The number goes up when an older `noir` can't read it.
-const START: &[u8] = b"noir-rules 2\n";
+const START: &[u8] = b"noir-rules 3\n";
 
 /// The name of a game's other files in a web export, packed by [`pack_files`].
 pub const FILES: &str = "main.files";
@@ -31,6 +31,12 @@ struct Packed {
 }
 
 static PLAYED: OnceLock<Packed> = OnceLock::new();
+
+/// Tells a broken download from the real file: 64-bit FNV-1a.
+fn sum(bytes: &[u8]) -> [u8; 8] {
+    let step = |h: u64, b: &u8| (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, step).to_le_bytes()
+}
 
 /// Writes parts one after another, each with its length in front.
 fn join<'a>(start: &[u8], parts: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
@@ -76,13 +82,19 @@ pub fn unpack_files<'a>(bytes: &'a [u8]) -> Option<Vec<(&'a str, &'a [u8])>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pack(file: &str, declared: &str, library: &[u8]) -> Vec<u8> {
     let parts = [file.as_bytes(), declared.as_bytes(), library];
-    join(START, parts.into_iter())
+    let parts = join(b"", parts.into_iter());
+    [START, &sum(&parts), &parts].concat()
 }
 
 fn unpack(bytes: Vec<u8>, registry: fn() -> Result<Registry, String>) -> Option<Packed> {
     // The game plays by them until it ends.
     let bytes: &'static [u8] = bytes.leak();
-    let parts = split(bytes, START)?;
+    let (check, parts) = bytes.strip_prefix(START)?.split_first_chunk()?;
+    // The computer runs what is in here, so one wrong byte could do anything.
+    if sum(parts) != *check {
+        return None;
+    }
+    let parts = split(parts, b"")?;
     let [file, declared, library] = &parts[..] else {
         return None;
     };
@@ -223,6 +235,11 @@ mod tests {
         // Cut off, or something else.
         for end in [0, 5, 20, bytes.len() - 1] {
             assert!(unpack(bytes[..end].to_vec(), none).is_none(), "{end}");
+        }
+        for at in 0..bytes.len() {
+            let mut damaged = bytes.clone();
+            damaged[at] ^= 1;
+            assert!(unpack(damaged, none).is_none(), "{at}");
         }
         let mut huge = bytes;
         huge[START.len()..][..8].fill(255);
