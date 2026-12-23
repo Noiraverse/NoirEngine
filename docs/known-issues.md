@@ -33,4 +33,4 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Platforms and measurements
 
-- Development happens on Windows. CI runs the tests and the exam's replay checks on Windows and Linux, but the windowed and GPU checks run only on Windows.
+- Development happens on Windows. CI runs the tests and the exam's replay checks on Windows only, because Linux and Macs are paused. The last version that passed on Linux is v0.0.218.

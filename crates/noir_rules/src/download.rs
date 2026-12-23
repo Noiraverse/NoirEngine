@@ -36,10 +36,15 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
             ));
         }
     };
+    // Noira has no file for the systems that are paused.
     let mut lines = NOIRA.lines().map(|l| l.trim().split_once(' '));
-    let (_, sha) = lines
-        .find_map(|l| l.filter(|(name, _)| *name == system))
-        .expect("noira.txt has each system");
+    let Some((_, sha)) = lines.find_map(|l| l.filter(|(name, _)| *name == system)) else {
+        return Err(format!(
+            "there is no Noira {version} for {system}, because only Windows is supported for \
+             now. To try anyway, set the environment variable NOIRA_COMPILER to the path of one \
+             that you built."
+        ));
+    };
     let file = match system {
         "windows" => "noira.exe".into(),
         "linux" => "noira".into(),
@@ -203,14 +208,14 @@ mod tests {
     }
 
     #[test]
-    fn noira_txt_has_a_file_for_each_system() {
+    fn noira_txt_has_a_file_for_windows() {
         let hashes: Vec<_> = NOIRA
             .lines()
             .skip(1)
             .map(|l| l.trim().split_once(' '))
             .collect();
         let names: Vec<_> = hashes.iter().map(|l| l.unwrap().0).collect();
-        assert_eq!(names, ["windows", "linux", "linux-arm", "mac"]);
+        assert_eq!(names, ["windows"]);
         for (_, sha) in hashes.into_iter().flatten() {
             assert!(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
         }

@@ -26,8 +26,11 @@ env:
 jobs:
   chrome:
     name: games in Noira in Chrome
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
       - name: Check out
@@ -47,11 +50,6 @@ jobs:
         with:
           shared-key: web
 
-      - name: Linux packages (sound, gamepad)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
-
       - name: Release build and wasm-bindgen
         run: |
           version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
@@ -67,11 +65,11 @@ jobs:
       # As a released `noir` does it: with a ready-made player, and nothing to build.
       - name: Play them with the ready-made player
         run: |
-          sha=$(python3 tools/web_player.py noir-web.player)
+          sha=$(python tools/web_player.py noir-web.player | tr -d '\r')
           NOIR_WEB_PLAYER=$sha cargo build --release -q -p noir_cli
-          mkdir -p ~/.cache/noirengine
-          version=$(./target/release/noir --version | cut -d ' ' -f 2)
-          mv noir-web.player ~/.cache/noirengine/noir-web-$version-$sha.player
+          mkdir -p "$LOCALAPPDATA/NoirEngine"
+          version=$(./target/release/noir --version | cut -d ' ' -f 2 | tr -d '\r')
+          mv noir-web.player "$LOCALAPPDATA/NoirEngine/noir-web-$version-$sha.player"
           rm -rf target/player
           NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web-ready.json
           test ! -e target/player

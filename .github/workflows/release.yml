@@ -61,12 +61,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # An older Linux, because a program needs the C library of the system
-        # it was built on or a newer one.
+        # Linux is paused. It needs an older one, because a program needs the C
+        # library of the system it was built on or a newer one.
         include:
           - { file: noir.exe, os: windows-latest }
-          - { file: noir-linux, os: ubuntu-22.04 }
-          - { file: noir-linux-arm, os: ubuntu-22.04-arm }
+          # - { file: noir-linux, os: ubuntu-22.04 }
+          # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -123,8 +123,8 @@ jobs:
       matrix:
         include:
           - { file: noir.exe, os: windows-latest }
-          - { file: noir-linux, os: ubuntu-22.04 }
-          - { file: noir-linux-arm, os: ubuntu-22.04-arm }
+          # - { file: noir-linux, os: ubuntu-22.04 }
+          # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -215,11 +215,11 @@ jobs:
   # What Noi reads to know each program's version and SHA-256.
   fingerprints:
     needs: try
-    runs-on: ubuntu-22.04
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
-      # noir-linux needs it to say its version.
-      - run: sudo apt-get update && sudo apt-get install -y libasound2
-
       - uses: actions/download-artifact@v8
         with:
           path: files
@@ -228,12 +228,9 @@ jobs:
       - name: Write noirengine.txt
         run: |
           cd files
-          chmod +x noir-linux
-          version=$(./noir-linux --version | cut -d ' ' -f 2)
+          version=$(./noir.exe --version | cut -d ' ' -f 2 | tr -d '\r')
           echo "noirengine $version" > noirengine.txt
-          for pair in windows:noir.exe linux:noir-linux linux-arm:noir-linux-arm; do
-            echo "  ${pair%%:*} $(sha256sum "${pair#*:}" | cut -d ' ' -f 1)" >> noirengine.txt
-          done
+          echo "  windows $(sha256sum noir.exe | cut -d ' ' -f 1)" >> noirengine.txt
           cat noirengine.txt noira.txt
           echo "commit $GITHUB_SHA"
 

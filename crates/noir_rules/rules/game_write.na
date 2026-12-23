@@ -167,6 +167,9 @@ fn escaped_text(what: text) -> text
     if c == 10
       push(out, 92)
       push(out, 110)
+    else if c == 9
+      push(out, 92)
+      push(out, 116)
     else
       if c == 34 or c == 92
         push(out, 92)
@@ -794,7 +797,6 @@ fn write_stmt(w: GameWriter, s: Stmt)
     let at = new_name(w, "at")
     w.known = after_body(w, w.known, s.body)
     open_block(w, "for " + at + " in int(" + from + ")..int(" + to + ")")
-    let outer = length(w.locals)
     line(w, "let " + add_name(w, s.name, plain("number")) + " = number(" + at + ")")
     write_loop(w, s.body, "")
     pop(w.locals)

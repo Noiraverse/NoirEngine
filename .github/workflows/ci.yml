@@ -1,6 +1,6 @@
-# Builds and tests NoirEngine on Linux and Windows, then checks that both
-# reach the same state hashes. Macs are paused. `macos-latest` in the matrix
-# brings them back.
+# Builds and tests NoirEngine on Windows. Linux and Macs are paused, because
+# there is no Noira for them. `ubuntu-latest` and `macos-latest` in the matrix
+# bring them back, and the last job then compares their state hashes.
 #
 # GPU: the runners have no hardware GPU. Linux uses Mesa's lavapipe (a
 # software Vulkan driver, installed below) and Windows uses WARP, the software
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -53,18 +53,15 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers libsdl3-0
 
       - name: Links and images in the docs
-        if: runner.os == 'Linux'
-        run: python3 tools/check_links.py
+        run: python tools/check_links.py
 
       - name: Format
-        if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Clippy without sound and gamepads
-        if: runner.os == 'Linux'
         run: cargo clippy -p noir_cli --no-default-features -- -D warnings
 
       - name: Tests
@@ -107,6 +104,8 @@ jobs:
 
   cross-os:
     name: same hashes on every OS
+    # Until there is a second OS again.
+    if: false
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -114,7 +113,7 @@ jobs:
       - name: Compare
         run: |
           for f in results-*/hashes.txt; do echo "== $f"; cat "$f"; done
-          first=results-ubuntu-latest/hashes.txt
+          first=results-windows-latest/hashes.txt
           test -s "$first"
           for f in results-*/hashes.txt; do
             diff -u "$first" "$f"

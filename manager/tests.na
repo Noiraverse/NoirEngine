@@ -21,11 +21,11 @@ fn main()
   if platform() == "windows"
     nowhere = "C:/nowhere;;"
   same(t, "a program that isn't on PATH", find_on(nowhere + data, "saved.txt"), "")
-  write_file(data + "saved.txt", "")
+  try write_file(data + "saved.txt", "")
   same(t, "a program on PATH, now it's there", find_on(nowhere + data, "saved.txt"), data + "saved.txt")
 
   # Without `noir` nothing starts.
-  write_file(data + "projects.txt", "C:/gone/one" + from_bytes([13, 10]) + "c:/GONE/One" + from_bytes([10]) + "C:/gone/two" + from_bytes([10]))
+  try write_file(data + "projects.txt", "C:/gone/one" + from_bytes([13, 10]) + "c:/GONE/One" + from_bytes([10]) + "C:/gone/two" + from_bytes([10]))
   let m = new_manager(data, "C:/Users/x", "", "")
   if starts_with(platform(), "linux")
     same(t, "folders with other capitals on Linux", text(length(m.projects)), "3")
@@ -45,10 +45,15 @@ fn main()
   same(t, "NoirEngine is gone", m.notice + " " + text(length(m.jobs)), "Can't start C:/nowhere/noir.exe 0")
   m.chosen = 1
   remove(m)
-  same(t, "removed the last one", text(m.chosen) + " " + read_file(data + "projects.txt"), "0 C:/gone/one" + from_bytes([10]))
+  same(t, "removed the last one", text(m.chosen) + " " + try read_file(data + "projects.txt"), "0 C:/gone/one" + from_bytes([10]))
   m.blocked = "Can't read it"
   remove(m)
-  same(t, "a list that couldn't be read isn't overwritten", read_file(data + "projects.txt"), "C:/gone/one" + from_bytes([10]))
+  same(t, "a list that couldn't be read isn't overwritten", try read_file(data + "projects.txt"), "C:/gone/one" + from_bytes([10]))
+
+  m.blocked = ""
+  m.data = data + "gone/"
+  save(m)
+  same(t, "a list that can't be saved", text(m.bad and starts_with(m.notice, "The list wasn't saved: ")), "true")
 
   # Search and order.
   delete_file(data + "projects.txt")

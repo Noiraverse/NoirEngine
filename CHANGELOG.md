@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.219
+
+- NoirEngine uses Noira 0.1.76. A game with a `noi.txt` has to name that version there. The rules of games are written as before.
+- In a library that starts with `noira 2`, a line that can go wrong needs `try` or `else` now, for example when it turns a text into a number.
+- `noir projects` says so when it can't save the list or the order of your games. Before, it closed.
+- There is no Noira for Linux, Macs and ARM any more, so `noir` can't play games in Noira there unless `NOIRA_COMPILER` names one that you built.
+- GitHub tests NoirEngine and makes its files on Windows only. The web test runs there too, and the Android test only starts by hand.
+
 ## v0.0.218
 
 - The search of `noir projects` finds letters with other accents or none, so `duong` finds `Đường`. Names with accents are sorted with the others now, and no longer after z.

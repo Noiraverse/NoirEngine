@@ -28,18 +28,18 @@ record Manager data="" noir="" cargo="" version="" home="" page="list" last_page
 
 fn new_manager(data: text, home: text, noir: text, cargo: text) -> Manager
   let m = Manager(data=data, home=home, noir=noir, cargo=cargo)
-  let order = data + "order.txt"
-  m.by_name = can_read(order) and read_file(order) == "name"
+  let order = read_file(data + "order.txt") else "change"
+  m.by_name = order == "name"
   let list = data + "projects.txt"
   if exists(list)
-    if can_read(list)
-      for path in lines_of(read_file(list))
-        if path != "" and find(m, path) < 0
-          push(m.projects, look_at(m, path))
-    else
+    let paths = read_file(list) else
       # Saving would throw away what is in there.
       m.blocked = "Can't read " + list
       say(m, m.blocked, true)
+      return m
+    for path in lines_of(paths)
+      if path != "" and find(m, path) < 0
+        push(m.projects, look_at(m, path))
   return m
 
 fn say(m: Manager, what: text, bad: bool)
@@ -53,7 +53,8 @@ fn save(m: Manager)
   let out = ""
   for p in m.projects
     out += p.path + from_bytes([10])
-  write_file(m.data + "projects.txt", out)
+  write_file(m.data + "projects.txt", out) else problem
+    say(m, "The list wasn't saved: " + problem.message, true)
 
 # What is in a folder now.
 fn look_at(m: Manager, path: text) -> Project
@@ -193,7 +194,8 @@ fn sort_by(m: Manager, name: bool)
   let order = "change"
   if name
     order = "name"
-  write_file(m.data + "order.txt", order)
+  write_file(m.data + "order.txt", order) else problem
+    say(m, "The order wasn't saved: " + problem.message, true)
 
 record Row which=0 key="" age=0
 
@@ -320,10 +322,10 @@ fn running(p: Project) -> text
 
 # True when the game has ended.
 fn look_for_result(m: Manager, p: Project) -> bool
-  if p.result == "" or not can_read(p.result)
+  if p.result == ""
     return false
-  let said = read_file(p.result)
-  # It may not be written to its end yet.
+  # It may not be there yet, or not written to its end.
+  let said = read_file(p.result) else ""
   if not ends_with(said, "}") and not ends_with(said, "}" + from_bytes([10]))
     return false
   p.result = ""
@@ -438,10 +440,10 @@ fn job_ended(m: Manager, j: Job, code: int)
 # The line that says what went wrong, out of all that a program wrote. The game's folder is left out of it, because the
 # person knows which game it is.
 fn mistake_in(file: text, path: text) -> text
-  if can_read(file)
-    for line in lines_of(read_file(file))
-      if length(line) > 7 and slice(line, 0, 5) == "error"
-        return without(line, path)
+  let said = read_file(file) else ""
+  for line in lines_of(said)
+    if length(line) > 7 and slice(line, 0, 5) == "error"
+      return without(line, path)
   return "It stopped with a mistake. See " + file
 
 fn without(line: text, path: text) -> text

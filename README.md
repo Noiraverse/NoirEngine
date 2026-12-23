@@ -147,7 +147,7 @@ noir export mygame --web     # mygame/dist-web, for any web host
 noir projects                # a window with all your games
 ```
 
-The first time, `noir` downloads Noira's compiler, about 2 MB. After that you can play without internet.
+The first time, `noir` downloads Noira's compiler, about 2.4 MB. After that you can play without internet.
 
 A scene is plain text that a person or an agent can read, write and diff:
 
