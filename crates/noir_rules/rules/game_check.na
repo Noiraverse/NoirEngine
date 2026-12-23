@@ -844,12 +844,30 @@ fn short_field(c: GameChecker, e: Expr, thing: GameType, name: text) -> Short
   let options = slice(names, 0, length(names))
   for f in engines
     push(options, f.name)
+  # An `x` that isn't the short name of `Position` or `Velocity`.
+  for owner in components_of(c, thing)
+    let k = find_known(c, owner)
+    if k and k.engine and thing.what != "any" and is_field_of(k, name)
+      let path = name_of_thing(thing) + "." + owner + "." + name
+      bad_expr(c, e, description(c, as_kind(thing, "thing")) + " has no short `." + name + "`. Write `" + path + "`.")
+      return Short()
   let hint = did_you_mean(name, options)
   if thing.what == "any"
     bad_expr(c, e, "no component has a field `" + name + "`." + hint)
     return Short()
   bad_expr(c, e, description(c, as_kind(thing, "thing")) + " has no field `" + name + "`." + hint + list_fields(names))
   return Short()
+
+fn is_field_of(k: Known, name: text) -> bool
+  for f in k.fields
+    if f.name == name
+      return true
+  return false
+
+fn name_of_thing(thing: GameType) -> text
+  if thing.what == "id"
+    return thing.name
+  return "thing"
 
 fn list_fields(names: [text]) -> text
   if length(names) == 0
@@ -1154,7 +1172,11 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> GameType
     return plain_type("nothing")
   if kind == "index"
     let item = new_var(c)
-    want(c, e.args[0], list_type(item))
+    let from = game_value(c, e.args[0])
+    if not c.wrong and known(c, from).kind == "text"
+      return bad_expr(c, e.args[0], "expected a list, but this is text. Rules can't take single letters out of a text. Use a list, such as `[1, 0, 1]`, or a `Tilemap` in the scene for a map made of letters.")
+    if not c.wrong
+      needs(c, e.args[0], list_type(item), from)
     if not c.wrong
       want(c, e.args[1], plain_type(number_or_int(c)))
     return item
@@ -1527,6 +1549,7 @@ fn check_game_set(c: GameChecker, s: Stmt)
     if c.wrong
       return
   let got = game_value(c, s.args[1])
+  hint_quotes(c, s.args[1], type)
   if not c.wrong and known(c, type).kind == "thing"
     must_be_there(c, s.args[1], got)
   if not c.wrong and c.typed and is_int(c, type) and known(c, got).kind == "number"
@@ -1657,8 +1680,15 @@ fn check_boxes(c: GameChecker, e: Expr, thing: GameType)
     else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
       bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
 
+# A scene takes `kind=fixed`, and here a word without quotes is a name.
+fn hint_quotes(c: GameChecker, e: Expr, type: GameType)
+  let mistake = c.wrong
+  if mistake and e.kind == "name" and known(c, type).kind == "text"
+    mistake.message += " If you mean the word, put it in quotes: `\"" + e.name + "\"`."
+
 fn check_given(c: GameChecker, e: Expr, field: text, type: GameType)
   let got = game_value(c, e)
+  hint_quotes(c, e, type)
   if not c.wrong and known(c, type).kind == "thing"
     must_be_there(c, e, got)
   if not c.wrong and not (is_int(c, got) and is_own_whole(c, field))

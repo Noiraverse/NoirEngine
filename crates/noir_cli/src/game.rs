@@ -349,6 +349,7 @@ fn read_scene_tried(
         }
     }
     let mut doubts = Vec::new();
+    doubts.extend(no_way_back(&s.world, &s.binds));
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
         for (place, file) in rules.scene_files() {
@@ -367,7 +368,7 @@ fn read_scene_tried(
             None => {
                 let done = noir_rules::install(rules, registry()?, &mut s.world, &others);
                 mistakes.extend(done.err());
-                doubts = wrong_names(rules, &s.binds, &dir.join("sounds"));
+                doubts.extend(wrong_names(rules, &s.binds, &dir.join("sounds")));
             }
         }
     }
@@ -510,6 +511,30 @@ fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
         noir_render::ttf::load(&path).map_err(|e| format!("font `{file}`: {e}."))?;
     }
     Ok(())
+}
+
+/// Says so when the player could never ask for another round, because no key does what the scene's
+/// `Again` waits for.
+fn no_way_back(world: &World, binds: &[(String, Vec<String>)]) -> Option<String> {
+    let (_, again) = world
+        .query::<noir_physics::arcade::Again>()
+        .into_iter()
+        .next()?;
+    let waits: Vec<&str> = again.action.split_whitespace().collect();
+    let bound = |name: &&str| binds.iter().any(|(a, _)| a == name);
+    if waits.iter().any(bound) {
+        return None;
+    }
+    let own: Vec<&str> = binds.iter().map(|(a, _)| a.as_str()).collect();
+    let own = own.iter().find(|a| !a.starts_with("ui_"));
+    let or = own.map_or(String::new(), |a| {
+        format!(" Or name an action it has, as in `Again action={a}`.")
+    });
+    let name = waits.first().unwrap_or(&"fire");
+    Some(format!(
+        "`Again` waits for `{}`, and the scene has no `bind` for it, so no key starts another round. Add `bind {name} Space Enter`.{or}",
+        waits.join(" ")
+    ))
 }
 
 /// The names in `rules` that nothing answers to: actions that no `bind` has, and sounds that aren't
@@ -2120,6 +2145,16 @@ mod tests {
                 &good.replace("lefft", "left").replace("jumpp", "coin"),
             ),
             &[],
+        );
+        // The end of a game needs a key that gets the player out of it.
+        let good = good.replace("lefft", "left").replace("jumpp", "coin");
+        let end = |line: &str| format!("{scene}[end]\nPosition\nText text=\"\"\n{line}\n");
+        lines(&read(&end("Again action=\"go jump\""), &good), &[]);
+        lines(
+            &read(&end("Again"), &good),
+            &[
+                "`Again` waits for `fire`, and the scene has no `bind` for it, so no key starts another round. Add `bind fire Space Enter`. Or name an action it has, as in `Again action=jump`.",
+            ],
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

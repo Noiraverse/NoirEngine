@@ -152,7 +152,7 @@ fn engine_names(t: Tests) or mistake
   let fire = "on tick\n  fire.on = not fire.Emitter.on\n  fire.rate += 1\n  spawn\n    Emitter on=false\n"
   try refuses_rules(t, folder, false, fire, "")
   try refuses_rules(t, folder, false, "component Own on=true\n", ":2:15: `on` is a word Noira uses itself; pick another name.")
-  try refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no field `x`. It has none.")
+  try refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no short `.x`. Write `fire.Size.x`.")
   try refuses_rules(t, folder, false, rock, "")
   try refuses_rules(t, folder, true, rock, ":5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.")
   try refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: there is no `boulder` here or in the scene")

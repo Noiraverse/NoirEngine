@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.259
+
+- `noir check` names an `Again` that no key answers. A game could say PLAY AGAIN? without a way to do so, because the scene had no `bind` for it. `noir run` plays such a game and writes a `warning`.
+- Clearer messages for mistakes that are easy to make: a word without quotes, as in `Body kind=fixed` under `spawn`, `player.x` in 3D, changing an item of a list, taking a letter out of a text, and `^`.
+
 ## v0.0.258
 
 - Of two things that touch, the higher bounce and the lower friction count now, in 2D and 3D. Before, it was the average. A ball with `restitution=1` left a plain wall at half its speed, and a hero with `friction=0` hung in the air at a wall made of a box. Tilemaps already took the lower friction.

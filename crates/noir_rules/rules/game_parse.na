@@ -519,7 +519,10 @@ fn game_line(p: Parser, start: Token, out: Stmt, level: int)
         out.sign_line = place.line
         out.sign_col = place.col
         if kind != "name" and kind != "field"
-          fail(p, start, "only a name or a field can be set.")
+          let hint = ""
+          if kind == "index"
+            hint = " The items of a list stay as they are. Give each one a thing with a component, and change its field instead."
+          fail(p, start, "only a name or a field can be set." + hint)
         out.kind = "set"
         out.op = sign
         push(out.args, game_expr(p))
