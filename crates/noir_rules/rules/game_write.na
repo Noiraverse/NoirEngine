@@ -1555,10 +1555,12 @@ fn write_spawn(w: GameWriter, s: Stmt)
         exact_set(w, field.name, row, value)
     if is_noted(w, index)
       let place = text(s.line) + ", " + text(s.col)
-      line(w, "note_change(w, address(" + quoted(part.name) + "), trusted(" + row + "), 0, " + place + ")")
-      for field in w.components[index].fields
-        let value = "g." + column_code(w, index, field.name) + "[trusted(" + row + ")]"
-        note_set(w, index, field.name, field.type, row, value, place)
+      line(w, "note_change(w, address(" + quoted(part.name) + "), trusted(" + row + "), " + text(length(part.given)) + ", " + place + ")")
+      # The engine has the same values for the rest.
+      for given in part.given
+        let value = "g." + column_code(w, index, given.name) + "[trusted(" + row + ")]"
+        let type = field_named(w.components[index].fields, given.name).type
+        note_set(w, index, given.name, type, row, value, place)
     next += length(part.given)
   if placed
     note_size(w, row)

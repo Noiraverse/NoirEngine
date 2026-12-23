@@ -554,7 +554,8 @@ fn push_of(w: World, more: text, less: text) -> number
   return out
 
 # Something in a component that only the engine knows: the address of what it is called, the thing, the value and the place in the game.
-# Without a field in the name, the thing is new, and all fields come right after this.
+# Without a field in the name, the thing is new, and the value says how many fields come right after this. The others are as the
+# engine makes them.
 fn note_change(w: World, what: int, row: int, value: int, line: int, col: int)
   for part in [what, w.ids[row], value, line, col]
     push(w.changes, part)

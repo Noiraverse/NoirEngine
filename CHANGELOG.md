@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.264
+
+- Rules can make many more things. With an `Image`, a `Body` or most other parts of the engine, they ran out of memory at 167,000 things, and now it's more than a million. They have up to 1 GB instead of 256 MB, and each new thing takes less of it.
+- When the memory does run out, the message says how much there was and how many things the game has.
+- `noir run` prints its options only when the command itself was wrong, and not after a mistake in a game.
+
 ## v0.0.263
 
 - The built-in letters have accents: all of Vietnamese ("TIẾNG VIỆT"), and what most European languages with Latin letters need. They stand above and below the line, so a text is as wide as before. New signs are `[ ] { } \ ~ | $ & @ ^`, curly quotes, dashes, `…`, `€ £ ¥ ₫`, `× ÷ °`, arrows and a heart. All of these were boxes.

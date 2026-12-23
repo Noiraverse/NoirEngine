@@ -2734,6 +2734,21 @@ on tick
     }
 
     #[test]
+    fn rules_can_make_very_many_things_at_once() {
+        // Each `Layer` goes to the engine one by one, unlike a `Position`.
+        let rules = "component Leaf n=0\non start\n  for i in 0..180000\n    spawn\n      Position x=i y=2\n      \
+                     Layer order=3 ysort=true\n      Always\n      Leaf\n";
+        let (dir, mut g) = noira("very_many", "[a]\nPosition\n", rules);
+        assert!(g.step());
+        assert_eq!(noir_rules::error(&g.world), None);
+        let leaves = g.world.entities_with::<noir_core::components::Layer>();
+        assert_eq!(leaves.len(), 180_000);
+        let last = g.world.get::<noir_core::components::Layer>(leaves[179_999]);
+        assert!(last.is_some_and(|l| l.order == 3.0 && l.ysort));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn noira_rules_use_physics_and_other_engine_components() {
         let scene = "[floor]\nPosition x=50 y=100\nBody kind=fixed\nCollider w=100 h=10\n[fire]\nPosition\nEmitter\n";
         let rules = "component Crate n=0\non start\n  spawn\n    Position x=50 y=10\n    Body\n    Collider shape=\"ball\" r=5\n    Crate\n  fire.on = false\non late\n  for c in all Crate\n    if c.y > 85\n      c.n = 1\n";

@@ -180,6 +180,8 @@ fn fail(code: u8, reason: impl Into<String>) -> Failure {
 /// Everything that goes into the result file.
 #[derive(Default)]
 struct Report {
+    /// Whether the command itself was wrong, so that all of them help.
+    bad_command: bool,
     seed: Option<u64>,
     frames: Option<u64>,
     final_hash: Option<u64>,
@@ -477,7 +479,7 @@ fn main_with(args: Vec<String>) -> ExitCode {
 
     if let Some(r) = reason {
         eprintln!("error: {r}");
-        if code == 2 {
+        if report.bad_command {
             eprintln!("\n{USAGE}");
         }
     }
@@ -501,7 +503,10 @@ fn main_with(args: Vec<String>) -> ExitCode {
 }
 
 fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failure> {
-    let opts = parse(args).map_err(|r| fail(2, r))?;
+    let opts = parse(args).map_err(|r| {
+        report.bad_command = true;
+        fail(2, r)
+    })?;
 
     if let Some(path) = &opts.record {
         check_writable(path)?;

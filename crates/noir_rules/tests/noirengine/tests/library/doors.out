@@ -1,20 +1,11 @@
 9:3: Door of 2: is new
-9:3: Door kind of 2: wood
 9:3: Door width of 2: 3.0
-9:3: Door open of 2: 0
-9:3: Door steps of 2: 0.0
-9:3: Door color of 2: #ffffffff
 12:3: Door of 3: is new
 12:3: Door kind of 3: iron
-12:3: Door width of 3: 2.0
-12:3: Door open of 3: 0
 12:3: Door steps of 3: 2.0
 12:3: Door color of 3: #ff8000ff
 14:3: Move of 4: is new
-14:3: Move left of 4: left
-14:3: Move right of 4: right
 14:3: Move up of 4: 
-14:3: Move down of 4: down
 14:3: Move speed of 4: 60.0
 38:10: Door width of 2: 2.5
 39:10: Door steps of 2: 1.0
@@ -26,10 +17,7 @@
 27:14: Door kind of 3: visit 16777216
 35:7: Door of 6: is new
 35:7: Door kind of 6: glass
-35:7: Door width of 6: 2.0
 35:7: Door open of 6: 1
-35:7: Door steps of 6: 0.0
-35:7: Door color of 6: #ffffffff
 38:10: Door width of 2: 2.0
 39:10: Door steps of 2: 2.0
 38:10: Door width of 3: 1.0

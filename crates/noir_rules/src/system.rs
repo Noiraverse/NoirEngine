@@ -38,8 +38,19 @@ mod native {
     pub struct Memory(Vec<u64>);
     impl Memory {
         pub fn new() -> Result<Memory, String> {
-            // Memory from the system is 0, and only takes room once it is used.
-            Ok(Memory(vec![0; (256 << 20) / 8]))
+            // Memory from the system is 0, and only takes room once it is used. Windows promises all of it,
+            // so a small computer may not have the most.
+            for size in [1 << 30, 512 << 20, 256 << 20_usize] {
+                let shape = std::alloc::Layout::array::<u64>(size / 8).expect("it fits");
+                // SAFETY: a `Vec` with this capacity has the same shape, and every `u64` may be 0.
+                unsafe {
+                    let at = std::alloc::alloc_zeroed(shape).cast::<u64>();
+                    if !at.is_null() {
+                        return Ok(Memory(Vec::from_raw_parts(at, size / 8, size / 8)));
+                    }
+                }
+            }
+            Err("this computer doesn't have enough memory for the game's rules.".into())
         }
         /// Where it begins and ends.
         pub fn span(&self) -> (u64, u64) {

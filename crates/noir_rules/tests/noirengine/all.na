@@ -118,7 +118,7 @@ fn own_components(t: Tests, python: text) or mistake
   let balls = t.folder + "/balls.dll"
   try output_of(t, t.compiler, ["build", "tests/library/balls.na", "--out", balls, "--library", "--engine", "tests/library/balls-engine.na"], "", false)
   let played = try output_of(t, python, ["tests/library.py", balls, "6"], "", false)
-  check_that(t, "boxes that come from the engine", played[length(played) - 1] == "exit 0" and length(played) > 30, join(played, "\n"))
+  check_that(t, "boxes that come from the engine", played[length(played) - 1] == "exit 0" and length(played) > 15, join(played, "\n"))
   let library = t.folder + "/doors.dll"
   let words = ["build", "tests/library/doors.na", "--out", library, "--library", "--engine", "tests/library/engine.na"]
   try output_of(t, t.compiler, words, "", false)

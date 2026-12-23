@@ -255,7 +255,7 @@ struct Change {
     of: ByName,
     component: String,
     thing: Option<Entity>,
-    /// For a new thing, how many fields the component has.
+    /// For a new thing, how many fields the rules gave it. The others are as the engine makes them.
     new: Option<usize>,
     fields: Vec<(&'static str, FieldData)>,
     place: (u64, u64),
@@ -960,7 +960,7 @@ impl Library {
         world.put_slots(slots, &[]);
         let tried = match code {
             0 => self.try_changes(world, &changes),
-            _ => Err(text_at(self.table.message)),
+            _ => Err(self.out_of_memory(text_at(self.table.message))),
         };
         let slots = world.take_slots();
         let result = if tried.is_ok() {
@@ -1009,6 +1009,19 @@ impl Library {
         result
     }
 
+    /// Noira's words for this name no place and no way out.
+    fn out_of_memory(&self, message: String) -> String {
+        if !message.starts_with("the rules need more memory") {
+            return message;
+        }
+        let (from, to) = self.memory.span();
+        let things = items::<u64>(self.fixed[0]).len();
+        format!(
+            "the rules used up all {} MB of their memory, with {things} things in the game. Do they make too many at once, or a text or list that never stops growing?",
+            (to - from) >> 20
+        )
+    }
+
     /// What the rules did to components that only the engine knows, in order.
     fn changes(&self) -> Vec<Change> {
         let mut out: Vec<Change> = vec![];
@@ -1038,7 +1051,7 @@ impl Library {
                 }
             };
             if field.is_empty() {
-                out.push(change(Some(schema.len()), vec![]));
+                out.push(change(Some(bits as usize), vec![]));
                 continue;
             }
             let (name, like) = schema.iter().find(|(n, _)| *n == field).unwrap();
@@ -1067,6 +1080,17 @@ impl Library {
     /// doesn't take.
     fn try_changes(&self, world: &World, changes: &[Change]) -> Result<(), String> {
         let mut aside = World::new(0);
+        // What each new thing with a `Touches` is made of.
+        let mut parts: HashMap<Option<Entity>, Vec<&str>> = HashMap::new();
+        let touching = |c: &&Change| c.component == Touches::NAME && c.new.is_some();
+        for change in changes.iter().filter(touching) {
+            parts.insert(change.thing, vec![]);
+        }
+        for change in changes.iter().filter(|c| c.new.is_some()) {
+            if let Some(all) = parts.get_mut(&change.thing) {
+                all.push(&change.component);
+            }
+        }
         let mut tried: HashMap<(&str, Option<Entity>), Entity> = HashMap::new();
         for change in changes {
             let e = *tried
@@ -1090,12 +1114,8 @@ impl Library {
                     e
                 });
             let (line, col) = change.place;
-            let with = |name: &str| {
-                let same = |c: &Change| c.new.is_some() && c.thing == change.thing;
-                changes.iter().any(|c| same(c) && c.component == name)
-            };
-            let missing = match change.component == Touches::NAME && change.new.is_some() {
-                true => noir_physics::touches::missing(with),
+            let missing = match touching(&change) {
+                true => noir_physics::touches::missing(|name| parts[&change.thing].contains(&name)),
                 false => None,
             };
             missing
