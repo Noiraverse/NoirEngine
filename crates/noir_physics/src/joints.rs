@@ -171,3 +171,67 @@ pub(crate) fn sync(p: &mut Physics, world: &World) {
         p.joints.insert(e, handle);
     }
 }
+
+/// A body that swings from one that stands still, and its energy before a step.
+pub(crate) struct Swing {
+    body: RigidBodyHandle,
+    joint: ImpulseJointHandle,
+    energy: f32,
+}
+
+/// Rapier turns the speed of a jointed body into its new direction in each
+/// part of a step, and drops what doesn't fit. So a pendulum came to half its
+/// height within a minute. Nothing takes energy from a body that hangs on one
+/// joint and touches nothing, so [`keep_swinging`] gives it back.
+pub(crate) fn swings(w: &PhysicsWorld) -> Vec<Swing> {
+    let hung = |(joint, j): (ImpulseJointHandle, &ImpulseJoint)| {
+        let (a, b) = (&w.bodies[j.body1()], &w.bodies[j.body2()]);
+        let body = match (a.is_fixed(), b.is_fixed()) {
+            (true, false) if b.is_dynamic() => j.body2(),
+            (false, true) if a.is_dynamic() => j.body1(),
+            _ => return None,
+        };
+        let alone = w.impulse_joints.attached_joints(body).count() == 1;
+        let moving = !w.bodies[body].is_sleeping();
+        (alone && moving).then(|| Swing {
+            body,
+            joint,
+            energy: energy(w, body),
+        })
+    };
+    w.impulse_joints().filter_map(hung).collect()
+}
+
+/// Its speed and height as one number. Rapier's speeds are half a part of a step ahead of its places.
+fn energy(w: &PhysicsWorld, body: RigidBodyHandle) -> f32 {
+    let part = w.integration_parameters.dt / w.integration_parameters.num_solver_iterations as f32;
+    let rb = &w.bodies[body];
+    rb.kinetic_energy() + rb.gravitational_potential_energy(part, w.gravity)
+}
+
+/// Gives each of `swings` back what the step took from it.
+pub(crate) fn keep_swinging(w: &mut PhysicsWorld, swings: Vec<Swing>) {
+    for swing in swings {
+        let Some(joint) = w.impulse_joints.get(swing.joint) else {
+            continue;
+        };
+        // At the end of its limits it stops, as it should.
+        let stopped = joint.data.limits.iter().any(|l| l.impulse != 0.0);
+        let mut colliders = w.bodies[swing.body].colliders().iter();
+        let touches =
+            colliders.any(|c| w.contact_pairs_with(*c).any(|p| p.has_any_active_contact()));
+        if stopped || touches {
+            continue;
+        }
+        let now = w.bodies[swing.body].kinetic_energy();
+        let wanted = now + swing.energy - energy(w, swing.body);
+        // At the ends of a swing there is no speed to change.
+        let more = (wanted / now).sqrt();
+        if !(0.9..1.1).contains(&more) {
+            continue;
+        }
+        let rb = &mut w.bodies[swing.body];
+        rb.set_linvel(rb.linvel() * more, false);
+        rb.set_angvel(rb.angvel() * more, false);
+    }
+}

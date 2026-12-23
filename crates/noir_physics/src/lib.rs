@@ -573,8 +573,10 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let swings = joints::swings(&p.world);
     p.world
         .step_with_events(&NoGrazes(&p.tracked, &passing, dt), &events);
+    joints::keep_swinging(&mut p.world, swings);
     p.passing = Some(passing);
 
     // Out of the world, so each body's rows are found without a lookup.

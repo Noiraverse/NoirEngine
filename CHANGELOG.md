@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.252
+
+- A body that swings from one that stands still keeps its swing, in 2D and 3D. A pendulum still reaches its full height after a minute, where it was down to half before, and its beat is within 1% of the exact one.
+- So recordings of games with such a joint don't match anymore, and need to be made again. All others stay the same.
+
 ## v0.0.251
 
 - `noir check` lists every mistake in a scene and in its rules at once. Before, it stopped at the first one in the scene.

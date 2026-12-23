@@ -439,7 +439,9 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let swings = crate::joints3d::swings(&p.world);
     p.world.step_with_events(&NoGrazes(&passing), &events);
+    crate::joints3d::keep_swinging(&mut p.world, swings);
     p.passing = Some(passing);
     // Out of the world, so each body's rows are found without a lookup.
     let mut places = world.take_rows::<Transform>();

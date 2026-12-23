@@ -585,3 +585,95 @@ fn characters_still_hit_walls_and_ledges() {
         );
     }
 }
+
+/// The highest places at the start and after a minute, and how long a swing takes, of what hangs at
+/// (0, 0) and starts at `x`, `y`. `at` gives its place with y down.
+fn swing(w: &mut World, x: f32, y: f32, at: impl Fn(&World) -> [f32; 2]) -> [f32; 3] {
+    let (mut end, mut last, mut middle) = (f32::MAX, x, Vec::new());
+    for frame in 1..=3600 {
+        run(w, 1);
+        let now = at(w);
+        let far = now[0].hypot(now[1]);
+        assert!(
+            (far / x.hypot(y) - 1.0).abs() < 0.01,
+            "{far} away in frame {frame}"
+        );
+        if last > 0.0 && now[0] <= 0.0 {
+            middle.push(frame as f32 - now[0] / (now[0] - last));
+        }
+        last = now[0];
+        if frame > 3300 {
+            end = end.min(now[1]);
+        }
+    }
+    let count = middle.len() - 1;
+    [y, end, (middle[count] - middle[0]) / count as f32 / 60.0]
+}
+
+/// How long a swing of a ball takes, from the equation of a pendulum.
+fn takes(length: f64, radius: f64, inertia: f64, gravity: f64, start: f64) -> f32 {
+    let pull = gravity * length / (length * length + inertia * radius * radius);
+    let (mut angle, mut speed, mut time) = (start, 0.0, 0.0);
+    while angle > 0.0 {
+        speed -= pull * angle.sin() * 1e-5;
+        angle += speed * 1e-5;
+        time += 1e-5;
+    }
+    (4.0 * time) as f32
+}
+
+#[test]
+fn a_pendulum_keeps_its_swing() {
+    for degrees in [15.0_f32, 60.0, 90.0, 140.0] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (x, y) = (100.0 * sin, 100.0 * cos);
+        let mut s = sc(&format!(
+            "gravity 0 600\n[peg]\nPosition\nBody kind=fixed\nCollider w=2 h=2\n\
+             [bob]\nPosition x={x} y={y}\nBody\nCollider shape=ball r=5\nJoint to=peg x={} y={}\n",
+            -x, -y
+        ));
+        let [start, end, time] = swing(&mut s.world, x, y, |w| [p(w, "bob").x, p(w, "bob").y]);
+        assert!(
+            (end - start).abs() < 2.0,
+            "{degrees}: from {start} to {end}"
+        );
+        let right = takes(100.0, 5.0, 0.5, 600.0, f64::from(degrees.to_radians()));
+        assert!(
+            (time / right - 1.0).abs() < 0.01,
+            "{degrees}: {time} and not {right}"
+        );
+
+        // The same in 3D, where y is up.
+        for kind in ["ball", "revolute ax=0 ay=0 az=1"] {
+            let mut s = sc(&format!(
+                "[peg]\nTransform\nBody kind=fixed\nCollider3d w=0.1 h=0.1 d=0.1\n\
+                 [bob]\nTransform x={} y={}\nBody\nCollider3d shape=ball r=0.2\nJoint3d kind={kind} to=peg x={} y={}\n",
+                x / 50.0,
+                -y / 50.0,
+                -x / 50.0,
+                y / 50.0
+            ));
+            let at = |w: &World| {
+                let t = w.get::<Transform>(id(w, "bob")).unwrap();
+                [t.x * 50.0, -t.y * 50.0]
+            };
+            let [start, end, _] = swing(&mut s.world, x, y, at);
+            assert!(
+                (end - start).abs() < 2.0,
+                "{kind} {degrees}: from {start} to {end}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pendulum_that_hits_something_slows_down() {
+    let mut s = sc(
+        "gravity 0 600\n[peg]\nPosition\nBody kind=fixed\nCollider w=2 h=2\n\
+         [bob]\nPosition x=100\nBody\nCollider shape=ball r=5\nJoint to=peg x=-100\n\
+         [wall]\nPosition x=-15 y=100\nBody kind=fixed\nCollider w=10 h=30\n",
+    );
+    run(&mut s.world, 600);
+    let bob = p(&s.world, "bob");
+    assert!(bob.y > 98.0 && bob.x.abs() < 10.0, "{bob:?}");
+}

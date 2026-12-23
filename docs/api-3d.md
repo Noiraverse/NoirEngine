@@ -145,6 +145,8 @@ Joint3d kind=revolute to=frame x=-0.55 ay=1 min=-90 max=90
 
 `x`, `y`, `z` place the pivot, measured from this body's center. The matching point on the other body is wherever that lands in the scene, or `tx`, `ty`, `tz` from its center. `ax`, `ay`, `az` give the hinge line or the direction of travel in the other body's frame, straight up if you leave them out. `min` below `max` limits a hinge's angle in degrees or a slider's travel in meters, counted from where the bodies start. Two jointed bodies don't collide with each other. Remove the component to let go.
 
+A lamp, a pendulum or a door on one joint to a `fixed` body swings on until something touches it. In a chain, the links slow each other down, so a rope calms down after a while.
+
 ### A walking character
 
 A `Walker` moves a 3D character: it walks, jumps, slides along walls, climbs steps and slopes, rides moving platforms and shoves loose bodies. It needs a kinematic body and a collider:

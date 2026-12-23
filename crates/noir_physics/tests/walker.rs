@@ -268,7 +268,7 @@ fn saves_and_reruns_play_on_the_same() {
     // The loaded joints are the same ones, so they can still be taken off.
     let lamp = id(&b.world, "lamp");
     b.world.remove::<Joint3d>(lamp);
-    hold(&mut b.world, &[], 60);
+    hold(&mut b.world, &[], 120);
     assert!(at(&b.world, "lamp").y < 1.0, "{:?}", at(&b.world, "lamp"));
 }
 
