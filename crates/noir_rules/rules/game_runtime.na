@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -217,14 +217,17 @@ fn hash_shown(hash: int) -> text
 
 # Mistakes while a game plays. Each of these stops the game when something is wrong, and gives nothing back then.
 
+# Lines above a million are in the other files of the game.
+fn file_of(w: World, line: int) -> text
+  if line > 1000000
+    return w.files[line // 1000000 - 1]
+  return w.file
+
 # While `noira run` watches the files, it starts the game again once the mistake is gone. `live` is where the two leave
 # each other files.
 fn stop_game(w: World, line: int, col: int, message: text)
-  let file = w.file
-  # Lines above a million are in the other files of the game.
-  if line > 1000000
-    file = w.files[line // 1000000 - 1]
-    line = line % 1000000
+  let file = file_of(w, line)
+  line = line % 1000000
   if w.live != ""
     print_error(file + ":" + text(line) + ":" + text(col) + ": " + message)
     print("The game waits in frame " + text(w.frame) + " until you fix this.")
@@ -374,6 +377,13 @@ fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
     no_row(w, line, col, thing_at(w, row), kind)
   return row
 
+# The last component of what is in this place, or -1. The game's own come after the engine's, so they win.
+fn kind_of(w: World, slot: int) -> int
+  let kind = length(w.has) - 1
+  while kind >= 0 and not w.has[kind][slot]
+    kind -= 1
+  return kind
+
 fn name_of(w: World, thing: int) -> text
   let who = ""
   for i in 0..length(w.named)
@@ -382,15 +392,34 @@ fn name_of(w: World, thing: int) -> text
       if who != ""
         who += " or "
       who += "`" + w.scene[i] + "`"
-  if who == ""
+  if who != ""
+    return who
+  # One that the rules made has no name, but its component says what it is.
+  let kind = -1
+  if is_here(w, thing)
+    kind = kind_of(w, slot_in(w, thing))
+  else if was_lost(w, thing)
+    kind = w.lost_kind[row_in(thing)]
+  if kind < 0
     return "this thing"
-  return who
+  return "this `" + w.names[kind] + "`"
+
+# Whether the rules destroyed this and its place wasn't used again and lost since then.
+fn was_lost(w: World, thing: int) -> bool
+  let row = row_in(thing)
+  return row >= 0 and row < length(w.lost) and w.lost[row] == thing
 
 fn no_row(w: World, line: int, col: int, thing: int, kind: int)
   let who = name_of(w, thing)
   if is_here(w, thing)
     stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")
-  stop_game(w, line, col, who + " was destroyed, so it can't be used here. Check it first with `if`.")
+  let where = ""
+  if was_lost(w, thing)
+    let from = w.lost_line[row_in(thing)]
+    where = " in line " + text(from % 1000000)
+    if from // 1000000 != line // 1000000
+      where += " of " + file_of(w, from)
+  stop_game(w, line, col, who + " was destroyed" + where + ", so it can't be used here. Check it first with `if`.")
 
 # The row that the next new thing gets.
 fn take_row(w: World) -> int
@@ -412,19 +441,28 @@ fn set_born(w: World, row: int)
   w.born[row] = w.births
 
 # A free row keeps how often it was used in the high half of its id. No thing has such an id.
-fn destroy_thing(w: World, thing: int)
+fn destroy_thing(w: World, line: int, thing: int)
   if is_here(w, thing)
-    destroy_slot(w, slot_in(w, thing))
+    destroy_slot(w, line, slot_in(w, thing))
 
 # The same for what is in a place that has something.
-fn destroy_slot(w: World, slot: int)
+fn destroy_slot(w: World, line: int, slot: int)
   w.aims += 1
   let thing = thing_at(w, slot)
+  let kind = kind_of(w, slot)
   forget(w, slot)
   for has in w.has
     has[slot] = false
   empty_slot(w, slot)
   let row = row_in(thing)
+  # Only for the message when rules still use it.
+  while length(w.lost) <= row
+    push(w.lost, 0)
+    push(w.lost_kind, 0)
+    push(w.lost_line, 0)
+  w.lost[row] = thing
+  w.lost_kind[row] = kind
+  w.lost_line[row] = line
   w.ids[row] = shift_left(shift_right(thing, 32) + 1, 32)
   push(w.free, row)
 
@@ -477,9 +515,9 @@ fn count_any(w: World, kind: int) -> number
       count += 1
   return number(count)
 
-fn clear_any(w: World, kind: int)
+fn clear_any(w: World, line: int, kind: int)
   let list = all_things(w, kind)
-  clear_living(w, list)
+  clear_living(w, line, list)
   done(w, list)
 
 fn pick_living(w: World, line: int, col: int, list: [int]) -> int
@@ -500,9 +538,9 @@ fn count_living(w: World, list: [int]) -> number
       count += 1
   return number(count)
 
-fn clear_living(w: World, list: [int])
+fn clear_living(w: World, line: int, list: [int])
   for thing in list
-    destroy_thing(w, thing)
+    destroy_thing(w, line, thing)
 
 # Which way two actions push together: 1, -1, or 0 when both are held or none.
 fn push_of(w: World, more: text, less: text) -> number

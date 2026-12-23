@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.241
+
+- When rules use something they destroyed, the message says what it was and where that happened: ``this `Shot` was destroyed in line 41``. It was "this thing was destroyed".
+- When a component doesn't have a field and up to three others do, the message names those. For `Mesh scale=2` it says that `Transform` has one.
+- The docs warn about a `Seek` that waits where the player starts.
+
 ## v0.0.240
 
 - `OneWay` makes a platform, or a tilemap, that a hero can jump up through and stand on.

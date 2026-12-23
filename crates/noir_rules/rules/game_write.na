@@ -1927,20 +1927,24 @@ fn call_code(w: GameWriter, e: Expr) -> text
   # Going through everything with a component needs no list of its own.
   if name == "pick" or name == "count" or name == "clear"
     let list = e.args[0]
+    # A `clear` tells which line it is in, for the message when rules still use what is gone.
+    let at = "(w"
+    if name == "clear"
+      at += ", " + text(e.line)
     if list.kind == "all"
       let index = ", " + text(component_index(w, list.name)) + ")"
       if name == "pick"
         return "pick_any" + place + index
       if name == "count" and w.typed
         return "int(count_any(w" + index + ")"
-      return name + "_any(w" + index
+      return name + "_any" + at + index
     let type = game_kind(w, list)
     if item_type(type).kind == "thing"
       if name == "pick"
         return "pick_living" + place + values_code(w, e) + ")"
       if name == "count" and w.typed
         return "int(count_living(w" + values_code(w, e) + "))"
-      return name + "_living(w" + values_code(w, e) + ")"
+      return name + "_living" + at + values_code(w, e) + ")"
     if name == "pick"
       return helper(w, "pick", type) + place + values_code(w, e) + ")"
     return length_code(w, list)
@@ -1967,8 +1971,8 @@ fn call_code(w: GameWriter, e: Expr) -> text
     if w.sorted >= 0
       let known = known_thing(w, code(w, e.args[0]))
       if known
-        return "destroy_slot(w, " + known.row + ")"
-    return "destroy_thing(w" + rest
+        return "destroy_slot(w, " + text(e.line) + ", " + known.row + ")"
+    return "destroy_thing(w, " + text(e.line) + rest
   if name == "held" or name == "pressed"
     keep_action(w, e.args[0])
     return "is_" + name + "(w" + rest

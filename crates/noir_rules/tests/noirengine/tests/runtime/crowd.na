@@ -97,7 +97,7 @@ fn tick(w: World, g: Game)
         let at = row_in(tag)
         g.tag_n[at] = g.tag_n[at] * 0.5 + g.n[row]
         if g.tag_n[at] > 100.0
-          destroy_thing(w, tag)
+          destroy_thing(w, 7, tag)
           g.n[row] = 0.0
           if between(w, 0.0, 1.0) < 0.3
             break
@@ -127,13 +127,13 @@ fn tick(w: World, g: Game)
     if is_here(w, item)
       g.n[row_in(item)] += 0.125
       if between(w, 0.0, 1.0) < 0.02
-        destroy_thing(w, item)
+        destroy_thing(w, 7, item)
         let x = between(w, -9000.0, 9000.0)
         let y = between(w, -90.0, 90.0)
         add_item(w, g, spawn_at(w, g, x, y), 3.0, true)
   done(w, middle)
   if is_every(w, 1, 1, 3.0)
-    destroy_thing(w, pick_item(w, g))
+    destroy_thing(w, 7, pick_item(w, g))
     let x = between(w, -90.0, 90.0)
     let y = between(w, -90.0, 90.0)
     let vx = between(w, -200.0, 200.0)

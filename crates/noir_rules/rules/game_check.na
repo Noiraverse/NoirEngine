@@ -851,6 +851,19 @@ fn list_fields(names: [text]) -> text
     return " It has none."
   return " Its fields are " + join(names, ", ") + "."
 
+# Which other components have this field, unless that is too many to be of help.
+fn owners_hint(c: GameChecker, name: text) -> text
+  let owners: [text] = []
+  for k in c.known
+    for f in k.fields
+      if f.name == name
+        push(owners, "`" + k.name + "`")
+  if length(owners) == 0 or length(owners) > 3
+    return ""
+  if length(owners) == 1
+    return " " + owners[0] + " has one."
+  return " " + join(owners, " and ") + " have one."
+
 fn check_component(c: GameChecker, line: int, col: int, name: text) -> Known
   let k = find_known(c, name)
   if k
@@ -867,7 +880,10 @@ fn component_field(c: GameChecker, line: int, col: int, owner: text, name: text)
     if f.name == name and f.type
       return f.type
     push(names, f.name)
-  bad(c, line, col, "`" + owner + "` has no field `" + name + "`." + did_you_mean(name, names) + list_fields(names))
+  let hint = owners_hint(c, name)
+  if hint == ""
+    hint = did_you_mean(name, names)
+  bad(c, line, col, "`" + owner + "` has no field `" + name + "`." + hint + list_fields(names))
   return plain_type("nothing")
 
 fn check_thing(c: GameChecker, e: Expr) -> GameType

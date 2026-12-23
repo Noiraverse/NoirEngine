@@ -726,11 +726,11 @@ main.na:3:14: `boss` has no `Tag`.
 exit 1
 $ runtime-stopping gone 0
 the game stopped in frame 12:
-main.na:3:14: this thing was destroyed, so it can't be used here. Check it first with `if`.
+main.na:3:14: this thing was destroyed in line 7, so it can't be used here. Check it first with `if`.
 exit 1
 $ runtime-stopping named_gone 0
 the game stopped in frame 12:
-main.na:3:14: `boss` was destroyed, so it can't be used here. Check it first with `if`.
+main.na:3:14: `boss` was destroyed in line 7, so it can't be used here. Check it first with `if`.
 exit 1
 $ runtime-lanes
 0 wrong of 29685 found and 31195 kept

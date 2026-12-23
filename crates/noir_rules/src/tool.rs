@@ -175,9 +175,9 @@ mod tests {
     fn games_do_the_same_as_before() {
         // Each seed's last line with 25 games. Noira 0.2.5 and 0.2.22 gave the same with and without their fast loops.
         const KNOWN: [&str; 4] = [
-            "seed 1, 25 games, 8 stopped, 63 refused, -6773803060855255851",
-            "seed 2, 25 games, 9 stopped, 60 refused, 8338318093366948054",
-            "seed 3, 25 games, 4 stopped, 66 refused, -2266820284271549200",
+            "seed 1, 25 games, 8 stopped, 63 refused, -1608801943031796957",
+            "seed 2, 25 games, 9 stopped, 60 refused, -6594150433262247737",
+            "seed 3, 25 games, 4 stopped, 66 refused, -8762026652787926447",
             "seed 4, 25 games, 4 stopped, 73 refused, -3647675911548999064",
         ];
         let tests = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/noirengine"));

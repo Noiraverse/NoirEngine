@@ -135,11 +135,14 @@ impl Fields {
             .ok_or_else(|| format!("`{key}` must be a color like #ff8800 or #ff880080, got `{v}`."))
     }
 
+    /// The first field that nothing took.
+    fn left(&self) -> Option<&str> {
+        let mut all = self.pairs.iter().zip(&self.used);
+        all.find(|(_, used)| !**used).map(|((k, _), _)| &**k)
+    }
+
     fn finish(self, component: &str) -> Result<(), String> {
-        match self.pairs.iter().zip(&self.used).find(|(_, used)| !**used) {
-            Some(((k, _), _)) => Err(format!("`{component}` has no field `{k}`.")),
-            None => Ok(()),
-        }
+        self.left().map_or(Ok(()), |k| Err(no_field(component, k)))
     }
 }
 
@@ -1155,7 +1158,25 @@ impl Registry {
             .collect();
         let mut f = Fields::from_pairs(pairs);
         (entry.load)(world, e, &mut f)?;
-        f.finish(name)
+        self.finish(name, &f)
+    }
+
+    /// Refuses a field that `component` doesn't have, and says which others have it.
+    fn finish(&self, component: &str, f: &Fields) -> Result<(), String> {
+        let Some(field) = f.left() else {
+            return Ok(());
+        };
+        let has = |(name, schema): (&str, Schema)| {
+            let there = schema.iter().any(|(n, _)| *n == field);
+            there.then(|| format!("`{name}`"))
+        };
+        let owners: Vec<_> = self.schemas().into_iter().filter_map(has).collect();
+        let hint = match owners.len() {
+            1 => format!(" {} has one.", owners[0]),
+            2 | 3 => format!(" {} have one.", owners.join(" and ")),
+            _ => String::new(),
+        };
+        Err(no_field(component, field) + &hint)
     }
 
     /// Points the targets that [`Registry::read`] found at the entities they name.
@@ -1708,7 +1729,7 @@ fn load_inner(
         };
         rebase(&mut fields.pairs, folder_of);
         (entry.load)(&mut scene.world, *e, &mut fields).map_err(|m| err(format!("{word}: {m}")))?;
-        fields.finish(word).map_err(err)?;
+        registry.finish(word, &fields).map_err(err)?;
     }
     if !header {
         return Err(SceneError {
@@ -1993,6 +2014,24 @@ mod tests {
             .get::<crate::components::Image>(find(&s.world, "a").unwrap())
             .unwrap();
         assert_eq!(img.file, "prefabs/parts/ship.png");
+    }
+
+    #[test]
+    fn a_field_of_another_component_is_pointed_to() {
+        let said = |line: &str| {
+            let t = format!("noir-scene 1\n[a]\n{line}\n");
+            load_with(&t, &Registry::new(), 0, &|_| Err(String::new()))
+                .err()
+                .unwrap()
+                .message
+        };
+        assert_eq!(
+            said("Mesh shape=box scale=2"),
+            "`Mesh` has no field `scale`. `Transform` has one."
+        );
+        assert_eq!(said("Mesh shpe=box"), "`Mesh` has no field `shpe`.");
+        // Too many have an `x` for that to help.
+        assert_eq!(said("Mesh x=2"), "`Mesh` has no field `x`.");
     }
 
     #[test]

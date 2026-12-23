@@ -76,6 +76,7 @@ There is no `while` in a game and a function can't call itself, so every frame f
 - `spawn` makes a new thing from the components in the lines under it. A loop that is already running doesn't visit it.
 - To do something with the new thing, write `let rocket = spawn` and use `rocket` below the block. To keep it for later frames, store it in a field that refers to a thing: `player.pet = rocket`.
 - Such a field is empty at first, and what it refers to can be destroyed. So ask `if enemy.target` before you use `enemy.target.x`. `noir check` lists the lines where you didn't.
+- The same goes for what your rules destroy. Don't use a thing after `destroy` in the same round of a loop: leave the round with `continue`, or put the `destroy` last. Otherwise the game stops with a message such as ``this `Shot` was destroyed in line 41``.
 
 ```
 spawn

@@ -2411,7 +2411,7 @@ exit 0
 |      Velocity x=9
 |      Enemy target=pick(all Enemy)
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 8/base.na
 |
@@ -3737,7 +3737,7 @@ exit 0
 |+24   for i in 2..12
 |-24
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 0/main.na 0/base.na
 |+114 # Puts the dot in front of the ship.
@@ -3760,7 +3760,7 @@ exit 0
 |+45     e.seen *= 2.5
 |-45
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 1/main.na 1/base.na
 |+3 on tick
@@ -3805,7 +3805,7 @@ exit 0
 |-46
 |-47
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash dfd23fe504d3b547
+lines 2 hash b0b4ba1683382d47
 exit 1
 @ 5/main.na 5/base.na
 |+62 # Turn around and step down when any alien reaches an edge.
@@ -3866,7 +3866,7 @@ exit 0
 @ 7/main.na 7/base.na
 |+38       far = hypot(e.target.x - e.x, e.target.y - e.y)
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 7316b5aa9071c108
+lines 2 hash 5d118eb75e5bf5b4
 exit 1
 @ 10/main.na 10/base.na
 |-11
@@ -3978,7 +3978,7 @@ exit 0
 |+41       e.vy = min(max(-e.vy, -50), 50) % 7
 |-41
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 7/main.na 7/base.na
 |+10     if i % 7 == 1
@@ -3999,7 +3999,7 @@ exit 1
 |+50   if every(-1)
 |-50
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash b69386716dd019b3
+lines 2 hash f97e927a7ef8d69b
 exit 1
 @ 5/main.na 5/base.na
 |-54
@@ -4011,7 +4011,7 @@ exit 0
 @ 9/main.na 9/base.na
 |-87
 $ noira run 9/main.na --replay 9/exam.replay --frames 6 --hashes
-lines 7 hash fd55a4f149a840bc
+lines 7 hash 99de9c3f88b41840
 exit 1
 @ 4/main.na 4/base.na
 |+7     for enemy in all Enemy near shot within 1
@@ -4109,7 +4109,7 @@ exit 0
 |-44
 |-82
 $ noira run 9/main.na --replay 9/exam.replay --frames 13 --hashes
-lines 14 hash 1b98405359cc4e6e
+lines 14 hash 8c10a8f3f93b472a
 exit 1
 @ 2/main.na 2/base.na
 |+13   bird.vy -= bird.gravity / 60
@@ -4132,7 +4132,7 @@ exit 0
 |+39         e.vx = (e.target.x * e.x) / far * 30 + wave
 |-39
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 8/main.na 8/base.na
 |-35
@@ -4163,7 +4163,7 @@ exit 0
 |-39
 |-44
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 9/main.na 9/base.na
 |+37         if frame() % 3 != 0 and count(all Enemy) < 100
@@ -4194,7 +4194,7 @@ exit 0
 |+43       e.vx = sign(player.x + e.x) * abs(e.vy) - floor(e.x / 9)
 |-43
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 5/main.na 5/base.na
 |+109   clear(all Alien)
@@ -4225,7 +4225,7 @@ exit 1
 |+44         continue
 |-44
 $ noira run 9/main.na --replay 9/exam.replay --frames 12 --hashes
-lines 13 hash 7496d2aea40a5ecc
+lines 13 hash d6781931a8df58ac
 exit 1
 @ 11/main.na 11/base.na
 |-43
@@ -4245,7 +4245,7 @@ exit 0
 |+47     if not e.n >= 40
 |-47
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 0/main.na 0/base.na
 |+56       break
@@ -4259,7 +4259,7 @@ exit 0
 |+50   if every(0.5)
 |-50
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 11/main.na 11/base.na
 |+22       Position x=i % 3 * 8 - 8 y=floor(i / 25) * 4
@@ -4363,7 +4363,7 @@ exit 0
 @ 7/main.na 7/base.na
 |-40
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 1/main.na 1/base.na
 |-13
@@ -4404,7 +4404,7 @@ exit 0
 |+28       t.sum = t.sum * 3.9 + e.x
 |-28
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 9/main.na 9/base.na
 |+79       b.hits += 1
@@ -4423,7 +4423,7 @@ exit 0
 |+34       play("coin", 0.4)
 |-34
 $ noira run 2/main.na --replay 2/exam.replay --frames 1125 --hashes
-lines 401 hash 5cb9fa170a417555
+lines 401 hash 79b752af53e65f5c
 exit 1
 @ 11/main.na 11/base.na
 |+8     log.sum = log.sum - 0.75 + n
@@ -4462,7 +4462,7 @@ exit 0
 @ 7/main.na 7/base.na
 |+29       t.sum = t.sum * 0.9 + e.x
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 7316b5aa9071c108
+lines 2 hash 5d118eb75e5bf5b4
 exit 1
 @ 0/main.na 0/base.na
 |+47       Bullet
@@ -4490,7 +4490,7 @@ exit 0
 @ 7/main.na 7/base.na
 |+29       t.sum = t.sum * 0.9 + e.x
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 7316b5aa9071c108
+lines 2 hash 5d118eb75e5bf5b4
 exit 1
 @ 8/main.na 8/base.na
 |+13     log.sum = log.sum * 0.7 + n
@@ -4527,7 +4527,7 @@ exit 0
 |+46     e.n -= 1
 |-46
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 10/main.na 10/base.na
 |+23       Position x=3 / 0 y=5
@@ -4573,7 +4573,7 @@ exit 0
 |+45     e.seen *= 7.5
 |-45
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 11/main.na 11/base.na
 |-15
@@ -4594,7 +4594,7 @@ exit 1
 |+57       other.life += 0.125
 |-57
 $ noira run 11/main.na --replay 11/exam.replay --frames 2 --hashes
-lines 3 hash 801126100aaee950
+lines 3 hash a0e7067b328e4886
 exit 1
 @ 2/main.na 2/base.na
 |+11 
@@ -4688,7 +4688,7 @@ exit 0
 |+41     else if e.seen > 20 and player
 |-42
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash a0952dcd362ccda3
+lines 2 hash 1123b7a371185ccb
 exit 1
 @ 11/main.na 11/base.na
 |+56     for other in all Ball near ball within 7
@@ -4726,13 +4726,13 @@ exit 0
 |+44       e.up = e.vx > 3 == e.up
 |-44
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 0/main.na 0/base.na
 |-69
 |+87       point_nose(dir_x, dir_y)
 $ noira run 0/main.na --replay 0/exam.replay --frames 59 --hashes
-lines 60 hash 6546c5e08b5d40eb
+lines 60 hash bde9f45ff55a82e5
 exit 1
 @ 11/main.na 11/base.na
 |-30
@@ -4756,7 +4756,7 @@ exit 1
 |-45
 |-46
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 9/main.na 9/base.na
 |+96       player.x += 0.125
@@ -4794,7 +4794,7 @@ exit 0
 |+43         break
 |-44
 $ noira run 9/main.na --replay 9/exam.replay --frames 1 --hashes
-lines 2 hash 71e9c99eff22843a
+lines 2 hash 915685976d4ac312
 exit 1
 @ 8/main.na 8/base.na
 |+10   return n
@@ -4811,7 +4811,7 @@ exit 1
 |+67       bee.x = random(0, 1.5)
 |-67
 $ noira run 10/main.na --replay 10/exam.replay --frames 1 --hashes
-lines 2 hash 84a3a9cb07748150
+lines 2 hash 01a0bc44cd2823ec
 exit 1
 @ 11/main.na 11/base.na
 |+3 component Dust
@@ -4829,7 +4829,7 @@ exit 0
 |+47     if e.n < 40
 |-47
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 7316b5aa9071c108
+lines 2 hash 5d118eb75e5bf5b4
 exit 1
 @ 0/main.na 0/base.na
 |+25   if held("right") and not held("left")
@@ -4849,7 +4849,7 @@ exit 0
 |+44       e.up = e.vx <= 0 == e.up
 |-44
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 9/main.na 9/base.na
 |+75     shot.vx = others
@@ -4859,7 +4859,7 @@ exit 0
 @ 7/main.na 7/base.na
 |+41         continue
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 7316b5aa9071c108
+lines 2 hash 5d118eb75e5bf5b4
 exit 1
 @ 9/main.na 9/base.na
 |+40             Enemy hp=1
@@ -4896,7 +4896,7 @@ exit 0
 |+47     if e.n < 40
 |-47
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 9/main.na 9/base.na
 |-78
@@ -4910,13 +4910,13 @@ exit 0
 |+41       e.vy = min(min(-e.vy, -50), 50) % 45
 |-41
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 7/main.na 7/base.na
 |+43       e.vx = sign(player.x - e.x) * abs(e.vy) - floor(e.x / 2)
 |-43
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 11/main.na 11/base.na
 |-44
@@ -4954,7 +4954,7 @@ exit 0
 |+42     else if e.seen > 1 and player
 |-42
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 5/main.na 5/base.na
 |-8
@@ -4970,14 +4970,14 @@ exit 0
 |+50   if not every(5)
 |-50
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 7/main.na 7/base.na
 |+15         Position x=[0 / 0, 1.5 / 0, -1 / 0, 100000000, 0, -0][i / 50] y=5
 |-15
 |-31
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 11/main.na 11/base.na
 |+31     if ball.x == 0.5 and frame() % 2 == 0
@@ -5021,7 +5021,7 @@ exit 0
 |-15
 |+49       e.n = 0
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 0/main.na 0/base.na
 |+56       break
@@ -5046,13 +5046,13 @@ exit 0
 |+50   if every(-1)
 |-50
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ae10d298e8d461e
+lines 2 hash 07de8f1befdd27c6
 exit 1
 @ 7/main.na 7/base.na
 |+27       e.seen -= 1
 |-27
 $ noira run 7/main.na --replay 7/exam.replay --frames 1 --hashes
-lines 2 hash 8ec7b729970680fd
+lines 2 hash c1b03a4f0f70b799
 exit 1
 @ 5/main.na 5/base.na
 |+2 # Swarm: 40 aliens march side to side or step down at each edge.

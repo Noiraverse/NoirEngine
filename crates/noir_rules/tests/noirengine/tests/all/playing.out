@@ -19,7 +19,7 @@
 |  player.x = 1
 $ noira run main.na --frames 1
 the game stopped in frame 0:
-main.na:5:10: `player` was destroyed, so it can't be used here. Check it first with `if`.
+main.na:5:10: `player` was destroyed in line 4, so it can't be used here. Check it first with `if`.
 exit 1
 @ main.na
 |
@@ -1781,7 +1781,7 @@ exit 1
 |  set(score, distance(p, orc))
 $ noira run main.na --frames 90
 the game stopped in frame 0:
-main.na:7:23: `player` was destroyed, so it can't be used here. Check it first with `if`.
+main.na:7:23: `player` was destroyed in line 6, so it can't be used here. Check it first with `if`.
 exit 1
 @ main.scene
 |noir-scene 1
@@ -2458,3 +2458,37 @@ exit 1
 $ noira run round/main.na --frames 1
 1 frame, hash 5a4b2a826a673eb5
 exit 0
+@ round/main.na
+|component Bag n=0
+|on tick
+|  spawn
+|    Position
+|    Bag
+|  for e in all Bag
+|    destroy(e)
+|    e.n = 1
+$ noira run round/main.na --frames 1
+the game stopped in frame 0:
+round/main.na:8:7: this `Bag` was destroyed in line 7, so it can't be used here. Check it first with `if`.
+exit 1
+@ round/main.na
+|component Bag n=0
+|on tick
+|  spawn
+|    Position
+|    Bag
+|  let last = pick(all Bag)
+|  clear(all Bag)
+|  spawn
+|    Bag
+|  last.n = 1
+$ noira run round/main.na --frames 1
+the game stopped in frame 0:
+round/main.na:10:8: this `Bag` was destroyed in line 7, so it can't be used here. Check it first with `if`.
+exit 1
+@ round/main.na
+|on tick
+|  out.Counter.color = "#ffffff"
+$ noira check round/main.na
+round/main.na:2:15: `Counter` has no field `color`. `Sprite` and `Text` have one. Its fields are value, label, end_at, end_text.
+exit 1

@@ -184,6 +184,8 @@ Seek target=hero speed=40 stop=8
 
 The entity's `Collider` size, or its `Sprite` size without one, decides which gaps it fits through. `stuck` is true while there is no way to the target. `x`, `y` and `tick` hold where it is heading.
 
+When a touch sends the player back to the start, make sure that the seeker isn't waiting there. With `stop=0` it follows, and the player can be sent back forever. Destroy the seeker, move it away too, or ignore touches for a second.
+
 From code, `noir_core::nav::path(world, from, to, size)` returns the points to walk through, or `None` when there is no way, and `nav::clear(world, from, to, size)` says whether a straight line is free. With a size of `[0.0, 0.0]` that is a line of sight. Both look only at the solid tiles of tilemaps. Bodies and sprites don't block a path, and there is no pathfinding in 3D.
 
 ## Attaching entities
