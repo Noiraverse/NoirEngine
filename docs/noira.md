@@ -473,6 +473,31 @@ This lists the mistakes in a game's rules and scene, each with its file, line an
 
 `noir check --speed` also says how each loop over things runs. A loop that takes eight things at a time is much faster with thousands of them. When one can't, it names the line in the way.
 
+## Check by playing
+
+A game can come with recordings that prove it can be won. Record one while you play, and say what has to be true at the end:
+
+```sh
+noir run --scene mygame --record mygame/tests/win.replay --goal "plate.finished" --goal "score.Counter.value >= 5"
+```
+
+After each change, `noir test` plays every recording in the game's folder and its `tests` folder, much faster than you could:
+
+```
+$ noir test mygame
+mygame/tests/win.replay: failed. The goal `plate.finished` wasn't reached: it is `false`.
+0 of 1 passed
+```
+
+- A goal is written like a condition in rules: `hero.x > 200`, `banner.text == "WON"` or `count(all Enemy) == 0`. `plate.finished` alone means that it's true. When two components of the thing have such a field, name the one you mean, as in `score.Counter.value`.
+- Each goal is a line in the recording, such as `goal plate.finished`, so you can also add or change it there.
+- Only the goals count when a recording has some. A small change to the game often makes it play a bit differently from then on, and `noir test` just mentions that. Without a goal, everything has to be the same as when it was recorded.
+- `noir run --headless --scene mygame --replay mygame/tests/win.replay` checks both, and adds the options for screenshots and `--dump` when you want to see why.
+- You can write a recording by hand, too. `input 30 jump` presses `jump` in frame 30, and `input 40 jump:up` lets go.
+- The exit code is 0 when all pass, 1 when one fails and 2 when there are none.
+
+`examples/shards/tests/win.replay` picks up all five shards and ends on the plate. An export leaves recordings and the `tests` folder out.
+
 ## More than one file
 
 `use hud` on a line of its own adds `hud.na` from the same folder. You can call its functions with or without the file's name in front: `hud.show(5)` and `show(5)` mean the same. `use patrol` also finds `libraries/patrol.na`, where Noi puts the libraries that a game uses. A library's functions have its name in front, as in `patrol.turn(guard)`.

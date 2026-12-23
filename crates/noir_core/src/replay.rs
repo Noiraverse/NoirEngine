@@ -15,6 +15,7 @@
 //!   Several inputs on one frame apply in file order.
 //! - `checkpoint F HASH` is the state hash after `F` frames have run.
 //!   Checkpoints are optional; a hand-written input script usually has none.
+//! - `goal plate.finished` is something that has to be true at the end.
 //! - `saved ID COMPONENT field=value` is something the game had kept from the run before.
 //! - Blank lines and lines starting with `#` are ignored.
 
@@ -44,6 +45,8 @@ pub struct Replay {
     pub checkpoints: Vec<(u64, u64)>,
     /// What the game had kept from earlier runs, a line for each component.
     pub saved: Vec<String>,
+    /// What has to be true at the end, each as rules in Noira would ask.
+    pub goals: Vec<String>,
 }
 
 impl Replay {
@@ -68,6 +71,7 @@ impl Replay {
         let mut inputs = Vec::new();
         let mut checkpoints = Vec::new();
         let mut saved = Vec::new();
+        let mut goals = Vec::new();
         for (n, line) in lines {
             let words: Vec<&str> = line.split_whitespace().collect();
             let num = |i: usize, what: &str| -> Result<u64, String> {
@@ -123,9 +127,10 @@ impl Replay {
                     checkpoints.push((num(1, "a frame number")?, hash));
                 }
                 "saved" => saved.push(line["saved".len()..].trim().to_string()),
+                "goal" => goals.push(line["goal".len()..].trim().to_string()),
                 other => {
                     return Err(format!(
-                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, saved, input or checkpoint."
+                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, saved, goal, input or checkpoint."
                     ));
                 }
             }
@@ -165,6 +170,7 @@ impl Replay {
             inputs,
             checkpoints,
             saved,
+            goals,
         })
     }
 
@@ -176,6 +182,9 @@ impl Replay {
         );
         for line in &self.saved {
             out += &format!("saved {line}\n");
+        }
+        for line in &self.goals {
+            out += &format!("goal {line}\n");
         }
         for (f, a) in &self.inputs {
             out += &format!("input {f} {a}\n");

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.243
+
+- `noir test` plays the recordings of a game and says which ones reach their goals. A goal is a line such as `goal plate.finished` or `goal score.Counter.value >= 5` in a replay.
+- `noir run --goal` checks a goal at the end of a run, and `--record` keeps it.
+- `examples/coins`, `examples/climb` and `examples/shards` come with a recording that plays them to the end.
+
 ## v0.0.242
 
 - `examples/shards`, a small 3D game whose pickups are sensors with `Touches`. The docs show how to do this in 3D.

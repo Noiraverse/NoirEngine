@@ -21,6 +21,7 @@ fn record(seed: u64, frames: u64, ins: &[(u64, &str)]) -> Replay {
         inputs: ins,
         checkpoints: cps,
         saved: vec!["best Best score=3".into()],
+        goals: vec!["best.score >= 3".into()],
     }
 }
 

@@ -2,6 +2,8 @@ noir-replay 1
 seed 1
 frames 1193
 checkpoint_every 60
+goal score.Counter.value == 1
+goal best.Counter.value == 1
 input 0 right
 input 21 right:up
 input 22 jump

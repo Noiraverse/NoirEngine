@@ -56,6 +56,16 @@ pub fn registry() -> Registry {
     r
 }
 
+/// The same with the components that the rules of this game declare.
+pub fn registry_of(world: &World) -> Registry {
+    let mut r = registry();
+    for d in world.declared() {
+        // It took the name when the game loaded, so it still can.
+        let _ = r.declare(d.name(), d.schema().clone());
+    }
+    r
+}
+
 /// Reads a scene file. A directory means its `main.scene`.
 /// Every control-channel `cmd`, as `handle` matches them.
 pub const CONTROL_COMMANDS: &[&str] = &[
@@ -1427,11 +1437,7 @@ impl<'a> Game<'a> {
                 Ok(v)
             }
             "query" => {
-                let mut reg = registry();
-                for d in self.world.declared() {
-                    // It took the name when the game loaded, so it still can.
-                    let _ = reg.declare(d.name(), d.schema().clone());
-                }
+                let reg = registry_of(&self.world);
                 let names = reg.names();
                 let name = req["component"]
                     .as_str()

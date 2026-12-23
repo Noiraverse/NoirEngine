@@ -22,6 +22,7 @@ mod exam;
 mod exam_checks;
 mod exam_plan;
 mod game;
+mod goals;
 mod mcp;
 mod online;
 mod projects;
@@ -64,6 +65,7 @@ const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME [--noira]
        noir check [GAME] [--speed]
+       noir test [GAME]
        noir fix [GAME]
        noir export GAME [--web | --android] [--out DIR]
        noir projects
@@ -77,6 +79,8 @@ Commands:
   check  List the mistakes in GAME, a game folder or its rules in Noira, without
          playing it (default: this folder). --speed also says how each loop
          over things runs. The exit code is 0 when there are none, else 2
+  test   Play every replay in GAME and GAME/tests, and say which ones reach
+         their goals (default: this folder)
   fix    Bring the rules in Noira of GAME (default: this folder) up to date when
          they are for an older version, and say what changed
   export Build GAME (a game folder) in release mode and copy what a player
@@ -102,6 +106,10 @@ Options for run:
                           Seed, frames and checkpoint spacing come from FILE.
   --record FILE           Save seed, inputs and checkpoints to FILE
                           (in a window, the keys you pressed)
+  --goal GOAL             Something that has to be true at the end, or the run
+                          fails: `score.Counter.value >= 5`, `plate.finished`,
+                          `count(all Enemy) == 0`. Repeatable, and `--record`
+                          writes it into the replay
   --saved FILE            Where things with `Saved` are kept between runs: read
                           at the start, written at the end (default in a window:
                           saved.txt beside the scene; headless: nowhere)
@@ -123,7 +131,7 @@ Options for run:
   -h, --help              Show this help
   -V, --version           Show the version
 
-Exit codes: 0 pass, 1 replay or online game diverged, 2 bad usage, bad input
+Exit codes: 0 pass, 1 replay or online game diverged or a goal wasn't reached, 2 bad usage, bad input
 file or no connection to the other player,
 3 no window or GPU available.";
 
@@ -136,6 +144,7 @@ struct RunArgs {
     seed: Option<u64>,
     checkpoint_every: Option<u64>,
     replay: Option<PathBuf>,
+    goals: Vec<String>,
     record: Option<PathBuf>,
     dump: bool,
     profile: bool,
@@ -416,6 +425,7 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("new") => return new_game(&args[1..]),
         Some("export") => return export_game(&args[1..]),
         Some("check") => return check_game(&args[1..]),
+        Some("test") => return test_game(&args[1..]),
         Some("fix") => return fix_game(&args[1..]),
         _ => {}
     }
@@ -519,8 +529,11 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             inputs: Vec::new(),
             checkpoints: Vec::new(),
             saved: Vec::new(),
+            goals: Vec::new(),
         },
     };
+    rec.goals.extend(opts.goals.iter().cloned());
+    let goals = goals::parse(&rec.goals).map_err(|e| fail(2, e))?;
     let (content, mut world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
         Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
         // Benchmark hook: `NOIR_BENCH_BOXES=N` starts the sample with N boxes.
@@ -532,6 +545,11 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             None => (Content::Sample, noir_core::sample::world(rec.seed)),
         },
     };
+    if !goals.is_empty() {
+        let registry = game::registry_of(&world);
+        let checked = goals.iter().try_for_each(|g| g.check_names(&registry));
+        checked.map_err(|e| fail(2, e))?;
+    }
     let saved_file = match opts.replay {
         // It has its own.
         Some(_) => {
@@ -813,7 +831,18 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     if let Some(p) = &report.profile {
         let _ = write!(out, "{}", profile_table(p));
     }
-    Ok(())
+    if goals.is_empty() {
+        return Ok(());
+    }
+    let missed = goals::missed(&goals, &world, &game::registry_of(&world));
+    log.event(
+        "goals",
+        &[
+            ("asked", goals.len().to_string()),
+            ("reached", missed.is_none().to_string()),
+        ],
+    );
+    missed.map_or(Ok(()), |m| Err(fail(1, m)))
 }
 
 /// What the world keeps for the next run, as a replay has it.
@@ -1155,6 +1184,90 @@ fn check_game(args: &[String]) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `noir test [GAME]`: plays the game's replays, as fast as they go.
+fn test_game(args: &[String]) -> ExitCode {
+    if args.len() > 1 || args.iter().any(|a| a.starts_with('-')) {
+        eprintln!("error: `noir test` takes one game folder.\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    let game = PathBuf::from(args.first().map_or(".", |g| g.as_str()));
+    let scene = scene_of(&game);
+    let folder = match scene.is_dir() {
+        true => scene.clone(),
+        false => scene.parent().map_or(".".into(), PathBuf::from),
+    };
+    let mut replays = Vec::new();
+    for dir in [folder.clone(), folder.join("tests")] {
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        let files = files.map(|f| f.path());
+        replays.extend(files.filter(|f| f.extension().is_some_and(|e| e == "replay")));
+    }
+    replays.sort();
+    if replays.is_empty() {
+        eprintln!(
+            "error: there are no replays in `{0}` or its `tests` folder. Record one while you play: `noir run --scene {0} --record {1} --goal \"score.Counter.value >= 5\"`.",
+            folder.display(),
+            folder.join("tests").join("win.replay").display()
+        );
+        return ExitCode::from(2);
+    }
+    let mut failed = 0;
+    for file in &replays {
+        match test_replay(&scene, file) {
+            Ok(said) => println!("{}: ok, {said}", file.display()),
+            Err(why) => {
+                failed += 1;
+                println!("{}: failed. {why}", file.display());
+            }
+        }
+    }
+    println!("{} of {} passed", replays.len() - failed, replays.len());
+    ExitCode::from(u8::from(failed > 0))
+}
+
+/// Plays one replay to its end. A game that was edited since then plays a bit differently, so with goals only those count.
+fn test_replay(scene: &Path, file: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(file).map_err(|e| format!("Cannot read it: {e}."))?;
+    let rec = Replay::parse(&text)?;
+    let goals = goals::parse(&rec.goals)?;
+    let (content, mut world) = game::read_scene(scene, rec.seed)?;
+    let registry = game::registry_of(&world);
+    goals.iter().try_for_each(|g| g.check_names(&registry))?;
+    world.insert_resource(Store::read(rec.saved.iter().map(String::as_str))?);
+    if let Some((f, a)) = rec.inputs.iter().find(|(_, a)| !content.accepts(a)) {
+        return Err(format!(
+            "The game has no action `{a}`, which is on frame {f}."
+        ));
+    }
+    noir_rules::quit_on_error(&mut world);
+    let (schedule, every) = (content.schedule(), rec.checkpoint_every);
+    let taken = replay::run(&mut world, &schedule, rec.frames, &rec.inputs, every, &[])
+        .expect("there is nothing to differ from");
+    if let Some(e) = noir_rules::error(&world) {
+        return Err(e.to_string());
+    }
+    if let Some(missed) = goals::missed(&goals, &world, &registry) {
+        return Err(missed);
+    }
+    let differs = rec.checkpoints.iter().find(|c| !taken.contains(c));
+    let mut said = format!("{} frames", world.frame());
+    match (goals.len(), differs) {
+        (0, Some((f, _))) => {
+            return Err(format!(
+                "It plays differently than when it was recorded, from frame {} or a bit earlier. Give it a `goal` line if only the end counts, or record it again.",
+                f
+            ));
+        }
+        (1, _) => said += ", its goal is reached",
+        (n @ 2.., _) => said += &format!(", its {n} goals are reached"),
+        _ => {}
+    }
+    if let Some((f, _)) = differs {
+        said += &format!(" (by frame {f} it plays differently than when it was recorded)");
+    }
+    Ok(said)
 }
 
 /// `noir new NAME [--noira]`: a game crate with a starter scene, or a folder
@@ -2148,9 +2261,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
         return Err("no command given. Try `noir run` or `noir run --headless`.".into());
     };
     if cmd != "run" {
-        return Err(format!(
-            "unknown command `{cmd}`. The only command so far is `run`."
-        ));
+        return Err(format!("unknown command `{cmd}`. See the commands below."));
     }
     let mut out = RunArgs::default();
     let mut it = rest.iter();
@@ -2177,6 +2288,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
                 out.checkpoint_every = Some(n);
             }
             "--replay" => out.replay = Some(value()?.into()),
+            "--goal" => out.goals.push(value()?.clone()),
             "--saved" => out.saved = Some(value()?.into()),
             "--record" => out.record = Some(value()?.into()),
             "--log" => out.log = Some(value()?.into()),

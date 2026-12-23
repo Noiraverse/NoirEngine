@@ -769,6 +769,7 @@ fn replay_check(_: &Ctx, _: &str) -> Outcome {
         inputs,
         checkpoints,
         saved: Vec::new(),
+        goals: Vec::new(),
     };
     let Ok(parsed) = Replay::parse(&rec.to_text()) else {
         return fail("", "the replay file did not parse back");

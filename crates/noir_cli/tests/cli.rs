@@ -514,7 +514,7 @@ fn coins_plays_as_recorded() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let (game, played) = (
         format!("{root}/examples/coins"),
-        format!("{root}/crates/noir_cli/tests/coins.replay"),
+        format!("{root}/examples/coins/tests/win.replay"),
     );
     let out = noir(
         &dir,
@@ -542,7 +542,7 @@ fn climb_plays_as_recorded() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let (game, played) = (
         format!("{root}/examples/climb"),
-        format!("{root}/crates/noir_cli/tests/climb.replay"),
+        format!("{root}/examples/climb/tests/win.replay"),
     );
     let out = noir(
         &dir,
@@ -570,7 +570,7 @@ fn shards_plays_as_recorded() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let (game, played) = (
         format!("{root}/examples/shards"),
-        format!("{root}/crates/noir_cli/tests/shards.replay"),
+        format!("{root}/examples/shards/tests/win.replay"),
     );
     let out = noir(
         &dir,
@@ -588,6 +588,64 @@ fn shards_plays_as_recorded() {
     assert_eq!(out.status.code(), Some(0), "{dump}");
     assert!(dump.contains("SHARDS 5"), "{dump}");
     assert!(dump.contains("Plate { finished: true }"), "{dump}");
+}
+
+/// `noir test` on the same three, and on a game whose replay misses its goal.
+#[test]
+fn test_says_which_replays_reach_their_goals() {
+    let dir = temp_dir("goals");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    for game in ["coins", "climb", "shards"] {
+        let out = noir(&dir, &["test", &format!("{root}/examples/{game}")]);
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{said}");
+        assert!(said.contains("reached"), "{said}");
+        assert!(said.contains("1 of 1 passed"), "{said}");
+        assert!(!said.contains("differently"), "{said}");
+    }
+
+    let game = dir.join("game");
+    fs::create_dir_all(game.join("tests")).unwrap();
+    let scene = "noir-scene 1\n[box]\nPosition x=0\nVelocity x=60\n";
+    fs::write(game.join("main.scene"), scene).unwrap();
+    let test = |name: &str, lines: &str| {
+        let replay = format!("noir-replay 1\nseed 0\nframes 60\n{lines}\n");
+        fs::write(game.join("tests").join(name), replay).unwrap();
+        let out = noir(&dir, &["test", "game"]);
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.code(), said)
+    };
+    let out = noir(&dir, &["test", "game"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--record"));
+    // The checkpoint is wrong, and the goal counts more.
+    let (code, said) = test("a.replay", "goal box.x > 59\ncheckpoint 60 1");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("plays differently"), "{said}");
+    let (code, said) = test("b.replay", "goal box.x > 61");
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("1 of 2 passed"), "{said}");
+    assert!(
+        said.contains("`box.x > 61` wasn't reached: it is `"),
+        "{said}"
+    );
+    let (code, said) = test("b.replay", "checkpoint 60 1");
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("Give it a `goal` line"), "{said}");
+
+    // A recording keeps its goals, and says when they weren't reached.
+    let record = |goal: &str| {
+        let args = ["run", "--headless", "--scene", "game", "--frames", "60"];
+        let more = ["--record", "r.replay", "--goal", goal];
+        noir(&dir, &[&args[..], &more].concat())
+    };
+    assert_eq!(record("box.x > 61").status.code(), Some(1));
+    assert_eq!(record("box.x > 59").status.code(), Some(0));
+    let kept = fs::read_to_string(dir.join("r.replay")).unwrap();
+    assert!(kept.contains("\ngoal box.x > 59\n"), "{kept}");
+    let typo = record("box.Position.z > 59");
+    assert_eq!(typo.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&typo.stderr).contains("Its fields are x, y."));
 }
 
 #[test]

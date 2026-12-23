@@ -7,19 +7,20 @@ The short version. The repository's tests check everything here.
 | Command | What it does |
 |---|---|
 | `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
-| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game into `DIR` (default `GAME/dist`): its executable and every file and folder beside `main.scene` (scenes, images, sounds, fonts, models, levels). It leaves out the build (`src`, `target`, `build`, `Cargo.*`), `tests/`, `scripts/`, `tools/`, `golden/`, dotfiles, and anywhere in the tree replays, exam goals, `.rs`, `.md` and script files. A game whose rules are all in Noira is copied and not built, so it needs no Rust, and with a `noir` from a release that goes for `--web` too. Otherwise `--web` and `--android` build the game's code into the browser player or an APK. |
-| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in as the game runs. For a game crate it plays the scene without the game's Rust code, and says so; play the whole game with `cargo run --release -- run` in its folder. |
+| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game into `DIR` (default `GAME/dist`): its executable and every file and folder beside `main.scene` (scenes, images, sounds, fonts, models, levels). It leaves out `src`, `target`, `build`, `Cargo.*`, `tests/`, `scripts/`, `tools/`, `golden/`, dotfiles, and all replays, exam goals, `.rs`, `.md` and script files. A game whose rules are all in Noira is copied and not built, so it needs no Rust, and with a `noir` from a release that goes for `--web` too. Otherwise `--web` and `--android` build the game's code into the browser player or an APK. |
+| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in as the game runs. A game crate plays without its Rust code; use `cargo run --release -- run` in its folder for all of it. |
 | `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
 | `noir run ... --screenshot FRAME:out.png` | Headless only. Saves a 640x360 PNG of the state after FRAME frames. |
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
 | `noir check [GAME] [--speed]` | Lists mistakes in a game's rules and scene. `--speed` also says how each loop runs. |
-| `noir fix [GAME]` | Updates a game's Noira files from before 0.0.224 and lists the changes ([more](noira.md#games-from-before-00224)). |
-| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Only tested on Windows. Linux needs SDL 3.4 or later. |
+| `noir test [GAME]` | Plays its replays and says which reach their [goals](noira.md#check-by-playing). |
+| `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira.md#games-from-before-00224)). |
+| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Only tested on Windows. Linux needs SDL 3.4. |
 | `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
 | `noir exam` | Prints the scorecard. |
 
-Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
+Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges or misses a goal, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
 
 ## Scene files
 

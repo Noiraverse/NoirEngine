@@ -2,6 +2,8 @@ noir-replay 1
 seed 1
 frames 513
 checkpoint_every 60
+goal plate.finished
+goal count(all Shard) == 0
 input 0 up
 input 0 right
 input 10 right:up
