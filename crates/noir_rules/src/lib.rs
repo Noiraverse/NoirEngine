@@ -15,11 +15,9 @@ mod compiler;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
 mod host;
-#[cfg(not(target_arch = "wasm32"))]
 mod library;
 mod module;
 mod reload;
-#[cfg(not(target_arch = "wasm32"))]
 mod system;
 
 use std::cell::RefCell;
@@ -214,7 +212,6 @@ fn compile_library(
 }
 
 /// Rules that `noir export` built into a game as a library.
-#[cfg(not(target_arch = "wasm32"))]
 pub struct Built {
     /// The file they're from, for its mistakes.
     pub file: &'static str,
@@ -225,12 +222,10 @@ pub struct Built {
 }
 
 /// The library of a world in an exported game.
-#[cfg(not(target_arch = "wasm32"))]
 struct Opened(library::Library);
 
 /// Runs event 0, 1 or 2 of an exported game: start, tick or late. Each world
 /// opens the library once. `registry` has everything the game's scenes use.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn play_built(
     built: &Built,
     registry: impl FnOnce() -> Result<Registry, String>,
@@ -240,11 +235,14 @@ pub fn play_built(
     let mut opened = match world.remove_resource::<Opened>() {
         Some(opened) => opened,
         None => {
-            let path = compiler::unpack(built.library)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let place = &compiler::unpack(built.library)?;
+            #[cfg(target_arch = "wasm32")]
+            let place = built.library;
             let texts: Vec<_> = built.texts.iter().map(|t| t.to_string()).collect();
             let registry = registry()?;
             let library =
-                library::Library::open(&path, built.file, &texts, &registry, world, true)?;
+                library::Library::open(place, built.file, &texts, &registry, world, true)?;
             Opened(library)
         }
     };
@@ -254,16 +252,27 @@ pub fn play_built(
     done
 }
 
+/// What a game with built-in rules is for.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, PartialEq)]
+pub enum BuiltFor {
+    /// The system and processor that this runs on.
+    ThisComputer,
+    /// Phones and the emulator.
+    Android,
+    /// A page.
+    Web,
+}
+
 /// The rules that `world` plays by, for building into a game: a Rust module as
 /// [`compile`] gives, and the libraries that it looks for in the game's crate,
-/// each with the name of its file. The game is for this computer, or for
-/// Android. Nothing if Noira's own compiler doesn't run the rules, or can't
-/// make libraries that Android loads yet.
+/// each with the name of its file. Nothing if Noira's own compiler doesn't run
+/// the rules, or can't make libraries that Android loads yet.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::type_complexity)]
 pub fn built(
     world: &World,
-    android: bool,
+    to: BuiltFor,
 ) -> Result<Option<(String, Vec<(String, Vec<u8>)>)>, String> {
     let Some(p) = world.resource::<Program>() else {
         return Ok(None);
@@ -272,20 +281,25 @@ pub fn built(
         return Ok(None);
     };
     let mut files = vec![];
-    if android {
-        // The names that Rust has for the processors of phones and of the emulator.
-        for (arch, system) in [("aarch64", "linux-arm"), ("x86_64", "linux")] {
-            let bytes = compiler::build_for(compiler, parts, system)?;
-            // Before 0.1.7 they had no section headers, which Android wants.
-            if bytes[60..62] == [0, 0] {
-                return Ok(None);
-            }
-            files.push((arch, bytes));
+    // The names that Rust has for the processors.
+    let systems: &[_] = match to {
+        BuiltFor::ThisComputer => {
+            let bytes = std::fs::read(library.path())
+                .map_err(|e| format!("cannot read `{}`: {e}.", library.path().display()))?;
+            files.push((std::env::consts::ARCH, bytes));
+            &[]
         }
-    } else {
-        let bytes = std::fs::read(library.path())
-            .map_err(|e| format!("cannot read `{}`: {e}.", library.path().display()))?;
-        files.push((std::env::consts::ARCH, bytes));
+        // Phones, and the emulator.
+        BuiltFor::Android => &[("aarch64", "linux-arm"), ("x86_64", "linux")],
+        BuiltFor::Web => &[("wasm32", "web")],
+    };
+    for (arch, system) in systems {
+        let bytes = compiler::build_for(compiler, parts, system)?;
+        // Before 0.1.7 they had no section headers, which Android wants.
+        if to == BuiltFor::Android && bytes[60..62] == [0, 0] {
+            return Ok(None);
+        }
+        files.push((arch, bytes));
     }
     let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
     let body = module::built(&p.file, &compiler::texts(&parts.source), &systems);
@@ -309,7 +323,7 @@ pub fn compile(world: &World) -> Result<String, String> {
         .ok_or_else(|| format!("this game has no {}.", FILE))?;
     let rules = p.rules.as_ref().map_err(|e| {
         format!(
-            "{e}\nThe rules have no mistakes for Noira's own compiler. But this export still goes through Rust, which doesn't know everything that is new in Noira."
+            "{e}\nThe rules have no mistakes for Noira's own compiler. But this export goes through Rust, which doesn't know everything that is new in Noira."
         )
     })?;
     let body = noira::compile_module(rules, &p.file).map_err(|e| format!("{}:{e}", p.file))?;

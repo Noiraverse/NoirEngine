@@ -1,0 +1,65 @@
+# Exports the games in Noira for the web, plays each in Chrome, and checks
+# that it reaches the same state as on the desktop. It is separate from CI
+# because only few changes can break it.
+name: Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/noir_player/**
+      - crates/noir_rules/**
+      - .github/workflows/web.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: web
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  chrome:
+    name: games in Noira in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+
+      - name: Linux packages (sound, gamepad)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+
+      # Noira 0.1.0 can build libraries for the web, so the download has everything.
+      - name: Release build and wasm-bindgen
+        run: |
+          version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          wasm-bindgen --version | grep -F "$version" || cargo install --locked --force wasm-bindgen-cli --version "$version"
+          cargo build --release -q -p noir_cli
+
+      - name: Play the games
+        run: |
+          NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web.json
+          # Each export has its rules as a library, and not through Rust.
+          test "$(ls target/player/*/rules-wasm32.library | wc -l)" = 3
+        env:
+          NOIRA_COMPILER: download

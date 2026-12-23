@@ -20,11 +20,11 @@ noir_core = { path = "../noir_core" }
 noir_audio = { path = "../noir_audio" }
 noir_physics = { path = "../noir_physics" }
 noir_render = { path = "../noir_render" }
+noir_rules = { path = "../noir_rules" }
 web-time = "1.1"
 winit = "0.30"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-noir_rules = { path = "../noir_rules" }
 pollster = "1.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -43,15 +43,21 @@ target/release/noir exam --only scenes.noira
 NOIRA_COMPILER=/path/to/noira target/release/noir exam --only scenes.noira
 ```
 
-Games for Android get two libraries, one for phones and one for the x86_64 emulator. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust, as games for the web always are. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
+Games for Android get two libraries, one for phones and one for the x86_64 emulator. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
 
 ```sh
 NOIR_ANDROID=noira target/release/noir exam --only platform.android
 ```
 
+Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays the three example games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
+
+```sh
+NOIR_WEB=noira target/release/noir exam --only platform.web
+```
+
 The compiler that builds the rules also checks them. Before 0.1.11 it can't tell NoirEngine which components a game declares, so the `noira` crate reads those, and stops at anything in the file that is newer than the crate.
 
-A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full.
+A library gets 256 MB of memory for the lists and texts that its rules make, and says so when that is full. In a browser that doesn't allow this much, it gets less, but at least 32 MB.
 
 A library says which Noira made it, and NoirEngine refuses those from before 0.1.0. In them, a `near` loop could miss something that moved during the loop.
 

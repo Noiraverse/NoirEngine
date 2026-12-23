@@ -4,8 +4,8 @@
 //! never calls anything here. After a mistake nothing goes back, so the event leaves no trace.
 
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::mem::offset_of;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -20,28 +20,35 @@ use noira::Event;
 
 use crate::system;
 
-type Call = extern "C" fn(*mut Table) -> i64;
-
-/// What `inside.noira` says is in the table.
+/// What `inside.na` says is in the table. Noira's addresses have 64 bits everywhere, also on the web.
 #[repr(C)]
 #[derive(Default)]
-struct Table {
-    memory: usize,
-    memory_end: usize,
-    stack: usize,
+pub(crate) struct Table {
+    memory: u64,
+    memory_end: u64,
+    stack: u64,
     frame: i64,
     random: u64,
-    message: usize,
-    lists: usize,
-    about: usize,
+    pub(crate) message: u64,
+    lists: u64,
+    about: u64,
 }
 
 /// A list of Noira's. `at` is where its items are.
 #[repr(C)]
 struct List {
-    count: usize,
-    room: usize,
-    at: usize,
+    count: u64,
+    room: u64,
+    at: u64,
+}
+impl List {
+    fn new(count: usize, room: usize, at: usize) -> List {
+        List {
+            count: count as u64,
+            room: room as u64,
+            at: at as u64,
+        }
+    }
 }
 
 /// Memory that is lent to the library, with room for more than is in it.
@@ -59,26 +66,24 @@ impl<T: Copy + Default> Lent<T> {
     }
     fn lend(&mut self, list: *mut List, count: usize) {
         // SAFETY: `list` is one of the lists that the library named, which stay where they are.
-        unsafe {
-            *list = List {
-                count,
-                room: self.items.len(),
-                at: self.items.as_mut_ptr() as usize,
-            }
-        }
+        unsafe { *list = List::new(count, self.items.len(), self.items.as_mut_ptr() as usize) }
     }
 }
 
 /// What the library has in a list now.
 fn items<'a, T>(list: *const List) -> &'a mut [T] {
     // SAFETY: the library keeps its lists right, and nobody else uses this one while the engine reads it.
-    unsafe { std::slice::from_raw_parts_mut((*list).at as *mut T, (*list).count) }
+    unsafe { std::slice::from_raw_parts_mut((*list).at as usize as *mut T, (*list).count as usize) }
 }
 
 /// The bytes of a text of Noira's.
-fn text_at(at: usize) -> String {
+fn text_at(at: u64) -> String {
+    let at = at as usize;
     // SAFETY: a text is its length and then its bytes.
-    let bytes = unsafe { std::slice::from_raw_parts((at + 8) as *const u8, *(at as *const usize)) };
+    let bytes = unsafe {
+        let count = *(at as *const u64) as usize;
+        std::slice::from_raw_parts((at + 8) as *const u8, count)
+    };
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -86,7 +91,7 @@ fn text_at(at: usize) -> String {
 #[derive(Default)]
 struct Texts(Vec<Box<[u64]>>);
 impl Texts {
-    fn add(&mut self, text: &str) -> usize {
+    fn add(&mut self, text: &str) -> u64 {
         let mut words = vec![0u64; 1 + text.len().div_ceil(8)].into_boxed_slice();
         words[0] = text.len() as u64;
         // SAFETY: there is room for the bytes after the first word.
@@ -98,7 +103,7 @@ impl Texts {
             )
         }
         self.0.push(words);
-        self.0.last().unwrap().as_ptr() as usize
+        self.0.last().unwrap().as_ptr() as usize as u64
     }
 }
 
@@ -266,16 +271,17 @@ impl Change {
 }
 
 pub(crate) struct Library {
-    handle: *mut c_void,
+    handle: system::Handle,
     /// Its file. The folder is the library's own and goes away with it.
+    #[cfg(not(target_arch = "wasm32"))]
     path: PathBuf,
     /// What messages call the game's file.
     file: String,
-    calls: [Call; 3],
+    calls: [system::Call; 3],
     /// Which events have rules.
     events: [bool; 3],
     table: Box<Table>,
-    _memory: Vec<u64>,
+    memory: system::Memory,
     _stack: Vec<u64>,
     fixed: [*mut List; 7],
     /// What the rules did to components that only the engine knows.
@@ -420,8 +426,10 @@ fn understood(about: &str) -> Result<(), String> {
 impl Drop for Library {
     /// Everything that the engine got from the library was copied, so nobody misses it. Its memory goes back with it.
     fn drop(&mut self) {
-        system::close(self.handle);
+        system::close(&mut self.handle);
+        self.memory.give_back(self.table.memory);
         // Windows keeps a file for as long as it is in use.
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(folder) = self.path.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
@@ -429,35 +437,28 @@ impl Drop for Library {
 }
 
 impl Library {
-    /// Opens the library `path`, made from the rules in `file`. `texts` are
+    /// Opens the library `path`, or its bytes on the web, made from the rules in `file`. `texts` are
     /// those in the rules, and `world` has the components that `registry`
     /// declares. With `finished`, the rules work right in the engine's
     /// columns, and an event that fails can't be taken back.
     pub(crate) fn open(
-        path: &Path,
+        path: system::Place,
         file: &str,
         texts: &[String],
         registry: &Registry,
         world: &World,
         finished: bool,
     ) -> Result<Library, String> {
-        let handle = system::open(path)?;
+        let mut handle = system::open(path)?;
         // An open file can lose its name everywhere but on Windows. So nothing
         // is left of it when the game is killed, as Android does to its apps.
-        if finished
-            && cfg!(unix)
-            && let Some(folder) = path.parent()
-        {
+        #[cfg(unix)]
+        if finished && let Some(folder) = path.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
-        let call = |name: &str| {
-            let at = system::find(handle, name);
-            assert!(!at.is_null(), "a library from Noira has {name}");
-            // SAFETY: Noira makes these functions with this shape.
-            unsafe { std::mem::transmute::<*mut c_void, Call>(at) }
-        };
-        // Memory from the system is 0, and only takes room once it is used.
-        let mut memory = vec![0u64; (256 << 20) / 8];
+        let [open, calls @ ..] =
+            ["open", "start", "tick", "late"].map(|name| system::find(&handle, name));
+        let memory = system::Memory::new()?;
         // Windows wants to know about every stack, so the usual one has to do there.
         let mut stack = if cfg!(unix) {
             vec![0u64; (1 << 30) / 8]
@@ -465,30 +466,30 @@ impl Library {
             vec![]
         };
         let mut table = Box::new(Table::default());
-        table.memory = memory.as_mut_ptr() as usize;
-        table.memory_end = table.memory + memory.len() * 8;
+        (table.memory, table.memory_end) = memory.span();
         if !stack.is_empty() {
-            table.stack = (stack.as_mut_ptr() as usize + stack.len() * 8) & !15;
+            table.stack = (stack.as_mut_ptr() as usize + stack.len() * 8) as u64 & !15;
         }
-        let code = call("rules_open")(&mut *table);
+        let code = system::call(&open, &mut table);
         assert_eq!(code, 0, "opening runs no rules, so nothing can fail");
         let about = text_at(table.about);
         // Its first line says which Noira made it.
         let (made_by, about) = about.split_once('\n').unwrap_or((&about, ""));
         if let Err(e) = new_enough(made_by).and_then(|()| understood(about)) {
-            system::close(handle);
+            system::close(&mut handle);
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(folder) = path.parent() {
                 let _ = std::fs::remove_dir_all(folder);
             }
             return Err(e);
         }
         let mut lists = {
-            let mut at = table.lists as *const *mut List;
+            let mut at = table.lists as usize as *const u64;
             std::iter::from_fn(move || {
                 // SAFETY: there is an address for every list that `about` says there is.
                 let list = unsafe { *at };
                 at = unsafe { at.add(1) };
-                Some(list)
+                Some(list as usize as *mut List)
             })
         };
         let fixed = std::array::from_fn(|_| lists.next().unwrap());
@@ -612,12 +613,13 @@ impl Library {
         };
         Ok(Library {
             handle,
+            #[cfg(not(target_arch = "wasm32"))]
             path: path.into(),
             file: file.into(),
-            calls: [call("rules_start"), call("rules_tick"), call("rules_late")],
+            calls,
             events,
             table,
-            _memory: memory,
+            memory,
             _stack: stack,
             fixed,
             changes: lists.next().unwrap(),
@@ -633,6 +635,7 @@ impl Library {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -681,11 +684,7 @@ impl Library {
         self.free.lend(free, slots.free.len());
         // SAFETY: as in `Lent::lend`, and all of these stay until the event is over.
         let lend = |list: *mut List, of: &mut Vec<u64>| unsafe {
-            *list = List {
-                count: of.len(),
-                room: of.len(),
-                at: of.as_mut_ptr() as usize,
-            };
+            *list = List::new(of.len(), of.len(), of.as_mut_ptr() as usize);
         };
         lend(named, &mut self.named);
         for part in &mut self.parts {
@@ -791,7 +790,7 @@ impl Library {
                                                     text.split_whitespace().map(String::from),
                                                 );
                                             }
-                                            texts.add(text) as u64
+                                            texts.add(text)
                                         } else {
                                             color_in(*at.cast())
                                         }
@@ -837,9 +836,7 @@ impl Library {
                         }
                         (Items::Ints(to), Column::Text(from)) => {
                             to.fit(count);
-                            each_bit(has, count, |row| {
-                                to.items[row] = texts.add(&from[row]) as u64
-                            });
+                            each_bit(has, count, |row| to.items[row] = texts.add(&from[row]));
                         }
                         _ => unreachable!("the types are the same on both sides"),
                     }
@@ -857,9 +854,7 @@ impl Library {
                             (Items::Numbers(to), FieldData::Whole(n)) => to.items[row] = n as f32,
                             (Items::Numbers(to), FieldData::Amount(n)) => to.items[row] = n.into(),
                             (Items::Bools(to), FieldData::Bool(b)) => to.items[row] = b,
-                            (Items::Ints(to), FieldData::Text(t)) => {
-                                to.items[row] = texts.add(&t) as u64
-                            }
+                            (Items::Ints(to), FieldData::Text(t)) => to.items[row] = texts.add(&t),
                             (Items::Ints(to), FieldData::Color(c)) => to.items[row] = color_in(c),
                             (Items::Ints(to), FieldData::Target(t)) => {
                                 to.items[row] = t.map_or(0, Entity::id)
@@ -882,11 +877,7 @@ impl Library {
                 }
                 // SAFETY: as in `Lent::lend`.
                 unsafe {
-                    *field.list = List {
-                        count,
-                        room: from.capacity(),
-                        at: from.as_mut_ptr() as usize,
-                    }
+                    *field.list = List::new(count, from.capacity(), from.as_mut_ptr() as usize)
                 }
             } else {
                 match &mut field.items {
@@ -904,12 +895,12 @@ impl Library {
             down = known
                 .iter()
                 .filter(|a| input.held(a))
-                .map(|a| texts.add(a) as u64)
+                .map(|a| texts.add(a))
                 .collect();
             new = known
                 .iter()
                 .filter(|a| input.pressed(a))
-                .map(|a| texts.add(a) as u64)
+                .map(|a| texts.add(a))
                 .collect();
         }
         lend(held, &mut down);
@@ -919,7 +910,7 @@ impl Library {
         self.table.random = state;
         self.table.message = 0;
 
-        let code = self.calls[event](&mut *self.table);
+        let code = system::call(&self.calls[event], &mut self.table);
 
         let changes = if code == 0 { self.changes() } else { vec![] };
         // The engine finds a thing by its slot, so those have to be there for this.
@@ -940,7 +931,7 @@ impl Library {
             tried
         };
         // A sound that played before a mistake can't be taken back, also not with the live rules.
-        for (sound, volume) in items::<usize>(sounds).iter().zip(items::<f32>(volumes)) {
+        for (sound, volume) in items::<u64>(sounds).iter().zip(items::<f32>(volumes)) {
             noir_core::audio::play(world, &text_at(*sound), *volume, 0.0);
         }
         for part in &mut self.parts {
@@ -971,7 +962,7 @@ impl Library {
             let [what, thing, bits, line, col] = *part else {
                 unreachable!("they come in fives")
             };
-            let what = text_at(what as usize);
+            let what = text_at(what);
             let (component, field) = what.split_once(' ').unwrap_or((&what, ""));
             let home = self
                 .parts
@@ -1003,7 +994,7 @@ impl Library {
                 FieldData::Whole(_) => FieldData::Whole(number as u32),
                 FieldData::Amount(_) => FieldData::Amount(number.into()),
                 FieldData::Bool(_) => FieldData::Bool(bits != 0),
-                FieldData::Text(_) => FieldData::Text(text_at(bits as usize).into()),
+                FieldData::Text(_) => FieldData::Text(text_at(bits).into()),
                 FieldData::Color(_) => FieldData::Color((bits as u32).to_be_bytes()),
                 FieldData::Target(_) => FieldData::Target(Entity::from_id(bits)),
             };
@@ -1212,7 +1203,7 @@ impl Library {
                             let from: &[u64] = items(list);
                             each(&has, &mut |row| {
                                 let to = unsafe { &mut *to.add(row * step + at).cast::<String>() };
-                                *to = text_at(from[row] as usize);
+                                *to = text_at(from[row]);
                             });
                         }
                     }
@@ -1243,9 +1234,7 @@ impl Library {
                     }
                     Column::Text(to) => {
                         let from: &[u64] = items(list);
-                        each(has, &mut |row| {
-                            to[row] = Rc::from(text_at(from[row] as usize))
-                        });
+                        each(has, &mut |row| to[row] = Rc::from(text_at(from[row])));
                     }
                 },
                 _ => {}

@@ -1291,19 +1291,19 @@ pub fn play_built(built: &Built, world: &mut noir_core::World, event: usize) -> 
 }
 
 /// The rules in `game`'s Noira file as a Rust module, or nothing if it has
-/// none. A game for this computer or Android can also have them as libraries,
-/// which then go into `dir`.
+/// none. If Noira's own compiler runs them, they are libraries, which go into
+/// `dir`.
 fn compiled_rules(game: &Path, dir: &Path, to: ExportTo) -> std::io::Result<String> {
     if noir_rules::find(game).is_empty() {
         return Ok(String::new());
     }
     let rules = game::read_scene(game, 0).and_then(|(_, world)| {
         let built = match to {
-            ExportTo::Desktop => noir_rules::built(&world, false)?,
-            ExportTo::Android => noir_rules::built(&world, true)?,
-            ExportTo::Web => None,
+            ExportTo::Desktop => noir_rules::BuiltFor::ThisComputer,
+            ExportTo::Android => noir_rules::BuiltFor::Android,
+            ExportTo::Web => noir_rules::BuiltFor::Web,
         };
-        let Some((module, libraries)) = built else {
+        let Some((module, libraries)) = noir_rules::built(&world, built)? else {
             return noir_rules::compile(&world);
         };
         fs::create_dir_all(dir)

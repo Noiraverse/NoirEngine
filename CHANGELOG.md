@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.191
+
+- With `NOIRA_COMPILER` set, `noir export --web` puts rules built by Noira's own compiler into the page. So games for the web can use `touching` too, with Noira 0.1.11 or later. 648 test games play the same as on the desktop, or stop with the same mistake. The largest of them takes about 1.4 ms a frame instead of 2.2, and three smaller ones take about as long as before. Without `NOIRA_COMPILER`, nothing changes.
+- GitHub plays three games in Chrome after each change to this part.
+
 ## v0.0.190
 
 - With `NOIRA_COMPILER` set to Noira 0.1.11 or later, games can use everything that is new in Noira, such as `touching`. Noira's own compiler now checks the rules by itself, where the `noira` crate used to refuse what it doesn't know. It also lists every mistake at once in more cases. Games for the web can't use the new parts yet, and `noir export --web` says so.

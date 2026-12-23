@@ -5258,6 +5258,8 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
             "--enable-logging=stderr",
             "--v=0",
             "--window-size=640,360",
+            // Without a graphics card, Chrome only draws WebGL if it's told to.
+            "--enable-unsafe-swiftshader",
             &format!("--user-data-dir={}", profile.display()),
             url,
         ])
@@ -5309,6 +5311,20 @@ fn native_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)
         games.push((dir, hash));
     }
     Ok(games)
+}
+
+/// The same for the example games in Noira, which `noir` plays itself.
+fn noira_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)>, String> {
+    let noir = std::env::current_exe().map_err(|e| e.to_string())?;
+    let examples = ctx.games.parent().unwrap_or(Path::new("")).join("examples");
+    let examples = std::path::absolute(examples).map_err(|e| e.to_string())?;
+    NOIRA_GAMES
+        .iter()
+        .map(|(name, _)| examples.join(name))
+        .map(|dir| {
+            native_hash(&noir, &dir, &["--scene", "main.scene"], frames).map(|hash| (dir, hash))
+        })
+        .collect()
 }
 
 /// The hash after `frames` of the game in `dir`, which `exe` plays with the
@@ -5586,19 +5602,7 @@ fn android_run(ctx: &Ctx) -> Outcome {
         true => Ok(vec![]),
         false => native_hashes(ctx, FRAMES),
     };
-    let noira = || {
-        let noir = std::env::current_exe().map_err(|e| e.to_string())?;
-        let examples = ctx.games.parent().unwrap_or(Path::new("")).join("examples");
-        let examples = std::path::absolute(examples).map_err(|e| e.to_string())?;
-        NOIRA_GAMES
-            .iter()
-            .map(|(name, _)| examples.join(name))
-            .map(|dir| {
-                native_hash(&noir, &dir, &["--scene", "main.scene"], FRAMES).map(|hash| (dir, hash))
-            })
-            .collect::<Result<Vec<_>, String>>()
-    };
-    let games = match games.and_then(|g| Ok([g, noira()?].concat())) {
+    let games = match games.and_then(|g| Ok([g, noira_hashes(ctx, FRAMES)?].concat())) {
         Ok(g) => g,
         Err(e) => return fail("", e),
     };
@@ -5750,10 +5754,14 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
     let Some(browser) = find_browser() else {
         return fail("", "no Edge or Chrome found to run the web build in.");
     };
-    let build = Command::new("sh")
-        .arg(root.join("tools/build-web.sh"))
-        .output();
-    match build {
+    // With NOIR_WEB=noira, only the games in Noira.
+    let only_noira = std::env::var("NOIR_WEB").is_ok_and(|v| v == "noira");
+    let build = (!only_noira).then(|| {
+        Command::new("sh")
+            .arg(root.join("tools/build-web.sh"))
+            .output()
+    });
+    match build.unwrap_or_else(|| Command::new("wasm-bindgen").arg("--version").output()) {
         Ok(o) if o.status.success() => {}
         Ok(o) => {
             let err = String::from_utf8_lossy(&o.stderr);
@@ -5766,7 +5774,9 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
         Err(e) => {
             return fail(
                 "",
-                format!("cannot run tools/build-web.sh: {e}. It needs sh (Git Bash on Windows)."),
+                format!(
+                    "cannot build for the web: {e}. It needs sh (Git Bash on Windows) and wasm-bindgen-cli."
+                ),
             );
         }
     }
@@ -5782,10 +5792,19 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
         "web/index.html?".to_string(),
         sample::run(42, FRAMES).state_hash(),
     )];
-    let games = match native_hashes(ctx, FRAMES) {
-        Ok(g) => g,
+    let mut games = vec![];
+    if only_noira {
+        runs.clear();
+    } else {
+        match native_hashes(ctx, FRAMES) {
+            Ok(g) => games = g,
+            Err(e) => return fail("", e),
+        }
+    }
+    match noira_hashes(ctx, FRAMES) {
+        Ok(g) => games.extend(g),
         Err(e) => return fail("", e),
-    };
+    }
     // Each game exports with its own code into target/exam/web/NAME.
     for (dir, hash) in games {
         let name = dir_name(&dir);

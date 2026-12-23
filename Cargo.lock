@@ -1499,10 +1499,12 @@ dependencies = [
 name = "noir_rules"
 version = "0.0.1"
 dependencies = [
+ "js-sys",
  "noir_core",
  "noir_physics",
  "noira",
  "sha2",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -381,12 +381,10 @@ fn registry() -> Result<scene::Registry, String> {
     Ok(registry)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use noir_rules::Built;
 
 /// Runs one part of a frame of rules that `noir export` built into this game.
-#[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub fn play_built(built: &Built, world: &mut World, event: usize) -> Result<(), String> {
     noir_rules::play_built(built, registry, world, event)
