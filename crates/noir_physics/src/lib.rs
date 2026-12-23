@@ -818,6 +818,7 @@ pub fn scene_schedule_starting(
 ) -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
     s.add_system("input", noir_core::input::update);
+    s.add_system("aim", noir_core::aim::aim);
     for (name, f) in first {
         s.add_system(name, *f);
     }

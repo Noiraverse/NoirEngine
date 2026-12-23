@@ -31,6 +31,7 @@ macro_rules! gather {
     ($p:expr, $e:expr, $down:expr, $found:expr) => {
         if let Some(t) = $p.tracked.get($e) {
             let w = &$p.world;
+            let down: f32 = $down;
             for h in w.bodies[t.body].colliders().iter().copied() {
                 let who = |a, b| {
                     let other = w.colliders.get(if a == h { b } else { a })?;
@@ -48,7 +49,7 @@ macro_rules! gather {
                     for m in c.manifolds() {
                         if !m.data.solver_contacts.is_empty() {
                             let n = m.data.normal * way;
-                            $found.push((other, Some([n.x, n.y * $down])));
+                            $found.push((other, Some([n.x, n.y * down])));
                         }
                     }
                 }

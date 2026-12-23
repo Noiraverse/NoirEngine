@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.232
+
+- Rules can use the mouse and the sticks of a gamepad. `Pointer` on a thing says where the mouse is, and `over` whether it's on that thing's sprite. `Sticks` has both sticks. The new example `examples/aim` shows them.
+- In a browser and on Android, a mouse that rests stays at its place on the screen when the camera moves, as on the desktop. Before, a game got the old place in the world until the mouse moved again.
+
 ## v0.0.231
 
 - Rules can see what touches what. Add `Touches` to a thing with a `Body` and a `Collider`, and `coin.Touches.thing == hero` says who touches it. `below`, `above`, `left` and `right` say where something solid is, so a hero can jump only from the ground. It works in 2D and 3D, and with tilemaps.

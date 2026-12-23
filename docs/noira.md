@@ -153,6 +153,28 @@ on tick
 
 `friction=0` keeps the hero from sticking to walls. `fixed_rotation=true` keeps it upright.
 
+### The mouse and gamepad sticks
+
+`Pointer` on any thing says where the mouse is, and `Sticks` how far each stick of a gamepad is pushed, from -1 to 1:
+
+```
+on tick
+  ship.vx = ship.Sticks.left_x * 90
+  if pressed("shoot")
+    spawn
+      Position x=ship.Pointer.x y=ship.Pointer.y
+      Sprite w=4 h=4 color=#ffffff
+  for card in all Card
+    if card.Pointer.over and pressed("shoot")
+      destroy(card)
+```
+
+- `over` is true while the mouse is on the thing's own `Sprite`. So each card needs a `Pointer` of its own.
+- `seen` is false until the mouse has moved once. Until then `x` and `y` are 0.
+- For clicks, bind the button in the scene: `bind shoot MouseLeft PadRB`.
+
+`examples/aim` uses all of it.
+
 ### What touches what
 
 Give a thing with a `Body` and a `Collider` the component `Touches`, and rules can ask what it touches:
@@ -252,4 +274,4 @@ Two things differ from `noir run`:
 
 - `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
-- Rules can't switch levels, spawn prefabs, or use the mouse and sticks.
+- Rules can't switch levels or spawn prefabs.

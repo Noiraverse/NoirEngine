@@ -28,6 +28,17 @@ input.left_stick;       // [x, y], each -1 to 1 with y down; also right_stick
 
 To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` as a resource. The next key or mouse button they press becomes `jump`'s only key, comes off any other action, and doesn't act. Agents can send `{"cmd":"rebind","action":"jump","keys":["W","Up"]}`. Either way, every binding is saved to `bindings.txt` beside the scene, and loading the scene applies it. Saved lines for actions the scene no longer has are skipped.
 
+## The mouse and sticks as components
+
+`Pointer` and `Sticks` hold the same as fields, which is how [rules in Noira](noira.md) read them. Put them on any entity:
+
+| Component | Fields, filled in right after input |
+|---|---|
+| `Pointer` | `x`, `y`: where the mouse is in the world; `seen`: false until it has moved once; `over`: whether it's on this entity's `Sprite`, however that is turned |
+| `Sticks` | `left_x`, `left_y`, `right_x`, `right_y`: -1 to 1, with y down |
+
+The mouse keeps its place on the screen when the camera moves, so `x` and `y` change with the camera.
+
 ## Touch
 
 On a touch screen, a game gets controls made from its `bind` lines. Actions on W, A, S and D or the arrow keys become a pad at the bottom left, and the other actions become buttons at the bottom right. An action on `Space` or `Enter` is always a button. A touch anywhere else is the mouse, so menus and games played by clicking need no controls. On Android they show from the start. Elsewhere they appear at the first touch.

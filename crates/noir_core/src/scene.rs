@@ -881,6 +881,8 @@ impl Registry {
             .register::<crate::components::Lighting2d>()
             .register::<Text>()
             .register::<crate::input::Move>()
+            .register::<crate::aim::Pointer>()
+            .register::<crate::aim::Sticks>()
             .register::<crate::tilemap::Tilemap>()
             .register::<crate::components::Image>()
             .register::<crate::components::Animation>()

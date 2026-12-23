@@ -199,6 +199,10 @@ pub struct Game {
     title: String,
     /// The fingers on the screen.
     touches: Touches,
+    /// The mouse's last pixel and the size of the screen then.
+    mouse: Option<([f32; 2], [f32; 2])>,
+    /// The last `pointer:` action that was queued.
+    pointed: String,
 }
 
 impl Game {
@@ -214,6 +218,8 @@ impl Game {
             held: Vec::new(),
             title: scene::WindowSettings::default().title,
             touches: Touches::default(),
+            mouse: None,
+            pointed: String::new(),
         }
     }
 
@@ -257,6 +263,8 @@ impl Game {
             held: Vec::new(),
             title: s.window.title,
             touches,
+            mouse: None,
+            pointed: String::new(),
         })
     }
 
@@ -266,6 +274,7 @@ impl Game {
         if rules::error(&self.world).is_some() {
             return;
         }
+        self.point();
         self.world.set_actions(std::mem::take(&mut self.pending));
         self.schedule.run_frame(&mut self.world);
         if let Some(e) = rules::error(&self.world) {
@@ -320,10 +329,24 @@ impl Game {
     /// The mouse is at pixel `at` on a `size` screen. Only the last move
     /// before a step counts, as on the desktop.
     fn pointer(&mut self, at: [f32; 2], size: [f32; 2]) {
-        let Some((view, _)) = self.scene else { return };
-        let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
+        self.mouse = Some((at, size));
         self.pending.retain(|a| !a.starts_with("pointer:"));
-        self.pending.push(format!("pointer:{x:.2},{y:.2}"));
+        self.pointed.clear();
+        self.point();
+    }
+
+    /// Queues the mouse's place in the world if that is a new one. It is before each step, too,
+    /// because the camera may have moved.
+    fn point(&mut self) {
+        let (Some((view, _)), Some((at, size))) = (self.scene, self.mouse) else {
+            return;
+        };
+        let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
+        let now = format!("pointer:{x:.2},{y:.2}");
+        if now != self.pointed {
+            self.pending.push(now.clone());
+            self.pointed = now;
+        }
     }
 
     /// Finger `id` came down, slid or lifted at pixel `at` of a `size` screen.
@@ -816,6 +839,30 @@ mod tests {
         assert!(!g.quit());
         g.world.insert_resource(noir_core::input::Quit);
         assert!(g.quit());
+    }
+
+    #[test]
+    fn a_mouse_that_rests_goes_with_the_camera() {
+        let text = "noir-scene 1\nview 320 180\n[cam]\nCamera2d x=160 y=90\n[aim]\nPointer\n";
+        let mut g = Game::scene_with(text, 1, &[]).unwrap();
+        let at = |g: &Game| {
+            let e = scene::find(&g.world, "aim").unwrap();
+            let p = g.world.get::<noir_core::aim::Pointer>(e).unwrap();
+            [p.x, p.y]
+        };
+        g.pointer([100.0, 50.0], [320.0, 180.0]);
+        g.step();
+        assert_eq!(at(&g), [100.0, 50.0]);
+        let cam = scene::find(&g.world, "cam").unwrap();
+        g.world
+            .get_mut::<noir_core::components::Camera2d>(cam)
+            .unwrap()
+            .x = 200.0;
+        g.step();
+        assert_eq!(at(&g), [140.0, 50.0]);
+        assert!(g.pending.is_empty());
+        g.point();
+        assert!(g.pending.is_empty(), "it is there already");
     }
 
     #[test]

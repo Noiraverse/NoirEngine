@@ -1,0 +1,37 @@
+component Target
+component Shot
+
+on tick
+  # The right stick wins while it's pushed. Otherwise the ship looks at the mouse.
+  let dx = ship.Sticks.right_x
+  let dy = ship.Sticks.right_y
+  if hypot(dx, dy) < 0.3
+    dx = ship.Pointer.x - ship.x
+    dy = ship.Pointer.y - ship.y
+    if not ship.Pointer.seen
+      dx = 1
+      dy = 0
+  let far = max(hypot(dx, dy), 0.001)
+  ship.Angle.deg = atan2(dy, dx) * 180 / pi
+
+  if pressed("shoot")
+    spawn
+      Position x=ship.x y=ship.y
+      Velocity x=dx / far * 300 y=dy / far * 300
+      Sprite w=4 h=4 color=#ffffff
+      Shot
+
+  for target in all Target
+    target.color = #c46a4a
+    if target.Pointer.over
+      target.color = #ffb347
+
+  for shot in all Shot
+    for target in all Target
+      if shot and overlap(shot, target)
+        add(score, 1)
+        target.x = random(20, 300)
+        target.y = random(30, 160)
+        destroy(shot)
+    if shot and (shot.x < 0 or shot.x > 320 or shot.y < 0 or shot.y > 180)
+      destroy(shot)

@@ -37,6 +37,7 @@
 
 #![deny(missing_docs)]
 
+pub mod aim;
 mod amount;
 pub mod attach;
 pub mod audio;

@@ -1,0 +1,46 @@
+noir-scene 1
+# Aim: shoot the targets with the mouse or a gamepad.
+# Move the mouse or the right stick to aim. Click or press RB to shoot.
+# WASD, the arrow keys or the left stick move. Hover over a target to light it up.
+# Shows: Pointer and Sticks.
+window title=Aim
+view 320 180
+clear #12141f
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+bind shoot MouseLeft PadRB
+
+[ship]
+Position x=160 y=90
+Velocity
+Sprite w=16 h=6 color=#7fd1ae
+Angle
+Move speed=90
+Clamp min_x=10 max_x=310 min_y=10 max_y=170
+Pointer
+Sticks
+
+[target1]
+Position x=60 y=40
+Sprite w=16 h=16 color=#c46a4a
+Pointer
+Target
+
+[target2]
+Position x=260 y=50
+Sprite w=16 h=16 color=#c46a4a
+Pointer
+Target
+
+[target3]
+Position x=230 y=140
+Sprite w=16 h=16 color=#c46a4a
+Pointer
+Target
+
+[score]
+Position x=160 y=12
+Text text="HITS 0"
+Counter label="HITS "
