@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.194
+
+- With `NOIRA_COMPILER` set to Noira 0.1.19 or later, a game's `whole` fields count exactly from -2,147,483,648 to 2,147,483,647, also in the scene file. The engine's own whole fields, such as `wait` of `Again`, still can't go below 0. Recordings made before still play.
+- Don't export games for the web with a Noira from before 0.1.20. Their rules could skip things in the page, depending on what else was in its memory.
+
 ## v0.0.193
 
 - The [roadmap](docs/roadmap.md) says that the engine will move from Rust to Noira, one part at a time, where it said Rattle before. Rust stays until Noira can open windows and draw. The experiments in `rattle/` stay as they are.

@@ -20,8 +20,10 @@ pub enum FieldData {
     Number(f32),
     /// A number that counts exactly. Rules see it as a plain number.
     Amount(Amount),
-    /// A whole number, 0 or more.
+    /// A whole number, 0 or more, as the engine's own components have.
     Whole(u32),
+    /// A whole number that can be below 0, as a game's file declares.
+    Int(i32),
     /// True or false.
     Bool(bool),
     /// Text.
@@ -40,6 +42,7 @@ impl fmt::Debug for FieldData {
             FieldData::Number(v) => write!(f, "{v:?}"),
             FieldData::Amount(v) => write!(f, "{v:?}"),
             FieldData::Whole(v) => write!(f, "{v:?}"),
+            FieldData::Int(v) => write!(f, "{v:?}"),
             FieldData::Bool(v) => write!(f, "{v:?}"),
             FieldData::Text(v) => write!(f, "{v:?}"),
             FieldData::Color(v) => write!(f, "{v:?}"),
@@ -57,6 +60,7 @@ impl FieldData {
             FieldData::Number(v) => v.to_string(),
             FieldData::Amount(v) => v.to_string(),
             FieldData::Whole(v) => v.to_string(),
+            FieldData::Int(v) => v.to_string(),
             FieldData::Bool(v) => v.to_string(),
             FieldData::Text(v) => v.to_string(),
             FieldData::Color(v) => color_text(*v),
@@ -70,6 +74,7 @@ impl FieldData {
             FieldData::Number(_) => FieldData::Number(text.parse().ok()?),
             FieldData::Amount(_) => FieldData::Amount(text.parse::<f64>().ok()?.into()),
             FieldData::Whole(_) => FieldData::Whole(text.parse().ok()?),
+            FieldData::Int(_) => FieldData::Int(text.parse().ok()?),
             FieldData::Bool(_) => FieldData::Bool(text.parse().ok()?),
             FieldData::Text(_) => FieldData::Text(text.into()),
             FieldData::Color(_) => FieldData::Color(parse_color(text)?),
@@ -82,6 +87,7 @@ impl FieldData {
         match self {
             FieldData::Number(_) | FieldData::Amount(_) => "a number",
             FieldData::Whole(_) => "a whole number, 0 or more",
+            FieldData::Int(_) => "a whole number from -2147483648 to 2147483647",
             FieldData::Bool(_) => "true or false",
             FieldData::Text(_) => "text",
             FieldData::Color(_) => "a color",
@@ -151,6 +157,7 @@ pub fn intern(text: &str) -> &'static str {
 pub enum Column {
     Number(Vec<f32>),
     Whole(Vec<u32>),
+    Int(Vec<i32>),
     Bool(Vec<bool>),
     Text(Vec<Rc<str>>),
     Color(Vec<[u8; 4]>),
@@ -164,6 +171,7 @@ impl Column {
             // Only Rust components count exactly.
             FieldData::Number(_) | FieldData::Amount(_) => Column::Number(Vec::new()),
             FieldData::Whole(_) => Column::Whole(Vec::new()),
+            FieldData::Int(_) => Column::Int(Vec::new()),
             FieldData::Bool(_) => Column::Bool(Vec::new()),
             FieldData::Text(_) => Column::Text(Vec::new()),
             FieldData::Color(_) => Column::Color(Vec::new()),
@@ -175,6 +183,7 @@ impl Column {
         match self {
             Column::Number(v) => FieldData::Number(v[row]),
             Column::Whole(v) => FieldData::Whole(v[row]),
+            Column::Int(v) => FieldData::Int(v[row]),
             Column::Bool(v) => FieldData::Bool(v[row]),
             Column::Text(v) => FieldData::Text(v[row].clone()),
             Column::Color(v) => FieldData::Color(v[row]),
@@ -187,6 +196,7 @@ impl Column {
         match self {
             Column::Number(v) => v.resize(rows, 0.0),
             Column::Whole(v) => v.resize(rows, 0),
+            Column::Int(v) => v.resize(rows, 0),
             Column::Bool(v) => v.resize(rows, false),
             Column::Text(v) => v.resize(rows, "".into()),
             Column::Color(v) => v.resize(rows, [0; 4]),
@@ -204,6 +214,7 @@ impl Column {
             (Column::Number(v), FieldData::Number(x)) => put(v, row, x),
             (Column::Number(v), FieldData::Amount(x)) => put(v, row, x.into()),
             (Column::Whole(v), FieldData::Whole(x)) => put(v, row, x),
+            (Column::Int(v), FieldData::Int(x)) => put(v, row, x),
             (Column::Bool(v), FieldData::Bool(x)) => put(v, row, x),
             (Column::Text(v), FieldData::Text(x)) => put(v, row, x),
             (Column::Color(v), FieldData::Color(x)) => put(v, row, x),
@@ -374,6 +385,28 @@ Enemy speed=12.5 angry=true
 ";
 
     #[test]
+    fn a_whole_field_of_a_game_can_be_below_0() {
+        let mut r = Registry::new();
+        r.declare("Purse", vec![("coins", FieldData::Int(3))])
+            .unwrap();
+        let load =
+            |text: &str| crate::scene::load(&format!("noir-scene 1\n[a]\nPurse {text}\n"), &r, 0);
+        let s = load("coins=-2147483648").unwrap();
+        let coins = r
+            .by_name("Purse")
+            .unwrap()
+            .get(&s.world, s.world.entities()[0], "coins");
+        assert_eq!(coins, Some(FieldData::Int(i32::MIN)));
+        assert!(crate::scene::save(&s, &r).contains("Purse coins=-2147483648"));
+        assert!(load("coins=1.5").is_err() && load("coins=2147483648").is_err());
+        // Recordings from before games had this kind still play.
+        assert_eq!(
+            format!("{:?}", FieldData::Int(7)),
+            format!("{:?}", FieldData::Whole(7))
+        );
+    }
+
+    #[test]
     fn a_declared_component_loads_saves_and_prints_like_a_rust_one() {
         let reg = registry();
         let mut s = load(SCENE, &reg, 1).unwrap();
@@ -458,6 +491,7 @@ Enemy speed=12.5 angry=true
                     FieldData::Number(_) => FieldData::Number(0.5),
                     FieldData::Amount(_) => FieldData::Amount(16_777_217_u32.into()),
                     FieldData::Whole(_) => FieldData::Whole(3),
+                    FieldData::Int(_) => FieldData::Int(-3),
                     FieldData::Bool(b) => FieldData::Bool(!b),
                     FieldData::Color(_) => FieldData::Color([1, 2, 3, 4]),
                     FieldData::Text(_) => match (name, *field) {

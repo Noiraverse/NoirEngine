@@ -228,6 +228,7 @@ struct Shared {
 enum Items {
     Numbers(Lent<f32>),
     Bools(Lent<bool>),
+    Wholes(Lent<i32>),
     Ints(Lent<u64>),
 }
 
@@ -408,7 +409,7 @@ fn understood(about: &str) -> Result<(), String> {
                 "column",
                 _,
                 _,
-                "number" | "whole" | "bool" | "color" | "text",
+                "number" | "whole" | "int" | "bool" | "color" | "text",
                 _,
             ] => None,
             // A target has the name of a component, which starts with a capital.
@@ -574,6 +575,7 @@ impl Library {
                     let items = match words[3] {
                         "number" | "whole" => Items::Numbers(Lent::default()),
                         "bool" => Items::Bools(Lent::default()),
+                        "int" => Items::Wholes(Lent::default()),
                         _ => Items::Ints(Lent::default()),
                     };
                     let does = |c| words[4].contains(c);
@@ -823,6 +825,16 @@ impl Library {
                             to.fit(count);
                             each_bit(has, count, |row| to.items[row] = from[row] as f32);
                         }
+                        // Before 0.1.19, Noira had these as plain numbers.
+                        (Items::Numbers(to), Column::Int(from)) => {
+                            to.fit(count);
+                            each_bit(has, count, |row| to.items[row] = from[row] as f32);
+                        }
+                        (Items::Wholes(to), Column::Int(from)) => {
+                            to.fit(count);
+                            let there = from.len().min(count);
+                            to.items[..there].copy_from_slice(&from[..there]);
+                        }
                         (Items::Bools(to), Column::Bool(from)) => {
                             to.fit(count);
                             let there = from.len().min(count);
@@ -851,6 +863,7 @@ impl Library {
                     match &mut field.items {
                         Items::Numbers(to) => to.fit(count),
                         Items::Bools(to) => to.fit(count),
+                        Items::Wholes(to) => to.fit(count),
                         Items::Ints(to) => to.fit(count),
                     }
                     for (e, value) in part.things.iter().zip(field.values.drain(..)) {
@@ -858,6 +871,7 @@ impl Library {
                         match (&mut field.items, value) {
                             (Items::Numbers(to), FieldData::Number(n)) => to.items[row] = n,
                             (Items::Numbers(to), FieldData::Whole(n)) => to.items[row] = n as f32,
+                            (Items::Numbers(to), FieldData::Int(n)) => to.items[row] = n as f32,
                             (Items::Numbers(to), FieldData::Amount(n)) => to.items[row] = n.into(),
                             (Items::Bools(to), FieldData::Bool(b)) => to.items[row] = b,
                             (Items::Ints(to), FieldData::Text(t)) => to.items[row] = texts.add(&t),
@@ -889,6 +903,7 @@ impl Library {
                 match &mut field.items {
                     Items::Numbers(to) => to.lend(field.list, count),
                     Items::Bools(to) => to.lend(field.list, count),
+                    Items::Wholes(to) => to.lend(field.list, count),
                     Items::Ints(to) => to.lend(field.list, count),
                 }
             }
@@ -998,6 +1013,7 @@ impl Library {
             let value = match like {
                 FieldData::Number(_) => FieldData::Number(number),
                 FieldData::Whole(_) => FieldData::Whole(number as u32),
+                FieldData::Int(_) => FieldData::Int(number as i32),
                 FieldData::Amount(_) => FieldData::Amount(number.into()),
                 FieldData::Bool(_) => FieldData::Bool(bits != 0),
                 FieldData::Text(_) => FieldData::Text(text_at(bits).into()),
@@ -1230,6 +1246,17 @@ impl Library {
                             }
                         });
                     }
+                    Column::Int(to) if matches!(field.items, Items::Wholes(_)) => {
+                        to[..count].copy_from_slice(items(list))
+                    }
+                    Column::Int(to) => {
+                        let from: &[f32] = items(list);
+                        each(has, &mut |row| {
+                            if to[row] as f32 != from[row] {
+                                to[row] = from[row] as i32;
+                            }
+                        });
+                    }
                     Column::Bool(to) => to[..count].copy_from_slice(items(list)),
                     Column::Target(to) => to[..count].copy_from_slice(items(list)),
                     Column::Color(to) => {
@@ -1259,6 +1286,7 @@ fn grow(column: &mut Column, rows: usize) {
     match column {
         Column::Number(v) => v.resize(rows.max(v.len()), 0.0),
         Column::Whole(v) => v.resize(rows.max(v.len()), 0),
+        Column::Int(v) => v.resize(rows.max(v.len()), 0),
         Column::Bool(v) => v.resize(rows.max(v.len()), false),
         Column::Text(v) => v.resize(rows.max(v.len()), "".into()),
         Column::Color(v) => v.resize(rows.max(v.len()), [0; 4]),

@@ -187,7 +187,7 @@ fn read_declared(said: &str) -> Vec<Declared> {
         let bits = || value.parse::<u32>().unwrap_or(0);
         let default = match kind {
             "number" => FieldData::Number(f32::from_bits(bits())),
-            "whole" => FieldData::Whole(bits()),
+            "whole" => FieldData::Int(value.parse().unwrap_or(0)),
             "bool" => FieldData::Bool(value == "true"),
             "text" => FieldData::Text(value.into()),
             "color" => FieldData::Color(bits().to_be_bytes()),
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn what_a_game_declares_is_read() {
-        let said = "component Rock\nfield speed number 1069547520\nfield hp whole 3\nfield name text Big rock: # 1\nfield none text \nfield on bool true\nfield tint color 4286578943\nfield aim target\ncomponent Empty\n";
+        let said = "component Rock\nfield speed number 1069547520\nfield hp whole 3\nfield debt whole -2147483648\nfield name text Big rock: # 1\nfield none text \nfield on bool true\nfield tint color 4286578943\nfield aim target\ncomponent Empty\n";
         let declared = read_declared(said);
         let texts: Vec<_> = declared[0]
             .1
@@ -261,7 +261,7 @@ mod tests {
             .collect();
         assert_eq!(
             texts.join(","),
-            "speed=1.5,hp=3,name=Big rock: # 1,none=,on=true,tint=#ff8000,aim="
+            "speed=1.5,hp=3,debt=-2147483648,name=Big rock: # 1,none=,on=true,tint=#ff8000,aim="
         );
         assert_eq!(declared[1], ("Empty".to_string(), vec![]));
     }

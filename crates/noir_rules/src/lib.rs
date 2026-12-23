@@ -123,7 +123,7 @@ type Declared = (String, Vec<(String, FieldData)>);
 fn declared_by_crate(file: &str, source: &str) -> Result<Vec<Declared>, String> {
     let default = |kind| match kind {
         FieldDefault::Number(n) => FieldData::Number(n),
-        FieldDefault::Whole(n) => FieldData::Whole(n),
+        FieldDefault::Whole(n) => FieldData::Int(n.min(i32::MAX as u32) as i32),
         FieldDefault::Bool(b) => FieldData::Bool(b),
         FieldDefault::Text(t) => FieldData::Text(t.into()),
         FieldDefault::Color(c) => FieldData::Color(c),
@@ -145,6 +145,7 @@ fn engine_components(registry: &Registry) -> String {
     let line = |(name, schema): (&str, Schema)| {
         let field = |(name, default): &(&str, FieldData)| match default {
             FieldData::Whole(n) => format!(" {name}:whole={n}"),
+            FieldData::Int(n) => format!(" {name}:whole={n}"),
             FieldData::Text(t) => {
                 let text = t.replace('\\', "\\\\").replace('"', "\\\"");
                 format!(" {name}=\"{text}\"")

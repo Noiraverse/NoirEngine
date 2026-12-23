@@ -169,11 +169,16 @@ impl<'a> Engine<'a> {
         let (name, default) = &self.components[component].schema[field];
         Ok(match (default, value) {
             // Noira has one kind of number and checks whole ones itself.
-            (FieldData::Whole(_), Value::Number(n)) => {
+            (FieldData::Whole(_) | FieldData::Int(_), Value::Number(n)) => {
                 if n < 0.0 || n.fract() != 0.0 || !n.is_finite() {
-                    return Err(format!("`{name}` must be {}, got {n}.", default.kind()));
+                    // To the crate, both kinds are the same.
+                    let kind = FieldData::Whole(0).kind();
+                    return Err(format!("`{name}` must be {kind}, got {n}."));
                 }
-                FieldData::Whole(n as u32)
+                match default {
+                    FieldData::Int(_) => FieldData::Int(n as i32),
+                    _ => FieldData::Whole(n as u32),
+                }
             }
             (FieldData::Number(_), Value::Number(n)) => FieldData::Number(n),
             (FieldData::Amount(_), Value::Number(n)) => FieldData::Amount(n.into()),
@@ -200,6 +205,7 @@ fn value(data: FieldData) -> Value {
         FieldData::Number(n) => Value::Number(n),
         FieldData::Amount(n) => Value::Number(n.into()),
         FieldData::Whole(n) => Value::Number(n as f32),
+        FieldData::Int(n) => Value::Number(n as f32),
         FieldData::Bool(b) => Value::Bool(b),
         FieldData::Text(t) => Value::Text(t),
         FieldData::Color(c) => Value::Color(c),

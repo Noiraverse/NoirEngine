@@ -101,6 +101,7 @@ fn value(v: &FieldData) -> String {
         FieldData::Number(n) => format!("F::Number(f32::from_bits({}))", n.to_bits()),
         FieldData::Amount(n) => format!("F::Amount({:?}_f64.into())", f64::from(*n)),
         FieldData::Whole(n) => format!("F::Whole({n})"),
+        FieldData::Int(n) => format!("F::Int({n})"),
         FieldData::Bool(b) => format!("F::Bool({b})"),
         FieldData::Text(t) => format!("F::Text({t:?}.into())"),
         FieldData::Color(c) => format!("F::Color({c:?})"),

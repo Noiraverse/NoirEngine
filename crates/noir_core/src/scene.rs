@@ -218,6 +218,29 @@ impl FieldValue for [u8; 4] {
     }
 }
 
+impl FieldValue for i32 {
+    fn data(&self) -> FieldData {
+        FieldData::Int(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Int(v) => Some(*v),
+            _ => None,
+        }
+    }
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        match f.take(key) {
+            None => Ok(default),
+            Some(v) => v
+                .parse()
+                .map_err(|_| format!("`{key}` must be {}, got `{v}`.", default.data().kind())),
+        }
+    }
+    fn write(&self) -> String {
+        self.to_string()
+    }
+}
+
 impl FieldValue for u32 {
     fn data(&self) -> FieldData {
         FieldData::Whole(*self)
@@ -917,6 +940,7 @@ impl Registry {
                         FieldData::Number(d) => FieldData::Number(f.f32(key, Some(*d))?),
                         FieldData::Amount(d) => FieldData::Amount(f.amount(key, *d)?),
                         FieldData::Whole(d) => FieldData::Whole(FieldValue::read(f, key, *d)?),
+                        FieldData::Int(d) => FieldData::Int(FieldValue::read(f, key, *d)?),
                         FieldData::Bool(d) => FieldData::Bool(f.bool(key, *d)?),
                         FieldData::Text(d) => FieldData::Text(f.text(key, Some(d))?.into()),
                         FieldData::Color(d) => FieldData::Color(f.color(key, Some(*d))?),
