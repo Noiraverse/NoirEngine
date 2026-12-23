@@ -164,7 +164,8 @@ impl Contacts {
     }
 }
 
-/// Gravity for [`step`]; insert it as a resource to change it.
+/// Gravity for [`step`]; insert it as a resource to change it. It wins over
+/// the scene's `gravity` line.
 #[derive(Debug, Clone, Copy)]
 pub struct Gravity(pub [f32; 2]);
 
@@ -403,7 +404,9 @@ pub fn step(world: &mut World) {
             joints: BTreeMap::new(),
         }
     });
-    let g = world.resource::<Gravity>().map_or(DEFAULT_GRAVITY, |g| g.0);
+    let line = world.resource::<noir_core::scene::SceneGravity>();
+    let code = world.resource::<Gravity>().map(|g| g.0);
+    let g = code.or(line.and_then(|g| g.0)).unwrap_or(DEFAULT_GRAVITY);
     let g = Vector::new(g[0], g[1]);
     if p.world.gravity != g {
         p.world.gravity = g;

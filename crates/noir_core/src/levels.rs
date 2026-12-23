@@ -231,7 +231,7 @@ fn switch(world: &mut World, files: &SceneFiles, file: &str) {
 /// the others to the first with a `Parent` and they come along. Each gets
 /// its id plus a number, such as `tank_12_0`, so many copies can live side by
 /// side, and links between them (`Parent of=tank`) follow the new ids. The
-/// file's own `view`, `clear` and `bind` lines don't count.
+/// file's own `view`, `clear`, `gravity` and `bind` lines don't count.
 pub fn spawn_prefab(world: &mut World, file: &str, x: f32, y: f32) -> Result<Entity, String> {
     spawn(world, file, |w, e| w.insert(e, Position { x, y }))
 }
@@ -269,6 +269,7 @@ fn spawn(
     }
     let view = world.resource::<ViewSize>().copied();
     let clear = world.resource::<scene::ClearColor>().copied();
+    let gravity = world.resource::<scene::SceneGravity>().copied();
     let live = std::mem::replace(world, World::new(0));
     let added = files.load(live, file).expect("the same text loaded before");
     let missing = added.check_parents(|_| false).err();
@@ -280,6 +281,10 @@ fn spawn(
     match clear {
         Some(c) => world.insert_resource(c),
         None => drop(world.remove_resource::<scene::ClearColor>()),
+    }
+    match gravity {
+        Some(g) => world.insert_resource(g),
+        None => drop(world.remove_resource::<scene::SceneGravity>()),
     }
     if let Some(e) = missing {
         for e in added.entities {
@@ -324,7 +329,7 @@ mod tests {
         ),
         (
             "levels/two.scene",
-            "noir-scene 1\nview 100 50\nclear #ff0000\nbind go H\n[hero]\nPosition x=99 y=99\n[tree]\ninclude tree.scene\n\
+            "noir-scene 1\nview 100 50\nclear #ff0000\ngravity 0 90\nbind go H\n[hero]\nPosition x=99 y=99\n[tree]\ninclude tree.scene\n\
              [hat]\nParent of=hero y=-4\n[map]\nPosition\nTilemap file=two.txt legend=\"=#ffffff\" solid==\n",
         ),
         (
@@ -334,7 +339,7 @@ mod tests {
         ("levels/two.txt", "..\n==\n"),
         (
             "tank.scene",
-            "noir-scene 1\nview 9 9\n[tank]\nPosition\nSprite w=8 h=8\n[turret]\nParent of=tank y=-6\n[eye]\nCamera2d target=turret\n",
+            "noir-scene 1\nview 9 9\ngravity 5 5\n[tank]\nPosition\nSprite w=8 h=8\n[turret]\nParent of=tank y=-6\n[eye]\nCamera2d target=turret\n",
         ),
         ("bad.scene", "noir-scene 1\n[a]\nPosition x=oops\n"),
         ("keys.scene", "noir-scene 1\nbind fly F\n[a]\nPosition\n"),
@@ -388,6 +393,8 @@ mod tests {
             w.resource::<scene::ClearColor>().unwrap().0,
             [255, 0, 0, 255]
         );
+        let gravity = w.resource::<scene::SceneGravity>().unwrap();
+        assert_eq!(gravity.0, Some([0.0, 90.0]));
         assert_eq!((w.frame(), w.seed(), w.rng.state()), (1, 3, rng));
         assert_eq!(
             w.query::<Name>()
@@ -441,6 +448,7 @@ mod tests {
             assert!(find(&w, &c.target).is_some(), "{}", c.target);
         }
         assert_eq!(w.resource::<ViewSize>().unwrap().0, [320.0, 180.0]);
+        assert_eq!(w.resource::<scene::SceneGravity>().unwrap().0, None);
         w.despawn(a);
         crate::attach::attach(&mut w);
         assert_eq!(w.query::<Parent>().len(), 1);

@@ -32,7 +32,7 @@ Position x=12 y=90
 Sprite w=4 h=28 color=#ffffff
 ```
 
-- Settings (`view`, `clear`, `window`, `bind`) come before the first `[id]`. `window title="Block Hop" w=1280 h=720 fullscreen=false vsync=true` sets the desktop window: its title, its size in pixels before display scaling (64 to 16384), borderless fullscreen, and whether frames wait for the display. Each field is optional; the defaults are "NoirEngine", 960 by 540, windowed, with vsync.
+- Settings (`view`, `clear`, `gravity`, `window`, `bind`) come before the first `[id]`. `gravity 0 0` turns off gravity for 2D bodies. `window title="Block Hop" w=1280 h=720 fullscreen=false vsync=true` sets the desktop window: its title, its size in pixels before display scaling (64 to 16384), borderless fullscreen, and whether frames wait for the display. Each field is optional; the defaults are "NoirEngine", 960 by 540, windowed, with vsync.
 - Each line under an id is one component: its name, then `key=value` fields. Fields you leave out take their default. Unknown components or fields are errors.
 - Entities spawn in file order, so the same file always gives the same state hash.
 - World y grows downward, and (0,0) is the top-left of the view.
@@ -87,7 +87,7 @@ An entity needs `Position`, `Body` and `Collider` to take part, and leaves the s
 7. `bounce` runs the arcade pieces below, then `attach` puts every [`Parent`](api-2d.md#attaching-entities)'s child in its place.
 8. The game's late systems, then `attach` again.
 
-Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. Insert a `noir_physics::Gravity([x, y])` resource to change it. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
+Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. A `gravity X Y` line at the top of the scene changes it, and a `noir_physics::Gravity([x, y])` resource in Rust wins over that line. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
 
 Sprites turn with their entity's `Angle`, so a spinning body's sprite spins with it.
 

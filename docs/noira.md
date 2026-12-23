@@ -52,6 +52,7 @@ on tick
 - `on start` runs once, `on tick` every frame before motion and physics, and `on late` after physics.
 - Rules can read and change any engine component. Fields have the names they have in a scene file, such as `crate.Body.kind = "fixed"`. `x y`, `vx vy` and `w h` belong to `Position`, `Velocity` and `Sprite`. For those fields of other components, write the component too, as in `crate.Transform.x`.
 - `component Enemy hp=3` declares a component of the game's own. The scene can then use it, and saves, replays and `query` include it.
+- To play without gravity, put `gravity 0 0` above the first `[id]` in the scene.
 - `play("coin", 0.4)` plays a sound at that volume.
 
 ## While you edit

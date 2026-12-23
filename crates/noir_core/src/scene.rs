@@ -1125,6 +1125,8 @@ pub struct Scene {
     pub view: [f32; 2],
     /// Background color, sRGB.
     pub clear: [u8; 4],
+    /// The `gravity` line, in world units per second squared, y down.
+    pub gravity: Option<[f32; 2]>,
     /// `bind` lines: each action and the keys that trigger it, in file order.
     pub binds: Vec<(String, Vec<String>)>,
     /// The `window` line: how the desktop window opens.
@@ -1185,6 +1187,11 @@ pub struct ViewSize(pub [f32; 2]);
 /// scene being played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClearColor(pub [u8; 4]);
+
+/// The running scene's `gravity` line, a resource that 2D physics reads.
+/// Without the line, physics uses its own default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneGravity(pub Option<[f32; 2]>);
 
 /// View size when a scene has no `view` line.
 pub const DEFAULT_VIEW: [f32; 2] = [320.0, 180.0];
@@ -1316,6 +1323,7 @@ fn load_inner(
         world,
         view: DEFAULT_VIEW,
         clear: DEFAULT_CLEAR,
+        gravity: None,
         binds: Vec::new(),
         window: WindowSettings::default(),
     };
@@ -1402,6 +1410,19 @@ fn load_inner(
                             err(format!("view height must be a positive number, got `{h}`."))
                         })?,
                     ];
+                }
+                ("gravity", [x, y]) => {
+                    let n = |s: &str| {
+                        s.parse::<f32>()
+                            .ok()
+                            .filter(|n| n.is_finite())
+                            .ok_or_else(|| {
+                                err(format!(
+                                    "gravity must be two numbers, across and down, got `{s}`."
+                                ))
+                            })
+                    };
+                    scene.gravity = Some([n(x)?, n(y)?]);
                 }
                 ("save", _) if !fresh => {
                     return Err(err(
@@ -1525,7 +1546,7 @@ fn load_inner(
                 }
                 _ => {
                     return Err(err(format!(
-                        "`{line}` is not a setting. Before the first `[id]`, use `view W H`, `clear #rrggbb`, `window title=... w=... h=...` or `bind ACTION KEY...`."
+                        "`{line}` is not a setting. Before the first `[id]`, use `view W H`, `clear #rrggbb`, `gravity X Y`, `window title=... w=... h=...` or `bind ACTION KEY...`."
                     )));
                 }
             }
@@ -1664,6 +1685,7 @@ fn load_inner(
     }
     scene.world.insert_resource(ViewSize(scene.view));
     scene.world.insert_resource(ClearColor(scene.clear));
+    scene.world.insert_resource(SceneGravity(scene.gravity));
     for (line, s, data) in states {
         (s.read)(&mut scene.world, data).map_err(|message| SceneError {
             line,
@@ -1692,7 +1714,8 @@ pub fn save_game(scene: &Scene, registry: &Registry) -> String {
     // A game that changed levels shows the new one's view and background.
     let view = w.resource::<ViewSize>().map_or(scene.view, |v| v.0);
     let clear = w.resource::<ClearColor>().map_or(scene.clear, |c| c.0);
-    let mut out = save_head(scene, view, clear);
+    let gravity = w.resource::<SceneGravity>().map_or(scene.gravity, |g| g.0);
+    let mut out = save_head(scene, view, clear, gravity);
     out += &format!(
         "save frame={} seed={} rng={state},{inc} slots={} free={}\n",
         w.frame(),
@@ -1725,13 +1748,16 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn save_head(scene: &Scene, view: [f32; 2], clear: [u8; 4]) -> String {
+fn save_head(scene: &Scene, view: [f32; 2], clear: [u8; 4], gravity: Option<[f32; 2]>) -> String {
     let mut out = format!(
         "{HEADER}\nview {} {}\nclear {}\n",
         view[0],
         view[1],
         color_text(clear)
     );
+    if let Some([x, y]) = gravity {
+        out += &format!("gravity {x} {y}\n");
+    }
     let w = &scene.window;
     if *w != WindowSettings::default() {
         out += &format!(
@@ -1767,7 +1793,7 @@ fn entity_lines(world: &World, e: Entity, registry: &Registry) -> String {
 /// the result gives the same world, as long as names are scene ids used once
 /// and numbers are finite, as in any scene file. [`save_game`] takes any world.
 pub fn save(scene: &Scene, registry: &Registry) -> String {
-    let mut out = save_head(scene, scene.view, scene.clear);
+    let mut out = save_head(scene, scene.view, scene.clear, scene.gravity);
     for e in scene.world.entities() {
         let Some(Name(id)) = scene.world.get::<Name>(e) else {
             continue;

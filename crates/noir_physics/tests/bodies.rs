@@ -32,6 +32,41 @@ fn reload(s: &Scene) -> Result<Scene, String> {
 const BRICK: &str = "[ball]\nPosition x=0 y=0\nVelocity y=-100\nBody fixed_rotation=true\nCollider shape=ball r=3 restitution=1 friction=0\nBouncer speed=100\n[brick]\nPosition x=0 y=-40\nBody kind=fixed\nCollider w=20 h=8\nScorer counter=score despawn=true\n[score]\nText text=0\nCounter\n";
 const DROP: &str = "[ball]\nPosition x=0 y=0\nBody\nCollider shape=ball r=5\n[floor]\nPosition y=30\nBody kind=fixed\nCollider w=100 h=10\n";
 
+/// How far a ball falls in half a second in a scene with this setting.
+fn falls(line: &str, code: Option<Gravity>) -> [f32; 2] {
+    let ball = "[a]\nPosition\nBody\nCollider shape=ball r=2\n";
+    let mut s = sc(&format!("{line}\n{ball}"));
+    if let Some(g) = code {
+        s.world.insert_resource(g);
+    }
+    run(&mut s.world, 15);
+    // A save in between keeps it.
+    let mut w = match code {
+        None => reload(&s).unwrap().world,
+        Some(_) => s.world,
+    };
+    run(&mut w, 15);
+    let at = p(&w, "a");
+    [at.x, at.y]
+}
+
+#[test]
+fn a_scene_sets_its_gravity() {
+    assert_eq!(falls("gravity 0 0", None), [0.0, 0.0]);
+    assert_eq!(falls("gravity 0 600", None), falls("", None));
+    let [x, y] = falls("gravity -300 0", None);
+    assert!(x < -30.0 && y == 0.0, "{x} {y}");
+    // A game's own code wins.
+    assert_eq!(
+        falls("gravity 0 0", Some(Gravity(noir_physics::DEFAULT_GRAVITY))),
+        falls("", None)
+    );
+    for bad in ["gravity 5", "gravity 0 down", "gravity 0 inf"] {
+        let e = noir_core::scene::load(&format!("noir-scene 1\n{bad}\n"), &reg(), 1);
+        assert!(e.is_err_and(|e| e.message.contains("gravity")), "{bad}");
+    }
+}
+
 #[test]
 fn save_on_the_frame_a_brick_breaks_loads() {
     let mut s = sc(BRICK);

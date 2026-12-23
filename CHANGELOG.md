@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.202
+
+- A scene can set the gravity of its 2D bodies with a line such as `gravity 0 0`, next to `view` and `clear`. Before, only Rust code could do that. A saved game and a new level keep their own, and a `Gravity` resource in Rust code still wins. If you change the line while a game in Noira runs, start the game again to see it.
+
 ## v0.0.201
 
 - A workflow on GitHub builds ready-made `noir` programs for Windows, Linux and macOS. It tries each one on a machine without Rust and without NoirEngine's source: `noir new demo --noira`, then `noir run`. It publishes nothing.

@@ -98,7 +98,7 @@ fn shoot(world: &mut World) {
 
 Paths are relative to the main scene. Files that a level names, such as its tilemap, are relative to the level's own folder.
 
-Switching levels removes every entity except those with a `Keep` component: give one to the player and the score. If the new scene has an entity with a kept one's id, the kept one stays. That way each level can hold its own `[hero]` and still be played alone. `view` and `clear` follow the level. Key bindings and the window come from the main scene, so a level that binds an action the main scene lacks is an error. The frame count, the random numbers and a recording carry on, so one replay covers a whole game.
+Switching levels removes every entity except those with a `Keep` component: give one to the player and the score. If the new scene has an entity with a kept one's id, the kept one stays. That way each level can hold its own `[hero]` and still be played alone. `view`, `clear` and `gravity` follow the level. Key bindings and the window come from the main scene, so a level that binds an action the main scene lacks is an error. The frame count, the random numbers and a recording carry on, so one replay covers a whole game.
 
 A prefab is an ordinary scene file. Attach its other entities to the first with [`Parent`](api-2d.md#attaching-entities) and they move together. Each spawned entity's id gets a number added, such as `tank_12_0`, and links inside the prefab follow. Files are read once, so spawning often is cheap.
 
