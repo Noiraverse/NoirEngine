@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.247
+
+- Small games run 17% to 38% faster. A game that has no bodies, tweens, widgets and so on now skips those parts of the engine in every frame. Results stay the same.
+- A game with rules in Noira starts a few milliseconds sooner, because Noira's compiler is checked once and not six times.
+- In Rust, `Schedule::add_system_if` and `World::knows` do the same for a system of your own.
+
 ## v0.0.246
 
 - A game whose `saved.txt` is damaged starts fresh and keeps the file as `saved.damaged.txt`. Before, an exported game closed again without a word. A file named with `--saved` still gives an error and stays as it is.

@@ -336,6 +336,10 @@ pub fn step(world: &mut World) {
     if dt == 0.0 {
         return;
     }
+    let ever = world.knows::<Body>() && world.knows::<Collider3d>();
+    if !ever && world.resource::<Physics3d>().is_none() {
+        return;
+    }
     let mut p = world.remove_resource::<Physics3d>().unwrap_or_else(|| {
         let mut w = PhysicsWorld::new();
         w.integration_parameters.dt = FIXED_DT;
@@ -418,7 +422,7 @@ pub fn step(world: &mut World) {
         t.vel = vel;
     }
     crate::joints3d::sync(&mut p, world);
-    if passing != Passing::default() || p.passing.as_ref().is_none_or(|b| *b != passing) {
+    if !passing.is_empty() || p.passing.as_ref().is_none_or(|b| !b.is_empty()) {
         let changed = p.passing.as_ref().map(|b| passing.changed(b));
         for (e, t) in p.tracked.iter() {
             for c in p.world.bodies[t.body].colliders().to_vec() {

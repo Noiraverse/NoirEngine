@@ -38,6 +38,9 @@ fn words(list: &str) -> impl Iterator<Item = &str> {
 
 impl Passing {
     pub(crate) fn of(world: &World) -> Passing {
+        if !world.knows::<Group>() && !world.knows::<OneWay>() {
+            return Passing::default();
+        }
         let groups = world.query::<Group>().into_iter().map(|(e, g)| {
             let ignores = words(&g.ignores).map(String::from).collect();
             (e, (g.name.trim().to_string(), ignores))
@@ -46,6 +49,10 @@ impl Passing {
             groups: groups.collect(),
             one_way: world.entities_with::<OneWay>().into_iter().collect(),
         }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.groups.is_empty() && self.one_way.is_empty()
     }
 
     /// Whether contacts of this thing have to be asked about at all.

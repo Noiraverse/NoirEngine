@@ -9,6 +9,9 @@ pub const FIXED_DT: f32 = 1.0 / 60.0;
 /// A system: a function that updates the world once per frame.
 pub type System = fn(&mut World);
 
+/// Whether a system has anything to do in this world, such as [`World::knows`].
+pub type Needs = fn(&World) -> bool;
+
 /// How long one system took, over the frames measured.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timing {
@@ -34,7 +37,7 @@ pub struct Profile {
 /// Ordered list of systems. Systems run in the order they were added.
 #[derive(Default)]
 pub struct Schedule {
-    systems: Vec<(&'static str, System)>,
+    systems: Vec<(&'static str, System, Option<Needs>)>,
     profile: Option<RefCell<Profile>>,
 }
 
@@ -49,12 +52,24 @@ impl Schedule {
     /// # Panics
     /// If a system with the same name was already added.
     pub fn add_system(&mut self, name: &'static str, system: System) -> &mut Self {
+        self.add(name, system, None)
+    }
+
+    /// Appends a system that is left out of every frame in which `needs` says no.
+    ///
+    /// # Panics
+    /// If a system with the same name was already added.
+    pub fn add_system_if(&mut self, name: &'static str, needs: Needs, system: System) -> &mut Self {
+        self.add(name, system, Some(needs))
+    }
+
+    fn add(&mut self, name: &'static str, system: System, needs: Option<Needs>) -> &mut Self {
         assert!(
-            self.systems.iter().all(|(n, _)| *n != name),
+            self.systems.iter().all(|(n, ..)| *n != name),
             "system `{name}` is already in the schedule; give each system a unique name"
         );
         // Times are kept by position, so a new system starts them over.
-        self.systems.push((name, system));
+        self.systems.push((name, system, needs));
         if self.profile.is_some() {
             self.measure();
         }
@@ -63,7 +78,7 @@ impl Schedule {
 
     /// Names of the systems, in run order.
     pub fn system_names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.systems.iter().map(|(n, _)| *n)
+        self.systems.iter().map(|(n, ..)| *n)
     }
 
     /// Runs every system once, then advances the world's frame counter.
@@ -72,7 +87,10 @@ impl Schedule {
     /// [`World::defer`] are applied before the next system starts.
     pub fn run_frame(&self, world: &mut World) {
         let frame = world.frame();
-        for (i, (_, system)) in self.systems.iter().enumerate() {
+        for (i, (_, system, needs)) in self.systems.iter().enumerate() {
+            if needs.is_some_and(|needs| !needs(world)) {
+                continue;
+            }
             // The web has no `Instant`, so the clock is only read when asked for.
             let start = self.profile.as_ref().map(|_| Instant::now());
             system(world);
@@ -95,7 +113,7 @@ impl Schedule {
     /// Starts timing every system from the next frame on, from zero. Timing
     /// reads the clock and never touches the world, so runs stay the same.
     pub fn measure(&mut self) {
-        let timing = |(name, _): &(&'static str, System)| Timing {
+        let timing = |(name, ..): &(&'static str, System, Option<Needs>)| Timing {
             name,
             total: Duration::ZERO,
             worst: Duration::ZERO,
@@ -123,6 +141,34 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_system_waits_until_the_world_knows_its_component() {
+        use crate::components::{Layer, Position};
+        let mut s = Schedule::new();
+        s.add_system("spawn", |w| {
+            if w.frame() == 3 {
+                let e = w.spawn();
+                w.insert(e, Position { x: 0.0, y: 0.0 });
+            }
+        });
+        s.add_system_if(
+            "count",
+            |w| w.knows::<Position>(),
+            |w| {
+                let n = w.resource::<u32>().copied().unwrap_or(0);
+                w.insert_resource(n + 1);
+            },
+        );
+        s.add_system_if(
+            "never",
+            |w| w.knows::<Layer>(),
+            |_| panic!("no layers here"),
+        );
+        let mut w = World::new(0);
+        s.run_frames(&mut w, 5);
+        assert_eq!(w.resource::<u32>(), Some(&2));
+    }
 
     #[test]
     fn measuring_times_each_system_and_changes_nothing() {

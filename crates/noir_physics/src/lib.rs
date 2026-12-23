@@ -439,6 +439,11 @@ pub fn step(world: &mut World) {
         world.insert_resource(Contacts::default());
         return;
     }
+    let ever = world.knows::<Body>() && (world.knows::<Collider>() || world.knows::<Tilemap>());
+    if !ever && world.resource::<Physics>().is_none() {
+        world.insert_resource(Contacts::default());
+        return;
+    }
     let mut p = world.remove_resource::<Physics>().unwrap_or_else(|| {
         let mut w = PhysicsWorld::new();
         w.integration_parameters.dt = FIXED_DT;
@@ -558,7 +563,7 @@ pub fn step(world: &mut World) {
     }
 
     joints::sync(&mut p, world);
-    if passing != Passing::default() || p.passing.as_ref().is_none_or(|b| *b != passing) {
+    if !passing.is_empty() || p.passing.as_ref().is_none_or(|b| !b.is_empty()) {
         let base = |t: &Tracked| match (t.map, &t.spec) {
             (true, _) => ActiveHooks::MODIFY_SOLVER_CONTACTS,
             (false, Some((body, _))) => hooks(body),
@@ -863,53 +868,121 @@ pub fn scene_schedule_starting(
     late: &[(&'static str, noir_core::System)],
 ) -> noir_core::Schedule {
     let mut s = noir_core::Schedule::new();
+    use noir_core::attach::Parent;
+    use noir_core::components::Animation;
+    use noir_core::levels::{Levels, Prefab};
+    use noir_core::particles::Emitter;
+    use noir_core::space::{FirstPerson, Orbit, Skeleton};
+    use noir_core::tween::{Timer, Tween};
+    use noir_core::ui::{Button, List, Slider};
+    // A game that never has their components skips these systems.
     s.add_system("input", noir_core::input::update);
-    s.add_system("aim", noir_core::aim::aim);
-    s.add_system("begin", noir_core::levels::begin);
-    s.add_system("saved", saved::load);
+    s.add_system_if(
+        "aim",
+        |w| w.knows::<noir_core::aim::Pointer>() || w.knows::<noir_core::aim::Sticks>(),
+        noir_core::aim::aim,
+    );
+    s.add_system_if(
+        "begin",
+        |w| w.knows::<Levels>() || w.knows::<Prefab>(),
+        noir_core::levels::begin,
+    );
+    s.add_system_if("saved", |w| w.knows::<saved::Saved>(), saved::load);
     for (name, f) in first {
         s.add_system(name, *f);
     }
     if !first.is_empty() {
-        s.add_system("prefabs_start", noir_core::levels::prefabs);
+        s.add_system_if(
+            "prefabs_start",
+            |w| w.knows::<Prefab>(),
+            noir_core::levels::prefabs,
+        );
     }
-    s.add_system("steer", noir_core::input::steer);
-    s.add_system("ui", noir_core::ui::update);
+    s.add_system_if(
+        "steer",
+        |w| w.knows::<noir_core::input::Move>(),
+        noir_core::input::steer,
+    );
+    s.add_system_if(
+        "ui",
+        |w| w.knows::<Button>() || w.knows::<Slider>() || w.knows::<List>(),
+        noir_core::ui::update,
+    );
     for (name, f) in systems {
         s.add_system(name, *f);
     }
     if !systems.is_empty() {
-        s.add_system("prefabs_tick", noir_core::levels::prefabs);
+        s.add_system_if(
+            "prefabs_tick",
+            |w| w.knows::<Prefab>(),
+            noir_core::levels::prefabs,
+        );
     }
-    s.add_system("time", noir_core::time::time);
-    s.add_system("timers", noir_core::tween::timers);
-    s.add_system("tweens", noir_core::tween::tweens);
-    s.add_system("seek", arcade::seek);
-    s.add_system("clamp", arcade::clamp);
+    s.add_system_if(
+        "time",
+        |w| w.knows::<noir_core::time::Time>(),
+        noir_core::time::time,
+    );
+    s.add_system_if("timers", |w| w.knows::<Timer>(), noir_core::tween::timers);
+    s.add_system_if("tweens", |w| w.knows::<Tween>(), noir_core::tween::tweens);
+    s.add_system_if("seek", |w| w.knows::<arcade::Seek>(), arcade::seek);
+    s.add_system_if("clamp", |w| w.knows::<arcade::Clamp>(), arcade::clamp);
     s.add_system("motion", motion);
     s.add_system("physics", step);
-    s.add_system("walk", walker::walk);
+    s.add_system_if("walk", |w| w.knows::<walker::Walker>(), walker::walk);
     s.add_system("physics3d", space3d::step);
-    s.add_system("touches", touches::touches);
-    s.add_system("hit_sounds", hit_sounds);
-    s.add_system("bounce", arcade::bounce);
-    s.add_system("attach", noir_core::attach::attach);
-    s.add_system("animate", noir_core::components::animate);
-    s.add_system("particles", noir_core::particles::update);
-    s.add_system("cameras", noir_core::space::cameras);
-    s.add_system("follow", noir_core::components::follow);
-    s.add_system("skeletons", noir_core::space::skeletons);
+    s.add_system_if(
+        "touches",
+        |w| w.knows::<touches::Touches>(),
+        touches::touches,
+    );
+    s.add_system_if("hit_sounds", |w| w.knows::<HitSound>(), hit_sounds);
+    s.add_system_if("bounce", |w| w.knows::<arcade::Bouncer>(), arcade::bounce);
+    s.add_system_if("attach", |w| w.knows::<Parent>(), noir_core::attach::attach);
+    s.add_system_if(
+        "animate",
+        |w| w.knows::<Animation>(),
+        noir_core::components::animate,
+    );
+    s.add_system_if(
+        "particles",
+        |w| w.knows::<Emitter>(),
+        noir_core::particles::update,
+    );
+    s.add_system_if(
+        "cameras",
+        |w| w.knows::<Orbit>() || w.knows::<FirstPerson>(),
+        noir_core::space::cameras,
+    );
+    s.add_system_if(
+        "follow",
+        |w| w.knows::<Camera2d>(),
+        noir_core::components::follow,
+    );
+    s.add_system_if(
+        "skeletons",
+        |w| w.knows::<Skeleton>(),
+        noir_core::space::skeletons,
+    );
     for (name, f) in late {
         s.add_system(name, *f);
     }
     if !late.is_empty() {
         // Again, for a game that moves parents at the very end.
-        s.add_system("prefabs_late", noir_core::levels::prefabs);
-        s.add_system("attach_late", noir_core::attach::attach);
+        s.add_system_if(
+            "prefabs_late",
+            |w| w.knows::<Prefab>(),
+            noir_core::levels::prefabs,
+        );
+        s.add_system_if(
+            "attach_late",
+            |w| w.knows::<Parent>(),
+            noir_core::attach::attach,
+        );
     }
     s.add_system("music", noir_core::audio::music);
-    s.add_system("save", saved::save);
-    s.add_system("levels", noir_core::levels::levels);
+    s.add_system_if("save", |w| w.knows::<saved::Saved>(), saved::save);
+    s.add_system_if("levels", |w| w.knows::<Levels>(), noir_core::levels::levels);
     s
 }
 

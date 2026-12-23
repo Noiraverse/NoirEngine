@@ -623,6 +623,12 @@ impl World {
         out
     }
 
+    /// Whether anything ever had a `T` in this world. It costs almost nothing to ask, so a
+    /// system can leave at once in a game that doesn't use its component.
+    pub fn knows<T: Component>(&self) -> bool {
+        self.storages.contains_key(&TypeId::of::<T>())
+    }
+
     /// Entities that have a `T`, sorted. Collect first, then mutate freely.
     pub fn entities_with<T: Component>(&self) -> Vec<Entity> {
         let view = self.view::<T>();

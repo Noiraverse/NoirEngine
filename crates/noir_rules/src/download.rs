@@ -57,6 +57,12 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
         "noira-{version}-{sha}{}",
         std::env::consts::EXE_SUFFIX
     ));
+    // Reading all of it takes a millisecond or more, and a start asks several times.
+    static CHECKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    if checked.as_ref() == Some(&path) && path.is_file() {
+        return Ok(path);
+    }
     get(&path, sha, |to| download(&format!("{release}/{file}"), to)).map_err(|e| {
         format!(
             "cannot get Noira {version}, which builds the game's rules: {e} NoirEngine downloads \
@@ -64,6 +70,7 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
              from {release}/{file} and set the environment variable NOIRA_COMPILER to where it is."
         )
     })?;
+    *checked = Some(path.clone());
     Ok(path)
 }
 
