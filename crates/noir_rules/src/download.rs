@@ -23,7 +23,13 @@ pub(crate) fn compiler() -> Result<PathBuf, String> {
         ("linux", "x86_64") => "linux",
         ("linux", "aarch64") => "linux-arm",
         ("macos", "aarch64") => "mac",
-        ("macos", "x86_64") => "mac-intel",
+        ("macos", "x86_64") => {
+            return Err(
+                "NoirEngine no longer supports Macs with an Intel processor. The last version \
+                 for them is 0.0.212."
+                    .into(),
+            );
+        }
         (os, arch) => {
             return Err(format!(
                 "there is no Noira {version} for {os} on {arch}, so this computer can't build the game's rules."
@@ -204,7 +210,7 @@ mod tests {
             .map(|l| l.trim().split_once(' '))
             .collect();
         let names: Vec<_> = hashes.iter().map(|l| l.unwrap().0).collect();
-        assert_eq!(names, ["windows", "linux", "linux-arm", "mac", "mac-intel"]);
+        assert_eq!(names, ["windows", "linux", "linux-arm", "mac"]);
         for (_, sha) in hashes.into_iter().flatten() {
             assert!(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
         }

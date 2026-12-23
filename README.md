@@ -8,7 +8,7 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 | Exam score | Games | Platforms |
 |---|---|---|
-| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux and macOS tested in CI without a window |
+| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows, web, Android; Linux tested in CI without a window; Macs are paused |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 
@@ -139,16 +139,17 @@ Download `noir` from the [latest release](https://github.com/Noiraverse/NoirEngi
 |---|---|
 | Windows | `noir.exe` |
 | Linux | `noir-linux`, or `noir-linux-arm` for 64-bit ARM processors |
-| Mac | `noir-mac`, or `noir-mac-intel` for an Intel processor |
 
-On Linux and Mac, this gets it and lets you run it. Put the name of your file in place of `noir-linux`:
+Macs are paused for now: there is no file for them, and nobody tests NoirEngine there. The code for Macs with an Apple processor is still in the repository.
+
+On Linux, this gets it and lets you run it. On ARM, write `noir-linux-arm` in the address:
 
 ```sh
 curl -Lo noir https://github.com/Noiraverse/NoirEngine/releases/latest/download/noir-linux
 chmod +x noir
 ```
 
-Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir` on Windows, or `./noir` on Linux and Mac:
+Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir` on Windows, or `./noir` on Linux:
 
 ```sh
 noir new mygame --noira      # a folder with main.scene and main.na

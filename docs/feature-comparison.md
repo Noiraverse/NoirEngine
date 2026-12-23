@@ -87,7 +87,7 @@ NoirEngine's column was checked against its code and [known issues](known-issues
 | iPhone and iPad | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Consoles | ❌ | 🟡 | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-- **NoirEngine:** CI builds and tests it on Linux and macOS without a window, and their state hashes match Windows. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. In the Android emulator, exports draw the same images, fonts and models as the desktop and take touches. Android stays 🟡 because nobody has heard its sound yet.
+- **NoirEngine:** CI builds and tests it on Linux without a window, and its state hashes match Windows. macOS did the same up to v0.0.216 and is paused since then, so there is no download for it. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. In the Android emulator, exports draw the same images, fonts and models as the desktop and take touches. Android stays 🟡 because nobody has heard its sound yet.
 - **Godot:** console versions go through partner companies for now. The Godot Foundation expects to offer its own tools in 2027.
 - **Fyrox:** its docs say iOS might compile but hasn't been tested.
 - **Unreal:** web export is new in 5.9 and experimental. It needs a source build and a C++ project.

@@ -67,8 +67,6 @@ jobs:
           - { file: noir.exe, os: windows-latest }
           - { file: noir-linux, os: ubuntu-22.04 }
           - { file: noir-linux-arm, os: ubuntu-22.04-arm }
-          - { file: noir-mac, os: macos-latest }
-          - { file: noir-mac-intel, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -127,8 +125,6 @@ jobs:
           - { file: noir.exe, os: windows-latest }
           - { file: noir-linux, os: ubuntu-22.04 }
           - { file: noir-linux-arm, os: ubuntu-22.04-arm }
-          - { file: noir-mac, os: macos-latest }
-          - { file: noir-mac-intel, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -150,7 +146,7 @@ jobs:
         run: |
           rm -rf ~/.cargo ~/.rustup
           sudo rm -rf /usr/share/rust /etc/skel/.cargo /etc/skel/.rustup 2> /dev/null || true
-          # Macs have it from Homebrew too.
+          # Macs, which are paused, have it from Homebrew too.
           if [ "$RUNNER_OS" = macOS ]; then rm -rf "$(brew --prefix)"/opt/rust* "$(brew --prefix)"/Cellar/rust*; fi
           hash -r
           if command -v cargo || command -v rustc; then echo "Rust is still here"; exit 1; fi
@@ -197,7 +193,7 @@ jobs:
           "$noir" export demo --web
           ls -l demo/dist-web/main.rules demo/dist-web/pkg/noir_player_bg.wasm
 
-      # Windows and macOS runners can show a window.
+      # Windows runners can show a window.
       - name: Play it in a window
         if: runner.os != 'Linux'
         timeout-minutes: 5
@@ -235,7 +231,7 @@ jobs:
           chmod +x noir-linux
           version=$(./noir-linux --version | cut -d ' ' -f 2)
           echo "noirengine $version" > noirengine.txt
-          for pair in windows:noir.exe linux:noir-linux linux-arm:noir-linux-arm mac:noir-mac mac-intel:noir-mac-intel; do
+          for pair in windows:noir.exe linux:noir-linux linux-arm:noir-linux-arm; do
             echo "  ${pair%%:*} $(sha256sum "${pair#*:}" | cut -d ' ' -f 1)" >> noirengine.txt
           done
           cat noirengine.txt noira.txt

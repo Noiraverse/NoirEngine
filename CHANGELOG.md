@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.217
+
+- Macs are paused for now. Releases have no files for them, and GitHub doesn't build or test there. The code for Macs with an Apple processor stays, so that they can come back.
+- Macs with an Intel processor aren't supported any more. The last version for them is 0.0.212.
+
 ## v0.0.216
 
 - A game can say `use noirengine`, which names the framework it is written with. It changes nothing yet, and games without it work as before.

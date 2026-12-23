@@ -1,9 +1,10 @@
-# Builds and tests NoirEngine on Linux, macOS and Windows, then checks that
-# all three reach the same state hashes.
+# Builds and tests NoirEngine on Linux and Windows, then checks that both
+# reach the same state hashes. Macs are paused. `macos-latest` in the matrix
+# brings them back.
 #
 # GPU: the runners have no hardware GPU. Linux uses Mesa's lavapipe (a
-# software Vulkan driver, installed below), Windows uses WARP, the software
-# adapter built into Direct3D 12, and macOS uses the runner's Metal device.
+# software Vulkan driver, installed below) and Windows uses WARP, the software
+# adapter built into Direct3D 12. A Mac uses the runner's Metal device.
 name: CI
 
 on:
@@ -24,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -112,4 +113,4 @@ jobs:
           for f in results-*/hashes.txt; do
             diff -u "$first" "$f"
           done
-          echo "all three OSes reach the same hashes"
+          echo "every OS reaches the same hashes"
