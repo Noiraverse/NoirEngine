@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.244
+
+- Two web games on the same site don't share what they save any more when neither has a window title. The folder of the page tells them apart.
+
 ## v0.0.243
 
 - `noir test` plays the recordings of a game and says which ones reach their goals. A goal is a line such as `goal plate.finished` or `goal score.Counter.value >= 5` in a replay.

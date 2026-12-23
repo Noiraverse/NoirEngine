@@ -285,7 +285,7 @@ on tick
 - What was saved is there right from the start, also in `on start`. In a level that comes later, it's there from the first `on tick`. There's nothing to call: each change is saved by itself.
 - To start afresh, set the fields back in your rules.
 - The thing needs an id, such as `[best]`, because that's how it's found again.
-- In a window it's kept in `saved.txt` beside `main.scene`, in a browser in its storage, under the title of the window. Delete the file to forget everything. An export doesn't include it.
+- In a window it's kept in `saved.txt` beside `main.scene`, in a browser in its storage, under the folder of the page and the title of the window. When you change either, players start fresh. Delete the file to forget everything. An export doesn't include it.
 - `noir run --headless` starts afresh each time, so that it always gives the same results. To test saving, add `--saved test.txt` and run it twice. A recording has what was saved in it.
 
 `examples/climb` keeps the best score.

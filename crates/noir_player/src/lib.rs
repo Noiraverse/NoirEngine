@@ -499,15 +499,24 @@ fn tap_action(x: f64, width: u32) -> &'static str {
 #[cfg(target_os = "android")]
 static KEEP_IN: OnceLock<std::path::PathBuf> = OnceLock::new();
 
-/// What this game kept from earlier runs: in the browser's storage, where all games of a site
-/// share a place, so the title tells them apart, and in the app's own folder on Android.
+/// Where the browser keeps what this game saves. All games of a site share its storage, and the
+/// title alone doesn't tell those apart that never got one.
+#[cfg(target_arch = "wasm32")]
+fn saved_key(title: &str) -> Option<String> {
+    let page = web_sys::window()?.location().pathname().ok()?;
+    let folder = page.rsplit_once('/').map_or("", |(folder, _)| folder);
+    Some(format!("noirengine {folder}/ {title}"))
+}
+
+/// What this game kept from earlier runs: in the browser's storage, or in the app's own folder
+/// on Android.
 #[allow(unused_variables)] // elsewhere there is no such place
 fn read_saved(title: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     return web_sys::window()?
         .local_storage()
         .ok()??
-        .get_item(&format!("noirengine {title}"))
+        .get_item(&saved_key(title)?)
         .ok()?;
     #[cfg(target_os = "android")]
     return std::fs::read_to_string(KEEP_IN.get()?.join("saved.txt")).ok();
@@ -519,8 +528,10 @@ fn read_saved(title: &str) -> Option<String> {
 #[allow(unused_variables)]
 fn write_saved(title: &str, text: &str) {
     #[cfg(target_arch = "wasm32")]
-    if let Some(Ok(Some(storage))) = web_sys::window().map(|w| w.local_storage()) {
-        let _ = storage.set_item(&format!("noirengine {title}"), text);
+    if let Some(Ok(Some(storage))) = web_sys::window().map(|w| w.local_storage())
+        && let Some(key) = saved_key(title)
+    {
+        let _ = storage.set_item(&key, text);
     }
     #[cfg(target_os = "android")]
     if let Some(folder) = KEEP_IN.get() {
