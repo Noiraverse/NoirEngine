@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.216
+
+- A game can say `use noirengine`, which names the framework it is written with. It changes nothing yet, and games without it work as before.
+
 ## v0.0.215
 
 - The README's quick start begins with the finished program to download and a game in Noira, which needs no Rust. Building from source comes after it.

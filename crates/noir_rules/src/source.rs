@@ -82,13 +82,14 @@ impl Source {
     }
 }
 
-/// The names after `use` in a file.
+/// The names after `use` in a file, without `noirengine`, which is no file.
 fn used(text: &str) -> impl Iterator<Item = &str> {
     text.lines().filter_map(|line| {
         let rest = line.strip_prefix("use ")?;
         let name = rest.split('#').next()?.trim();
         let good = |c: char| c.is_alphanumeric() || c == '_';
-        (!name.is_empty() && name.chars().all(good)).then_some(name)
+        let file = !name.is_empty() && name != "noirengine" && name.chars().all(good);
+        file.then_some(name)
     })
 }
 
@@ -102,7 +103,7 @@ mod tests {
         let files = [
             (
                 "main.na",
-                "noira 1\nuse hud # the score\nuse patrol\nuse gone\n# use no\n",
+                "noira 1\nuse hud # the score\nuse patrol\nuse gone\nuse noirengine\n# use no\n",
             ),
             ("hud.na", "noira 1\nuse main\n"),
             ("no.na", "noira 1\n"),
@@ -140,6 +141,7 @@ mod tests {
             assert!(looked.contains(&dir.join(name)), "{name}");
         }
         assert!(looked.iter().all(|p| !p.ends_with("secret.na")));
+        assert!(looked.iter().all(|p| !p.ends_with("noirengine.na")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1820,8 +1820,8 @@ mod tests {
             let a = noir_core::scene::find(&g.world, "a").unwrap();
             g.world.get::<Position>(a).unwrap().x
         };
-        let walk = "component Pace step=1\nfn go(w)\n  w.x += 1\n";
-        let main = "use walk\nuse score\ncomponent Walk\non tick\n  for w in all Walk\n    walk.go(w)\n  scored()\n";
+        let walk = "use noirengine\ncomponent Pace step=1\nfn go(w)\n  w.x += 1\n";
+        let main = "use walk\nuse score\nuse noirengine\ncomponent Walk\non tick\n  for w in all Walk\n    walk.go(w)\n  scored()\n";
         save_file(&dir, "libraries/walk.na", walk, 1);
         save_file(&dir, "main.na", main, 1);
         // One file is still missing, and the game waits for it.
@@ -1835,7 +1835,7 @@ mod tests {
         // A mistake in the library, and a fix.
         save_file(&dir, "libraries/walk.na", &walk.replace("w.x", "w.y.z"), 2);
         let e = g.reload_if_changed().unwrap().unwrap_err();
-        assert!(e.contains("libraries/walk.na:4:"), "{e}");
+        assert!(e.contains("libraries/walk.na:5:"), "{e}");
         save_file(&dir, "libraries/walk.na", &walk.replace("+= 1", "+= 5"), 3);
         assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
         assert!(g.step());

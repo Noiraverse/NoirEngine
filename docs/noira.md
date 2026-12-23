@@ -69,6 +69,8 @@ This lists the mistakes in a game's rules and scene, each with its file, line an
 
 `use hud` on a line of its own adds `hud.na` from the same folder. `use patrol` also finds `libraries/patrol.na`, where Noi puts the libraries that a game uses. A library's functions have its name in front, as in `patrol.turn(guard)`.
 
+`use noirengine` names the framework for games: `on tick`, `spawn`, `near` and everything else on this page that isn't part of Noira itself. Every game has it, so you can leave the line out for now. It doesn't look for a file, so don't call one of yours `noirengine.na`.
+
 Only `main.na` can have `on start`, `on tick` and `on late`. The first line can be `noira 1` or `noira 2`, and both are the same for a game. Begin a library with `noira 2`, because then programs can use it too.
 
 ## While you edit

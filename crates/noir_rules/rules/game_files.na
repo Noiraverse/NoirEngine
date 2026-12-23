@@ -58,12 +58,14 @@ fn asked_by(files: Loaded, u: Use) -> text
 # Adds what one file has to the whole game.
 fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [Mistake], file: int)
   for u in part.uses
-    u.file = file
-    push(program.uses, u)
-    find_used(files, program, u)
-    if files.mistake
-      push(mistakes, files.mistake)
-      files.mistake = none
+    # `use noirengine` names the framework itself. Every game has it, so there is no file to find.
+    if u.name != "noirengine"
+      u.file = file
+      push(program.uses, u)
+      find_used(files, program, u)
+      if files.mistake
+        push(mistakes, files.mistake)
+        files.mistake = none
   for c in part.components
     push(game.components, c)
   for e in part.events
