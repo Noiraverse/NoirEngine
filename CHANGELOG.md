@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.226
+
+- The API guide for agents is shorter, so that it stays under 16 KB on Windows too, where each line end takes one more byte.
+
 ## v0.0.225
 
 - A loop that counts what is near each thing could get some counts wrong, or stop the game with an error, when things had moved since a wider search in the same frame. It counts right now. Of 1,000 random games, this changed one.
