@@ -30,7 +30,7 @@ pollster = "1.0"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["console"] }
+web-sys = { version = "0.3", features = ["console", "Storage", "Window"] }
 # WebGL2 is the fallback for browsers without WebGPU.
 wgpu = { version = "31.0", features = ["webgl"] }
 

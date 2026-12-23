@@ -45,6 +45,7 @@ use game::{Content, Game, SHOT_SIZE, Shot, take_shot};
 use noir_core::replay::{self, Divergence, Replay};
 use noir_core::scene::{Registry, SceneComponent};
 use noir_core::{System, World};
+use noir_physics::saved::Store;
 
 /// The NoirEngine icon: window icon and MCP server icon.
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/logo/noirengine_icon.png");
@@ -101,6 +102,9 @@ Options for run:
                           Seed, frames and checkpoint spacing come from FILE.
   --record FILE           Save seed, inputs and checkpoints to FILE
                           (in a window, the keys you pressed)
+  --saved FILE            Where things with `Saved` are kept between runs: read
+                          at the start, written at the end (default in a window:
+                          saved.txt beside the scene; headless: nowhere)
   --screenshot FRAME:PATH Headless only, repeatable: save a 640x360 PNG of the
                           state at FRAME (0 is a new game's starting state)
   --control ADDR          Accept JSON commands on ADDR, a loopback address such
@@ -142,6 +146,7 @@ struct RunArgs {
     scene: Option<PathBuf>,
     host: Option<u16>,
     join: Option<String>,
+    saved: Option<PathBuf>,
 }
 
 /// Why a run failed, with the exit code to use.
@@ -509,6 +514,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
                 .unwrap_or(replay::DEFAULT_CHECKPOINT_EVERY),
             inputs: Vec::new(),
             checkpoints: Vec::new(),
+            saved: Vec::new(),
         },
     };
     let (content, mut world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
@@ -522,6 +528,28 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             None => (Content::Sample, noir_core::sample::world(rec.seed)),
         },
     };
+    let saved_file = match opts.replay {
+        // It has its own.
+        Some(_) => {
+            let store = Store::read(rec.saved.iter().map(String::as_str))
+                .map_err(|e| fail(2, format!("the replay's `saved` line is wrong: {e}")))?;
+            world.insert_resource(store);
+            None
+        }
+        // Two computers could have kept different things, and then their games would drift apart.
+        None if peer.is_some() || opts.host.is_some() => None,
+        None => opts
+            .saved
+            .clone()
+            .or_else(|| content.saved_file().filter(|_| !opts.headless)),
+    };
+    if let Some(file) = &saved_file {
+        // A saved game has its own, too.
+        if world.resource::<Store>().is_none() {
+            world.insert_resource(game::read_saved(file).map_err(|e| fail(2, e))?);
+        }
+        rec.saved = saved_lines(&world);
+    }
     if let Some((f, a)) = rec.inputs.iter().find(|(_, a)| !content.accepts(a)) {
         return Err(fail(
             2,
@@ -667,6 +695,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         if let Some(o) = with {
             game.play_online(o);
         }
+        game.saved_file = saved_file.clone();
         if opts.profile {
             game.measure();
         }
@@ -732,9 +761,15 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
             .chain(session.live_inputs)
             .collect();
         inputs.sort_by_key(|(f, _)| *f);
+        if session.reloaded {
+            rec.saved = session.saved;
+        }
         (session.world, session.checkpoints, inputs)
     };
 
+    if let Some(file) = &saved_file {
+        game::write_saved(file, &world).map_err(|e| fail(2, e))?;
+    }
     for (f, h) in &checkpoints {
         log.event("checkpoint", &[("frame", f.to_string()), ("hash", hex(*h))]);
     }
@@ -775,6 +810,11 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         let _ = write!(out, "{}", profile_table(p));
     }
     Ok(())
+}
+
+/// What the world keeps for the next run, as a replay has it.
+fn saved_lines(world: &World) -> Vec<String> {
+    world.resource::<Store>().map_or(Vec::new(), Store::lines)
 }
 
 /// `--profile`'s table: every system, slowest first.
@@ -1161,7 +1201,7 @@ fn new_game(args: &[String]) -> ExitCode {
         let made = fs::create_dir_all(&dir)
             .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
             .and_then(|()| fs::write(dir.join("main.na"), STARTER_RULES.replace("NAME", &name)))
-            .and_then(|()| fs::write(dir.join(".gitignore"), "/dist\n"));
+            .and_then(|()| fs::write(dir.join(".gitignore"), "/dist\n/saved.txt\n"));
         if let Err(e) = made {
             eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
             return ExitCode::from(2);
@@ -1173,7 +1213,7 @@ fn new_game(args: &[String]) -> ExitCode {
         .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
         .and_then(|()| fs::write(dir.join("Cargo.toml"), starter_manifest(&name, &dir)))
         .and_then(|()| fs::write(dir.join("src/main.rs"), STARTER_MAIN.replace("NAME", &name)))
-        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n/dist\n"));
+        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n/dist\n/saved.txt\n"));
     if let Err(e) = made {
         eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
         return ExitCode::from(2);
@@ -1960,6 +2000,7 @@ fn not_shipped(name: &str) -> bool {
             | "scripts"
             | "tools"
             | game::BINDINGS_FILE
+            | game::SAVED_FILE
             | EXPORT_LIST
     ) || name.starts_with("dist")
         || name.starts_with('.')
@@ -2034,6 +2075,7 @@ fn remove_last_export(out: &Path) -> std::io::Result<()> {
         }
     }
     let _ = fs::remove_file(out.join(game::BINDINGS_FILE));
+    let _ = fs::remove_file(out.join(game::SAVED_FILE));
     Ok(())
 }
 
@@ -2131,6 +2173,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
                 out.checkpoint_every = Some(n);
             }
             "--replay" => out.replay = Some(value()?.into()),
+            "--saved" => out.saved = Some(value()?.into()),
             "--record" => out.record = Some(value()?.into()),
             "--log" => out.log = Some(value()?.into()),
             "--result" => out.result = Some(value()?.into()),
@@ -2173,6 +2216,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
         for (flag, set) in [
             ("--replay", out.replay.is_some()),
             ("--control", out.control.is_some()),
+            ("--saved", out.saved.is_some()),
             ("--screenshot", !out.screenshots.is_empty()),
         ] {
             if set {
@@ -2209,6 +2253,7 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             ("--seed", out.seed.is_some()),
             ("--frames", out.frames.is_some()),
             ("--checkpoint-every", out.checkpoint_every.is_some()),
+            ("--saved", out.saved.is_some()),
         ] {
             if set {
                 return Err(format!(

@@ -838,6 +838,8 @@ pub struct Registry {
     entries: Vec<Entry>,
     states: Vec<State>,
     links: Vec<Link>,
+    /// How many of the entries are the engine's own.
+    engine: usize,
 }
 
 /// Rewrites one component's link to another entity's id, by a map from old
@@ -866,6 +868,7 @@ impl Registry {
             entries: Vec::new(),
             states: Vec::new(),
             links: Vec::new(),
+            engine: 0,
         };
         r.register::<Position>()
             .register::<Velocity>()
@@ -918,7 +921,8 @@ impl Registry {
                 "level",
                 crate::levels::save_current,
                 crate::levels::load_current,
-            );
+            )
+            .engine_ends_here();
         r
     }
 
@@ -1027,6 +1031,17 @@ impl Registry {
             (None, ByName::Declared(_)) => Vec::new(),
         };
         self.entries.iter().map(|e| (e.name, schema(e))).collect()
+    }
+
+    /// Says that all components so far are the engine's own. What comes after them is the game's.
+    pub fn engine_ends_here(&mut self) -> &mut Self {
+        self.engine = self.entries.len();
+        self
+    }
+
+    /// [`Registry::schemas`] of the game's own components only.
+    pub fn game_schemas(&self) -> Vec<(&'static str, Schema)> {
+        self.schemas().split_off(self.engine)
     }
 
     /// [`Registry::schemas`] without the components that a game file describes.
@@ -1844,7 +1859,7 @@ pub fn save(scene: &Scene, registry: &Registry) -> String {
 
 /// Splits a line on whitespace; `"..."` keeps spaces, with `\"`, `\\`
 /// and `\n` (a line break) inside.
-fn tokenize(line: &str) -> Result<Vec<String>, String> {
+pub fn tokenize(line: &str) -> Result<Vec<String>, String> {
     let (mut out, mut cur, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
@@ -1875,7 +1890,7 @@ fn tokenize(line: &str) -> Result<Vec<String>, String> {
 }
 
 /// Quotes a value when it needs it to survive [`tokenize`].
-fn quote(v: &str) -> String {
+pub fn quote(v: &str) -> String {
     if !v.is_empty()
         && !v
             .chars()

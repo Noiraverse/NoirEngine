@@ -27,6 +27,7 @@ use noir_core::files;
 use noir_core::levels::SceneFiles;
 use noir_core::touch::{self, Act, Phase, Touches};
 use noir_core::{Schedule, World, rules, sample, scene};
+use noir_physics::saved::Store;
 use noir_render::{Frame, Gpu, Renderer, sample_frame, wgpu};
 #[cfg(target_arch = "wasm32")]
 pub use wasm_bindgen;
@@ -204,6 +205,8 @@ pub struct Game {
     mouse: Option<([f32; 2], [f32; 2])>,
     /// The last `pointer:` action that was queued.
     pointed: String,
+    /// The changes to what the game keeps that are written already, and when that was.
+    saved: (u64, Option<Instant>),
 }
 
 impl Game {
@@ -221,6 +224,7 @@ impl Game {
             touches: Touches::default(),
             mouse: None,
             pointed: String::new(),
+            saved: (0, None),
         }
     }
 
@@ -259,6 +263,12 @@ impl Game {
         let actions = s.binds.iter().map(|(a, _)| a.clone()).collect();
         s.world
             .insert_resource(SceneFiles::new(registry, read).actions(actions));
+        if let Some(text) = read_saved(&s.window.title) {
+            match Store::read(text.lines()) {
+                Ok(store) => s.world.insert_resource(store),
+                Err(e) => log(&format!("what was saved can't be read: {e}")),
+            }
+        }
         // If this fails, the first frame tries again and shows why.
         let _ = rules::open(&mut s.world);
         Ok(Game {
@@ -273,6 +283,7 @@ impl Game {
             touches,
             mouse: None,
             pointed: String::new(),
+            saved: (0, None),
         })
     }
 
@@ -298,6 +309,18 @@ impl Game {
                 self.world.frame(),
                 self.world.state_hash()
             ));
+        }
+    }
+
+    /// Writes what the game keeps for its next run when that changed, once a second at most.
+    fn keep_saved(&mut self, now: Instant) {
+        let Some(store) = self.world.resource::<Store>() else {
+            return;
+        };
+        let soon = |t: Instant| now - t < Duration::from_secs(1);
+        if store.changes != self.saved.0 && !self.saved.1.is_some_and(soon) {
+            self.saved = (store.changes, Some(now));
+            write_saved(&self.title, &store.text());
         }
     }
 
@@ -472,6 +495,44 @@ fn tap_action(x: f64, width: u32) -> &'static str {
     }
 }
 
+/// The folder where Android lets the game keep files.
+#[cfg(target_os = "android")]
+static KEEP_IN: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// What this game kept from earlier runs: in the browser's storage, where all games of a site
+/// share a place, so the title tells them apart, and in the app's own folder on Android.
+#[allow(unused_variables)] // elsewhere there is no such place
+fn read_saved(title: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window()?
+        .local_storage()
+        .ok()??
+        .get_item(&format!("noirengine {title}"))
+        .ok()?;
+    #[cfg(target_os = "android")]
+    return std::fs::read_to_string(KEEP_IN.get()?.join("saved.txt")).ok();
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    None
+}
+
+/// Keeps it for the next run. A browser that allows no storage just doesn't.
+#[allow(unused_variables)]
+fn write_saved(title: &str, text: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(Ok(Some(storage))) = web_sys::window().map(|w| w.local_storage()) {
+        let _ = storage.set_item(&format!("noirengine {title}"), text);
+    }
+    #[cfg(target_os = "android")]
+    if let Some(folder) = KEEP_IN.get() {
+        let new = folder.join("saved.new");
+        if let Err(e) = std::fs::write(&new, text)
+            .and_then(|()| std::fs::rename(&new, folder.join("saved.txt")))
+        {
+            log(&format!("cannot save: {e}"));
+        }
+    }
+}
+
 fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     web_sys::console::log_1(&line.into());
@@ -548,6 +609,7 @@ impl App {
             self.behind -= STEP;
             self.game.step();
         }
+        self.game.keep_saved(now);
         self.sound.play(&self.game.world);
     }
 
@@ -798,6 +860,9 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
         WindowManagerFlags::FULLSCREEN | WindowManagerFlags::KEEP_SCREEN_ON,
         WindowManagerFlags::empty(),
     );
+    if let Some(folder) = android.internal_data_path() {
+        let _ = KEEP_IN.set(folder);
+    }
     let mut text = String::new();
     let scene = android
         .asset_manager()

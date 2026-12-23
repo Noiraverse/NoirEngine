@@ -250,6 +250,45 @@ on tick
 
 `examples/climb` pauses with P.
 
+### Best scores and saved progress
+
+`Saved` keeps a thing's own components from one run of the game to the next:
+
+```text
+[best]
+Position x=280 y=12
+Text text="BEST 0"
+Counter label="BEST "
+Saved
+[score]
+Position x=160 y=12
+Text text="SCORE 0"
+Counter label="SCORE "
+[progress]
+Progress
+Saved
+```
+
+```
+component Progress level=1 coins=0
+
+on tick
+  if pressed("coin")
+    progress.coins += 1
+    add(score, 10)
+  if score.Counter.value > best.Counter.value
+    set(best, score.Counter.value)
+```
+
+- It keeps every field of the components that you declared, the number in a `Counter`, and `Volumes`. Everything else, such as `Position`, starts as the scene says. A field that refers to a thing isn't kept.
+- What was saved is there right from the start, also in `on start`. In a level that comes later, it's there from the first `on tick`. There's nothing to call: each change is saved by itself.
+- To start afresh, set the fields back in your rules.
+- The thing needs an id, such as `[best]`, because that's how it's found again.
+- In a window it's kept in `saved.txt` beside `main.scene`, in a browser in its storage, under the title of the window. Delete the file to forget everything. An export doesn't include it.
+- `noir run --headless` starts afresh each time, so that it always gives the same results. To test saving, add `--saved test.txt` and run it twice. A recording has what was saved in it.
+
+`examples/climb` keeps the best score.
+
 ### Levels
 
 Each level is a scene file, such as `levels/two.scene`. One thing in `main.scene` gets `Levels` and `Keep`:

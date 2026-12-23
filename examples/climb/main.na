@@ -46,5 +46,6 @@ on tick
       back_to_start()
 
   if overlap(hero, star)
-    add(score, 1)
+    if add(score, 1) > best.Counter.value
+      set(best, score.Counter.value)
     back_to_start()

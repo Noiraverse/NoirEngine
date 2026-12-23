@@ -14,6 +14,7 @@ use noir_core::sample::{self, Position, Velocity};
 use noir_core::scene::{self, Registry};
 use noir_core::touch::{self, Act, Phase, Touches};
 use noir_core::{Profile, Schedule, World};
+use noir_physics::saved::Store;
 use noir_render::{Frame, Offscreen, pixel_hash, sample_frame, scene_frame_fit, write_png};
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
@@ -87,6 +88,36 @@ pub fn shots_dir() -> PathBuf {
 
 /// Where a player's rebound keys are saved, beside the scene.
 pub const BINDINGS_FILE: &str = "bindings.txt";
+
+/// Where things with a `Saved` are kept between runs, beside the scene.
+pub const SAVED_FILE: &str = "saved.txt";
+
+/// Reads what earlier runs of a game kept. A file that isn't there yet is empty.
+pub fn read_saved(file: &Path) -> Result<Store, String> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read `{}`: {e}.", file.display())),
+    };
+    Store::read(text.lines()).map_err(|e| {
+        format!(
+            "`{}`: {e} Fix or delete the file. Deleting it starts the game afresh.",
+            file.display()
+        )
+    })
+}
+
+/// Writes what the game keeps for its next run, if it keeps anything.
+pub fn write_saved(file: &Path, world: &World) -> Result<(), String> {
+    let Some(store) = world.resource::<Store>().filter(|s| s.changes > 0) else {
+        return Ok(());
+    };
+    // A crash half way leaves the old file whole.
+    let new = file.with_extension("new");
+    std::fs::write(&new, store.text())
+        .and_then(|()| std::fs::rename(&new, file))
+        .map_err(|e| format!("cannot save `{}`: {e}.", file.display()))
+}
 
 /// Why a scene in `dir` plays without its game's code, when `dir` is a game
 /// crate other than the one running (NEW-7).
@@ -250,6 +281,8 @@ fn read_scene_tried(
             .main(&path.file_name().unwrap_or_default().to_string_lossy())
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
+    noir_physics::saved::check(&s.world, &registry()?)
+        .map_err(|e| format!("scene `{}`: {e}", path.display()))?;
     noir_core::levels::check(&s.world).map_err(|e| format!("scene `{}`: {e}", path.display()))?;
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
@@ -471,6 +504,14 @@ impl Content {
             m.load_dir(&dir)?;
         }
         Ok(m)
+    }
+
+    /// Where the scene keeps things between runs; `None` for the sample.
+    pub fn saved_file(&self) -> Option<PathBuf> {
+        match self {
+            Content::Sample => None,
+            Content::Scene { path, .. } => Some(path.with_file_name(SAVED_FILE)),
+        }
     }
 
     /// The scene's `sounds/` folder; `None` for the sample.
@@ -703,6 +744,8 @@ pub struct Session {
     /// Its files changed during the run and the game went on with them, so no
     /// recording can play it again from the start.
     pub edited: bool,
+    /// What the game had kept when it reloaded last.
+    pub saved: Vec<String>,
     /// How long each system took, if anyone asked.
     pub profile: Option<Profile>,
     /// How an online game ended.
@@ -738,6 +781,12 @@ pub struct Game<'a> {
     touches: Touches,
     /// The other computer, in an online game.
     online: Option<Online>,
+    /// Where to keep things with a `Saved`, if anywhere.
+    pub saved_file: Option<PathBuf>,
+    /// The changes that are in that file already, and when it was written.
+    saved: (u64, std::time::Instant),
+    /// What was kept before the first frame.
+    saved_first: Vec<String>,
 }
 
 impl<'a> Game<'a> {
@@ -772,6 +821,22 @@ impl<'a> Game<'a> {
             headless: false,
             touches: Touches::default(),
             online: None,
+            saved_file: None,
+            saved: (0, std::time::Instant::now()),
+            saved_first: Vec::new(),
+        }
+    }
+
+    /// Writes [`SAVED_FILE`] when something changed, once a second at most.
+    fn keep_saved(&mut self) {
+        let Some(file) = &self.saved_file else { return };
+        let changes = self.world.resource::<Store>().map_or(0, |s| s.changes);
+        if changes == self.saved.0 || self.saved.1.elapsed().as_secs() < 1 {
+            return;
+        }
+        self.saved = (changes, std::time::Instant::now());
+        if let Err(e) = write_saved(file, &self.world) {
+            eprintln!("{{\"event\":\"save_failed\",\"reason\":{}}}", json!(e));
         }
     }
 
@@ -906,6 +971,7 @@ impl<'a> Game<'a> {
         if let Some(o) = &mut self.online {
             o.stepped(&self.world);
         }
+        self.keep_saved();
         true
     }
 
@@ -964,6 +1030,13 @@ impl<'a> Game<'a> {
             }
             if noir_rules::installed(&world) != noir_rules::installed(&self.world) {
                 self.schedule = schedule;
+            }
+            // It starts over with what the game has kept until now.
+            if let Some(store) = self.world.resource::<Store>() {
+                self.saved_first = store.lines();
+                let kept = Store::read(self.saved_first.iter().map(String::as_str));
+                world.insert_resource(kept.expect("it wrote them itself"));
+                self.saved.0 = 0;
             }
             self.world = world;
             self.sounds_sent = 0;
@@ -1157,6 +1230,7 @@ impl<'a> Game<'a> {
             shots: self.shots,
             reloaded: self.reloaded,
             edited: self.edited,
+            saved: self.saved_first,
             profile: self.schedule.profile(),
         }
     }

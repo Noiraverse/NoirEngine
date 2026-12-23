@@ -15,6 +15,7 @@
 //!   Several inputs on one frame apply in file order.
 //! - `checkpoint F HASH` is the state hash after `F` frames have run.
 //!   Checkpoints are optional; a hand-written input script usually has none.
+//! - `saved ID COMPONENT field=value` is something the game had kept from the run before.
 //! - Blank lines and lines starting with `#` are ignored.
 
 use crate::{Schedule, World};
@@ -41,6 +42,8 @@ pub struct Replay {
     pub inputs: Vec<(u64, String)>,
     /// `(frame, state hash)`, sorted by frame.
     pub checkpoints: Vec<(u64, u64)>,
+    /// What the game had kept from earlier runs, a line for each component.
+    pub saved: Vec<String>,
 }
 
 impl Replay {
@@ -64,6 +67,7 @@ impl Replay {
         let (mut seed, mut frames, mut every) = (None, None, None);
         let mut inputs = Vec::new();
         let mut checkpoints = Vec::new();
+        let mut saved = Vec::new();
         for (n, line) in lines {
             let words: Vec<&str> = line.split_whitespace().collect();
             let num = |i: usize, what: &str| -> Result<u64, String> {
@@ -118,9 +122,10 @@ impl Replay {
                     })?;
                     checkpoints.push((num(1, "a frame number")?, hash));
                 }
+                "saved" => saved.push(line["saved".len()..].trim().to_string()),
                 other => {
                     return Err(format!(
-                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, input or checkpoint."
+                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, saved, input or checkpoint."
                     ));
                 }
             }
@@ -159,6 +164,7 @@ impl Replay {
             checkpoint_every: every,
             inputs,
             checkpoints,
+            saved,
         })
     }
 
@@ -168,6 +174,9 @@ impl Replay {
             "{HEADER}\nseed {}\nframes {}\ncheckpoint_every {}\n",
             self.seed, self.frames, self.checkpoint_every
         );
+        for line in &self.saved {
+            out += &format!("saved {line}\n");
+        }
         for (f, a) in &self.inputs {
             out += &format!("input {f} {a}\n");
         }

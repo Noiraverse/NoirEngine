@@ -89,6 +89,12 @@ Both run right after the game's own systems, so those see `done` in the next fra
 
 Every frame still runs, with your systems in it, but less time passes in each. A `Velocity` stays what it is. `noir_core::time::pace(world)` gives this frame's `dt` in seconds and its whole `ticks`, for your own systems. It's worked out right after them, so a new `speed` counts in the same frame for the engine and in the next for `pace`. Only the first `Time` counts. In a pause no contacts start or stop, and the walking of a `Walker` waits.
 
+## Kept between runs
+
+A `Saved` on an entity keeps its game's own components for the next run, and also a `Counter`'s value and `Volumes`. Only entities with a scene id can have it. The first frame that an entity is there, before your systems run, it gets what was saved, and what it has at the end of each frame is noted.
+
+`noir run` writes it to `saved.txt` beside the scene within a second of a change, and at the end. `--saved FILE` names another file. Headless runs keep nothing without it, and online games never do, because the two computers would differ. A recording has a `saved` line for each component that was kept before it began. The web player uses the browser's storage and the Android player the app's folder. In a test, insert `noir_physics::saved::Store::read(lines)?` as a resource before the first frame.
+
 ## Music and volume
 
 | Component | Fields |

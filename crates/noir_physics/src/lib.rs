@@ -19,6 +19,7 @@ pub mod arcade;
 pub mod joints;
 pub mod joints3d;
 pub mod query;
+pub mod saved;
 pub mod space3d;
 pub mod tiles;
 pub mod touches;
@@ -631,7 +632,9 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register_state("physics", save_state, load_state)
         .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
-    arcade::register(r)
+    r.register::<saved::Saved>()
+        .register_state("saved", saved::save_state, saved::load_state);
+    arcade::register(r).engine_ends_here()
 }
 
 impl SceneComponent for Body {
@@ -828,6 +831,7 @@ pub fn scene_schedule_starting(
     s.add_system("input", noir_core::input::update);
     s.add_system("aim", noir_core::aim::aim);
     s.add_system("begin", noir_core::levels::begin);
+    s.add_system("saved", saved::load);
     for (name, f) in first {
         s.add_system(name, *f);
     }
@@ -869,6 +873,7 @@ pub fn scene_schedule_starting(
         s.add_system("attach_late", noir_core::attach::attach);
     }
     s.add_system("music", noir_core::audio::music);
+    s.add_system("save", saved::save);
     s.add_system("levels", noir_core::levels::levels);
     s
 }
@@ -1044,7 +1049,7 @@ mod tests {
         assert!(
             reg.schemas()
                 .iter()
-                .all(|(n, s)| !s.is_empty() || ["Always", "Keep"].contains(n)),
+                .all(|(n, s)| !s.is_empty() || ["Always", "Keep", "Saved"].contains(n)),
             "{:?}",
             reg.schemas()
                 .iter()

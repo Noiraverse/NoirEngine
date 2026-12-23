@@ -1,7 +1,8 @@
 noir-scene 1
 # Climb: ride the lifts up to the star, and keep away from the falling rocks.
 # A/D or Left/Right walk, Space or W jumps, P pauses.
-# Shows: Tween, Timer, Time and Always.
+# The most stars you ever got stay on the screen, also next time.
+# Shows: Tween, Timer, Time, Always and Saved.
 window title=Climb
 view 320 180
 clear #171326
@@ -58,6 +59,12 @@ Hero
 
 [rocks]
 Timer seconds=1.5 repeat=true
+
+[best]
+Position x=280 y=12
+Text text="BEST 0"
+Counter label="BEST "
+Saved
 
 [score]
 Position x=160 y=12

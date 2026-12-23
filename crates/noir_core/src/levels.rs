@@ -139,6 +139,11 @@ impl SceneFiles {
         self
     }
 
+    /// The components that the game's files can use.
+    pub fn registry(&self) -> Rc<Registry> {
+        self.registry.clone()
+    }
+
     /// Every file read so far, relative to the main scene, so a host can
     /// watch them for edits.
     pub fn files(&self) -> Vec<String> {

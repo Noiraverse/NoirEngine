@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.237
+
+- A game can keep its best score and progress. A thing with `Saved` has its own components, the number of its `Counter` and its `Volumes` again in the next run. They're in `saved.txt` beside the scene, or in the browser's storage.
+- `noir run --saved FILE` keeps them in another file, also headless. Without it, a headless run starts afresh and always gives the same results.
+- Recordings have what was saved before they began, so they still play back exactly.
+- `examples/climb` keeps the best score.
+
 ## v0.0.236
 
 - A game can pause and play in slow motion. Give one thing a `Time`. `game.Time.speed = 0` stops everything that the engine moves, and 0.5 makes it half as fast. After a pause the game goes on exactly as if there had been none.
