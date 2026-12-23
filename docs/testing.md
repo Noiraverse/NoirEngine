@@ -1,6 +1,6 @@
 # Checking the engine's code
 
-`cargo test --workspace` and `noir exam` run in CI on every commit. This page covers the slower checks, which you run by hand after changing a file loader, the random number generator or unsafe code. They need nightly Rust. GitHub also runs the fuzzers every Monday.
+`cargo test --workspace` runs in CI on every commit. `noir exam` takes longer, so CI only runs it for pull requests, every Monday and when you start it by hand. Run it on your own computer before you push. This page covers the slower checks, which you run by hand after changing a file loader, the random number generator or unsafe code. They need nightly Rust. GitHub also runs the fuzzers every Monday.
 
 ## Fuzzing
 

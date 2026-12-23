@@ -1,18 +1,11 @@
 # Exports the games in Noira for the web, plays each in Chrome, and checks
-# that it reaches the same state as on the desktop. It is separate from CI
-# because only few changes can break it.
+# that it reaches the same state as on the desktop. It takes six minutes and
+# only few changes can break it, so it runs once a week and by hand.
 name: Web
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - crates/noir_player/**
-      - crates/noir_rules/**
-      - examples/**
-      - web/**
-      - tools/web_player.py
-      - .github/workflows/web.yml
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
   workflow_dispatch:
 
 permissions:
