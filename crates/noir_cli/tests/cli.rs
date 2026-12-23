@@ -454,6 +454,27 @@ fn new_makes_a_scene_that_runs_headless() {
 }
 
 #[test]
+fn new_makes_a_game_in_noira_that_runs_headless() {
+    let dir = temp_dir("new_noira");
+    assert_eq!(
+        noir(&dir, &["new", "demo", "--noira"]).status.code(),
+        Some(0)
+    );
+    let mut files: Vec<_> = fs::read_dir(dir.join("demo"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(files, [".gitignore", "main.na", "main.scene"]);
+    let again = noir(&dir, &["new", "--noira", "demo"]);
+    assert_eq!(again.status.code(), Some(2), "never overwrites");
+    let out = noir(&dir, &["run", "--headless", "--scene", "demo"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(noir(&dir, &["new", "x", "--rust"]).status.code(), Some(2));
+    assert!(!dir.join("x").exists());
+}
+
+#[test]
 fn scenes_with_bodies_fall_under_physics() {
     let dir = temp_dir("physics");
     fs::write(

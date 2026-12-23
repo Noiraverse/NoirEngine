@@ -120,7 +120,7 @@ From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect 
 
 ## Game crates
 
-A game is a small Rust crate. `noir new pong` writes one:
+A game is a small Rust crate, or a folder with rules in [Noira](noira.md), which `noir new pong --noira` writes. `noir new pong` writes the crate:
 
 ```rust
 fn main() -> std::process::ExitCode {

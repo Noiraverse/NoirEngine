@@ -8,6 +8,8 @@ noir run --scene examples/flappy
 
 `examples/flappy`, `examples/swarm` and `examples/asteroids` are complete games. Each one matches the recording of the same game in Rust, hash for hash.
 
+`noir new mygame --noira` makes a folder with both files to start from, and `noir run --scene mygame` plays it.
+
 The file can also be called `main.noi` or `main.noira`. If a folder has more than one, the game plays by `main.na` first, then `main.noi`, then `main.noira`, and `noir` warns you about the one it ignores.
 
 The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.3 MB, and keeps it in your cache folder. After that you don't need the internet.

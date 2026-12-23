@@ -60,14 +60,15 @@ const LOGO: &str = "   ▄▄ ████▄▄
 
 const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
-       noir new NAME
+       noir new NAME [--noira]
        noir export GAME [--web | --android] [--out DIR]
        noir mcp
        noir exam [--only PREFIX]
 
 Commands:
   run    Run a scene file, or the built-in bouncing-boxes sample
-  new    Create a game folder NAME with a starter main.scene
+  new    Create a game folder NAME with a starter main.scene and code in
+         Rust, or with rules in Noira (--noira), which need no Rust build
   export Build GAME (a game folder) in release mode and copy what a player
          needs into DIR (default GAME/dist): the executable, its .scene
          files and its sounds/, images/, fonts/, levels/ and models/
@@ -928,6 +929,29 @@ fn hello(world: &mut World) {
 }
 "#;
 
+const STARTER_RULES: &str = r#"noira 1
+# NAME: a NoirEngine game.
+# `noir run --scene NAME` plays it in a window. Edit this file while the game
+# is open: saving reloads it. The language: docs/noira.md in the NoirEngine
+# repository.
+
+on tick
+  # The ball bounces off the sides, the top and the floor.
+  if ball.x < 3
+    ball.vx = abs(ball.vx)
+  if ball.x > 317
+    ball.vx = -abs(ball.vx)
+  if ball.y < 3
+    ball.vy = abs(ball.vy)
+  if ball.y > 169
+    ball.vy = -abs(ball.vy)
+
+  # `jump` is Space, as main.scene says.
+  if pressed("jump")
+    ball.vy = -120
+    play("blip", 0.5)
+"#;
+
 /// The engine's `crates` folder, without `..` in its path when it can be.
 fn engine_crates() -> PathBuf {
     let baked = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -993,10 +1017,15 @@ fn starter_manifest(name: &str, dir: &std::path::Path) -> String {
     toml
 }
 
-/// `noir new NAME`: a game crate with a starter scene. Never overwrites.
+/// `noir new NAME [--noira]`: a game crate with a starter scene, or a folder
+/// with a scene and rules in Noira. Never overwrites.
 fn new_game(args: &[String]) -> ExitCode {
-    let [path] = args else {
-        eprintln!("error: `noir new` takes one folder name, e.g. `noir new pong`.\n\n{USAGE}");
+    let (options, names): (Vec<_>, Vec<_>) = args.iter().partition(|a| a.starts_with("--"));
+    let in_noira = !options.is_empty();
+    let ([path], true) = (names.as_slice(), options.iter().all(|o| *o == "--noira")) else {
+        eprintln!(
+            "error: `noir new` takes one folder name, e.g. `noir new pong`, and `--noira` for a game in Noira.\n\n{USAGE}"
+        );
         return ExitCode::from(2);
     };
     let dir = PathBuf::from(path);
@@ -1022,7 +1051,7 @@ fn new_game(args: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    if let Err(e) = need_engine() {
+    if !in_noira && let Err(e) = need_engine() {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
@@ -1031,6 +1060,18 @@ fn new_game(args: &[String]) -> ExitCode {
             "error: `{path}` already exists. Pick a new name; noir new never overwrites files."
         );
         return ExitCode::from(2);
+    }
+    if in_noira {
+        let made = fs::create_dir_all(&dir)
+            .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
+            .and_then(|()| fs::write(dir.join("main.na"), STARTER_RULES.replace("NAME", &name)))
+            .and_then(|()| fs::write(dir.join(".gitignore"), "/dist\n"));
+        if let Err(e) = made {
+            eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
+            return ExitCode::from(2);
+        }
+        println!("created {path}: main.scene, main.na\nplay it: noir run --scene {path}");
+        return ExitCode::SUCCESS;
     }
     let made = fs::create_dir_all(dir.join("src"))
         .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
