@@ -130,6 +130,11 @@ pub fn load(world: &mut World) {
             let Some(component) = component else { continue };
             for (field, text) in fields {
                 let now = component.get(world, e, field);
+                // Never written, so the file is damaged there.
+                let endless = text.parse::<f64>().is_ok_and(|n| !n.is_finite());
+                if endless && !matches!(now, Some(FieldData::Text(_))) {
+                    continue;
+                }
                 if let Some(value) = now.and_then(|now| now.parse_like(text)) {
                     let _ = component.set(world, e, field, &value);
                 }

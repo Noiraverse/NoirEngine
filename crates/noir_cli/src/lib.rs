@@ -568,7 +568,9 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     if let Some(file) = &saved_file {
         // A saved game has its own, too.
         if world.resource::<Store>().is_none() {
-            world.insert_resource(game::read_saved(file).map_err(|e| fail(2, e))?);
+            // A file that someone named may be anything, so that one stays where it is.
+            let store = game::read_saved(file, opts.saved.is_none());
+            world.insert_resource(store.map_err(|e| fail(2, e))?);
         }
         rec.saved = saved_lines(&world);
     }
@@ -1318,7 +1320,7 @@ fn new_game(args: &[String]) -> ExitCode {
         let made = fs::create_dir_all(&dir)
             .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
             .and_then(|()| fs::write(dir.join("main.na"), STARTER_RULES.replace("NAME", &name)))
-            .and_then(|()| fs::write(dir.join(".gitignore"), "/dist\n/saved.txt\n"));
+            .and_then(|()| fs::write(dir.join(".gitignore"), "/dist\n/saved.*\n"));
         if let Err(e) = made {
             eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
             return ExitCode::from(2);
@@ -1330,7 +1332,7 @@ fn new_game(args: &[String]) -> ExitCode {
         .and_then(|()| fs::write(dir.join("main.scene"), STARTER_SCENE))
         .and_then(|()| fs::write(dir.join("Cargo.toml"), starter_manifest(&name, &dir)))
         .and_then(|()| fs::write(dir.join("src/main.rs"), STARTER_MAIN.replace("NAME", &name)))
-        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n/dist\n/saved.txt\n"));
+        .and_then(|()| fs::write(dir.join(".gitignore"), "/target\n/dist\n/saved.*\n"));
     if let Err(e) = made {
         eprintln!("error: cannot create `{path}`: {e}. Check the parent folder is writable.");
         return ExitCode::from(2);
@@ -2118,6 +2120,7 @@ fn not_shipped(name: &str) -> bool {
             | "tools"
             | game::BINDINGS_FILE
             | game::SAVED_FILE
+            | game::DAMAGED_FILE
             | EXPORT_LIST
     ) || name.starts_with("dist")
         || name.starts_with('.')
@@ -2191,8 +2194,9 @@ fn remove_last_export(out: &Path) -> std::io::Result<()> {
             }
         }
     }
-    let _ = fs::remove_file(out.join(game::BINDINGS_FILE));
-    let _ = fs::remove_file(out.join(game::SAVED_FILE));
+    for f in [game::BINDINGS_FILE, game::SAVED_FILE, game::DAMAGED_FILE] {
+        let _ = fs::remove_file(out.join(f));
+    }
     Ok(())
 }
 

@@ -113,6 +113,18 @@ fn what_no_longer_fits_is_left_out() {
     schedule.run_frame(&mut w);
     let t = trophies(&w, "me");
     assert_eq!((t.gold, t.part), (1, 2.0));
+    // NaN would spread through the game, but it can be a name.
+    let (mut w, schedule) = start(Some(
+        "best Counter value=inf\nme Trophies part=NaN name=NaN",
+    ));
+    schedule.run_frame(&mut w);
+    let t = trophies(&w, "me");
+    assert_eq!((t.part.is_finite(), &*t.name), (true, "NaN"));
+    let best = w.get::<Counter>(find(&w, "best").unwrap()).unwrap();
+    assert_ne!(best.value.to_string(), "inf");
+
+    let (mut w, schedule) = start(Some(old));
+    schedule.run_frame(&mut w);
     // It stays in the file, for a level that isn't loaded now.
     let text = w.resource::<Store>().unwrap().text();
     assert!(text.contains("nobody Trophies gold=3"), "{text}");

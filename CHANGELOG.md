@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.246
+
+- A game whose `saved.txt` is damaged starts fresh and keeps the file as `saved.damaged.txt`. Before, an exported game closed again without a word. A file named with `--saved` still gives an error and stays as it is.
+- A damaged number, such as `NaN`, is left out when a game reads its `saved.txt`.
+- The guide lists `examples/shards` too.
+
 ## v0.0.245
 
 - The comparison with other engines is up to date for NoirEngine. It now says that games can be written in Noira, and that web games don't have gamepads yet.

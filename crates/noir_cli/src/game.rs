@@ -102,19 +102,35 @@ pub const BINDINGS_FILE: &str = "bindings.txt";
 /// Where things with a `Saved` are kept between runs, beside the scene.
 pub const SAVED_FILE: &str = "saved.txt";
 
-/// Reads what earlier runs of a game kept. A file that isn't there yet is empty.
-pub fn read_saved(file: &Path) -> Result<Store, String> {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+/// Where a damaged [`SAVED_FILE`] goes.
+pub const DAMAGED_FILE: &str = "saved.damaged.txt";
+
+/// Reads what earlier runs of a game kept. A file that isn't there yet is empty. With `set_aside`,
+/// a damaged one gets the name [`DAMAGED_FILE`] and the game starts afresh, because a player who
+/// double-clicked it wouldn't see why it doesn't open.
+pub fn read_saved(file: &Path, set_aside: bool) -> Result<Store, String> {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(format!("cannot read `{}`: {e}.", file.display())),
     };
-    Store::read(text.lines()).map_err(|e| {
-        format!(
-            "`{}`: {e} Fix or delete the file. Deleting it starts the game afresh.",
-            file.display()
-        )
-    })
+    let store = String::from_utf8(bytes)
+        .map_err(|_| "it isn't UTF-8 text.".to_string())
+        .and_then(|text| Store::read(text.lines()));
+    let why = match store {
+        Ok(store) => return Ok(store),
+        Err(e) => format!("`{}`: {e}", file.display()),
+    };
+    if set_aside && std::fs::rename(file, file.with_file_name(DAMAGED_FILE)).is_ok() {
+        eprintln!(
+            "{{\"event\":\"saved_damaged\",\"kept_as\":\"{DAMAGED_FILE}\",\"reason\":{}}}",
+            json!(why)
+        );
+        return Ok(Store::default());
+    }
+    Err(format!(
+        "{why} Fix or delete the file. Deleting it starts the game afresh."
+    ))
 }
 
 /// Writes what the game keeps for its next run, if it keeps anything.
@@ -1571,6 +1587,24 @@ mod tests {
 
     fn game() -> Game<'static> {
         Game::new(Content::Sample, sample::world(42), None, &[], 60, &[], true)
+    }
+
+    #[test]
+    fn a_damaged_save_is_set_aside() {
+        let dir = std::env::temp_dir().join(format!("noir-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(SAVED_FILE);
+        // A power cut can leave zeros.
+        for damage in [&b"best Counter val"[..], &[0; 9], &[0xff, 0xfe]] {
+            std::fs::write(&file, damage).unwrap();
+            let why = read_saved(&file, false).unwrap_err();
+            assert!(why.contains("Fix or delete the file"), "{why}");
+            assert_eq!(std::fs::read(&file).unwrap(), damage);
+            assert!(read_saved(&file, true).unwrap().lines().is_empty());
+            assert!(!file.exists());
+            assert_eq!(std::fs::read(dir.join(DAMAGED_FILE)).unwrap(), damage);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
