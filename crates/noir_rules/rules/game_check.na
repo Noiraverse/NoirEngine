@@ -1201,11 +1201,16 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
     if game_value_named(e.name) != 0
       return bad_expr(c, e, "`" + e.name + "` is a number, so leave out the brackets.")
     return bad_expr(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, names))
+  # Only this one takes a value more if there is one: the pitch.
+  if built_in and e.name == "play" and length(e.args) == 3
+    push(types, plain_type("number"))
   if length(types) != length(e.args)
     let s = "s"
     if length(types) == 1
       s = ""
     let takes = "`" + e.name + "` takes " + text(length(types)) + " value" + s
+    if built_in and e.name == "play" and length(e.args) > 3
+      takes += ", or 3 with a pitch"
     return bad_expr(c, e, takes + ", but this gives it " + text(length(e.args)) + ".")
   for i in 0..length(types)
     let got = check_game_arg(c, e, e.args[i], types[i], built_in, f, i)

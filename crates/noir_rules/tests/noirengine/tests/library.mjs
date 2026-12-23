@@ -98,7 +98,11 @@ function event(name, frame, held, pressed) {
   random = view.getBigUint64(table + 32, true);
   const old = ids;
   [ids, freeRows] = taken;
-  taken[5].forEach((sound, i) => console.log("sound", textAt(sound).toString(), taken[6][i]));
+  // Each sound has its volume and then its pitch.
+  taken[5].forEach((sound, i) => {
+    const [volume, pitch] = [taken[6][2 * i], taken[6][2 * i + 1]];
+    console.log("sound", textAt(sound).toString(), volume, ...(pitch === 1 ? [] : [pitch]));
+  });
   has = taken.slice(7, 7 + names.length);
   columns = fields.map(([part, , kind, use], i) =>
     taken[7 + names.length + i].map((item, row) => {

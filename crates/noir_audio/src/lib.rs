@@ -193,6 +193,8 @@ struct Voice {
     /// Position in clip samples; fractional when the output rate differs.
     pos: f64,
     gain: [f32; 2],
+    /// How many times as fast as recorded.
+    pitch: f64,
     bus: Bus,
     /// For the music that a world holds on to.
     held: Option<Held>,
@@ -319,6 +321,7 @@ impl Mixer {
             clip: clip.clone(),
             pos: 0.0,
             gain: [angle.cos() * req.volume, angle.sin() * req.volume],
+            pitch: f64::from(req.pitch),
             bus: req.bus,
             held: None,
         });
@@ -358,6 +361,7 @@ impl Mixer {
             clip: clip.clone(),
             pos: 0.0,
             gain: [middle, middle],
+            pitch: 1.0,
             bus: Bus::Music,
             held: Some(Held {
                 sound: m.sound.clone(),
@@ -409,7 +413,7 @@ impl Mixer {
                 for c in 0..2 {
                     o[c] += (a[c] + (b[c] - a[c]) * t) * v.gain[c] * bus * level;
                 }
-                v.pos += step;
+                v.pos += step * v.pitch;
             }
         }
         self.voices.retain(|v| match &v.held {
@@ -504,6 +508,21 @@ mod tests {
     }
 
     #[test]
+    fn a_higher_pitch_ends_sooner() {
+        let mut m = Mixer::new();
+        m.add("beep", Clip(vec![[0.5; 2]; RATE as usize]));
+        for (pitch, seconds) in [(1.0, 1.0), (2.0, 0.5), (0.5, 2.0)] {
+            let mut r = req("beep", 1.0, 0.0, Bus::Sfx);
+            r.pitch = pitch;
+            m.play(&r).unwrap();
+            loudest(&mut m, seconds - 0.01);
+            assert_eq!(m.playing(), 1, "{pitch}");
+            loudest(&mut m, 0.02);
+            assert_eq!(m.playing(), 0, "{pitch}");
+        }
+    }
+
+    #[test]
     fn silent_music_goes_on() {
         use noir_core::audio::Music;
         let mut m = Mixer::new();
@@ -534,6 +553,7 @@ mod tests {
             sound: sound.into(),
             volume,
             pan,
+            pitch: 1.0,
             bus,
             held: false,
         }

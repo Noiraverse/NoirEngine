@@ -235,11 +235,15 @@ fn result_json(report: &Report, code: u8, reason: Option<&str>) -> String {
         .iter()
         .map(|s| {
             format!(
-                "{{\"frame\":{},\"sound\":{},\"volume\":{},\"pan\":{},\"bus\":\"{}\"}}",
+                "{{\"frame\":{},\"sound\":{},\"volume\":{},\"pan\":{},{}\"bus\":\"{}\"}}",
                 s.frame,
                 json_str(&s.sound),
                 s.volume,
                 s.pan,
+                match s.pitch {
+                    1.0 => String::new(),
+                    pitch => format!("\"pitch\":{pitch},"),
+                },
                 s.bus.name()
             )
         })

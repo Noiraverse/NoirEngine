@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.239
+
+- A sound can have a pitch. `play("hit", 0.4, random(0.9, 1.1))` makes each hit sound a bit different. In Rust it's `noir_core::audio::play_pitched`.
+
 ## v0.0.238
 
 - Music goes on in silence while its `volume` is 0, as it does with `Volumes`. Before, the track started again from the beginning when the volume came back.

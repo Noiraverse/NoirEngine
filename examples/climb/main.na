@@ -23,6 +23,7 @@ on tick
     hero.vx = hero.speed
   if pressed("jump") and hero.Touches.below
     hero.vy = -hero.jump
+    play("jump", 0.3, random(0.9, 1.1))
 
   if rocks.Timer.done
     spawn
@@ -43,9 +44,11 @@ on tick
       destroy(rock)
     else if overlap(rock, hero)
       destroy(rock)
+      play("hit", 0.4, 0.7)
       back_to_start()
 
   if overlap(hero, star)
+    play("coin", 0.4, 1.2)
     if add(score, 1) > best.Counter.value
       set(best, score.Counter.value)
     back_to_start()

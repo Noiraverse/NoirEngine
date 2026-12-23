@@ -1041,6 +1041,7 @@ fn sfx(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {
         volume,
         pan,
         bus,
+        pitch: 1.0,
         held: false,
     }
 }

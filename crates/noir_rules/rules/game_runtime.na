@@ -531,9 +531,14 @@ fn bool_bits(b: bool) -> int
 
 # There is no sound without a window. An engine plays those of its rules after each event.
 fn play_sound(w: World, name: text, volume: number)
+  play_pitched(w, name, volume, 1.0)
+
+fn play_pitched(w: World, name: text, volume: number, pitch: number)
   if w.inside
     push(w.sounds, name)
+    # Both go in one list, one after the other.
     push(w.volumes, volume)
+    push(w.volumes, pitch)
 
 # Searching for what is nearby.
 

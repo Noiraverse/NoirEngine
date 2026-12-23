@@ -133,9 +133,9 @@ class Library:
         self.random = self.table[4] & WORD
         old = self.ids
         self.ids, self.free = taken[0], taken[1]
-        sounds = zip(taken[5], taken[6])
-        for name, volume in sounds:
-            print("sound", text_at(name).decode(), volume)
+        # Each sound has its volume and then its pitch.
+        for name, volume, pitch in zip(taken[5], taken[6][::2], taken[6][1::2]):
+            print("sound", text_at(name).decode(), volume, *([] if pitch == 1 else [pitch]))
         self.has = taken[7 : 7 + len(self.names)]
         for i, (part, _, kind, use) in enumerate(self.fields):
             before, now = self.columns[i], []

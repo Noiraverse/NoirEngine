@@ -968,8 +968,11 @@ impl Library {
             tried
         };
         // A sound that played before a mistake can't be taken back, also not with the live rules.
-        for (sound, volume) in items::<u64>(sounds).iter().zip(items::<f32>(volumes)) {
-            noir_core::audio::play(world, &text_at(*sound), *volume, 0.0);
+        for (sound, how) in items::<u64>(sounds)
+            .iter()
+            .zip(items::<f32>(volumes).chunks(2))
+        {
+            noir_core::audio::play_pitched(world, &text_at(*sound), how[0], 0.0, how[1]);
         }
         for part in &mut self.parts {
             match &mut part.home {

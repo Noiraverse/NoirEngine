@@ -1989,6 +1989,8 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "show_text" + wide + rest
   if name == "stop"
     return "stop_all" + wide + rest
+  if name == "play" and length(e.args) == 3
+    return "play_pitched(w" + rest
   if name == "play"
     return "play_sound(w" + rest
   if name == "play_again"

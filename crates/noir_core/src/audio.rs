@@ -36,6 +36,8 @@ pub struct PlaySound {
     pub volume: f32,
     /// -1 is hard left, 0 center, 1 hard right.
     pub pan: f32,
+    /// How fast it plays, and so how high it sounds: 1 is as recorded, 2 twice as fast.
+    pub pitch: f32,
     /// The volume control it goes through.
     pub bus: Bus,
     /// A [`Music`] asked for it. Mixers follow [`wanted`] for those, so this one is only for
@@ -197,6 +199,7 @@ fn push(world: &mut World, sound: &str, volume: f32, pan: f32, bus: Bus) {
         sound: sound.to_string(),
         volume: known(volume).clamp(0.0, 1.0),
         pan: known(pan).clamp(-1.0, 1.0),
+        pitch: 1.0,
         bus,
         held: false,
     };
@@ -209,6 +212,20 @@ fn push(world: &mut World, sound: &str, volume: f32, pan: f32, bus: Bus) {
 /// Plays a sound effect once.
 pub fn play(world: &mut World, sound: &str, volume: f32, pan: f32) {
     push(world, sound, volume, pan, Bus::Sfx);
+}
+
+/// [`play`], faster and higher with a `pitch` above 1, or slower and lower below it. It stays
+/// between 0.1 and 10.
+pub fn play_pitched(world: &mut World, sound: &str, volume: f32, pan: f32, pitch: f32) {
+    play(world, sound, volume, pan);
+    let last = world.resource_mut::<SoundLog>();
+    if let Some(last) = last.and_then(|l| l.0.last_mut()) {
+        last.pitch = if pitch.is_finite() {
+            pitch.clamp(0.1, 10.0)
+        } else {
+            1.0
+        };
+    }
 }
 
 /// Starts a music track, looping, in place of the current one.
@@ -268,8 +285,13 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!((l[0].frame, l[0].volume, l[0].pan), (0, 1.0, -1.0));
         assert_eq!((l[1].frame, l[1].bus), (1, Bus::Music));
+        play_pitched(&mut w, "blip", 1.0, 0.0, 1.5);
+        play_pitched(&mut w, "blip", 1.0, 0.0, f32::NAN);
+        play_pitched(&mut w, "blip", 1.0, 0.0, -2.0);
+        let pitches: Vec<f32> = log(&w).iter().map(|s| s.pitch).collect();
+        assert_eq!(pitches, [1.0, 1.0, 1.5, 1.0, 0.1]);
         // PLAYBACK-20: a speed divided by a zero maximum is silent, not NaN.
         play(&mut w, "hit", f32::NAN, f32::NAN);
-        assert_eq!((log(&w)[2].volume, log(&w)[2].pan), (0.0, 0.0));
+        assert_eq!((log(&w)[5].volume, log(&w)[5].pan), (0.0, 0.0));
     }
 }
