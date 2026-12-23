@@ -13,7 +13,7 @@ noir_physics = { path = "../noir_physics" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Checks that a downloaded compiler is the right file.
-sha2 = "0.10"
+sha2 = "0.11"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Opens the rules of a game in a page.
