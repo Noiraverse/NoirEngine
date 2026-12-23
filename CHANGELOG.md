@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.192
+
+- Games exported for Android with `NOIRA_COMPILER` set have their rules in the APK as `libnoir_rules.so`, and Android installs that with the game. Before, each start of the game wrote the rules to its own folder and loaded them from there. Android 17 is stricter about loading code that way.
+- The web test on GitHub runs in Chrome. Its first run started Chromium, which showed nothing. When a page says nothing at all, the test now shows what the browser said last.
+
 ## v0.0.191
 
 - With `NOIRA_COMPILER` set, `noir export --web` puts rules built by Noira's own compiler into the page. So games for the web can use `touching` too, with Noira 0.1.11 or later. 648 test games play the same as on the desktop, or stop with the same mistake. The largest of them takes about 1.4 ms a frame instead of 2.2, and three smaller ones take about as long as before. Without `NOIRA_COMPILER`, nothing changes.

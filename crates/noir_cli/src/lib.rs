@@ -1277,7 +1277,7 @@ enum ExportTo {
 }
 
 #[doc(hidden)]
-pub use noir_rules::Built;
+pub use noir_rules::{Built, BuiltIn};
 
 /// Runs one part of a frame of rules that `noir export` built into this game.
 #[doc(hidden)]
@@ -1309,7 +1309,11 @@ fn compiled_rules(game: &Path, dir: &Path, to: ExportTo) -> std::io::Result<Stri
         fs::create_dir_all(dir)
             .and_then(|()| {
                 let mut files = libraries.iter();
-                files.try_for_each(|(name, bytes)| fs::write(dir.join(name), bytes))
+                files.try_for_each(|(name, bytes)| {
+                    let file = dir.join(name);
+                    fs::create_dir_all(file.parent().unwrap_or(dir))?;
+                    fs::write(file, bytes)
+                })
             })
             .map(|()| module)
             .map_err(|e| format!("cannot write `{}`: {e}", dir.display()))
@@ -1464,7 +1468,13 @@ fn write_player_crate(
     name: &str,
     to: ExportTo,
 ) -> std::io::Result<()> {
+    let libraries = dir.join(noir_rules::ANDROID_LIBRARIES);
+    let _ = fs::remove_dir_all(&libraries);
     let rules = compiled_rules(game, dir, to)?;
+    let libraries = match libraries.is_dir() {
+        true => format!("runtime_libs = {:?}\n", noir_rules::ANDROID_LIBRARIES),
+        false => String::new(),
+    };
     let desktop = to == ExportTo::Desktop;
     if game.join("src/lib.rs").exists() {
         return Err(std::io::Error::other(
@@ -1583,7 +1593,7 @@ package = "noirengine.game.{name}"
 apk_name = "{name}"
 assets = "assets"
 build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
-
+{libraries}
 [package.metadata.android.sdk]
 min_sdk_version = 26
 target_sdk_version = 35

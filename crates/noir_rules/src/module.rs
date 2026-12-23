@@ -55,11 +55,15 @@ pub(crate) fn library_file(arch: &str) -> String {
 }
 
 /// The body for rules that are a library, whose file is another one for each
-/// processor.
+/// processor. Those that are `installed` with the game aren't built into it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn built(file: &str, texts: &[String], systems: &[&str]) -> String {
+pub(crate) fn built(file: &str, texts: &[String], systems: &[&str], installed: bool) -> String {
     let mut out = String::new();
-    for arch in systems {
+    let library = match installed {
+        true => format!("Installed({:?})", crate::INSTALLED),
+        false => "Inside(LIBRARY)".into(),
+    };
+    for arch in systems.iter().filter(|_| !installed) {
         let name = library_file(arch);
         writeln!(
             out,
@@ -76,7 +80,7 @@ use noir_core::World;
 static BUILT: noir_cli::Built = noir_cli::Built {{
     file: {file:?},
     texts: &{texts:?},
-    library: LIBRARY,
+    library: noir_cli::BuiltIn::{library},
 }};
 "#
     )

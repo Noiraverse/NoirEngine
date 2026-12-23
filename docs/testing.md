@@ -43,7 +43,7 @@ target/release/noir exam --only scenes.noira
 NOIRA_COMPILER=/path/to/noira target/release/noir exam --only scenes.noira
 ```
 
-Games for Android get two libraries, one for phones and one for the x86_64 emulator. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
+Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. That needs Noira 0.1.7 or later, because Android can't load the libraries of earlier ones. With an earlier one, they are exported through Rust. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
 
 ```sh
 NOIR_ANDROID=noira target/release/noir exam --only platform.android

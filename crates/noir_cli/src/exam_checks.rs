@@ -5237,8 +5237,8 @@ fn find_browser() -> Option<std::path::PathBuf> {
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        "/usr/bin/chromium",
         "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ]
     .iter()
@@ -5280,6 +5280,7 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
     });
     let start = Instant::now();
     let mut lines = Vec::new();
+    let mut other = String::new();
     while start.elapsed() < limit {
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(l) if l.contains("CONSOLE") || l.contains("console") => {
@@ -5289,12 +5290,17 @@ fn browser_console(browser: &Path, url: &str, until: &str, limit: Duration) -> V
                     break;
                 }
             }
-            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(l) => other = l,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => break,
         }
     }
     let _ = child.kill();
     let _ = child.wait();
+    // A page that said nothing may never have opened, and the browser says why.
+    if lines.is_empty() && !other.is_empty() {
+        lines.push(other);
+    }
     lines
 }
 

@@ -23,6 +23,8 @@ mod system;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use noir_core::fields::{FieldData, Schema, intern};
 use noir_core::levels::SceneFiles;
@@ -218,11 +220,50 @@ pub struct Built {
     /// The texts in them.
     pub texts: &'static [&'static str],
     /// The library itself.
-    pub library: &'static [u8],
+    pub library: BuiltIn,
+}
+
+/// Where a game has the library with its rules.
+pub enum BuiltIn {
+    /// In the game itself, all of its bytes.
+    Inside(&'static [u8]),
+    /// In a file that the system finds by this name. Android installs it with
+    /// the game, where no app can change it.
+    #[cfg(not(target_arch = "wasm32"))]
+    Installed(&'static str),
 }
 
 /// The library of a world in an exported game.
-struct Opened(library::Library);
+struct Opened {
+    library: library::Library,
+    /// Given back after the library has closed.
+    #[cfg(not(target_arch = "wasm32"))]
+    _turn: Option<Turn>,
+}
+
+/// The right to open the installed library. The system opens a file only
+/// once, so a second world would play with the memory of the first.
+#[cfg(not(target_arch = "wasm32"))]
+struct Turn;
+#[cfg(not(target_arch = "wasm32"))]
+static TAKEN: AtomicBool = AtomicBool::new(false);
+#[cfg(not(target_arch = "wasm32"))]
+impl Turn {
+    fn take() -> Result<Turn, String> {
+        match TAKEN.swap(true, Ordering::AcqRel) {
+            false => Ok(Turn),
+            true => {
+                Err("another world of this game still plays by its rules, and only one can.".into())
+            }
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Turn {
+    fn drop(&mut self) {
+        TAKEN.store(false, Ordering::Release);
+    }
+}
 
 /// Runs event 0, 1 or 2 of an exported game: start, tick or late. Each world
 /// opens the library once. `registry` has everything the game's scenes use.
@@ -236,21 +277,37 @@ pub fn play_built(
         Some(opened) => opened,
         None => {
             #[cfg(not(target_arch = "wasm32"))]
-            let place = &compiler::unpack(built.library)?;
+            let (place, turn) = &mut match built.library {
+                BuiltIn::Inside(bytes) => (compiler::unpack(bytes)?, None),
+                BuiltIn::Installed(name) => (PathBuf::from(name), Some(Turn::take()?)),
+            };
             #[cfg(target_arch = "wasm32")]
-            let place = built.library;
+            let BuiltIn::Inside(place) = built.library;
             let texts: Vec<_> = built.texts.iter().map(|t| t.to_string()).collect();
             let registry = registry()?;
             let library =
                 library::Library::open(place, built.file, &texts, &registry, world, true)?;
-            Opened(library)
+            Opened {
+                library,
+                #[cfg(not(target_arch = "wasm32"))]
+                _turn: turn.take(),
+            }
         }
     };
     let event = [Event::Start, Event::Tick, Event::Late][event];
-    let done = opened.0.run(world, event);
+    let done = opened.library.run(world, event);
     world.insert_resource(opened);
     done
 }
+
+/// The folder in the game's crate with the libraries that go into an APK, in
+/// one more folder for each processor.
+#[cfg(not(target_arch = "wasm32"))]
+pub const ANDROID_LIBRARIES: &str = "libs";
+
+/// What the library is called in an APK. Android only installs `lib*.so`.
+#[cfg(not(target_arch = "wasm32"))]
+const INSTALLED: &str = "libnoir_rules.so";
 
 /// What a game with built-in rules is for.
 #[cfg(not(target_arch = "wasm32"))]
@@ -302,17 +359,17 @@ pub fn built(
         files.push((arch, bytes));
     }
     let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
-    let body = module::built(&p.file, &compiler::texts(&parts.source), &systems);
+    let texts = compiler::texts(&parts.source);
+    let body = module::built(&p.file, &texts, &systems, to == BuiltFor::Android);
     let files = files.into_iter();
-    let files = files.map(|(arch, bytes)| (module::library_file(arch), bytes));
+    let files = files.map(|(arch, bytes)| match (to, arch) {
+        (BuiltFor::Android, "aarch64") => {
+            (format!("{ANDROID_LIBRARIES}/arm64-v8a/{INSTALLED}"), bytes)
+        }
+        (BuiltFor::Android, _) => (format!("{ANDROID_LIBRARIES}/{arch}/{INSTALLED}"), bytes),
+        _ => (module::library_file(arch), bytes),
+    });
     Ok(Some((module::wrap(&body, &p.registry), files.collect())))
-}
-
-/// Has exported games unpack their rules into `folder` for a moment, instead
-/// of the system's folder for temporary files.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn set_folder(folder: PathBuf) {
-    compiler::set_folder(folder);
 }
 
 /// The rules that `world` plays by as a Rust module to build into a game:

@@ -382,7 +382,7 @@ fn registry() -> Result<scene::Registry, String> {
 }
 
 #[doc(hidden)]
-pub use noir_rules::Built;
+pub use noir_rules::{Built, BuiltIn};
 
 /// Runs one part of a frame of rules that `noir export` built into this game.
 #[doc(hidden)]
@@ -751,9 +751,6 @@ pub fn start_android(android: winit::platform::android::activity::AndroidApp) {
         WindowManagerFlags::FULLSCREEN | WindowManagerFlags::KEEP_SCREEN_ON,
         WindowManagerFlags::empty(),
     );
-    if let Some(folder) = android.internal_data_path() {
-        noir_rules::set_folder(folder);
-    }
     let mut text = String::new();
     let scene = android
         .asset_manager()

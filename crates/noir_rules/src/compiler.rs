@@ -7,8 +7,8 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
 
 use noir_core::fields::FieldData;
 use noira::SceneEntity;
@@ -55,23 +55,13 @@ pub(crate) fn scene(entities: &[SceneEntity], ids: bool) -> String {
     out
 }
 
-/// The app's own folder on Android, which has no other place for temporary
-/// files that an app may use.
-static FOLDER: OnceLock<PathBuf> = OnceLock::new();
-
-/// Has libraries go into `folder` instead of the system's temporary one.
-pub(crate) fn set_folder(folder: PathBuf) {
-    let _ = FOLDER.set(folder);
-}
-
 /// Where a library can go. Each gets a folder of its own, because the same
 /// file can't be opened twice with memory of its own, and Windows doesn't let
 /// anyone write to one that is in use.
 fn new_file() -> Result<PathBuf, String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let temporary = FOLDER.get().cloned().unwrap_or_else(std::env::temp_dir);
-    let folder = temporary.join(format!("noir-rules-{}-{number}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("noir-rules-{}-{number}", std::process::id()));
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("cannot write `{}`: {e}.", folder.display()))?;
     Ok(folder.join(format!("rules{}", std::env::consts::DLL_SUFFIX)))
@@ -82,7 +72,7 @@ pub(crate) fn unpack(bytes: &[u8]) -> Result<PathBuf, String> {
     let library = new_file()?;
     let wrong = |e: std::io::Error| format!("cannot write `{}`: {e}.", library.display());
     std::fs::write(&library, bytes).map_err(wrong)?;
-    // Newer versions of Android only open what nobody can change.
+    // Nobody has to change it.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

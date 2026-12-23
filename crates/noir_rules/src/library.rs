@@ -300,6 +300,12 @@ pub(crate) struct Library {
     lend: bool,
 }
 
+/// The folder that was made for a library alone. One that came with the game has none here, only a name.
+#[cfg(not(target_arch = "wasm32"))]
+fn own_folder(library: &Path) -> Option<&Path> {
+    library.parent().filter(|f| !f.as_os_str().is_empty())
+}
+
 /// Fills one byte for each bit, where `seen` had something else.
 fn spread(words: &[u64], seen: &mut Vec<u64>, bytes: &mut [u8]) {
     let all = seen.is_empty();
@@ -430,7 +436,7 @@ impl Drop for Library {
         self.memory.give_back(self.table.memory);
         // Windows keeps a file for as long as it is in use.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(folder) = self.path.parent() {
+        if let Some(folder) = own_folder(&self.path) {
             let _ = std::fs::remove_dir_all(folder);
         }
     }
@@ -453,7 +459,7 @@ impl Library {
         // An open file can lose its name everywhere but on Windows. So nothing
         // is left of it when the game is killed, as Android does to its apps.
         #[cfg(unix)]
-        if finished && let Some(folder) = path.parent() {
+        if finished && let Some(folder) = own_folder(path) {
             let _ = std::fs::remove_dir_all(folder);
         }
         let [open, calls @ ..] =
@@ -478,7 +484,7 @@ impl Library {
         if let Err(e) = new_enough(made_by).and_then(|()| understood(about)) {
             system::close(&mut handle);
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(folder) = path.parent() {
+            if let Some(folder) = own_folder(path) {
                 let _ = std::fs::remove_dir_all(folder);
             }
             return Err(e);
