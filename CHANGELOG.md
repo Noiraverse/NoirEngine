@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.267
+
+- GitHub builds the files of a release only when someone starts it by hand, and no longer after a push that changes how they are built. That build takes several minutes now.
+
 ## v0.0.266
 
 - A character rides on a platform that moves sideways again, also with `friction=0`. That stopped in v0.0.258. It now goes exactly with the platform, in 2D and 3D, also when the rules set `vx` to 0 in each frame or a crate lies between the two. Before v0.0.258, such a hero slid back.
