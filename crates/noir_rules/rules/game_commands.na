@@ -113,7 +113,7 @@ fn has_word(whole: text, name: text) -> bool
         return true
   return false
 
-fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
+fn add_mistakes(game: ReadGame, path: text, mistakes: [Finding])
   for m in mistakes
     push(game.mistakes, path + ":" + said(m))
 

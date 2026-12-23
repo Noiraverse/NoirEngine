@@ -2,6 +2,7 @@ noira 1
 # Tells an engine which components a game declares, because it has to know them before it loads the game's scene.
 use game_commands
 use game_files
+use game_types
 
 # When the game has several files, each is a line with where it is, from the folder of the first on. Each component is a line with its name, and each of its fields a line below that: its name, its type and what it starts
 # as. A number is given as its bits, so that none of it is lost, and a color as red, green, blue and alpha in one number.
@@ -28,7 +29,7 @@ fn say_components(path: text, older: bool)
           print("field " + field.name + " " + first_value(field))
   stop_with(read)
 
-fn first_value(field: Field) -> text
+fn first_value(field: GameField) -> text
   let type = field.type
   let default = field.default
   if not type

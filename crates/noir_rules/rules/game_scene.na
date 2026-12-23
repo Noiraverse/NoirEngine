@@ -5,8 +5,9 @@ use parse
 use check
 use game_lex
 use game_parse
+use game_types
 
-record Scene entities:[Entity] mistake:Mistake
+record Scene entities:[Entity] mistake:Finding
 
 record Entity id="" line=0 parts:[Part]
 
@@ -31,7 +32,7 @@ fn read_scene(source: text) -> Scene
     if line != "" and line[0] != 35
       let problem = read_scene_line(out.entities, line, number)
       if problem != ""
-        out.mistake = Mistake(line=number, col=1, message=problem)
+        out.mistake = Finding(line=number, col=1, message=problem)
         return out
     start = end + 1
   for entity in out.entities
@@ -141,10 +142,10 @@ record Start entity:Entity parts:[StartPart]
 
 record StartPart index=0 values:[Expr]
 
-record Starts starts:[Start] mistakes:[Mistake]
+record Starts starts:[Start] mistakes:[Finding]
 
 # What a field has when nothing else is said. A target is the number of a thing, and 0 when it is empty.
-fn default_of(field: Field) -> Expr
+fn default_of(field: GameField) -> Expr
   let value = field.default
   if value
     if value.kind == "whole" and is_engine_whole(field.type)
@@ -152,7 +153,7 @@ fn default_of(field: Field) -> Expr
     return value
   return Expr(kind="thing")
 
-fn is_engine_whole(type: Type?) -> bool
+fn is_engine_whole(type: GameType?) -> bool
   if type
     return type.kind == "whole" and type.name == "engine"
   return false
@@ -172,7 +173,7 @@ fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Star
         for setting in part.fields
           let problem = read_setting(known, setting, values, entities, index < engine)
           if problem != ""
-            push(out.mistakes, Mistake(line=part.line, col=1, message=problem))
+            push(out.mistakes, Finding(line=part.line, col=1, message=problem))
         push(start.parts, StartPart(index=index, values=values))
     push(out.starts, start)
   return out
@@ -227,7 +228,7 @@ fn read_setting(known: Component, setting: Setting, values: [Expr], entities: [E
     return ""
   return "`" + known.name + "` has no field `" + setting.name + "`." + did_you_mean(setting.name, names)
 
-fn expected_value(type: Type?) -> text
+fn expected_value(type: GameType?) -> text
   if not type
     return "a value"
   if type.kind == "number"
@@ -243,7 +244,7 @@ fn expected_value(type: Type?) -> text
   return "the id of an entity with `" + type.name + "`"
 
 # Reads a value for a field of this type, or gives back nothing when it isn't one.
-fn scene_value(what: text, type: Type?, entities: [Entity]) -> Expr?
+fn scene_value(what: text, type: GameType?, entities: [Entity]) -> Expr?
   if not type
     return none
   if type.kind == "text"

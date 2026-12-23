@@ -1,0 +1,53 @@
+noira 1
+# The types of what a game's rules work with. They are NoirEngine's own, because games have kinds of types that programs
+# don't, such as things. `Stmt` and `Expr` come from Noira's compiler and keep a type as a text, so `type_text` and
+# `type_from` turn one into the other.
+
+# The kind is int, number, bool, text, color, whole, list, thing, maybe, target, var or nothing. A list has an `item`.
+# `game_check.na` says what `what`, `name` and `var` are.
+record GameType kind="" name="" item:GameType what="" var=0
+
+# A field of a component, or of a thing while it is checked.
+record GameField line=0 col=0 name="" type:GameType default:Expr
+
+fn plain_type(kind: text) -> GameType
+  return GameType(kind=kind)
+
+fn list_type(item: GameType) -> GameType
+  return GameType(kind="list", item=item)
+
+fn is_type(type: GameType?, kind: text) -> bool
+  return type and type.kind == kind
+
+# As the compiler writes types: `[number]`, or `@thing` for a kind that it doesn't know. What else there is to say about a
+# type comes after the kind: `@var 3  ` and `@thing 0 has Enemy`.
+fn type_text(type: GameType?) -> text
+  if not type
+    return ""
+  if type.kind == "list"
+    return "[" + type_text(type.item) + "]"
+  if is_in(["int", "number", "bool", "text"], type.kind)
+    return type.kind
+  let out = "@" + type.kind
+  if type.kind == "var" or type.what != "" or type.name != ""
+    out += " " + text(type.var) + " " + type.what + " " + type.name
+  return out
+
+fn type_from(written: text) -> GameType?
+  if written == ""
+    return none
+  if written[0] == 91
+    return GameType(kind="list", item=type_from(slice(written, 1, length(written) - 1)))
+  if written[0] != 64
+    return plain_type(written)
+  let ends: [int] = []
+  for i in 1..length(written)
+    if written[i] == 32 and length(ends) < 3
+      push(ends, i)
+  if length(ends) == 0
+    return plain_type(slice(written, 1, length(written)))
+  let var = 0
+  for i in ends[0] + 1..ends[1]
+    var = var * 10 + written[i] - 48
+  let what = slice(written, ends[1] + 1, ends[2])
+  return GameType(kind=slice(written, 1, ends[0]), name=slice(written, ends[2] + 1, length(written)), what=what, var=var)

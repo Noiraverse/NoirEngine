@@ -8,6 +8,7 @@ noira 1
 use parse
 use check
 use game_parse
+use game_types
 use game_scene
 use game_check
 use game_write

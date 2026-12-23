@@ -13,7 +13,7 @@ use game_parse
 use game_check
 
 # `paths` has where each file is.
-record GameFiles game:Game mistakes:[Mistake] paths:[text]
+record GameFiles game:Game mistakes:[Finding] paths:[text]
 
 fn file_step() -> int
   return 1000000
@@ -47,7 +47,7 @@ fn load_any_game(path: text, older: bool) -> GameFiles
       push(game.only_here, false)
       for u in program.uses
         if asked_by(files, u) == file
-          push(out.mistakes, Mistake(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
+          push(out.mistakes, Finding(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
     i += 1
   game.files = program.files
   game.homes = program.homes
@@ -66,7 +66,7 @@ fn asked_by(files: Loaded, u: Use) -> text
   return folder_of(file) + u.name + ending_of(file)
 
 # Adds what one file has to the whole game.
-fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [Mistake], file: int)
+fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [Finding], file: int)
   for u in part.uses
     # `use noirengine` names the framework itself. Every game has it, so there is no file to find.
     if u.name != "noirengine"
@@ -80,7 +80,7 @@ fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [
     push(game.components, c)
   for e in part.events
     if file > 0
-      push(mistakes, Mistake(line=e.line, col=e.col, message="only the game's first file can have `on " + e.name + "`. Make this a function, and call it from there."))
+      push(mistakes, Finding(line=e.line, col=e.col, message="only the game's first file can have `on " + e.name + "`. Make this a function, and call it from there."))
     push(game.events, e)
   let before = length(game.calls)
   for call in part.calls
@@ -91,7 +91,7 @@ fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [
     push(game.functions, f)
 
 # Gives the functions of libraries their full names, such as `patrol.turn`, wherever one is called.
-fn settle_game(program: Program, game: Game) -> [Mistake]
+fn settle_game(program: Program, game: Game) -> [Finding]
   let n = Names(program=program, known=game_builtins())
   for f in game.functions
     f.name = full_name(program, f.line // file_step(), f.name)
@@ -207,7 +207,7 @@ fn rename_value(e: Expr, from: text, to: text)
       rename_value(g.value, from, to)
 
 # Where a mistake is, with its file.
-fn said_in(paths: [text], m: Mistake) -> text
+fn said_in(paths: [text], m: Finding) -> text
   return place_in(paths, m.line, m.col) + ": " + m.message
 
 fn place_in(paths: [text], line: int, col: int) -> text

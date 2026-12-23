@@ -10,6 +10,7 @@ noira 1
 use parse
 use check
 use game_parse
+use game_types
 use game_scene
 use game_check
 use game_write
@@ -561,7 +562,7 @@ fn plan_stmt(p: Planner, s: Stmt) -> Facts
     see_all(p, f, s.args)
     if not is_literal_whole(s.args[0]) or not is_literal_whole(s.args[1])
       f.stops = true
-    new_variable(p, f, s.name, plain("number"), Which())
+    new_variable(p, f, s.name, plain_type("number"), Which())
     let turn = plan_turns(p, s)
     leave_loop(p, f, s, turn)
   else if kind == "spawn"
@@ -571,12 +572,12 @@ fn plan_stmt(p: Planner, s: Stmt) -> Facts
         let value = given.value
         if value
           see(p, f, value)
-          if is_kind(field_named(fields, given.name).type, "whole") and not is_literal_whole(value)
+          if is_type(field_named(fields, given.name).type, "whole") and not is_literal_whole(value)
             f.stops = true
     f.spawns = true
     note_use(f, Which(what="new", parts=part_names(s)), "here", true, "")
     if s.name != ""
-      new_variable(p, f, s.name, plain("thing"), Which())
+      new_variable(p, f, s.name, plain_type("thing"), Which())
   else if kind == "return"
     see_all(p, f, s.args)
     f.returns = true
@@ -588,7 +589,7 @@ fn plan_stmt(p: Planner, s: Stmt) -> Facts
     see_all(p, f, s.args)
   return f
 
-fn new_variable(p: Planner, f: Facts, name: text, type: Type, thing: Which)
+fn new_variable(p: Planner, f: Facts, name: text, type: GameType, thing: Which)
   push(writer(p).locals, GameName(name=name, type=type))
   let known = thing
   if is_in(p.changed, name)
@@ -626,7 +627,7 @@ fn plan_if(p: Planner, f: Facts, s: Stmt)
       see_condition(p, f, arm.condition)
     else
       otherwise = true
-    let before = copy(p.there)
+    let before = slice(p.there, 0, length(p.there))
     add_facts(f, plan_block(p, arm.body))
     push(ends, p.there)
     p.there = before

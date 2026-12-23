@@ -13,15 +13,16 @@ use parse
 use check
 use game_lex
 use game_parse
+use game_types
 
 # `states` has 0 for open, 1 for whole and 2 for a number, for each place where a value can be. `same` leads to the place
 # that this one was joined with, and `items` to the one for the items of a list, or it's -1. Lists are shared, so two
 # names for one list have one place for its items. `made` are the places in the order of the game, and `next` is how many
 # of them were passed this time. `last` is the time when everything is known, which writes it down.
-record Wholes events:[Rule] functions:[Rule] components:[Component] states:[int] same:[int] items:[int] made:[int] next=0 names:[PlacedName] rules:[PlacedRule] gives=0 changed=false last=false mistakes:[Mistake]
+record Wholes events:[Rule] functions:[Rule] components:[Component] states:[int] same:[int] items:[int] made:[int] next=0 names:[PlacedName] rules:[PlacedRule] gives=0 changed=false last=false mistakes:[Finding]
 
 # A value that a function with ints gives to another function's parameter `at`, or gets from it when that is -1.
-record Handed from="" to="" at=0 type:Type
+record Handed from="" to="" at=0 type:GameType
 
 record PlacedName name="" place=0
 
@@ -30,7 +31,7 @@ record PlacedRule params:[int] gives=0
 # What an expression gives. `place` is where it comes from, or -1. `literal` is for `5` and `-5`, which fit either side.
 record WholeValue state=0 place=-1 literal=false
 
-fn find_wholes(game: Game, handed: [Handed]) -> [Mistake]
+fn find_wholes(game: Game, handed: [Handed]) -> [Finding]
   let n = Wholes(events=game.events, functions=game.functions, components=game.components)
   let any = false
   for f in game.functions
@@ -39,7 +40,7 @@ fn find_wholes(game: Game, handed: [Handed]) -> [Mistake]
     any = any or call.text == "int" and rule_at(n, "int") < 0
   for c in game.components
     for field in c.fields
-      any = any or is_kind(field.type, "whole")
+      any = any or is_type(field.type, "whole")
   if not any
     return n.mistakes
   for f in game.functions
@@ -156,7 +157,7 @@ fn goes_into(n: Wholes, place: int, v: WholeValue, e: Expr)
 
 # What a function with ints gives or takes says what is in a list. A number alone can still turn into an int, but here an
 # int that such a function hands over becomes a number.
-fn set_items(n: Wholes, place: int, type: Type?, e: Expr?)
+fn set_items(n: Wholes, place: int, type: GameType?, e: Expr?)
   if not type
     return
   if type.kind == "int" or type.kind == "number"
@@ -170,14 +171,14 @@ fn set_items(n: Wholes, place: int, type: Type?, e: Expr?)
     return
   raise_state(n, items, 1)
   if n.last and e and state_at(n, items) != 1
-    push(n.mistakes, Mistake(line=e.line, col=e.col, message="this list has to hold ints, and somewhere it gets a number."))
+    push(n.mistakes, Finding(line=e.line, col=e.col, message="this list has to hold ints, and somewhere it gets a number."))
 
-fn whole_type(n: Wholes, type: Type, place: int) -> Type
+fn whole_type(n: Wholes, type: GameType, place: int) -> GameType
   if type.kind == "number" and state_at(n, place) == 1
-    return plain("whole")
+    return plain_type("whole")
   let item = type.item
   if type.kind == "list" and item and has_items(n, place)
-    return list_of(whole_type(n, item, items_at(n, place)))
+    return list_type(whole_type(n, item, items_at(n, place)))
   return type
 
 fn place_named(n: Wholes, name: text) -> int
@@ -207,7 +208,7 @@ fn whole_literal(e: Expr) -> int
 
 fn in_range(n: Wholes, e: Expr)
   if not fits_whole_field(whole_literal(e))
-    push(n.mistakes, Mistake(line=e.line, col=e.col, message="a whole number goes from -2147483648 to 2147483647."))
+    push(n.mistakes, Finding(line=e.line, col=e.col, message="a whole number goes from -2147483648 to 2147483647."))
 
 # A value goes into this `whole` field.
 fn into_field(n: Wholes, name: text, e: Expr)
@@ -220,7 +221,7 @@ fn into_field(n: Wholes, name: text, e: Expr)
     in_range(n, e)
   else if number.kind == "number"
     let message = "`" + name + "` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it."
-    push(n.mistakes, Mistake(line=e.line, col=e.col, message=message))
+    push(n.mistakes, Finding(line=e.line, col=e.col, message=message))
 
 # The game.
 
@@ -293,7 +294,7 @@ fn whole_line(n: Wholes, s: Stmt)
 
 fn note_whole(n: Wholes, s: Stmt, place: int)
   if n.last and state_at(n, place) == 1
-    s.type = plain("whole")
+    s.type = type_text(plain_type("whole"))
 
 # The state of what `+`, `min` and the like give. `parts` are the values of `args`.
 fn math_state(n: Wholes, parts: [WholeValue], args: [Expr]) -> int
@@ -317,7 +318,7 @@ fn is_whole_field(n: Wholes, owner: text, name: text) -> bool
     if c.name == owner
       for field in c.fields
         if field.name == name
-          return is_kind(field.type, "whole")
+          return is_type(field.type, "whole")
   return false
 
 fn whole_value(n: Wholes, e: Expr) -> WholeValue
@@ -345,9 +346,9 @@ fn whole_value(n: Wholes, e: Expr) -> WholeValue
     for i in 0..length(parts)
       goes_into(n, items, parts[i], e.args[i])
     # The checker wrote down the type of the items.
-    let item = e.type
+    let item = type_from(e.type)
     if n.last and item
-      e.type = whole_type(n, item, items)
+      e.type = type_text(whole_type(n, item, items))
     return WholeValue(place=place)
   if kind == "index" or kind == "call" and e.name == "pick" and rule_at(n, e.name) < 0
     if parts[0].place < 0
@@ -365,11 +366,11 @@ fn whole_value(n: Wholes, e: Expr) -> WholeValue
         for i in 0..length(parts)
           if parts[i].place >= 0 and f.types[i].kind == "list"
             set_items(n, parts[i].place, f.types[i], e.args[i])
-        if is_kind(f.gives, "list")
+        if is_type(f.gives, "list")
           let place = place_here(n)
           set_items(n, place, f.gives, e)
           return WholeValue(place=place)
-        if is_kind(f.gives, "int")
+        if is_type(f.gives, "int")
           return WholeValue(state=1)
         return WholeValue(state=2)
       for i in 0..length(parts)

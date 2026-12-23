@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.229
+
+- Games written in Noira run with Noira 0.2.22. In 0.0.228 none of them started, because the part of NoirEngine that reads their rules didn't build with that version.
+- After `use hud`, `hud.show_place(1)` also works when `hud.na` is a file of your own. It means the same as `show_place(1)`. If the file has no such function, the message says so and suggests a similar name.
+
 ## v0.0.228
 
 - Linux on Intel and AMD processors is supported again. Each release has a `noir-linux`, which needs glibc 2.35 or later. GitHub tests it without a window for pull requests, once a week and before a release. Pushes are still tested on Windows only, so they stay fast.

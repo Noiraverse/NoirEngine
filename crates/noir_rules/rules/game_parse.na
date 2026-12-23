@@ -8,6 +8,7 @@ use parse
 use check
 use game_lex
 use game_files
+use game_types
 
 # `calls` has every call, to built-in functions too, in the order they are written.
 # `files` are where they are, from the folder of the first one on, and `homes` has the library of each, or an empty text.
@@ -17,12 +18,12 @@ record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] 
 
 # A field's type is number, whole, bool, text or color. A `whole` field of the engine has `engine` as its name, and still
 # is a number from 0 to 16777216. A `target` has the name of a component, and starts out empty.
-record Component line=0 col=0 name="" fields:[Field]
+record Component line=0 col=0 name="" fields:[GameField]
 
 # An event is called `start`, `tick` or `late`. A function's calls are those from `first` up to `last`. The checker
 # fills in `types`, one for each parameter, and `gives`. `said` has the types that are written there, and one without a
 # kind where none is. `ints` says that a function with types uses ints, so its values are those of a program.
-record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type said:[Type] said_gives:Type
+record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 last=0 types:[GameType] gives:GameType said:[GameType] said_gives:GameType
 
 # Lines and values are those of `parse.na`, and games have these too:
 #
@@ -31,7 +32,7 @@ record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 l
 # color     a value. value: its 4 bytes
 # all       a value. name
 # The checker says in `meaning` what `thing.name` means, such as `Velocity.x`.
-record ParsedGame game:Game mistakes:[Mistake]
+record ParsedGame game:Game mistakes:[Finding]
 
 fn game_parse(source: text) -> ParsedGame
   return game_parse_from(source, 0, false, false)
@@ -89,7 +90,7 @@ fn header_of(lines: [Line]) -> text
 fn is_older_header(header: text) -> bool
   return header == "1." or header == "2."
 
-fn wrong_first_line(lines: [Line], header: text, library: bool) -> Mistake
+fn wrong_first_line(lines: [Line], header: text, library: bool) -> Finding
   let message = "files don't begin with a number any more, so leave out this line."
   if is_older_header(header) and library and is_only_for_games(lines)
     message = "this library is for an older Noira. Get a newer version of it, or bring it up to date with `noir fix GAME`, with the game's folder."
@@ -97,7 +98,7 @@ fn wrong_first_line(lines: [Line], header: text, library: bool) -> Mistake
     message = "this library is for an older Noira. Get a newer version of it, or bring it up to date with `noira fix` and the path of this file."
   else if is_older_header(header)
     message = "this file is for an older Noira. `noir fix` brings it up to date: `noir fix GAME`, with the game's folder."
-  return Mistake(line=lines[0].line, col=1, message=message)
+  return Finding(line=lines[0].line, col=1, message=message)
 
 # Whether a file has a component, or a function that doesn't say its types. `noira fix` takes such a file for a broken
 # program, so `noir fix` has to bring it up to date.
@@ -116,17 +117,17 @@ fn is_only_for_games(lines: [Line]) -> bool
 
 # What keeps a library for programs from working in a game: a name that is a word of games, or something that games don't
 # have. This looks at the words alone, because after one of these nothing in the line would make sense.
-fn only_for_programs(lines: [Line]) -> Mistake?
+fn only_for_programs(lines: [Line]) -> Finding?
   for line in lines
     let words = line.tokens
     if length(words) > 0 and line.indent == 0 and is_only_in_programs(words[0])
-      return Mistake(line=line.line, col=words[0].col, message="a game can't use this library, because it has " + with_a(words[0].text) + ", and only programs can have one so far.")
+      return Finding(line=line.line, col=words[0].col, message="a game can't use this library, because it has " + with_a(words[0].text) + ", and only programs can have one so far.")
     # In a component, and in one below `spawn`, these are fields. The engine has some that are called `on`.
     let fields = length(words) > 1 and (words[0].text == "component" and is_big_word(words[1]) or is_big_word(words[0]) and words[1].kind == "word")
     if not fields
       for i in 0..length(words)
         if words[i].kind == "word" and is_name_here(words, i)
-          return Mistake(line=line.line, col=words[i].col, message="a game can't use this library, because it uses `" + words[i].text + "` as a name, and that is a word of games. It has to get another name there.")
+          return Finding(line=line.line, col=words[i].col, message="a game can't use this library, because it uses `" + words[i].text + "` as a name, and that is a word of games. It has to get another name there.")
   return none
 
 fn is_only_in_programs(word: Token) -> bool
@@ -192,7 +193,7 @@ fn read_item(p: Parser, game: Game)
       # It says who frees a list. Games do that themselves.
       eat_take(p, "")
       push(rule.params, game_name(p))
-      let type = Type()
+      let type = GameType()
       if eat(p, ":")
         type = game_read_type(p)
       push(rule.said, type)
@@ -212,7 +213,7 @@ fn read_item(p: Parser, game: Game)
 # Mistakes.
 
 # In a broken line, the lexer has said what is wrong.
-fn keep_mistake(p: Parser, mistake: Mistake)
+fn keep_mistake(p: Parser, mistake: Finding)
   for line in p.lines
     if line.broken and line.line == mistake.line
       return
@@ -307,9 +308,9 @@ fn another_item(p: Parser, close: text, count: int) -> bool
   return true
 
 # The type of what a function takes or gives, written as in a program.
-fn game_read_type(p: Parser) -> Type
+fn game_read_type(p: Parser) -> GameType
   if eat(p, "[")
-    let type = Type(kind="list")
+    let type = GameType(kind="list")
     if deeper(p)
       type.item = game_read_type(p)
       p.depth -= 1
@@ -318,7 +319,7 @@ fn game_read_type(p: Parser) -> Type
   let name = field_name(p)
   if not is_in(["int", "number", "bool", "text"], name.text)
     fail(p, name, "a type here is `int`, `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.")
-  return Type(kind=name.text)
+  return GameType(kind=name.text)
 
 fn without_dot(digits: text) -> text
   if length(digits) > 0 and digits[length(digits) - 1] == 46
@@ -329,10 +330,10 @@ fn read_component(p: Parser, start: Token) -> Component
   let out = Component(line=start.line, col=start.col, name=game_name(p).text)
   while peek(p).kind != "end"
     let name = field_name(p)
-    let field = Field(line=name.line, col=name.col, name=name.text)
+    let field = GameField(line=name.line, col=name.col, name=name.text)
     let whole = eat(p, ":")
     if whole and not eat(p, "whole")
-      field.type = Type(kind="target", name=game_name(p).text)
+      field.type = GameType(kind="target", name=game_name(p).text)
     else
       game_need(p, "=")
       read_start(p, field, whole)
@@ -341,7 +342,7 @@ fn read_component(p: Parser, start: Token) -> Component
   return out
 
 # Reads what a field starts as.
-fn read_start(p: Parser, field: Field, whole: bool)
+fn read_start(p: Parser, field: GameField, whole: bool)
   let start = peek(p)
   let minus = eat(p, "-")
   let token = peek(p)
@@ -371,7 +372,7 @@ fn read_start(p: Parser, field: Field, whole: bool)
     if token.text == "true"
       out.value = 1
   field.default = out
-  field.type = Type(kind=out.kind)
+  field.type = GameType(kind=out.kind)
   p.at += 1
 
 # Finishes the current line and reads the block under it.

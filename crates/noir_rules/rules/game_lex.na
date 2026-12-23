@@ -3,7 +3,7 @@ noira 1
 use lex
 
 # Every line, and what is wrong with some of them. Those are `broken`, and end where the first mistake is.
-record GameLines lines:[Line] mistakes:[Mistake]
+record GameLines lines:[Line] mistakes:[Finding]
 
 # A number of any length: 0.123 times 10 to the power of `point`, when the digits are 1, 2 and 3.
 record Decimal digits:[int] point=0
@@ -55,7 +55,7 @@ fn read_game_line(r: Reader, lines: [Line])
   push(lines, line)
 
 # A file with the wrong indents has them everywhere, and once is enough to say so.
-fn add_line_mistake(mistakes: [Mistake], mistake: Mistake)
+fn add_line_mistake(mistakes: [Finding], mistake: Finding)
   if contains(mistake.message, "two spaces per level")
     for other in mistakes
       if other.message == mistake.message

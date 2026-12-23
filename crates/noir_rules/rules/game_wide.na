@@ -10,6 +10,7 @@ use lex
 use parse
 use check
 use game_parse
+use game_types
 use game_write
 use game_whole
 use game_touch
@@ -334,7 +335,7 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
     if target
       push(l.names, WideName(name=s.name, target=target))
       return true
-    let int = is_kind(s.type, "whole")
+    let int = is_type(type_from(s.type), "whole")
     let v = wide_as(w, l, s.args[0], int)
     if v.code == ""
       return false
@@ -365,8 +366,8 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
     let of = thing_of(w, s.args[0])
     if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or is_exact(w, at.index, at.name) or w.sized and is_size(w, at) 
       return false
-    let int = is_kind(at.type, "whole")
-    if not int and (at.whole or not is_kind(at.type, "number"))
+    let int = is_type(at.type, "whole")
+    if not int and (at.whole or not is_type(at.type, "number"))
       return false
     # Whether a number goes into a `whole` field.
     let turns = int and (s.op == "/=" or game_kind(w, s.args[1]).kind != "whole" and not is_whole_literal(s.args[1]))
@@ -479,7 +480,7 @@ fn wide_field(l: WideLoop, at: FieldPlace) -> WideField
       return field
   cover(l, at.index)
   let column = "c" + text(at.index) + "_" + at.name
-  let field = WideField(code=code, column="g." + column, bool=is_kind(at.type, "bool"), int=is_kind(at.type, "whole"), first="first_" + column, now="now_" + column)
+  let field = WideField(code=code, column="g." + column, bool=is_type(at.type, "bool"), int=is_type(at.type, "whole"), first="first_" + column, now="now_" + column)
   push(l.loads, field)
   return field
 
@@ -660,9 +661,9 @@ fn wide_whole_value(w: GameWriter, l: WideLoop, kind: text, a: text, b: text) ->
 fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   let of = thing_of(w, e)
   let at = field_at(w, e)
-  let number = is_kind(at.type, "number")
+  let number = is_type(at.type, "number")
   let target = wide_target(w, l, of)
-  let whole = is_kind(at.type, "whole")
+  let whole = is_type(at.type, "whole")
   if target
     if not number and not whole
       return WideValue()
@@ -681,11 +682,11 @@ fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   if of.kind != "name"
     return WideValue()
   if is_at(l, of)
-    if number or whole or is_kind(at.type, "bool")
+    if number or whole or is_type(at.type, "bool")
       let field = wide_field(l, at)
       return WideValue(code=field.now, bool=field.bool, int=field.int)
     return WideValue()
-  let flag = is_kind(at.type, "bool")
+  let flag = is_type(at.type, "bool")
   if not number and not whole and not flag or wide_name(l, of.name)
     return WideValue()
   # Something from outside of the loop. An earlier round could have changed it if the loop sets such a field.
@@ -723,7 +724,7 @@ fn wide_target(w: GameWriter, l: WideLoop, e: Expr) -> WideTarget?
   if not is_at(l, of)
     return none
   let at = field_at(w, e)
-  if not is_kind(at.type, "thing")
+  if not is_type(at.type, "thing")
     return none
   let code = field_code(at)
   for t in l.targets

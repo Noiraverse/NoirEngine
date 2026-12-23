@@ -10,6 +10,7 @@ use parse
 use check
 use game_lex
 use game_parse
+use game_types
 use game_scene
 use game_check
 use game_whole
@@ -23,7 +24,7 @@ use game_touch
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type later="" stops=false typed=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:GameType later="" stops=false typed=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -34,10 +35,10 @@ record KnownRow thing="" row="" kinds:[int]
 
 # A function for one type of list: `item` and `pick` give an item, and `same` compares two of them. `gives` is the type of
 # an item in the program, and `item` in the game.
-record Helper name="" what="" gives="" item:Type
+record Helper name="" what="" gives="" item:GameType
 
 # A name in the game, what it is called in the program, and its type.
-record GameName name="" called="" type:Type
+record GameName name="" called="" type:GameType
 
 # A piece of an expression. `level` says how tightly it holds together: 0 is `or`, and 6 needs no brackets anywhere.
 record Piece code="" level=6
@@ -117,7 +118,7 @@ fn keep(w: GameWriter, name: text, value: text) -> text
   return out
 
 # How the program writes a type of the game.
-fn code_type(type: Type?) -> text
+fn code_type(type: GameType?) -> text
   if not type
     return "int"
   if type.kind == "list"
@@ -129,28 +130,28 @@ fn code_type(type: Type?) -> text
   return "int"
 
 # The type of a field's value.
-fn type_in_field(field: Field) -> Type
+fn type_in_field(field: GameField) -> GameType
   let type = field.type
   if not type or type.kind == "target"
-    return plain("thing")
+    return plain_type("thing")
   if is_engine_whole(type)
-    return plain("number")
+    return plain_type("number")
   return type
 
 # A column of whole numbers is a list of numbers that has ints of 32 bits in it, which takes half the memory.
-fn column_type(field: Field) -> text
+fn column_type(field: GameField) -> text
   let type = type_in_field(field)
   if type.kind == "whole"
     return "number"
   return code_type(type)
 
-fn read_code(list: text, row: text, type: Type?) -> text
-  if is_kind(type, "whole")
+fn read_code(list: text, row: text, type: GameType?) -> text
+  if is_type(type, "whole")
     return "small(" + list + ", " + row + ")"
   return list + "[" + row + "]"
 
-fn store_code(list: text, row: text, value: text, type: Type?) -> text
-  if is_kind(type, "whole")
+fn store_code(list: text, row: text, value: text, type: GameType?) -> text
+  if is_type(type, "whole")
     return "set_small(" + list + ", " + row + ", " + value + ")"
   return list + "[" + row + "] = " + value
 
@@ -339,7 +340,7 @@ fn is_same_way(w: GameWriter) -> bool
     what += text(i) + "."
   return w.pools[0] == what + ")"
 
-fn list_word(field: Field) -> text
+fn list_word(field: GameField) -> text
   let kind = column_type(field)
   if kind != "int"
     return kind + "s"
@@ -442,7 +443,7 @@ fn write_states(w: GameWriter)
 
 # What a state calls the type of a field. A target goes by the component that it needs. The engine's whole fields are
 # numbers with a rule, so only the game's own are ints.
-fn type_word(field: Field) -> text
+fn type_word(field: GameField) -> text
   let type = field.type
   if not type
     return "number"
@@ -693,7 +694,7 @@ fn write_function(w: GameWriter, name: text)
     params += ", " + called + ": " + code_type(f.types[i])
     push(w.locals, GameName(name=f.params[i].text, called=called, type=f.types[i]))
   let gives = ""
-  if not is_kind(f.gives, "nothing")
+  if not is_type(f.gives, "nothing")
     gives = " -> " + code_type(f.gives)
   open_function(w, function_code(name) + "(" + params + ")" + gives)
   w.gives = f.gives
@@ -727,7 +728,7 @@ fn write_body(w: GameWriter, body: [Stmt])
   # The names with rows from in here end here too.
   w.known = after_body(w, known, body)
 
-fn add_name(w: GameWriter, name: text, type: Type) -> text
+fn add_name(w: GameWriter, name: text, type: GameType) -> text
   let called = new_name(w, name)
   push(w.locals, GameName(name=name, called=called, type=type))
   return called
@@ -786,7 +787,7 @@ fn write_stmt(w: GameWriter, s: Stmt)
       w.known = after_body(w, w.known, s.body)
       let at = new_name(w, "at")
       open_block(w, "for " + at + " in " + from + ".." + to)
-      line(w, "let " + add_name(w, s.name, plain("int")) + " = " + at)
+      line(w, "let " + add_name(w, s.name, plain_type("int")) + " = " + at)
       write_loop(w, s.body, "")
       pop(w.locals)
       w.indent -= 1
@@ -797,7 +798,7 @@ fn write_stmt(w: GameWriter, s: Stmt)
     let at = new_name(w, "at")
     w.known = after_body(w, w.known, s.body)
     open_block(w, "for " + at + " in int(" + from + ")..int(" + to + ")")
-    line(w, "let " + add_name(w, s.name, plain("number")) + " = number(" + at + ")")
+    line(w, "let " + add_name(w, s.name, plain_type("number")) + " = number(" + at + ")")
     write_loop(w, s.body, "")
     pop(w.locals)
     w.indent -= 1
@@ -852,9 +853,9 @@ fn write_set(w: GameWriter, s: Stmt)
     let local = find_name(w, target.name)
     if local
       let new = code_as(w, s.args[1], local.type)
-      if s.op != "=" and is_kind(local.type, "whole")
+      if s.op != "=" and is_type(local.type, "whole")
         line(w, local.called + " = " + whole_math(sign_of_set(s), local.called, new, s.args[1]))
-      else if s.op == "//=" and is_kind(local.type, "int")
+      else if s.op == "//=" and is_type(local.type, "int")
         line(w, local.called + " = " + int_math(w, "//", local.called, new, s.args[1]))
       else if s.op == "//="
         line(w, local.called + " = " + number_math("//", local.called, "(" + new + ")"))
@@ -863,15 +864,15 @@ fn write_set(w: GameWriter, s: Stmt)
     w.known = after_body(w, w.known, [s])
     return
   let at = field_at(w, target)
-  let own = is_kind(at.type, "whole")
+  let own = is_type(at.type, "whole")
   let turns = own and turns_whole(w, s)
   let value = ""
   if own and turns
-    value = code_as(w, s.args[1], plain("number"))
+    value = code_as(w, s.args[1], plain_type("number"))
     if s.op == "="
       value = set_whole(w, target, at.name, value)
   else if own and w.typed
-    value = code_as(w, s.args[1], plain("int"))
+    value = code_as(w, s.args[1], plain_type("int"))
     if s.op == "="
       value = "limited(" + value + ")"
   else
@@ -908,7 +909,7 @@ fn write_set(w: GameWriter, s: Stmt)
   if not found
     remember(w, thing, row, at.index)
   line(w, store_code(list, "trusted(" + row + ")", value, at.type))
-  if is_kind(at.type, "thing")
+  if is_type(at.type, "thing")
     line(w, "w.aims += 1")
   if is_noted(w, at.index)
     note_set(w, at.index, at.name, at.type, row, value, place)
@@ -924,19 +925,19 @@ fn sign_of_set(s: Stmt) -> text
   return slice(s.op, 0, length(s.op) - 1)
 
 # What a `let` makes. `game_whole.na` wrote down which are whole.
-fn let_type(w: GameWriter, s: Stmt) -> Type
-  let type = s.type
-  if type
-    return type
-  type = game_kind(w, s.args[0])
+fn let_type(w: GameWriter, s: Stmt) -> GameType
+  let noted = type_from(s.type)
+  if noted
+    return noted
+  let type = game_kind(w, s.args[0])
   if type.kind == "whole"
-    return plain("number")
+    return plain_type("number")
   return type
 
 fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
   let from = s.args[0]
   let type = game_kind(w, from)
-  let item = plain("number")
+  let item = plain_type("number")
   if type.item
     item = type.item
   let every = from.kind == "all"
@@ -1127,7 +1128,7 @@ fn count_first(w: GameWriter, s: Stmt, kind: int)
       if known and (destroys or other != kind or not only_counts(inner.body))
         # What is destroyed on the way still counts here. So this is never too low, and only 0 means something.
         if not has_break(s.body)
-          let size = code_as(w, far, plain("number"))
+          let size = code_as(w, far, plain_type("number"))
           tidy_first(w, other, size, looked)
           looked += 1
           let asked = text(kind) + ", " + text(other) + ", " + size + ", " + which
@@ -1135,7 +1136,7 @@ fn count_first(w: GameWriter, s: Stmt, kind: int)
           push(w.seen, Tally(place=place_code(near) + " " + text(other), list=list))
           push(w.tallies, Tally())
       else if known
-        let size = code_as(w, far, plain("number"))
+        let size = code_as(w, far, plain_type("number"))
         tidy_first(w, kind, size, looked)
         looked += 1
         let list = keep(w, "counts", "count_all(w, " + text(kind) + ", " + size + ", " + which + ")")
@@ -1154,7 +1155,7 @@ fn tidy_first(w: GameWriter, kind: int, far: text, looked: int)
 
 # A loop over everything with a component, when things are kept in squares. First it does all those that can be done eight
 # at a time, in any order. The others go on a list, and get their turns in the order of their rows.
-fn write_late_loop(w: GameWriter, s: Stmt, item: Type, known: KnownRow, before: [KnownRow])
+fn write_late_loop(w: GameWriter, s: Stmt, item: GameType, known: KnownRow, before: [KnownRow])
   let depth = w.indent
   let kind = text(known.kinds[0])
   let has = keep(w, "has", "w.has[" + kind + "]")
@@ -1191,7 +1192,7 @@ fn only_counts(body: [Stmt]) -> bool
   if length(body) != 1 or body[0].kind != "set" or body[0].op != "+="
     return false
   # A whole name stops at its limits.
-  if body[0].type
+  if body[0].type != ""
     return false
   return body[0].args[0].kind == "name" and body[0].args[1].kind == "number"
 
@@ -1238,7 +1239,7 @@ fn open_bits(w: GameWriter, from: text, get: text) -> text
   return at
 
 # What a loop does with one thing or value.
-fn write_round(w: GameWriter, s: Stmt, item: Type, known: KnownRow, list: text)
+fn write_round(w: GameWriter, s: Stmt, item: GameType, known: KnownRow, list: text)
   let called = add_name(w, s.name, item)
   line(w, "let " + called + " = " + known.thing)
   if item.kind == "thing"
@@ -1458,7 +1459,7 @@ fn find_changes(w: GameWriter, r: Rounds, body: [Stmt]) -> bool
         return false
       # Whole ones only stop at their limits, and each thing has a single turn. A number may turn out not to be whole,
       # and then the first one stops the game, so `whole_later` finds out which. An engine can see how far a library got.
-      if at.whole and (not is_kind(at.type, "whole") or w.exact and turns_whole(w, s))
+      if at.whole and (not is_type(at.type, "whole") or w.exact and turns_whole(w, s))
         return false
       push(r.written, field_code(at))
     else if s.kind == "if"
@@ -1557,7 +1558,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
     note_size(w, row)
     line(w, "moved(w, " + row + ")")
   if s.name != ""
-    let called = add_name(w, s.name, plain("thing"))
+    let called = add_name(w, s.name, plain_type("thing"))
     line(w, "let " + called + " = " + thing_code(w, row))
     let known = KnownRow(thing=called, row=row)
     for part in s.args
@@ -1570,13 +1571,13 @@ fn is_noted(w: GameWriter, index: int) -> bool
   # NoirEngine only takes some names for the actions of a `Move`, which is the seventh of those that Noira knows.
   return index >= w.usual and index < w.noted or w.exact and index == 6
 
-fn note_set(w: GameWriter, index: int, name: text, type: Type?, row: text, value: text, place: text)
+fn note_set(w: GameWriter, index: int, name: text, type: GameType?, row: text, value: text, place: text)
   let bits = value
-  if is_kind(type, "text")
+  if is_type(type, "text")
     bits = "address(" + value + ")"
-  else if is_kind(type, "bool")
+  else if is_type(type, "bool")
     bits = "bool_bits(" + value + ")"
-  else if is_kind(type, "number") or is_kind(type, "whole")
+  else if is_type(type, "number") or is_type(type, "whole")
     bits = "bits(" + value + ")"
   let what = quoted(w.components[index].name + " " + name)
   line(w, "note_change(w, address(" + what + "), trusted(" + row + "), " + bits + ", " + place + ")")
@@ -1592,7 +1593,7 @@ fn is_exact(w: GameWriter, index: int, name: text) -> bool
 fn exact_set(w: GameWriter, name: text, row: text, value: text)
   line(w, "g.exact_" + name + "[trusted(" + row + ")] = f64_of_number(" + value + ")")
 
-fn spawn_value(w: GameWriter, given: Given, type: Type) -> text
+fn spawn_value(w: GameWriter, given: Given, type: GameType) -> text
   let e = given.value
   if not e
     return "0"
@@ -1624,15 +1625,15 @@ fn find_name(w: GameWriter, name: text) -> GameName?
 fn component_index(w: GameWriter, name: text) -> int
   return index_of_component(w.components, name)
 
-fn field_named(fields: [Field], name: text) -> Field
+fn field_named(fields: [GameField], name: text) -> GameField
   for field in fields
     if field.name == name
       return field
-  return Field()
+  return GameField()
 
 # Which component and field `thing.name` means. The checker wrote that down. `whole` is also for the engine's fields,
 # where `type` is a number.
-record FieldPlace index=0 name="" whole=false type:Type
+record FieldPlace index=0 name="" whole=false type:GameType
 
 fn field_at(w: GameWriter, e: Expr) -> FieldPlace
   let dot = 0
@@ -1641,7 +1642,7 @@ fn field_at(w: GameWriter, e: Expr) -> FieldPlace
   let index = component_index(w, slice(e.meaning, 0, dot))
   let name = slice(e.meaning, dot + 1, length(e.meaning))
   let field = field_named(w.components[index].fields, name)
-  return FieldPlace(index=index, name=name, whole=is_kind(field.type, "whole"), type=type_in_field(field))
+  return FieldPlace(index=index, name=name, whole=is_type(field.type, "whole"), type=type_in_field(field))
 
 # In `thing.Component.field`, the thing is one step further in. No field starts with a capital letter.
 fn thing_of(w: GameWriter, e: Expr) -> Expr
@@ -1652,28 +1653,28 @@ fn thing_of(w: GameWriter, e: Expr) -> Expr
 
 # The type of a value. The checker has made sure that it fits. What is whole in a game is an int in a function that uses
 # those, and the other way around.
-fn game_kind(w: GameWriter, e: Expr) -> Type
+fn game_kind(w: GameWriter, e: Expr) -> GameType
   if w.typed
     return with_kind(kind_with_ints(w, e), "whole", "int")
   return with_kind(kind_of_value(w, e), "int", "whole")
 
-fn with_kind(type: Type, from: text, to: text) -> Type
+fn with_kind(type: GameType, from: text, to: text) -> GameType
   let item = type.item
   if type.kind == from
-    return plain(to)
+    return plain_type(to)
   if type.kind == "list" and item
-    return list_of(with_kind(item, from, to))
+    return list_type(with_kind(item, from, to))
   return type
 
-fn kind_with_ints(w: GameWriter, e: Expr) -> Type
+fn kind_with_ints(w: GameWriter, e: Expr) -> GameType
   let kind = e.kind
   if is_int_literal(e)
-    return plain("int")
+    return plain_type("int")
   if kind == "call" and not rule_named(w, e.name)
     if is_in(["count", "frame", "int", "length"], e.name) or is_whole_call(e.name) and is_int_math(w, e.args)
-      return plain("int")
+      return plain_type("int")
   if is_in(["neg", "+", "-", "*", "//", "%"], kind) and is_int_math(w, e.args)
-    return plain("int")
+    return plain_type("int")
   return kind_of_value(w, e)
 
 fn is_int_math(w: GameWriter, args: [Expr]) -> bool
@@ -1689,26 +1690,27 @@ fn int_math(w: GameWriter, sign: text, a: text, b: text, at: Expr) -> text
     return "rest_of(w, " + place_code(at) + ", " + a + ", " + b + ")"
   return "(" + a + " " + sign + " " + b + ")"
 
-fn kind_of_value(w: GameWriter, e: Expr) -> Type
+fn kind_of_value(w: GameWriter, e: Expr) -> GameType
   let kind = e.kind
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
-    return plain(kind)
+    return plain_type(kind)
   if kind == "name"
     let local = find_name(w, e.name)
     if local and local.type
       return local.type
-    return plain("thing")
+    return plain_type("thing")
   if kind == "list"
-    if e.type
-      return list_of(e.type)
-    return list_of(plain("number"))
+    let item = type_from(e.type)
+    if item
+      return list_type(item)
+    return list_type(plain_type("number"))
   if kind == "all"
-    return list_of(plain("thing"))
+    return list_type(plain_type("thing"))
   if kind == "field"
     let type = field_at(w, e).type
     if type
       return type
-    return plain("thing")
+    return plain_type("thing")
   if kind == "index"
     return item_type(game_kind(w, e.args[0]))
   if kind == "call"
@@ -1718,22 +1720,22 @@ fn kind_of_value(w: GameWriter, e: Expr) -> Type
     if e.name == "pick"
       return item_type(game_kind(w, e.args[0]))
     if e.name == "int"
-      return plain("whole")
+      return plain_type("whole")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
-      return plain("whole")
+      return plain_type("whole")
     if is_in(["every", "held", "overlap", "play_again", "pressed"], e.name)
-      return plain("bool")
-    return plain("number")
+      return plain_type("bool")
+    return plain_type("number")
   if is_in(["neg", "+", "-", "*", "//", "%"], kind) and is_whole_math(w, e.args)
-    return plain("whole")
+    return plain_type("whole")
   if is_in(["neg", "+", "-", "*", "/", "//", "%"], kind)
-    return plain("number")
-  return plain("bool")
+    return plain_type("number")
+  return plain_type("bool")
 
-fn item_type(list: Type) -> Type
+fn item_type(list: GameType) -> GameType
   if list.item
     return list.item
-  return plain("number")
+  return plain_type("number")
 
 fn code(w: GameWriter, e: Expr) -> text
   return piece(w, e).code
@@ -1778,28 +1780,28 @@ fn set_whole(w: GameWriter, at: Expr, field: text, value: text) -> text
   return "whole_later(w, " + place_code(at) + ", " + quoted(field) + ", " + value + ", " + w.later + ")"
 
 # A value for a place of this type. Only between whole and number, there is something to do.
-fn piece_as(w: GameWriter, e: Expr, type: Type?) -> Piece
+fn piece_as(w: GameWriter, e: Expr, type: GameType?) -> Piece
   let kind = game_kind(w, e).kind
   let whole = kind == "whole"
-  if w.typed and is_kind(type, "number") and is_int_literal(e)
+  if w.typed and is_type(type, "number") and is_int_literal(e)
     return Piece(code=constant_code(e))
-  if w.typed and is_kind(type, "number") and kind == "int"
+  if w.typed and is_type(type, "number") and kind == "int"
     return Piece(code="number(" + code(w, e) + ")")
   # A function with types takes an int, and this one only has numbers.
-  if is_kind(type, "int") and not w.typed and not whole and not is_whole_literal(e)
+  if is_type(type, "int") and not w.typed and not whole and not is_whole_literal(e)
     return Piece(code="int_from(w, " + place_code(e) + ", " + code(w, e) + ")")
-  if is_kind(type, "int") and not w.typed
-    return piece_as(w, e, plain("whole"))
-  if is_kind(type, "whole") and not whole
+  if is_type(type, "int") and not w.typed
+    return piece_as(w, e, plain_type("whole"))
+  if is_type(type, "whole") and not whole
     let n = whole_literal(e)
     if n < 0
       return Piece(code="(" + text(n) + ")")
     return Piece(code=text(n))
-  if is_kind(type, "number") and whole
+  if is_type(type, "number") and whole
     return Piece(code="number(" + code(w, e) + ")")
   return piece(w, e)
 
-fn code_as(w: GameWriter, e: Expr, type: Type?) -> text
+fn code_as(w: GameWriter, e: Expr, type: GameType?) -> text
   return piece_as(w, e, type).code
 
 # In brackets, if it doesn't hold together tightly enough.
@@ -1840,7 +1842,7 @@ fn piece(w: GameWriter, e: Expr) -> Piece
   if kind == "list"
     let items: [text] = []
     for arg in e.args
-      push(items, code_as(w, arg, e.type))
+      push(items, code_as(w, arg, type_from(e.type)))
     return Piece(code="[" + join(items, ", ") + "]")
   if kind == "all"
     return Piece(code="own_list(w, all_things(w, " + text(component_index(w, e.name)) + "))")
@@ -1856,7 +1858,7 @@ fn piece(w: GameWriter, e: Expr) -> Piece
     if w.typed
       return Piece(code=helper(w, "int_item", type) + "(w, " + place_code(e.args[1]) + ", " + code(w, e.args[0]) + ", " + code(w, e.args[1]) + ")")
     let name = helper(w, "item", type)
-    return Piece(code=name + "(w, " + place_code(e.args[1]) + ", " + code(w, e.args[0]) + ", " + code_as(w, e.args[1], plain("number")) + ")")
+    return Piece(code=name + "(w, " + place_code(e.args[1]) + ", " + code(w, e.args[0]) + ", " + code_as(w, e.args[1], plain_type("number")) + ")")
   if kind == "neg" and is_int_math(w, e.args)
     return Piece(code="(-" + inside(piece(w, e.args[0]), 6) + ")")
   if kind == "neg" and is_whole_math(w, e.args)
@@ -1888,11 +1890,11 @@ fn piece(w: GameWriter, e: Expr) -> Piece
   if ints and level > 2
     return Piece(code=int_math(w, kind, code(w, e.args[0]), code(w, e.args[1]), e))
   let whole = kind != "/" and is_whole_math(w, e.args)
-  let type = plain("number")
+  let type = plain_type("number")
   if ints
-    type = plain("int")
+    type = plain_type("int")
   if whole
-    type = plain("whole")
+    type = plain_type("whole")
   let a = inside(piece_as(w, e.args[0], type), left)
   let b = inside(piece_as(w, e.args[1], type), level + 1)
   if whole and level > 2
@@ -1902,11 +1904,11 @@ fn piece(w: GameWriter, e: Expr) -> Piece
   return Piece(code=a + " " + kind + " " + b, level=level)
 
 # An int has 64 bits, and what is whole in a game has 32.
-fn limited_code(w: GameWriter, value: text, type: Type?) -> text
-  if is_kind(type, "int")
+fn limited_code(w: GameWriter, value: text, type: GameType?) -> text
+  if is_type(type, "int")
     return "limited(" + value + ")"
   # shortcut: a list of lists goes over as it is, and only its use in sums stops at the limits.
-  if type and is_kind(type, "list") and is_kind(type.item, "int")
+  if type and is_type(type, "list") and is_type(type.item, "int")
     return "all_limited(" + value + ")"
   return value
 
@@ -1947,9 +1949,9 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if (name == "int" or name == "number") and game_kind(w, e.args[0]).kind == name
     return code(w, e.args[0])
   if name == "int" and w.typed
-    return "int(" + code_as(w, e.args[0], plain("number")) + ")"
+    return "int(" + code_as(w, e.args[0], plain_type("number")) + ")"
   if name == "int"
-    return "limited(int(" + code_as(w, e.args[0], plain("number")) + "))"
+    return "limited(int(" + code_as(w, e.args[0], plain_type("number")) + "))"
   if name == "number"
     return "number(" + code(w, e.args[0]) + ")"
   let rest = values_code(w, e) + ")"
@@ -2002,7 +2004,7 @@ fn call_code(w: GameWriter, e: Expr) -> text
       if w.typed
         push(given, code(w, arg))
       else
-        push(given, code_as(w, arg, plain("whole")))
+        push(given, code_as(w, arg, plain_type("whole")))
     if name == "abs"
       return "limited(size_of(" + given[0] + "))"
     if name == "sign"
@@ -2054,14 +2056,14 @@ fn split_values(w: GameWriter, e: Expr) -> [text]
   let f = rule_named(w, e.name)
   for i in 0..length(e.args)
     # Noira's own functions only take numbers.
-    let type = plain("number")
+    let type = plain_type("number")
     if f
       type = f.types[i]
     push(out, code_as(w, e.args[i], type))
   return out
 
 # A function for lists of this type: `item` gives one item, and `pick` any of them.
-fn helper(w: GameWriter, what: text, list: Type) -> text
+fn helper(w: GameWriter, what: text, list: GameType) -> text
   let gives = code_type(item_type(list))
   let name = what + "_of"
   let item = item_type(list)

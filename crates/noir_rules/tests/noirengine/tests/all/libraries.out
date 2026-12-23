@@ -190,18 +190,28 @@ $ noira run game/main.na --frames 130
 the game stopped in frame 120:
 game/libraries/wind.na:5:17: this list has 2 items, counted from 0, and none at 5.
 exit 1
+@ game/prefix.na game/main.na
+|-19
+|+19       hud.show_place(guard.x)
+$ noira check game/prefix.na
+game/prefix.na: ok
+exit 0
+$ noira run game/prefix.na --frames 110
+110 frames, hash 8e9646a45da14ad8
+score: P 31
+exit 0
 @ game/bad.na
 |
 |use wind
 |use hud
 |on tick
 |  wind.stregth(1)
-|  hud.show_place(1)
+|  hud.show_plce(1)
 |  patrol.outside(score)
 |  let a = clmp(1)
 $ noira check game/bad.na
 game/bad.na:5:3: `wind` has no function `stregth`. Did you mean `strength`?
-game/bad.na:6:3: `hud` is a file of your own, so leave out the `hud.` here.
+game/bad.na:6:3: `hud.na` has no function `show_plce`. Did you mean `show_place`?
 game/bad.na:7:3: there is no library `patrol` here. Libraries need a `use` line.
 exit 1
 @ game/bad.na

@@ -17,23 +17,24 @@ use lex
 use parse
 use check
 use game_parse
+use game_types
 use game_scene
 use game_whole
 
 # `gives` and `types` can still be a `var`. `moves` has the things whose position the function changes, itself or
 # through others. `unsettles` says that it can destroy things or set targets, which undoes what a rule has checked. `typed`
 # and `ints` are for a function that says its types, and for one that also uses ints.
-record Signature name="" typed=false ints=false types:[Type] gives:Type moves:[Type] resizes:[Type] unsettles=false
+record Signature name="" typed=false ints=false types:[GameType] gives:GameType moves:[GameType] resizes:[GameType] unsettles=false
 
-record Var type:Type
+record Var type:GameType
 
 # The fields of a component and their types.
-record Known name="" engine=false fields:[Local]
+record Known name="" engine=false fields:[GameField]
 
 # A way to write a field: `vx` for the field `x` of `Velocity`.
-record Short name="" owner="" field="" type:Type
+record Short name="" owner="" field="" type:GameType
 
-record FieldFound thing:Type owner="" type:Type
+record FieldFound thing:GameType owner="" type:GameType
 
 # `where` says which line makes the first one, for a mistake.
 record Shape parts:[text] where=""
@@ -43,7 +44,7 @@ record Shape parts:[text] where=""
 # whether the expression checked last was one, and `unsettled` how often something has undone that. `conditions` are
 # those whose type wasn't known yet, such as a function's own parameter. `typed` is for a function that says its types, and
 # `ints` how many ints it uses. `caller` is its name, and `handed` what such functions give to others and get from them.
-record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making="" touching:[Type] resizes:[Type] typed=false ints=0 caller="" handed:[Handed]
+record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[GameField] loops=0 near:[GameType] moves:[GameType] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[GameType] gives:GameType wrong:Finding mistakes:[Finding] making="" touching:[GameType] resizes:[GameType] typed=false ints=0 caller="" handed:[Handed]
 
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
@@ -70,8 +71,8 @@ fn engine_components() -> [Component]
 fn mark_engine(components: [Component])
   for c in components
     for field in c.fields
-      if is_kind(field.type, "whole")
-        field.type = Type(kind="whole", name="engine")
+      if is_type(field.type, "whole")
+        field.type = GameType(kind="whole", name="engine")
 
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
 # `L` list of anything, `c` int or number, `w` a number that is an int in a function with types.
@@ -106,8 +107,8 @@ fn find_game_builtin(name: text) -> Builtin?
 # Every mistake in the game, in the order they are written. Without one, everything in the game says what it means
 # afterwards. `engine` are NoirEngine's components. `others` are things from other scenes, such as levels. They tell which
 # components a thing can have, but rules can't use their ids.
-fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Entity]) -> [Mistake]
-  let c = GameChecker(game=game, entities=entities, gives=plain("nothing"))
+fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Entity]) -> [Finding]
+  let c = GameChecker(game=game, entities=entities, gives=plain_type("nothing"))
   for list in [entities, others]
     for entity in list
       let where = "`" + entity.id + "` in the scene"
@@ -130,7 +131,7 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
       say(c, f.line, f.col, "there is already a function `" + f.name + "`.")
     else
       push(rules, f)
-      let signature = Signature(name=f.name, gives=plain("nothing"))
+      let signature = Signature(name=f.name, gives=plain_type("nothing"))
       for type in f.said
         if type.kind == ""
           push(signature.types, new_var(c))
@@ -150,14 +151,14 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
       push(c.mistakes, wrong)
   for f in order.out
     check_function(c, f)
-  c.gives = plain("nothing")
+  c.gives = plain_type("nothing")
   for e in game.events
     check_lines(c, e.body)
     c.checked = []
   for i in 0..length(c.conditions)
     let type = known(c, c.types[i])
     if type.kind != "thing" and type.kind != "maybe" and type.kind != "var"
-      needs(c, c.conditions[i], plain("bool"), type)
+      needs(c, c.conditions[i], plain_type("bool"), type)
       note(c)
   sorted(c.mistakes)
   if length(c.mistakes) == 0
@@ -171,7 +172,7 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
     add_all_mistakes(c.mistakes, find_wholes(game, c.handed))
   return c.mistakes
 
-fn add_all_mistakes(out: [Mistake], more: [Mistake])
+fn add_all_mistakes(out: [Finding], more: [Finding])
   for m in more
     push(out, m)
   sorted(out)
@@ -179,7 +180,7 @@ fn add_all_mistakes(out: [Mistake], more: [Mistake])
 # Writes down the types that are known now. What nothing tells can be anything, since no value ever gets there.
 fn settle(c: GameChecker)
   for list in c.lists
-    list.type = settled(c, list.type)
+    list.type = type_text(settled(c, type_from(list.type)))
   if c.game
     for f in c.game.functions
       let signature = find_signature(c, f.name)
@@ -188,17 +189,17 @@ fn settle(c: GameChecker)
           push(f.types, settled(c, type))
         f.gives = settled(c, signature.gives)
 
-fn settled(c: GameChecker, type: Type?) -> Type
+fn settled(c: GameChecker, type: GameType?) -> GameType
   if not type
-    return plain("nothing")
+    return plain_type("nothing")
   let out = known(c, type)
   if out.kind == "var"
-    return plain("number")
+    return plain_type("number")
   if out.kind == "maybe"
-    return plain("thing")
+    return plain_type("thing")
   if out.kind == "list"
-    return list_of(settled(c, out.item))
-  return plain(out.kind)
+    return list_type(settled(c, out.item))
+  return plain_type(out.kind)
 
 fn check_function(c: GameChecker, f: Rule)
   let signature = find_signature(c, f.name)
@@ -217,7 +218,7 @@ fn check_function(c: GameChecker, f: Rule)
     add_game_local(c, f.params[i].line, f.params[i].col, f.params[i].text, signature.types[i])
   let unsettled = c.unsettled
   check_lines(c, f.body)
-  if not is_kind(c.gives, "nothing") and not never_goes_on(f.body, false)
+  if not is_type(c.gives, "nothing") and not never_goes_on(f.body, false)
     say(c, f.line, f.col, "`" + f.name + "` returns a value on some paths but can also end without one.")
   c.locals = []
   c.checked = []
@@ -239,18 +240,18 @@ fn says_types(f: Rule) -> bool
     return true
   return false
 
-fn holds_int(type: Type?) -> bool
+fn holds_int(type: GameType?) -> bool
   if not type
     return false
   return type.kind == "int" or type.kind == "list" and holds_int(type.item)
 
 # What a function without types sees of this type.
-fn outside(c: GameChecker, type: Type) -> Type
+fn outside(c: GameChecker, type: GameType) -> GameType
   let t = known(c, type)
   if t.kind == "int"
-    return plain("number")
+    return plain_type("number")
   if holds_int(t)
-    return list_of(outside(c, item_of(t)))
+    return list_type(outside(c, type_in(t)))
   return type
 
 # Functions in the order to check them. `done` says of each in `seen` whether everything it calls is in `out`.
@@ -262,25 +263,25 @@ fn place_in_names(names: [text], name: text) -> int
       return i
   return -1
 
-fn callees_first(game: Game, f: Rule, order: Order, depth: int) -> Mistake?
+fn callees_first(game: Game, f: Rule, order: Order, depth: int) -> Finding?
   if place_in_names(order.seen, f.name) >= 0
     return none
   # The runner nests as deeply as the calls do, so this keeps its stack small.
   if depth == 64
-    return Mistake(line=f.line, col=f.col, message="too many functions call each other in a row here.")
+    return Finding(line=f.line, col=f.col, message="too many functions call each other in a row here.")
   let at = length(order.seen)
   push(order.seen, f.name)
   push(order.done, false)
-  let out: Mistake? = none
+  let out: Finding? = none
   for i in f.first..f.last
     let call = game.calls[i]
     let callee = find_rule(order.rules, call.text)
     if callee
-      let wrong: Mistake? = none
+      let wrong: Finding? = none
       let seen = place_in_names(order.seen, call.text)
       if seen >= 0 and not order.done[seen]
         let message = "`" + call.text + "` ends up calling itself here. Noira has no recursion; use a `for` loop."
-        wrong = Mistake(line=call.line, col=call.col, message=message)
+        wrong = Finding(line=call.line, col=call.col, message=message)
       else
         wrong = callees_first(game, callee, order, depth + 1)
       if not out
@@ -366,15 +367,15 @@ fn add_targets(body: [Stmt], start: int, out: [Expr]) -> int
 # Mistakes.
 
 fn say(c: GameChecker, line: int, col: int, message: text)
-  push(c.mistakes, Mistake(line=line, col=col, message=message))
+  push(c.mistakes, Finding(line=line, col=col, message=message))
 
 fn bad(c: GameChecker, line: int, col: int, message: text)
   if not c.wrong
-    c.wrong = Mistake(line=line, col=col, message=message)
+    c.wrong = Finding(line=line, col=col, message=message)
 
-fn bad_expr(c: GameChecker, e: Expr, message: text) -> Type
+fn bad_expr(c: GameChecker, e: Expr, message: text) -> GameType
   bad(c, e.line, e.col, message)
-  return plain("nothing")
+  return plain_type("nothing")
 
 fn note(c: GameChecker)
   if c.wrong
@@ -402,25 +403,25 @@ fn declare(c: GameChecker, components: [Component], engine: bool)
       if field_of(out, f.name)
         say(c, f.line, f.col, "`" + part.name + "` already has a field `" + f.name + "`.")
       else
-        push(out.fields, Local(name=f.name, type=declared_type(c, f, names)))
+        push(out.fields, GameField(name=f.name, type=declared_type(c, f, names)))
     if find_known(c, part.name)
       say(c, part.line, part.col, "there is already a component `" + part.name + "`.")
     else
       push(c.known, out)
 
-fn declared_type(c: GameChecker, f: Field, names: [text]) -> Type
+fn declared_type(c: GameChecker, f: GameField, names: [text]) -> GameType
   let type = f.type
   if not type
-    return plain("number")
+    return plain_type("number")
   if type.kind == "target"
     if not is_in(names, type.name)
       say(c, f.line, f.col, "there is no component `" + type.name + "`." + did_you_mean(type.name, names))
-    return Type(kind="maybe", what="has", name=type.name)
+    return GameType(kind="maybe", what="has", name=type.name)
   if type.kind == "whole"
-    return plain("number")
-  return plain(type.kind)
+    return plain_type("number")
+  return plain_type(type.kind)
 
-fn field_of(k: Known, name: text) -> Local?
+fn field_of(k: Known, name: text) -> GameField?
   for f in k.fields
     if f.name == name
       return f
@@ -428,54 +429,54 @@ fn field_of(k: Known, name: text) -> Local?
 
 # Types.
 
-fn new_var(c: GameChecker) -> Type
+fn new_var(c: GameChecker) -> GameType
   push(c.vars, Var())
-  return Type(kind="var", var=length(c.vars) - 1)
+  return GameType(kind="var", var=length(c.vars) - 1)
 
-fn any_thing() -> Type
-  return Type(kind="thing", what="any")
+fn any_thing() -> GameType
+  return GameType(kind="thing", what="any")
 
-fn as_kind(type: Type, kind: text) -> Type
-  return Type(kind=kind, what=type.what, name=type.name)
+fn as_kind(type: GameType, kind: text) -> GameType
+  return GameType(kind=kind, what=type.what, name=type.name)
 
-fn known(c: GameChecker, type: Type) -> Type
+fn known(c: GameChecker, type: GameType) -> GameType
   if type.kind == "var"
     let found = c.vars[type.var].type
     if found
       return known(c, found)
   else if type.kind == "list" and type.item
-    return list_of(known(c, type.item))
+    return list_type(known(c, type.item))
   return type
 
-fn item_of(type: Type) -> Type
+fn type_in(type: GameType) -> GameType
   if type.item
     return type.item
-  return plain("nothing")
+  return plain_type("nothing")
 
-fn has_var(type: Type, var: int) -> bool
+fn has_var(type: GameType, var: int) -> bool
   if type.kind == "var"
     return type.var == var
-  return type.kind == "list" and has_var(item_of(type), var)
+  return type.kind == "list" and has_var(type_in(type), var)
 
-fn is_thing(type: Type) -> bool
+fn is_thing(type: GameType) -> bool
   return type.kind == "thing" or type.kind == "maybe"
 
 # A name that starts out as one scene entity can hold another one later.
-fn widened(type: Type) -> Type
+fn widened(type: GameType) -> GameType
   if type.kind == "thing" and (type.what == "id" or type.what == "new")
     return any_thing()
   return type
 
-fn same_kind_of_thing(a: Type, b: Type) -> bool
+fn same_kind_of_thing(a: GameType, b: GameType) -> bool
   return a.what == b.what and a.name == b.name
 
-fn same_game_type(a: Type, b: Type) -> bool
+fn same_game_type(a: GameType, b: GameType) -> bool
   if a.kind != b.kind or a.var != b.var or not same_kind_of_thing(a, b)
     return false
-  return a.kind != "list" or same_game_type(item_of(a), item_of(b))
+  return a.kind != "list" or same_game_type(type_in(a), type_in(b))
 
 # Whether `got` can go where `want` is expected. Settles types that weren't known yet.
-fn fits(c: GameChecker, want: Type, got: Type) -> bool
+fn fits(c: GameChecker, want: GameType, got: GameType) -> bool
   let a = known(c, want)
   let b = known(c, got)
   if a.kind == "var" and b.kind == "var" and a.var == b.var
@@ -494,7 +495,7 @@ fn fits(c: GameChecker, want: Type, got: Type) -> bool
     c.vars[var].type = widened(type)
     return true
   if a.kind == "list" and b.kind == "list"
-    return fits(c, item_of(a), item_of(b))
+    return fits(c, type_in(a), type_in(b))
   if is_thing(a) and is_thing(b) and not (a.kind == "thing" and b.kind == "maybe")
     if a.what == "has" and b.what == "id"
       return scene_has(c, b.name, a.name)
@@ -508,7 +509,7 @@ fn fits(c: GameChecker, want: Type, got: Type) -> bool
   return same_game_type(a, b)
 
 # Whether a name for what a `spawn` made can hold this too, because it has the same components or more.
-fn new_can_be(c: GameChecker, new: Type, other: Type) -> bool
+fn new_can_be(c: GameChecker, new: GameType, other: GameType) -> bool
   if other.what == "has"
     return is_in(words_in(new.name), other.name)
   for name in words_in(new.name)
@@ -525,7 +526,7 @@ fn words_in(names: text) -> [text]
       start = i + 1
   return out
 
-fn description(c: GameChecker, type: Type) -> text
+fn description(c: GameChecker, type: GameType) -> text
   let t = known(c, type)
   if t.kind == "number"
     return "a number"
@@ -548,7 +549,7 @@ fn description(c: GameChecker, type: Type) -> text
       return "a new thing with `" + join(words_in(t.name), "`, `") + "`"
     return "`" + t.name + "`"
   if t.kind == "list"
-    let item = item_of(t)
+    let item = type_in(t)
     if item.kind == "thing" and item.what == "has"
       return "a list of things with `" + item.name + "`"
     if item.kind == "thing"
@@ -566,7 +567,7 @@ fn description(c: GameChecker, type: Type) -> text
     return "a list"
   return t.kind
 
-fn needs(c: GameChecker, e: Expr, want: Type, got: Type)
+fn needs(c: GameChecker, e: Expr, want: GameType, got: GameType)
   if c.typed and int_fits(c, e, known(c, want), known(c, got)) or c.wrong
     return
   if fits(c, want, got)
@@ -578,7 +579,7 @@ fn needs(c: GameChecker, e: Expr, want: Type, got: Type)
 
 # Whether this is an int where a number belongs, which turns it into one. A program is stricter, so what works there means
 # the same here.
-fn int_fits(c: GameChecker, e: Expr, want: Type, got: Type) -> bool
+fn int_fits(c: GameChecker, e: Expr, want: GameType, got: GameType) -> bool
   if want.kind == "number" and got.kind == "int"
     return true
   let half = game_divided_in(e)
@@ -587,9 +588,9 @@ fn int_fits(c: GameChecker, e: Expr, want: Type, got: Type) -> bool
   else if want.kind == "int" and got.kind == "number"
     bad_expr(c, e, "expected an int, but this is a number. `int(...)` drops the part after the dot.")
   # `[1, 2]` becomes a list of numbers.
-  let item = e.type
-  if e.kind == "list" and item and item.kind == "var" and is_kind(want.item, "number") and is_kind(got.item, "int")
-    c.vars[item.var].type = plain("number")
+  let item = type_from(e.type)
+  if e.kind == "list" and item and item.kind == "var" and is_type(want.item, "number") and is_type(got.item, "int")
+    c.vars[item.var].type = plain_type("number")
     return true
   return false
 
@@ -610,7 +611,7 @@ fn in_older(c: GameChecker, line: int) -> bool
   return game and line // file_step() < length(game.older) and game.older[line // file_step()]
 
 # Reports a target that is used without checking it.
-fn must_be_there(c: GameChecker, e: Expr, type: Type)
+fn must_be_there(c: GameChecker, e: Expr, type: GameType)
   if known(c, type).kind != "maybe"
     return
   let fix = "Give it a name with `let` and check that with `if`."
@@ -620,7 +621,7 @@ fn must_be_there(c: GameChecker, e: Expr, type: Type)
   bad_expr(c, e, "this target may be empty or destroyed. " + fix)
 
 # Checks that `e` fits, and gives back its own type.
-fn want(c: GameChecker, e: Expr, type: Type) -> Type
+fn want(c: GameChecker, e: Expr, type: GameType) -> GameType
   let got = game_value(c, e)
   if not c.wrong and known(c, type).kind == "thing"
     must_be_there(c, e, got)
@@ -639,7 +640,7 @@ fn game_condition(c: GameChecker, e: Expr)
     push(c.conditions, e)
     push(c.types, got)
   else if kind != "thing" and kind != "maybe"
-    needs(c, e, plain("bool"), got)
+    needs(c, e, plain_type("bool"), got)
 
 # Targets that were checked.
 
@@ -717,7 +718,7 @@ fn scene_has(c: GameChecker, id: text, name: text) -> bool
   return false
 
 # The components that a thing might have, in the order of the alphabet.
-fn components_of(c: GameChecker, thing: Type) -> [text]
+fn components_of(c: GameChecker, thing: GameType) -> [text]
   let found: [text] = []
   if thing.what == "has"
     for shape in c.shapes
@@ -757,7 +758,7 @@ fn is_engines(c: GameChecker, name: text) -> bool
   return k and k.engine
 
 # Where the scene gives a thing of this kind the component, for a mistake.
-fn scene_line(c: GameChecker, thing: Type, name: text) -> text
+fn scene_line(c: GameChecker, thing: GameType, name: text) -> text
   for entity in c.entities
     let right = thing.what == "id" and entity.id == thing.name
     if thing.what == "has" and thing.name != name and find_part(entity, thing.name)
@@ -772,7 +773,7 @@ fn scene_line(c: GameChecker, thing: Type, name: text) -> text
 
 # Short names for engine fields: `thing.vx` is `thing.Velocity.x`.
 fn shorts() -> [Short]
-  let type = plain("number")
+  let type = plain_type("number")
   let out: [Short] = []
   for s in [["x", "Position", "x"], ["y", "Position", "y"], ["vx", "Velocity", "x"], ["vy", "Velocity", "y"]]
     push(out, Short(name=s[0], owner=s[1], field=s[2], type=type))
@@ -781,7 +782,7 @@ fn shorts() -> [Short]
   return out
 
 # The fields that `thing.name` can reach.
-fn short_fields(c: GameChecker, thing: Type) -> [Short]
+fn short_fields(c: GameChecker, thing: GameType) -> [Short]
   let out: [Short] = []
   for name in components_of(c, thing)
     let k = find_known(c, name)
@@ -795,7 +796,7 @@ fn short_fields(c: GameChecker, thing: Type) -> [Short]
   return out
 
 # The engine fields without a short name of their own. An `x` that isn't a place or a speed must be written out.
-fn engine_fields(c: GameChecker, thing: Type) -> [Short]
+fn engine_fields(c: GameChecker, thing: GameType) -> [Short]
   let out: [Short] = []
   for name in components_of(c, thing)
     let k = find_known(c, name)
@@ -806,7 +807,7 @@ fn engine_fields(c: GameChecker, thing: Type) -> [Short]
   return out
 
 # The component, field and type that `thing.name` means.
-fn short_field(c: GameChecker, e: Expr, thing: Type, name: text) -> Short
+fn short_field(c: GameChecker, e: Expr, thing: GameType, name: text) -> Short
   let fields = short_fields(c, thing)
   let engines = engine_fields(c, thing)
   let hits: [Short] = []
@@ -835,7 +836,7 @@ fn short_field(c: GameChecker, e: Expr, thing: Type, name: text) -> Short
   for f in fields
     push(names, f.name)
   names = in_order(names)
-  let options = copy(names)
+  let options = slice(names, 0, length(names))
   for f in engines
     push(options, f.name)
   let hint = did_you_mean(name, options)
@@ -857,19 +858,19 @@ fn check_component(c: GameChecker, line: int, col: int, name: text) -> Known
   bad(c, line, col, "there is no component `" + name + "`." + did_you_mean(name, known_names(c)))
   return Known()
 
-fn component_field(c: GameChecker, line: int, col: int, owner: text, name: text) -> Type
+fn component_field(c: GameChecker, line: int, col: int, owner: text, name: text) -> GameType
   let k = check_component(c, line, col, owner)
   if c.wrong
-    return plain("nothing")
+    return plain_type("nothing")
   let names: [text] = []
   for f in k.fields
     if f.name == name and f.type
       return f.type
     push(names, f.name)
   bad(c, line, col, "`" + owner + "` has no field `" + name + "`." + did_you_mean(name, names) + list_fields(names))
-  return plain("nothing")
+  return plain_type("nothing")
 
-fn check_thing(c: GameChecker, e: Expr) -> Type
+fn check_thing(c: GameChecker, e: Expr) -> GameType
   let type = game_value(c, e)
   if not c.wrong
     must_be_there(c, e, type)
@@ -883,7 +884,7 @@ fn check_thing(c: GameChecker, e: Expr) -> Type
 # Checks `inner.name`, and finds out what `inner` is, the component the field belongs to, and its type.
 fn check_field(c: GameChecker, e: Expr) -> FieldFound
   let inner = e.args[0]
-  let nothing = FieldFound(type=plain("nothing"), thing=any_thing())
+  let nothing = FieldFound(type=plain_type("nothing"), thing=any_thing())
   if inner.kind == "field" and find_known(c, inner.name)
     let thing = check_thing(c, inner.args[0])
     if c.wrong
@@ -909,7 +910,7 @@ fn check_field(c: GameChecker, e: Expr) -> FieldFound
   return FieldFound(thing=thing, owner=found.owner, type=found.type)
 
 # Notes that things of this kind move, which a `near` loop searching for them can't allow.
-fn check_moved(c: GameChecker, line: int, col: int, thing: Type)
+fn check_moved(c: GameChecker, line: int, col: int, thing: GameType)
   add_kind(c.moves, thing)
   if is_searched(c, c.near, thing)
     let loop = "near"
@@ -918,24 +919,24 @@ fn check_moved(c: GameChecker, line: int, col: int, thing: Type)
     bad(c, line, col, "this could move a thing the `" + loop + "` loop is searching. Move it in a loop of its own.")
 
 # The same for another size, which only matters to `touching`.
-fn check_resized(c: GameChecker, line: int, col: int, thing: Type)
+fn check_resized(c: GameChecker, line: int, col: int, thing: GameType)
   add_kind(c.resizes, thing)
   if is_searched(c, c.touching, thing)
     bad(c, line, col, "this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.")
 
-fn add_kind(things: [Type], thing: Type)
+fn add_kind(things: [GameType], thing: GameType)
   for other in things
     if same_kind_of_thing(other, thing)
       return
   push(things, thing)
 
-fn is_searched(c: GameChecker, searches: [Type], thing: Type) -> bool
+fn is_searched(c: GameChecker, searches: [GameType], thing: GameType) -> bool
   for searched in searches
     if can_be_same(c, searched, thing)
       return true
   return false
 
-fn can_be_same(c: GameChecker, a: Type, b: Type) -> bool
+fn can_be_same(c: GameChecker, a: GameType, b: GameType) -> bool
   if a.what == "any" or b.what == "any" or same_kind_of_thing(a, b)
     return true
   if a.what == "has" and b.what == "has"
@@ -953,13 +954,13 @@ fn can_be_same(c: GameChecker, a: Type, b: Type) -> bool
 # Expressions.
 
 # The type of an expression that has to have a value.
-fn game_value(c: GameChecker, e: Expr) -> Type
+fn game_value(c: GameChecker, e: Expr) -> GameType
   let type = game_type(c, e)
   if not c.wrong and type.kind == "nothing"
     bad_expr(c, e, "this function gives no value back.")
   return type
 
-fn game_type(c: GameChecker, e: Expr) -> Type
+fn game_type(c: GameChecker, e: Expr) -> GameType
   let type = unchecked_game_type(c, e)
   if c.wrong
     return type
@@ -975,8 +976,8 @@ fn game_type(c: GameChecker, e: Expr) -> Type
       return as_kind(now, "thing")
   return type
 
-fn find_game_local(c: GameChecker, name: text) -> Local?
-  let out: Local? = none
+fn find_game_local(c: GameChecker, name: text) -> GameField?
+  let out: GameField? = none
   for l in c.locals
     if l.name == name
       out = l
@@ -988,12 +989,12 @@ fn game_local_names(c: GameChecker) -> [text]
     push(out, l.name)
   return out
 
-fn is_int(c: GameChecker, type: Type) -> bool
+fn is_int(c: GameChecker, type: GameType) -> bool
   return known(c, type).kind == "int"
 
 # The type of what takes several values. `whole` is for ints alone, and `mixed` otherwise.
-fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> Type
-  let types: [Type] = []
+fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> GameType
+  let types: [GameType] = []
   let ints = c.typed
   for arg in args
     let got = game_value(c, arg)
@@ -1002,12 +1003,12 @@ fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> Type
     push(types, got)
     ints = ints and is_int(c, got)
   if ints
-    return plain(whole)
+    return plain_type(whole)
   for i in 0..length(args)
-    needs(c, args[i], plain("number"), types[i])
+    needs(c, args[i], plain_type("number"), types[i])
     if c.wrong
       return types[i]
-  return plain(mixed)
+  return plain_type(mixed)
 
 # In a function with types, a `whole` field gives an int.
 fn is_own_whole(c: GameChecker, meaning: text) -> bool
@@ -1015,31 +1016,31 @@ fn is_own_whole(c: GameChecker, meaning: text) -> bool
     for part in c.game.components
       for field in part.fields
         if meaning == part.name + "." + field.name
-          return is_kind(field.type, "whole")
+          return is_type(field.type, "whole")
   return false
 
-fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
+fn unchecked_game_type(c: GameChecker, e: Expr) -> GameType
   let kind = e.kind
   if kind == "number" and c.typed and is_int_literal(e)
     if length(e.name) > 18
       return bad_expr(c, e, "this is too large for an int.")
-    return plain("int")
+    return plain_type("int")
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
-    return plain(kind)
+    return plain_type(kind)
   if kind == "name"
     let l = find_game_local(c, e.name)
     if l and l.type
       return l.type
     let library = in_library(c.game, e.line)
     if not library and find_entity(c.entities, e.name)
-      return Type(kind="thing", what="id", name=e.name)
+      return GameType(kind="thing", what="id", name=e.name)
     if e.name == c.making
       return bad_expr(c, e, "`" + e.name + "` doesn't exist until this block ends.")
     if game_value_named(e.name) != 0
       # From here on it is that number.
       e.kind = "number"
       e.value = game_value_named(e.name)
-      return plain("number")
+      return plain_type("number")
     let names = game_local_names(c)
     if library
       return bad_expr(c, e, "there is no `" + e.name + "` in this library. A game has to hand over what is in its scene." + did_you_mean(e.name, names))
@@ -1048,7 +1049,7 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     return bad_expr(c, e, "there is no `" + e.name + "` here or in the scene." + did_you_mean(e.name, names))
   if kind == "list"
     let item = new_var(c)
-    e.type = item
+    e.type = type_text(item)
     for arg in e.args
       let got = game_value(c, arg)
       if not c.wrong and known(c, item).kind == "thing"
@@ -1061,30 +1062,30 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
       if c.wrong
         return item
     push(c.lists, e)
-    return list_of(item)
+    return list_type(item)
   if kind == "all"
     check_component(c, e.line, e.col, e.name)
-    return list_of(Type(kind="thing", what="has", name=e.name))
+    return list_type(GameType(kind="thing", what="has", name=e.name))
   if kind == "call"
     return check_game_call(c, e)
   if kind == "field"
     let type = check_field(c, e).type
     if type and c.typed and is_own_whole(c, e.meaning)
-      return plain("int")
+      return plain_type("int")
     if type
       return type
-    return plain("nothing")
+    return plain_type("nothing")
   if kind == "index"
     let item = new_var(c)
-    want(c, e.args[0], list_of(item))
+    want(c, e.args[0], list_type(item))
     if not c.wrong
-      want(c, e.args[1], plain(number_or_int(c)))
+      want(c, e.args[1], plain_type(number_or_int(c)))
     return item
   if kind == "neg"
     return type_of_math(c, e.args, "int", "number")
   if kind == "not"
     game_condition(c, e.args[0])
-    return plain("bool")
+    return plain_type("bool")
   if kind == "==" or kind == "!="
     return check_same(c, e)
   if kind == "and" or kind == "or"
@@ -1092,7 +1093,7 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     let before = length(c.checked)
     game_condition(c, e.args[0])
     if c.wrong
-      return plain("bool")
+      return plain_type("bool")
     # The right side only counts when the left side didn't settle it.
     if c.unsettled == unsettled
       add_all(c.checked, found_in(e.args[0], kind == "and"))
@@ -1100,7 +1101,7 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     if not c.wrong
       while length(c.checked) > before
         pop(c.checked)
-    return plain("bool")
+    return plain_type("bool")
   if is_in(["<", "<=", ">", ">="], kind)
     return type_of_math(c, e.args, "bool", "bool")
   if kind == "/" and not in_older(c, e.line)
@@ -1123,7 +1124,7 @@ fn number_or_int(c: GameChecker) -> text
     return "int"
   return "number"
 
-fn check_same(c: GameChecker, e: Expr) -> Type
+fn check_same(c: GameChecker, e: Expr) -> GameType
   let left = game_value(c, e.args[0])
   if c.wrong
     return left
@@ -1132,53 +1133,53 @@ fn check_same(c: GameChecker, e: Expr) -> Type
     return right
   if c.typed and is_int(c, left) and known(c, right).kind == "number"
     needs(c, e.args[0], right, left)
-    return plain("bool")
+    return plain_type("bool")
   if c.typed and is_int(c, right) and known(c, left).kind == "number"
     needs(c, e.args[1], left, right)
-    return plain("bool")
+    return plain_type("bool")
   # Any two things can be compared, whatever components they have.
   if not (is_thing(known(c, left)) and is_thing(known(c, right))) and not fits(c, left, right)
     bad_expr(c, e.args[1], "can't compare " + description(c, left) + " with " + description(c, right) + ".")
-  return plain("bool")
+  return plain_type("bool")
 
-fn game_type_of_letter(letter: int) -> Type
+fn game_type_of_letter(letter: int) -> GameType
   if letter == 110 or letter == 99
-    return plain("number")
+    return plain_type("number")
   if letter == 98
-    return plain("bool")
+    return plain_type("bool")
   if letter == 116
-    return plain("text")
+    return plain_type("text")
   if letter == 101
     return any_thing()
   if letter == 108
-    return list_of(any_thing())
-  return plain("nothing")
+    return list_type(any_thing())
+  return plain_type("nothing")
 
-fn check_game_call(c: GameChecker, e: Expr) -> Type
+fn check_game_call(c: GameChecker, e: Expr) -> GameType
   # The game's own functions win.
   let f = find_signature(c, e.name)
   let built_in: Builtin? = none
   if not f
     built_in = find_game_builtin(e.name)
-  let types: [Type] = []
-  let gives = plain("nothing")
+  let types: [GameType] = []
+  let gives = plain_type("nothing")
   if built_in
     for i in 0..length(built_in.takes)
       let letter = built_in.takes[i]
       if letter == 76
-        push(types, list_of(new_var(c)))
+        push(types, list_type(new_var(c)))
       else
         push(types, game_type_of_letter(letter))
     gives = game_type_of_letter(built_in.gives[0])
     if built_in.gives == "w"
-      gives = plain(number_or_int(c))
+      gives = plain_type(number_or_int(c))
     if c.typed and is_whole_call(e.name) and length(types) == length(e.args)
       return type_of_math(c, e.args, "int", "number")
     # A conversion says that the part after the dot can go.
     if c.typed and (e.name == "int" or e.name == "number") and length(e.args) == 1
       let got = game_value(c, e.args[0])
       if not c.wrong and not is_int(c, got)
-        needs(c, e.args[0], plain("number"), got)
+        needs(c, e.args[0], plain_type("number"), got)
       c.ints += 1
       return gives
   else if f
@@ -1213,7 +1214,7 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
     # An item of the list.
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
-      gives = item_of(list)
+      gives = type_in(list)
   if c.typed and f and not f.ints
     push(c.handed, Handed(from=c.caller, to=f.name, at=-1, type=gives))
   if built_in and e.name == "distance"
@@ -1269,7 +1270,7 @@ fn check_distance(c: GameChecker, e: Expr)
   e.args = steps
   e.name = "far apart"
 
-fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: Builtin?, f: Signature?, at: int) -> Type
+fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: GameType, built_in: Builtin?, f: Signature?, at: int) -> GameType
   let got = game_value(c, arg)
   if c.wrong
     return got
@@ -1278,14 +1279,14 @@ fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: 
   if c.typed and f and not f.typed
     # Without types, it gets its ints as numbers.
     if is_int(c, got)
-      needs(c, arg, plain("number"), got)
+      needs(c, arg, plain_type("number"), got)
     got = outside(c, got)
     if c.wrong
       return got
   # Built-in functions and loops skip what is gone from a list.
   let list = known(c, got)
-  if built_in and list.kind == "list" and item_of(list).kind == "maybe"
-    got = list_of(as_kind(item_of(list), "thing"))
+  if built_in and list.kind == "list" and type_in(list).kind == "maybe"
+    got = list_type(as_kind(type_in(list), "thing"))
   # Destroying a target that is already gone does nothing.
   let destroys = built_in and call.name == "destroy"
   if known(c, param).kind == "thing" and not destroys
@@ -1298,7 +1299,7 @@ fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: 
 
 # Statements.
 
-fn add_game_local(c: GameChecker, line: int, col: int, name: text, type: Type)
+fn add_game_local(c: GameChecker, line: int, col: int, name: text, type: GameType)
   if find_game_local(c, name)
     let fix = "Leave out `let` to change it, or pick another name."
     say(c, line, col, "there is already a `" + name + "` here. " + fix)
@@ -1306,7 +1307,7 @@ fn add_game_local(c: GameChecker, line: int, col: int, name: text, type: Type)
     say(c, line, col, "`" + name + "` is the id of an entity in the scene; pick another name.")
   small_name(c, line, col, "variable", name)
   forget_checks_of(c, name)
-  push(c.locals, Local(name=name, type=widened(type)))
+  push(c.locals, GameField(name=name, type=widened(type)))
 
 fn check_lines(c: GameChecker, body: [Stmt])
   let outer = length(c.locals)
@@ -1316,10 +1317,10 @@ fn check_lines(c: GameChecker, body: [Stmt])
   while length(c.locals) > outer
     pop(c.locals)
 
-fn check_loop_body(c: GameChecker, s: Stmt, item: Type)
+fn check_loop_body(c: GameChecker, s: Stmt, item: GameType)
   add_game_local(c, s.line, s.col, s.name, item)
   enter_game_loop(c, s.line, s.body)
-  let checked = copy(c.checked)
+  let checked = slice(c.checked, 0, length(c.checked))
   c.loops += 1
   check_lines(c, s.body)
   c.loops -= 1
@@ -1352,9 +1353,9 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
     check_each(c, s)
   else if kind == "range"
     for end in s.args
-      want(c, end, plain(number_or_int(c)))
+      want(c, end, plain_type(number_or_int(c)))
       note(c)
-    check_loop_body(c, s, plain(number_or_int(c)))
+    check_loop_body(c, s, plain_type(number_or_int(c)))
   else if kind == "spawn"
     c.making = s.name
     check_spawn(c, s)
@@ -1364,9 +1365,9 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
       let parts: [text] = []
       for init in s.args
         push(parts, init.name)
-      add_game_local(c, s.line, s.col, s.name, plain("nothing"))
+      add_game_local(c, s.line, s.col, s.name, plain_type("nothing"))
       # It is there until something may be destroyed.
-      c.locals[length(c.locals) - 1].type = Type(kind="maybe", what="new", name=join(parts, " "))
+      c.locals[length(c.locals) - 1].type = GameType(kind="maybe", what="new", name=join(parts, " "))
       push(c.checked, s.name)
   else if kind == "call"
     game_type(c, s.args[0])
@@ -1386,7 +1387,7 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
 
 fn check_game_set(c: GameChecker, s: Stmt)
   let target = s.args[0]
-  let type = plain("nothing")
+  let type = plain_type("nothing")
   if target.kind == "field"
     let found = check_field(c, target)
     if c.wrong
@@ -1420,7 +1421,7 @@ fn check_game_set(c: GameChecker, s: Stmt)
     bad(c, s.sign_line, s.sign_col, "`//=` is for ints in a function that says its types. For numbers, write `floor(a / b)`.")
     return
   if s.op != "=" and not is_int(c, type)
-    needs(c, target, plain("number"), type)
+    needs(c, target, plain_type("number"), type)
     if c.wrong
       return
   let got = game_value(c, s.args[1])
@@ -1450,7 +1451,7 @@ fn check_game_if(c: GameChecker, s: Stmt)
   for arm in s.arms
     if arm.condition
       let there = game_branch(c, arm.condition)
-      let before = copy(c.checked)
+      let before = slice(c.checked, 0, length(c.checked))
       add_all(c.checked, there.yes)
       check_lines(c, arm.body)
       if not never_goes_on(arm.body, true)
@@ -1480,14 +1481,14 @@ fn check_each(c: GameChecker, s: Stmt)
   let item = new_var(c)
   let got = game_value(c, list)
   if not c.wrong
-    needs(c, list, list_of(item), got)
+    needs(c, list, list_type(item), got)
   if c.wrong
     note(c)
   else
     # The list's own type says more than `item`, which forgets scene ids.
     let type = known(c, got)
     if type.kind == "list"
-      item = item_of(type)
+      item = type_in(type)
       # The loop skips what is gone.
       if item.kind == "maybe"
         item = as_kind(item, "thing")
@@ -1506,9 +1507,9 @@ fn check_each(c: GameChecker, s: Stmt)
     pop(c.touching)
 
 # Checks `near thing within distance` or `touching thing`, and says what the loop searches.
-fn check_search(c: GameChecker, s: Stmt, item: Type) -> Type
+fn check_search(c: GameChecker, s: Stmt, item: GameType) -> GameType
   if s.kind == "near"
-    want(c, s.args[2], plain("number"))
+    want(c, s.args[2], plain_type("number"))
   if c.wrong
     return item
   let thing = check_thing(c, s.args[1])
@@ -1532,7 +1533,7 @@ fn check_search(c: GameChecker, s: Stmt, item: Type) -> Type
   return out
 
 # Whether everything that this can be has a box. What nothing in sight makes is only known while the game runs.
-fn check_boxes(c: GameChecker, e: Expr, thing: Type)
+fn check_boxes(c: GameChecker, e: Expr, thing: GameType)
   let shapes: [Shape] = []
   if thing.what == "new"
     push(shapes, Shape(parts=words_in(thing.name), where="this thing"))
@@ -1554,7 +1555,7 @@ fn check_boxes(c: GameChecker, e: Expr, thing: Type)
     else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
       bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
 
-fn check_given(c: GameChecker, e: Expr, field: text, type: Type)
+fn check_given(c: GameChecker, e: Expr, field: text, type: GameType)
   let got = game_value(c, e)
   if not c.wrong and known(c, type).kind == "thing"
     must_be_there(c, e, got)

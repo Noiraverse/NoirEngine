@@ -18,7 +18,7 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &str); 21] = files![
+const FILES: [(&str, &str); 22] = files![
     "game_check.na",
     "game_commands.na",
     "game_components.na",
@@ -36,6 +36,7 @@ const FILES: [(&str, &str); 21] = files![
     "game_speed.na",
     "game_touch.na",
     "game_tree.na",
+    "game_types.na",
     "game_whole.na",
     "game_wide.na",
     "game_write.na",
@@ -172,7 +173,7 @@ mod tests {
     /// fast loops. `NOIR_RANDOM_GAMES` is how many each of the four seeds gets.
     #[test]
     fn games_do_the_same_as_before() {
-        // Each seed's last line with 25 games. Noira 0.2.5 gave the same with and without its fast loops.
+        // Each seed's last line with 25 games. Noira 0.2.5 and 0.2.22 gave the same with and without their fast loops.
         const KNOWN: [&str; 4] = [
             "seed 1, 25 games, 8 stopped, 63 refused, -6773803060855255851",
             "seed 2, 25 games, 9 stopped, 60 refused, 8338318093366948054",

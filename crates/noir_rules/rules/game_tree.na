@@ -5,6 +5,7 @@ use check
 use tree
 use game_parse
 use game_scene
+use game_types
 
 # The same for a game.
 fn game_tree(game: Game) -> text
@@ -26,13 +27,13 @@ fn game_tree(game: Game) -> text
     let gives = ""
     # Only after the checker.
     if f.gives
-      gives = " " + written(f.gives)
+      gives = " " + written(type_text(f.gives))
     push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + text(f.first) + ".." + text(f.last) + gives)
     for i in 0..length(f.params)
       let p = f.params[i]
       let type = ""
       if i < length(f.types)
-        type = " " + written(f.types[i])
+        type = " " + written(type_text(f.types[i]))
       push(out, "  param " + place(p.line, p.col) + " " + p.text + type)
     add_block(out, "  ", f.body)
   for c in game.calls
