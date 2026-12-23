@@ -1,0 +1,100 @@
+
+# Added by run.py to a copy of `noirengine`, in place of the usual `run_game`. So every game that it builds times its
+# frames, and sums up the game like the other languages do.
+#
+# The words are the number of frames, and what to add up: `8 c0_x c0_y` is those two columns of all that has component 8.
+fn run_game(w: World, g: Game)
+  let words = args()
+  let frames = read_int(words[0])
+  let replay = Replay()
+  w.random = start_random(replay.seed)
+  let times: [int] = []
+  for i in 0..frames
+    let start = nanoseconds()
+    play_input(w, replay)
+    play_frame(w, g)
+    let time = nanoseconds() - start
+    if i >= frames / 2
+      put_in_order(times, time)
+  let columns = read_columns()
+  let hash = 0
+  # In parts of 1 / 2^20, so that it is exact. A number here only has 32 bits.
+  let total = 0
+  for row in 0..count_slots(w)
+    let i = 1
+    while i < length(words)
+      let counts = w.has[read_int(words[i])][row]
+      let h = 2166136261
+      i += 1
+      while i < length(words) and words[i][0] == 99
+        if counts
+          let value = read_int(field_text(g, column_named(columns, words[i]), row))
+          h = bit_and(bit_xor(h, value) * 16777619, 4294967295)
+          total += in_parts(value)
+        i += 1
+      if counts
+        hash = bit_and(hash + h, 4294967295)
+  let median = times[length(times) / 2]
+  print(text(median / 1000000) + "." + padded(median % 1000000, 6) + " " + slice(hash_shown(hash), 8, 16) + " " + shown_parts(total) + " " + hash_shown(hash_all(w, g)))
+
+fn put_in_order(times: [int], time: int)
+  push(times, time)
+  let at = length(times) - 1
+  while at > 0 and times[at - 1] > time
+    times[at] = times[at - 1]
+    at -= 1
+  times[at] = time
+
+fn column_named(columns: [Column], name: text) -> int
+  for i in 0..length(columns)
+    if "c" + text(columns[i].kind) + "_" + columns[i].name == name
+      return i
+  print_error("no column " + name)
+  exit(1)
+  return 0
+
+# A number, given as its 32 bits, in parts of 1 / 2^20. What is smaller than a part is left out.
+fn in_parts(value: int) -> int
+  let power = bit_and(shift_right(value, 23), 255) - 130
+  let size = bit_and(value, 8388607) + 8388608
+  if power < -23
+    return 0
+  if power < 0
+    size = shift_right(size, 0 - power)
+  else
+    size = shift_left(size, power)
+  if value >= 2147483648
+    return 0 - size
+  return size
+
+fn shown_parts(total: int) -> text
+  let sign = ""
+  let size = total
+  if total < 0
+    sign = "-"
+    size = 0 - total
+  size = (size * 1000 + 524288) / 1048576
+  return sign + text(size / 1000) + "." + padded(size % 1000, 3)
+
+fn padded(n: int, digits: int) -> text
+  let out = text(n)
+  while length(out) < digits
+    out = "0" + out
+  return out
+
+# `clock` counts microseconds, which are too coarse for a frame that takes six of them.
+library "kernel32.dll"
+  fn counter_now(out: bytes) -> int32 = "QueryPerformanceCounter"
+  fn counter_speed(out: bytes) -> int32 = "QueryPerformanceFrequency"
+
+fn nanoseconds() -> int
+  let now = bytes(8)
+  let second = bytes(8)
+  if counter_now(now) == 0 or counter_speed(second) == 0
+    exit(1)
+  let ticks = eight_bytes(now)
+  let speed = eight_bytes(second)
+  return ticks / speed * 1000000000 + ticks % speed * 1000000000 / speed
+
+fn eight_bytes(two: bytes) -> int
+  return shift_left(get_int32(two, 4), 32) + bit_and(get_int32(two, 0), 4294967295)

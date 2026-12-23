@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="578" viewBox="0 0 700 578" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>10,000 enemies walk to the player, tuned by hand (ms per frame on Intel Core i7-14700K, Noira 0.1.24, log scale; lower is better)</title>
+<text x="10.0" y="22.0" font-size="16" fill="#8b949e" font-weight="600">10,000 enemies walk to the player, tuned by hand</text>
+<text x="10.0" y="42.0" font-size="12" fill="#8b949e">ms per frame on Intel Core i7-14700K, Noira 0.1.24, log scale</text>
+<rect x="504" y="8" width="186" height="28" rx="14" fill="#566270"/>
+<text x="597.0" y="27.0" font-size="15" fill="#ffffff" font-weight="700" text-anchor="middle">↓ Lower is better</text>
+<rect x="4" y="54.0" width="692" height="30" rx="4" fill="#8f7434" fill-opacity="0.2" stroke="#8f7434" stroke-opacity="0.8" stroke-width="1.5"/>
+<text x="162.0" y="73.4" font-size="13" fill="#8b949e" text-anchor="end">C (Clang)</text>
+<rect x="170" y="58" width="50.4" height="22" rx="3" fill="#9c9a7a"/>
+<text x="226.4" y="73.4" font-size="12" fill="#8f7434" font-weight="700">0.0057  ★ best</text>
+<text x="162.0" y="103.4" font-size="13" fill="#8b949e" text-anchor="end">Rust</text>
+<rect x="170" y="88" width="51.6" height="22" rx="3" fill="#9aa0a6"/>
+<text x="227.6" y="103.4" font-size="12" fill="#8b949e">0.0058</text>
+<text x="162.0" y="133.4" font-size="13" fill="#8b949e" text-anchor="end">Zig</text>
+<rect x="170" y="118" width="51.6" height="22" rx="3" fill="#7f8fa6"/>
+<text x="227.6" y="133.4" font-size="12" fill="#8b949e">0.0058</text>
+<text x="162.0" y="163.4" font-size="13" fill="#8b949e" text-anchor="end" font-weight="700">Noira</text>
+<rect x="170" y="148" width="52.9" height="22" rx="3" fill="#f2711c"/>
+<text x="228.9" y="163.4" font-size="12" fill="#8b949e" font-weight="700">0.0059</text>
+<text x="162.0" y="193.4" font-size="13" fill="#8b949e" text-anchor="end">D</text>
+<rect x="170" y="178" width="52.9" height="22" rx="3" fill="#8c9c88"/>
+<text x="228.9" y="193.4" font-size="12" fill="#8b949e">0.0059</text>
+<text x="162.0" y="223.4" font-size="13" fill="#8b949e" text-anchor="end">Nim</text>
+<rect x="170" y="208" width="52.9" height="22" rx="3" fill="#b0a08c"/>
+<text x="228.9" y="223.4" font-size="12" fill="#8b949e">0.0059</text>
+<text x="162.0" y="253.4" font-size="13" fill="#8b949e" text-anchor="end">C++ (Clang, AVX2)</text>
+<rect x="170" y="238" width="54.1" height="22" rx="3" fill="#8fa3a0"/>
+<text x="230.1" y="253.4" font-size="12" fill="#8b949e">0.006</text>
+<text x="162.0" y="283.4" font-size="13" fill="#8b949e" text-anchor="end">Odin</text>
+<rect x="170" y="268" width="54.1" height="22" rx="3" fill="#a39ab0"/>
+<text x="230.1" y="283.4" font-size="12" fill="#8b949e">0.006</text>
+<text x="162.0" y="313.4" font-size="13" fill="#8b949e" text-anchor="end">C++ (Clang)</text>
+<rect x="170" y="298" width="55.3" height="22" rx="3" fill="#a3907c"/>
+<text x="231.3" y="313.4" font-size="12" fill="#8b949e">0.0061</text>
+<text x="162.0" y="343.4" font-size="13" fill="#8b949e" text-anchor="end">C++ (Microsoft)</text>
+<rect x="170" y="328" width="55.3" height="22" rx="3" fill="#b08c8c"/>
+<text x="231.3" y="343.4" font-size="12" fill="#8b949e">0.0061</text>
+<text x="162.0" y="373.4" font-size="13" fill="#8b949e" text-anchor="end">Go</text>
+<rect x="170" y="358" width="147.5" height="22" rx="3" fill="#9aa0a6"/>
+<text x="323.5" y="373.4" font-size="12" fill="#8b949e">0.022</text>
+<text x="162.0" y="403.4" font-size="13" fill="#8b949e" text-anchor="end">C#</text>
+<rect x="170" y="388" width="161.9" height="22" rx="3" fill="#a3907c"/>
+<text x="337.9" y="403.4" font-size="12" fill="#8b949e">0.026</text>
+<text x="162.0" y="433.4" font-size="13" fill="#8b949e" text-anchor="end">TypeScript (Bun)</text>
+<rect x="170" y="418" width="190.4" height="22" rx="3" fill="#b08c8c"/>
+<text x="366.4" y="433.4" font-size="12" fill="#8b949e">0.039</text>
+<text x="162.0" y="463.4" font-size="13" fill="#8b949e" text-anchor="end">TypeScript (Node)</text>
+<rect x="170" y="448" width="191.4" height="22" rx="3" fill="#8fa3a0"/>
+<text x="367.4" y="463.4" font-size="12" fill="#8b949e">0.039</text>
+<text x="162.0" y="493.4" font-size="13" fill="#8b949e" text-anchor="end">Lua (LuaJIT)</text>
+<rect x="170" y="478" width="213.5" height="22" rx="3" fill="#9c9a7a"/>
+<text x="389.5" y="493.4" font-size="12" fill="#8b949e">0.053</text>
+<text x="162.0" y="523.4" font-size="13" fill="#8b949e" text-anchor="end">Luau</text>
+<rect x="170" y="508" width="272.4" height="22" rx="3" fill="#7f8fa6"/>
+<text x="448.4" y="523.4" font-size="12" fill="#8b949e">0.12</text>
+<text x="162.0" y="553.4" font-size="13" fill="#8b949e" text-anchor="end">GDScript (Godot)</text>
+<rect x="170" y="538" width="420.0" height="22" rx="3" fill="#a39ab0"/>
+<text x="596.0" y="553.4" font-size="12" fill="#8b949e">0.906</text>
+<line x1="170" y1="54" x2="170" y2="568" stroke="#8b949e" stroke-opacity="0.5"/>
+</svg>

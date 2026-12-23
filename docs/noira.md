@@ -166,7 +166,7 @@ For desktop, this takes less than a second and needs no Rust: the game is a copy
 
 Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
 
-[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.7 to 3 times faster than ordinary Rust there, and slower than Rust tuned by hand.
+[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.7 to 3 times faster than ordinary Rust there, and slower than Rust tuned by hand. [Another one](../bench/languages/README.md) compares Noira with C, C++, Zig and more, without an engine.
 
 Two things differ from `noir run`:
 

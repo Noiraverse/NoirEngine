@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.222
+
+- [Benchmarks](bench/languages/README.md) of one small game and four single rules in Noira and other languages. They come from Noira's repository. `python bench/languages/run.py` runs them.
+
 ## v0.0.221
 
 - Two more tests for editing a game while it runs, which Noira had and NoirEngine didn't. One is for a search that has to notice what moves, the other for a component that the scene no longer has. Both already worked.
