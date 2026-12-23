@@ -1,0 +1,971 @@
+noira 1
+# Finds out what each loop of a checked game does, so that a program can store things in another order, run the turns of
+# a loop in any order, or do two loops in one go, and still play exactly the same.
+#
+# Everything here is right or too careful. `reads` and `writes` can have too much, and `any_order` can be false for a
+# loop where the order doesn't matter, but never the other way around.
+#
+# A turn is one round of a loop, with the thing that it is about as its own thing. What a function does counts for the
+# line that calls it.
+use parse
+use check
+use game_parse
+use game_scene
+use game_check
+use game_write
+
+# `loops` are in the order they are written. `blocks` are those where loops can be merged. `relies` is what has to be
+# true of everything in the game. The rules and the scene can only make things that way, but a live game can also have
+# things from before its rules were changed.
+record Plan loops:[LoopPlan] blocks:[BlockPlan] relies:[Rely]
+
+# `kind` is the component that a loop over `all` goes through, and empty for a loop over a list. `reads` and `writes`
+# have the fields of any other thing, with what that is in front: `player:Position.x` for one of the scene,
+# `Enemy:Enemy.hp` for one with that component, or `any:Enemy.hp`. A turn that finds its own thing in another way, such
+# as with a search, counts that there too. The field `here` stands for whether a thing is in the game.
+#
+# `stops` says that a turn can stop the game with a mistake, `ends` that it can end the loop with `break` or `return`,
+# and `skips` that it uses `continue`.
+#
+# `apart` means that no turn notices what another one does and none can stop the game. What they spawn and destroy
+# still has to happen in the order of the turns, because that decides which row the next new thing gets. `any_order` is
+# for those that do neither. A name from outside or a field may still be set, if every turn does the same to it, such as
+# adding 1.
+#
+# `merge` is the line of the loop above that this one can be done together with, or -1. Each thing then gets the turn of
+# the first loop and right after that the turn of the next one, unless the first has destroyed it.
+#
+# `moves` says that each thing can be moved by its speed right after its turn, instead of at the end of the frame. That
+# is only for things that are still there, and each of them moves once. It needs the lines of `blocks` in their new order.
+#
+# `turn` has the facts that all of this comes from.
+record LoopPlan line=0 col=0 name="" kind="" near=false own_reads:[text] own_writes:[text] reads:[text] writes:[text] spawns=false destroys=false chance=false sound=false stops=false ends=false skips=false apart=false any_order=false merge=-1 moves=false turn:Facts
+
+# The lines of the block that starts at this line, in the order to do them in. Several in one step are merged loops.
+record BlockPlan line=0 steps:[Step]
+record Step lines:[int]
+
+# `always`: whatever has the component `a` has `b` too. `never`: nothing has both. For the thing `a` of the scene, these
+# are `scene_always` and `scene_never`, and `stays` says that it is never destroyed.
+record Rely what="" a="" b=""
+
+# What some lines do.
+record Facts uses:[Access] spawns=false destroys=false chance=false sound=false stops=false returns=false breaks=false skips=false
+
+# A field that is read or written. `same` is what a write does, if that never depends on anything: `+=1065353216`.
+# `ask` is for a function's parameter: whether using that can stop the game depends on what it gets.
+record Access thing:Which field="" write=false same="" ask=false
+
+# What is known about a thing. `what` is `any`, `has` for one with the component `name`, `scene` for the one with that
+# id, `new` for one that is being spawned with `parts`, `param` for the parameter with that number, or `name` for a
+# variable of the rule instead of a thing. `row` is the variable that holds it, as long as that never changes.
+record Which what="any" name="" row="" parts:[text]
+
+record PlanName name="" thing:Which
+record PlanFunction name="" facts:Facts
+
+# `writer` knows the types of names. `there` are the variables whose things can't have been destroyed yet, and `changed`
+# those that the rule sets again. `before_moving` is for the lines after which everything moves. `destroyed` is what the game can destroy, which is only complete when `sure`. `last`
+# is the plan of the line that was looked at last, if it is a loop.
+record Planner writer:GameWriter loops:[LoopPlan] blocks:[BlockPlan] relies:[Rely] entities:[Entity] shapes:[Shape] names:[PlanName] there:[text] changed:[text] functions:[PlanFunction] destroyed:[Which] sure=false before_moving=false last:LoopPlan
+
+fn plan_game(game: Game, components: [Component], starts: [Start]) -> Plan
+  let w = GameWriter(game=game, components=components)
+  let p = Planner(writer=w)
+  for start in starts
+    let parts: [text] = []
+    for part in start.parts
+      push(parts, components[part.index].name)
+    push(p.shapes, Shape(parts=parts))
+    let entity = start.entity
+    if entity
+      push(w.entities, entity)
+      # Only with the components that Noira knows.
+      let known: [Part] = []
+      for name in parts
+        push(known, Part(name=name))
+      push(p.entities, Entity(id=entity.id, parts=known))
+  for e in game.events
+    plan_shapes(p, e.body)
+  for f in game.functions
+    plan_shapes(p, f.body)
+  # The first time finds what can be destroyed.
+  plan_rules(p, game)
+  p.sure = true
+  p.functions = []
+  p.loops = []
+  p.blocks = []
+  p.relies = []
+  plan_rules(p, game)
+  in_line_order(p.loops)
+  return Plan(loops=p.loops, blocks=p.blocks, relies=p.relies)
+
+fn writer(p: Planner) -> GameWriter
+  if p.writer
+    return p.writer
+  return GameWriter()
+
+fn plan_rules(p: Planner, game: Game)
+  # Everything moves after the last `on tick`.
+  let last = -1
+  for i in 0..length(game.events)
+    if game.events[i].name == "tick"
+      last = i
+  for i in 0..length(game.events)
+    p.before_moving = i == last
+    plan_rule(p, game.events[i])
+  p.before_moving = false
+  for f in game.functions
+    facts_of_function(p, f.name)
+
+fn plan_rule(p: Planner, rule: Rule) -> Facts
+  let targets: [Expr] = []
+  add_targets(rule.body, 0, targets)
+  p.changed = []
+  for target in targets
+    if target.kind == "name"
+      push(p.changed, target.name)
+  p.names = []
+  p.there = []
+  writer(p).locals = []
+  for i in 0..length(rule.params)
+    let name = rule.params[i].text
+    push(writer(p).locals, GameName(name=name, type=rule.types[i]))
+    let thing = Which(what="param", name=text(i), row=name)
+    if is_in(p.changed, name)
+      thing = Which()
+    push(p.names, PlanName(name=name, thing=thing))
+    push(p.there, name)
+  return plan_block(p, rule.body)
+
+fn facts_of_function(p: Planner, name: text) -> Facts
+  for f in p.functions
+    if f.name == name and f.facts
+      return f.facts
+  let rule = rule_named(writer(p), name)
+  if not rule
+    return Facts(stops=true)
+  let names = p.names
+  let there = p.there
+  let changed = p.changed
+  let locals = writer(p).locals
+  # Nobody outside sees its variables, and it returns to the line that called it.
+  let inner = plan_rule(p, rule)
+  let params: [text] = []
+  for param in rule.params
+    push(params, param.text)
+  let out = without_names(inner, params)
+  out.returns = false
+  p.names = names
+  p.there = there
+  p.changed = changed
+  writer(p).locals = locals
+  push(p.functions, PlanFunction(name=name, facts=out))
+  return out
+
+fn plan_shapes(p: Planner, body: [Stmt])
+  for s in body
+    if s.kind == "spawn"
+      push(p.shapes, Shape(parts=part_names(s)))
+    for arm in s.arms
+      plan_shapes(p, arm.body)
+    plan_shapes(p, s.body)
+
+fn part_names(s: Stmt) -> [text]
+  let out: [text] = []
+  for part in s.args
+    push(out, part.name)
+  return out
+
+fn in_line_order(loops: [LoopPlan])
+  for i in 1..length(loops)
+    let l = loops[i]
+    let at = i
+    while at > 0 and loops[at - 1].line > l.line
+      loops[at] = loops[at - 1]
+      at -= 1
+    loops[at] = l
+
+# Facts.
+
+fn add_facts(to: Facts, from: Facts)
+  for u in from.uses
+    add_use(to, u)
+  to.spawns = to.spawns or from.spawns
+  to.destroys = to.destroys or from.destroys
+  to.chance = to.chance or from.chance
+  to.sound = to.sound or from.sound
+  to.stops = to.stops or from.stops
+  to.returns = to.returns or from.returns
+  to.breaks = to.breaks or from.breaks
+  to.skips = to.skips or from.skips
+
+fn add_use(to: Facts, u: Access)
+  for other in to.uses
+    if other.field == u.field and other.write == u.write and other.same == u.same and other.ask == u.ask
+      if same_which(which(other), which(u))
+        return
+  push(to.uses, u)
+
+fn which(u: Access) -> Which
+  if u.thing
+    return u.thing
+  return Which()
+
+fn same_which(a: Which, b: Which) -> bool
+  return a.what == b.what and a.name == b.name and a.row == b.row and join(a.parts, " ") == join(b.parts, " ")
+
+# What is left of the facts outside of the block that has these variables.
+fn without_names(facts: Facts, names: [text]) -> Facts
+  let out = Facts()
+  add_facts(out, facts)
+  out.uses = []
+  for u in facts.uses
+    let thing = which(u)
+    if thing.what != "name" or not is_in(names, thing.name)
+      if is_in(names, thing.row)
+        thing = Which(what=thing.what, name=thing.name, parts=thing.parts)
+      add_use(out, Access(thing=thing, field=u.field, write=u.write, same=u.same, ask=u.ask))
+  return out
+
+# Things.
+
+fn known_variable(p: Planner, name: text) -> Which?
+  let i = length(p.names)
+  while i > 0
+    i -= 1
+    if p.names[i].name == name
+      return p.names[i].thing
+  return none
+
+# What is known about the thing that `e` gives.
+fn describe(p: Planner, e: Expr) -> Which
+  if e.kind == "name"
+    let known = known_variable(p, e.name)
+    if known
+      return known
+    return Which(what="scene", name=e.name)
+  if e.kind == "call" and e.name == "pick" and not rule_named(writer(p), "pick") and e.args[0].kind == "all"
+    return Which(what="has", name=e.args[0].name)
+  return Which()
+
+# Whether something made like this can have the component. NoirEngine gives a `Velocity` to whatever has a `Move`.
+fn may_have(parts: [text], name: text) -> bool
+  return is_in(parts, name) or name == "Velocity" and is_in(parts, "Move")
+
+fn parts_of_entity(p: Planner, id: text) -> [text]
+  let out: [text] = []
+  let entity = find_entity(p.entities, id)
+  if entity
+    for part in entity.parts
+      push(out, part.name)
+  return out
+
+fn rely(p: Planner, what: text, a: text, b: text)
+  for r in p.relies
+    if r.what == what and r.a == a and r.b == b
+      return
+  push(p.relies, Rely(what=what, a=a, b=b))
+
+# Whether these can be one and the same.
+fn may_be(p: Planner, a: Which, b: Which) -> bool
+  if a.what == "name" or b.what == "name"
+    return a.what == b.what and a.name == b.name
+  if b.what == "new"
+    return a.what != "new" and may_be(p, b, a)
+  if a.what == "new"
+    # A variable got its thing before this one was made.
+    return b.row == "" and (b.what == "any" or b.what == "param" or b.what == "has" and may_have(a.parts, b.name))
+  if a.what == "any" or b.what == "any" or a.what == "param" or b.what == "param" or a.what == b.what and a.name == b.name
+    return true
+  if a.what == "scene" and b.what == "scene"
+    return false
+  if b.what == "scene"
+    return may_be(p, b, a)
+  if a.what == "scene"
+    if may_have(parts_of_entity(p, a.name), b.name)
+      return true
+    rely(p, "scene_never", a.name, b.name)
+    return false
+  for shape in p.shapes
+    if may_have(shape.parts, a.name) and may_have(shape.parts, b.name)
+      return true
+  if comes_before(a.name, b.name)
+    rely(p, "never", a.name, b.name)
+  else
+    rely(p, "never", b.name, a.name)
+  return false
+
+# Whether the thing is sure to be there, with this component.
+fn is_sure(p: Planner, thing: Which, part: text) -> bool
+  if thing.what == "scene"
+    if not p.sure or not is_in(parts_of_entity(p, thing.name), part)
+      return false
+    for gone in p.destroyed
+      if may_be(p, gone, thing)
+        return false
+    rely(p, "stays", thing.name, "")
+    rely(p, "scene_always", thing.name, part)
+    return true
+  if thing.what != "has" or not is_in(p.there, thing.row)
+    return false
+  if thing.name == part
+    return true
+  for shape in p.shapes
+    if may_have(shape.parts, thing.name) and not is_in(shape.parts, part)
+      return false
+  rely(p, "always", thing.name, part)
+  return true
+
+# Notes a read or a write of `component.field`, which stops the game if the thing isn't there or doesn't have that.
+fn use_field(p: Planner, f: Facts, thing: Which, part: text, field: text, write: bool, same: text)
+  note_use(f, thing, "here", false, "")
+  let ask = false
+  if not is_sure(p, thing, part)
+    ask = is_param(p, thing)
+    f.stops = f.stops or not ask
+  add_use(f, Access(thing=thing, field=part + "." + field, write=write, same=same, ask=ask))
+
+# Whether this is what a function got, with nothing destroyed since.
+fn is_param(p: Planner, thing: Which) -> bool
+  return thing.what == "param" and is_in(p.there, thing.row)
+
+# The same where nothing can go wrong, such as for what a search finds.
+fn note_use(f: Facts, thing: Which, field: text, write: bool, same: text)
+  add_use(f, Access(thing=thing, field=field, write=write, same=same))
+
+fn destroy_one(p: Planner, f: Facts, thing: Which)
+  f.destroys = true
+  note_use(f, thing, "here", true, "")
+  note_destroyed(p, thing)
+  p.there = []
+
+# A parameter is noted at each call, as what it gets there.
+fn note_destroyed(p: Planner, thing: Which)
+  if thing.what == "param"
+    return
+  for other in p.destroyed
+    if other.what == thing.what and other.name == thing.name
+      return
+  push(p.destroyed, Which(what=thing.what, name=thing.name))
+
+# Whether some line in here can destroy something.
+fn can_destroy(p: Planner, body: [Stmt]) -> bool
+  for s in body
+    for e in s.args
+      if destroys_in(p, e)
+        return true
+    for arm in s.arms
+      if arm.condition and destroys_in(p, arm.condition)
+        return true
+      if can_destroy(p, arm.body)
+        return true
+    if can_destroy(p, s.body)
+      return true
+  return false
+
+fn destroys_in(p: Planner, e: Expr) -> bool
+  if e.kind == "call"
+    if rule_named(writer(p), e.name)
+      if facts_of_function(p, e.name).destroys
+        return true
+    else if e.name == "destroy" or e.name == "clear"
+      return true
+  for arg in e.args
+    if destroys_in(p, arg)
+      return true
+  for given in e.given
+    if given.value and destroys_in(p, given.value)
+      return true
+  return false
+
+# Expressions.
+
+fn see_all(p: Planner, f: Facts, es: [Expr])
+  for e in es
+    see(p, f, e)
+
+fn see(p: Planner, f: Facts, e: Expr)
+  let kind = e.kind
+  if kind == "name"
+    if known_variable(p, e.name)
+      note_use(f, Which(what="name", name=e.name), "", false, "")
+  else if kind == "all"
+    note_use(f, Which(what="has", name=e.name), "here", false, "")
+  else if kind == "field"
+    let inner = thing_of(writer(p), e)
+    see(p, f, inner)
+    let at = field_at(writer(p), e)
+    use_field(p, f, describe(p, inner), writer(p).components[at.index].name, at.name, false, "")
+  else if kind == "index"
+    see_all(p, f, e.args)
+    f.stops = true
+  else if kind == "and" or kind == "or" or kind == "not"
+    for arg in e.args
+      see_condition(p, f, arg)
+  else if kind == "call"
+    see_call(p, f, e)
+  else
+    see_all(p, f, e.args)
+    # shortcut: so does a change of a `whole` field with whole numbers, which can't stop the game anymore.
+    if kind == "%" and is_whole_math(writer(p), e.args)
+      f.stops = true
+
+# A thing counts as true while it is in the game.
+fn see_condition(p: Planner, f: Facts, e: Expr)
+  see(p, f, e)
+  if game_kind(writer(p), e).kind == "thing"
+    note_use(f, describe(p, e), "here", false, "")
+
+fn see_call(p: Planner, f: Facts, e: Expr)
+  see_all(p, f, e.args)
+  let name = e.name
+  if rule_named(writer(p), name)
+    see_own_call(p, f, e)
+    return
+  if length(e.args) == 0
+    if name == "play_again"
+      see_again(f)
+    return
+  let first = describe(p, e.args[0])
+  if name == "random"
+    f.chance = true
+  else if name == "play"
+    f.sound = true
+  else if name == "every"
+    if not is_literal_whole(e.args[0]) or e.args[0].value == 0
+      f.stops = true
+  else if name == "pick" or name == "count" or name == "clear"
+    let list = e.args[0]
+    let found = Which()
+    if list.kind == "all"
+      found = Which(what="has", name=list.name)
+    note_use(f, found, "here", false, "")
+    if name == "pick"
+      f.chance = true
+      f.stops = true
+    if name == "clear"
+      destroy_one(p, f, found)
+  else if name == "destroy"
+    destroy_one(p, f, first)
+  else if name == "distance"
+    for arg in e.args
+      for field in ["x", "y"]
+        use_field(p, f, describe(p, arg), "Position", field, false, "")
+  else if name == "overlap"
+    for arg in e.args
+      use_box(p, f, describe(p, arg))
+  else if name == "add" or name == "set"
+    for field in ["value", "label", "end_at", "end_text"]
+      use_field(p, f, first, "Counter", field, false, "")
+    use_field(p, f, first, "Counter", "value", true, "")
+    note_use(f, first, "Text.text", true, "")
+  else if name == "show" or name == "stop"
+    use_field(p, f, first, "Text", "text", true, "")
+    if name == "stop"
+      for field in ["Velocity.x", "Velocity.y"]
+        note_use(f, Which(what="has", name="Velocity"), field, true, "=0")
+
+# What the box of a thing is made of.
+fn box_fields(w: GameWriter) -> [text]
+  let out = ["Position.x", "Position.y", "Sprite.w", "Sprite.h"]
+  if index_of_component(w.components, "Collider") >= 0
+    add_all(out, ["Collider.shape", "Collider.w", "Collider.h", "Collider.r"])
+  return out
+
+fn use_box(p: Planner, f: Facts, thing: Which)
+  for field in ["x", "y"]
+    use_field(p, f, thing, "Position", field, false, "")
+  # A thing with only a Collider counts as one that can stop the game here.
+  for field in ["w", "h"]
+    use_field(p, f, thing, "Sprite", field, false, "")
+  for field in box_fields(writer(p))
+    note_use(f, thing, field, false, "")
+
+fn see_again(f: Facts)
+  let again = Which(what="has", name="Again")
+  note_use(f, again, "here", false, "")
+  for field in ["action", "text", "wait", "ticks"]
+    note_use(f, again, "Again." + field, false, "")
+  note_use(f, again, "Again.ticks", true, "")
+  note_use(f, again, "Text.text", true, "")
+
+# A call of one of the game's own functions does what that does, to the things that it gets.
+fn see_own_call(p: Planner, f: Facts, e: Expr)
+  let rule = rule_named(writer(p), e.name)
+  # shortcut: only a division, a place in a list and the like can really stop the game there.
+  if rule and rule.ints
+    f.stops = true
+  let inner = facts_of_function(p, e.name)
+  let out = Facts()
+  add_facts(out, inner)
+  out.uses = []
+  for u in inner.uses
+    let thing = which(u)
+    let ask = u.ask
+    if thing.what == "param"
+      let given = Which()
+      for i in 0..length(e.args)
+        if text(i) == thing.name
+          given = describe(p, e.args[i])
+      thing = given
+      if u.field == "here" and u.write
+        note_destroyed(p, thing)
+      if ask and is_sure(p, thing, parts_of(u.field)[0])
+        ask = false
+      else if ask and not is_param(p, thing)
+        ask = false
+        out.stops = true
+    add_use(out, Access(thing=thing, field=u.field, write=u.write, same=u.same, ask=ask))
+  add_facts(f, out)
+  if inner.destroys
+    p.there = []
+
+fn is_literal_whole(e: Expr) -> bool
+  if e.kind != "number" or e.value >= 2139095040
+    return false
+  let n = number_of_bits(e.value)
+  return n <= 16777216.0 and number(int(n)) == n
+
+# What a line does to a name or a field each time, or an empty text if that can be different.
+fn same_change(s: Stmt) -> text
+  let value = s.args[1]
+  if is_in(["=", "+=", "-="], s.op) and is_in(["number", "bool", "color"], value.kind)
+    return s.op + text(value.value)
+  return ""
+
+# Lines.
+
+fn plan_stmt(p: Planner, s: Stmt) -> Facts
+  let f = Facts()
+  let kind = s.kind
+  p.last = none
+  if kind == "let"
+    see(p, f, s.args[0])
+    let type = let_type(writer(p), s)
+    let thing = Which()
+    if type.kind == "thing"
+      thing = describe(p, s.args[0])
+    if thing.what == "has" and thing.row == ""
+      # `pick` only gives what is there.
+      thing.row = s.name
+      push(p.there, s.name)
+    new_variable(p, f, s.name, type, thing)
+  else if kind == "set"
+    plan_set(p, f, s)
+  else if kind == "if"
+    plan_if(p, f, s)
+  else if kind == "each" or kind == "near" or kind == "touching"
+    p.last = plan_loop(p, f, s)
+  else if kind == "range"
+    see_all(p, f, s.args)
+    if not is_literal_whole(s.args[0]) or not is_literal_whole(s.args[1])
+      f.stops = true
+    new_variable(p, f, s.name, plain("number"), Which())
+    let turn = plan_turns(p, s)
+    leave_loop(p, f, s, turn)
+  else if kind == "spawn"
+    for part in s.args
+      let fields = writer(p).components[component_index(writer(p), part.name)].fields
+      for given in part.given
+        let value = given.value
+        if value
+          see(p, f, value)
+          if is_kind(field_named(fields, given.name).type, "whole") and not is_literal_whole(value)
+            f.stops = true
+    f.spawns = true
+    note_use(f, Which(what="new", parts=part_names(s)), "here", true, "")
+    if s.name != ""
+      new_variable(p, f, s.name, plain("thing"), Which())
+  else if kind == "return"
+    see_all(p, f, s.args)
+    f.returns = true
+  else if kind == "break"
+    f.breaks = true
+  else if kind == "continue"
+    f.skips = true
+  else
+    see_all(p, f, s.args)
+  return f
+
+fn new_variable(p: Planner, f: Facts, name: text, type: Type, thing: Which)
+  push(writer(p).locals, GameName(name=name, type=type))
+  let known = thing
+  if is_in(p.changed, name)
+    known = Which()
+  push(p.names, PlanName(name=name, thing=known))
+  note_use(f, Which(what="name", name=name), "", true, "")
+
+fn plan_set(p: Planner, f: Facts, s: Stmt)
+  let target = s.args[0]
+  let same = same_change(s)
+  see(p, f, s.args[1])
+  if target.kind == "name"
+    let name = Which(what="name", name=target.name)
+    if s.op != "=" and same == ""
+      note_use(f, name, "", false, "")
+    note_use(f, name, "", true, same)
+    return
+  let at = field_at(writer(p), target)
+  let inner = thing_of(writer(p), target)
+  see(p, f, inner)
+  let thing = describe(p, inner)
+  let part = writer(p).components[at.index].name
+  if s.op != "=" and same == ""
+    use_field(p, f, thing, part, at.name, false, "")
+  use_field(p, f, thing, part, at.name, true, same)
+  if at.whole and not (s.op == "=" and is_literal_whole(s.args[1]))
+    f.stops = true
+
+fn plan_if(p: Planner, f: Facts, s: Stmt)
+  # What is there at the end of every arm, and when none of them runs.
+  let ends: [[text]] = []
+  let otherwise = false
+  for arm in s.arms
+    if arm.condition
+      see_condition(p, f, arm.condition)
+    else
+      otherwise = true
+    let before = copy(p.there)
+    add_facts(f, plan_block(p, arm.body))
+    push(ends, p.there)
+    p.there = before
+  if not otherwise
+    push(ends, p.there)
+  let there: [text] = []
+  for name in ends[0]
+    let everywhere = true
+    for end in ends
+      everywhere = everywhere and is_in(end, name)
+    if everywhere
+      push(there, name)
+  p.there = there
+
+# Everything that one turn does. An earlier turn can have destroyed what was there before the loop.
+fn plan_turns(p: Planner, s: Stmt) -> Facts
+  if can_destroy(p, s.body)
+    p.there = []
+  if s.kind != "range"
+    push(p.there, s.name)
+  return plan_block(p, s.body)
+
+# Adds what the whole loop does to `f`.
+fn leave_loop(p: Planner, f: Facts, s: Stmt, turn: Facts)
+  add_facts(f, turn)
+  f.breaks = false
+  f.skips = false
+  f.uses = without_names(f, [s.name]).uses
+  pop(p.names)
+  pop(writer(p).locals)
+  p.there = without(p.there, [s.name])
+
+fn plan_loop(p: Planner, f: Facts, s: Stmt) -> LoopPlan
+  let out = LoopPlan(line=s.line, col=s.col, name=s.name, near=s.kind != "each")
+  push(p.loops, out)
+  let list = s.args[0]
+  let type = item_type(game_kind(writer(p), list))
+  see_all(p, f, s.args)
+  let thing = Which(row=s.name)
+  if list.kind == "all"
+    out.kind = list.name
+    thing = Which(what="has", name=list.name, row=s.name)
+  let found = Which(what=thing.what, name=thing.name)
+  if type.kind == "thing"
+    note_use(f, found, "here", false, "")
+  if s.kind == "near"
+    for field in ["x", "y"]
+      use_field(p, f, describe(p, s.args[1]), "Position", field, false, "")
+      note_use(f, found, "Position." + field, false, "")
+  if s.kind == "touching"
+    use_box(p, f, describe(p, s.args[1]))
+    for field in box_fields(writer(p))
+      note_use(f, found, field, false, "")
+  new_variable(p, f, s.name, type, thing)
+  let turn = Facts()
+  if type.kind == "thing"
+    note_use(turn, thing, "here", false, "")
+  add_facts(turn, plan_turns(p, s))
+  out.turn = turn
+  for u in turn.uses
+    let other = which(u)
+    if is_own(out, other)
+      list_use(u, u.field, out.own_reads, out.own_writes)
+    else if other.what != "name"
+      list_use(u, shown_which(other) + ":" + u.field, out.reads, out.writes)
+  out.spawns = turn.spawns
+  out.destroys = turn.destroys
+  out.chance = turn.chance
+  out.sound = turn.sound
+  out.stops = can_stop(turn)
+  out.ends = turn.returns or turn.breaks
+  out.skips = turn.skips
+  out.apart = not (turn.chance or turn.sound or out.stops or out.ends) and not turns_clash(p, out, out)
+  out.any_order = out.apart and not turn.spawns and not turn.destroys
+  leave_loop(p, f, s, turn)
+  return out
+
+fn list_use(u: Access, what: text, reads: [text], writes: [text])
+  let list = reads
+  if u.write
+    list = writes
+  if not is_in(list, what)
+    push(list, what)
+
+fn shown_which(thing: Which) -> text
+  if thing.what == "has" or thing.what == "scene"
+    return thing.name
+  if thing.what == "new"
+    return "new"
+  return "any"
+
+# Whether this is the thing that a turn is about, and no other turn can have the same one. A list can have a thing twice.
+fn is_own(l: LoopPlan, thing: Which) -> bool
+  return l.kind != "" and thing.what == "has" and thing.row == l.name
+
+# Whether the order of these two can matter.
+fn clashes(p: Planner, a: Access, b: Access) -> bool
+  if not a.write and not b.write or a.field != b.field
+    return false
+  if a.write and b.write and a.same != "" and a.same == b.same
+    return false
+  return may_be(p, which(a), which(b))
+
+# Whether a turn of `a` and a turn of `b` about another thing can notice each other. Both loops go through the same.
+fn turns_clash(p: Planner, a: LoopPlan, b: LoopPlan) -> bool
+  let f = a.turn
+  let g = b.turn
+  if not f or not g
+    return true
+  for u in f.uses
+    for v in g.uses
+      if not (is_own(a, which(u)) and is_own(b, which(v))) and clashes(p, u, v)
+        return true
+  return false
+
+# Merging.
+
+# A line, or some merged loops. `at` are their places in the block, and `loops` are those loops.
+record Unit at:[int] loops:[LoopPlan]
+
+fn plan_block(p: Planner, body: [Stmt]) -> Facts
+  # Only the outermost block of the event is right before that.
+  let before_moving = p.before_moving
+  p.before_moving = false
+  let out = Facts()
+  let outer = length(p.names)
+  let each: [Facts] = []
+  let units: [Unit] = []
+  let merged = false
+  for i in 0..length(body)
+    let f = plan_stmt(p, body[i])
+    push(each, f)
+    add_facts(out, f)
+    let l = p.last
+    let unit = Unit(at=[i])
+    if l and l.kind != "" and not l.near
+      push(unit.loops, l)
+    let at = place_to_merge(p, each, units, unit)
+    if at < 0
+      push(units, unit)
+    else
+      units = with_merged(p, each, units, at, unit)
+      merged = true
+  if before_moving
+    find_moves(p, each, units)
+  p.last = none
+  let names: [text] = []
+  while length(p.names) > outer
+    push(names, p.names[length(p.names) - 1].name)
+    pop(p.names)
+    pop(writer(p).locals)
+  p.there = without(p.there, names)
+  if merged
+    let block = BlockPlan(line=body[0].line)
+    for unit in units
+      let step = Step()
+      for at in unit.at
+        push(step.lines, body[at].line)
+      push(block.steps, step)
+    push(p.blocks, block)
+  return without_names(out, names)
+
+# Finds the last loop over each kind of thing that can move them, too.
+fn find_moves(p: Planner, each: [Facts], units: [Unit])
+  let done: [text] = []
+  let at = length(units)
+  while at > 0
+    at -= 1
+    # Without its last lines, a frame wouldn't get to this loop but still move everything.
+    let reached = true
+    for i in 0..at
+      for line in units[i].at
+        reached = reached and not each[line].returns
+    if reached and length(units[at].loops) > 0
+      let l = units[at].loops[length(units[at].loops) - 1]
+      if not is_in(done, l.kind)
+        push(done, l.kind)
+        let moving = moving_loop(l.kind)
+        let unit = Unit(at=[length(each)], loops=[moving])
+        push(each, moving_facts(moving))
+        let fits = true
+        for other in units[at].loops
+          fits = fits and can_merge(p, other, moving)
+        for i in at + 1..length(units)
+          fits = fits and can_swap(p, each, units[i], unit)
+        l.moves = fits
+
+# Moving everything of one kind, as a loop.
+fn moving_loop(kind: text) -> LoopPlan
+  let turn = Facts()
+  let thing = Which(what="has", name=kind, row="moving")
+  note_use(turn, thing, "here", false, "")
+  for axis in ["x", "y"]
+    for owner in ["Position.", "Velocity."]
+      note_use(turn, thing, owner + axis, false, "")
+    note_use(turn, thing, "Position." + axis, true, "")
+    # A `Clamp` changes the speed.
+    note_use(turn, thing, "Velocity." + axis, true, "")
+    note_use(turn, thing, "Clamp.min_" + axis, false, "")
+    note_use(turn, thing, "Clamp.max_" + axis, false, "")
+  return LoopPlan(name="moving", kind=kind, turn=turn)
+
+fn moving_facts(l: LoopPlan) -> Facts
+  if l.turn
+    return without_names(l.turn, [l.name])
+  return Facts()
+
+fn without(names: [text], gone: [text]) -> [text]
+  let out: [text] = []
+  for name in names
+    if not is_in(gone, name)
+      push(out, name)
+  return out
+
+# The nearest unit above that this loop can be merged with, or -1. What is between them has to go above both or below.
+fn place_to_merge(p: Planner, each: [Facts], units: [Unit], loop: Unit) -> int
+  if length(loop.loops) == 0
+    return -1
+  let at = length(units)
+  while at > 0
+    at -= 1
+    let fits = length(units[at].loops) > 0
+    for l in units[at].loops
+      fits = fits and can_merge(p, l, loop.loops[0])
+    if fits
+      for i in first_below(p, each, units, at)..length(units)
+        fits = fits and can_swap(p, each, units[i], loop)
+      if fits
+        return at
+  return -1
+
+# The first unit after `at` that can't go above it. Those in between can.
+fn first_below(p: Planner, each: [Facts], units: [Unit], at: int) -> int
+  let to = at + 1
+  while to < length(units) and can_swap(p, each, units[to], units[at])
+    to += 1
+  return to
+
+fn with_merged(p: Planner, each: [Facts], units: [Unit], at: int, loop: Unit) -> [Unit]
+  let below = first_below(p, each, units, at)
+  let out = slice(units, 0, at)
+  for i in at + 1..below
+    push(out, units[i])
+  let both = units[at]
+  loop.loops[0].merge = both.loops[length(both.loops) - 1].line
+  push(both.at, loop.at[0])
+  push(both.loops, loop.loops[0])
+  push(out, both)
+  for i in below..length(units)
+    push(out, units[i])
+  return out
+
+# Whether two units give the same when they change places.
+fn can_swap(p: Planner, each: [Facts], a: Unit, b: Unit) -> bool
+  for i in a.at
+    for j in b.at
+      let f = each[i]
+      let g = each[j]
+      if f.returns or f.breaks or f.skips or g.returns or g.breaks or g.skips or share_order(f, g)
+        return false
+      for u in f.uses
+        for v in g.uses
+          if clashes(p, u, v)
+            return false
+  return true
+
+# Whether both do something that has one order for the whole game: chance, sounds, and which row a new thing gets. If
+# both can stop the game, the first one that does has to stay the first.
+fn share_order(f: Facts, g: Facts) -> bool
+  let rows = (f.spawns or f.destroys) and (g.spawns or g.destroys)
+  let stops = can_stop(f) and (can_stop(g) or g.sound) or can_stop(g) and f.sound
+  return f.chance and g.chance or f.sound and g.sound or rows or stops
+
+# What depends on a parameter can go wrong.
+fn can_stop(f: Facts) -> bool
+  for u in f.uses
+    if u.ask
+      return true
+  return f.stops
+
+# Whether each thing can get its turn of `b` right after its turn of `a`.
+fn can_merge(p: Planner, a: LoopPlan, b: LoopPlan) -> bool
+  let f = a.turn
+  let g = b.turn
+  if not f or not g or a.kind != b.kind or a.ends or b.ends or share_order(f, g)
+    return false
+  # The second loop also goes through what the first one spawns.
+  for u in f.uses
+    let thing = which(u)
+    if thing.what == "new" and may_have(thing.parts, b.kind)
+      return false
+  return not turns_clash(p, a, b)
+
+# For `noira game-plan`.
+
+fn plan_text(plan: Plan) -> text
+  let out: [text] = []
+  for l in plan.loops
+    let what = "things of a list"
+    if l.kind != ""
+      what = l.kind
+    if l.near
+      what += ", near something"
+    push(out, "loop " + text(l.line) + ":" + text(l.col) + " " + l.name + ": " + what)
+    add_words(out, "own reads", l.own_reads)
+    add_words(out, "own writes", l.own_writes)
+    add_words(out, "reads", l.reads)
+    add_words(out, "writes", l.writes)
+    let can: [text] = []
+    let names = ["spawn", "destroy", "use chance", "play sounds", "stop the game", "end the loop", "skip the rest"]
+    let does = [l.spawns, l.destroys, l.chance, l.sound, l.stops, l.ends, l.skips]
+    for i in 0..length(names)
+      if does[i]
+        push(can, names[i])
+    if length(can) > 0
+      push(out, "  can " + join(can, ", "))
+    if l.any_order
+      push(out, "  turns in any order")
+    else if l.apart
+      push(out, "  turns apart")
+    if l.merge >= 0
+      push(out, "  merge with " + text(l.merge))
+    if l.moves
+      push(out, "  can move them, too")
+  for block in plan.blocks
+    let steps: [text] = []
+    for step in block.steps
+      let lines: [text] = []
+      for line in step.lines
+        push(lines, text(line))
+      push(steps, join(lines, "+"))
+    push(out, "block " + text(block.line) + ": " + join(steps, " "))
+  for r in plan.relies
+    let line = "relies on " + r.what + " " + r.a
+    if r.b != ""
+      line += " " + r.b
+    push(out, line)
+  return join(out, "\n")
+
+fn add_words(out: [text], what: text, words: [text])
+  if length(words) > 0
+    push(out, "  " + what + " " + join(words, " "))

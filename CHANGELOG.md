@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.214
+
+- The part of Noira that is about games is now in NoirEngine, in `crates/noir_rules/rules`. It is called `noirengine`, in small letters: the framework that games are written with, while NoirEngine is the engine that runs them. So Noira can become a language for any program. Games play exactly as before. The first game you start takes about half a second longer, once.
+- NoirEngine uses Noira 0.1.53. Functions in a game that say their types can use `int` now, whole numbers with 64 bits, as in a program.
+- `noir check GAME` lists the mistakes in a game without playing it, and `--speed` says how each loop over things runs.
+
 ## v0.0.213
 
 - `noir projects` can search your games by name or folder: just start typing. The line under the search sorts them by last change or by name, and it's remembered. Last change comes first now, and before that it was the order in which you added them.

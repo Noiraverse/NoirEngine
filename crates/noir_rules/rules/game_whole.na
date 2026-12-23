@@ -1,0 +1,400 @@
+noira 1
+# Finds out which names, parameters, results and lists of a game hold whole numbers. This comes after the checker, for
+# which they are all numbers. Whole numbers only come from the `whole` fields of the game's own components, so a game
+# without any stays as it is.
+#
+# A name is whole when everything it is ever set to is whole, or a number written without a part after the dot, and at
+# least one of them is whole. `total` in `total += enemy.coins` depends on itself, and a parameter on every call. So this
+# goes through the game again and again until nothing changes. A name starts out open, and can become whole and then a
+# number, but never go back.
+#
+# Functions that use ints are left out, because their types are known. What they give is whole for the others.
+use parse
+use check
+use game_lex
+use game_parse
+
+# `states` has 0 for open, 1 for whole and 2 for a number, for each place where a value can be. `same` leads to the place
+# that this one was joined with, and `items` to the one for the items of a list, or it's -1. Lists are shared, so two
+# names for one list have one place for its items. `made` are the places in the order of the game, and `next` is how many
+# of them were passed this time. `last` is the time when everything is known, which writes it down.
+record Wholes events:[Rule] functions:[Rule] components:[Component] states:[int] same:[int] items:[int] made:[int] next=0 names:[PlacedName] rules:[PlacedRule] gives=0 changed=false last=false mistakes:[Mistake]
+
+# A value that a function with ints gives to another function's parameter `at`, or gets from it when that is -1.
+record Handed from="" to="" at=0 type:Type
+
+record PlacedName name="" place=0
+
+record PlacedRule params:[int] gives=0
+
+# What an expression gives. `place` is where it comes from, or -1. `literal` is for `5` and `-5`, which fit either side.
+record WholeValue state=0 place=-1 literal=false
+
+fn find_wholes(game: Game, handed: [Handed]) -> [Mistake]
+  let n = Wholes(events=game.events, functions=game.functions, components=game.components)
+  let any = false
+  for f in game.functions
+    any = any or f.ints
+  for call in game.calls
+    any = any or call.text == "int" and rule_at(n, "int") < 0
+  for c in game.components
+    for field in c.fields
+      any = any or is_kind(field.type, "whole")
+  if not any
+    return n.mistakes
+  for f in game.functions
+    let rule = PlacedRule(gives=new_place(n))
+    for p in f.params
+      push(rule.params, new_place(n))
+    push(n.rules, rule)
+  for h in handed
+    let from = rule_at(n, h.from)
+    let to = rule_at(n, h.to)
+    if n.functions[from].ints and h.at < 0
+      set_items(n, n.rules[to].gives, h.type, none)
+    else if n.functions[from].ints
+      set_items(n, n.rules[to].params[h.at], h.type, none)
+  go_through(n)
+  # What only numbers without a dot went into is a number.
+  for i in 0..length(n.states)
+    if n.states[i] == 0
+      n.states[i] = 2
+  go_through(n)
+  n.last = true
+  go_once(n)
+  for i in 0..length(game.functions)
+    let f = game.functions[i]
+    for j in 0..length(f.types)
+      f.types[j] = whole_type(n, f.types[j], n.rules[i].params[j])
+    if f.gives
+      f.gives = whole_type(n, f.gives, n.rules[i].gives)
+  return n.mistakes
+
+fn go_through(n: Wholes)
+  n.changed = true
+  while n.changed
+    n.changed = false
+    go_once(n)
+
+fn go_once(n: Wholes)
+  n.next = 0
+  for e in n.events
+    whole_lines(n, e.body)
+  for i in 0..length(n.functions)
+    let f = n.functions[i]
+    if f.ints
+      continue
+    for j in 0..length(f.params)
+      push(n.names, PlacedName(name=f.params[j].text, place=n.rules[i].params[j]))
+    n.gives = n.rules[i].gives
+    whole_lines(n, f.body)
+    n.names = []
+
+# Places.
+
+fn new_place(n: Wholes) -> int
+  let out = length(n.states)
+  push(n.states, 0)
+  push(n.same, out)
+  push(n.items, -1)
+  return out
+
+# The place that belongs to this spot in the game.
+fn place_here(n: Wholes) -> int
+  if n.next == length(n.made)
+    push(n.made, new_place(n))
+  n.next += 1
+  return n.made[n.next - 1]
+
+fn first_of_place(n: Wholes, place: int) -> int
+  while n.same[place] != place
+    place = n.same[place]
+  return place
+
+fn state_at(n: Wholes, place: int) -> int
+  return n.states[first_of_place(n, place)]
+
+fn raise_state(n: Wholes, place: int, state: int)
+  let first = first_of_place(n, place)
+  if state > n.states[first]
+    n.states[first] = state
+    n.changed = true
+
+fn items_at(n: Wholes, place: int) -> int
+  let first = first_of_place(n, place)
+  if n.items[first] < 0
+    n.items[first] = new_place(n)
+    n.changed = true
+  return n.items[first]
+
+fn has_items(n: Wholes, place: int) -> bool
+  return place >= 0 and n.items[first_of_place(n, place)] >= 0
+
+fn join_places(n: Wholes, a: int, b: int)
+  let first = first_of_place(n, a)
+  let other = first_of_place(n, b)
+  if first == other
+    return
+  n.changed = true
+  let ours = n.items[first]
+  let theirs = n.items[other]
+  n.same[other] = first
+  if n.states[other] > n.states[first]
+    n.states[first] = n.states[other]
+  if ours < 0
+    n.items[first] = theirs
+  else if theirs >= 0
+    join_places(n, ours, theirs)
+
+# A value goes into a place.
+fn goes_into(n: Wholes, place: int, v: WholeValue, e: Expr)
+  raise_state(n, place, v.state)
+  if v.place >= 0 and (has_items(n, place) or has_items(n, v.place))
+    join_places(n, items_at(n, place), items_at(n, v.place))
+  if n.last and v.literal and state_at(n, place) == 1
+    in_range(n, e)
+
+# What a function with ints gives or takes says what is in a list. A number alone can still turn into an int, but here an
+# int that such a function hands over becomes a number.
+fn set_items(n: Wholes, place: int, type: Type?, e: Expr?)
+  if not type
+    return
+  if type.kind == "int" or type.kind == "number"
+    raise_state(n, place, 2)
+  let item = type.item
+  if type.kind != "list" or not item
+    return
+  let items = items_at(n, place)
+  if item.kind != "int"
+    set_items(n, items, item, e)
+    return
+  raise_state(n, items, 1)
+  if n.last and e and state_at(n, items) != 1
+    push(n.mistakes, Mistake(line=e.line, col=e.col, message="this list has to hold ints, and somewhere it gets a number."))
+
+fn whole_type(n: Wholes, type: Type, place: int) -> Type
+  if type.kind == "number" and state_at(n, place) == 1
+    return plain("whole")
+  let item = type.item
+  if type.kind == "list" and item and has_items(n, place)
+    return list_of(whole_type(n, item, items_at(n, place)))
+  return type
+
+fn place_named(n: Wholes, name: text) -> int
+  let i = length(n.names)
+  while i > 0
+    i -= 1
+    if n.names[i].name == name
+      return n.names[i].place
+  return -1
+
+# Numbers that are written in the game.
+
+# Whether this is `5` or `-5`, or `5.0`.
+fn is_whole_literal(e: Expr) -> bool
+  if e.kind == "neg"
+    return is_whole_literal(e.args[0])
+  return e.kind == "number" and e.name != "" and is_digit(e.name[0])
+
+# In a function with types, only `5` is an int, and `5.0` is a number.
+fn is_int_literal(e: Expr) -> bool
+  return e.kind == "number" and e.meaning == "" and is_whole_literal(e)
+
+fn whole_literal(e: Expr) -> int
+  if e.kind == "neg"
+    return 0 - whole_literal(e.args[0])
+  return int_of_digits(e.name)
+
+fn in_range(n: Wholes, e: Expr)
+  if not fits_whole_field(whole_literal(e))
+    push(n.mistakes, Mistake(line=e.line, col=e.col, message="a whole number goes from -2147483648 to 2147483647."))
+
+# A value goes into this `whole` field.
+fn into_field(n: Wholes, name: text, e: Expr)
+  if not n.last
+    return
+  let number = e
+  if number.kind == "neg"
+    number = number.args[0]
+  if is_whole_literal(e)
+    in_range(n, e)
+  else if number.kind == "number"
+    let message = "`" + name + "` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it."
+    push(n.mistakes, Mistake(line=e.line, col=e.col, message=message))
+
+# The game.
+
+fn whole_lines(n: Wholes, body: [Stmt])
+  let outer = length(n.names)
+  for s in body
+    whole_line(n, s)
+  while length(n.names) > outer
+    pop(n.names)
+
+fn whole_line(n: Wholes, s: Stmt)
+  let kind = s.kind
+  if kind == "let"
+    let v = whole_value(n, s.args[0])
+    let place = place_here(n)
+    goes_into(n, place, v, s.args[0])
+    push(n.names, PlacedName(name=s.name, place=place))
+    note_whole(n, s, place)
+  else if kind == "set" and s.args[0].kind == "name"
+    let v = whole_value(n, s.args[1])
+    let place = place_named(n, s.args[0].name)
+    if s.op == "="
+      goes_into(n, place, v, s.args[1])
+    else if s.op == "/="
+      raise_state(n, place, 2)
+    else
+      let left = WholeValue(state=state_at(n, place))
+      raise_state(n, place, math_state(n, [left, v], s.args))
+    note_whole(n, s, place)
+  else if kind == "set"
+    let to = whole_value(n, s.args[0])
+    let v = whole_value(n, s.args[1])
+    if to.state == 1 and s.op == "="
+      into_field(n, s.args[0].name, s.args[1])
+    else if to.state == 1 and s.op != "/="
+      math_state(n, [to, v], s.args)
+  else if kind == "if"
+    for arm in s.arms
+      if arm.condition
+        whole_value(n, arm.condition)
+      whole_lines(n, arm.body)
+  else if kind == "spawn"
+    for part in s.args
+      for given in part.given
+        let value = given.value
+        if value
+          whole_value(n, value)
+          if is_whole_field(n, part.name, given.name)
+            into_field(n, given.name, value)
+    if s.name != ""
+      push(n.names, PlacedName(name=s.name, place=place_here(n)))
+  else if kind == "each" or kind == "near" or kind == "touching" or kind == "range"
+    let from = whole_value(n, s.args[0])
+    for i in 1..length(s.args)
+      whole_value(n, s.args[i])
+    let place = place_here(n)
+    if kind == "range"
+      raise_state(n, place, 2)
+    else if from.place >= 0
+      let items = items_at(n, from.place)
+      goes_into(n, place, WholeValue(state=state_at(n, items), place=items), s.args[0])
+    push(n.names, PlacedName(name=s.name, place=place))
+    whole_lines(n, s.body)
+    pop(n.names)
+  else if kind == "return" and length(s.args) > 0
+    goes_into(n, n.gives, whole_value(n, s.args[0]), s.args[0])
+  else
+    for e in s.args
+      whole_value(n, e)
+
+fn note_whole(n: Wholes, s: Stmt, place: int)
+  if n.last and state_at(n, place) == 1
+    s.type = plain("whole")
+
+# The state of what `+`, `min` and the like give. `parts` are the values of `args`.
+fn math_state(n: Wholes, parts: [WholeValue], args: [Expr]) -> int
+  let out = 0
+  let literals = true
+  for part in parts
+    literals = literals and part.literal
+    if part.state > out
+      out = part.state
+  # Between literals alone, it's a number.
+  if literals
+    return 2
+  if n.last and out == 1
+    for i in 0..length(parts)
+      if parts[i].literal
+        in_range(n, args[i])
+  return out
+
+fn is_whole_field(n: Wholes, owner: text, name: text) -> bool
+  for c in n.components
+    if c.name == owner
+      for field in c.fields
+        if field.name == name
+          return is_kind(field.type, "whole")
+  return false
+
+fn whole_value(n: Wholes, e: Expr) -> WholeValue
+  let kind = e.kind
+  if kind == "number"
+    if is_whole_literal(e)
+      return WholeValue(literal=true)
+    return WholeValue(state=2)
+  if kind == "name"
+    let place = place_named(n, e.name)
+    if place >= 0
+      return WholeValue(state=state_at(n, place), place=place)
+    return WholeValue()
+  let parts: [WholeValue] = []
+  for arg in e.args
+    push(parts, whole_value(n, arg))
+  if kind == "field"
+    for i in 0..length(e.meaning)
+      if e.meaning[i] == 46 and is_whole_field(n, slice(e.meaning, 0, i), slice(e.meaning, i + 1, length(e.meaning)))
+        return WholeValue(state=1)
+    return WholeValue(state=2)
+  if kind == "list"
+    let place = place_here(n)
+    let items = items_at(n, place)
+    for i in 0..length(parts)
+      goes_into(n, items, parts[i], e.args[i])
+    # The checker wrote down the type of the items.
+    let item = e.type
+    if n.last and item
+      e.type = whole_type(n, item, items)
+    return WholeValue(place=place)
+  if kind == "index" or kind == "call" and e.name == "pick" and rule_at(n, e.name) < 0
+    if parts[0].place < 0
+      return WholeValue()
+    let items = items_at(n, parts[0].place)
+    return WholeValue(state=state_at(n, items), place=items)
+  if kind == "neg"
+    return WholeValue(state=parts[0].state, literal=parts[0].literal)
+  if kind == "call"
+    let at = rule_at(n, e.name)
+    if at >= 0
+      let rule = n.rules[at]
+      let f = n.functions[at]
+      if f.ints
+        for i in 0..length(parts)
+          if parts[i].place >= 0 and f.types[i].kind == "list"
+            set_items(n, parts[i].place, f.types[i], e.args[i])
+        if is_kind(f.gives, "list")
+          let place = place_here(n)
+          set_items(n, place, f.gives, e)
+          return WholeValue(place=place)
+        if is_kind(f.gives, "int")
+          return WholeValue(state=1)
+        return WholeValue(state=2)
+      for i in 0..length(parts)
+        goes_into(n, rule.params[i], parts[i], e.args[i])
+      return WholeValue(state=state_at(n, rule.gives), place=rule.gives)
+    if e.name == "int"
+      return WholeValue(state=1)
+    if is_whole_call(e.name)
+      return WholeValue(state=math_state(n, parts, e.args))
+    return WholeValue(state=2)
+  if is_in(["+", "-", "*", "%"], kind)
+    return WholeValue(state=math_state(n, parts, e.args))
+  if is_in(["==", "!=", "<", "<=", ">", ">="], kind)
+    math_state(n, parts, e.args)
+    if has_items(n, parts[0].place) or has_items(n, parts[1].place)
+      join_places(n, items_at(n, parts[0].place), items_at(n, parts[1].place))
+    return WholeValue()
+  return WholeValue(state=2)
+
+fn rule_at(n: Wholes, name: text) -> int
+  for i in 0..length(n.functions)
+    if n.functions[i].name == name
+      return i
+  return -1
+
+# The built-in functions that give a whole number for whole ones.
+fn is_whole_call(name: text) -> bool
+  return is_in(["abs", "clamp", "max", "min", "sign"], name)

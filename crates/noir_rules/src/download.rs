@@ -64,7 +64,7 @@ pub(crate) fn file(path: &Path, sha: &str, url: &str) -> Result<(), String> {
 
 /// The folder where Noi keeps every Noira it downloads, by version and
 /// SHA-256. Sharing it means that a computer gets each one only once.
-fn kept() -> Option<PathBuf> {
+pub(crate) fn kept() -> Option<PathBuf> {
     let (variable, name) = match cfg!(windows) {
         true => ("LOCALAPPDATA", "noi"),
         false => ("HOME", ".noi"),

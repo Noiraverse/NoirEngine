@@ -137,7 +137,8 @@ pub(crate) fn declared(compiler: &Path, source: &Source) -> Result<String, Strin
 
 fn ask_declared(compiler: &Path, folder: &Path, source: &Source) -> Result<String, String> {
     source.write(folder)?;
-    let done = Command::new(compiler)
+    let done = Command::new(crate::tool::reader(compiler)?)
+        .env("NOIRA", compiler)
         .current_dir(folder)
         .args(["components", source.name()])
         .output()
@@ -153,7 +154,7 @@ fn ask_declared(compiler: &Path, folder: &Path, source: &Source) -> Result<Strin
     }
 }
 
-fn cannot_run(compiler: &Path, e: &std::io::Error) -> String {
+pub(crate) fn cannot_run(compiler: &Path, e: &std::io::Error) -> String {
     format!("cannot run Noira's compiler `{}`: {e}.", compiler.display())
 }
 
@@ -168,14 +169,26 @@ pub(crate) fn build_for(compiler: &Path, parts: &Parts, system: &str) -> Result<
     made
 }
 
-/// `system` is another system than this one to build for.
-fn make(
-    compiler: &Path,
-    parts: &Parts,
-    folder: &Path,
-    library: &Path,
-    system: Option<&str>,
-) -> Result<(), String> {
+/// How each loop over things runs, as lines to print.
+pub(crate) fn speed(compiler: &Path, parts: &Parts) -> Result<String, String> {
+    let library = new_file()?;
+    let folder = library.parent().expect("it has one");
+    let said = write(parts, folder).and_then(|()| {
+        let mut asked = Command::new(crate::tool::reader(compiler)?);
+        asked
+            .env("NOIRA", compiler)
+            .args(["speed", parts.source.name()]);
+        ask(asked.current_dir(folder).args(ENGINE), compiler)
+    });
+    let _ = std::fs::remove_dir_all(folder);
+    said
+}
+
+/// The files that [`write`] makes next to the rules, as options.
+const ENGINE: [&str; 4] = ["--engine", "engine.txt", "--scenes", "others.scene"];
+
+/// Writes everything that a library is made from into `folder`.
+fn write(parts: &Parts, folder: &Path) -> Result<(), String> {
     parts.source.write(folder)?;
     let files = [
         ("main.scene", &parts.scene),
@@ -186,17 +199,35 @@ fn make(
         std::fs::write(folder.join(name), text)
             .map_err(|e| format!("cannot write `{}`: {e}.", folder.join(name).display()))?;
     }
-    let done = Command::new(compiler)
+    Ok(())
+}
+
+/// What `command` prints, or the mistakes that it found.
+fn ask(command: &mut Command, compiler: &Path) -> Result<String, String> {
+    let done = command.output().map_err(|e| cannot_run(compiler, &e))?;
+    match done.status.success() {
+        true => Ok(String::from_utf8_lossy(&done.stdout).into_owned()),
+        false => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
+    }
+}
+
+/// `system` is another system than this one to build for.
+fn make(
+    compiler: &Path,
+    parts: &Parts,
+    folder: &Path,
+    library: &Path,
+    system: Option<&str>,
+) -> Result<(), String> {
+    write(parts, folder)?;
+    let mut build = Command::new(crate::tool::reader(compiler)?);
+    build
+        .env("NOIRA", compiler)
         .current_dir(folder)
         .args(["build", parts.source.name(), "--library"])
         .args(system.iter().flat_map(|s| ["--for", s]))
-        .args(["--engine", "engine.txt", "--scenes", "others.scene"])
+        .args(ENGINE)
         .arg("--out")
-        .arg(library)
-        .output()
-        .map_err(|e| cannot_run(compiler, &e))?;
-    match done.status.success() {
-        true => Ok(()),
-        false => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
-    }
+        .arg(library);
+    ask(&mut build, compiler).map(|_| ())
 }

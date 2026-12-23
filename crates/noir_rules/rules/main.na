@@ -1,0 +1,114 @@
+noira 1
+# `noirengine`, the framework for games: this reads a game's rules for `noir`. Noira's compiler only knows programs, so this turns a game into one and has the
+# compiler build that. `noir` builds this itself, from the files here and those that `noira shared` writes. It says in
+# the environment variable `NOIRA` where the compiler is.
+#
+#   components FILE       which components the rules declare
+#   speed FILE [with]     how each loop over things runs
+#   build FILE --out FILE [--library] [--for SYSTEM] [with]
+#
+# `with` is `--engine FILE --scenes FILE`. `game_commands.na` says what is in those.
+use load
+use systems
+use game_commands
+use game_components
+use game_plan
+use game_speed
+
+record Asked what="" file="" out="" system="" library=false engine="" scenes=""
+
+fn main()
+  let a = asked(args())
+  if a.what == "components"
+    say_components(a.file)
+    return
+  let game = read_game_for(a.file, a.engine, a.scenes)
+  stop_with(game)
+  if a.what == "build"
+    if a.engine == ""
+      say_skipped(game)
+    build(game, a)
+  else if game.game
+    let said = speed_text(game.game, game.components, game.starts, game.paths)
+    if said != ""
+      print(said)
+
+fn asked(words: [text]) -> Asked
+  let a = Asked()
+  if length(words) < 2 or not has(["components", "speed", "build"], words[0])
+    wrong_words()
+  a.what = words[0]
+  a.file = words[1]
+  let i = 2
+  while i < length(words)
+    let word = words[i]
+    i += 1
+    if word == "--library"
+      a.library = true
+      continue
+    if i == length(words)
+      wrong_words()
+    if word == "--out"
+      a.out = words[i]
+    else if word == "--for" and has(systems(), words[i])
+      a.system = words[i]
+    else if word == "--engine"
+      a.engine = words[i]
+    else if word == "--scenes"
+      a.scenes = words[i]
+    else
+      wrong_words()
+    i += 1
+  if a.what == "build" and a.out == ""
+    wrong_words()
+  return a
+
+fn wrong_words()
+  print_error("only `noir` calls this. main.na in crates/noir_rules/rules says how.")
+  exit(2)
+
+# Writes the program that the game becomes into a folder next to `out`, and has the compiler build it.
+fn build(game: ReadGame, a: Asked)
+  let folder = a.out + ".made"
+  make_folder(folder)
+  # The compiler takes them in this order, and another one would give other bytes.
+  let files = ["game.na", "game_runtime.na", "math.na"]
+  let source = ""
+  if a.library
+    source = library_source(game)
+    push(files, "game_rows.na")
+  else
+    source = source_of(game)
+    push(files, "game_live.na")
+    # A game says which of the two it needs.
+    if has_line(source, "use game_slots")
+      push(files, "game_slots.na")
+    else
+      push(files, "game_rows.na")
+  write_file(folder + "/files.txt", join(files, "\n") + "\n")
+  for name in files
+    write_file(folder + "/" + name, text_of(name, source))
+  let words = ["build", folder + "/files.txt", "--runtime-functions", "--out", a.out]
+  if a.library
+    push(words, "--library")
+  if a.system != ""
+    push(words, "--for")
+    push(words, a.system)
+  let code = run(environment("NOIRA"), words)
+  push(files, "files.txt")
+  for name in files
+    delete_file(folder + "/" + name)
+  exit(code)
+
+fn text_of(name: text, source: text) -> text
+  if name == "game_runtime.na"
+    return embed("game_runtime.na")
+  if name == "math.na"
+    return embed("math.na")
+  if name == "game_live.na"
+    return embed("game_live.na")
+  if name == "game_slots.na"
+    return embed("game_slots.na")
+  if name == "game_rows.na"
+    return embed("game_rows.na")
+  return source

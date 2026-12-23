@@ -179,6 +179,15 @@ pub fn install(
     Ok(())
 }
 
+/// How each loop over things in the rules of `world` runs, as lines to print:
+/// for eight things at a time, or why not. Empty when there are none.
+pub fn speed(world: &World) -> Result<String, String> {
+    match world.resource::<Program>() {
+        Some(p) => compiler::speed(&p.compiler, &p.parts),
+        None => Ok(String::new()),
+    }
+}
+
 /// Whether `world` plays by rules in Noira.
 pub fn installed(world: &World) -> bool {
     world.resource::<Program>().is_some()

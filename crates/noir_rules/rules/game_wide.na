@@ -1,0 +1,794 @@
+noira 1
+# Finds the loops that can run for eight things at once, and writes them that way.
+#
+# Such a loop changes only fields of the thing it is at, and doesn't read those fields from any other thing. So its
+# rounds can't affect each other. Both sides of an `if` are worked out, and each thing keeps its own. Nothing is stored
+# until all eight are done. When one of them gets to a line that can't run this way, such as `destroy(shot)`, or that
+# would stop the game with a mistake, nothing is stored at all, and the plain loop does these eight. Then everything
+# that the fast loop knows is read again.
+use lex
+use parse
+use check
+use game_parse
+use game_write
+use game_whole
+use game_touch
+use game_speed
+
+# `own` is the name of the thing that the loop is at, which has `kind`. `before` are values that are the same for all of
+# them, as code, and `ready` is what has to be true for those. `names` are the ones made in the loop. `loads` are the
+# fields of the thing, each with its name at the start and now. `covers` are the other components that it needs, and
+# `read` and `written` the fields that others have to do with. `stops` says that some of them may have to stop,
+# and `leaves` that a line in here can't run this way. `mask` is for which of them the code at hand runs. `slow` are the lines that can't run
+# this way, and `open` says that nobody has said yet what is wrong with the line at hand.
+record WideLoop own="" kind=0 before:[text] ready:[text] names:[WideName] loads:[WideField] covers:[int] read:[text] written:[text] targets:[WideTarget] outside:[text] others:[text] stops=false leaves=false slow:[SlowLine] open=false at="" mask=""
+
+# `int` says that these are ints, for a name that is `whole` in the game. `whole` is whether a number is certain to have
+# no part after the dot and not to be too large to count with.
+record WideName name="" called="" bool=false int=false whole=false target:WideTarget
+
+# A field with another thing. `number` is the place in `tallies` for the rows of those, and `kinds` are the components
+# that they need.
+record WideTarget code="" column="" number=0 kinds:[int]
+
+record WideField code="" column="" bool=false int=false first="" now="" changes=false
+
+# `code` is empty when it can't be done.
+record WideValue code="" bool=false int=false
+
+# Writes the fast loop for `s`, if it can have one, and says whether it did. After it, `start` has moved on to where the
+# plain loop has to go on, and `size` is how many rows that one should do before this is tried again.
+fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, size: text) -> bool
+  # shortcut: ints have 64 bits here, and these loops have room for 32. Change this when somebody needs both.
+  if w.typed
+    note_loop(w, s, "one at a time, because this function uses ints.", [])
+    return false
+  let l = WideLoop(own=s.name, kind=kind, at=start)
+  let outside = w.lines
+  let known = w.known
+  w.lines = []
+  w.indent += 2
+  if has_continue(s.body)
+    line(w, "let go = " + everywhere(l))
+  let fine = wide_body(w, l, s.body, "", 0)
+  w.indent -= 2
+  let inside = w.lines
+  w.lines = outside
+  w.known = known
+  if not fine
+    note_loop(w, s, "one at a time, because of this line:", [l.slow[length(l.slow) - 1]])
+  for field in l.read
+    if is_in(l.written, field)
+      fine = false
+      note_loop(w, s, "one at a time, because it changes a field of `" + s.name + "` that it also reads from another thing.", [])
+  for t in l.targets
+    fine = fine and not is_in(l.written, t.code) and length(t.kinds) > 0
+  # Finding all targets again after every stop would take too long.
+  if length(l.targets) > 0 and l.leaves
+    note_loop(w, s, "one at a time, because it reads fields of other things and has lines like these:", l.slow)
+    return false
+  let late = w.sorted >= 0
+  if late and not stays_apart(w, l, s)
+    note_loop(w, s, "one at a time, because lines like these may use what the other rounds change:", l.slow)
+    return false
+  # Without any changes, this still finds the few that the plain loop has to do.
+  if not fine or length(l.written) == 0 and not l.leaves
+    note_loop(w, s, "one at a time, because it changes no field of `" + s.name + "`.", [])
+    return false
+  if length(l.slow) > 0
+    note_loop(w, s, "eight at a time, but one at a time for those that get to one of these lines:", l.slow)
+  else
+    note_loop(w, s, "eight at a time.", [])
+  if l.stops or length(l.covers) > 0
+    # This has to be there before the lines for these are written.
+    once(l, "0.0")
+  open_block(w, "if wide_ready()")
+  if not late
+    line(w, size + " = 64")
+  for condition in l.ready
+    open_block(w, "if " + condition)
+  for t in l.targets
+    for index in t.kinds
+      push(l.ready, "")
+      open_block(w, "if find_rows_of(w, " + t.column + ", " + text(index) + ", " + text(t.number) + ")")
+  if late
+    line(w, "let bits_" + slice(start, 5, length(start)) + " = 0")
+  else
+    line(w, size + " = 8")
+  # These lists stay the same in here, and finding them again for each eight things would take longer.
+  let mark = "_" + slice(start, 5, length(start))
+  line(w, "let own" + mark + " = w.has[" + text(kind) + "]")
+  for index in l.covers
+    line(w, "let has_" + text(index) + mark + " = w.has[" + text(index) + "]")
+  for t in l.targets
+    line(w, "let found_" + text(t.number) + mark + " = w.tallies[" + text(t.number) + "]")
+  # First all numbers and then all wide values, because changing between the two takes long.
+  for i in 0..length(l.before)
+    line(w, "let one_" + once_name(l, i) + " = " + l.before[i])
+  for i in 0..length(l.before)
+    line(w, "let " + once_name(l, i) + " = wide_all(one_" + once_name(l, i) + ")")
+  open_block(w, "while " + start + " + 8 <= " + stop)
+  line(w, "let own = wide_flags(own" + mark + ", " + start + ")")
+  open_block(w, "if wide_bits(own) == 0")
+  line(w, start + " += 8")
+  line(w, "continue")
+  w.indent -= 1
+  if l.stops or length(l.covers) > 0
+    line(w, "let stop = " + once(l, "0.0"))
+  for index in l.covers
+    line(w, "stop = wide_or(stop, wide_not_but(wide_flags(has_" + text(index) + mark + ", " + start + "), own))")
+  for field in l.loads
+    let how = "wide_load("
+    if field.bool
+      how = "wide_flags("
+    line(w, "let " + field.first + " = " + how + field.column + ", " + start + ")")
+    line(w, "let " + field.now + " = " + field.first)
+  for t in l.targets
+    let rows = "rows_" + text(t.number)
+    line(w, "let " + rows + " = wide_load(found_" + text(t.number) + mark + ", " + start + ")")
+    line(w, "let here_" + text(t.number) + " = wide_not_but(" + rows + ", " + everywhere(l) + ")")
+  # These were made two blocks further in than the start, and each condition is one more.
+  let depth = ""
+  for i in 0..length(l.ready)
+    depth += "  "
+  for made in inside
+    push(w.lines, depth + made)
+  if l.stops or length(l.covers) > 0
+    if late
+      # The others go on. This has to leave the loop, because no function can be called in it.
+      line(w, "stop = wide_and(stop, own)")
+      line(w, "own = wide_not_but(stop, own)")
+    else
+      open_block(w, "if wide_bits(wide_and(stop, own)) != 0")
+      line(w, "break")
+      w.indent -= 1
+  for field in l.loads
+    if field.changes
+      line(w, "wide_store(" + field.column + ", " + start + ", wide_pick(own, " + field.now + ", " + field.first + "))")
+  line(w, start + " += 8")
+  if late and (l.stops or length(l.covers) > 0)
+    let bits = "bits_" + slice(start, 5, length(start))
+    line(w, bits + " = wide_bits(stop)")
+    open_block(w, "if " + bits + " != 0")
+    line(w, "break")
+    w.indent -= 1
+  w.indent -= 1
+  line(w, "wide_end()")
+  if late
+    line(w, "add_late(" + size + ", " + start + " - 8, bits_" + slice(start, 5, length(start)) + ")")
+    line(w, "continue")
+  w.indent -= 1 + length(l.ready)
+  return true
+
+# Whether the turns that can't run this way can wait until all others are done, and nobody can tell. The fast ones only
+# change fields of their own things. So the others may not read those from another thing, and may not change what the
+# fast ones read.
+fn stays_apart(w: GameWriter, l: WideLoop, s: Stmt) -> bool
+  let t = Touched(own=s.name)
+  if not find_touched(w, t, s.body)
+    return false
+  for field in t.written
+    if is_in(l.read, field)
+      return false
+    for load in l.loads
+      if load.code == field
+        return false
+  for field in t.read
+    if is_in(l.written, field)
+      return false
+  # A name from outside that the others change.
+  let made: [text] = []
+  find_made(s.body, made)
+  for name in l.outside
+    if is_in(t.names, name) and not is_in(made, name)
+      return false
+  # What it destroys may be what the fast ones look at.
+  if t.destroys and (length(l.read) > 0 or length(l.targets) > 0)
+    for name in l.others
+      let safe = false
+      for e in w.entities
+        if e.id == name and not find_name(w, name)
+          safe = true
+          for part in e.parts
+            if component_index(w, part.name) == l.kind
+              safe = false
+      if not safe
+        return false
+  return true
+
+# The fields that a body reads and writes in other things than `own`, and the names that it sets.
+record Touched own="" read:[text] written:[text] names:[text] destroys=false
+
+fn find_made(body: [Stmt], made: [text])
+  for s in body
+    if s.kind == "let"
+      push(made, s.name)
+    find_made(s.body, made)
+    for arm in s.arms
+      find_made(arm.body, made)
+
+# Gives false for anything that could do more.
+fn find_touched(w: GameWriter, t: Touched, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "spawn"
+      for part in s.args
+        for given in part.given
+          if given.value
+            if not touched_value(w, t, given.value)
+              return false
+    else
+      let first = 0
+      if s.kind == "set"
+        let target = s.args[0]
+        if target.kind == "name"
+          if target.name == t.own
+            return false
+          push(t.names, target.name)
+        else if target.kind == "field"
+          let of = thing_of(w, target)
+          if of.kind != "name"
+            return false
+          if of.name != t.own
+            push(t.written, field_code(field_at(w, target)))
+            if s.op != "="
+              push(t.read, field_code(field_at(w, target)))
+        else
+          return false
+        first = 1
+      for i in first..length(s.args)
+        if not touched_value(w, t, s.args[i])
+          return false
+    for arm in s.arms
+      if arm.condition
+        if not touched_value(w, t, arm.condition)
+          return false
+      if not find_touched(w, t, arm.body)
+        return false
+    if not find_touched(w, t, s.body)
+      return false
+  return true
+
+fn touched_value(w: GameWriter, t: Touched, e: Expr) -> bool
+  if e.kind == "field"
+    let of = thing_of(w, e)
+    if of.kind != "name" or of.name != t.own
+      push(t.read, field_code(field_at(w, e)))
+    return touched_value(w, t, of)
+  if e.kind == "call"
+    if rule_named(w, e.name)
+      return false
+    if e.name == "destroy"
+      t.destroys = true
+      return e.args[0].kind == "name" and e.args[0].name == t.own
+    if not is_steady_call(w, e.name) and not is_in(["random", "play", "held", "pressed", "every", "count"], e.name)
+      return false
+  for arg in e.args
+    if not touched_value(w, t, arg)
+      return false
+  return true
+
+fn once_name(l: WideLoop, i: int) -> text
+  return "once_" + slice(l.at, 5, length(l.at)) + "_" + text(i)
+
+# The name of a value that is the same for all of them, and is worked out before the loop.
+fn once(l: WideLoop, code: text) -> text
+  for i in 0..length(l.before)
+    if l.before[i] == code
+      return once_name(l, i)
+  push(l.before, code)
+  return once_name(l, length(l.before) - 1)
+
+fn everywhere(l: WideLoop) -> text
+  return once(l, "-1.0")
+
+# `mask` is for which of the eight this runs, or empty for all of them. `ifs` is how many are around it.
+fn wide_body(w: GameWriter, l: WideLoop, body: [Stmt], mask: text, ifs: int) -> bool
+  let outer = length(l.names)
+  let locals = length(w.locals)
+  let out = true
+  for i in 0..length(body)
+    if out
+      let made = length(w.lines)
+      l.open = true
+      if not wide_stmt(w, l, body[i], mask, ifs)
+        blame(l, body[i].line, body[i].col, slow_line(w, l.own, body[i]))
+        if ifs == 0
+          while length(w.locals) > locals
+            pop(w.locals)
+          return false
+        while length(w.lines) > made
+          pop(w.lines)
+        l.stops = true
+        l.leaves = true
+        line(w, "stop = wide_or(stop, " + mask + ")")
+        out = false
+      else if i + 1 < length(body) and has_continue([body[i]])
+        if mask == ""
+          mask = "go"
+        else
+          mask = keep(w, "here", "wide_and(" + mask + ", go)")
+  while length(l.names) > outer
+    pop(l.names)
+  while length(w.locals) > locals
+    pop(w.locals)
+  return true
+
+# Whether something in here goes on with the next thing.
+fn has_continue(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "continue"
+      return true
+    for arm in s.arms
+      if has_continue(arm.body)
+        return true
+  return false
+
+fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
+  let kind = s.kind
+  l.mask = mask
+  if kind == "continue" and mask != ""
+    line(w, "go = wide_not_but(" + mask + ", go)")
+    return true
+  if kind == "let"
+    let target = wide_target(w, l, s.args[0])
+    if target
+      push(l.names, WideName(name=s.name, target=target))
+      return true
+    let int = is_kind(s.type, "whole")
+    let v = wide_as(w, l, s.args[0], int)
+    if v.code == ""
+      return false
+    let called = keep(w, "wide", v.code)
+    push(l.names, WideName(name=s.name, called=called, bool=v.bool, int=int, whole=not int and is_small_whole(s.args[0])))
+    # `game_kind` looks there for the type.
+    push(w.locals, GameName(name=s.name, called=called, type=let_type(w, s)))
+    return true
+  if kind == "set" and s.args[0].kind == "name"
+    let name = wide_name(l, s.args[0].name)
+    # A name from outside takes something from one round to the next.
+    if not name or name.target
+      return false
+    let v = wide_as(w, l, s.args[1], name.int)
+    if v.code == ""
+      return false
+    if s.op != "=" and name.int
+      v.code = wide_whole_math(w, l, sign_of_set(s), name.called, v.code)
+    else if s.op != "="
+      v.code = wide_math(sign_of_set(s), name.called, v.code)
+      if v.code == ""
+        return false
+    name.whole = false
+    line(w, name.called + " = " + wide_choice(mask, v.code, name.called))
+    return true
+  if kind == "set"
+    let at = field_at(w, s.args[0])
+    let of = thing_of(w, s.args[0])
+    if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or is_exact(w, at.index, at.name) or w.sized and is_size(w, at) 
+      return false
+    let int = is_kind(at.type, "whole")
+    if not int and (at.whole or not is_kind(at.type, "number"))
+      return false
+    # Whether a number goes into a `whole` field.
+    let turns = int and (s.op == "/=" or game_kind(w, s.args[1]).kind != "whole" and not is_whole_literal(s.args[1]))
+    let v = wide_as(w, l, s.args[1], int and not turns)
+    if v.code == ""
+      return false
+    let field = wide_field(l, at)
+    if turns
+      if s.op != "="
+        v.code = wide_math(sign_of_set(s), "wide_int_to(" + field.now + ")", v.code)
+      if v.code != ""
+        v.code = wide_whole_from(w, l, v.code)
+    else if int and s.op != "="
+      v.code = wide_whole_math(w, l, sign_of_set(s), field.now, v.code)
+    else if s.op != "="
+      v.code = wide_math(sign_of_set(s), field.now, v.code)
+      if v.code == ""
+        return false
+    field.changes = true
+    push(l.written, field.code)
+    line(w, field.now + " = " + wide_choice(mask, v.code, field.now))
+    return true
+  if kind == "if"
+    let rest = mask
+    for arm in s.arms
+      let here = rest
+      l.mask = rest
+      l.open = true
+      if arm.condition
+        let v = wide_value(w, l, arm.condition)
+        if v.code == ""
+          return false
+        let holds = keep(w, "holds", v.code)
+        here = holds
+        if rest != ""
+          here = keep(w, "here", "wide_and(" + rest + ", " + holds + ")")
+        if rest == ""
+          rest = everywhere(l)
+        rest = keep(w, "rest", "wide_not_but(" + holds + ", " + rest + ")")
+      wide_body(w, l, arm.body, here, ifs + 1)
+    return true
+  if kind == "near" and ifs == 0
+    for tally in w.seen
+      if tally.place == place_code(s.args[1]) + " " + text(component_index(w, s.args[0].name))
+        let some = "wide_less(" + once(l, "0.0") + ", wide_load(" + tally.list + ", " + l.at + "))"
+        if mask != ""
+          some = "wide_and(" + mask + ", " + some + ")"
+        line(w, "stop = wide_or(stop, " + some + ")")
+        blame(l, s.line, s.col, "this is for those that have something near.")
+        l.stops = true
+        l.leaves = true
+        cover(l, 0)
+        return true
+    for tally in w.tallies
+      if tally.place == place_code(s.args[1])
+        let name = wide_name(l, s.body[0].args[0].name)
+        let step = s.body[0].args[1]
+        if not name or number_of_bits(step.value) != 1.0
+          return false
+        if name.whole
+          let more = "wide_add(" + name.called + ", wide_load(" + tally.list + ", " + l.at + "))"
+          line(w, name.called + " = " + wide_choice(mask, more, name.called))
+          # A thing that is nowhere is a mistake here.
+          cover(l, 0)
+          return true
+  return false
+
+fn wide_choice(mask: text, new: text, old: text) -> text
+  if mask == ""
+    return new
+  return "wide_pick(" + mask + ", " + new + ", " + old + ")"
+
+fn cover(l: WideLoop, index: int)
+  if index != l.kind and not is_among_ints(l.covers, index)
+    push(l.covers, index)
+
+fn is_among_ints(items: [int], item: int) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+fn wide_name(l: WideLoop, name: text) -> WideName?
+  let i = length(l.names)
+  while i > 0
+    i -= 1
+    if l.names[i].name == name
+      return l.names[i]
+  return none
+
+fn is_at(l: WideLoop, e: Expr) -> bool
+  if e.kind != "name" or e.name != l.own
+    return false
+  if wide_name(l, e.name)
+    return false
+  return true
+
+# Whether adding whole numbers to this gives the same as adding 1 again and again.
+fn is_small_whole(e: Expr) -> bool
+  if e.kind != "number"
+    return false
+  let n = number_of_bits(e.value)
+  return n >= 0.0 and n < 1000000.0 and number(int(n)) == n
+
+# A field of the thing that the loop is at.
+fn wide_field(l: WideLoop, at: FieldPlace) -> WideField
+  let code = field_code(at)
+  for field in l.loads
+    if field.code == code
+      return field
+  cover(l, at.index)
+  let column = "c" + text(at.index) + "_" + at.name
+  let field = WideField(code=code, column="g." + column, bool=is_kind(at.type, "bool"), int=is_kind(at.type, "whole"), first="first_" + column, now="now_" + column)
+  push(l.loads, field)
+  return field
+
+fn wide_math(op: text, a: text, b: text) -> text
+  let ops = ["+", "-", "*", "/"]
+  let names = ["add", "sub", "mul", "div"]
+  for i in 0..length(ops)
+    if ops[i] == op
+      return "wide_" + names[i] + "(" + a + ", " + b + ")"
+  return ""
+
+# Whole numbers. Each step stops at the limits, as `limited` does it for one.
+
+fn wide_whole_math(w: GameWriter, l: WideLoop, op: text, a: text, b: text) -> text
+  if op == "*"
+    # When this could be too large, the plain loop does it.
+    let left = keep(w, "wide", a)
+    let right = keep(w, "wide", b)
+    stop_unless_small(w, l, "wide_mul(wide_int_to(" + left + "), wide_int_to(" + right + "))")
+    return "wide_int_mul(" + left + ", " + right + ")"
+  if op != "+" and op != "-"
+    return ""
+  let left = keep(w, "wide", a)
+  let right = keep(w, "wide", b)
+  let name = "wide_int_add"
+  let turned = "wide_xor(" + right + ", "
+  if op == "-"
+    name = "wide_int_sub"
+    turned = "wide_xor(" + left + ", "
+  let out = keep(w, "wide", name + "(" + left + ", " + right + ")")
+  # It went over a limit when its sign isn't the one that it has to be, and then it is the limit on the side of `left`.
+  let other = out
+  if op == "-"
+    other = right
+  let over = "wide_and(wide_xor(" + left + ", " + out + "), " + turned + other + "))"
+  let limit = "wide_pick(" + left + ", " + whole_once(l, -2147483648) + ", " + whole_once(l, 2147483647) + ")"
+  return "wide_pick(" + over + ", " + limit + ", " + out + ")"
+
+fn whole_once(l: WideLoop, n: int) -> text
+  return once(l, "whole_bits(" + text(n) + ")")
+
+fn stop_unless_small(w: GameWriter, l: WideLoop, code: text)
+  let mask = l.mask
+  if mask == ""
+    mask = everywhere(l)
+  l.stops = true
+  let size = "wide_not_but(" + once(l, "-0.0") + ", " + code + ")"
+  line(w, "stop = wide_or(stop, wide_not_but(wide_less(" + size + ", " + once(l, "2147000000.0") + "), " + mask + "))")
+
+# A number as an int. The plain loop does those with a part after the dot, because that's a mistake.
+fn wide_whole_from(w: GameWriter, l: WideLoop, code: text) -> text
+  let n = keep(w, "wide", code)
+  stop_unless_small(w, l, n)
+  let mask = l.mask
+  if mask == ""
+    mask = everywhere(l)
+  line(w, "stop = wide_or(stop, wide_and(" + mask + ", wide_differs(wide_floor(" + n + "), " + n + ")))")
+  return "wide_int_of(" + n + ")"
+
+# The value of `e` as ints when `int` is true, and otherwise as numbers, unless it is a condition.
+fn wide_as(w: GameWriter, l: WideLoop, e: Expr, int: bool) -> WideValue
+  if int and is_whole_literal(e)
+    return WideValue(code=whole_once(l, whole_literal(e)), int=true)
+  let v = wide_value(w, l, e)
+  if v.code == "" or v.int == int
+    return v
+  if int
+    return WideValue()
+  return WideValue(code="wide_int_to(" + v.code + ")")
+
+fn wide_value(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
+  let out = wide_value_of(w, l, e)
+  if out.code == ""
+    blame(l, e.line, e.col, slow_value(w, e))
+  return out
+
+# The innermost value that can't be done says so first.
+fn blame(l: WideLoop, line: int, col: int, why: text)
+  if l.open
+    push(l.slow, SlowLine(line=line, col=col, why=why))
+  l.open = false
+
+fn wide_value_of(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
+  let kind = e.kind
+  let target = wide_target(w, l, e)
+  if target
+    # Only a condition can use a thing as a value.
+    return WideValue(code="here_" + text(target.number), bool=true)
+  # Whether both sides are ints.
+  let int = kind != "name" and kind != "field" and is_whole_math(w, e.args)
+  if kind == "number"
+    return WideValue(code=once(l, constant_code(e)))
+  if kind == "bool"
+    if e.value == 1
+      return WideValue(code=everywhere(l), bool=true)
+    return WideValue(code=once(l, "0.0"), bool=true)
+  if kind == "name"
+    let name = wide_name(l, e.name)
+    if name
+      return WideValue(code=name.called, bool=name.bool, int=name.int)
+    let type = game_kind(w, e)
+    let local = find_name(w, e.name)
+    if local and e.name != l.own and type.kind == "whole"
+      push(l.outside, e.name)
+      return WideValue(code=once(l, "whole_bits(" + local.called + ")"), int=true)
+    if local and e.name != l.own and type.kind == "number"
+      push(l.outside, e.name)
+      return WideValue(code=once(l, local.called))
+    if local and e.name != l.own and type.kind == "bool"
+      push(l.outside, e.name)
+      return WideValue(code=once(l, one_flag(local.called)), bool=true)
+    return WideValue()
+  if kind == "field"
+    return wide_read(w, l, e)
+  if kind == "neg" or kind == "not"
+    let v = wide_as(w, l, e.args[0], int)
+    if v.code == "" or v.bool != (kind == "not")
+      return WideValue()
+    if kind == "not"
+      return WideValue(code="wide_not_but(" + v.code + ", " + everywhere(l) + ")", bool=true)
+    if int
+      return WideValue(code=wide_whole_math(w, l, "-", whole_once(l, 0), v.code), int=true)
+    return WideValue(code="wide_xor(" + v.code + ", " + once(l, "-0.0") + ")")
+  if kind == "call"
+    return wide_call(w, l, e)
+  if length(e.args) != 2 or kind == "index" or kind == "list"
+    return WideValue()
+  let logic = kind == "and" or kind == "or"
+  let mask = l.mask
+  let a = wide_as(w, l, e.args[0], int)
+  if logic and a.code != ""
+    # The right side only counts where the left one leaves it open.
+    a.code = keep(w, "left", a.code)
+    if mask == ""
+      l.mask = everywhere(l)
+    if kind == "and"
+      l.mask = keep(w, "here", "wide_and(" + l.mask + ", " + a.code + ")")
+    else
+      l.mask = keep(w, "here", "wide_not_but(" + a.code + ", " + l.mask + ")")
+  let b = wide_as(w, l, e.args[1], int)
+  l.mask = mask
+  if a.code == "" or b.code == "" or a.bool != logic or b.bool != logic
+    return WideValue()
+  if logic
+    return WideValue(code="wide_" + kind + "(" + a.code + ", " + b.code + ")", bool=true)
+  if int
+    return wide_whole_value(w, l, kind, a.code, b.code)
+  let math = wide_math(kind, a.code, b.code)
+  if math != ""
+    return WideValue(code=math)
+  let both = "(" + a.code + ", " + b.code + ")"
+  let turned = "(" + b.code + ", " + a.code + ")"
+  let ops = ["==", "!=", "<", "<=", ">", ">="]
+  let codes = ["equal" + both, "differs" + both, "less" + both, "less_equal" + both, "less" + turned, "less_equal" + turned]
+  for i in 0..length(ops)
+    if ops[i] == kind
+      return WideValue(code="wide_" + codes[i], bool=true)
+  return WideValue()
+
+# What two ints give.
+fn wide_whole_value(w: GameWriter, l: WideLoop, kind: text, a: text, b: text) -> WideValue
+  let less = "wide_int_less(" + a + ", " + b + ")"
+  let more = "wide_int_less(" + b + ", " + a + ")"
+  let equal = "wide_int_equal(" + a + ", " + b + ")"
+  let ops = ["<", ">", "=="]
+  let codes = [less, more, equal]
+  let turned = [">=", "<=", "!="]
+  for i in 0..length(ops)
+    if ops[i] == kind
+      return WideValue(code=codes[i], bool=true)
+    if turned[i] == kind
+      return WideValue(code="wide_not_but(" + codes[i] + ", " + everywhere(l) + ")", bool=true)
+  let math = wide_whole_math(w, l, kind, a, b)
+  return WideValue(code=math, int=math != "")
+
+fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
+  let of = thing_of(w, e)
+  let at = field_at(w, e)
+  let number = is_kind(at.type, "number")
+  let target = wide_target(w, l, of)
+  let whole = is_kind(at.type, "whole")
+  if target
+    if not number and not whole
+      return WideValue()
+    push(l.read, field_code(at))
+    if not is_among_ints(target.kinds, at.index)
+      push(target.kinds, at.index)
+    let here = "here_" + text(target.number)
+    let mask = l.mask
+    if mask == ""
+      mask = everywhere(l)
+    # One that isn't here any more is a mistake.
+    l.stops = true
+    line(w, "stop = wide_or(stop, wide_not_but(" + here + ", " + mask + "))")
+    let column = "g.c" + text(at.index) + "_" + at.name
+    return WideValue(code="wide_gather(" + column + ", rows_" + text(target.number) + ", " + here + ")", int=whole)
+  if of.kind != "name"
+    return WideValue()
+  if is_at(l, of)
+    if number or whole or is_kind(at.type, "bool")
+      let field = wide_field(l, at)
+      return WideValue(code=field.now, bool=field.bool, int=field.int)
+    return WideValue()
+  let flag = is_kind(at.type, "bool")
+  if not number and not whole and not flag or wide_name(l, of.name)
+    return WideValue()
+  # Something from outside of the loop. An earlier round could have changed it if the loop sets such a field.
+  push(l.read, field_code(at))
+  let thing = code(w, of)
+  push(l.others, of.name)
+  push(l.outside, of.name)
+  let here = "is_here(w, " + thing + ")"
+  let has = "w.has[" + text(at.index) + "][" + slot_code(w, thing) + "]"
+  if not is_in(l.ready, here)
+    push(l.ready, here)
+  if not is_in(l.ready, has)
+    push(l.ready, has)
+  let read = read_code("g.c" + text(at.index) + "_" + at.name, slot_code(w, thing), at.type)
+  if whole
+    read = "whole_bits(" + read + ")"
+  if flag
+    read = one_flag(read)
+  return WideValue(code=once(l, read), bool=flag, int=whole)
+
+# As `everywhere` when it is true, and 0 when not.
+fn one_flag(code: text) -> text
+  return "number(0 - bool_bits(" + code + "))"
+
+# The field of the loop's thing that this other thing comes from, if it is one.
+fn wide_target(w: GameWriter, l: WideLoop, e: Expr) -> WideTarget?
+  if e.kind == "name"
+    let name = wide_name(l, e.name)
+    if name
+      return name.target
+    return none
+  if e.kind != "field"
+    return none
+  let of = thing_of(w, e)
+  if not is_at(l, of)
+    return none
+  let at = field_at(w, e)
+  if not is_kind(at.type, "thing")
+    return none
+  let code = field_code(at)
+  for t in l.targets
+    if t.code == code
+      return t
+  cover(l, at.index)
+  let column = "g.c" + text(at.index) + "_" + at.name
+  let out = WideTarget(code=code, column=column, number=length(w.tallies))
+  push(w.tallies, Tally())
+  push(l.targets, out)
+  return out
+
+# The smaller or the larger of two ints.
+fn wide_whole_side(w: GameWriter, name: text, a: text, b: text) -> text
+  let left = keep(w, "wide", a)
+  let right = keep(w, "wide", b)
+  let less = "wide_int_less(" + left + ", " + right + ")"
+  if name == "min"
+    return "wide_pick(" + less + ", " + left + ", " + right + ")"
+  return "wide_pick(" + less + ", " + right + ", " + left + ")"
+
+fn wide_call(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
+  let name = e.name
+  if rule_named(w, name) or not is_in(["abs", "clamp", "far apart", "floor", "frame", "hypot", "lerp", "max", "min", "round", "sqrt"], name)
+    return WideValue()
+  if name == "frame"
+    return WideValue(code=once(l, "number(w.frame)"))
+  let given: [text] = []
+  let int = is_whole_call(name) and is_whole_math(w, e.args)
+  for arg in e.args
+    let v = wide_as(w, l, arg, int)
+    if v.code == ""
+      return WideValue()
+    push(given, v.code)
+  if int
+    if name == "abs"
+      let n = keep(w, "wide", given[0])
+      return WideValue(code="wide_pick(" + n + ", " + wide_whole_math(w, l, "-", whole_once(l, 0), n) + ", " + n + ")", int=true)
+    if name == "min" or name == "max"
+      return WideValue(code=wide_whole_side(w, name, given[0], given[1]), int=true)
+    return WideValue(code=wide_whole_side(w, "min", wide_whole_side(w, "max", given[0], given[1]), given[2]), int=true)
+  if name == "abs"
+    return WideValue(code="wide_not_but(" + once(l, "-0.0") + ", " + given[0] + ")")
+  if name == "floor"
+    return WideValue(code="wide_floor(" + given[0] + ")")
+  if name == "sqrt"
+    return WideValue(code="wide_root(" + given[0] + ")")
+  if name == "min" or name == "max"
+    return WideValue(code="wide_" + name + "(" + given[0] + ", " + given[1] + ")")
+  if name == "clamp"
+    return WideValue(code="wide_min(wide_max(" + given[0] + ", " + given[1] + "), " + given[2] + ")")
+  if name == "lerp"
+    let a = keep(w, "wide", given[0])
+    return WideValue(code="wide_add(" + a + ", wide_mul(wide_sub(" + given[1] + ", " + a + "), " + given[2] + "))")
+  if name == "round"
+    # As `round_of` does it. Without a part after the dot, nothing is left of `size - whole`.
+    let n = keep(w, "wide", given[0])
+    let size = keep(w, "wide", "wide_not_but(" + once(l, "-0.0") + ", " + n + ")")
+    let whole = keep(w, "wide", "wide_floor(" + size + ")")
+    let up = "wide_not_but(wide_less(wide_sub(" + size + ", " + whole + "), " + once(l, "0.5") + "), " + once(l, "1.0") + ")"
+    let near = keep(w, "wide", "wide_add(" + whole + ", " + up + ")")
+    let zero = once(l, "0.0")
+    return WideValue(code="wide_pick(wide_less(" + n + ", " + zero + "), wide_sub(" + zero + ", " + near + "), " + near + ")")
+  # shortcut: `distance` in 3D stays out of the fast loops, until games with many things use it.
+  if length(given) != 2
+    return WideValue()
+  # Each of the two is used twice.
+  let x = keep(w, "wide", given[0])
+  let y = keep(w, "wide", given[1])
+  return WideValue(code="wide_root(wide_add(wide_mul(" + x + ", " + x + "), wide_mul(" + y + ", " + y + ")))")

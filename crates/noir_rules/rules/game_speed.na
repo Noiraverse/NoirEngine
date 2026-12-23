@@ -1,0 +1,72 @@
+noira 1
+# Says how each loop over things runs, for `noira check --speed`. The files that write the loops note it down here while
+# they do, so this is always what the built game does.
+use parse
+use game_parse
+use game_scene
+use game_write
+use game_files
+
+# `slow` are the lines that keep the loop from running for eight things at once.
+record LoopNote line=0 col=0 how="" slow:[SlowLine]
+
+record SlowLine line=0 col=0 why=""
+
+# A function can be written several times, for other types. The first time counts.
+fn note_loop(w: GameWriter, s: Stmt, how: text, slow: [SlowLine])
+  for n in w.notes
+    if n.line == s.line and n.col == s.col
+      return
+  push(w.notes, LoopNote(line=s.line, col=s.col, how=how, slow=slow))
+
+# Every loop over things of a game, in the order of its lines.
+fn speed_text(game: Game, components: [Component], starts: [Start], paths: [text]) -> text
+  let notes = written_game(game, components, starts, paths[0]).notes
+  for i in 1..length(notes)
+    let n = notes[i]
+    let at = i
+    while at > 0 and (notes[at - 1].line > n.line or notes[at - 1].line == n.line and notes[at - 1].col > n.col)
+      notes[at] = notes[at - 1]
+      at -= 1
+    notes[at] = n
+  let out: [text] = []
+  for n in notes
+    push(out, place_in(paths, n.line, n.col) + ": " + n.how)
+    for s in n.slow
+      push(out, "  " + place_in(paths, s.line, s.col) + ": " + s.why)
+  return join(out, "\n")
+
+# Why a line can't run for eight things at once.
+fn slow_line(w: GameWriter, own: text, s: Stmt) -> text
+  if s.kind == "spawn"
+    return "`spawn` makes one thing at a time."
+  if s.kind == "near" or s.kind == "touching" or s.kind == "each" or s.kind == "range"
+    return "this loop inside of the other one runs for one thing at a time."
+  if s.kind == "set" and s.args[0].kind == "name"
+    return "`" + s.args[0].name + "` is from outside of the loop, so each round needs what the one before made of it."
+  if s.kind == "set" and s.args[0].kind == "field"
+    let of = thing_of(w, s.args[0])
+    let at = field_at(w, s.args[0])
+    if of.kind != "name" or of.name != own
+      return "this changes another thing than `" + own + "`."
+    if at.index == 0
+      return "this moves `" + own + "`. That is faster with its `vx` and `vy`, where those can do it."
+    return "`" + s.args[0].name + "` can only be changed for one thing at a time."
+  if s.kind == "call"
+    return slow_value(w, s.args[0])
+  return "`" + s.kind + "` works for one thing at a time."
+
+fn slow_value(w: GameWriter, e: Expr) -> text
+  if e.kind == "call" and rule_named(w, e.name)
+    return "`" + e.name + "` is a function of this game, and those run for one thing at a time."
+  if e.kind == "call"
+    return "`" + e.name + "` works for one thing at a time."
+  if e.kind == "field"
+    return "`" + e.name + "` can only be read for one thing at a time here."
+  if is_in(["%", "index", "list", "text"], e.kind)
+    let names = ["`%`", "looking something up in a list", "a list", "a text"]
+    let kinds = ["%", "index", "list", "text"]
+    for i in 0..length(kinds)
+      if kinds[i] == e.kind
+        return names[i] + " works for one thing at a time."
+  return "this value can only be worked out for one thing at a time."

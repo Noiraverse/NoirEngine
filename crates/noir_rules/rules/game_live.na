@@ -1,0 +1,280 @@
+noira 1
+# How a game writes down its state, goes on from one, and plays in real time while `noira run` watches its files.
+# `game_reload.na` says what a state looks like. This goes into every game, next to `game_runtime.na`.
+#
+# Every game has these of its own:
+#   record Game                    its columns
+#   columns() -> [text]            a line for each column: the number of its component, its name, its type and its default
+#   field_text(g, column, row)     what is in a column, and `set_field(g, column, row, value)` puts it back. Numbers are
+#                                  their 32 bits, true is 1, and a text is as it is
+#   grow_game(g, row)              makes every column long enough for this row, if it is the next one
+#   play_frame(w, g)               one frame
+#   hash_all(w, g) -> int          the hash of the state
+
+record Column kind=0 name="" type="" start=""
+
+fn read_columns() -> [Column]
+  let out: [Column] = []
+  for line in columns()
+    let ends: [int] = []
+    for i in 0..length(line)
+      if line[i] == 32
+        push(ends, i)
+    let c = Column(kind=read_int(slice(line, 0, ends[0])), name=slice(line, ends[0] + 1, ends[1]))
+    c.type = slice(line, ends[1] + 1, ends[2])
+    c.start = slice(line, ends[2] + 1, length(line))
+    push(out, c)
+  return out
+
+# Memory is never given back in Noira, and a game plays for hours. So what is only needed for a moment here is used
+# again. `text` is where the text of a state is, with `room` bytes for it. `begin` and `end` are the free memory when
+# something started that is only needed for a moment.
+record Scratch text=0 room=0 begin=0 end=0
+
+fn start_scratch(s: Scratch)
+  s.begin = load(globals())
+  s.end = load(globals() + 8)
+
+# Nobody may use anything anymore that was made since `start_scratch`.
+fn drop_scratch(s: Scratch)
+  # When it ran out of free memory, it went on in another place, and this little bit is lost.
+  if load(globals() + 8) != s.end
+    return
+  # New memory always is 0.
+  let at = load(globals())
+  while at > s.begin
+    at -= 8
+    store(at, 0)
+  store(globals(), s.begin)
+
+fn add_line(s: Scratch, line: text)
+  let size = length(line)
+  let done = load(s.text)
+  while done + size + 1 > s.room
+    # Twice itself is a text with twice the room, which begins with the same.
+    store(s.text, s.room)
+    s.text = address(text_at(s.text) + text_at(s.text))
+    s.room *= 2
+    # So this isn't dropped.
+    s.end = 0
+  copy(address(line) + 8, s.text + 8 + done, size)
+  store_byte(s.text + 8 + done + size, 10)
+  store(s.text, done + size + 1)
+
+# The text is only there until the next one is written into the same `s`.
+fn game_state(w: World, g: Game, s: Scratch) -> text
+  let columns = read_columns()
+  if s.text == 0
+    let first = "room" + " for 16 bytes"
+    s.room = length(first)
+    s.text = address(first)
+  store(s.text, 0)
+  add_line(s, "noira-state 1")
+  add_line(s, "frame " + text(w.frame))
+  add_line(s, "random " + text(w.random))
+  for kind in 0..length(w.names)
+    add_line(s, "component " + w.names[kind])
+    for c in columns
+      if c.kind == kind
+        add_line(s, "field " + c.name + " " + c.type + " " + on_one_line(c.start))
+  for i in 0..length(w.free)
+    start_scratch(s)
+    add_line(s, "free " + text(w.free[i]))
+    drop_scratch(s)
+  for i in 0..length(w.scene)
+    add_line(s, "name " + w.scene[i] + " " + text(w.named[i]))
+  for row in 0..length(w.ids)
+    start_scratch(s)
+    add_line(s, "thing " + text(w.ids[row]))
+    for kind in 0..length(w.names)
+      let slot = place_of(w, row)
+      if slot >= 0 and w.has[kind][trusted(slot)]
+        add_line(s, "has " + w.names[kind])
+        for i in 0..length(columns)
+          if columns[i].kind == kind
+            add_line(s, "= " + on_one_line(field_text(g, i, slot)))
+    drop_scratch(s)
+  return text_at(s.text)
+
+# Goes on from a state of this same game.
+fn load_state(w: World, g: Game, state: text)
+  let columns = read_columns()
+  for list in [w.ids, w.free, w.named]
+    while length(list) > 0
+      pop(list)
+  for has in w.has
+    while length(has) > 0
+      pop(has)
+  while length(w.scene) > 0
+    pop(w.scene)
+  start_loading(w)
+  let row = -1
+  let column = 0
+  for line in split_lines(state)
+    let space = 0
+    while line[space] != 32
+      space += 1
+    let word = slice(line, 0, space)
+    let rest = slice(line, space + 1, length(line))
+    if word == "frame"
+      w.frame = signed_int(rest)
+    else if word == "random"
+      w.random = signed_int(rest)
+    else if word == "free"
+      push(w.free, signed_int(rest))
+    else if word == "name"
+      let words = split_words(rest)
+      push(w.scene, words[0])
+      push(w.named, signed_int(words[1]))
+    else if word == "thing"
+      row = load_row(w, signed_int(rest))
+      for i in length(w.x)..count_slots(w)
+        grow_game(g, i)
+    else if word == "has"
+      for kind in 0..length(w.names)
+        if w.names[kind] == rest
+          w.has[kind][row] = true
+          column = 0
+          while column < length(columns) and columns[column].kind != kind
+            column += 1
+    else if word == "="
+      set_field(g, column, row, from_one_line(rest))
+      column += 1
+  end_loading(w)
+  all_moved(w)
+  forget_boxes(w)
+  w.aims += 1
+
+fn bit_of(yes: bool) -> text
+  if yes
+    return "1"
+  return "0"
+
+fn signed_int(what: text) -> int
+  if begins(what, "-")
+    return -read_int(slice(what, 1, length(what)))
+  return read_int(what)
+
+# A text can have several lines, and a line of a state only one.
+fn on_one_line(what: text) -> text
+  let out: [int] = []
+  let same = true
+  for i in 0..length(what)
+    if what[i] == 10 or what[i] == 92
+      push(out, 92)
+      same = false
+    if what[i] == 10
+      push(out, 110)
+    else
+      push(out, what[i])
+  if same
+    return what
+  return from_bytes(out)
+
+fn from_one_line(what: text) -> text
+  let out: [int] = []
+  let i = 0
+  while i < length(what)
+    let byte = what[i]
+    if byte == 92
+      i += 1
+      byte = what[i]
+      if byte == 110
+        byte = 10
+    push(out, byte)
+    i += 1
+  return from_bytes(out)
+
+# What `noira run` tells a game besides the options that everyone can use. `live` makes it play until it is stopped,
+# `load` is a file with a state to go on from, and `save` one that it leaves its state in at the end.
+record LiveOptions live="" load="" save="" others:[text]
+
+fn read_live_options(words: [text]) -> LiveOptions
+  let o = LiveOptions()
+  let i = 0
+  while i < length(words)
+    let more = i + 1 < length(words)
+    if more and words[i] == "--live"
+      o.live = words[i + 1]
+      i += 1
+    else if more and words[i] == "--load"
+      o.load = words[i + 1]
+      i += 1
+    else if more and words[i] == "--save"
+      o.save = words[i + 1]
+      i += 1
+    else
+      push(o.others, words[i])
+    i += 1
+  return o
+
+# All that a game does once its scene is there.
+fn run_game(w: World, g: Game)
+  let o = read_live_options(args())
+  let options = read_options(o.others)
+  let wrong = not options.right or options.file != "" or options.frames == -1 and options.replay == ""
+  if o.live == "" and wrong
+    print_error("This game has no window yet. Play it with `--frames N` or `--replay FILE`.")
+    exit(2)
+  let replay = Replay()
+  if options.replay != ""
+    replay = load_replay(options.replay)
+  w.random = start_random(replay.seed)
+  if o.live != ""
+    play_live(w, g, o.live, o.load)
+  if o.load != ""
+    load_state(w, g, read_file(o.load))
+  let frames = options.frames
+  if frames == -1
+    frames = replay.frames
+  for frame in 0..frames
+    play_input(w, replay)
+    play_frame(w, g)
+    if options.hashes
+      print_hash(frame, hash_all(w, g))
+  if not options.hashes
+    print_last(frames, hash_all(w, g))
+  let columns = read_columns()
+  for i in 0..length(columns)
+    if w.names[columns[i].kind] == "Text" and columns[i].name == "text"
+      for j in 0..length(w.scene)
+        if is_here(w, w.named[j]) and w.has[columns[i].kind][slot_in(w, w.named[j])]
+          print(w.scene[j] + ": " + field_text(g, i, slot_in(w, w.named[j])))
+  if o.save != ""
+    write_file(o.save, game_state(w, g, Scratch()))
+
+# Plays 60 frames a second until `noira run` asks for the state by writing something into `LIVE.ask`. The state then
+# goes into `LIVE.state`. After a mistake, what it was before the frame has to be worked out again, so once a minute the
+# game also leaves its state in `LIVE.saved`.
+fn play_live(w: World, g: Game, live: text, load: text)
+  let s = Scratch()
+  w.live = live
+  # The version before this one plays until its state is needed, and that comes when `LIVE.go` has something in it.
+  if load != ""
+    while not can_read(live + ".go") or length(read_file(live + ".go")) == 0
+      sleep(2000)
+    load_state(w, g, read_file(load))
+  write_file(live + ".saved", game_state(w, g, s))
+  let begin = clock()
+  let turn = 0
+  let late = 0
+  while true
+    play_frame(w, g)
+    turn += 1
+    start_scratch(s)
+    if turn % 60 == 0
+      print("frame " + text(w.frame) + " " + hash_shown(hash_all(w, g)))
+    if turn % 2 == 0 and can_read(live + ".ask") and length(read_file(live + ".ask")) > 0
+      write_file(live + ".state", game_state(w, g, s))
+      exit(0)
+    drop_scratch(s)
+    if turn % 3600 == 0
+      write_file(live + ".saved", game_state(w, g, s))
+    start_scratch(s)
+    let rest = begin + late + turn * 1000000 / 60 - clock()
+    if rest > 0
+      sleep(rest)
+    else
+      # Too slow to keep up: play on from here instead of rushing to catch up.
+      late -= rest
+    drop_scratch(s)

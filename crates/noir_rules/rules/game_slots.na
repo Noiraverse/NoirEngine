@@ -1,0 +1,730 @@
+noira 1
+# Where things are kept in games that look for one kind of thing again and again: next to those that are near them. Then
+# a search reads the lists of the game themselves, and what it reads lies together.
+#
+# A row still says which thing this is, and loops that can tell go by rows. Its fields are in another place, a slot.
+# `w.things` has the thing of each slot or 0, and `w.slots` the slot of each row. After things moved, `w.slots` can be
+# wrong until `slot_in` finds out.
+#
+# The first `kept` slots have what rules search for, in the order of the squares. `tidy` keeps them that way, between two
+# lines of an event. There is room for more up to `room`. After that come 64 slots at a time for one pool. Things with
+# the same components have a pool of their own, so that loops can skip the others. Pool 0 is for new things that `tidy`
+# puts into the squares, and pool 1 for those of a saved game.
+
+# Says this before anything is made. `kind` is what rules search for, and `ways` are the components that such a thing can
+# have. With `same`, each has all of them.
+#
+# `masks` has a bit for each component of a pool. Nothing is ever in pool 2.
+fn start_slots(w: World, kind: int, ways: [int], same: bool, masks: [int])
+  let s = Slots(kind=kind, same=same)
+  for name in w.names
+    push(s.ways, false)
+  for way in ways
+    s.ways[way] = true
+  s.masks = masks
+  s.sizes = [0, 0, 0]
+  s.asked = [0, 0, 0]
+  for i in 0..8
+    push(s.steps, -1.0)
+  for i in 0..8
+    push(s.steps, 0.0)
+  push(w.store, s)
+
+fn slot_in(w: World, thing: int) -> int
+  let slot = small(w.slots, row_in(thing))
+  if w.things[slot] == thing
+    return slot
+  find_slots(w)
+  return small(w.slots, row_in(thing))
+
+fn find_slots(w: World)
+  for slot in 0..length(w.things)
+    let thing = w.things[trusted(slot)]
+    if thing != 0
+      set_small(w.slots, row_in(thing), slot)
+
+fn thing_at(w: World, slot: int) -> int
+  return w.things[trusted(slot)]
+
+fn count_slots(w: World) -> int
+  return length(w.things)
+
+fn place_of(w: World, row: int) -> int
+  if bit_and(w.ids[row], 4294967295) == 0
+    return -1
+  return slot_in(w, w.ids[row])
+
+# A slot for a new thing, as `new_row` in `game_rows.na`.
+fn new_slot(w: World, pool: int) -> int
+  let row = take_row(w)
+  return slot_for(w, w.ids[row], pool)
+
+fn slot_for(w: World, thing: int, pool: int) -> int
+  let s = w.store[0]
+  while length(s.spare) <= pool
+    push(s.spare, [])
+  let spare = s.spare[pool]
+  if length(spare) == 0
+    let start = length(w.things)
+    if length(s.blocks) > 0
+      start = pop(s.blocks)
+      s.pools[start / 64] = pool
+    else
+      push(s.pools, pool)
+      for i in 0..64
+        push(w.things, 0)
+        for has in w.has
+          push(has, false)
+    for i in 0..64
+      push(spare, start + 63 - i)
+  let slot = pop(spare)
+  let row = row_in(thing)
+  while length(w.slots) <= row
+    push(w.slots, 0.0)
+  w.things[slot] = thing
+  set_small(w.slots, row, slot)
+  if pool == 0
+    push(s.fresh, slot)
+  return slot
+
+fn empty_slot(w: World, slot: int)
+  let s = w.store[0]
+  w.things[slot] = 0
+  if slot < s.room
+    push(s.gone, slot)
+  else
+    # `tidy` still has those of pool 0 in its list.
+    let pool = s.pools[slot / 64]
+    if pool != 0
+      push(s.spare[pool], slot)
+
+fn start_loading(w: World)
+  let s = w.store[0]
+  let lists = [w.things, s.pools, s.fresh, s.gone, s.blocks]
+  for list in s.spare
+    push(lists, list)
+  for list in lists
+    clear_list(list)
+  s.kept = 0
+  s.room = 0
+  s.wide = 0
+  s.mixed = false
+  # Their lists can be those of the game.
+  for squares in w.squares
+    if squares.direct
+      leave_storage(w, squares, false)
+    squares.ready = false
+
+fn load_row(w: World, thing: int) -> int
+  push(w.ids, thing)
+  if bit_and(thing, 4294967295) == 0
+    return 0
+  return slot_for(w, thing, 1)
+
+fn end_loading(w: World)
+  let s = w.store[0]
+  for slot in 0..length(w.things)
+    if w.has[s.kind][slot] and w.has[w.position][slot]
+      for kind in 0..length(w.has)
+        if w.has[kind][slot] != s.ways[kind] and (s.same or not s.ways[kind])
+          # Rules from before could make it in another way.
+          s.mixed = true
+      push(s.fresh, slot)
+
+fn clear_list(list: [int])
+  while length(list) > 0
+    pop(list)
+
+fn add_things(w: World, kind: int, out: [int])
+  for row in 0..length(w.ids)
+    let slot = place_of(w, row)
+    if slot >= 0 and w.has[kind][trusted(slot)]
+      push(out, w.ids[trusted(row)])
+
+fn in_row_order() -> bool
+  return false
+
+# Puts these slots in the order of the rows of what is there.
+fn sort_slots(w: World, slots: [int])
+  let count = length(slots)
+  if count > 64 and count * 8 > length(w.ids)
+    let marks = w.store[0].marks
+    while length(marks) < length(w.things)
+      push(marks, false)
+    for slot in slots
+      marks[slot] = true
+    clear_list(slots)
+    for row in 0..length(w.ids)
+      let slot = place_of(w, row)
+      if slot >= 0 and marks[slot]
+        marks[slot] = false
+        push(slots, slot)
+    return
+  for i in 0..count
+    let slot = slots[trusted(i)]
+    slots[trusted(i)] = shift_left(row_in(w.things[slot]), 32) + slot
+  sort_rows(slots)
+  for i in 0..count
+    slots[trusted(i)] = bit_and(slots[trusted(i)], 4294967295)
+
+# The next 64 slots from `from` on where any thing has this component, or the end. `w.count` is where those after them
+# stop that have it too.
+fn next_slots(w: World, kind: int, from: int) -> int
+  let s = w.store[0]
+  let pools = s.pools
+  let end = length(pools)
+  let at = from / 64
+  if at * 64 < s.room
+    # The ones in the squares are at the front, but after a search others can be in between.
+    if at == 0 and s.ways[kind] and s.kept > 0
+      w.count = (s.kept + 63) / 64 * 64
+      return 0
+    at = s.room / 64
+  let bit = shift_left(1, kind)
+  let masks = s.masks
+  while at < end and bit_and(masks[trusted(pools[trusted(at)])], bit) == 0
+    at += 1
+  let stop = at
+  while stop < end and bit_and(masks[trusted(pools[trusted(stop)])], bit) != 0
+    stop += 1
+  w.count = stop * 64
+  return at * 64
+
+# The loops of rules first do everything that nobody can tell the order of, and put the slots of the others in a list.
+fn add_late(late: [int], from: int, bits: int)
+  let rest = bits
+  while rest != 0
+    push(late, from + lowest_bit(rest))
+    rest = bit_and(rest, rest - 1)
+
+fn find_places(w: World, things: [int], kind: int, places: [number], size: int) -> bool
+  let has = w.has[kind]
+  let fine = true
+  for i in 0..size
+    let place = -1
+    if is_here(w, things[i])
+      place = slot_in(w, things[i])
+      if not has[place]
+        fine = false
+    set_small(places, i, place)
+  return fine
+
+# Searches in the lists of the game.
+
+fn use_storage(w: World)
+  let s = w.store[0]
+  let squares = w.squares[s.kind]
+  if not squares.direct
+    s.own_xs = squares.xs
+    s.own_ys = squares.ys
+    s.own_rows = squares.rows
+    s.own_starts = squares.starts
+    s.own_sizes = squares.sizes
+  while length(s.rows) < length(w.things) + 8
+    push(s.rows, number_at(length(s.rows)))
+  while length(squares.found) < s.kept + 8
+    push(squares.squares, 0.0)
+    push(squares.found, 0)
+    push(squares.counts, 0.0)
+  squares.xs = w.x
+  squares.ys = w.y
+  squares.rows = s.rows
+  squares.starts = s.starts
+  squares.sizes = s.sizes
+  s.sizes[0] = s.wide
+  s.sizes[1] = s.kept
+  s.sizes[2] = s.kept
+  squares.side = s.side
+  squares.scale = s.scale
+  squares.direct = true
+  squares.ready = true
+  squares.ordered = false
+  squares.placed = false
+  clear_list(squares.gone)
+  w.searched = true
+
+# Goes back to lists of its own, because something gets another place. `copy` is for going on with the same squares.
+fn leave_storage(w: World, squares: Squares, copy: bool)
+  let s = w.store[0]
+  squares.xs = s.own_xs
+  squares.ys = s.own_ys
+  squares.rows = s.own_rows
+  squares.starts = s.own_starts
+  squares.sizes = s.own_sizes
+  squares.direct = false
+  if copy
+    squares_room(squares, s.kept)
+    while length(squares.places) < length(w.things)
+      push(squares.places, 0)
+    for i in 0..s.kept
+      set_small(squares.rows, i, i)
+      squares.xs[i] = w.x[i]
+      squares.ys[i] = w.y[i]
+    let count = s.wide * s.wide + 2
+    while length(squares.starts) < count
+      push(squares.starts, 0.0)
+    for i in 0..count
+      squares.starts[i] = s.starts[i]
+    for i in 0..3
+      squares.sizes[i] = s.sizes[i]
+    # What is gone has no place any more.
+    for slot in s.gone
+      if slot < s.kept
+        squares.xs[slot] = 0.0 / 0.0
+
+fn seen_in_storage(w: World, squares: Squares, of: int, far: number, counts: [number])
+  let s = w.store[0]
+  let has = w.has[of]
+  let end = length(has)
+  let limit = far * far
+  let reach = reach_for(far)
+  s.asked[0] = s.wide
+  let at = 0
+  while at < end
+    at = next_slots(w, of, at)
+    let stop = w.count
+    s.asked[1] = stop
+    s.asked[2] = stop
+    while at < stop
+      at = count_places(squares.starts, w.x, w.y, counts, s.asked, at, limit, reach, squares.scale)
+      if at < stop
+        let found = near_places(squares.starts, w.x, w.y, squares.rows, squares.found, s.sizes, w.x[at], w.y[at], limit, reach, squares.scale)
+        counts[at] = number(found)
+        at += 1
+
+# Tidying up. A game first asks `wants_tidy`. It does `shift_numbers` and the like for all of its lists by what
+# `more_room` says, and then `moved_room`. After `find_moves`, it does `tidy_numbers` and the like for each list that
+# such a thing can have, and then `end_tidy`.
+
+fn wants_tidy(w: World, far: number) -> bool
+  let s = w.store[0]
+  if s.mixed or w.squares[s.kind].ready
+    return false
+  return s.kept - length(s.gone) + length(s.fresh) >= 64
+
+# How much further back everything after the squares has to go.
+fn more_room(w: World) -> int
+  let s = w.store[0]
+  let need = s.kept - length(s.gone) + length(s.fresh)
+  if need + 8 <= s.room
+    return 0
+  return (need + need / 2 + 71) / 64 * 64 - s.room
+
+fn moved_room(w: World, by: int)
+  w.aims += 1
+  let s = w.store[0]
+  let room = s.room
+  shift_ints(w.things, room, by)
+  for slot in room..room + by
+    w.things[slot] = 0
+  for has in w.has
+    shift_bools(has, room, by)
+    for slot in room..room + by
+      has[slot] = false
+  let pools = length(s.pools)
+  for i in 0..by / 64
+    push(s.pools, 0)
+  let at = pools
+  while at > room / 64
+    at -= 1
+    s.pools[at + by / 64] = s.pools[at]
+  for list in s.spare
+    for i in 0..length(list)
+      list[i] += by
+  for list in [s.fresh, s.blocks]
+    for i in 0..length(list)
+      list[i] += by
+  s.room = room + by
+  for squares in w.squares
+    squares.ready = false
+
+fn shift_numbers(list: [number], room: int, by: int)
+  let i = length(list)
+  for j in 0..by
+    push(list, 0.0)
+  while i > room
+    i -= 1
+    list[i + by] = list[i]
+
+fn shift_ints(list: [int], room: int, by: int)
+  let i = length(list)
+  for j in 0..by
+    push(list, 0)
+  while i > room
+    i -= 1
+    list[i + by] = list[i]
+
+fn shift_bools(list: [bool], room: int, by: int)
+  let i = length(list)
+  for j in 0..by
+    push(list, false)
+  while i > room
+    i -= 1
+    list[i + by] = list[i]
+
+fn shift_texts(list: [text], room: int, by: int)
+  let i = length(list)
+  for j in 0..by
+    push(list, "")
+  while i > room
+    i -= 1
+    list[i + by] = list[i]
+
+# Works out who goes where. `adds` are those that go to `put_at`: the square times 2^24 plus the slot. The stretches
+# between them stay in order, and go from `seg_from` to `seg_to`. `cuts` are the slots that something left.
+fn find_moves(w: World, far: number)
+  let s = w.store[0]
+  let n = s.kept
+  # Those that are still what they were when they came.
+  let count = 0
+  for slot in s.fresh
+    if w.has[s.kind][slot] and w.has[w.position][slot]
+      s.fresh[count] = slot
+      count += 1
+    else if s.pools[slot / 64] == 0
+      push(s.spare[0], slot)
+  while length(s.fresh) > count
+    pop(s.fresh)
+  let live = n - length(s.gone) + count
+  let side = side_for(far)
+  let whole = false
+  if s.wide == 0 or live > s.wide * s.wide or side * 4.0 < s.side or side > s.side
+    s.wide = 8
+    while s.wide * s.wide < live and s.wide < 4096
+      s.wide *= 2
+    s.side = side
+    s.scale = 1.0 / side
+    whole = true
+  let wide = s.wide
+  while length(s.starts) < wide * wide + 16
+    push(s.starts, 0.0)
+  while length(s.now) < s.room + 8
+    push(s.now, 0.0)
+    push(s.was, 0.0)
+  while length(s.fresh_x) < count + 8
+    push(s.fresh_x, 0.0)
+    push(s.fresh_y, 0.0)
+    push(s.fresh_squares, 0.0)
+  let now = s.now
+  let was = s.was
+  let starts = s.starts
+  find_squares(w.x, w.y, now, wide, n, s.scale)
+  for i in 0..count
+    s.fresh_x[i] = w.x[s.fresh[i]]
+    s.fresh_y[i] = w.y[s.fresh[i]]
+  find_squares(s.fresh_x, s.fresh_y, s.fresh_squares, wide, count, s.scale)
+  clear_list(s.cuts)
+  clear_list(s.adds)
+  clear_list(s.seg_from)
+  clear_list(s.seg_to)
+  clear_list(s.seg_long)
+  clear_list(s.put_at)
+  if whole or count > n / 4
+    sort_all(w, count)
+    return
+  for slot in s.gone
+    set_small(now, slot, 4294967295)
+  let a = load(address(now) + 16)
+  let b = load(address(was) + 16)
+  let at = 0
+  while at < n
+    if load(a + at * 4) != load(b + at * 4)
+      if small(now, at) != small(was, at)
+        push(s.cuts, at)
+      if at + 1 < n and small(now, at + 1) != small(was, at + 1)
+        push(s.cuts, at + 1)
+    at += 2
+  for slot in s.cuts
+    if w.things[slot] != 0
+      push(s.adds, shift_left(small(now, slot), 24) + slot)
+  for i in 0..count
+    push(s.adds, shift_left(small(s.fresh_squares, i), 24) + s.fresh[i])
+  sort_rows(s.adds)
+  find_stretches(s, n)
+  move_starts(s)
+
+# Puts everything in order at once, when that is less work.
+fn sort_all(w: World, count: int)
+  let s = w.store[0]
+  let starts = s.starts
+  let now = s.now
+  let end = s.wide * s.wide + 2
+  for i in 0..end
+    set_small(starts, i, 0)
+  let live = 0
+  for i in 0..s.kept
+    if w.things[i] != 0
+      let square = small(now, i) + 2
+      set_small(starts, square, small(starts, square) + 1)
+      live += 1
+  for i in 0..count
+    let square = small(s.fresh_squares, i) + 2
+    set_small(starts, square, small(starts, square) + 1)
+  live += count
+  let sum = 0
+  for i in 0..end
+    sum += small(starts, i)
+    set_small(starts, i, sum)
+  for i in 0..live
+    push(s.adds, 0)
+    push(s.put_at, i)
+  for i in 0..s.kept
+    if w.things[i] != 0
+      put_in_square(s, small(now, i), i)
+  for i in 0..count
+    put_in_square(s, small(s.fresh_squares, i), s.fresh[i])
+
+fn put_in_square(s: Slots, square: int, slot: int)
+  let place = small(s.starts, square + 1)
+  set_small(s.starts, square + 1, place + 1)
+  s.adds[place] = shift_left(square, 24) + slot
+
+fn find_stretches(s: Slots, n: int)
+  let cut = 0
+  let add = 0
+  let from = 0
+  let to = 0
+  let cuts = length(s.cuts)
+  let adds = length(s.adds)
+  while from < n or add < adds
+    let next_cut = n
+    if cut < cuts
+      next_cut = s.cuts[cut]
+    let next_add = 1099511627776
+    if add < adds
+      # At the end of its square.
+      next_add = small(s.starts, shift_right(s.adds[add], 24) + 1)
+    let next = smaller_int(next_cut, next_add)
+    if next > from
+      if from != to
+        push(s.seg_from, from)
+        push(s.seg_to, to)
+        push(s.seg_long, next - from)
+      to += next - from
+      from = next
+    if next_add == next
+      push(s.put_at, to)
+      to += 1
+      add += 1
+    else if next < n
+      from += 1
+      cut += 1
+
+# Where squares start changes by the same for all squares between two that something left or came to.
+fn move_starts(s: Slots)
+  let cut = 0
+  let add = 0
+  let cuts = length(s.cuts)
+  let adds = length(s.adds)
+  let more = 0
+  let at = 0
+  let end = s.wide * s.wide + 2
+  let starts = s.starts
+  let items = load(address(starts) + 16)
+  while at < end
+    let next = end
+    if cut < cuts
+      next = smaller_int(next, small(s.was, s.cuts[cut]) + 1)
+    if add < adds
+      next = smaller_int(next, shift_right(s.adds[add], 24) + 1)
+    if more != 0
+      let both = shift_left(more, 32) + more
+      while at + 2 <= next
+        store(items + at * 4, load(items + at * 4) + both)
+        at += 2
+      if at < next
+        set_small(starts, at, small(starts, at) + more)
+    at = next
+    while cut < cuts and small(s.was, s.cuts[cut]) + 1 == at
+      more -= 1
+      cut += 1
+    while add < adds and shift_right(s.adds[add], 24) + 1 == at
+      more += 1
+      add += 1
+
+fn tidy_numbers(w: World, list: [number])
+  let s = w.store[0]
+  let adds = s.adds
+  let temp = s.temp
+  while length(temp) < length(adds)
+    push(temp, 0.0)
+  for i in 0..length(adds)
+    temp[trusted(i)] = list[trusted(bit_and(adds[trusted(i)], 16777215))]
+  slide_numbers(s, list)
+  for i in 0..length(adds)
+    list[trusted(s.put_at[trusted(i)])] = temp[trusted(i)]
+
+# First those that go to the front, from the front, and then the others.seg_from the back. So nothing is written over that
+# still has to move.
+fn slide_numbers(s: Slots, list: [number])
+  let from = s.seg_from
+  let to = s.seg_to
+  let long = s.seg_long
+  let count = length(from)
+  for i in 0..count
+    if to[trusted(i)] < from[trusted(i)]
+      slide(list, from[trusted(i)], to[trusted(i)], long[trusted(i)], s.steps)
+  let i = count
+  while i > 0
+    i -= 1
+    if to[trusted(i)] > from[trusted(i)]
+      slide(list, from[trusted(i)], to[trusted(i)], long[trusted(i)], s.steps)
+
+fn slide(list: [number], from: int, to: int, long: int, steps: [number])
+  if not wide_ready()
+    slide_slowly(list, from, to, long)
+    return
+  if to < from
+    let at = 0
+    while at + 8 <= long
+      wide_store(list, to + at, wide_load(list, from + at))
+      at += 8
+    if at < long
+      wide_store(list, to + at, wide_pick(wide_load(steps, 8 - long + at), wide_load(list, from + at), wide_load(list, to + at)))
+  else
+    let at = long
+    while at >= 8
+      at -= 8
+      wide_store(list, to + at, wide_load(list, from + at))
+    if at > 0
+      wide_store(list, to, wide_pick(wide_load(steps, 8 - at), wide_load(list, from), wide_load(list, to)))
+  wide_end()
+
+fn slide_slowly(list: [number], from: int, to: int, long: int)
+  if to < from
+    for at in 0..long
+      list[to + at] = list[from + at]
+  else
+    let at = long
+    while at > 0
+      at -= 1
+      list[to + at] = list[from + at]
+
+fn tidy_ints(w: World, list: [int])
+  let s = w.store[0]
+  let adds = s.adds
+  let temp = s.temps
+  while length(temp) < length(adds)
+    push(temp, 0)
+  for i in 0..length(adds)
+    temp[trusted(i)] = list[trusted(bit_and(adds[trusted(i)], 16777215))]
+  # An int is as long as two numbers, so this list of numbers stands for the same memory.
+  store(address(s.alias), length(list) * 2)
+  store(address(s.alias) + 8, length(list) * 2)
+  store(address(s.alias) + 16, load(address(list) + 16))
+  for j in 0..length(s.seg_from) * 2
+    let i = segment_at(s, j)
+    if i >= 0
+      slide(s.alias, s.seg_from[i] * 2, s.seg_to[i] * 2, s.seg_long[i] * 2, s.steps)
+  for i in 0..length(adds)
+    list[trusted(s.put_at[trusted(i)])] = temp[trusted(i)]
+
+# Which stretch to move in step `j`, in the order of `slide_numbers`, or -1.
+fn segment_at(s: Slots, j: int) -> int
+  let count = length(s.seg_from)
+  if j < count
+    if s.seg_to[j] < s.seg_from[j]
+      return j
+    return -1
+  let i = count * 2 - 1 - j
+  if s.seg_to[i] > s.seg_from[i]
+    return i
+  return -1
+
+fn tidy_bools(w: World, list: [bool])
+  let s = w.store[0]
+  let adds = s.adds
+  let temp = s.temps
+  while length(temp) < length(adds)
+    push(temp, 0)
+  for i in 0..length(adds)
+    temp[i] = 0
+    if list[bit_and(adds[i], 16777215)]
+      temp[i] = 1
+  for j in 0..length(s.seg_from) * 2
+    let i = segment_at(s, j)
+    if i >= 0
+      let from = s.seg_from[i]
+      let to = s.seg_to[i]
+      let long = s.seg_long[i]
+      if to < from
+        for at in 0..long
+          list[trusted(to + at)] = list[trusted(from + at)]
+      else
+        let at = long
+        while at > 0
+          at -= 1
+          list[trusted(to + at)] = list[trusted(from + at)]
+  for i in 0..length(adds)
+    list[s.put_at[i]] = temp[i] == 1
+
+fn tidy_texts(w: World, list: [text])
+  let s = w.store[0]
+  let temp: [text] = []
+  for add in s.adds
+    push(temp, list[bit_and(add, 16777215)])
+  for j in 0..length(s.seg_from) * 2
+    let i = segment_at(s, j)
+    if i >= 0
+      let from = s.seg_from[i]
+      let to = s.seg_to[i]
+      let long = s.seg_long[i]
+      if to < from
+        for at in 0..long
+          list[to + at] = list[from + at]
+      else
+        let at = long
+        while at > 0
+          at -= 1
+          list[to + at] = list[from + at]
+  for i in 0..length(temp)
+    list[s.put_at[i]] = temp[i]
+
+fn end_tidy(w: World)
+  w.aims += 1
+  let s = w.store[0]
+  let before = s.kept
+  let kept = before - length(s.gone) + length(s.fresh)
+  tidy_ints(w, w.things)
+  slide_numbers(s, s.now)
+  for i in 0..length(s.adds)
+    set_small(s.now, s.put_at[trusted(i)], shift_right(s.adds[trusted(i)], 24))
+  for kind in 0..length(w.has)
+    if s.ways[kind]
+      let has = w.has[kind]
+      if s.same
+        for slot in s.cuts
+          has[slot] = slot < kept
+        for slot in s.put_at
+          has[trusted(slot)] = true
+        for slot in before..kept
+          has[slot] = true
+      else
+        tidy_bools(w, has)
+      for slot in kept..before
+        has[slot] = false
+      for slot in s.fresh
+        has[slot] = false
+  for slot in kept..before
+    w.things[slot] = 0
+  for slot in s.fresh
+    w.things[slot] = 0
+    push(s.spare[s.pools[slot / 64]], slot)
+  clear_list(s.fresh)
+  clear_list(s.gone)
+  if length(s.spare[0]) > 128
+    # Everything in this pool has left it, so others can have the room. The first of them come first.
+    clear_list(s.spare[0])
+    let block = length(s.pools)
+    while block > s.room / 64
+      block -= 1
+      if s.pools[block] == 0
+        s.pools[block] = 2
+        push(s.blocks, block * 64)
+  let now = s.now
+  s.now = s.was
+  s.was = now
+  s.kept = kept
+  for squares in w.squares
+    squares.ready = false
+  use_storage(w)

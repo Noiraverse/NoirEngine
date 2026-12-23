@@ -1,0 +1,53 @@
+noira 1
+# Shows what the parser and the checker made of a game, for the tests.
+use parse
+use check
+use tree
+use game_parse
+use game_scene
+
+# The same for a game.
+fn game_tree(game: Game) -> text
+  let out: [text] = []
+  for c in game.components
+    push(out, "component " + place(c.line, c.col) + " " + c.name)
+    for f in c.fields
+      let type = f.type
+      let default = "-"
+      if f.default
+        # Without the place that a starting value has in the file.
+        default = tree_of(Expr(kind=f.default.kind, name=f.default.name, value=f.default.value))
+      if type
+        push(out, "  field " + place(f.line, f.col) + " " + f.name + " " + type.kind + " " + type.name + " " + default)
+  for e in game.events
+    push(out, "on " + place(e.line, e.col) + " " + e.name)
+    add_block(out, "  ", e.body)
+  for f in game.functions
+    let gives = ""
+    # Only after the checker.
+    if f.gives
+      gives = " " + written(f.gives)
+    push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + text(f.first) + ".." + text(f.last) + gives)
+    for i in 0..length(f.params)
+      let p = f.params[i]
+      let type = ""
+      if i < length(f.types)
+        type = " " + written(f.types[i])
+      push(out, "  param " + place(p.line, p.col) + " " + p.text + type)
+    add_block(out, "  ", f.body)
+  for c in game.calls
+    push(out, "call " + place(c.line, c.col) + " " + c.text)
+  return join(out, "\n")
+
+# What everything in a scene starts with.
+fn starts_tree(starts: [Start]) -> text
+  let out: [text] = []
+  for start in starts
+    if start.entity
+      push(out, "start " + start.entity.id)
+    for part in start.parts
+      let line = "  " + text(part.index)
+      for value in part.values
+        line += " " + value.kind + " " + escaped(value.name) + text(value.value)
+      push(out, line)
+  return join(out, "\n")

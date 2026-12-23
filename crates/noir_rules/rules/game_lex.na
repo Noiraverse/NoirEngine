@@ -1,0 +1,361 @@
+noira 1
+# Splits a game's file into indented lines of tokens, with the parts of `lex` that are the same for games.
+use lex
+
+# Every line, and what is wrong with some of them. Those are `broken`, and end where the first mistake is.
+record GameLines lines:[Line] mistakes:[Mistake]
+
+# A number of any length: 0.123 times 10 to the power of `point`, when the digits are 1, 2 and 3.
+record Decimal digits:[int] point=0
+
+# `before` is what the lines are counted from.
+fn game_lex(source: text, before: int) -> GameLines
+  let out = GameLines()
+  let start = 0
+  # Some editors put these three bytes in front of a file.
+  if starts_at(source, 0, [239, 187, 191])
+    start = 3
+  let number = before
+  while start < length(source)
+    let end = start
+    while end < length(source) and source[end] != 10
+      end += 1
+    number += 1
+    let raw = slice(source, start, end)
+    let reader = Reader(text=without_end(raw), line=number)
+    read_game_line(reader, out.lines)
+    let mistake = reader.mistake
+    if mistake
+      push(out.lines, Line(indent=broken_indent(raw), line=number, col=mistake.col, broken=true))
+      add_line_mistake(out.mistakes, mistake)
+    start = end + 1
+  return out
+
+# Games have fewer signs, no ints and no `\\` in texts.
+fn read_game_line(r: Reader, lines: [Line])
+  let line = started_line(r)
+  if not line
+    return
+  while more_tokens(r)
+    let c = r.text[r.at]
+    let token = started_token(r)
+    if is_letter(c) or c == 95
+      read_word(r, token)
+    else if is_digit(c)
+      read_game_number(r, token)
+    else if c == 34
+      read_game_text(r, token)
+    else if c == 35
+      read_color(r, token)
+    else
+      read_sign(r, token, [])
+    push(line.tokens, token)
+    if r.mistake
+      return
+  push(lines, line)
+
+# A file with the wrong indents has them everywhere, and once is enough to say so.
+fn add_line_mistake(mistakes: [Mistake], mistake: Mistake)
+  if contains(mistake.message, "two spaces per level")
+    for other in mistakes
+      if other.message == mistake.message
+        return
+  push(mistakes, mistake)
+
+fn contains(what: text, part: text) -> bool
+  for i in 0..length(what) - length(part) + 1
+    if slice(what, i, i + length(part)) == part
+      return true
+  return false
+
+# How far a line that can't be read is probably meant to be indented.
+fn broken_indent(raw: text) -> int
+  let tabs = 0
+  let spaces = 0
+  let at = 0
+  while at < length(raw) and space_size(raw, at) > 0
+    if raw[at] == 9
+      tabs += 1
+    else
+      spaces += 1
+    at += space_size(raw, at)
+  return tabs + (spaces + 1) / 2
+
+fn starts_at(what: text, at: int, bytes: [int]) -> bool
+  if at + length(bytes) > length(what)
+    return false
+  for i in 0..length(bytes)
+    if what[at + i] != bytes[i]
+      return false
+  return true
+
+# How many bytes the space at a place has, or 0 when there is something else. Unicode has more spaces than the usual.
+fn space_size(what: text, at: int) -> int
+  let c = what[at]
+  if c == 32 or c >= 9 and c <= 13
+    return 1
+  if c < 194 or c > 227
+    return 0
+  if starts_at(what, at, [194, 133]) or starts_at(what, at, [194, 160])
+    return 2
+  for space in [[225, 154, 128], [226, 128, 168], [226, 128, 169], [226, 128, 175], [226, 129, 159], [227, 128, 128]]
+    if starts_at(what, at, space)
+      return 3
+  if starts_at(what, at, [226, 128]) and at + 2 < length(what) and what[at + 2] >= 128 and what[at + 2] <= 138
+    return 3
+  return 0
+
+fn without_end(what: text) -> text
+  let end = length(what)
+  let more = true
+  while more
+    more = false
+    for size in 1..4
+      if not more and size <= end and space_size(what, end - size) == size
+        end -= size
+        more = true
+  return slice(what, 0, end)
+
+fn without_ends(what: text) -> text
+  let start = 0
+  while start < length(what) and space_size(what, start) > 0
+    start += space_size(what, start)
+  return without_end(slice(what, start, length(what)))
+
+# All text up to the next quote. Games have no `\` in texts.
+fn read_game_text(r: Reader, token: Token)
+  let start = r.at
+  r.at += 1
+  while r.at < length(r.text) and r.text[r.at] != 34
+    r.at += 1
+  if r.at == length(r.text)
+    wrong(r, start, "this text has no closing `\"` on its line.")
+    return
+  token.kind = "text"
+  token.text = slice(r.text, start + 1, r.at)
+  r.at += 1
+
+fn read_game_number(r: Reader, token: Token)
+  let start = r.at
+  while r.at < length(r.text) and is_in_number(r.text, r.at)
+    r.at += 1
+  let what = slice(r.text, start, r.at)
+  token.kind = "number"
+  token.value = bits_of_text(what)
+  # A whole number needs all of its digits, and the bits only have room for about 7.
+  token.text = whole_digits(what)
+  # Where `int` counts, `5.0` is a number and `5` isn't.
+  for i in 0..length(what)
+    if what[i] == 46 and token.text != ""
+      token.text += "."
+  if token.value < 0
+    wrong(r, start, "`" + what + "` is not a number Noira can hold.")
+
+# The digits of `5`, `005` and `5.0`, or nothing when there is a part after the dot.
+fn whole_digits(what: text) -> text
+  let start = 0
+  let end = 0
+  while end < length(what) and is_digit(what[end])
+    end += 1
+  for i in end..length(what)
+    if what[i] != 48 and (i > end or what[i] != 46)
+      return ""
+  while start < end - 1 and what[start] == 48
+    start += 1
+  return slice(what, start, end)
+
+# As an int. What is far too large for a `whole` field becomes something that is too large as well.
+fn int_of_digits(digits: text) -> int
+  if length(digits) > 10
+    return 9999999999
+  let out = 0
+  for i in 0..length(digits)
+    out = out * 10 + digits[i] - 48
+  return out
+
+fn fits_whole_field(n: int) -> bool
+  return n >= -2147483648 and n <= 2147483647
+
+# The whole number that a scene says, or one that is too large when it isn't one.
+fn whole_of_text(what: text) -> int
+  let minus = length(what) > 0 and what[0] == 45
+  let start = 0
+  if length(what) > 1 and (what[0] == 43 or minus)
+    start = 1
+  let bits = bits_of_text(what)
+  if bits < 0
+    return 9999999999
+  let digits = whole_digits(slice(what, start, length(what)))
+  if digits != ""
+    if minus
+      return 0 - int_of_digits(digits)
+    return int_of_digits(digits)
+  # Such as `2e3`.
+  let n = number_of_bits(bits)
+  if n >= -2147483648.0 and n < 2147483648.0 and number(int(n)) == n
+    return int(n)
+  return 9999999999
+
+# A dot belongs to the number only before a digit, so `0..4` is a range.
+fn is_in_number(line: text, at: int) -> bool
+  return is_digit(line[at]) or line[at] == 46 and at + 1 < length(line) and is_digit(line[at + 1])
+
+# The bits of the 32-bit number closest to one that is written like `-1.5` or `2e3`, or -1 when it isn't one or is too
+# large.
+fn bits_of_text(what: text) -> int
+  let at = 0
+  let size = length(what)
+  let sign = 0
+  if size > 0 and (what[0] == 43 or what[0] == 45)
+    if what[0] == 45
+      sign = 2147483648
+    at = 1
+  let n = Decimal()
+  let digits = 0
+  let dots = 0
+  while at < size and (is_digit(what[at]) or what[at] == 46)
+    if what[at] == 46
+      dots += 1
+    else
+      digits += 1
+      if what[at] != 48 or length(n.digits) > 0
+        push(n.digits, what[at] - 48)
+        if dots == 0
+          n.point += 1
+      else if dots > 0
+        n.point -= 1
+    at += 1
+  if digits == 0 or dots > 1
+    return -1
+  if at < size and (what[at] == 101 or what[at] == 69)
+    let power = power_at(what, at + 1)
+    if power == not_a_power()
+      return -1
+    n.point += power
+    at = size
+  if at < size
+    return -1
+  let bits = bits_of_decimal(n)
+  if bits >= 2139095040
+    return -1
+  return bits + sign
+
+fn not_a_power() -> int
+  return 1000000001
+
+fn power_at(what: text, start: int) -> int
+  let at = start
+  let minus = false
+  if at < length(what) and (what[at] == 43 or what[at] == 45)
+    minus = what[at] == 45
+    at += 1
+  if at == length(what)
+    return not_a_power()
+  let power = 0
+  while at < length(what)
+    if not is_digit(what[at])
+      return not_a_power()
+    if power < 100000000
+      power = power * 10 + what[at] - 48
+    at += 1
+  if minus
+    return 0 - power
+  return power
+
+# The number is halved or doubled until its whole part has 24 bits.
+fn bits_of_decimal(n: Decimal) -> int
+  drop_zeros(n)
+  if length(n.digits) == 0 or n.point < -60
+    return 0
+  if n.point > 40
+    return 2139095040
+  let power = 0
+  while whole_of(n) >= 16777216
+    halve(n)
+    power += 1
+  while whole_of(n) < 8388608 and power > -149
+    double_decimal(n)
+    power -= 1
+  let part = whole_of(n)
+  # Halfway between two numbers, the even one is right.
+  if n.point >= 0 and n.point < length(n.digits)
+    let next = n.digits[n.point]
+    let exact = next == 5 and n.point + 1 == length(n.digits)
+    if next >= 5 and (not exact or part % 2 == 1)
+      part += 1
+  if part == 16777216
+    part = 8388608
+    power += 1
+  if part < 8388608
+    return part
+  if power > 104
+    return 2139095040
+  return shift_left(power + 150, 23) + part - 8388608
+
+fn drop_zeros(n: Decimal)
+  while length(n.digits) > 0 and n.digits[length(n.digits) - 1] == 0
+    pop(n.digits)
+
+# Its whole part, or a very large number when it has more than 9 digits.
+fn whole_of(n: Decimal) -> int
+  if n.point > 9
+    return 1000000000
+  let out = 0
+  for i in 0..n.point
+    out *= 10
+    if i < length(n.digits)
+      out += n.digits[i]
+  return out
+
+fn halve(n: Decimal)
+  let out: [int] = []
+  let rest = 0
+  for i in 0..length(n.digits)
+    let now = rest * 10 + n.digits[i]
+    rest = now % 2
+    if i == 0 and now < 2
+      n.point -= 1
+    else
+      push(out, now / 2)
+  if rest == 1
+    push(out, 5)
+  n.digits = out
+
+fn double_decimal(n: Decimal)
+  let out: [int] = []
+  # Five or more in front gives another digit.
+  if n.digits[0] >= 5
+    push(out, 0)
+    n.point += 1
+  let first = length(out)
+  for digit in n.digits
+    push(out, digit)
+  let rest = 0
+  for i in 0..length(n.digits)
+    let at = length(out) - 1 - i
+    let now = out[at] * 2 + rest
+    out[at] = now % 10
+    rest = now / 10
+  if first == 1
+    out[0] = rest
+  n.digits = out
+  drop_zeros(n)
+
+# The number that has these bits. Every step is exact.
+fn number_of_bits(bits: int) -> number
+  let part = bit_and(bits, 8388607)
+  let power = bit_and(shift_right(bits, 23), 255) - 150
+  if power == -150
+    power = -149
+  else
+    part += 8388608
+  let out = number(part)
+  while power > 0
+    out *= 2.0
+    power -= 1
+  while power < 0
+    out /= 2.0
+    power += 1
+  if bits >= 2147483648
+    return -out
+  return out

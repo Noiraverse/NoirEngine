@@ -1,0 +1,179 @@
+noira 1
+# Reads a game with its scene, and writes the program that plays it. The rest of the compiler makes machine code of that,
+# and nothing in the files called `game_` needs it for this.
+use lex
+use parse
+use check
+use load
+use tree
+use game_tree
+use game_parse
+use game_scene
+use game_check
+use game_write
+use game_library
+use game_files
+
+# A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
+# lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
+record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
+
+fn is_game(path: text) -> bool
+  if not exists(path)
+    return false
+  let source = read_file(path)
+  let start = true
+  for i in 0..length(source)
+    if start and i + 8 <= length(source) and (slice(source, i, i + 8) == "fn main(" or slice(source, i, i + 8) == "export f")
+      return false
+    start = source[i] == 10
+  return true
+
+# Reads a game and the scene next to it.
+fn read_game(path: text) -> ReadGame
+  return read_game_for(path, "", "")
+
+# The same for an engine with components of its own. The file `engine` has them, declared as in a game. `scenes` is a
+# file with all things of the game's other scenes. Both can be empty.
+fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
+  let place = folder_of(path) + "main.scene"
+  let out = ReadGame(file=path, components=engine_components())
+  let usual = length(out.components)
+  for file in [engine, scenes]
+    if file != "" and not exists(file)
+      print_error("can't read " + file)
+      exit(2)
+  if engine != ""
+    let more = game_parse(read_file(engine))
+    add_mistakes(out, engine, more.mistakes)
+    if length(out.mistakes) > 0
+      return out
+    let theirs = more.game
+    if theirs
+      mark_engine(theirs.components)
+      for part in theirs.components
+        if index_of_component(out.components, part.name) < 0
+          push(out.components, part)
+  let entities: [Entity] = []
+  if exists(place)
+    let scene = read_scene(read_file(place))
+    if scene.mistake
+      add_mistakes(out, place, [scene.mistake])
+      return out
+    entities = scene.entities
+  else
+    out.note = "note: no " + place + " here, so no scene ids are known."
+  let others: [Entity] = []
+  if scenes != ""
+    let more = read_scene(read_file(scenes))
+    if more.mistake
+      add_mistakes(out, scenes, [more.mistake])
+      return out
+    others = more.entities
+  let parsed = load_game(path)
+  out.paths = parsed.paths
+  for m in parsed.mistakes
+    push(out.mistakes, said_in(out.paths, m))
+  let game = parsed.game
+  if not game or length(out.mistakes) > 0
+    return out
+  out.game = game
+  for m in check_game(game, out.components, entities, others)
+    push(out.mistakes, said_in(out.paths, m))
+  if length(out.mistakes) > 0
+    return out
+  # The game only needs those that its rules use.
+  let used: [Component] = []
+  let tree = game_tree(game)
+  for i in 0..length(out.components)
+    if i < usual or has_word(tree, out.components[i].name)
+      push(used, out.components[i])
+  out.components = used
+  let engines = length(used)
+  for part in game.components
+    push(out.components, part)
+  let starts = read_starts(out.components, engines, entities)
+  add_mistakes(out, place, starts.mistakes)
+  out.starts = starts.starts
+  let skipped = skipped_parts(out.components, entities)
+  if length(out.mistakes) == 0 and length(skipped) > 0
+    out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
+  return out
+
+# Whether a text has this name in it, and not only as a part of a longer one.
+fn has_word(whole: text, name: text) -> bool
+  let last = length(whole) - length(name)
+  for i in 0..last + 1
+    if whole[i] == name[0] and slice(whole, i, i + length(name)) == name
+      if (i == 0 or not is_name(whole[i - 1])) and (i == last or not is_name(whole[i + length(name)]))
+        return true
+  return false
+
+fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
+  for m in mistakes
+    push(game.mistakes, path + ":" + said(m))
+
+fn say_skipped(game: ReadGame)
+  if game.skipped != ""
+    print_error(game.skipped)
+
+# Says what is wrong with a game, and stops if anything is.
+fn stop_with(game: ReadGame)
+  if game.note != ""
+    print_error(game.note)
+  for m in game.mistakes
+    print_error(m)
+  if length(game.mistakes) > 0
+    exit(1)
+
+fn source_of(game: ReadGame) -> text
+  if game.game
+    return write_game(game.game, game.components, game.starts, game.file)
+  return ""
+
+fn has_line(source: text, line: text) -> bool
+  let end = 10
+  for i in 0..smaller(length(source), 300)
+    if i + length(line) < length(source) and source[i + length(line)] == end and slice(source, i, i + length(line)) == line
+      return true
+  return false
+
+fn smaller(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn library_source(game: ReadGame) -> text
+  # Players get the library too, and don't need to know in which folder it was made.
+  let name = slice(game.file, length(folder_of(game.file)), length(game.file))
+  if game.game
+    return write_library(game.game, game.components, game.starts, name)
+  return ""
+
+# What the parser makes of a game, or everything that is wrong with it.
+fn shown_game(path: text) -> text
+  let parsed = game_parse(read_file(path))
+  let game = parsed.game
+  if length(parsed.mistakes) > 0 or not game
+    return join(said_all(parsed.mistakes), "\n")
+  return game_tree(game)
+
+# A game with what everything in it means, or everything that is wrong with it or with the scene next to it.
+fn typed_game(path: text) -> text
+  let scene = read_scene(read_file(folder_of(path) + "main.scene"))
+  if scene.mistake
+    return "scene " + said(scene.mistake)
+  let parsed = game_parse(read_file(path))
+  let game = parsed.game
+  if length(parsed.mistakes) > 0 or not game
+    return join(said_all(parsed.mistakes), "\n")
+  let engine = engine_components()
+  let mistakes = check_game(game, engine, scene.entities, [])
+  if length(mistakes) > 0
+    return join(said_all(mistakes), "\n")
+  for c in game.components
+    push(engine, c)
+  let starts = read_starts(engine, length(engine) - length(game.components), scene.entities)
+  if length(starts.mistakes) > 0
+    return "scene " + join(said_all(starts.mistakes), "\nscene ")
+  return game_tree(game) + "\n" + starts_tree(starts.starts)

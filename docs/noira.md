@@ -55,6 +55,16 @@ on tick
 - To play without gravity, put `gravity 0 0` above the first `[id]` in the scene.
 - `play("coin", 0.4)` plays a sound at that volume.
 
+## Check without playing
+
+```sh
+noir check examples/flappy
+```
+
+This lists the mistakes in a game's rules and scene, each with its file, line and column, or says `ok`. Without a folder, it checks the game in the current one. The exit code is 0 when everything is fine and 2 when not.
+
+`noir check --speed` also says how each loop over things runs. A loop that takes eight things at a time is much faster with thousands of them. When one can't, it names the line in the way.
+
 ## More than one file
 
 `use hud` on a line of its own adds `hud.na` from the same folder. `use patrol` also finds `libraries/patrol.na`, where Noi puts the libraries that a game uses. A library's functions have its name in front, as in `patrol.turn(guard)`.

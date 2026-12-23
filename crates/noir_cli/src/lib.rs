@@ -62,6 +62,7 @@ const LOGO: &str = "   ▄▄ ████▄▄
 const USAGE: &str = "\
 Usage: noir run [--headless] [--scene FILE] [options]
        noir new NAME [--noira]
+       noir check [GAME] [--speed]
        noir export GAME [--web | --android] [--out DIR]
        noir projects
        noir mcp
@@ -71,6 +72,9 @@ Commands:
   run    Run a scene file, or the built-in bouncing-boxes sample
   new    Create a game folder NAME with a starter main.scene and code in
          Rust, or with rules in Noira (--noira), which need no Rust build
+  check  List the mistakes in GAME, a game folder or its rules in Noira, without
+         playing it (default: this folder). --speed also says how each loop
+         over things runs. The exit code is 0 when there are none, else 2
   export Build GAME (a game folder) in release mode and copy what a player
          needs into DIR (default GAME/dist): the executable, its .scene
          files and its sounds/, images/, fonts/, levels/ and models/
@@ -399,6 +403,7 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("exam") => return exam::main(&args[1..]),
         Some("new") => return new_game(&args[1..]),
         Some("export") => return export_game(&args[1..]),
+        Some("check") => return check_game(&args[1..]),
         _ => {}
     }
     if let [a] = &args[..]
@@ -1042,6 +1047,37 @@ fn starter_manifest(name: &str, dir: &std::path::Path) -> String {
         toml += "\n# A game is its own workspace.\n[workspace]\n";
     }
     toml
+}
+
+/// `noir check [GAME] [--speed]`: loads the game as `noir run` does, and stops
+/// before its first frame.
+fn check_game(args: &[String]) -> ExitCode {
+    let (options, games): (Vec<_>, Vec<_>) = args.iter().partition(|a| a.starts_with('-'));
+    if games.len() > 1 || options.len() > 1 || options.iter().any(|o| *o != "--speed") {
+        eprintln!("error: `noir check` takes one game folder, and `--speed`.\n\n{USAGE}");
+        return ExitCode::from(2);
+    }
+    let game = PathBuf::from(games.first().map_or(".", |g| g.as_str()));
+    let rules = noir_rules::names().any(|name| game.file_name().is_some_and(|f| *f == *name));
+    let scene = match rules {
+        true => game.with_file_name("main.scene"),
+        false => game.clone(),
+    };
+    let speed = |world: World| match options.is_empty() {
+        true => Ok(String::new()),
+        false => noir_rules::speed(&world),
+    };
+    match game::read_scene(&scene, 0).and_then(|(_, world)| speed(world)) {
+        Ok(said) => {
+            print!("{said}");
+            println!("{}: ok", game.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 /// `noir new NAME [--noira]`: a game crate with a starter scene, or a folder

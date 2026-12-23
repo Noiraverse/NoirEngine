@@ -1,0 +1,229 @@
+noira 1
+# Writes loops such as `for alien in all Alien touching shot`, and everything about the box of a thing.
+#
+# The middle of the box is the thing's Position. Its size is that of the engine's Collider, or without one that of the
+# Sprite. A search looks in the squares of `near` for everything whose middle is close enough for the largest box, and
+# then tests each box. The few boxes that are much larger than the others are tested one by one instead, so that they
+# don't make every search larger.
+use parse
+use check
+use game_parse
+use game_scene
+use game_check
+use game_write
+use game_speed
+
+# Whether the game has such a loop. Then every change of a size has to be noted.
+fn has_touching(game: Game) -> bool
+  for e in game.events
+    if touches_in(e.body)
+      return true
+  for f in game.functions
+    if touches_in(f.body)
+      return true
+  return false
+
+fn touches_in(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "touching" or touches_in(s.body)
+      return true
+    for arm in s.arms
+      if touches_in(arm.body)
+        return true
+  return false
+
+# The engine's Collider, if it has one with a size, or -1. A game's own component with that name says nothing about boxes.
+fn collider_index(components: [Component], engines: int) -> int
+  let index = index_of_component(components, "Collider")
+  if index < 0 or index >= engines
+    return -1
+  for name in ["shape", "w", "h", "r"]
+    if field_named(components[index].fields, name).name == ""
+      return -1
+  return index
+
+fn is_size(w: GameWriter, at: FieldPlace) -> bool
+  return at.index == 2 and (at.name == "w" or at.name == "h") or at.index >= 0 and at.index == collider_index(w.components, w.noted)
+
+# After a thing got another size, or was made.
+fn note_size(w: GameWriter, row: text)
+  if w.sized
+    line(w, "resized(w, g, " + row + ")")
+
+fn write_touching(w: GameWriter, s: Stmt)
+  let from = s.args[0]
+  let type = game_kind(w, from)
+  let every = from.kind == "all"
+  let kind = "0"
+  let list = new_name(w, "list")
+  # What finding the middle spawns isn't in the loop.
+  let late = every and calls_rule(w, s.args[1])
+  if not every
+    line(w, "let " + list + ": " + code_type(type) + " = " + kept_code(w, from))
+  else
+    kind = text(component_index(w, from.name))
+    if late
+      line(w, "let " + list + " = all_things(w, " + kind + ")")
+  let place = place_code(s.args[1])
+  let middle = kept_value(w, "middle", s.args[1])
+  let row = keep(w, "row", "row_of(w, " + place + ", " + middle + ", 0)")
+  line(w, "check_box(w, g, " + place + ", " + row + ")")
+  let box: [text] = []
+  for part in [["x", "g.c0_x[" + row + "]"], ["y", "g.c0_y[" + row + "]"], ["wide", "box_w(w, g, " + row + ")"], ["high", "box_h(w, g, " + row + ")"]]
+    push(box, keep(w, part[0], part[1]))
+  let spot = join(box, ", ")
+  let before = w.known
+  # In the second round, everything in here has already happened once.
+  w.known = after_body(w, w.known, s.body)
+  let depth = w.indent
+  let known = KnownRow(thing=new_name(w, "at"))
+  let search = every and not late
+  if search
+    note_loop(w, s, "with a grid, one search for each round of the loop around it.", [])
+  else if every
+    note_loop(w, s, "without a grid, because the middle calls a function. It looks at every `" + from.name + "`.", [])
+  else
+    note_loop(w, s, "without a grid, because this goes through a list. `all` with a component can use one.", [])
+  if search
+    line(w, "let " + list + " = touching_things(w, g, " + kind + ", " + spot + ")")
+  if search and (can_do(w, s.body, "move", "") or can_do(w, s.body, "resize", ""))
+    # The checker lets no rule do that to what this loop searches, but an engine or a changed game can have things that it
+    # never saw.
+    w.births = w.births or can_do(w, s.body, "spawn", "")
+    let moves = keep(w, "moves", "w.squares[" + kind + "].moves")
+    let births = keep(w, "births", "w.births")
+    let next = keep(w, "place", "0")
+    open_block(w, "while " + next + " < length(" + list + ")")
+    open_block(w, "if w.squares[" + kind + "].moves != " + moves)
+    line(w, moves + " = w.squares[" + kind + "].moves")
+    line(w, "touch_again(w, g, " + list + ", " + next + ", " + kind + ", " + spot + ", " + births + ")")
+    line(w, "continue")
+    w.indent -= 1
+    line(w, "let " + known.thing + " = " + list + "[" + next + "]")
+    line(w, next + " += 1")
+  else
+    open_block(w, "for " + known.thing + " in " + list)
+  let gone = ""
+  # A thing is in such a list once. So if each round only destroys its own, the others are still here.
+  if not search or can_do(w, s.body, "destroy", s.name)
+    gone = "not is_here(w, " + known.thing + ")"
+  if not search
+    gone += " or not is_touching(w, g, " + slot_code(w, known.thing) + ", " + spot + ")"
+  if gone != ""
+    open_block(w, "if " + gone)
+    line(w, "continue")
+    w.indent -= 1
+  known.row = keep(w, "row", slot_code(w, known.thing))
+  # What touches something has a Position.
+  push(known.kinds, 0)
+  if every
+    push(known.kinds, component_index(w, from.name))
+  let given = ""
+  if every
+    given = list
+  write_round(w, s, item_type(type), known, given)
+  w.indent = depth
+  if every
+    line(w, "done(w, " + list + ")")
+  w.known = after_body(w, before, s.body)
+
+# The functions for boxes, with the size of a thing's box in the columns of this game.
+fn write_boxes(w: GameWriter)
+  let collider = collider_index(w.components, w.noted)
+  let column = "g." + column_code(w, collider, "")
+  let has = "w.has[" + text(collider) + "][row]"
+  for side in ["w", "h"]
+    open_function(w, "box_" + side + "(w: World, g: Game, row: int) -> number")
+    if collider >= 0
+      open_block(w, "if " + has)
+      open_block(w, "if " + column + "shape[row] == \"ball\"")
+      line(w, "return 2.0 * " + column + "r[row]")
+      w.indent -= 1
+      line(w, "return " + column + side + "[row]")
+      w.indent -= 1
+    line(w, "return g.c2_" + side + "[row]")
+  open_function(w, "has_box(w: World, row: int) -> bool")
+  if collider >= 0
+    line(w, "return w.has[0][row] and (w.has[2][row] or " + has + ")")
+  else
+    line(w, "return w.has[0][row] and w.has[2][row]")
+  open_function(w, "check_box(w: World, g: Game, l: int, c: int, row: int)")
+  open_block(w, "if not has_box(w, row)")
+  let fix = "Give it a `Sprite`."
+  if collider >= 0
+    fix = "Give it a `Sprite` or a `Collider`."
+  line(w, "no_box(w, l, c, " + thing_code(w, "row") + ", " + quoted(fix) + ")")
+  open_function(w, "overlapping(w: World, g: Game, l: int, c: int, a: int, b: int) -> bool")
+  line(w, "let i = row_of(w, l, c, a, 0)")
+  line(w, "check_box(w, g, l, c, i)")
+  line(w, "let j = row_of(w, l, c, b, 0)")
+  line(w, "check_box(w, g, l, c, j)")
+  line(w, "return is_touching(w, g, i, g.c0_x[j], g.c0_y[j], box_w(w, g, j), box_h(w, g, j))")
+  open_function(w, "is_touching(w: World, g: Game, row: int, x: number, y: number, wide: number, high: number) -> bool")
+  line(w, "return has_box(w, row) and boxes_touch(g.c0_x[row], g.c0_y[row], box_w(w, g, row), box_h(w, g, row), x, y, wide, high)")
+  if not w.sized
+    return
+  open_function(w, "half_box(w: World, g: Game, row: int) -> number")
+  line(w, "return larger_half(box_w(w, g, row), box_h(w, g, row))")
+  open_function(w, "resized(w: World, g: Game, row: int)")
+  open_block(w, "for kind in 0..length(w.boxes)")
+  open_block(w, "if w.boxes[kind].ready and w.has[kind][row] and has_box(w, row)")
+  line(w, "w.squares[kind].moves += 1")
+  line(w, "add_box(w.boxes[kind], " + thing_code(w, "row") + ", half_box(w, g, row))")
+  open_function(w, "measure_boxes(w: World, g: Game, kind: int) -> Boxes")
+  line(w, "let b = boxes_of(w, kind)")
+  open_block(w, "if b.ready and w.frame < b.until and length(b.large) <= 64")
+  line(w, "return b")
+  w.indent -= 1
+  line(w, "let has = w.has[kind]")
+  open_block(w, "for row in 0..length(has)")
+  open_block(w, "if has[row] and has_box(w, row)")
+  line(w, "count_box(b, half_box(w, g, row))")
+  w.indent -= 2
+  line(w, "limit_boxes(b, w.frame)")
+  open_block(w, "for row in 0..length(has)")
+  open_block(w, "if has[row] and has_box(w, row)")
+  line(w, "add_box(b, " + thing_code(w, "row") + ", half_box(w, g, row))")
+  w.indent -= 2
+  line(w, "return b")
+  open_function(w, "touching_rows(w: World, g: Game, kind: int, x: number, y: number, wide: number, high: number) -> [int]")
+  line(w, "let b = measure_boxes(w, g, kind)")
+  line(w, "let out = take_list(w)")
+  line(w, "let far = touching_reach(b, wide, high)")
+  open_block(w, "if far == 0.0")
+  # These are too large or too small for the squares.
+  open_block(w, "for row in 0.." + count_code(w))
+  open_block(w, "if w.has[kind][row] and is_touching(w, g, row, x, y, wide, high)")
+  line(w, "push(out, row)")
+  w.indent -= 2
+  if w.sorted >= 0
+    line(w, "sort_slots(w, out)")
+  line(w, "return out")
+  w.indent -= 1
+  open_block(w, "if b.small")
+  line(w, "let count = search(w, kind, x, y, far)")
+  line(w, "let found = w.squares[kind].found")
+  open_block(w, "for i in 0..count")
+  line(w, "let row = found[trusted(i)]")
+  open_block(w, "if not (half_box(w, g, row) > b.limit) and is_touching(w, g, row, x, y, wide, high)")
+  line(w, "push(out, row)")
+  w.indent -= 3
+  open_block(w, "for thing in b.large")
+  open_block(w, "if not is_here(w, thing)")
+  line(w, "continue")
+  w.indent -= 1
+  line(w, "let row = " + slot_code(w, "thing"))
+  open_block(w, "if w.has[kind][row] and half_box(w, g, row) > b.limit and is_touching(w, g, row, x, y, wide, high)")
+  line(w, "push(out, row)")
+  w.indent -= 2
+  line(w, "sort_slots(w, out)")
+  line(w, "return out")
+  open_function(w, "touching_things(w: World, g: Game, kind: int, x: number, y: number, wide: number, high: number) -> [int]")
+  line(w, "let out = touching_rows(w, g, kind, x, y, wide, high)")
+  open_block(w, "for i in 0..length(out)")
+  line(w, "out[i] = " + thing_code(w, "out[i]"))
+  w.indent -= 1
+  line(w, "return out")
+  open_function(w, "touch_again(w: World, g: Game, list: [int], at: int, kind: int, x: number, y: number, wide: number, high: number, births: int)")
+  line(w, "let rows = touching_rows(w, g, kind, x, y, wide, high)")
+  line(w, "keep_later(w, list, at, rows, births)")

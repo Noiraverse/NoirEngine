@@ -4,3 +4,6 @@
 # `noir projects` has these in it, and reads them byte by byte.
 manager/**/*.na text eol=lf
 manager/**/*.txt text eol=lf
+
+# The part that reads games, built the same on every system.
+crates/noir_rules/rules/* text eol=lf

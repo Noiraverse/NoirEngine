@@ -1,0 +1,73 @@
+noira 1
+# Where things are kept in most games: each one in its own row. `game_slots.na` has the same functions for games where
+# that would be slow. A game gets one of the two.
+
+# Where the fields of a thing are, which has to be in the game.
+fn slot_in(w: World, thing: int) -> int
+  return row_in(thing)
+
+# The thing in a place that has one.
+fn thing_at(w: World, slot: int) -> int
+  return w.ids[trusted(slot)]
+
+# How many places there are.
+fn count_slots(w: World) -> int
+  return length(w.ids)
+
+# A row for a new thing, which has no components yet. When it is past the end of your own lists, they have to grow.
+# After its fields and `has` are set, `moved` has to be called if it has a Position.
+fn new_row(w: World) -> int
+  let row = take_row(w)
+  if row == length(w.has[0])
+    for has in w.has
+      push(has, false)
+  return row
+
+fn empty_slot(w: World, slot: int)
+  return
+
+# The place for the next thing of a saved game.
+fn load_row(w: World, thing: int) -> int
+  push(w.ids, thing)
+  for has in w.has
+    push(has, false)
+  return length(w.ids) - 1
+
+fn start_loading(w: World)
+  return
+
+fn end_loading(w: World)
+  return
+
+# Where the thing in a row is, or -1.
+fn place_of(w: World, row: int) -> int
+  return row
+
+# Everything with a component, in the order of the rows.
+fn add_things(w: World, kind: int, out: [int])
+  let has = w.has[kind]
+  let from = 0
+  while from < length(has)
+    let bits = both_bits(has, has, from, length(has))
+    while bits != 0
+      push(out, w.ids[trusted(from + lowest_bit(bits))])
+      bits = bit_and(bits, bits - 1)
+    from += 64
+
+# Whether going through all places goes through all rows in order.
+fn in_row_order() -> bool
+  return true
+
+fn sort_slots(w: World, slots: [int])
+  sort_rows(slots)
+
+# Only `game_slots.na` has squares in the lists of the game itself.
+fn leave_storage(w: World, s: Squares, copy: bool)
+  return
+
+fn seen_in_storage(w: World, s: Squares, of: int, far: number, counts: [number])
+  return
+
+# Finds where these things are, for `find_rows_of`.
+fn find_places(w: World, things: [int], kind: int, places: [number], size: int) -> bool
+  return find_targets(w.ids, things, w.has[kind], places, size, size)

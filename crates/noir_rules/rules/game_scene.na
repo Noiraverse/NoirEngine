@@ -1,0 +1,292 @@
+noira 1
+# Reads the parts of a `.scene` file that a game's rules need: its entities and their components.
+use lex
+use parse
+use check
+use game_lex
+use game_parse
+
+record Scene entities:[Entity] mistake:Mistake
+
+record Entity id="" line=0 parts:[Part]
+
+# A component of an entity. `fields` has the value of each, as written, in `name`.
+record Part name="" line=0 fields:[Setting]
+
+record Setting name="" value=""
+
+record Words words:[text] problem=""
+
+# Lines above the first entity, such as `view 320 180`, are left to NoirEngine.
+fn read_scene(source: text) -> Scene
+  let out = Scene()
+  let start = 0
+  let number = 0
+  while start < length(source)
+    let end = start
+    while end < length(source) and source[end] != 10
+      end += 1
+    number += 1
+    let line = without_ends(slice(source, start, end))
+    if line != "" and line[0] != 35
+      let problem = read_scene_line(out.entities, line, number)
+      if problem != ""
+        out.mistake = Mistake(line=number, col=1, message=problem)
+        return out
+    start = end + 1
+  for entity in out.entities
+    # The engine gives a velocity to whatever it steers.
+    let steered = find_part(entity, "Move")
+    if steered and not find_part(entity, "Velocity")
+      push(entity.parts, Part(name="Velocity", line=steered.line))
+  return out
+
+fn find_part(entity: Entity, name: text) -> Part?
+  for part in entity.parts
+    if part.name == name
+      return part
+  return none
+
+fn find_entity(entities: [Entity], id: text) -> Entity?
+  for entity in entities
+    if entity.id == id
+      return entity
+  return none
+
+# Gives back what is wrong with the line, or an empty text.
+fn read_scene_line(entities: [Entity], line: text, number: int) -> text
+  if line[0] == 91
+    let last = length(line) - 1
+    if line[last] != 93
+      return "`" + line + "` needs a closing `]`."
+    let id = slice(line, 1, last)
+    let other = find_entity(entities, id)
+    if other
+      return "the id `" + id + "` is already used on line " + text(other.line) + "."
+    push(entities, Entity(id=id, line=number))
+    return ""
+  if length(entities) == 0
+    return ""
+  let entity = entities[length(entities) - 1]
+  if starts_with(line, "include ")
+    push(entity.parts, Part(name="include", line=number))
+    return ""
+  let split = scene_words(line)
+  if split.problem != ""
+    return split.problem
+  let part = Part(line=number)
+  if length(split.words) > 0
+    part.name = split.words[0]
+  let other = find_part(entity, part.name)
+  if other
+    return "`" + entity.id + "` already has a `" + part.name + "` on line " + text(other.line) + "."
+  for i in 1..length(split.words)
+    let word = split.words[i]
+    let at = 0
+    while at < length(word) and word[at] != 61
+      at += 1
+    if at == length(word)
+      return "expected `field=value`, not `" + word + "`."
+    let name = slice(word, 0, at)
+    for setting in part.fields
+      if setting.name == name
+        return "`" + name + "` is already set on this line."
+    push(part.fields, Setting(name=name, value=slice(word, at + 1, length(word))))
+  push(entity.parts, part)
+  return ""
+
+# Splits a line at spaces. Quotes keep the spaces inside them, and `\` in quotes keeps the next character.
+fn scene_words(line: text) -> Words
+  let out = Words()
+  let word: [int] = []
+  let quoted = false
+  let any = false
+  let at = 0
+  while at < length(line)
+    let c = line[at]
+    let space = space_size(line, at)
+    if c == 34
+      quoted = not quoted
+      any = true
+    else if c == 92 and quoted
+      at += 1
+      if at == length(line)
+        out.problem = "a line can't end with `\\`."
+        return out
+      if line[at] == 110
+        push(word, 10)
+      else if line[at] == 114
+        push(word, 13)
+      else
+        push(word, line[at])
+    else if space > 0 and not quoted
+      if any or length(word) > 0
+        push(out.words, from_bytes(word))
+      word = []
+      any = false
+      at += space - 1
+    else
+      push(word, c)
+    at += 1
+  if quoted
+    out.problem = "a `\"` is never closed on this line."
+  else if any or length(word) > 0
+    push(out.words, from_bytes(word))
+  return out
+
+# What everything in the scene starts with.
+
+# The values of an entity's components, by their places in the game's list of components.
+record Start entity:Entity parts:[StartPart]
+
+record StartPart index=0 values:[Expr]
+
+record Starts starts:[Start] mistakes:[Mistake]
+
+# What a field has when nothing else is said. A target is the number of a thing, and 0 when it is empty.
+fn default_of(field: Field) -> Expr
+  let value = field.default
+  if value
+    if value.kind == "whole" and is_engine_whole(field.type)
+      return Expr(kind="number", value=bits_of_text(text(value.value)))
+    return value
+  return Expr(kind="thing")
+
+fn is_engine_whole(type: Type?) -> bool
+  if type
+    return type.kind == "whole" and type.name == "engine"
+  return false
+
+# `engine` is how many of the components are NoirEngine's.
+fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Starts
+  let out = Starts()
+  for entity in entities
+    let start = Start(entity=entity)
+    for part in entity.parts
+      let index = index_of_component(components, part.name)
+      if index >= 0
+        let known = components[index]
+        let values: [Expr] = []
+        for field in known.fields
+          push(values, default_of(field))
+        for setting in part.fields
+          let problem = read_setting(known, setting, values, entities, index < engine)
+          if problem != ""
+            push(out.mistakes, Mistake(line=part.line, col=1, message=problem))
+        push(start.parts, StartPart(index=index, values=values))
+    push(out.starts, start)
+  return out
+
+# The components and fields in the scene that only NoirEngine knows, in order.
+fn skipped_parts(components: [Component], entities: [Entity]) -> [text]
+  let out: [text] = []
+  for entity in entities
+    for part in entity.parts
+      let index = index_of_component(components, part.name)
+      if index < 0
+        put_in_order(out, part.name)
+      else
+        for setting in part.fields
+          let known = false
+          for field in components[index].fields
+            if field.name == setting.name
+              known = true
+          if not known
+            put_in_order(out, part.name + "." + setting.name)
+  return out
+
+fn put_in_order(names: [text], name: text)
+  if is_in(names, name)
+    return
+  push(names, name)
+  let at = length(names) - 1
+  while at > 0 and comes_before(name, names[at - 1])
+    names[at] = names[at - 1]
+    at -= 1
+  names[at] = name
+
+fn index_of_component(components: [Component], name: text) -> int
+  for i in 0..length(components)
+    if components[i].name == name
+      return i
+  return -1
+
+fn read_setting(known: Component, setting: Setting, values: [Expr], entities: [Entity], engine: bool) -> text
+  let names: [text] = []
+  for i in 0..length(known.fields)
+    let field = known.fields[i]
+    if field.name == setting.name
+      let value = scene_value(setting.value, field.type, entities)
+      if not value
+        return "expected " + expected_value(field.type) + ", not `" + setting.value + "`."
+      values[i] = value
+      return ""
+    push(names, field.name)
+  # The engine knows more fields of its own components than Noira does.
+  if engine
+    return ""
+  return "`" + known.name + "` has no field `" + setting.name + "`." + did_you_mean(setting.name, names)
+
+fn expected_value(type: Type?) -> text
+  if not type
+    return "a value"
+  if type.kind == "number"
+    return "a number"
+  if type.kind == "whole" and type.name == "engine"
+    return "a whole number from 0 to 16777216"
+  if type.kind == "whole"
+    return "a whole number from -2147483648 to 2147483647"
+  if type.kind == "bool"
+    return "true or false"
+  if type.kind == "color"
+    return "a color such as `#ff8800`"
+  return "the id of an entity with `" + type.name + "`"
+
+# Reads a value for a field of this type, or gives back nothing when it isn't one.
+fn scene_value(what: text, type: Type?, entities: [Entity]) -> Expr?
+  if not type
+    return none
+  if type.kind == "text"
+    return Expr(kind="text", name=what)
+  if type.kind == "bool"
+    if what == "true"
+      return Expr(kind="bool", value=1)
+    if what == "false"
+      return Expr(kind="bool")
+    return none
+  if type.kind == "color"
+    return scene_color(what)
+  if type.kind == "target"
+    for i in 0..length(entities)
+      if entities[i].id == what and find_part(entities[i], type.name)
+        return Expr(kind="thing", value=i + 1)
+    return none
+  if type.kind == "whole" and type.name != "engine"
+    let whole = whole_of_text(what)
+    if fits_whole_field(whole)
+      return Expr(kind="whole", value=whole)
+    return none
+  let bits = bits_of_text(what)
+  if bits < 0
+    return none
+  let n = number_of_bits(bits)
+  if type.kind == "whole" and (n < 0.0 or n > 16777216.0 or number(int(n)) != n)
+    return none
+  return Expr(kind="number", value=bits)
+
+fn scene_color(what: text) -> Expr?
+  let size = length(what) - 1
+  if size != 6 and size != 8 or what[0] != 35
+    return none
+  let value = 0
+  for i in 1..size + 1
+    let digit = hex_digit(what[i])
+    # A plus sign in front is fine too.
+    if what[i] == 43 and i == 1
+      digit = 0
+    if digit < 0
+      return none
+    value = value * 16 + digit
+  if size == 6
+    value = value * 256 + 255
+  return Expr(kind="color", value=value)
