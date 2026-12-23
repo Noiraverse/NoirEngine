@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.215
+
+- The README's quick start begins with the finished program to download and a game in Noira, which needs no Rust. Building from source comes after it.
+
 ## v0.0.214
 
 - The part of Noira that is about games is now in NoirEngine, in `crates/noir_rules/rules`. It is called `noirengine`, in small letters: the framework that games are written with, while NoirEngine is the engine that runs them. So Noira can become a language for any program. Games play exactly as before. The first game you start takes about half a second longer, once.

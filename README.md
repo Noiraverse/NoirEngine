@@ -133,20 +133,32 @@ A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `m
 
 ## Quick start
 
-You need Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
+Download `noir` from the [latest release](https://github.com/Noiraverse/NoirEngine/releases/latest). It is one file, and you don't need Rust.
+
+| System | File |
+|---|---|
+| Windows | `noir.exe` |
+| Linux | `noir-linux`, or `noir-linux-arm` for 64-bit ARM processors |
+| Mac | `noir-mac`, or `noir-mac-intel` for an Intel processor |
+
+On Linux and Mac, this gets it and lets you run it. Put the name of your file in place of `noir-linux`:
 
 ```sh
-sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
-git clone https://github.com/Noiraverse/NoirEngine
-cd NoirEngine
-cargo install --locked --path crates/noir_cli   # keep this folder: games build against it
-
-noir run             # the built-in sample in a window
-noir new mygame      # a new game folder
-cargo run --release --manifest-path mygame/Cargo.toml -- run   # play it with its code
-noir export mygame   # mygame/dist, ready to zip
-noir projects        # a window with all your games (Windows only so far)
+curl -Lo noir https://github.com/Noiraverse/NoirEngine/releases/latest/download/noir-linux
+chmod +x noir
 ```
+
+Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir` on Windows, or `./noir` on Linux and Mac:
+
+```sh
+noir new mygame --noira      # a folder with main.scene and main.na
+noir run --scene mygame      # play it in a window; it changes when you save a file
+noir export mygame           # mygame/dist, ready to zip
+noir export mygame --web     # mygame/dist-web, for any web host
+noir projects                # a window with all your games (Windows only so far)
+```
+
+The first time, `noir` downloads Noira's compiler, about 2 MB. After that you can play without internet.
 
 A scene is plain text that a person or an agent can read, write and diff:
 
@@ -159,6 +171,22 @@ clear #101018
 Position x=160 y=90
 Velocity x=70 y=45
 Sprite w=6 h=6 color=#f2d16b
+```
+
+### Build it from source
+
+You need this for games with Rust code of their own, for Android, and to change the engine. Install Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
+
+```sh
+sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only
+git clone https://github.com/Noiraverse/NoirEngine
+cd NoirEngine
+cargo install --locked --path crates/noir_cli   # keep this folder: games build against it
+
+noir run             # the built-in sample in a window
+noir new mygame      # a new game with its code in Rust
+cargo run --release --manifest-path mygame/Cargo.toml -- run   # play it with its code
+noir export mygame   # mygame/dist, ready to zip
 ```
 
 ## Documentation
