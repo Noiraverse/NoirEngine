@@ -72,6 +72,38 @@ impl Source {
         found
     }
 
+    /// Every text that stands as the first value of a call of one of these functions, with its file,
+    /// line and column and the function. A function that the game made itself isn't meant.
+    pub fn names_given(&self, functions: &[&'static str]) -> Vec<(String, &'static str, String)> {
+        let own = |f: &str| {
+            let head = format!("fn {f}(");
+            let mut lines = self.files.iter().flat_map(|(_, text)| text.lines());
+            lines.any(|l| l.starts_with(&head))
+        };
+        let functions: Vec<_> = functions.iter().filter(|f| !own(f)).collect();
+        let mut found = Vec::new();
+        for (file, text) in &self.files {
+            for (at, line) in text.lines().enumerate() {
+                for (col, name) in texts_in(line) {
+                    let before = line[..col].trim_end();
+                    let after = line[col + name.len() + 2..].trim_start();
+                    let whole = |c: char| !c.is_alphanumeric() && c != '_' && c != '.';
+                    let call = functions.iter().find(|f| {
+                        let head = before.strip_suffix('(').and_then(|b| b.strip_suffix(**f));
+                        head.is_some_and(|h| h.is_empty() || h.ends_with(whole))
+                    });
+                    if let Some(call) = call
+                        && after.starts_with([',', ')'])
+                    {
+                        let col = line[..col].chars().count() + 1;
+                        found.push((format!("{file}:{}:{col}", at + 1), **call, name.to_string()));
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// The same for `noir fix`. The files can be for an older Noira and end in
     /// `.noi` or `.noira`, and are called `.na` here.
     pub fn read_older(dir: &Path, file: &str) -> Result<Source, String> {

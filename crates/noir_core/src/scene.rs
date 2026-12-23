@@ -506,6 +506,36 @@ pub fn wrong_kind(schema: Schema, name: &str) -> String {
     )
 }
 
+/// The one of `options` that is at most two changed, added or missing
+/// letters away from `word`, or one for a short word.
+pub fn nearest<'a>(word: &str, options: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let word: Vec<char> = word.chars().collect();
+    let limit = if word.len() < 4 { 1 } else { 2 };
+    let far = |option: &str| {
+        let option: Vec<char> = option.chars().collect();
+        let mut row: Vec<usize> = (0..=option.len()).collect();
+        for (i, a) in word.iter().enumerate() {
+            let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+            for (j, b) in option.iter().enumerate() {
+                let change = diagonal + usize::from(a != b);
+                diagonal = row[j + 1];
+                row[j + 1] = change.min(row[j] + 1).min(diagonal + 1);
+            }
+        }
+        (row[option.len()], option.len())
+    };
+    let near = options.into_iter().filter_map(|o| {
+        let (far, len) = far(o);
+        (far <= limit && far < len).then_some((far, o))
+    });
+    near.min().map(|(_, o)| o)
+}
+
+/// ` Did you mean ...?` for the [`nearest`] of `options`, or nothing.
+pub fn did_you_mean<'a>(word: &str, options: impl IntoIterator<Item = &'a str>) -> String {
+    nearest(word, options).map_or(String::new(), |o| format!(" Did you mean `{o}`?"))
+}
+
 /// The message for a field that isn't there.
 #[doc(hidden)]
 pub fn no_field(component: &str, name: &str) -> String {
@@ -1171,10 +1201,15 @@ impl Registry {
             there.then(|| format!("`{name}`"))
         };
         let owners: Vec<_> = self.schemas().into_iter().filter_map(has).collect();
+        let own = self.schemas().into_iter().find(|(n, _)| *n == component);
+        let own = own
+            .iter()
+            .flat_map(|(_, s)| s.iter().map(|(name, _)| *name));
+        let near = did_you_mean(field, own);
         let hint = match owners.len() {
             1 => format!(" {} has one.", owners[0]),
             2 | 3 => format!(" {} have one.", owners.join(" and ")),
-            _ => String::new(),
+            _ => near,
         };
         Err(no_field(component, field) + &hint)
     }
@@ -1300,6 +1335,86 @@ pub fn load_with(
     // at the origin. With no input this moves nothing, and every step aims them again.
     crate::space::cameras(&mut scene.world);
     Ok(scene)
+}
+
+/// How the message about a component that nobody registered starts.
+const UNKNOWN: &str = "unknown component";
+
+/// Every mistake in `text`, in the order of its lines, and the scene without
+/// them. With `known` false, components that `registry` doesn't have are left
+/// out without a word, because the rules that declare them can't be read.
+pub fn mistakes(
+    text: &str,
+    registry: &Registry,
+    include: &dyn Fn(&str) -> Result<String, String>,
+    known: bool,
+) -> (Vec<SceneError>, Option<Scene>) {
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let mut found: Vec<SceneError> = Vec::new();
+    let read = |lines: &[String]| load_with(&lines.join("\n"), registry, 0, include);
+    let mut last = read(&lines);
+    // shortcut: it reads the scene again for each mistake, so it stops after 100 of them.
+    while let Err(e) = &last
+        && found.len() < 100
+    {
+        let e = e.clone();
+        let at = e.line - 1;
+        let line = lines.get(at).cloned().unwrap_or_default();
+        if known || !e.message.starts_with(UNKNOWN) {
+            found.push(e.clone());
+        }
+        if e.message.contains(HEADER) {
+            break;
+        }
+        // The change that leaves the most of the line and that nothing else is wrong with afterwards.
+        let better = repairs(line.trim(), at, registry)
+            .into_iter()
+            .find_map(|r| {
+                lines[at] = r;
+                let now = read(&lines);
+                let better = now.as_ref().err().is_none_or(|n| n.line != e.line);
+                better.then_some(now)
+            });
+        match better {
+            Some(now) => last = now,
+            None => break,
+        }
+    }
+    found.sort_by_key(|e| e.line);
+    (found, last.ok())
+}
+
+/// What a line with a mistake may have meant, so that the lines after it
+/// can still be checked.
+fn repairs(line: &str, at: usize, registry: &Registry) -> Vec<String> {
+    if line.starts_with('[') {
+        return vec![format!("[line_{}]", at + 1)];
+    }
+    let mut words = line.split_whitespace();
+    let word = words.next().unwrap_or_default();
+    let mut out = Vec::new();
+    if word == "bind"
+        && let Some(action) = words.next()
+    {
+        out.push(format!("bind {action} Enter"));
+    }
+    let near = nearest(word, registry.names());
+    if let Some(near) = near {
+        out.push(line.replacen(word, near, 1));
+        // Without one of its fields.
+        let tokens = tokenize(line).unwrap_or_default();
+        for i in 1..tokens.len() {
+            let mut left = vec![near.to_string()];
+            for (_, token) in tokens.iter().enumerate().skip(1).filter(|(j, _)| *j != i) {
+                let (key, value) = token.split_once('=').unwrap_or((token, ""));
+                left.push(format!("{key}={}", quote(value)));
+            }
+            out.push(left.join(" "));
+        }
+        out.push(near.to_string());
+    }
+    out.push(String::new());
+    out
 }
 
 /// Adds `text`'s entities to a world that already has some. Paths in it are
@@ -1684,10 +1799,13 @@ fn load_inner(
             .iter()
             .find(|en| en.name == word)
             .ok_or_else(|| {
-                err(format!(
-                    "unknown component `{word}`. Known: {}.",
-                    registry.names().join(", ")
-                ))
+                err(match nearest(word, registry.names()) {
+                    Some(near) => format!("{UNKNOWN} `{word}`. Did you mean `{near}`?"),
+                    None => format!(
+                        "{UNKNOWN} `{word}`. Known: {}.",
+                        registry.names().join(", ")
+                    ),
+                })
             })?;
         if seen.contains(&entry.name) {
             return Err(err(format!("`{word}` appears twice on this entity.")));
@@ -2029,7 +2147,10 @@ mod tests {
             said("Mesh shape=box scale=2"),
             "`Mesh` has no field `scale`. `Transform` has one."
         );
-        assert_eq!(said("Mesh shpe=box"), "`Mesh` has no field `shpe`.");
+        assert_eq!(
+            said("Mesh shpe=box"),
+            "`Mesh` has no field `shpe`. Did you mean `shape`?"
+        );
         // Too many have an `x` for that to help.
         assert_eq!(said("Mesh x=2"), "`Mesh` has no field `x`.");
     }
@@ -2134,7 +2255,7 @@ Sprite w=160 h=2
         assert_eq!(e("hello"), "line 1: the first line must be `noir-scene 1`.");
         assert!(
             e("noir-scene 1\n[a]\nPositon x=1")
-                .starts_with("line 3: unknown component `Positon`. Known: Position")
+                .starts_with("line 3: unknown component `Positon`. Did you mean `Position`?")
         );
         assert!(e("noir-scene 1\n[a]\n[a]").contains("line 3: id `a` is used twice"));
         assert!(e("noir-scene 1\n[Big]").contains("a-z, 0-9"));

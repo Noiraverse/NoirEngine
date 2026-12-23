@@ -438,7 +438,10 @@ Enemy speed=12.5 angry=true
         let e = error("noir-scene 1\n[a]\nHunter target=nobody\n");
         assert_eq!(e, "line 3: Hunter: no entity `nobody` in this scene.");
         let e = error("noir-scene 1\n[a]\nEnemy sped=3\n");
-        assert_eq!(e, "line 3: `Enemy` has no field `sped`.");
+        assert_eq!(
+            e,
+            "line 3: `Enemy` has no field `sped`. Did you mean `speed`?"
+        );
         let e = error("noir-scene 1\n[a]\nEnemy every=1.5\n");
         assert!(e.contains("whole number"), "{e}");
         assert!(registry().declare("Position", schema("x=0")).is_err());

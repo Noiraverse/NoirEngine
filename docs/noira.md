@@ -504,7 +504,7 @@ on tick
 noir check examples/flappy
 ```
 
-This lists the mistakes in a game's rules and scene, each with its file, line and column, or says `ok`. Without a folder, it checks the game in the current one. The exit code is 0 when everything is fine and 2 when not.
+This lists all mistakes in a game's rules and scene, each with its place, or says `ok`. It also finds names that nothing answers to, such as `pressed("jmp")` without a `bind jmp` in the scene, or a sound that isn't there. `noir run` plays such a game anyway and writes a `warning` for each. Without a folder, it checks the game in the current one. The exit code is 0 when everything is fine and 2 when not.
 
 `noir check --speed` also says how each loop over things runs. A loop that takes eight things at a time is much faster with thousands of them. When one can't, it names the line in the way.
 

@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.251
+
+- `noir check` lists every mistake in a scene and in its rules at once. Before, it stopped at the first one in the scene.
+- It also names an action that no `bind` has and a sound that isn't there: ``there is no `bind jmp` in the scene. Did you mean `jump`?`` `noir run` still plays such a game, and writes a `warning` line for each.
+- A component or field with a typo gets a "Did you mean".
+- The shots in `examples/arena` make a sound. They asked for one that never existed.
+
 ## v0.0.250
 
 - Rules in Noira can put numbers into texts: `show(ammo, f"{gun.shots} / {gun.most}")`. `text(n)` makes a text of a number, `text(n, 1)` says how many digits come after the dot, and `+` joins two texts. Before, only a `Counter` could show a number.

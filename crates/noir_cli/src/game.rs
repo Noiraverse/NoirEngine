@@ -40,6 +40,8 @@ pub enum Content {
         /// Whether the game has rules in Noira: a `main.na` next to the
         /// scene, or rules compiled in.
         rules: bool,
+        /// Names in the rules that nothing answers to. The game plays, and `noir check` lists them.
+        doubts: Vec<String>,
     },
 }
 
@@ -253,23 +255,48 @@ fn read_scene_tried(
         }
         None => None,
     };
-    let registry = || -> Result<Registry, String> {
+    let engines = || -> Result<Registry, String> {
         let mut r = registry();
         noir_core::rules::declare(&mut r)?;
+        Ok(r)
+    };
+    let registry = || -> Result<Registry, String> {
+        let mut r = engines()?;
         if let Some(rules) = &rules {
             noir_rules::declare(rules, &mut r)?;
         }
         Ok(r)
     };
-    let mut s = scene::load_with(&text, &registry()?, seed, &include).map_err(|e| {
-        match other
-            .as_deref()
-            .filter(|_| e.to_string().contains("unknown component"))
-        {
-            Some(why) => format!("scene `{}`, {e} {why}", path.display()),
-            None => format!("scene `{}`, {e}", path.display()),
+    let of_scene = |found: Vec<scene::SceneError>| {
+        let line = |e: scene::SceneError| {
+            let why = other
+                .as_deref()
+                .filter(|_| e.message.contains("unknown component"));
+            let why = why.map_or(String::new(), |why| format!(" {why}"));
+            format!("scene `{}`, {e}{why}", path.display())
+        };
+        found.into_iter().map(line).collect::<Vec<_>>()
+    };
+    // Every mistake is listed, so that nobody has to fix them one by one to see the next.
+    let mut mistakes = Vec::new();
+    if let Err(e) = registry() {
+        // Without the components of the rules, the scene can still have others.
+        let (found, _) = scene::mistakes(&text, &engines()?, &include, false);
+        mistakes = of_scene(found);
+        mistakes.push(e);
+        return Err(mistakes.join("\n"));
+    }
+    let mut s = match scene::load_with(&text, &registry()?, seed, &include) {
+        Ok(s) => s,
+        Err(_) => {
+            let (found, rest) = scene::mistakes(&text, &registry()?, &include, true);
+            mistakes = of_scene(found);
+            match rest.filter(|_| fix.is_none()) {
+                Some(rest) => rest,
+                None => return Err(mistakes.join("\n")),
+            }
         }
-    })?;
+    };
     static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if let Some(why) = other
         && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed)
@@ -293,9 +320,11 @@ fn read_scene_tried(
             )
         })?;
     }
-    noir_core::tilemap::read_files(&mut s.world, dir)
-        .map_err(|e| format!("scene `{}`, {e}", path.display()))?;
-    check_files(&s.world, dir).map_err(|e| format!("scene `{}`: {e}", path.display()))?;
+    if let Err(e) = noir_core::tilemap::read_files(&mut s.world, dir) {
+        mistakes.push(format!("scene `{}`, {e}", path.display()));
+    }
+    let files = wrong_files(&s.world, dir).into_iter();
+    mistakes.extend(files.map(|e| format!("scene `{}`: {e}", path.display())));
     let root = dir.to_path_buf();
     let read = move |file: &str| {
         std::fs::read_to_string(root.join(file))
@@ -304,28 +333,47 @@ fn read_scene_tried(
     let root = dir.to_path_buf();
     s.world.insert_resource(
         SceneFiles::new(registry()?, read)
-            .check(move |w| check_files(w, &root))
+            .check(move |w| match wrong_files(w, &root) {
+                wrong if wrong.is_empty() => Ok(()),
+                wrong => Err(wrong.join(" ")),
+            })
             .main(&path.file_name().unwrap_or_default().to_string_lossy())
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
-    noir_physics::saved::check(&s.world, &registry()?)
-        .map_err(|e| format!("scene `{}`: {e}", path.display()))?;
-    noir_core::levels::check(&s.world).map_err(|e| format!("scene `{}`: {e}", path.display()))?;
+    for checked in [
+        noir_physics::saved::check(&s.world, &registry()?),
+        noir_core::levels::check(&s.world),
+    ] {
+        if let Err(e) = checked {
+            mistakes.push(format!("scene `{}`: {e}", path.display()));
+        }
+    }
+    let mut doubts = Vec::new();
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
         for (place, file) in rules.scene_files() {
             if scene::inside_folder(&file).is_ok() && !dir.join(&file).is_file() {
-                return Err(format!(
+                mistakes.push(format!(
                     "{place}: there is no file `{file}` in the game's folder. Name it from the folder of `main.scene`, such as \"levels/two.scene\"."
                 ));
+            } else if let Err(m) = noir_core::levels::read(&s.world, &file) {
+                mistakes.push(format!("{place}: {m}"));
             }
-            noir_core::levels::read(&s.world, &file).map_err(|m| format!("{place}: {m}"))?;
         }
         let others = other_scenes(dir, &path, &registry()?);
         match fix {
+            Some(_) if !mistakes.is_empty() => {}
             Some(said) => *said = noir_rules::fix(dir, rules, &registry()?, &s.world, &others)?,
-            None => noir_rules::install(rules, registry()?, &mut s.world, &others)?,
+            None => {
+                let done = noir_rules::install(rules, registry()?, &mut s.world, &others);
+                mistakes.extend(done.err());
+                doubts = wrong_names(rules, &s.binds, &dir.join("sounds"));
+            }
         }
+    }
+    if !mistakes.is_empty() {
+        mistakes.extend(doubts);
+        return Err(mistakes.join("\n"));
     }
     noir_core::rules::open(&mut s.world)?;
     let mut files = included.into_inner().clone();
@@ -345,6 +393,7 @@ fn read_scene_tried(
         binds: s.binds,
         window: s.window,
         rules: rules.is_some() || compiled,
+        doubts,
     };
     Ok((content, s.world))
 }
@@ -389,11 +438,16 @@ fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
 
 /// Finds missing and broken files that a scene in `dir` names, so they stop
 /// the load with their names instead of drawing blank.
-fn check_files(world: &World, dir: &Path) -> Result<(), String> {
-    noir_physics::tiles::check(world)?;
-    noir_physics::touches::check(world)?;
-    noir_physics::tweens::check(world)?;
-    noir_physics::groups::check(world)?;
+fn wrong_files(world: &World, dir: &Path) -> Vec<String> {
+    let mut wrong: Vec<String> = [
+        noir_physics::tiles::check(world),
+        noir_physics::touches::check(world),
+        noir_physics::tweens::check(world),
+        noir_physics::groups::check(world),
+    ]
+    .into_iter()
+    .filter_map(Result::err)
+    .collect();
     use noir_core::{components, space, tilemap};
     let images = world
         .query::<components::Image>()
@@ -428,28 +482,82 @@ fn check_files(world: &World, dir: &Path) -> Result<(), String> {
         .filter(|(_, file)| !file.is_empty())
         .collect();
     for (component, file) in named {
-        scene::inside_folder(&file).map_err(|e| format!("{component} {e}"))?;
-        if !dir.join(&file).is_file() {
-            return Err(format!(
-                "no file `{file}` next to it. Check the `{component} {}=` path.",
-                match component {
-                    "Text" => "font",
-                    "Tilemap" => "image",
-                    _ => "file",
-                },
-            ));
-        }
-        if matches!(component, "Image" | "Tilemap") {
-            std::fs::read(dir.join(&file))
-                .map_err(|e| e.to_string())
-                .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
-                .map_err(|e| format!("image `{file}`: {e}."))?;
-        }
-        if component == "Text" {
-            noir_render::ttf::load(&dir.join(&file)).map_err(|e| format!("font `{file}`: {e}."))?;
-        }
+        wrong.extend(check_file(component, &file, dir).err());
+    }
+    wrong
+}
+
+fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
+    scene::inside_folder(file).map_err(|e| format!("{component} {e}"))?;
+    let path = dir.join(file);
+    if !path.is_file() {
+        return Err(format!(
+            "no file `{file}` next to it. Check the `{component} {}=` path.",
+            match component {
+                "Text" => "font",
+                "Tilemap" => "image",
+                _ => "file",
+            },
+        ));
+    }
+    if matches!(component, "Image" | "Tilemap") {
+        std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
+            .map_err(|e| format!("image `{file}`: {e}."))?;
+    }
+    if component == "Text" {
+        noir_render::ttf::load(&path).map_err(|e| format!("font `{file}`: {e}."))?;
     }
     Ok(())
+}
+
+/// The names in `rules` that nothing answers to: actions that no `bind` has, and sounds that aren't
+/// there. The game plays, but those lines never do anything.
+fn wrong_names(
+    rules: &noir_rules::Source,
+    binds: &[(String, Vec<String>)],
+    folder: &Path,
+) -> Vec<String> {
+    let actions: Vec<&str> = binds.iter().map(|(a, _)| a.as_str()).collect();
+    let menu = |a: &&&str| {
+        let mut menu = noir_core::ui::DEFAULT_BINDS.iter();
+        !menu.any(|(name, _)| *name == **a)
+    };
+    let own: Vec<_> = actions.iter().filter(menu).copied().collect();
+    let mut sounds: Vec<String> = noir_audio::BUILT_IN.map(String::from).to_vec();
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let files = files.map(|f| f.path()).filter(|f| {
+        let end = f.extension().unwrap_or_default().to_ascii_lowercase();
+        end == "wav" || end == "ogg"
+    });
+    sounds.extend(files.filter_map(|f| Some(f.file_stem()?.to_str()?.to_string())));
+    sounds.sort();
+    sounds.dedup();
+    let sounds: Vec<&str> = sounds.iter().map(String::as_str).collect();
+    let list = |names: &[&str]| match names {
+        [] => "none of its own".to_string(),
+        _ => names.join(", "),
+    };
+    let mut wrong = Vec::new();
+    for (place, call, name) in rules.names_given(&["held", "pressed", "play"]) {
+        if call == "play" {
+            if !name.is_empty() && !sounds.contains(&name.as_str()) {
+                let near = scene::did_you_mean(&name, sounds.iter().copied());
+                wrong.push(format!(
+                    "{place}: there is no sound `{name}`.{near} The sounds are: {}. Another one goes into the game's folder as sounds/{name}.wav.",
+                    list(&sounds)
+                ));
+            }
+        } else if !actions.contains(&name.as_str()) {
+            let near = scene::did_you_mean(&name, actions.iter().copied());
+            wrong.push(format!(
+                "{place}: there is no `bind {name}` in the scene.{near} The scene binds: {}.",
+                list(&own)
+            ));
+        }
+    }
+    wrong
 }
 
 /// A profile as JSON, for the `profile` command and the result file: each
@@ -532,6 +640,14 @@ impl Content {
             m.load_dir(&dir)?;
         }
         Ok(m)
+    }
+
+    /// Lines of the rules that never do anything, because no key or sound has the name in them.
+    pub fn doubts(&self) -> &[String] {
+        match self {
+            Content::Sample => &[],
+            Content::Scene { doubts, .. } => doubts,
+        }
     }
 
     /// Where the scene keeps things between runs; `None` for the sample.
@@ -1945,6 +2061,67 @@ mod tests {
             assert_eq!(noir_rules::error(&world), None, "{example}");
             assert!(played.is_ok(), "{example}: {played:?}");
         }
+    }
+
+    #[test]
+    fn every_mistake_is_listed_at_once() {
+        let dir = std::env::temp_dir().join(format!("noir-mistakes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |scene: &str, rules: &str| {
+            std::fs::write(dir.join("main.scene"), format!("noir-scene 1\n{scene}")).unwrap();
+            std::fs::write(dir.join("main.na"), rules).unwrap();
+            match read_scene(&dir, 0) {
+                Ok((content, _)) => content.doubts().join("\n"),
+                Err(e) => e,
+            }
+        };
+        let lines = |said: &str, wanted: &[&str]| {
+            let said: Vec<_> = said.lines().collect();
+            assert_eq!(said.len(), wanted.len(), "{said:#?}");
+            for (line, want) in said.iter().zip(wanted) {
+                assert!(line.contains(want), "{line} has no {want}");
+            }
+        };
+        let rules = "component Enemy hp=3\n\non tick\n  if held(\"lefft\") or pressed(\"jump\")\n    \
+                     play(\"jumpp\", 1)\n  hero.hp += 1\n  hero.w += hero.foo\n";
+        let scene = "bind jump Spce\nbind left A\n[hero]\nPosition y=foo\nSprte w=8 h=8\nEnmy hp=3\n\
+                     [Bad]\nPosition\nSprite w=8 h=8 colr=#ffffff\nImage file=no.png\n";
+        // What a word that is only misspelled stands for is known afterwards.
+        let of_scene = [
+            "line 2: unknown key `Spce`",
+            "line 5: Position: `y` must be a number",
+            "line 6: unknown component `Sprte`. Did you mean `Sprite`?",
+            "line 7: unknown component `Enmy`. Did you mean `Enemy`?",
+            "line 8: id `Bad`",
+            "line 10: `Sprite` has no field `colr`. Did you mean `color`?",
+        ];
+        let rest = [
+            "no file `no.png`",
+            "main.na:7:18: `hero` has no field `foo`",
+            "main.na:4:11: there is no `bind lefft` in the scene. Did you mean `left`? The scene binds: jump, left.",
+            "main.na:5:10: there is no sound `jumpp`. Did you mean `jump`?",
+        ];
+        lines(&read(scene, rules), &[&of_scene[..], &rest].concat());
+        // Rules that can't be read don't hide what is wrong with the scene.
+        let mut own = of_scene.to_vec();
+        own.retain(|l| !l.contains("unknown component"));
+        own.push("main.na:8:7:");
+        lines(&read(scene, &format!("{rules}  let = 3\n")), &own);
+        // Alone, a wrong name doesn't stop the game.
+        let scene = "bind jump Space\nbind left A\n[hero]\nPosition\nSprite w=8 h=8\nEnemy\n";
+        let good = rules.replace("hero.foo", "1");
+        lines(&read(scene, &good), &rest[2..]);
+        let own = good.replace("on tick", "fn held(name)\n  return true\n\non tick");
+        lines(&read(scene, &own), &["there is no sound `jumpp`"]);
+        lines(
+            &read(
+                scene,
+                &good.replace("lefft", "left").replace("jumpp", "coin"),
+            ),
+            &[],
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

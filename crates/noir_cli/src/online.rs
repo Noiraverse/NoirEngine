@@ -574,6 +574,7 @@ mod tests {
             path: PathBuf::from("none/main.scene"),
             files: Vec::new(),
             rules: false,
+            doubts: Vec::new(),
         };
         (content, s.world)
     }

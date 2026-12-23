@@ -40,7 +40,7 @@ on tick
 
 # Hits the nearest bot whose center is within 0.7 of the line of fire.
 fn shoot(x, z)
-  play("shoot", 0.3)
+  play("blip", 0.3)
   let yaw = camera.FirstPerson.yaw * (pi / 180)
   let dir_x = -sin(yaw)
   let dir_z = -cos(yaw)

@@ -641,6 +641,10 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
         ],
     );
 
+    for doubt in content.doubts() {
+        log.event("warning", &[("reason", json_str(doubt))]);
+    }
+
     // Loaded up front so a bad sound file fails the run before it starts.
     let mut mixer = content.mixer().map_err(|e| fail(2, e))?;
     if let Some(port) = opts.host {
@@ -1184,7 +1188,11 @@ fn check_game(args: &[String]) -> ExitCode {
         true => Ok(String::new()),
         false => noir_rules::speed(&world),
     };
-    match game::read_scene(&scene, 0).and_then(|(_, world)| speed(world)) {
+    let checked = game::read_scene(&scene, 0).and_then(|(content, world)| match content.doubts() {
+        [] => speed(world),
+        doubts => Err(doubts.join("\n")),
+    });
+    match checked {
         Ok(said) => {
             print!("{said}");
             println!("{}: ok", game.display());
