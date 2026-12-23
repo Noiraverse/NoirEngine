@@ -53,8 +53,9 @@ mod tests {
     fn a_failed_allocation_counts_nothing() {
         let before = live_bytes();
         let huge = Layout::from_size_align(isize::MAX as usize / 2, 8).unwrap();
-        // SAFETY: a null result is checked and nothing is written.
-        let p = unsafe { Counting.alloc(huge) };
+        // SAFETY: a null result is checked and nothing is written. Without `black_box`, a release
+        // build leaves out an allocation that nothing uses, and takes it as one that worked.
+        let p = std::hint::black_box(unsafe { Counting.alloc(huge) });
         assert!(p.is_null());
         assert_eq!(live_bytes(), before);
     }

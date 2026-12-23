@@ -139,7 +139,7 @@ Collider w=6 h=6
 Sprite w=6 h=6 color=#e0a050
 ```
 
-Tiles have no friction of their own to set. The lower of 0.5 and the object's `friction` counts, so an object with `friction=0` slides along walls and floors. A contact names the map, not the tile.
+Of two things that touch, the higher `restitution` and the lower `friction` count. Tiles have 0 and 0.5, so an object with `friction=0` slides along walls and floors. A contact names the map, not the tile.
 
 Without physics, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
 

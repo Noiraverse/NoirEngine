@@ -1017,7 +1017,7 @@ fn sprites(_: &Ctx, _: &str) -> Outcome {
 /// State hash of the ball pit after 300 frames. Rapier's enhanced
 /// determinism makes it the same on every machine (checked on Windows
 /// debug and release and on Linux).
-const PHYSICS_GOLDEN: u64 = 0x210d_c089_904c_9872;
+const PHYSICS_GOLDEN: u64 = 0x29ee_4ae7_48b9_cede;
 
 fn physics(_: &Ctx, id: &str) -> Outcome {
     use noir_core::components::{Position, Velocity};

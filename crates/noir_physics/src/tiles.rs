@@ -130,8 +130,6 @@ impl Tiles {
             let mut one = collider(e, &body, &Collider::rect(width * 2.0, height * 2.0));
             // Every contact goes through `no_seams`.
             one.set_active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
-            // Tiles have no friction to set, so a thing with `friction=0` slides along them.
-            one.set_friction_combine_rule(CoefficientCombineRule::Min);
             // Until it has a body, its position is the one within that body.
             one.set_position(Pose::translation(x, y));
             w.colliders.insert_with_parent(one, h, &mut w.bodies);

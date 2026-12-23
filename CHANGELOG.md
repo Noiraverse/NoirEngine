@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.258
+
+- Of two things that touch, the higher bounce and the lower friction count now, in 2D and 3D. Before, it was the average. A ball with `restitution=1` left a plain wall at half its speed, and a hero with `friction=0` hung in the air at a wall made of a box. Tilemaps already took the lower friction.
+- **This changes existing games.** Things with different values bounce higher and slide further than before, and recordings of such games don't match anymore. To get the old bounce back, set `restitution` to half of what it was on the ball, if the wall has none.
+- Pong and Breakout have new recordings for this, because their ball leaves the walls differently.
+- A test of the memory counter failed in release builds, because the compiler left out what it tests. Games behave the same in both builds.
+
 ## v0.0.257
 
 - 3D scenes with many meshes need much less work from the processor. With 100,160 cubes and a camera that stand still it's 0.5 ms a frame instead of 6, and 3 ms when something moves. Measured on one slow core in the cloud, without the graphics card's part.

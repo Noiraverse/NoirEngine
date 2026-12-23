@@ -92,7 +92,7 @@ Body
 Collider3d
 ```
 
-`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), `shape=ball` with `r` (default 0.5), or `shape=capsule` with `r` (0.3) and the whole height `h` (1.8), plus `restitution`, `friction`, `density` and `sensor`. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), `shape=ball` with `r` (default 0.5), or `shape=capsule` with `r` (0.3) and the whole height `h` (1.8), plus `restitution`, `friction`, `density` and `sensor`. As in 2D, the higher `restitution` and the lower `friction` of two that touch count. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
 
 A `Velocity3d x=0 y=0 z=-5` starts a body moving, in meters a second. Setting it from code changes a dynamic body's speed, and every frame it holds the body's real one. A kinematic body moves by it. Bodies work without one.
 

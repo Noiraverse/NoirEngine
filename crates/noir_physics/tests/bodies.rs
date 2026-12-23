@@ -677,3 +677,45 @@ fn a_pendulum_that_hits_something_slows_down() {
     let bob = p(&s.world, "bob");
     assert!(bob.y > 98.0 && bob.x.abs() < 10.0, "{bob:?}");
 }
+
+/// Of two things that touch, the higher bounce and the lower friction count, whoever has them.
+#[test]
+fn the_higher_bounce_and_the_lower_friction_count() {
+    for (ball, wall) in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let flat = format!(
+            "gravity 0 0\n[ball]\nPosition\nVelocity x=120\nBody fixed_rotation=true\n\
+             Collider shape=ball r=4 restitution={ball}\n\
+             [wall]\nPosition x=50\nBody kind=fixed\nCollider w=10 h=80 restitution={wall}\n"
+        );
+        let mut w = sc(&flat).world;
+        run(&mut w, 60);
+        let v = w.get::<Velocity>(id(&w, "ball")).unwrap().x;
+        assert!((-121.0..-118.0).contains(&v), "{ball} {wall}: {v}");
+        let deep = format!(
+            "gravity 0 0\n[ball]\nTransform\nVelocity3d x=6\nBody\n\
+             Collider3d shape=ball r=0.5 restitution={ball}\n\
+             [wall]\nTransform x=3\nBody kind=fixed\nCollider3d w=1 h=8 d=8 restitution={wall}\n"
+        );
+        let mut w = sc(&deep).world;
+        run(&mut w, 60);
+        let e = id(&w, "ball");
+        let v = w.get::<noir_physics::space3d::Velocity3d>(e).unwrap().x;
+        assert!((-6.1..-5.9).contains(&v), "3D {ball} {wall}: {v}");
+    }
+    // A hero who pushes against a wall in the air falls as if it weren't there.
+    for (hero, wall) in [(0.0, 0.5), (0.5, 0.0), (0.0, 0.0)] {
+        let text = format!(
+            "gravity 0 600\n[hero]\nPosition y=0\nVelocity x=80\nBody fixed_rotation=true\n\
+             Collider w=8 h=12 friction={hero}\n\
+             [wall]\nPosition x=9.5 y=0\nBody kind=fixed\nCollider w=10 h=2000 friction={wall}\n"
+        );
+        let mut w = sc(&text).world;
+        let e = id(&w, "hero");
+        for _ in 0..60 {
+            w.get_mut::<Velocity>(e).unwrap().x = 80.0;
+            run(&mut w, 1);
+        }
+        let y = p(&w, "hero").y;
+        assert!(y > 280.0, "{hero} {wall}: {y}");
+    }
+}

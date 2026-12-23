@@ -222,8 +222,12 @@ fn collider(e: Entity, body: &Body, col: &Collider) -> rapier2d::prelude::Collid
         Shape::Box { w, h } => ColliderBuilder::cuboid(w / 2.0, h / 2.0),
         Shape::Ball { r } => ColliderBuilder::ball(r),
     }
+    // Of two that touch, the livelier bounce and the smoother side count. So a ball with
+    // `restitution=1` needs nothing from the wall, and `friction=0` is enough on the hero.
     .restitution(col.restitution)
+    .restitution_combine_rule(CoefficientCombineRule::Max)
     .friction(col.friction)
+    .friction_combine_rule(CoefficientCombineRule::Min)
     .density(col.density)
     .sensor(col.sensor)
     .active_collision_types(types)
@@ -1198,7 +1202,7 @@ mod tests {
     fn hash_is_the_same_on_every_platform() {
         let (mut w, _) = bench::ball_pit(100);
         bench::schedule().run_frames(&mut w, 600);
-        assert_eq!(format!("{:016x}", w.state_hash()), "a1bdd7cb1b8e1332");
+        assert_eq!(format!("{:016x}", w.state_hash()), "a692986e57762d6b");
     }
 
     #[test]

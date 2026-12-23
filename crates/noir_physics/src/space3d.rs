@@ -129,8 +129,11 @@ pub(crate) fn collider(e: Entity, body: &Body, col: &Collider3d) -> Collider {
         Shape3d::Ball { r } => ColliderBuilder::ball(r),
         Shape3d::Capsule { r, h } => ColliderBuilder::capsule_y((h / 2.0 - r).max(0.0), r),
     }
+    // As in 2D: the higher bounce and the lower friction of the two count.
     .restitution(col.restitution)
+    .restitution_combine_rule(CoefficientCombineRule::Max)
     .friction(col.friction)
+    .friction_combine_rule(CoefficientCombineRule::Min)
     .density(col.density)
     .active_hooks(if body.kind == BodyKind::Dynamic && body.fixed_rotation {
         ActiveHooks::MODIFY_SOLVER_CONTACTS

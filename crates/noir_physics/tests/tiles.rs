@@ -204,7 +204,7 @@ fn hash_on_tiles_is_the_same_on_every_platform() {
         .collect();
     let mut s = room(&balls);
     scene_schedule().run_frames(&mut s.world, 600);
-    assert_eq!(format!("{:016x}", s.world.state_hash()), "88f0d76ae8349832");
+    assert_eq!(format!("{:016x}", s.world.state_hash()), "564f46b5438d7f44");
 }
 
 #[test]

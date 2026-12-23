@@ -155,7 +155,7 @@ on tick
     hero.vx = 60
 ```
 
-`friction=0` keeps the hero from sticking to walls. `fixed_rotation=true` keeps it upright.
+`friction=0` keeps the hero from sticking to walls. Of two things that touch, the lower `friction` and the higher `restitution` count. So a ball with `restitution=1` bounces off any wall at full speed, and the wall needs nothing. `fixed_rotation=true` keeps it upright.
 
 ### Numbers and words on the screen
 
