@@ -77,7 +77,7 @@ A run whose files changed can't be recorded, because no replay could play it aga
 noir export examples/flappy --out flappy-dist
 ```
 
-For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. Keep them together. Web and Android exports, and games with Rust code of their own, still need Rust and [NoirEngine's source](https://github.com/kynthesis/NoirEngine).
+For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. Keep them together. With a `noir` from a release, a web export needs no Rust either. It downloads the player for web pages once, about 15 MB, and puts the rules in `main.rules` and the game's other files in `main.files` beside the page. Android exports and games with Rust code need Rust and NoirEngine's source, and so does a web export with a `noir` that you built yourself.
 
 Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
 

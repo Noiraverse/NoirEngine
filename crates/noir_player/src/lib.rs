@@ -704,6 +704,20 @@ fn app(event_loop: &EventLoop<Result<Gfx, String>>, game: Game) -> App {
     }
 }
 
+/// Gives a ready-made player a game: the `main.rules` and `main.files` that
+/// `noir export` writes next to the page. Call it before [`play`].
+#[cfg(all(target_arch = "wasm32", feature = "entry"))]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn bring(rules: Vec<u8>, files: Vec<u8>) -> Result<(), String> {
+    let files: &'static [u8] = files.leak();
+    let files = noir_rules::unpack_files(files).ok_or_else(|| {
+        let name = noir_rules::FILES;
+        format!("`{name}` is damaged or from another version of NoirEngine.")
+    })?;
+    set_files(files.leak());
+    noir_rules::play_packed(rules, registry)
+}
+
 /// Starts the player in the page. `scene` is a scene file's text; without
 /// one it plays the built-in sample.
 #[cfg(all(target_arch = "wasm32", feature = "entry"))]

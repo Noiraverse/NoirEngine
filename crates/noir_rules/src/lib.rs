@@ -19,7 +19,6 @@ mod library;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod module;
-#[cfg(not(target_arch = "wasm32"))]
 mod packed;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
@@ -36,8 +35,7 @@ use noir_core::scene::Registry;
 pub use download::same_noira;
 #[cfg(not(target_arch = "wasm32"))]
 pub use live::*;
-#[cfg(not(target_arch = "wasm32"))]
-pub use packed::{PACKED, play_packed};
+pub use packed::{FILES, PACKED, pack_files, play_packed, unpack_files};
 
 /// The name a game's rules usually have, next to its `main.scene`.
 pub const FILE: &str = "main.na";

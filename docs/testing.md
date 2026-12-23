@@ -50,7 +50,7 @@ Games for Android get two libraries, one for phones and one for the x86_64 emula
 NOIR_ANDROID=noira target/release/noir exam --only platform.android
 ```
 
-Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays all eleven sample games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
+Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays all eleven sample games in Chrome, once with a player built for each game and once with the ready-made one of a release. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
 
 ```sh
 NOIR_WEB=noira target/release/noir exam --only platform.web

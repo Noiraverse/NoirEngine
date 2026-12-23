@@ -16,8 +16,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The player that `noir export --web` puts next to a game in Noira. Each
+  # `noir` knows its SHA-256 and downloads it from the same release.
+  web:
+    name: noir-web.player
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.player.outputs.sha }}
+    steps:
+      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Rust toolchain and wasm-bindgen
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          cargo install --locked wasm-bindgen-cli --version "$version"
+
+      - name: Build
+        id: player
+        run: |
+          sha=$(python3 tools/web_player.py noir-web.player)
+          echo "$sha" | tee noir-web.sha
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noir-web.player
+          path: noir-web.player
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.file }}
+    needs: web
+    env:
+      NOIR_WEB_PLAYER: ${{ needs.web.outputs.sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -102,10 +142,16 @@ jobs:
         with:
           name: noira.txt
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: noir-web.player
+
       - name: Take Rust away
         run: |
           rm -rf ~/.cargo ~/.rustup
           sudo rm -rf /usr/share/rust /etc/skel/.cargo /etc/skel/.rustup 2> /dev/null || true
+          # Macs have it from Homebrew too.
+          if [ "$RUNNER_OS" = macOS ]; then rm -rf "$(brew --prefix)"/opt/rust* "$(brew --prefix)"/Cellar/rust*; fi
           hash -r
           if command -v cargo || command -v rustc; then echo "Rust is still here"; exit 1; fi
 
@@ -139,6 +185,17 @@ jobs:
           exe=demo/dist/demo
           if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
           "$exe" run --headless --frames 600 | grep -qx "hash 1273e8ca82fd5037"
+
+          # The release isn't there yet, so the player for web pages goes where `noir` keeps it.
+          if [ "$RUNNER_OS" = Windows ]; then
+            cache=$LOCALAPPDATA/NoirEngine sha=$(sha256sum noir-web.player | cut -d ' ' -f 1)
+          else
+            cache=${XDG_CACHE_HOME:-$HOME/.cache}/noirengine sha=$(shasum -a 256 noir-web.player | cut -d ' ' -f 1)
+          fi
+          mkdir -p "$cache"
+          mv noir-web.player "$cache/noir-web-$("$noir" --version | cut -d ' ' -f 2)-$sha.player"
+          "$noir" export demo --web
+          ls -l demo/dist-web/main.rules demo/dist-web/pkg/noir_player_bg.wasm
 
       # Windows and macOS runners can show a window.
       - name: Play it in a window

@@ -1131,9 +1131,6 @@ fn new_game(args: &[String]) -> ExitCode {
 /// its scene and assets, in one folder that runs anywhere on this platform,
 /// or the browser player or an Android APK with the game's scene inside.
 fn export_game(args: &[String]) -> ExitCode {
-    // Another game's program has that game's code in it, and a debug build
-    // is slow. Those build the engine again.
-    let plays_others = GAME.get().is_none() && !cfg!(debug_assertions);
     let mut rest = args.iter();
     let (mut game, mut out, mut platform, mut bad) = (None, None, "desktop", false);
     while let Some(a) = rest.next() {
@@ -1189,9 +1186,10 @@ fn export_game(args: &[String]) -> ExitCode {
     }
     let start = std::time::Instant::now();
     let suffix = std::env::consts::EXE_SUFFIX;
-    let built = if noira && plays_others && !game.join("src/main.rs").is_file() {
+    let built = if noira && plays_others() && !game.join("src/main.rs").is_file() {
         // The game is a copy of this program, which finds the rules next to it.
-        let rules = game::read_scene(&game, 0).and_then(|(_, world)| noir_rules::pack(&world));
+        let rules = game::read_scene(&game, 0)
+            .and_then(|(_, world)| noir_rules::pack(&world, noir_rules::BuiltFor::ThisComputer));
         let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"));
         let name = format!("{}{suffix}", crate_name(&game)).into();
         rules.and_then(|rules| Ok((exe?, name, Some(rules))))
@@ -1435,6 +1433,19 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
         ));
     }
     let start = std::time::Instant::now();
+    if platform == "web"
+        && let Some(sha) = WEB_PLAYER
+        && plays_others()
+        && !game.join("src/main.rs").is_file()
+    {
+        export_packed_web(game, out, sha)?;
+        return Ok(exported_player(
+            platform,
+            out,
+            &out.join("index.html"),
+            start,
+        ));
+    }
     let root = need_engine()?;
     let name = crate_name(game);
     let crate_dir = root.join("target/player").join(&name);
@@ -1530,11 +1541,98 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
         fs::copy(built.join(format!("release/apk/{name}.apk")), &apk).map_err(io)?;
         apk
     };
-    Ok(
-        serde_json::json!({"event": "exported", "platform": platform,
+    Ok(exported_player(platform, out, &file, start))
+}
+
+fn exported_player(
+    platform: &str,
+    out: &Path,
+    file: &Path,
+    start: std::time::Instant,
+) -> serde_json::Value {
+    serde_json::json!({"event": "exported", "platform": platform,
         "dir": out.display().to_string(), "file": file.display().to_string(),
-        "bytes": dir_size(out), "secs": start.elapsed().as_secs_f64()}),
-    )
+        "bytes": dir_size(out), "secs": start.elapsed().as_secs_f64()})
+}
+
+/// The SHA-256 of the ready-made player for web pages in the same release as
+/// this `noir`. `tools/web_player.py` makes it. A `noir` that isn't from a
+/// release has none, and builds the player itself.
+const WEB_PLAYER: Option<&str> = option_env!("NOIR_WEB_PLAYER");
+const WEB_PLAYER_FILE: &str = "noir-web.player";
+
+/// Whether this program can be a player for any game. Another game's program
+/// has that game's code in it, and a debug build is slow.
+fn plays_others() -> bool {
+    GAME.get().is_none() && !cfg!(debug_assertions)
+}
+
+/// Exports a game whose rules are all in Noira for the web without building
+/// anything: the ready-made player, the finished rules and the game's files.
+fn export_packed_web(game: &Path, out: &Path, sha: &str) -> Result<(), String> {
+    let (_, world) = game::read_scene(game, 0)?;
+    let rules = noir_rules::pack(&world, noir_rules::BuiltFor::Web)?;
+
+    let version = version();
+    let version = version.split(' ').next().unwrap_or_default();
+    let place = cache()?.join(format!("noir-web-{version}-{sha}.player"));
+    let url = format!(
+        "https://github.com/kynthesis/NoirEngine/releases/download/v{version}/{WEB_PLAYER_FILE}"
+    );
+    noir_rules::download(&place, sha, &url)
+        .map_err(|e| format!("cannot get the player for web pages from {url}: {e}"))?;
+    let player =
+        fs::read(&place).map_err(|e| format!("cannot read `{}`: {e}.", place.display()))?;
+    let player = noir_rules::unpack_files(&player)
+        .ok_or_else(|| format!("`{}` is damaged. Delete it and try again.", place.display()))?;
+
+    let read = |e: std::io::Error| format!("cannot read the files of `{}`: {e}", game.display());
+    let copies = std::env::temp_dir().join(format!("noir-export-web-{}", std::process::id()));
+    let mut names = Vec::new();
+    let copied = fs::create_dir_all(&copies)
+        .and_then(|()| copy_tree(game, &copies, Path::new(""), &mut names, true));
+    let files = copied.and_then(|()| {
+        names.retain(|f| player_file(f));
+        let files = names.iter().map(|f| {
+            let name = f.to_string_lossy().replace('\\', "/");
+            Ok((name, fs::read(copies.join(f))?))
+        });
+        files.collect::<std::io::Result<Vec<_>>>()
+    });
+    let _ = fs::remove_dir_all(&copies);
+    let files = noir_rules::pack_files(&files.map_err(read)?);
+
+    let write = || {
+        fs::create_dir_all(out.join("pkg"))?;
+        for (name, bytes) in player {
+            if name == "index.html" {
+                let page = String::from_utf8_lossy(bytes);
+                let page = page.replacen("<html ", "<html data-game=\"packed\" ", 1);
+                fs::write(out.join(name), page)?;
+            } else {
+                fs::write(out.join("pkg").join(name), bytes)?;
+            }
+        }
+        fs::copy(game.join("main.scene"), out.join("main.scene"))?;
+        fs::write(out.join(noir_rules::PACKED), &rules)?;
+        fs::write(out.join(noir_rules::FILES), &files)
+    };
+    write().map_err(|e| format!("cannot write `{}`: {e}", out.display()))
+}
+
+/// NoirEngine's folder for files that it can get again.
+pub(crate) fn cache() -> Result<PathBuf, String> {
+    let folder = |variable: &str, name: &str| {
+        let place = PathBuf::from(std::env::var_os(variable)?);
+        place.is_absolute().then(|| place.join(name))
+    };
+    let found = match cfg!(windows) {
+        true => folder("LOCALAPPDATA", "NoirEngine"),
+        false => {
+            folder("XDG_CACHE_HOME", "noirengine").or_else(|| folder("HOME", ".cache/noirengine"))
+        }
+    };
+    found.ok_or("cannot find your cache folder, because its environment variable isn't set.".into())
 }
 
 /// Writes the crate that builds `game`'s code into the player: a copy of its

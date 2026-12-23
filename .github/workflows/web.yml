@@ -10,6 +10,8 @@ on:
       - crates/noir_player/**
       - crates/noir_rules/**
       - examples/**
+      - web/**
+      - tools/web_player.py
       - .github/workflows/web.yml
   workflow_dispatch:
 
@@ -61,3 +63,15 @@ jobs:
           NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web.json
           # Each export has its rules as a library.
           test "$(ls target/player/*/rules-wasm32.library | wc -l)" = 11
+
+      # As a released `noir` does it: with a ready-made player, and nothing to build.
+      - name: Play them with the ready-made player
+        run: |
+          sha=$(python3 tools/web_player.py noir-web.player)
+          NOIR_WEB_PLAYER=$sha cargo build --release -q -p noir_cli
+          mkdir -p ~/.cache/noirengine
+          version=$(./target/release/noir --version | cut -d ' ' -f 2)
+          mv noir-web.player ~/.cache/noirengine/noir-web-$version-$sha.player
+          rm -rf target/player
+          NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web-ready.json
+          test ! -e target/player

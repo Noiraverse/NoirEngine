@@ -1,5 +1,6 @@
-//! Finished rules in one file, which a copy of `noir` plays next to a scene.
-//! That is how a game without Rust code is exported without Rust.
+//! Finished rules in one file, which a copy of `noir` or the player in a page
+//! plays next to a scene. That is how a game without Rust code is exported
+//! without Rust.
 
 use std::sync::OnceLock;
 
@@ -17,6 +18,11 @@ pub const PACKED: &str = "main.rules";
 /// How the file starts. The number goes up when an older `noir` can't read it.
 const START: &[u8] = b"noir-rules 1\n";
 
+/// The name of a game's other files in a web export, packed by [`pack_files`].
+pub const FILES: &str = "main.files";
+
+const FILES_START: &[u8] = b"noir-files 1\n";
+
 struct Packed {
     /// What the rules declare, as `noira components` prints it.
     declared: String,
@@ -27,19 +33,18 @@ struct Packed {
 static PLAYED: OnceLock<Packed> = OnceLock::new();
 
 /// Writes parts one after another, each with its length in front.
-pub(crate) fn pack(file: &str, declared: &str, texts: &[String], library: &[u8]) -> Vec<u8> {
-    let mut out = START.to_vec();
-    let parts = [file.as_bytes(), declared.as_bytes(), library];
-    for part in parts.into_iter().chain(texts.iter().map(|t| t.as_bytes())) {
+fn join<'a>(start: &[u8], parts: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut out = start.to_vec();
+    for part in parts {
         out.extend((part.len() as u64).to_le_bytes());
         out.extend(part);
     }
     out
 }
 
-fn unpack(bytes: Vec<u8>, registry: fn() -> Result<Registry, String>) -> Option<Packed> {
-    // The game plays by them until it ends.
-    let mut rest: &'static [u8] = bytes.leak().strip_prefix(START)?;
+/// The parts that [`join`] wrote.
+fn split<'a>(bytes: &'a [u8], start: &[u8]) -> Option<Vec<&'a [u8]>> {
+    let mut rest = bytes.strip_prefix(start)?;
     let mut parts = vec![];
     while !rest.is_empty() {
         let (count, more) = rest.split_first_chunk::<8>()?;
@@ -47,6 +52,38 @@ fn unpack(bytes: Vec<u8>, registry: fn() -> Result<Registry, String>) -> Option<
         parts.push(part);
         rest = more;
     }
+    Some(parts)
+}
+
+/// Puts files into one, each with its path in the game's folder.
+pub fn pack_files(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let parts = files
+        .iter()
+        .flat_map(|(name, bytes)| [name.as_bytes(), bytes]);
+    join(FILES_START, parts)
+}
+
+/// The files in what [`pack_files`] made, or nothing if it's damaged.
+pub fn unpack_files<'a>(bytes: &'a [u8]) -> Option<Vec<(&'a str, &'a [u8])>> {
+    let parts = split(bytes, FILES_START)?;
+    let (files, []) = parts.as_chunks::<2>() else {
+        return None;
+    };
+    let file = |[name, bytes]: &[&'a [u8]; 2]| Some((std::str::from_utf8(name).ok()?, *bytes));
+    files.iter().map(file).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pack(file: &str, declared: &str, texts: &[String], library: &[u8]) -> Vec<u8> {
+    let parts = [file.as_bytes(), declared.as_bytes(), library];
+    let texts = texts.iter().map(|t| t.as_bytes());
+    join(START, parts.into_iter().chain(texts))
+}
+
+fn unpack(bytes: Vec<u8>, registry: fn() -> Result<Registry, String>) -> Option<Packed> {
+    // The game plays by them until it ends.
+    let bytes: &'static [u8] = bytes.leak();
+    let parts = split(bytes, START)?;
     let [file, declared, library, texts @ ..] = &parts[..] else {
         return None;
     };
@@ -158,6 +195,21 @@ mod tests {
             "speed=1.5,hp=3,debt=-2147483648,name=Big rock: # 1,none=,on=true,tint=#ff8000,aim="
         );
         assert_eq!(declared[1], ("Empty".to_string(), vec![]));
+    }
+
+    #[test]
+    fn packed_files_come_out_as_they_went_in() {
+        let files = [
+            ("levels/một.scene".to_string(), b"noir-scene 1\n".to_vec()),
+            ("empty.txt".into(), vec![]),
+        ];
+        let bytes = pack_files(&files);
+        let out = unpack_files(&bytes).unwrap();
+        assert_eq!(out, files.each_ref().map(|(n, b)| (&n[..], &b[..])));
+        assert_eq!(unpack_files(&pack_files(&[])), Some(vec![]));
+        for end in [0, 5, 20, bytes.len() - 9] {
+            assert!(unpack_files(&bytes[..end]).is_none(), "{end}");
+        }
     }
 
     #[test]

@@ -122,13 +122,17 @@ pub fn built(world: &World, to: BuiltFor) -> Result<(String, Vec<(String, Vec<u8
 }
 
 /// The rules that `world` plays by as a [`PACKED`](crate::PACKED) file for
-/// this computer.
-pub fn pack(world: &World) -> Result<Vec<u8>, String> {
+/// this computer or for the web.
+pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
     let p = world
         .resource::<Program>()
         .ok_or_else(|| format!("this game has no {FILE}."))?;
-    let library = std::fs::read(p.library.path())
-        .map_err(|e| format!("cannot read `{}`: {e}.", p.library.path().display()))?;
+    let library = match to {
+        BuiltFor::Web => compiler::build_for(&p.compiler, &p.parts, "web")?,
+        BuiltFor::ThisComputer => std::fs::read(p.library.path())
+            .map_err(|e| format!("cannot read `{}`: {e}.", p.library.path().display()))?,
+        BuiltFor::Android => unreachable!("an Android game is built with its rules in it"),
+    };
     let (file, source) = (&p.parts.file, &p.parts.source);
     let declared = compiler::declared(&p.compiler, file, source)?;
     Ok(packed::pack(

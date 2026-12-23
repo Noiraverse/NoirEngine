@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.210
+
+- `noir export --web` needs no Rust either for games whose rules are all in Noira, when `noir` is from a release. The first time, it downloads the player for web pages, about 15 MB, from the same release and checks its SHA-256. After that an export takes about a second. All eleven sample games play in Chromium as on the desktop. A `noir` that you build yourself still builds the player with Cargo.
+- The release workflow builds that player, tries a web export on each system, and now also takes Homebrew's Rust away on Macs.
+
 ## v0.0.209
 
 - The release workflow also opens the project manager on Windows, on a machine without Rust and without NoirEngine's source.

@@ -7,6 +7,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
+use crate::cache;
+
 macro_rules! sources {
     ($($name:literal)*) => { [$(($name, include_str!(concat!("../../../manager/", $name)))),*] };
 }
@@ -72,15 +74,6 @@ fn open() -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("cannot open the project manager: {e}."))?;
     Ok(())
-}
-
-/// NoirEngine's folder for files that it can get again.
-fn cache() -> Result<PathBuf, String> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .map(|p| p.join("NoirEngine"))
-        .ok_or("cannot find your cache folder, because LOCALAPPDATA isn't set.".into())
 }
 
 /// Keeps the output of this `noir` from the programs it starts. Whoever reads
