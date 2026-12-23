@@ -1,10 +1,11 @@
-# Builds and tests NoirEngine on Windows. Linux and Macs are paused, because
-# there is no Noira for them. `ubuntu-latest` and `macos-latest` in the matrix
-# bring them back, and the last job then compares their state hashes.
+# Builds and tests NoirEngine on Windows and Linux, then checks that both reach
+# the same state hashes. Macs are paused, because there is no Noira for them.
+# `macos-latest` in the matrix brings them back.
 #
-# A push only gets the quick checks. The exam and the release build take most of
-# the time, so they run for pull requests, once a week and by hand. Run
-# `noir exam` on your own computer before you push.
+# A push only gets the quick checks, on Windows. Linux, the exam and the release
+# build take most of the time, so they run for pull requests, once a week and by
+# hand. Run `noir exam` on your own computer before you push, and start this by
+# hand before a release.
 #
 # GPU: the runners have no hardware GPU. Linux uses Mesa's lavapipe (a
 # software Vulkan driver, installed below) and Windows uses WARP, the software
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["windows-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -64,6 +65,7 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers libsdl3-0
 
       - name: Links and images in the docs
+        if: runner.os == 'Windows'
         run: python tools/check_links.py
 
       - name: Format
@@ -119,8 +121,7 @@ jobs:
 
   cross-os:
     name: same hashes on every OS
-    # Until there is a second OS again.
-    if: false
+    if: github.event_name != 'push'
     needs: test
     runs-on: ubuntu-latest
     steps:

@@ -2,8 +2,7 @@
 # checks that it reaches the same state as on the desktop. It is separate
 # from CI because it takes long and only few changes can break it.
 #
-# Android is paused, so this only starts by hand. It also needs a Noira for
-# Linux, which isn't in Noira's releases for now.
+# Android is paused, so this only starts by hand.
 name: Android
 
 on:

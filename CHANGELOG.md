@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.228
+
+- Linux on Intel and AMD processors is supported again. Each release has a `noir-linux`, which needs glibc 2.35 or later. GitHub tests it without a window for pull requests, once a week and before a release. Pushes are still tested on Windows only, so they stay fast.
+- Games use Noira 0.2.22, which has a file for Linux too.
+- `noir exam` compares state hashes between Windows and Linux only, and has no item for Macs while they are paused.
+
 ## v0.0.227
 
 - `noir fix` also converts libraries that only work in games, because they have a `component` or a function that doesn't say its types. Before, neither `noir fix` nor `noira fix` took them. Libraries that programs can use too are still for `noira fix`.

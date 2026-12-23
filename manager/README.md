@@ -2,7 +2,7 @@
 
 `noir projects` opens a window with your NoirEngine games. It lists them with a picture, a folder and a date, and it can search, make, import, run and remove them. Removing takes a game off the list and leaves its files alone.
 
-It is written in [Noira](https://github.com/Noiraverse/Noira) with [Noice](https://github.com/Noiraverse/Noice), and works on Windows. Linux and Macs are paused: the code for them is here, but nobody tests it. The first time, `noir projects` builds it. After that it opens without internet.
+It is written in [Noira](https://github.com/Noiraverse/Noira) with [Noice](https://github.com/Noiraverse/Noice), and works on Windows and Linux. On Linux, only its tests without a window run so far. Macs are paused: the code for them is here, but nobody tests it. The first time, `noir projects` builds it. After that it opens without internet.
 
 It draws with [SDL 3.4.22](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22), which `noir projects` downloads on Windows and Macs. SDL has no ready file for Linux, so install version 3.4 or later from your system there. On Ubuntu 26.04, that is `sudo apt install libsdl3-0`.
 

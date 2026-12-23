@@ -953,7 +953,6 @@ pub fn platform(_: &Ctx, id: &str) -> Outcome {
     } else {
         let job = match want {
             "linux" => "test (ubuntu-latest)",
-            "macos" => "test (macos-latest)",
             _ => "test (windows-latest)",
         };
         ci_job(job)
@@ -961,7 +960,7 @@ pub fn platform(_: &Ctx, id: &str) -> Outcome {
 }
 
 /// Passes when CI's job that compares the sample and physics hashes from
-/// Windows, Linux and macOS passed for this commit.
+/// Windows and Linux passed for this commit.
 pub fn cross_os(_: &Ctx, _: &str) -> Outcome {
     ci_job("same hashes on every OS")
 }

@@ -8,7 +8,7 @@ An open-source, AI-first Rust game engine for 2D and 3D games. It has no editor:
 
 | Exam score | Games | Platforms |
 |---|---|---|
-| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows on x64, and the web for games; Linux, Macs, ARM and Android are paused |
+| **[95 / 97](docs/exam.md)** at v0.0.144 | 11 playable, 8 in 2D and 3 in 3D | Windows and Linux on x64, and the web for games; Macs, ARM and Android are paused |
 
 Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The exam's [full scorecard](docs/guide.md#the-exam) shows what passes in each area.
 
@@ -135,9 +135,11 @@ A game is a folder: a text `main.scene` plus, if it needs rules of its own, a `m
 
 Download `noir` from the [latest release](https://github.com/Noiraverse/NoirEngine/releases/latest). It is one file, and you don't need Rust.
 
-Only Windows on x64 is supported for now: get `noir.exe`. Linux, Macs, ARM and Android are paused. Their code is still in the repository, but NoirEngine may not work there, even if a release has a file for Linux.
+Windows and Linux on x64 are supported for now: get `noir.exe` or `noir-linux`. Macs, ARM and Android are paused. Their code is still in the repository, but NoirEngine may not work there.
 
-Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir`:
+On Linux you need glibc 2.35 or later, which Ubuntu 22.04 has, and the libraries `libasound2` and `libudev1`, which most desktops have. Rename the file to `noir` and mark it as a program with `chmod +x noir`. GitHub tests Linux without a window, and nobody has heard sound there yet.
+
+Then make a game with its rules in [Noira](docs/noira.md) and play it. In a terminal in the folder with the file, write `.\noir.exe` instead of `noir`, or `./noir` on Linux:
 
 ```sh
 noir new mygame --noira      # a folder with main.scene and main.na
@@ -147,7 +149,7 @@ noir export mygame --web     # mygame/dist-web, for any web host
 noir projects                # a window with all your games
 ```
 
-The first time, `noir` downloads Noira's compiler, about 1.8 MB. After that you can play without internet.
+The first time, `noir` downloads Noira's compiler, about 2 MB. After that you can play without internet.
 
 A scene is plain text that a person or an agent can read, write and diff:
 
@@ -164,7 +166,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 ### Build it from source
 
-You need this for games with Rust code of their own and to change the engine. Install Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, which is paused, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
+You need this for games with Rust code of their own and to change the engine. Install Git and a recent stable [Rust toolchain](https://rustup.rs). On Windows, Rust also needs the Visual Studio C++ build tools, which its installer offers to set up. On Linux, install a C compiler and the sound and gamepad libraries first, or the build fails; the first line below does it on Debian or Ubuntu. On a machine without sound or gamepads, such as a server, only `build-essential` is needed if you add `--no-default-features` to `cargo install`.
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev   # Debian or Ubuntu only

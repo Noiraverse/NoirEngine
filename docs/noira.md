@@ -10,7 +10,7 @@ All eleven sample games are in `examples/`, from `examples/pong` to the 3D shoot
 
 `noir new mygame --noira` makes a folder with both files to start from, and `noir run --scene mygame` plays it.
 
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 1.8 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows. If you use both, each version is downloaded once. On other systems, which are paused, there is nothing to download: set the environment variable `NOIRA_COMPILER` to the path of a Noira that you built.
+The first time you run a game in Noira, `noir` downloads Noira's compiler, about 2 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows. If you use both, each version is downloaded once. On other systems, which are paused, there is nothing to download: set the environment variable `NOIRA_COMPILER` to the path of a Noira that you built.
 
 If the game's folder has a `noi.txt`, its line `noira VERSION` has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
 

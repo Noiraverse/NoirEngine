@@ -25,7 +25,7 @@ Run it as a release build. Speed items fail in a debug build, and their reason s
 - **scenes**: load, save and load again must give the same world and the same text. Planned: scene includes and mid-game save and load.
 - **agent**: what an AI agent needs to build games without an editor. `noir mcp` must complete the MCP handshake and list its tools. Three items track what a game costs an agent to build: every finished game under 200 non-blank lines of its own Rust, `docs/api.md` under 16 KB, and a rebuild under 10 s after a code change. [agent-cost.md](agent-cost.md) records each game's numbers. Planned: golden images for every exam game and a docs-coverage check.
 - **stability**: 20,000 randomly mutated scene and replay files must produce errors, never a panic. Planned: a one-hour soak run (run separately, too long for every exam) and recovery from GPU loss.
-- **platform**: the item for the operating system the exam runs on passes. Linux and macOS pass when the exam runs there, or when CI passed that OS for the commit that's checked out. CI runs them without a window, so the windowed and GPU checks run only on Windows. Web and Android need their builds. Export needs a packaging command.
+- **platform**: the item for the operating system the exam runs on passes. Linux passes when the exam runs there, or when CI passed it for the commit that's checked out. CI only tests Linux for pull requests, once a week and when someone starts it by hand. Macs are paused, so they have no item for now. CI runs Linux without a window, so the windowed and GPU checks run only on Windows. Web and Android need their builds. Export needs a packaging command.
 - **games**: each game is a crate in `games/<name>`, started with `noir new` and played through the control channel or MCP, the way an agent would build it. The exam builds it, plays its `exam.replay` headless, and passes when the replay's checkpoints match and every line of `exam.goal` is in the final state. Golden screenshots come next. The 2D list follows the 20 Games Challenge. The 3D games come after the 3D renderer.
 - **prod**: what people need before they bet a project on the engine: a stability policy and semver from 1.0, a changelog, a runnable example per feature, and docs that work as written. An agent reads the docs in the repository, so the exam checks their examples rather than a published site.
 
@@ -43,7 +43,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 | `core.screenshot` | Headless screenshots, same pixels for the same state | pass |
 | `core.hot_reload` | Scene edits reload live; a broken edit keeps the old scene and says why | pass (an edit to the scene and an edit to a prefab it includes each reload it; a broken edit keeps the old scene and names line 3) |
 | `core.errors` | Bad scene and replay files get errors that name the line and the fix | pass (and scenes that name a file outside their folder, through `..`, an absolute path, an include or a glTF buffer, are refused) |
-| `core.cross_os` | CI's sample and physics hashes match on Windows, Linux and macOS for this commit | pass |
+| `core.cross_os` | CI's sample and physics hashes match on Windows and Linux for this commit | pass |
 | `core.ecs_fuzz` | 100,000 random spawn/insert/remove/despawn steps match a simple reference model | pass (100,000 random operations, many on stale handles and reused slots, agree with a plain map at every step and in 100 full comparisons) |
 
 #### bench
@@ -186,7 +186,6 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `platform.windows` | `noir run` and the exam work on Windows | pass (scenes with a `window` line open a titled 640x360 window without vsync, and a fullscreen one) |
 | `platform.linux` | `noir run` and the exam work on Linux | pass |
-| `platform.macos` | `noir run` and the exam work on macOS | pass |
 | `platform.web` | Games build for the web and run in a browser | pass (`tools/build-web.sh` builds the player for the sample, `noir export --web` builds each of the 11 exam games with its own code, and headless Edge or Chrome plays all 12; their frame-120 state hashes match native runs) |
 | `platform.android` | Games build an APK that runs on a device | pass (all 11 exam games' APKs, about 12 MB each, reach their native frame 120 hashes on the Android 37 emulator; the check uses only an emulator, never a connected phone, runs with `NOIR_ANDROID=1`, and other runs report the kept result while it's at most 50 commits old) |
 | `platform.export` | `noir export` packages a game for each platform | pass (the first exam game exports for the desktop and runs, its web export plays in Edge with no URL parameters and matches the native hash, and the Android exports are the ones `platform.android` ran) |

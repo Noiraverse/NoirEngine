@@ -551,9 +551,9 @@ fn items() -> Vec<Item> {
             run: planned,
         });
     }
-    // Linux and macOS pass when the exam runs there, or when CI passed them for this commit.
+    // Linux passes when the exam runs there, or when CI passed it for this commit.
     for item in &mut v {
-        if ["platform.linux", "platform.macos"].contains(&item.id) {
+        if item.id == "platform.linux" {
             item.run = checks::platform;
             item.planned = None;
         }

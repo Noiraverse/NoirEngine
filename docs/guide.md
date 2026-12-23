@@ -185,7 +185,7 @@ Each exam game keeps screenshots of its first, middle and last replay frame in i
 
 | Category | Score | What's in it |
 |---|---|---|
-| core | 8/8 | determinism, replay, control channel, screenshots, live reload, error messages, ECS model test, and matching hashes on Windows, Linux and macOS in CI |
+| core | 8/8 | determinism, replay, control channel, screenshots, live reload, error messages, ECS model test, and matching hashes on Windows and Linux in CI |
 | bench | 12/12 | 100,000 moving entities (0.28 ms a frame), 10,000 sprites over 8 images in one draw call, 20,000 text glyphs (1.7 ms a frame), 2,000 physics boxes (3.1 ms a step), flat memory over 10,000 spawn and despawn cycles, a clean release build of a game (115 s), 100,000 particles (6.4 ms a frame), frame time (p99 2.3 ms with 10,000 sprites), startup (18 ms), binary size (16.3 MB), export (0.6 s, 16.3 MB), a game window's first frame (about 0.51 s) |
 | speed | 1/1 | sprite stress: 32,000 to 128,000 sprites at 60 fps on an RTX 4070 Ti SUPER, depending on the run |
 | text | 1/1 | the built-in pixel font, checked pixel for pixel |

@@ -1,2 +1,3 @@
-noira 0.2.5
-  windows bf19b601a7bb7340e6989b0b4a05d53e1e674fa1c3d3e2fbdaac6e2fa9cf72fd
+noira 0.2.22
+  windows 4ae02e4a94d7b5a033d420936bab2a3a8301a224f5b398f0dabb663b62bb28de
+  linux ab520caa59dc52901b3106b76a845fdcb9e1989fa17b864beff6d080d17d0ee0

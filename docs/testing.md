@@ -28,7 +28,7 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-[Noira's own compiler](https://github.com/Noiraverse/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in Noi's folder, `%LOCALAPPDATA%\noi`. `crates/noir_rules/noira.txt` names that version and the SHA-256 of its file for Windows. To try another one, 0.2.5 or later, set the environment variable `NOIRA_COMPILER` to its path.
+[Noira's own compiler](https://github.com/Noiraverse/Noira) turns a game's rules into a library with machine code, and `noir` loads that. NoirEngine downloads the one version it was tested with, checks that it is exactly that file, and keeps it in Noi's folder, `%LOCALAPPDATA%\noi` or `~/.noi`. `crates/noir_rules/noira.txt` names that version and the SHA-256 of its files for Windows and Linux. To try another one, set the environment variable `NOIRA_COMPILER` to its path.
 
 For games, NoirEngine only has the compiler build programs. What reads a game's rules, checks them and writes a program that plays them is `noirengine`, the framework for games. It is written in Noira too and is in `crates/noir_rules/rules`. `noir` carries those files. The first time it needs them, it has the compiler build them, which takes about half a second, and keeps the result next to the compiler as `noir-rules-...`. It builds a new one after every change to them. They still begin with `noira 1`, because the parts of the compiler that they are built with do. Add a new file there to the list in `crates/noir_rules/src/tool.rs` too.
 

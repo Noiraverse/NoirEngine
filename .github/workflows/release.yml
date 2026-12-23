@@ -61,11 +61,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux is paused. It needs an older one, because a program needs the C
-        # library of the system it was built on or a newer one.
+        # An older Linux, because a program needs the C library of the system
+        # it was built on or a newer one. ARM processors are paused.
         include:
           - { file: noir.exe, os: windows-latest }
-          # - { file: noir-linux, os: ubuntu-22.04 }
+          - { file: noir-linux, os: ubuntu-22.04 }
           # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -123,7 +123,7 @@ jobs:
       matrix:
         include:
           - { file: noir.exe, os: windows-latest }
-          # - { file: noir-linux, os: ubuntu-22.04 }
+          - { file: noir-linux, os: ubuntu-22.04 }
           # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -231,6 +231,7 @@ jobs:
           version=$(./noir.exe --version | cut -d ' ' -f 2 | tr -d '\r')
           echo "noirengine $version" > noirengine.txt
           echo "  windows $(sha256sum noir.exe | cut -d ' ' -f 1)" >> noirengine.txt
+          echo "  linux $(sha256sum noir-linux | cut -d ' ' -f 1)" >> noirengine.txt
           cat noirengine.txt noira.txt
           echo "commit $GITHUB_SHA"
 

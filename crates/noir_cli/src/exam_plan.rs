@@ -6,7 +6,7 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
     // Core
     (
         "core.cross_os",
-        "CI's sample and physics hashes match on Windows, Linux and macOS for this commit",
+        "CI's sample and physics hashes match on Windows and Linux for this commit",
         "a CI job per platform that runs `noir exam --only core.determinism` and `physics.determinism`",
     ),
     // Benchmarks
@@ -24,11 +24,6 @@ pub const PLANNED: &[(&str, &str, &str)] = &[
         "platform.linux",
         "`noir run` and the exam work on Linux",
         "a Linux run of the exam (WSL or CI)",
-    ),
-    (
-        "platform.macos",
-        "`noir run` and the exam work on macOS",
-        "a Mac to build and test on",
     ),
     // 3D games
     // Production
