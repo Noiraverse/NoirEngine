@@ -275,8 +275,8 @@ pub(crate) struct Library {
     /// Its file. The folder is the library's own and goes away with it.
     #[cfg(not(target_arch = "wasm32"))]
     path: PathBuf,
-    /// What messages call the game's file.
-    file: String,
+    /// What messages call the game's files, in the order that Noira read them.
+    files: Vec<String>,
     calls: [system::Call; 3],
     /// Which events have rules.
     events: [bool; 3],
@@ -417,7 +417,7 @@ fn understood(about: &str) -> Result<(), String> {
                 "`{component}.{field}` is of the type `{kind}` there"
             )),
             ["component" | "name" | "event", _] | ["exact", _, _, _] => None,
-            ["action", ..] | ["any", "action"] => None,
+            ["action", ..] | ["any", "action"] | ["file", ..] => None,
             _ => Some(format!("they say `{line}`")),
         };
         if let Some(unknown) = unknown {
@@ -427,6 +427,14 @@ fn understood(about: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Where a line of the rules is. Noira counts the lines of the second file
+/// from 1,000,000 on, those of the third from 2,000,000, and so on.
+fn place(files: &[String], line: u64, col: u64) -> String {
+    const STEP: u64 = 1_000_000;
+    let file = files.get((line / STEP) as usize).unwrap_or(&files[0]);
+    format!("{file}:{}:{col}", line % STEP)
 }
 
 impl Drop for Library {
@@ -498,6 +506,12 @@ impl Library {
                 Some(list as usize as *mut List)
             })
         };
+        // It only names them when there are several.
+        let named = about.lines().filter_map(|l| l.strip_prefix("file "));
+        let mut files: Vec<String> = named.map(String::from).collect();
+        if files.is_empty() {
+            files.push(file.into());
+        }
         let fixed = std::array::from_fn(|_| lists.next().unwrap());
         let mut events = [false; 3];
         let (mut parts, mut fields, mut names) = (Vec::<Shared>::new(), vec![], vec![]);
@@ -543,6 +557,7 @@ impl Library {
                         .position(|e| *e == words[1])
                         .unwrap()] = true
                 }
+                "file" => {}
                 "action" => actions.push(line["action ".len()..].to_string()),
                 // A rule works out which action it asks for, so this could be anything.
                 "any" => {
@@ -622,7 +637,7 @@ impl Library {
             handle,
             #[cfg(not(target_arch = "wasm32"))]
             path: path.into(),
-            file: file.into(),
+            files,
             calls,
             events,
             table,
@@ -1058,7 +1073,7 @@ impl Library {
             let (line, col) = change.place;
             change
                 .make(&mut aside, e)
-                .map_err(|m| format!("{}:{line}:{col}: {m}", self.file))?;
+                .map_err(|m| format!("{}: {m}", place(&self.files, line, col)))?;
         }
         Ok(())
     }

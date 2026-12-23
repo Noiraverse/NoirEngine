@@ -10,7 +10,7 @@ use noir_core::scene::{ClearColor, Registry, SceneGravity, ViewSize};
 
 use crate::library::Library;
 use crate::reload::{self, Start};
-use crate::{Event, FILE, compiler, module, packed};
+use crate::{Event, FILE, Source, compiler, module, packed};
 
 /// The rules a world plays by.
 struct Program {
@@ -25,11 +25,10 @@ struct Program {
     quit_on_error: bool,
 }
 
-/// Adds the components that the rules in `source`, the text of `file`,
-/// declare to `registry`.
-pub fn declare(file: &str, source: &str, registry: &mut Registry) -> Result<(), String> {
-    let declared = compiler::declared(&compiler::path()?, file, source)?;
-    packed::add_declared(file, &declared, registry)
+/// Adds the components that the rules in `source` declare to `registry`.
+pub fn declare(source: &Source, registry: &mut Registry) -> Result<(), String> {
+    let declared = compiler::declared(&compiler::path()?, source)?;
+    packed::add_declared(source.name(), &declared, registry)
 }
 
 /// The engine's components as Noira declares its own, one a line.
@@ -108,8 +107,13 @@ pub fn built(world: &World, to: BuiltFor) -> Result<(String, Vec<(String, Vec<u8
         files.push((arch, bytes));
     }
     let systems: Vec<_> = files.iter().map(|(arch, _)| *arch).collect();
-    let texts = compiler::texts(&p.parts.source);
-    let body = module::built(&p.parts.file, &texts, &systems, to == BuiltFor::Android);
+    let texts = p.parts.source.texts();
+    let body = module::built(
+        p.parts.source.name(),
+        &texts,
+        &systems,
+        to == BuiltFor::Android,
+    );
     let files = files.into_iter();
     let files = files.map(|(arch, bytes)| match (to, arch) {
         (BuiltFor::Android, "aarch64") => {
@@ -133,40 +137,38 @@ pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
             .map_err(|e| format!("cannot read `{}`: {e}.", p.library.path().display()))?,
         BuiltFor::Android => unreachable!("an Android game is built with its rules in it"),
     };
-    let (file, source) = (&p.parts.file, &p.parts.source);
-    let declared = compiler::declared(&p.compiler, file, source)?;
+    let source = &p.parts.source;
+    let declared = compiler::declared(&p.compiler, source)?;
     Ok(packed::pack(
-        file,
+        source.name(),
         &declared,
-        &compiler::texts(source),
+        &source.texts(),
         &library,
     ))
 }
 
-/// Checks the rules in `source`, the text of `file`, against `world`, a scene
+/// Checks the rules in `source` against `world`, a scene
 /// just loaded with `registry`, and makes it play by them. `others` are worlds
 /// of the game's other scenes, its levels and prefabs. The error lists every
 /// mistake with its file, line and column.
 pub fn install(
-    file: &str,
-    source: &str,
+    source: &Source,
     registry: Registry,
     world: &mut World,
     others: &[World],
 ) -> Result<(), String> {
     let others: Vec<_> = others.iter().flat_map(|w| things(&registry, w)).collect();
     let parts = compiler::Parts {
-        file: file.into(),
-        source: source.into(),
+        source: source.clone(),
         engine: format!("noira 1\n{}", engine_components(&registry)),
         scene: compiler::scene(&things(&registry, world), true),
         others: compiler::scene(&others, false),
     };
     let compiler = compiler::path()?;
     let made = compiler::build(&compiler, &parts)?;
-    let texts = compiler::texts(source);
+    let texts = source.texts();
     world.insert_resource(Program {
-        library: Library::open(&made, file, &texts, &registry, world, false)?,
+        library: Library::open(&made, source.name(), &texts, &registry, world, false)?,
         compiler,
         parts,
         start: Start::of(&registry, world),

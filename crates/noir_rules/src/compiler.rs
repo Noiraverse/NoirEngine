@@ -9,6 +9,8 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::Source;
+
 /// Something in a scene: its id and the names of its components.
 pub(crate) struct Thing {
     pub(crate) id: String,
@@ -26,9 +28,7 @@ pub(crate) fn path() -> Result<PathBuf, String> {
 /// What a library is made from.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Parts {
-    /// What messages call the file with the rules.
-    pub(crate) file: String,
-    pub(crate) source: String,
+    pub(crate) source: Source,
     /// The engine's components, as Noira declares its own.
     pub(crate) engine: String,
     /// What is in the scene next to the rules, and in the game's others.
@@ -81,13 +81,6 @@ pub(crate) fn unpack(bytes: &[u8]) -> Result<PathBuf, String> {
     Ok(library)
 }
 
-/// The texts in the rules. A rule can work out which action it asks for, and
-/// that is always one of these.
-pub(crate) fn texts(source: &str) -> Vec<String> {
-    let texts = source.split('"').skip(1).step_by(2);
-    texts.map(String::from).collect()
-}
-
 /// Builds the library in a folder of its own.
 pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
     // A game is often loaded twice in a row from the same files.
@@ -116,43 +109,37 @@ pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
     made
 }
 
-/// The components that the rules in `source`, the text of `file`, declare, as
-/// `noira components` prints them.
-pub(crate) fn declared(compiler: &Path, file: &str, source: &str) -> Result<String, String> {
+/// The components that the rules in `source` declare, as `noira components`
+/// prints them.
+pub(crate) fn declared(compiler: &Path, source: &Source) -> Result<String, String> {
     // Loading a game asks several times.
-    type Last = (PathBuf, String, String, String);
+    type Last = (PathBuf, Source, String);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
     let known = LAST.lock().ok().and_then(|last| {
-        let (by, of, from, said) = last.as_ref()?;
-        (by == compiler && of == file && from == source).then(|| said.clone())
+        let (by, from, said) = last.as_ref()?;
+        (by == compiler && from == source).then(|| said.clone())
     });
     match known {
         Some(said) => Ok(said),
         None => {
             let library = new_file()?;
             let folder = library.parent().expect("it has one");
-            let said = ask_declared(compiler, folder, file, source);
+            let said = ask_declared(compiler, folder, source);
             let _ = std::fs::remove_dir_all(folder);
             let said = said?;
             if let Ok(mut last) = LAST.lock() {
-                *last = Some((compiler.into(), file.into(), source.into(), said.clone()));
+                *last = Some((compiler.into(), source.clone(), said.clone()));
             }
             Ok(said)
         }
     }
 }
 
-fn ask_declared(
-    compiler: &Path,
-    folder: &Path,
-    file: &str,
-    source: &str,
-) -> Result<String, String> {
-    std::fs::write(folder.join(file), source)
-        .map_err(|e| format!("cannot write `{}`: {e}.", folder.join(file).display()))?;
+fn ask_declared(compiler: &Path, folder: &Path, source: &Source) -> Result<String, String> {
+    source.write(folder)?;
     let done = Command::new(compiler)
         .current_dir(folder)
-        .args(["components", file])
+        .args(["components", source.name()])
         .output()
         .map_err(|e| cannot_run(compiler, &e))?;
     match done.status.code() {
@@ -189,8 +176,8 @@ fn make(
     library: &Path,
     system: Option<&str>,
 ) -> Result<(), String> {
+    parts.source.write(folder)?;
     let files = [
-        (parts.file.as_str(), &parts.source),
         ("main.scene", &parts.scene),
         ("engine.txt", &parts.engine),
         ("others.scene", &parts.others),
@@ -201,7 +188,7 @@ fn make(
     }
     let done = Command::new(compiler)
         .current_dir(folder)
-        .args(["build", &parts.file, "--library"])
+        .args(["build", parts.source.name(), "--library"])
         .args(system.iter().flat_map(|s| ["--for", s]))
         .args(["--engine", "engine.txt", "--scenes", "others.scene"])
         .arg("--out")

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.211
+
+- A game in Noira can have several files and use libraries, as Noira allows since 0.1.35. `use patrol` finds `patrol.na` in the same folder or in `libraries`. `noir run` reloads when any of them changes, also while one is missing or has a mistake, and a mistake names its own file. This needs a newer Noira than the 0.1.24 that NoirEngine downloads, so set `NOIRA_COMPILER` to one until NoirEngine moves to it.
+- An export leaves out the folder `build`, where `noira run` keeps its files.
+- Fixed the exam building web and desktop exports with Cargo when it could use the ready-made programs. `noir export` never had this problem.
+
 ## v0.0.210
 
 - `noir export --web` needs no Rust either for games whose rules are all in Noira, when `noir` is from a release. The first time, it downloads the player for web pages, about 15 MB, from the same release and checks its SHA-256. After that an export takes about a second. All eleven sample games play in Chromium as on the desktop. A `noir` that you build yourself still builds the player with Cargo.

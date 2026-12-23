@@ -281,7 +281,10 @@ static GAME: OnceLock<GameDef> = OnceLock::new();
 
 /// The running game's additions; empty for the plain `noir` tool.
 pub(crate) fn game_def() -> &'static GameDef {
-    GAME.get_or_init(GameDef::default)
+    // Not in GAME, which tells this program from a game's own.
+    static NONE: OnceLock<GameDef> = OnceLock::new();
+    GAME.get()
+        .unwrap_or_else(|| NONE.get_or_init(GameDef::default))
 }
 
 impl GameDef {
@@ -1875,6 +1878,7 @@ fn not_shipped(name: &str) -> bool {
     matches!(
         name,
         "target"
+            | "build"
             | "src"
             | "golden"
             | "Cargo.toml"

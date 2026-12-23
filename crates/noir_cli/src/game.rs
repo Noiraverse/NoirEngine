@@ -175,9 +175,10 @@ fn read_scene_tried(
             let names = noir_rules::names().map(|f| dir.join(f));
             included.borrow_mut().extend(names);
             noir_rules::same_noira(dir)?;
-            let text = std::fs::read_to_string(file)
-                .map_err(|e| format!("cannot read `{}`: {e}.", file.display()))?;
-            Some((name(file), text))
+            let mut looked = Vec::new();
+            let rules = noir_rules::Source::read(dir, &name(file), &mut looked);
+            included.borrow_mut().extend(looked);
+            Some(rules?)
         }
         None => None,
     };
@@ -195,8 +196,8 @@ fn read_scene_tried(
     let registry = || -> Result<Registry, String> {
         let mut r = registry();
         noir_core::rules::declare(&mut r)?;
-        if let Some((file, rules)) = &rules {
-            noir_rules::declare(file, rules, &mut r)?;
+        if let Some(rules) = &rules {
+            noir_rules::declare(rules, &mut r)?;
         }
         Ok(r)
     };
@@ -246,9 +247,9 @@ fn read_scene_tried(
             .check(move |w| check_files(w, &root))
             .actions(s.binds.iter().map(|(a, _)| a.clone()).collect()),
     );
-    if let Some((file, rules)) = &rules {
+    if let Some(rules) = &rules {
         let others = other_scenes(dir, &path, &registry()?);
-        noir_rules::install(file, rules, registry()?, &mut s.world, &others)?;
+        noir_rules::install(rules, registry()?, &mut s.world, &others)?;
     }
     noir_core::rules::open(&mut s.world)?;
     let mut files = included.into_inner().clone();
@@ -1731,7 +1732,12 @@ mod tests {
 
     /// Saves `rules` with a modified time that differs from the last one.
     fn save_rules(dir: &Path, rules: &str, second: u64) {
-        let file = dir.join("main.na");
+        save_file(dir, "main.na", rules, second);
+    }
+
+    fn save_file(dir: &Path, name: &str, rules: &str, second: u64) {
+        let file = dir.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, format!("noira 1\n{rules}")).unwrap();
         let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + second);
         let f = std::fs::File::options().write(true).open(&file).unwrap();
