@@ -1,0 +1,53 @@
+noir-replay 1
+seed 0
+frames 522
+checkpoint_every 60
+input 0 right
+input 26 jump
+input 30 jump:up
+input 36 right:up
+input 38 jump
+input 42 jump:up
+input 60 right
+input 74 jump
+input 78 jump:up
+input 134 jump
+input 138 jump:up
+input 146 jump
+input 150 jump:up
+input 156 right:up
+input 158 jump
+input 162 jump:up
+input 168 right
+input 182 jump
+input 186 jump:up
+input 194 jump
+input 198 jump:up
+input 206 jump
+input 210 jump:up
+input 218 jump
+input 222 jump:up
+input 254 jump
+input 258 jump:up
+input 264 right:up
+input 300 left
+input 314 jump
+input 318 jump:up
+input 350 jump
+input 354 jump:up
+input 362 jump
+input 366 jump:up
+input 398 jump
+input 402 jump:up
+input 422 jump
+input 426 jump:up
+input 458 jump
+input 462 jump:up
+checkpoint 60 39dcd115107b464a
+checkpoint 120 526b809cebbbc01a
+checkpoint 180 bc052062cd81f1c6
+checkpoint 240 4de1b03d54acf937
+checkpoint 300 db7a9f60f7e12bb9
+checkpoint 360 9ef1eb017a66be27
+checkpoint 420 d6832c0a2e99e852
+checkpoint 480 c1e2096a0a3b2caa

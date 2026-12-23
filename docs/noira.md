@@ -153,6 +153,31 @@ on tick
 
 `friction=0` keeps the hero from sticking to walls. `fixed_rotation=true` keeps it upright.
 
+### What touches what
+
+Give a thing with a `Body` and a `Collider` the component `Touches`, and rules can ask what it touches:
+
+```
+component Coin
+
+on tick
+  if pressed("jump") and hero.Touches.below
+    hero.vy = -250
+  for coin in all Coin
+    if coin.Touches.thing == hero
+      add(score, 1)
+      destroy(coin)
+```
+
+- `below`, `above`, `left` and `right` say whether something solid is on that side.
+- `thing` is what it touches, and empty when that is nothing. To use its fields, ask first: `if coin.Touches.thing`.
+- `started` and `ended` are true in the one frame where a touch begins or ends, and `count` is how many things it touches.
+- Put `Touches` on each coin or enemy and not only on the hero, because `thing` holds just one.
+- A coin has a `Body kind=fixed` and `sensor=true` in its `Collider`, so nothing bumps into it.
+- `on tick` sees what the frame before ended with, and `on late` sees this frame.
+
+`examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
+
 ## Check without playing
 
 ```sh
@@ -227,4 +252,4 @@ Two things differ from `noir run`:
 
 - `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
-- Rules can't switch levels, spawn prefabs, read contacts, or use the mouse and sticks.
+- Rules can't switch levels, spawn prefabs, or use the mouse and sticks.

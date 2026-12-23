@@ -16,6 +16,7 @@ use noir_core::scene::{ByName, Registry, find};
 use noir_core::storage::Rows;
 use noir_core::{Amount, Component, Entity, Rng, Slots, World};
 use noir_physics::arcade::{Again, Clamp, Counter};
+use noir_physics::touches::Touches;
 
 use crate::{Event, system};
 
@@ -1071,8 +1072,17 @@ impl Library {
                     e
                 });
             let (line, col) = change.place;
-            change
-                .make(&mut aside, e)
+            let with = |name: &str| {
+                let same = |c: &Change| c.new.is_some() && c.thing == change.thing;
+                changes.iter().any(|c| same(c) && c.component == name)
+            };
+            let missing = match change.component == Touches::NAME && change.new.is_some() {
+                true => noir_physics::touches::missing(with),
+                false => None,
+            };
+            missing
+                .map_or(Ok(()), |m| Err(m.to_string()))
+                .and_then(|()| change.make(&mut aside, e))
                 .map_err(|m| format!("{}: {m}", place(&self.files, line, col)))?;
         }
         Ok(())

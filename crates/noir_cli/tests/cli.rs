@@ -506,6 +506,34 @@ fn scenes_with_bodies_fall_under_physics() {
     assert!((y - 165.0).abs() < 1.0, "crate rests at y={y}");
 }
 
+/// A whole round of `examples/coins`: every coin, and a jump on the slime. Windows and Linux both
+/// have to get the same.
+#[test]
+fn coins_plays_as_recorded() {
+    let dir = temp_dir("coins");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let (game, played) = (
+        format!("{root}/examples/coins"),
+        format!("{root}/crates/noir_cli/tests/coins.replay"),
+    );
+    let out = noir(
+        &dir,
+        &[
+            "run",
+            "--headless",
+            "--scene",
+            &game,
+            "--replay",
+            &played,
+            "--dump",
+        ],
+    );
+    let dump = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{dump}");
+    assert!(dump.contains("COINS 4"), "{dump}");
+    assert!(!dump.contains("\"slime\""), "{dump}");
+}
+
 #[test]
 fn exam_only_with_a_typo_fails() {
     // TOOLS-9: an --only prefix that matches nothing used to run nothing and exit 0.

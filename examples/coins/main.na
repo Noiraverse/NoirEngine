@@ -1,0 +1,31 @@
+component Hero speed=70 jump=250 start_x=30 start_y=160
+component Slime speed=30
+component Coin
+
+on tick
+  hero.vx = 0
+  if held("left")
+    hero.vx = -hero.speed
+  if held("right")
+    hero.vx = hero.speed
+  # Only from the ground, not in the air.
+  if pressed("jump") and hero.Touches.below
+    hero.vy = -hero.jump
+
+  for coin in all Coin
+    if coin.Touches.thing == hero
+      add(score, 1)
+      destroy(coin)
+
+  for enemy in all Slime
+    if enemy.Touches.left
+      enemy.vx = enemy.speed
+    if enemy.Touches.right
+      enemy.vx = -enemy.speed
+    if enemy.Touches.thing == hero
+      if enemy.Touches.above
+        hero.vy = -hero.jump / 2
+        destroy(enemy)
+      else
+        hero.x = hero.start_x
+        hero.y = hero.start_y

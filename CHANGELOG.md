@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.231
+
+- Rules can see what touches what. Add `Touches` to a thing with a `Body` and a `Collider`, and `coin.Touches.thing == hero` says who touches it. `below`, `above`, `left` and `right` say where something solid is, so a hero can jump only from the ground. It works in 2D and 3D, and with tilemaps.
+- A `Touches` on a thing without a `Body` or `Collider` is a mistake with a clear message, both in a scene and in a `spawn`.
+- The new example `examples/coins` is a small platformer in Noira: tiles to stand on, coins, and an enemy to jump on.
+
 ## v0.0.230
 
 - Physics objects land on tilemaps. Give a `Tilemap` with `solid` characters a `Body kind=fixed`, and bodies stand on those tiles, roll over them and stop at them. Before, they fell through. Nothing catches on the edges between tiles. When a tile goes away during play, what stood on it falls.

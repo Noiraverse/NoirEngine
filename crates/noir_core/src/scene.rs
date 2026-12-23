@@ -301,6 +301,33 @@ impl FieldValue for String {
     }
 }
 
+/// Another thing, or none. Only the engine fills these in, and a save keeps them.
+impl FieldValue for Option<Entity> {
+    fn data(&self) -> FieldData {
+        FieldData::Target(*self)
+    }
+    fn from_data(data: &FieldData) -> Option<Self> {
+        match data {
+            FieldData::Target(v) => Some(*v),
+            _ => None,
+        }
+    }
+    fn read(f: &mut Fields, key: &str, default: Self) -> Result<Self, String> {
+        match f.take(key) {
+            None => Ok(default),
+            Some("") => Ok(None),
+            Some(v) => fields::read_slot(v)
+                .map(Some)
+                .ok_or(format!("the engine fills in `{key}`, so leave it out.")),
+        }
+    }
+    fn write(&self) -> String {
+        self.map_or(String::new(), |e| {
+            format!("@{}.{}", e.index(), e.generation())
+        })
+    }
+}
+
 /// Lets a `scene_component!` default be written as a plain literal.
 pub trait IntoField<T> {
     /// Converts the literal.
@@ -355,7 +382,8 @@ macro_rules! typed_fields {
 }
 
 /// Declares a component that scene files can use, with a default for each
-/// field. Field types: `f32`, `u32`, `bool`, `String`, [`Amount`](crate::Amount).
+/// field. Field types: `f32`, `u32`, `bool`, `String`, [`Amount`](crate::Amount),
+/// and `Option<Entity>` for a thing that the engine fills in.
 ///
 /// ```
 /// noir_core::scene_component! {

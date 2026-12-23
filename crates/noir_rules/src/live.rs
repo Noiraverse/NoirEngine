@@ -41,6 +41,7 @@ fn engine_components(registry: &Registry) -> String {
                 let text = t.replace('\\', "\\\\").replace('"', "\\\"");
                 format!(" {name}=\"{text}\"")
             }
+            FieldData::Target(_) => format!(" {name}:Body"),
             value => format!(" {name}={}", value.text()),
         };
         let fields: String = schema.iter().map(field).collect();

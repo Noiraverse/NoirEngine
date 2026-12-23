@@ -143,6 +143,27 @@ Tiles have no friction of their own to set. The lower of 0.5 and the object's `f
 
 Without physics, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
 
+## What touches what
+
+`Touches` on a thing with a `Body` and a `Collider` says what it touches, in 2D and 3D. A tilemap with a `Body` can have one too. The engine fills in every field after physics, so rules in Noira and in Rust only read them:
+
+```
+[coin]
+Position x=80 y=28
+Body kind=fixed
+Collider shape=ball r=3 sensor=true
+Touches
+```
+
+| Field | Meaning |
+|---|---|
+| `thing` | what it touches: the newest one that is still there, or nothing |
+| `count` | how many things it touches |
+| `started`, `ended` | whether a touch began or ended in this frame |
+| `below`, `above`, `left`, `right` | whether something solid is on that side of it. In 3D, `below` is toward the ground, and left and right go along `x` |
+
+Put `Touches` on the many, such as each coin or enemy, rather than on the player. `thing` holds only one, so a player who stands on the ground and touches two coins would miss one. A `sensor` counts for everything but the four sides. Two bodies only touch when one of them is dynamic or a sensor.
+
 ## Finding a way
 
 `Seek` walks an entity to another one, around solid tiles, by setting its `Velocity`. It needs no code:

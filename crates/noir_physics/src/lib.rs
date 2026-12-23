@@ -21,6 +21,7 @@ pub mod joints3d;
 pub mod query;
 pub mod space3d;
 pub mod tiles;
+pub mod touches;
 pub mod walker;
 
 use std::collections::BTreeMap;
@@ -618,6 +619,7 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register::<joints3d::Joint3d>()
         .register_link::<joints3d::Joint3d>(|j| &mut j.to)
         .register::<walker::Walker>()
+        .register::<touches::Touches>()
         .register_state("physics", save_state, load_state)
         .register_state("contacts", save_contacts, load_contacts)
         .register_state("physics3d", space3d::save_state, space3d::load_state);
@@ -830,6 +832,7 @@ pub fn scene_schedule_starting(
     s.add_system("physics", step);
     s.add_system("walk", walker::walk);
     s.add_system("physics3d", space3d::step);
+    s.add_system("touches", touches::touches);
     s.add_system("hit_sounds", hit_sounds);
     s.add_system("bounce", arcade::bounce);
     s.add_system("attach", noir_core::attach::attach);

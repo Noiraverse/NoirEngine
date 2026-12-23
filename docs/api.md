@@ -86,7 +86,7 @@ An entity needs `Position`, `Body` and `Collider` to take part, and leaves the s
 3. `seek` steers every [`Seek`](api-2d.md#finding-a-way), then `clamp` applies `Clamp` limits.
 4. `motion` moves entities that have a `Velocity` and no `Body`.
 5. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
-6. `hit_sounds` plays each new solid contact's `HitSound`.
+6. [`touches`](api-2d.md#what-touches-what) fills in each `Touches`, then `hit_sounds` plays each new solid contact's `HitSound`.
 7. `bounce` runs the arcade pieces below, then `attach` puts every [`Parent`](api-2d.md#attaching-entities)'s child in its place.
 8. The game's late systems, then `attach` again.
 
