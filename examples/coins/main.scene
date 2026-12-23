@@ -1,17 +1,20 @@
 noir-scene 1
 # Coins: collect every coin to get to the next level, and jump on the slimes
 # before they get you.
-# A/D or Left/Right walk, Space or W jumps.
-# Shows: a Tilemap that bodies stand on, Touches, Levels and Prefab.
+# A/D or Left/Right walk, Space or W jumps, M turns the sound off and on.
+# Shows: a Tilemap that bodies stand on, Touches, Levels, Prefab, Music and Volumes.
 window title=Coins
 view 320 184
 clear #151a2c
 bind left A Left
 bind right D Right
 bind jump Space W Up
+bind mute M
 
 [game]
 Levels
+Music sound=day volume=0.5
+Volumes
 Keep
 
 [score]

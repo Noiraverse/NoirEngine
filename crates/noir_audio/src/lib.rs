@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use noir_core::audio::{Bus, PlaySound};
+use noir_core::audio::{Bus, PlaySound, Wanted};
 
 /// Sample rate clips are stored at.
 pub const RATE: u32 = 48_000;
@@ -194,6 +194,26 @@ struct Voice {
     pos: f64,
     gain: [f32; 2],
     bus: Bus,
+    /// For the music that a world holds on to.
+    held: Option<Held>,
+}
+
+/// How loud a held track is on its way to where it should be.
+struct Held {
+    sound: String,
+    level: f32,
+    target: f32,
+    /// How much the level may change in a second.
+    speed: f32,
+}
+
+impl Held {
+    /// The level one sample later.
+    fn next(&mut self, seconds: f32) -> f32 {
+        let step = self.speed * seconds;
+        self.level += (self.target - self.level).clamp(-step, step);
+        self.level
+    }
 }
 
 /// Mixes the sounds that are playing into one stereo stream.
@@ -274,6 +294,9 @@ impl Mixer {
 
     /// Starts a sound. Errors name the sound and what exists.
     pub fn play(&mut self, req: &PlaySound) -> Result<(), String> {
+        if req.held && (req.sound.is_empty() || self.has(&req.sound)) {
+            return Ok(()); // `follow` plays it.
+        }
         let clip = self.clips.get(&req.sound).ok_or_else(|| {
             let mut names: Vec<&str> = self.clips.keys().map(|s| s.as_str()).collect();
             names.sort();
@@ -285,7 +308,8 @@ impl Mixer {
             )
         })?;
         if req.bus == Bus::Music {
-            self.voices.retain(|v| v.bus != Bus::Music);
+            self.voices
+                .retain(|v| v.bus != Bus::Music || v.held.is_some());
         }
         // Equal-power pan: the sound is as loud in the middle as at the sides.
         let angle = (req.pan + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -294,8 +318,51 @@ impl Mixer {
             pos: 0.0,
             gain: [angle.cos() * req.volume, angle.sin() * req.volume],
             bus: req.bus,
+            held: None,
         });
         Ok(())
+    }
+
+    /// Plays the music that a world wants now, and sets the volumes. Call it every frame: it only
+    /// changes what differs. A track that isn't there is silent, and [`Mixer::play`] says so when
+    /// it gets the log's entry.
+    pub fn follow(&mut self, wanted: &Wanted) {
+        if let Some(v) = wanted.volumes {
+            (self.master_volume, self.music_volume, self.sfx_volume) = (v.all, v.music, v.sounds);
+        }
+        let speed = |fade: f32| if fade > 0.0 { 1.0 / fade } else { f32::MAX };
+        let track = wanted.music.as_ref().filter(|m| !m.sound.is_empty());
+        let mut there = false;
+        for held in self.voices.iter_mut().filter_map(|v| v.held.as_mut()) {
+            let mine = track.filter(|m| m.sound == held.sound);
+            there |= mine.is_some();
+            held.target = mine.map_or(0.0, |m| m.volume);
+            if let Some(m) = &wanted.music {
+                held.speed = speed(m.fade);
+            }
+        }
+        let Some(m) = track else { return };
+        if there {
+            return;
+        }
+        let Some(clip) = self.clips.get(&m.sound) else {
+            return;
+        };
+        let middle = std::f32::consts::FRAC_1_SQRT_2;
+        self.voices
+            .retain(|v| v.bus != Bus::Music || v.held.is_some());
+        self.voices.push(Voice {
+            clip: clip.clone(),
+            pos: 0.0,
+            gain: [middle, middle],
+            bus: Bus::Music,
+            held: Some(Held {
+                sound: m.sound.clone(),
+                level: 0.0,
+                target: m.volume,
+                speed: speed(m.fade),
+            }),
+        });
     }
 
     /// Sounds playing right now.
@@ -309,6 +376,7 @@ impl Mixer {
     pub fn render(&mut self, out: &mut [[f32; 2]], rate: u32) {
         out.fill([0.0, 0.0]);
         let step = RATE as f64 / rate as f64;
+        let second = 1.0 / rate as f32;
         let (sfx, music) = (
             self.sfx_volume * self.master_volume,
             self.music_volume * self.master_volume,
@@ -333,14 +401,17 @@ impl Mixer {
                     None if looping => v.clip.0[0],
                     None => a,
                 };
+                let level = v.held.as_mut().map_or(1.0, |h| h.next(second));
                 for c in 0..2 {
-                    o[c] += (a[c] + (b[c] - a[c]) * t) * v.gain[c] * bus;
+                    o[c] += (a[c] + (b[c] - a[c]) * t) * v.gain[c] * bus * level;
                 }
                 v.pos += step;
             }
         }
-        self.voices
-            .retain(|v| v.bus == Bus::Music || (v.pos as usize) < v.clip.0.len());
+        self.voices.retain(|v| match &v.held {
+            Some(h) => h.target > 0.0 || h.level > 0.0,
+            None => v.bus == Bus::Music || (v.pos as usize) < v.clip.0.len(),
+        });
         for o in out.iter_mut() {
             *o = o.map(limit);
         }
@@ -369,6 +440,65 @@ pub use output::Output;
 mod tests {
     use super::*;
 
+    /// The loudest sample of the next `seconds`.
+    fn loudest(m: &mut Mixer, seconds: f32) -> f32 {
+        let mut out = vec![[0.0; 2]; (seconds * RATE as f32) as usize];
+        m.render(&mut out, RATE);
+        out.iter().map(|s| s[0].abs()).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn held_music_fades_and_goes_on() {
+        use noir_core::audio::{Music, Volumes};
+        let mut m = Mixer::new();
+        for (name, v) in [("calm", 0.5), ("boss", 0.25)] {
+            m.add(name, Clip(vec![[v; 2]; 1000]));
+        }
+        let want = |sound: &str, volume| Wanted {
+            music: Some(Music {
+                sound: sound.into(),
+                volume,
+                fade: 1.0,
+            }),
+            volumes: None,
+        };
+        let full = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} and not {b}");
+        m.follow(&want("calm", 1.0));
+        near(loudest(&mut m, 0.5), full * 0.5);
+        for _ in 0..3 {
+            m.follow(&want("calm", 1.0)); // asked again each frame, and still one voice
+        }
+        near(loudest(&mut m, 1.0), full);
+        m.follow(&want("calm", 0.5));
+        loudest(&mut m, 0.6);
+        near(loudest(&mut m, 0.1), full * 0.5);
+        assert_eq!(m.playing(), 1);
+        m.follow(&want("boss", 1.0));
+        assert_eq!(m.playing(), 2, "one fades out while the other fades in");
+        loudest(&mut m, 1.1);
+        assert_eq!(m.playing(), 1);
+        near(loudest(&mut m, 0.1), full * 0.5);
+        let mut quiet = want("boss", 1.0);
+        quiet.volumes = Some(Volumes {
+            all: 0.5,
+            music: 0.5,
+            sounds: 1.0,
+        });
+        m.follow(&quiet);
+        near(loudest(&mut m, 0.1), full * 0.5 * 0.25);
+        m.follow(&want("", 1.0));
+        loudest(&mut m, 1.1);
+        assert_eq!(m.playing(), 0);
+        // Without the component, what a game in Rust plays goes on.
+        m.play(&req("calm", 1.0, 0.0, Bus::Music)).unwrap();
+        m.follow(&Wanted::default());
+        assert_eq!(m.playing(), 1);
+        let mut gone = req("none", 1.0, 0.0, Bus::Music);
+        gone.held = true;
+        assert!(m.play(&gone).unwrap_err().contains("Known sounds"));
+    }
+
     fn req(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {
         PlaySound {
             frame: 0,
@@ -376,6 +506,7 @@ mod tests {
             volume,
             pan,
             bus,
+            held: false,
         }
     }
 

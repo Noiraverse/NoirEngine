@@ -2,7 +2,9 @@
 //! to the mixer (`noir_audio`). Nothing here makes noise, so a headless run
 //! keeps the same log as a windowed one, and tests can check what played.
 
-use crate::World;
+use crate::fields::{Schema, schema};
+use crate::scene::{Fields, SceneComponent};
+use crate::{Component, World};
 
 /// Which volume control a sound goes through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,147 @@ pub struct PlaySound {
     pub pan: f32,
     /// The volume control it goes through.
     pub bus: Bus,
+    /// A [`Music`] asked for it. Mixers follow [`wanted`] for those, so this one is only for
+    /// logs. An empty `sound` means that the music ends.
+    pub held: bool,
+}
+
+/// The music that plays now, for as long as this says so. A change of `sound` fades the old track
+/// out and the new one in, and an empty one ends the music. Only the first `Music` counts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Music {
+    /// The sound's name, or empty for silence.
+    pub sound: String,
+    /// 0 is silent, 1 is full volume.
+    pub volume: f32,
+    /// How many seconds it takes from silent to full volume, or back.
+    pub fade: f32,
+}
+
+/// The volume controls: `all` for everything, and one each for music and for sound effects. A
+/// settings menu changes these.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Volumes {
+    /// Everything, 0 to 1.
+    pub all: f32,
+    /// Music, 0 to 1.
+    pub music: f32,
+    /// Sound effects, 0 to 1.
+    pub sounds: f32,
+}
+
+impl Component for Music {
+    const NAME: &'static str = "Music";
+}
+impl Component for Volumes {
+    const NAME: &'static str = "Volumes";
+}
+
+/// Reads a volume. A bit too much is what a fade in steps ends with, and more is a percentage.
+fn volume(f: &mut Fields, key: &str) -> Result<f32, String> {
+    let v = f.f32(key, Some(1.0))?;
+    if v > 1.5 {
+        return Err(format!("`{key}` goes from 0 to 1, got {v}."));
+    }
+    Ok(v)
+}
+
+impl SceneComponent for Music {
+    fn schema() -> Schema {
+        schema("sound= volume=1 fade=1")
+    }
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let fade = f.f32("fade", Some(1.0))?;
+        if fade < 0.0 {
+            return Err(format!("`fade` is how many seconds it takes, got {fade}."));
+        }
+        Ok(Music {
+            sound: f.text("sound", Some(""))?,
+            volume: volume(f, "volume")?,
+            fade,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("sound", self.sound.clone()),
+            ("volume", self.volume.to_string()),
+            ("fade", self.fade.to_string()),
+        ]
+    }
+}
+
+impl SceneComponent for Volumes {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        Ok(Volumes {
+            all: volume(f, "all")?,
+            music: volume(f, "music")?,
+            sounds: volume(f, "sounds")?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("all", self.all.to_string()),
+            ("music", self.music.to_string()),
+            ("sounds", self.sounds.to_string()),
+        ]
+    }
+}
+
+/// What a mixer should be doing now, from the world's [`Music`] and [`Volumes`]. `None` where the
+/// world has no such component.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wanted {
+    /// The track.
+    pub music: Option<Music>,
+    /// The volume controls, each 0 to 1.
+    pub volumes: Option<Volumes>,
+}
+
+/// What this world wants to hear. A host gives it to its mixer every frame.
+pub fn wanted(world: &World) -> Wanted {
+    let first = |v: Vec<crate::Entity>| v.first().copied();
+    let music = first(world.entities_with::<Music>()).and_then(|e| world.get::<Music>(e));
+    let volumes = first(world.entities_with::<Volumes>()).and_then(|e| world.get::<Volumes>(e));
+    let known = |v: f32| {
+        if v.is_finite() {
+            v.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    Wanted {
+        music: music.map(|m| Music {
+            volume: known(m.volume),
+            ..m.clone()
+        }),
+        volumes: volumes.map(|v| Volumes {
+            all: known(v.all),
+            music: known(v.music),
+            sounds: known(v.sounds),
+        }),
+    }
+}
+
+/// The track that was logged last.
+struct Logged(String);
+
+/// System: logs each change of a [`Music`]'s sound, at the end of a frame.
+pub fn music(world: &mut World) {
+    let now = wanted(world).music;
+    let before = world
+        .resource::<Logged>()
+        .map_or(String::new(), |l| l.0.clone());
+    let (sound, volume) = now.map_or((String::new(), 0.0), |m| (m.sound, m.volume));
+    if sound != before {
+        push(world, &sound, volume, 0.0, Bus::Music);
+        if let Some(last) = world
+            .resource_mut::<SoundLog>()
+            .and_then(|l| l.0.last_mut())
+        {
+            last.held = true;
+        }
+        world.insert_resource(Logged(sound));
+    }
 }
 
 /// Every sound requested since the world was made, in order. It's a
@@ -55,6 +198,7 @@ fn push(world: &mut World, sound: &str, volume: f32, pan: f32, bus: Bus) {
         volume: known(volume).clamp(0.0, 1.0),
         pan: known(pan).clamp(-1.0, 1.0),
         bus,
+        held: false,
     };
     match world.resource_mut::<SoundLog>() {
         Some(log) => log.0.push(entry),
@@ -80,6 +224,38 @@ pub fn log(world: &World) -> &[PlaySound] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_is_what_its_component_says() {
+        let mut w = World::new(0);
+        assert_eq!(wanted(&w), Wanted::default());
+        let e = w.spawn();
+        let track = |sound: &str, volume| {
+            crate::scene::from_pairs::<Music>(vec![
+                ("sound".into(), sound.into()),
+                ("volume".into(), format!("{volume}")),
+            ])
+        };
+        for (sound, volume) in [
+            ("", 1.0),
+            ("calm", 0.5),
+            ("calm", 0.2),
+            ("boss", 1.0),
+            ("", 1.0),
+        ] {
+            w.insert(e, track(sound, volume).unwrap());
+            music(&mut w);
+            music(&mut w);
+        }
+        let l = log(&w).iter().map(|s| (s.sound.as_str(), s.volume, s.held));
+        assert_eq!(
+            l.collect::<Vec<_>>(),
+            [("calm", 0.5, true), ("boss", 1.0, true), ("", 1.0, true)]
+        );
+        w.insert(e, track("calm", -0.1).unwrap());
+        assert_eq!(wanted(&w).music.unwrap().volume, 0.0);
+        assert!(track("calm", 80.0).unwrap_err().contains("0 to 1"));
+    }
 
     #[test]
     fn requests_are_logged_with_their_frame() {

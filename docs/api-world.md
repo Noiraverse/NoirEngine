@@ -69,6 +69,17 @@ fn scatter(world: &mut World) {
 }
 ```
 
+## Music and volume
+
+| Component | Fields |
+|---|---|
+| `Music` | `sound`: the track that loops now, or empty for none; `volume` (1); `fade`: seconds from silent to full volume, or back (1) |
+| `Volumes` | `all`, `music` and `sounds`, each 0 to 1 (1) |
+
+A change of `sound` fades from one track to the other, and a new `volume` is reached at the same speed. Only the first entity with each of them counts. Give it a `Keep`, and the music goes on when the level changes. The components are part of a saved game, so its music plays again after loading.
+
+The result file lists each change of track with the bus `music`, and an empty `sound` where the music ends. From Rust, `noir_core::audio::play_music(world, "theme", volume)` also starts a looping track at once, in place of the last one that was started that way.
+
 ## Levels and prefabs
 
 | Call | What it does |

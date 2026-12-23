@@ -141,6 +141,7 @@ impl Sound {
                     failed.extend(mixer.play(s).err());
                 }
             }
+            mixer.follow(&noir_core::audio::wanted(world));
         }
         for e in failed {
             self.tell(e);

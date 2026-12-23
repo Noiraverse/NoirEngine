@@ -857,6 +857,7 @@ pub fn scene_schedule_starting(
         s.add_system("prefabs_late", noir_core::levels::prefabs);
         s.add_system("attach_late", noir_core::attach::attach);
     }
+    s.add_system("music", noir_core::audio::music);
     s.add_system("levels", noir_core::levels::levels);
     s
 }

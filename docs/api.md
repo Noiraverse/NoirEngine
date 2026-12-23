@@ -117,7 +117,7 @@ A scene binds keys to actions with `bind jump Space W`, systems read them from t
 
 Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV or Ogg Vorbis files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` or `sounds/laser.ogg` is the sound `laser`. Ogg keeps music small. A broken file stops the run with an error naming it. An unknown sound name logs a `sound_error` event once, with the known names.
 
-From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect and `play_music(world, "theme", volume)` starts a looping track in place of the last one. Both only log the request. In a window the mixer plays it; headless runs are silent, but the result file lists every sound under `sounds` with its frame, volume, pan and bus, the same on every run. Tests check sound by comparing that list.
+[`Music` and `Volumes`](api-world.md#music-and-volume) play looping tracks and set the volume. From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect. Headless runs are silent, but the result file lists every sound under `sounds` with its frame, volume, pan and bus, the same on every run. Tests compare that list.
 
 ## Game crates
 

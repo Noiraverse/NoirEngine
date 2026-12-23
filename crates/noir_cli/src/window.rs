@@ -321,6 +321,7 @@ impl App<'_> {
                 );
             }
         }
+        mixer.follow(&noir_core::audio::wanted(&self.game.world));
     }
 
     fn redraw(&mut self) {

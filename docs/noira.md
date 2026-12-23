@@ -225,6 +225,33 @@ Prefab file=slime.scene
 
 `noir check` reads the levels and files that the rules name, and says what is wrong in them. `examples/coins` has two levels made of such files.
 
+### Music and volume
+
+`play("coin", 0.4)` plays a sound once. Music is a component that says what plays now, over and over:
+
+```text
+[game]
+Music sound=day volume=0.5
+Volumes
+Keep
+```
+
+```
+on tick
+  if game.Levels.began
+    game.Music.sound = "night"
+  if hero.x > 300
+    game.Music.sound = ""
+  if pressed("mute")
+    game.Volumes.all = 1 - game.Volumes.all
+```
+
+- `day` is `sounds/day.ogg` or `sounds/day.wav` beside `main.scene`.
+- When `sound` changes, the old track fades out while the new one fades in. An empty one ends the music. Setting the track that already plays changes nothing.
+- `fade` is how many seconds that takes, 1 if you leave it out. A new `volume` is reached at the same speed. With `fade=0`, both happen at once.
+- `Volumes` has `all`, `music` and `sounds`, each from 0 to 1, for a settings menu.
+- With `Keep`, the music goes on through a change of level.
+
 ### What touches what
 
 Give a thing with a `Body` and a `Collider` the component `Touches`, and rules can ask what it touches:

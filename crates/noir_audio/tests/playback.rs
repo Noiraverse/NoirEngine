@@ -13,6 +13,7 @@ fn mixer(clip: Clip, bus: Bus) -> Mixer {
         volume: 1.0,
         pan: 0.0,
         bus,
+        held: false,
     })
     .unwrap();
     m

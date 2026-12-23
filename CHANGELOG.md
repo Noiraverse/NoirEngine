@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.234
+
+- Rules can play music. `Music sound=day` on a thing plays `sounds/day.ogg` over and over. Another `sound` fades over to that track, an empty one ends the music, and `fade` says how many seconds that takes. With `Keep` it goes on through a change of level, and it plays again after loading a saved game.
+- `Volumes` sets how loud everything, the music and the sounds are, for a settings menu.
+- `examples/coins` has music for each level, sounds, and M for silence.
+
 ## v0.0.233
 
 - Rules can switch levels. Give one thing `Levels` and `Keep`, and set `game.Levels.next = "levels/two.scene"`. `now` is the level being played, so `next = now` starts it again, and `began` is true in its first frame.

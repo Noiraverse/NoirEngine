@@ -883,6 +883,8 @@ impl Registry {
             .register::<crate::input::Move>()
             .register::<crate::aim::Pointer>()
             .register::<crate::aim::Sticks>()
+            .register::<crate::audio::Music>()
+            .register::<crate::audio::Volumes>()
             .register::<crate::tilemap::Tilemap>()
             .register::<crate::components::Image>()
             .register::<crate::components::Animation>()

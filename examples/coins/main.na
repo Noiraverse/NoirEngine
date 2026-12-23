@@ -3,6 +3,13 @@ component Slime speed=30
 component Coin
 
 on tick
+  if game.Levels.began
+    game.Music.sound = "night"
+    if game.Levels.now == "main.scene"
+      game.Music.sound = "day"
+  if pressed("mute")
+    game.Volumes.all = 1 - game.Volumes.all
+
   hero.vx = 0
   if held("left")
     hero.vx = -hero.speed
@@ -11,10 +18,12 @@ on tick
   # Only from the ground, not in the air.
   if pressed("jump") and hero.Touches.below
     hero.vy = -hero.jump
+    play("jump", 0.3)
 
   for coin in all Coin
     if coin.Touches.thing == hero
       add(score, 1)
+      play("coin", 0.4)
       destroy(coin)
   if count(all Coin) == 0
     if game.Levels.now == "main.scene"
@@ -31,6 +40,7 @@ on tick
       if enemy.Touches.above
         hero.vy = -hero.jump / 2
         destroy(enemy)
+        play("hit", 0.4)
       else
         hero.x = hero.start_x
         hero.y = hero.start_y

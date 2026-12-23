@@ -841,7 +841,7 @@ fn check_sounds(
 ) {
     let mut seen = std::collections::HashSet::new();
     for s in sounds {
-        if !mixer.has(&s.sound) && seen.insert(&s.sound) {
+        if !s.sound.is_empty() && !mixer.has(&s.sound) && seen.insert(&s.sound) {
             let reason = mixer.play(s).err().unwrap_or_default();
             log.event(
                 "sound_error",
