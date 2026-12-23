@@ -6,7 +6,7 @@
 noir run --scene examples/flappy
 ```
 
-`examples/flappy`, `examples/swarm` and `examples/asteroids` are complete games. Each one matches the recording of the same game in Rust, hash for hash.
+All eleven sample games are in `examples/`, from `examples/pong` to the 3D shooter `examples/arena`. The Rust version of each is in `games/`. Ten of them match the recording of the Rust version, hash for hash. Ring (`arena`) has its own recording, because `hypot` in Noira can differ from the engine's in the last digit.
 
 `noir new mygame --noira` makes a folder with both files to start from, and `noir run --scene mygame` plays it.
 

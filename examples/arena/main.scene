@@ -1,0 +1,313 @@
+noir-scene 1
+# Ring: an FPS arena. Clear the wave of six bots before they wear you down.
+# W/S or Up/Down walk, A/D strafe, Left/Right or Q/E turn, Space fires.
+# A bot that reaches you costs one health a second.
+window title=Ring
+clear #20202a
+bind up W Up
+bind down S Down
+bind left A
+bind right D
+bind turn_left Left Q
+bind turn_right Right E
+bind fire Space
+
+[camera]
+Camera3d x=0 y=1.6 z=0 fov=70
+FirstPerson speed=5 turn=120
+Blaster
+[sun]
+Sun x=-0.3 y=-1 z=-0.5 ambient=0.4
+
+[floor]
+Transform scale=30
+Mesh shape=plane color=#3a4256
+
+[wall0]
+Transform x=-14 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall1]
+Transform x=-14 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall2]
+Transform x=-15 y=1 z=-14 scale=2
+Mesh color=#5b6ea8
+
+[wall3]
+Transform x=15 y=1 z=-14 scale=2
+Mesh color=#5b6ea8
+
+[wall4]
+Transform x=-12 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall5]
+Transform x=-12 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall6]
+Transform x=-15 y=1 z=-12 scale=2
+Mesh color=#5b6ea8
+
+[wall7]
+Transform x=15 y=1 z=-12 scale=2
+Mesh color=#5b6ea8
+
+[wall8]
+Transform x=-10 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall9]
+Transform x=-10 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall10]
+Transform x=-15 y=1 z=-10 scale=2
+Mesh color=#5b6ea8
+
+[wall11]
+Transform x=15 y=1 z=-10 scale=2
+Mesh color=#5b6ea8
+
+[wall12]
+Transform x=-8 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall13]
+Transform x=-8 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall14]
+Transform x=-15 y=1 z=-8 scale=2
+Mesh color=#5b6ea8
+
+[wall15]
+Transform x=15 y=1 z=-8 scale=2
+Mesh color=#5b6ea8
+
+[wall16]
+Transform x=-6 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall17]
+Transform x=-6 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall18]
+Transform x=-15 y=1 z=-6 scale=2
+Mesh color=#5b6ea8
+
+[wall19]
+Transform x=15 y=1 z=-6 scale=2
+Mesh color=#5b6ea8
+
+[wall20]
+Transform x=-4 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall21]
+Transform x=-4 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall22]
+Transform x=-15 y=1 z=-4 scale=2
+Mesh color=#5b6ea8
+
+[wall23]
+Transform x=15 y=1 z=-4 scale=2
+Mesh color=#5b6ea8
+
+[wall24]
+Transform x=-2 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall25]
+Transform x=-2 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall26]
+Transform x=-15 y=1 z=-2 scale=2
+Mesh color=#5b6ea8
+
+[wall27]
+Transform x=15 y=1 z=-2 scale=2
+Mesh color=#5b6ea8
+
+[wall28]
+Transform x=0 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall29]
+Transform x=0 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall30]
+Transform x=-15 y=1 z=0 scale=2
+Mesh color=#5b6ea8
+
+[wall31]
+Transform x=15 y=1 z=0 scale=2
+Mesh color=#5b6ea8
+
+[wall32]
+Transform x=2 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall33]
+Transform x=2 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall34]
+Transform x=-15 y=1 z=2 scale=2
+Mesh color=#5b6ea8
+
+[wall35]
+Transform x=15 y=1 z=2 scale=2
+Mesh color=#5b6ea8
+
+[wall36]
+Transform x=4 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall37]
+Transform x=4 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall38]
+Transform x=-15 y=1 z=4 scale=2
+Mesh color=#5b6ea8
+
+[wall39]
+Transform x=15 y=1 z=4 scale=2
+Mesh color=#5b6ea8
+
+[wall40]
+Transform x=6 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall41]
+Transform x=6 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall42]
+Transform x=-15 y=1 z=6 scale=2
+Mesh color=#5b6ea8
+
+[wall43]
+Transform x=15 y=1 z=6 scale=2
+Mesh color=#5b6ea8
+
+[wall44]
+Transform x=8 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall45]
+Transform x=8 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall46]
+Transform x=-15 y=1 z=8 scale=2
+Mesh color=#5b6ea8
+
+[wall47]
+Transform x=15 y=1 z=8 scale=2
+Mesh color=#5b6ea8
+
+[wall48]
+Transform x=10 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall49]
+Transform x=10 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall50]
+Transform x=-15 y=1 z=10 scale=2
+Mesh color=#5b6ea8
+
+[wall51]
+Transform x=15 y=1 z=10 scale=2
+Mesh color=#5b6ea8
+
+[wall52]
+Transform x=12 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall53]
+Transform x=12 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall54]
+Transform x=-15 y=1 z=12 scale=2
+Mesh color=#5b6ea8
+
+[wall55]
+Transform x=15 y=1 z=12 scale=2
+Mesh color=#5b6ea8
+
+[wall56]
+Transform x=14 y=1 z=-15 scale=2
+Mesh color=#5b6ea8
+
+[wall57]
+Transform x=14 y=1 z=15 scale=2
+Mesh color=#5b6ea8
+
+[wall58]
+Transform x=-15 y=1 z=14 scale=2
+Mesh color=#5b6ea8
+
+[wall59]
+Transform x=15 y=1 z=14 scale=2
+Mesh color=#5b6ea8
+
+[bot0]
+Transform x=0 y=0.9 z=-10 scale=1.2
+Mesh color=#d04040
+Bot
+
+[bot1]
+Transform x=7 y=0.9 z=-7 scale=1.2
+Mesh color=#d04040
+Bot
+
+[bot2]
+Transform x=-7 y=0.9 z=-7 scale=1.2
+Mesh color=#d04040
+Bot
+
+[bot3]
+Transform x=10 y=0.9 z=0 scale=1.2
+Mesh color=#d04040
+Bot
+
+[bot4]
+Transform x=-10 y=0.9 z=0 scale=1.2
+Mesh color=#d04040
+Bot
+
+[bot5]
+Transform x=0 y=0.9 z=10 scale=1.2
+Mesh color=#d04040
+Bot
+
+[crosshair]
+Anchor x=0.5 y=0.5
+Text text="+" size=2
+[health]
+Anchor x=0 y=0 dx=36 dy=8
+Text text="HP 5"
+Counter value=5 label="HP "
+[left]
+Anchor x=1 y=0 dx=-48 dy=8
+Text text="BOTS 6"
+Counter value=6 label="BOTS "
+[banner]
+Anchor x=0.5 y=0.35
+Text text="" size=2
+[again]
+Anchor x=0.5 y=0.35 dy=50
+Text text=""
+Again action=fire text="FIRE TO PLAY AGAIN"

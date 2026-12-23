@@ -1,0 +1,71 @@
+noira 1
+# Runner: hold to fly, let go to fall, and dodge the zappers. The run speeds up as it goes, and reaching
+# 1000 units shows a banner. A crash ends the run, and flying again starts a new one.
+
+# The player. Zappers come every `every` units of travel.
+component Jet thrust=1500 gravity=700 speed=100 speed_up=0.04 every=110 travelled=0 next=0 dead=false
+# An obstacle that scrolls past.
+component Zapper
+
+on tick
+  if player.dead
+    if play_again()
+      restart()
+    return
+
+  let pull = player.gravity
+  if held("fly")
+    pull -= player.thrust
+  player.vy = min(max(player.vy + pull / 60, -180), 220)
+  # Floor and ceiling stop the player instead of ending the run.
+  let next_y = player.y + player.vy / 60
+  if next_y > 166 and player.vy > 0 or next_y < 12 and player.vy < 0
+    player.vy = 0
+  let y = player.y + player.vy / 60
+
+  let speed = player.speed + player.travelled * player.speed_up
+  player.travelled += speed / 60
+  if player.travelled >= player.next
+    player.next += player.every
+    spawn_zapper(speed)
+  set(distance, floor(player.travelled))
+  if player.travelled >= 1000
+    show(banner, "1000 UNITS")
+
+  let hit = false
+  for zapper in all Zapper
+    zapper.vx = -speed
+    if abs(zapper.x - player.x) < (zapper.w + 8) / 2 and abs(zapper.y - y) < (zapper.h + 12) / 2
+      hit = true
+    if zapper.x < -40
+      destroy(zapper)
+  if hit
+    player.dead = true
+    stop(banner, "CRASHED")
+    play("explosion", 0.6)
+
+# A zapper at a random height: mostly upright bars, sometimes a flat one.
+fn spawn_zapper(speed)
+  let w = 60
+  let h = 6
+  if random(0, 1) >= 0.3
+    w = 6
+    h = random(40, 80)
+  let y = random(14 + h / 2, 166 - h / 2)
+  spawn
+    Position x=360 y=y
+    Velocity x=-speed
+    Sprite w=w h=h color=#f0e050
+    Zapper
+
+fn restart()
+  clear(all Zapper)
+  player.x = 60
+  player.y = 170
+  player.vx = 0
+  player.vy = 0
+  player.dead = false
+  player.travelled = 0
+  player.next = 0
+  set(distance, 0)
+  show(banner, "")

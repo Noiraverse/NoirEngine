@@ -1,0 +1,79 @@
+noir-scene 1
+# Pong: first to 5. W/S or Up/Down move the left paddle; the right one is the computer.
+window title=Pong
+view 320 180
+clear #101018
+gravity 0 0
+bind up W Up
+bind down S Down
+
+[left]
+Position x=10 y=90
+Sprite w=4 h=28 color=#e8e8f0
+Body kind=kinematic
+Collider w=4 h=28
+Move left= right= up=up down=down speed=150
+Paddle
+Clamp min_y=18 max_y=162
+
+[right]
+Position x=310 y=90
+Velocity
+Sprite w=4 h=28 color=#e8e8f0
+Body kind=kinematic
+Collider w=4 h=28
+Cpu speed=110
+Paddle
+Clamp min_y=18 max_y=162
+
+[ball]
+Position x=160 y=90
+Velocity x=-110 y=40
+Sprite w=6 h=6 color=#f2d16b
+Body fixed_rotation=true
+Collider shape=ball r=3 restitution=1 friction=0
+Bouncer speed=120 grow=1.06 max=260 home_x=160 home_y=90
+HitSound sound=blip volume=0.4
+
+[top]
+Position x=160 y=2
+Sprite w=320 h=4 color=#3c4a6b
+Body kind=fixed
+Collider w=320 h=4 friction=0
+
+[bottom]
+Position x=160 y=178
+Sprite w=320 h=4 color=#3c4a6b
+Body kind=fixed
+Collider w=320 h=4 friction=0
+
+[left_goal]
+Position x=-10 y=90
+Body kind=fixed
+Collider w=8 h=200 sensor=true
+Scorer counter=right_score reset=true serve_x=-1 serve_y=0.35
+
+[right_goal]
+Position x=330 y=90
+Body kind=fixed
+Collider w=8 h=200 sensor=true
+Scorer counter=left_score reset=true serve_x=1 serve_y=-0.35
+
+[left_score]
+Position x=90 y=16
+Text text=0 size=2 color=#e8e8f0
+Counter end_at=5 end_text=5
+
+[right_score]
+Position x=230 y=16
+Text text=0 size=2 color=#e8e8f0
+Counter end_at=5 end_text=5
+
+[banner]
+Position x=160 y=60
+Text text="" size=2 color=#e8e8f0
+
+[again]
+Position x=160 y=120
+Text text=""
+Again action="up down" text="UP OR DOWN TO PLAY AGAIN"

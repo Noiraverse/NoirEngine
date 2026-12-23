@@ -1,0 +1,34 @@
+noir-scene 1
+# Runner: hold Space, W, Up or the mouse to fly. Dodge the zappers.
+window title=Runner
+view 320 180
+clear #14121f
+bind fly Space W Up MouseLeft
+
+[floor]
+Position x=160 y=178
+Sprite w=320 h=4 color=#4a4566
+
+[ceiling]
+Position x=160 y=2
+Sprite w=320 h=4 color=#4a4566
+
+[player]
+Position x=60 y=170
+Velocity
+Sprite w=8 h=12 color=#f2a65a
+Jet dead=true
+
+[distance]
+Position x=160 y=12
+Text text="DIST 0"
+Counter label="DIST "
+
+[banner]
+Position x=160 y=80
+Text text=""
+
+[again]
+Position x=160 y=100
+Text text="HOLD SPACE TO FLY"
+Again action=fly text="HOLD SPACE TO FLY" ticks=45

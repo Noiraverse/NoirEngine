@@ -1,0 +1,31 @@
+noir-replay 1
+seed 42
+frames 316
+checkpoint_every 60
+input 0 turn_right
+input 21 fire
+input 22 turn_right:up
+input 31 fire:up
+input 31 turn_left
+input 74 fire
+input 75 turn_left:up
+input 76 fire:up
+input 76 turn_right
+input 96 fire
+input 98 turn_right:up
+input 106 fire:up
+input 106 turn_right
+input 149 fire
+input 151 fire:up
+input 239 fire
+input 241 fire:up
+input 241 turn_right:up
+input 241 turn_left
+input 284 fire
+input 286 fire:up
+input 286 turn_left:up
+checkpoint 60 247db2c7b0d74bc9
+checkpoint 120 83a4e0a383a0a3df
+checkpoint 180 52a84d2613b9ce47
+checkpoint 240 998fac5970b3621a
+checkpoint 300 4215344b8bad670a

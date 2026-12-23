@@ -57,7 +57,7 @@ Sprite w=6 h=6 color=#f2d16b
 
 `bind jump Space W` lines at the top of a scene turn keys and mouse buttons into actions, and `Move` steers an entity with them. Replays record every press and release. Give an entity a `Body` and a `Collider` and it falls, collides and bounces. Add `HitSound sound=hit` and it makes a sound when it lands; six sounds are built in, and WAV files in a `sounds/` folder add more. Headless runs list every sound in the result file, so tests can check them. Physics runs on [Rapier](https://rapier.rs) with its cross-platform determinism mode on, so a physics replay gives the same state hash on every machine.
 
-`examples/` holds small scenes and games, 19 in all, and together they use every built-in component. Each one runs with `noir run --scene examples/NAME`, and its first lines say what it shows and which keys it uses: `sprites`, `physics`, `arcade`, `camera`, `lights`, `particles`, `tilemap`, `sprite_sheet`, `menu`, `scene3d`, `physics3d`, `character`, `walk`, `skinned`, `chase`, `volley`, and the [Noira](noira.md) games `flappy`, `swarm` and `asteroids`.
+`examples/` holds small scenes and games, 27 in all, and together they use every built-in component. Each one runs with `noir run --scene examples/NAME`, and its first lines say what it shows and which keys it uses: `sprites`, `physics`, `arcade`, `camera`, `lights`, `particles`, `tilemap`, `sprite_sheet`, `menu`, `scene3d`, `physics3d`, `character`, `walk`, `skinned`, `chase`, `volley`, and the sample games in [Noira](noira.md): `pong`, `breakout`, `flappy`, `runner`, `swarm`, `frogger`, `asteroids`, `platformer`, `platformer_3d`, `kart` and `arena`.
 
 [docs/api.md](api.md) is the short guide for agents. It covers the scene format, the components, the commands and the Rust API. [docs/api-2d.md](api-2d.md) adds the 2D camera, lights, particles and tilemaps, [docs/api-3d.md](api-3d.md) covers 3D scenes, and [docs/api-input.md](api-input.md) covers keys, the mouse and rebinding.
 
@@ -217,7 +217,7 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `crates/noir_rules`: runs a game's `main.na` on the engine's world, and carries a running game over an edit.
 - `crates/noir_player`: the player for browsers (WebGPU or WebGL2) and Android, with touch input.
 
-- `examples/`: small scenes, one or more per feature, and three games in Noira (see above).
+- `examples/`: small scenes, one or more per feature, and the eleven sample games in Noira (see above).
 - `scripts/gates.sh`: the checks every commit passes, in order: formatting, clippy, tests, the web build, the full exam and the seed-42 hash. Run it with `bash scripts/gates.sh`.
 
 Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.

@@ -1,0 +1,49 @@
+noira 1
+# Pong, first to 5. The left paddle is yours, the right one is the computer. main.scene builds the whole game
+# from ready-made arcade pieces (Bouncer, Paddle, Scorer, Counter, Clamp, Again) and turns gravity off.
+# This file adds what is Pong's own: the computer paddle, and what a new match resets.
+
+# A paddle the computer moves toward the ball, no faster than `speed`. It meets each ball `aim` units off its
+# middle, a new amount every time, so two paddles can't trade the same shot forever.
+component Cpu speed=110 aim=0 coming=false
+
+on tick
+  if is_over() and play_again()
+    restart()
+  # The winner goes above the middle, so both final scores stay in place.
+  if not is_over()
+    show(banner, "")
+  else if left_score.value >= left_score.end_at
+    show(banner, "YOU WIN")
+  else
+    show(banner, "CPU WINS")
+
+  # The computer follows the ball while it comes this way, and drifts to the middle otherwise.
+  let coming = ball.vx > 0
+  for cpu in all Cpu
+    if coming and not cpu.coming
+      cpu.aim = random(-9, 9)
+    cpu.coming = coming
+    let goal = 90
+    if coming
+      goal = ball.y + cpu.aim
+    let dy = goal - cpu.y
+    cpu.vx = 0
+    cpu.vy = cpu.speed * sign(dy)
+    # A dead zone so it doesn't jitter on the target.
+    if abs(dy) < 2
+      cpu.vy = 0
+
+fn is_over()
+  return left_score.value == left_score.end_at or right_score.value == right_score.end_at
+
+fn restart()
+  set(left_score, 0)
+  set(right_score, 0)
+  ball.speed = 120
+  ball.x = ball.home_x
+  ball.y = ball.home_y
+  ball.vx = -110
+  ball.vy = 40
+  left.y = 90
+  right.y = 90

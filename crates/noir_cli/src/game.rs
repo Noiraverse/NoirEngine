@@ -1740,12 +1740,11 @@ mod tests {
     #[test]
     fn games_in_noira_match_the_recordings_of_the_rust_ones() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for (example, game) in crate::exam_checks::NOIRA_GAMES {
-            let text =
-                std::fs::read_to_string(root.join(format!("games/{game}/exam.replay"))).unwrap();
+        for (dir, replay) in crate::exam_checks::noira_games(&root) {
+            let example = dir.display();
+            let text = std::fs::read_to_string(replay).unwrap();
             let r = noir_core::replay::Replay::parse(&text).unwrap();
-            let (content, mut world) =
-                read_scene(&root.join("examples").join(example), r.seed).unwrap();
+            let (content, mut world) = read_scene(&dir, r.seed).unwrap();
             assert!(!r.checkpoints.is_empty() && noir_rules::installed(&world));
             let played = noir_core::replay::run(
                 &mut world,

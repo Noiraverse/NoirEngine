@@ -1,0 +1,85 @@
+noira 1
+# Loop: a kart racer. Drive three laps of a square track, passing its four gates in order. The track is in
+# main.scene: each `Gate` has an `order`, and the last one is the finish line. Off the road the kart slows
+# to a crawl, and far off it goes back to the last gate it passed.
+
+# The player's kart. Speeds are in units per second, and `steer` in degrees per second.
+component Kart top=12 grass=4 accel=10 steer=140 speed=0 next:whole=0 laps:whole=0 done=false
+component Gate order:whole=0
+
+on tick
+  if kart.done and play_again()
+    restart()
+  let gas = 0
+  let turn = 0
+  if not kart.done
+    gas = axis("gas", "brake")
+    turn = axis("left", "right")
+
+  # How far the kart is from the middle of the road, a square with sides of 32. The road is 4 wide.
+  let off = abs(max(abs(kart.Transform.x), abs(kart.Transform.z)) - 16)
+  let top = kart.top
+  if off > 2
+    top = kart.grass
+  let speed = kart.speed + gas * kart.accel * dt
+  # Rolling drag.
+  speed -= speed * 0.6 * dt
+  kart.speed = clamp(speed, -top / 2, top)
+  # Steering bites in as the kart gets going, and flips in reverse.
+  kart.Transform.yaw += turn * kart.steer * dt * clamp(kart.speed / 4, -1, 1)
+  let yaw = kart.Transform.yaw * (pi / 180)
+  kart.Transform.x -= sin(yaw) * kart.speed * dt
+  kart.Transform.z -= cos(yaw) * kart.speed * dt
+
+  let gates = count(all Gate)
+  if max(abs(kart.Transform.x), abs(kart.Transform.z)) > 30
+    go_back((kart.next + gates - 1) % gates)
+  if not kart.done
+    for gate in all Gate
+      if gate.order == kart.next
+        if hypot(gate.Transform.x - kart.Transform.x, gate.Transform.z - kart.Transform.z) < 3
+          pass_gate(gates)
+        break
+  # The chase camera sits behind the kart.
+  camera.Orbit.yaw = kart.Transform.yaw
+
+fn pass_gate(gates)
+  kart.next = (kart.next + 1) % gates
+  if kart.next == 0
+    kart.laps += 1
+    add(laps, 1)
+    play("coin", 0.6)
+    if kart.laps == 3
+      kart.done = true
+      show(banner, "FINISH")
+
+# Puts the kart on the gate with this order, facing along the road.
+fn go_back(order)
+  for gate in all Gate
+    if gate.order == order
+      kart.Transform.x = gate.Transform.x
+      kart.Transform.z = gate.Transform.z
+      kart.Transform.yaw = atan2(-gate.Transform.z, gate.Transform.x) * 57.29578
+      kart.speed = 0
+      play("hit", 0.4)
+      return
+
+# 1, -1 or 0 for two actions that pull in opposite directions.
+fn axis(more, less)
+  let sum = 0
+  if held(more)
+    sum += 1
+  if held(less)
+    sum -= 1
+  return sum
+
+fn restart()
+  kart.done = false
+  kart.laps = 0
+  kart.next = 0
+  kart.speed = 0
+  kart.Transform.x = -6
+  kart.Transform.z = 16
+  kart.Transform.yaw = -90
+  set(laps, 0)
+  show(banner, "")

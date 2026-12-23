@@ -37,20 +37,20 @@ cargo test -p noir_rules
 cargo test -p noir_cli noira
 ```
 
-`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks exported games against recordings, so run that too:
+`noir export` puts that library inside a game for this computer, which stays one file. When the game starts, it unpacks the library into a folder of its own in the system's folder for temporary files, and removes it at the end. On Linux and macOS it can remove it as soon as the library is open. The exam checks three exported games against recordings, and plays the others with `noir run`, so run that too:
 
 ```sh
 cargo build --release -p noir_cli
 target/release/noir exam --only scenes.noira
 ```
 
-Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. The Android workflow on GitHub plays the three example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
+Games for Android get two libraries, one for phones and one for the x86_64 emulator. They are in the APK, in `lib/arm64-v8a` and `lib/x86_64`, so Android installs them with the game and nothing is unpacked while it runs. The Android workflow on GitHub plays three of the example games in an emulator. To do the same on your computer, which needs the Android SDK and an emulator:
 
 ```sh
 NOIR_ANDROID=noira target/release/noir exam --only platform.android
 ```
 
-Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays the three example games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
+Games for the web get their rules as a second WebAssembly module, which works in the memory of the first. Chrome and Edge open it since the summer of 2023; before that, they refused modules of this size. The Web workflow on GitHub plays the same three games in Chrome. To do the same, with Edge or Chrome and `wasm-bindgen-cli` installed:
 
 ```sh
 NOIR_WEB=noira target/release/noir exam --only platform.web

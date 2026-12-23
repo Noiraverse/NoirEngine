@@ -1,0 +1,109 @@
+noira 1
+# Block Hop: a 3D platformer. Hop across floating blocks to the gold one. The level is in main.scene: every
+# `Block` is a solid cube with sides of `scale`, and landing on the `Goal` wins. Falling sends you back.
+# Jumps forgive a press up to 6 frames too late (after a ledge) or too early (before landing).
+
+# The player. Speeds are in units per second, and the ball is `scale` across.
+component Hopper run=4.5 jump=7 gravity=20 vy=0 grounded:whole=0 buffered:whole=0 won=false
+component Block
+component Goal
+
+on tick
+  if player.won
+    if play_again()
+      player.won = false
+      go_back()
+      set(falls, 0)
+      show(banner, "")
+    return
+
+  # Up is away from the camera, whichever way it is turned, and a diagonal is no faster than a straight line.
+  let side = axis("right", "left")
+  let back = axis("down", "up")
+  let long = max(hypot(side, back), 1)
+  let yaw = camera.Orbit.yaw * 0.017453292
+  let dx = (side * cos(yaw) + back * sin(yaw)) / long
+  let dz = (back * cos(yaw) - side * sin(yaw)) / long
+  player.buffered = max(player.buffered - 1, 0)
+  if pressed("jump")
+    player.buffered = 6
+
+  let vy = max(player.Hopper.vy - player.gravity / 60, -30)
+  if player.buffered > 0 and player.grounded > 0
+    vy = player.jump
+    player.buffered = 0
+    player.grounded = 0
+    play("jump", 0.3)
+  # A short tap makes a short hop.
+  if not held("jump")
+    vy = min(vy, 3)
+
+  # Move one axis at a time and push back out of any block.
+  player.grounded = max(player.grounded - 1, 0)
+  player.Transform.x += dx * player.run / 60
+  for block in all Block
+    if touches(block)
+      player.Transform.x = push(player.Transform.x, block.Transform.x, block)
+  player.Transform.z += dz * player.run / 60
+  for block in all Block
+    if touches(block)
+      player.Transform.z = push(player.Transform.z, block.Transform.z, block)
+  player.Transform.y += vy / 60
+  for block in all Block
+    if touches(block)
+      player.Transform.y = push(player.Transform.y, block.Transform.y, block)
+      if vy < 0
+        player.grounded = 6
+      vy = 0
+  player.Hopper.vy = vy
+
+  if player.Transform.y < -12
+    play("hit", 0.5)
+    add(falls, 1)
+    go_back()
+  else if player.grounded == 6
+    for gold in all Goal
+      if stands_on(gold)
+        play("coin", 0.6)
+        player.won = true
+        show(banner, "YOU MADE IT")
+        return
+
+fn go_back()
+  player.Transform.x = 0
+  player.Transform.y = 0.3
+  player.Transform.z = 0
+  player.Hopper.vy = 0
+
+# 1, -1 or 0 for two actions that pull in opposite directions.
+fn axis(more, less)
+  let sum = 0
+  if held(more)
+    sum += 1
+  if held(less)
+    sum -= 1
+  return sum
+
+# Where the ball stops when it runs into the block from this side.
+fn push(at, middle, block)
+  let half = block.Transform.scale / 2 + player.Transform.scale / 2
+  if at < middle
+    return middle - half
+  return middle + half
+
+# 0.01 of slack, so that resting exactly on a block does not count.
+fn touches(block)
+  let reach = block.Transform.scale / 2 + player.Transform.scale / 2 - 0.01
+  if abs(player.Transform.x - block.Transform.x) >= reach
+    return false
+  if abs(player.Transform.y - block.Transform.y) >= reach
+    return false
+  return abs(player.Transform.z - block.Transform.z) < reach
+
+# Whether the ball rests on the block's top face.
+fn stands_on(block)
+  let half = block.Transform.scale / 2
+  let bottom = player.Transform.y - player.Transform.scale / 2
+  if abs(bottom - (block.Transform.y + half)) >= 0.01
+    return false
+  return abs(player.Transform.x - block.Transform.x) < half and abs(player.Transform.z - block.Transform.z) < half

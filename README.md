@@ -16,7 +16,7 @@ Known problems are listed in [docs/known-issues.md](docs/known-issues.md). The e
 
 ### Sample games
 
-Each game has a recorded play-through that `noir exam` replays and checks against saved screenshots.
+Each game has a recorded play-through that `noir exam` replays and checks against saved screenshots. All eleven are there twice: in Rust in `games/`, and in [Noira](docs/noira.md) in `examples/`.
 
 | | | | |
 |---|---|---|---|

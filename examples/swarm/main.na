@@ -20,10 +20,20 @@ on tick
     end("WAVE CLEAR")
     return
 
+  # Everything below goes by where the aliens are now, before they march.
+  let edge = false
+  let landed = false
+  for alien in all Alien
+    if swarm.dir > 0 and alien.x > 308 or swarm.dir < 0 and alien.x < 12
+      edge = true
+    if alien.y > 160
+      landed = true
+  let shots = all Shot
   shoot()
-  move_shots()
-  if not swarm.over
-    march(swarm.speed + (40 - left) * 1.5)
+  let lost = move_shots(shots)
+  march(edge, swarm.speed + (40 - left) * 1.5)
+  if lost or landed
+    end("GAME OVER")
 
 fn shoot()
   let ready = pressed("fire")
@@ -41,8 +51,9 @@ fn shoot()
         low = alien
     spawn_shot(low.x, low.y + 6, false)
 
-fn move_shots()
-  for shot in all Shot
+# Moves on what was in the air before this frame. True when a bomb took the last life.
+fn move_shots(shots)
+  for shot in shots
     if shot.y < 0 or shot.y >= 180
       destroy(shot)
     else if shot.up
@@ -57,24 +68,17 @@ fn move_shots()
       destroy(shot)
       play("explosion", 0.5)
       if add(lives, -1) <= 0
-        end("GAME OVER")
-        return
+        return true
+  return false
 
-# Turn around and step down when any alien reaches an edge.
-fn march(speed)
-  let edge = false
-  for alien in all Alien
-    if swarm.dir > 0 and alien.x > 308 or swarm.dir < 0 and alien.x < 12
-      edge = true
+# Turn around and step down at an edge.
+fn march(edge, speed)
   if edge
     swarm.dir = -swarm.dir
   for alien in all Alien
     alien.vx = swarm.dir * speed
     if edge
       alien.y += swarm.step
-    if alien.y > 160
-      end("GAME OVER")
-      return
 
 fn end(text)
   swarm.over = true

@@ -1,0 +1,39 @@
+noira 1
+# Breakout: clear all 60 bricks with 3 lives. main.scene builds the game from ready-made arcade pieces and
+# turns gravity off. This file adds the wall of bricks, and what a new game resets.
+
+on tick
+  if frame() == 0
+    build_wall()
+  if is_over() and play_again()
+    restart()
+
+fn is_over()
+  return score.value == score.end_at or lives.value == lives.end_at
+
+# 6 rows of 10 bricks.
+fn build_wall()
+  let colors = [#d94f4f, #e08a3c, #e6c23e, #6cbf5a, #4a9cd6, #8e6cd6]
+  for row in 0..6
+    for col in 0..10
+      spawn
+        Position x=25 + col * 30 y=40 + row * 10
+        Sprite w=28 h=8 color=colors[row]
+        Body kind="fixed"
+        Collider w=28 h=8 friction=0
+        Scorer counter="score" despawn=true
+
+fn restart()
+  # Only bricks go away when they are hit. The floor scores too, and stays.
+  for brick in all Scorer
+    if brick.despawn
+      destroy(brick)
+  build_wall()
+  set(score, 0)
+  set(lives, 3)
+  ball.speed = 150
+  ball.x = ball.home_x
+  ball.y = ball.home_y
+  ball.vx = 60
+  ball.vy = -130
+  paddle.x = 160

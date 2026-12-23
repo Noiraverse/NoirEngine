@@ -1,0 +1,93 @@
+noira 1
+# Crossing: hop across four lanes of traffic and a river of logs to reach the top. Three frogs home wins.
+# A car, the water or drifting off screen costs a life. After the game ends, any hop starts a new one.
+
+# A lane of cars (or logs, with `river`) spaced `gap` apart. The lane's own Sprite is the look of each one.
+component Lane speed=30 gap=100 river=false
+component Frog over=false
+# One car or log. It wraps around after `span` units.
+component Mover span=360 river=false
+
+on tick
+  if frame() == 0
+    spawn_lanes()
+  # Cars and logs wrap around, also behind the end screen.
+  for mover in all Mover
+    if mover.vx > 0 and mover.x > 340
+      mover.x -= mover.span
+    else if mover.vx < 0 and mover.x < -20
+      mover.x += mover.span
+  if frog.over
+    if play_again()
+      frog.over = false
+      set(home, 0)
+      set(lives, 3)
+      show(banner, "")
+    return
+
+  # A hop stops at the sides of the screen. Only a log can carry the frog off.
+  let dx = 0
+  let dy = 0
+  if pressed("up")
+    dy = -14
+  else if pressed("down")
+    dy = 14
+  else if pressed("left")
+    dx = -14
+  else if pressed("right")
+    dx = 14
+  if dx != 0 or dy != 0
+    frog.x = min(max(frog.x + dx, 5), 315)
+    frog.y = min(frog.y + dy, 170)
+    play("jump", 0.2)
+
+  let ride = 0
+  let on_log = false
+  let dead = frog.x < 0 or frog.x > 320
+  for mover in all Mover
+    if abs(mover.y - frog.y) > 4
+      continue
+    let reach = (mover.w + 10) / 2
+    if mover.river
+      reach -= 6
+    if abs(mover.x - frog.x) < reach
+      if mover.river
+        on_log = true
+        ride = mover.vx
+      else
+        dead = true
+  if frog.y >= 50 and frog.y < 95 and not on_log
+    dead = true
+  frog.vx = ride
+  frog.vy = 0
+
+  if dead
+    play("explosion", 0.5)
+    go_back()
+    if add(lives, -1) <= 0
+      end("GAME OVER")
+  else if frog.y <= 44
+    play("coin", 0.5)
+    go_back()
+    if add(home, 1) >= 3
+      end("YOU WIN")
+
+fn go_back()
+  frog.x = 160
+  frog.y = 170
+
+fn end(text)
+  frog.over = true
+  frog.vx = 0
+  show(banner, text)
+
+# Fills each lane evenly across the screen and a little beyond, so that nothing jumps when it wraps around.
+fn spawn_lanes()
+  for lane in all Lane
+    let n = -floor(-360 / lane.gap)
+    for i in 0..n
+      spawn
+        Position x=-20 + i * lane.gap y=lane.y
+        Velocity x=lane.speed
+        Sprite w=lane.w h=lane.h color=lane.color
+        Mover span=n * lane.gap river=lane.river

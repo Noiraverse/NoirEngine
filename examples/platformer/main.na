@@ -1,0 +1,89 @@
+noira 1
+# Climb: a one-screen platformer. Run and jump up the platforms to the flag. The level is in main.scene:
+# `Solid` boxes stop you, `Spike` boxes send you back to the start, and touching the `Goal` wins.
+# Jumps forgive a press up to 6 frames too late (after a ledge) or too early (before landing).
+
+# The player. Speeds are in units per second.
+component Hero run=90 jump=230 gravity=620 vx=0 vy=0 grounded:whole=0 buffered:whole=0 won=false
+component Solid
+component Spike
+component Goal
+
+on tick
+  if player.won
+    if play_again()
+      player.won = false
+      go_back()
+      set(deaths, 0)
+      show(banner, "")
+    return
+
+  let dir = 0
+  if held("right")
+    dir += 1
+  if held("left")
+    dir -= 1
+  player.buffered = max(player.buffered - 1, 0)
+  if pressed("jump")
+    player.buffered = 6
+
+  let vx = dir * player.run
+  let vy = min(player.Hero.vy + player.gravity / 60, 400)
+  if player.buffered > 0 and player.grounded > 0
+    vy = -player.jump
+    player.buffered = 0
+    player.grounded = 0
+    play("jump", 0.3)
+  # A short tap makes a short hop.
+  if not held("jump")
+    vy = max(vy, -80)
+
+  # Move one axis at a time and push back out of any solid box.
+  player.x = min(max(player.x + vx / 60, player.w / 2), 320 - player.w / 2)
+  for box in all Solid
+    if touches(box)
+      let reach = (box.w + player.w) / 2
+      if player.x < box.x
+        player.x = box.x - reach
+      else
+        player.x = box.x + reach
+  player.y += vy / 60
+  player.grounded = max(player.grounded - 1, 0)
+  for box in all Solid
+    if touches(box)
+      let reach = (box.h + player.h) / 2
+      if vy > 0
+        player.y = box.y - reach
+        player.grounded = 6
+      else
+        player.y = box.y + reach
+      vy = 0
+  player.Hero.vx = vx
+  player.Hero.vy = vy
+
+  let hurt = player.y > 190
+  for box in all Spike
+    if touches(box)
+      hurt = true
+  if hurt
+    play("hit", 0.5)
+    add(deaths, 1)
+    go_back()
+    return
+  for box in all Goal
+    if touches(box)
+      play("coin", 0.6)
+      player.won = true
+      show(banner, "YOU MADE IT")
+      return
+
+fn go_back()
+  player.x = 20
+  player.y = 160
+  player.Hero.vx = 0
+  player.Hero.vy = 0
+
+# 0.01 of slack, so that a box resting exactly on another does not count.
+fn touches(box)
+  let across = abs(player.x - box.x) < (player.w + box.w) / 2 - 0.01
+  return across and abs(player.y - box.y) < (player.h + box.h) / 2 - 0.01

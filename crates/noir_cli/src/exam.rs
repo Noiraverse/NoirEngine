@@ -339,7 +339,7 @@ fn items() -> Vec<Item> {
         ),
         (
             "scenes.noira",
-            "Games in Noira, exported with compiled rules, match the recordings of the Rust ones",
+            "Games in Noira match their recordings, exported or not",
             checks::noira_exports,
         ),
         (

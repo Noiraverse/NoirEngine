@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.205
+
+- All eleven sample games now have a version in Noira, in `examples/`. New are Pong, Breakout, Runner, Crossing, Climb, Block Hop, Loop and Ring. The Rust versions stay in `games/`.
+- Each version was compared with the Rust one in at least 14 more games with random keys, with crashes and new rounds in them. Ten end the same, hash for hash. Ring has its own recording: `hypot` in Noira can differ from the engine's in the last digit, and its bots also remember where they stood a frame ago. With the same `hypot` in both, everything else in it is the same too.
+- Fixed Swarm in Noira (`examples/swarm`), which ended a lost game a frame earlier than the Rust version.
+- `noir exam --only scenes.noira` plays all eleven. It exports three of them, as before, because each export takes about half a minute.
+
 ## v0.0.204
 
 - A `noi.txt` can have comments, empty lines and other lines above the one that names Noira, as Noi 0.0.10 allows.

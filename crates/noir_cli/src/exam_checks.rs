@@ -458,14 +458,42 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
 }
 
 /// Each example with a `main.na`, and the exam game in Rust that it copies.
-pub const NOIRA_GAMES: [(&str, &str); 3] = [
+const NOIRA_GAMES: [(&str, &str); 11] = [
     ("flappy", "flappy"),
     ("swarm", "invaders"),
     ("asteroids", "asteroids"),
+    ("pong", "pong"),
+    ("breakout", "breakout"),
+    ("runner", "runner"),
+    ("frogger", "frogger"),
+    ("platformer", "platformer"),
+    ("platformer_3d", "platformer_3d"),
+    ("kart", "kart"),
+    ("arena", "arena"),
 ];
 
-/// Exports the games in Noira, whose rules are then compiled, and plays the
-/// recording of the same game in Rust with each.
+/// How many of them the exam exports, from the first. Each export takes about
+/// half a minute. `noir run` plays the others, with rules from the same compiler.
+const NOIRA_EXPORTS: usize = 3;
+
+/// The folder of each example in Noira, and the recording it has to match.
+/// That is the Rust game's, unless the example has its own.
+pub fn noira_games(root: &Path) -> Vec<(std::path::PathBuf, std::path::PathBuf)> {
+    NOIRA_GAMES
+        .iter()
+        .map(|(example, game)| {
+            let dir = root.join("examples").join(example);
+            let own = dir.join("exam.replay");
+            let replay = match own.is_file() {
+                true => own,
+                false => root.join("games").join(game).join("exam.replay"),
+            };
+            (dir, replay)
+        })
+        .collect()
+}
+
+/// Plays the recording of each game in Noira, the first ones as exports.
 pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
     let Ok(noir) = std::env::current_exe() else {
         return fail("", "cannot find the noir binary");
@@ -475,7 +503,9 @@ pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
         _ => Path::new("."),
     };
     let mut checkpoints = 0;
-    for (example, game) in NOIRA_GAMES {
+    let games = noira_games(root);
+    for (i, (dir, replay)) in games.iter().enumerate() {
+        let example = dir_name(dir);
         let out = temp(&format!("noira-{example}"));
         let full = |p: std::path::PathBuf| std::path::absolute(p).map_err(|e| e.to_string());
         let played = (|| {
@@ -489,17 +519,22 @@ pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
                     Err(text)
                 }
             };
-            let from = full(root.join("examples").join(example))?;
+            let from = full(dir.clone())?;
+            let replay = full(replay.clone())?;
+            let args = ["run", "--headless", "--replay"];
+            let result = out.with_extension("json");
+            if i >= NOIRA_EXPORTS {
+                let mut play = Command::new(&noir);
+                play.args(args).arg(replay).arg("--scene").arg(from);
+                return run(play.arg("--result").arg(result));
+            }
             let mut export = Command::new(&noir);
             // Into a folder named the short way, from where the player stands.
             let (parent, name) = (out.parent(), out.file_name());
             let parent = parent.ok_or("the temporary folder has no parent")?;
             export.arg("export").arg(from).arg("--out");
             run(export.args(name).current_dir(parent))?;
-            let replay = root.join("games").join(game).join("exam.replay");
-            let replay = full(replay)?;
             let exe = out.join(format!("{example}{}", std::env::consts::EXE_SUFFIX));
-            let args = ["run", "--headless", "--replay"];
             run(Command::new(exe).args(args).arg(replay).current_dir(&out))
         })();
         let _ = std::fs::remove_dir_all(&out);
@@ -508,8 +543,10 @@ pub fn noira_exports(ctx: &Ctx, _: &str) -> Outcome {
             Err(e) => return fail("", format!("{example}: {}", e.trim())),
         }
     }
-    let games = NOIRA_GAMES.len();
-    let metric = format!("{games} games, {checkpoints} state hashes");
+    let metric = format!(
+        "{} games, {NOIRA_EXPORTS} of them exported, {checkpoints} state hashes",
+        games.len()
+    );
     if checkpoints < 30 {
         return fail(metric, "the recordings should have more checkpoints.");
     }
@@ -5319,15 +5356,19 @@ fn native_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)
     Ok(games)
 }
 
-/// The same for the example games in Noira, which `noir` plays itself.
-fn noira_hashes(ctx: &Ctx, frames: u64) -> Result<Vec<(std::path::PathBuf, u64)>, String> {
+/// The same for the first `most` example games in Noira, which `noir` plays itself.
+fn noira_hashes(
+    ctx: &Ctx,
+    frames: u64,
+    most: usize,
+) -> Result<Vec<(std::path::PathBuf, u64)>, String> {
     let noir = std::env::current_exe().map_err(|e| e.to_string())?;
-    let examples = ctx.games.parent().unwrap_or(Path::new("")).join("examples");
-    let examples = std::path::absolute(examples).map_err(|e| e.to_string())?;
-    NOIRA_GAMES
-        .iter()
-        .map(|(name, _)| examples.join(name))
-        .map(|dir| {
+    let root = ctx.games.parent().unwrap_or(Path::new("")).join("examples");
+    let examples = std::path::absolute(root).map_err(|e| e.to_string())?;
+    noira_games(examples.parent().unwrap_or(Path::new("")))
+        .into_iter()
+        .take(most)
+        .map(|(dir, _)| {
             native_hash(&noir, &dir, &["--scene", "main.scene"], frames).map(|hash| (dir, hash))
         })
         .collect()
@@ -5603,12 +5644,13 @@ fn android_run(ctx: &Ctx) -> Outcome {
     let mut matched = Vec::new();
     let mut wrong = Vec::new();
     let mut bytes = 0;
-    // Games in Noira too, which `noir` plays itself. With NOIR_ANDROID=noira, only those.
+    // Games in Noira too, which `noir` plays itself. With NOIR_ANDROID=noira, only a few of those.
     let games = match std::env::var("NOIR_ANDROID").is_ok_and(|v| v == "noira") {
-        true => Ok(vec![]),
-        false => native_hashes(ctx, FRAMES),
+        true => Ok((vec![], NOIRA_EXPORTS)),
+        false => native_hashes(ctx, FRAMES).map(|g| (g, usize::MAX)),
     };
-    let games = match games.and_then(|g| Ok([g, noira_hashes(ctx, FRAMES)?].concat())) {
+    let games = games.and_then(|(g, most)| Ok([g, noira_hashes(ctx, FRAMES, most)?].concat()));
+    let games = match games {
         Ok(g) => g,
         Err(e) => return fail("", e),
     };
@@ -5760,7 +5802,7 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
     let Some(browser) = find_browser() else {
         return fail("", "no Edge or Chrome found to run the web build in.");
     };
-    // With NOIR_WEB=noira, only the games in Noira.
+    // With NOIR_WEB=noira, only a few games in Noira.
     let only_noira = std::env::var("NOIR_WEB").is_ok_and(|v| v == "noira");
     let build = (!only_noira).then(|| {
         Command::new("sh")
@@ -5807,13 +5849,20 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
             Err(e) => return fail("", e),
         }
     }
-    match noira_hashes(ctx, FRAMES) {
+    let most = if only_noira {
+        NOIRA_EXPORTS
+    } else {
+        usize::MAX
+    };
+    match noira_hashes(ctx, FRAMES, most) {
         Ok(g) => games.extend(g),
         Err(e) => return fail("", e),
     }
-    // Each game exports with its own code into target/exam/web/NAME.
+    // Each game exports with its own code into target/exam/web/NAME. The same
+    // game can be there in Rust and in Noira, so the name has its folder too.
     for (dir, hash) in games {
-        let name = dir_name(&dir);
+        let from = dir.parent().map(dir_name).unwrap_or_default();
+        let name = format!("{from}-{}", dir_name(&dir));
         let out = root.join("target/exam/web").join(&name);
         let _ = std::fs::remove_dir_all(&out);
         if let Err(e) = crate::export_player(&dir, &out, "web") {

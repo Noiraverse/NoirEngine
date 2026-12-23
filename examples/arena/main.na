@@ -1,0 +1,123 @@
+noira 1
+# Ring: an FPS arena. Clear a wave of six bots before they wear you down. Walking and turning are the engine's
+# `FirstPerson`. This file adds shooting, the bots, and the win and loss. Every `Bot` in main.scene is part of
+# the wave.
+
+# A bot. It walks straight at the player at `speed` units a second and starts each round where the scene put it.
+# `bite` counts the frames it has been in reach, and a `down` bot waits under the floor. `was_x` and `was_z`
+# are where it stood before this frame.
+component Bot speed=1.5 bite:whole=0 down=false placed=false home_x=0 home_z=0 was_x=0 was_z=0
+# On the camera: frames until the blaster can fire again, and the player's own `walk` and `turn` speeds while
+# the game is over.
+component Blaster cooldown:whole=0 walk=0 turn=0
+
+on tick
+  if health.value <= 0 or left.value <= 0
+    game_over()
+    return
+
+  # Keep the player inside the walls. The point they look at moves with them.
+  let x = clamp(camera.Camera3d.x, -13.5, 13.5)
+  let z = clamp(camera.Camera3d.z, -13.5, 13.5)
+  camera.Camera3d.tx = camera.Camera3d.tx + x - camera.Camera3d.x
+  camera.Camera3d.tz = camera.Camera3d.tz + z - camera.Camera3d.z
+  camera.Camera3d.x = x
+  camera.Camera3d.z = z
+
+  for bot in all Bot
+    bot.was_x = bot.Transform.x
+    bot.was_z = bot.Transform.z
+    if not bot.placed
+      bot.placed = true
+      bot.home_x = bot.Transform.x
+      bot.home_z = bot.Transform.z
+  camera.cooldown = max(camera.cooldown - 1, 0)
+  if camera.cooldown == 0 and (held("fire") or pressed("fire"))
+    camera.cooldown = 15
+    shoot(x, z)
+  for bot in all Bot
+    walk(bot, x, z)
+    keep_apart(bot)
+
+# Hits the nearest bot whose center is within 0.7 of the line of fire.
+fn shoot(x, z)
+  play("shoot", 0.3)
+  let yaw = camera.FirstPerson.yaw * (pi / 180)
+  let dir_x = -sin(yaw)
+  let dir_z = -cos(yaw)
+  let nearest = 1000000
+  for bot in all Bot
+    let along = (bot.was_x - x) * dir_x + (bot.was_z - z) * dir_z
+    let off = abs((bot.was_x - x) * dir_z - (bot.was_z - z) * dir_x)
+    if not bot.down and along > 0 and along < nearest and off < 0.7
+      nearest = along
+  for bot in all Bot
+    let along = (bot.was_x - x) * dir_x + (bot.was_z - z) * dir_z
+    let off = abs((bot.was_x - x) * dir_z - (bot.was_z - z) * dir_x)
+    if not bot.down and along == nearest and off < 0.7
+      bot.down = true
+      bot.Transform.y = -10
+      play("hit", 0.5)
+      if add(left, -1) <= 0
+        show(banner, "WAVE CLEAR")
+      return
+
+# Walks up to the player, and bites once a second when it is there.
+fn walk(bot, x, z)
+  let dx = x - bot.Transform.x
+  let dz = z - bot.Transform.z
+  let far = hypot(dx, dz)
+  if not bot.down and far > 1.2
+    bot.Transform.x += dx / far * bot.Bot.speed / 60
+    bot.Transform.z += dz / far * bot.Bot.speed / 60
+    bot.Transform.yaw = atan2(dx, dz) * 57.29578 + 180
+  # A bot this close keeps biting, so a nudge from the next one doesn't stop it.
+  if bot.down or far > 1.7
+    bot.bite = 0
+  else if health.value > 0
+    bot.bite += 1
+    if bot.bite >= 60
+      bot.bite = 0
+      play("hit", 0.5)
+      if add(health, -1) <= 0
+        show(banner, "GAME OVER")
+
+# Steps away from bots that are too close, so they never merge.
+fn keep_apart(bot)
+  for other in all Bot
+    if other != bot
+      let dx = bot.Transform.x - other.was_x
+      let dz = bot.Transform.z - other.was_z
+      let far = hypot(dx, dz)
+      if far > 0 and far < 1.2
+        bot.Transform.x += dx / far * (1.2 - far) * 0.1
+        bot.Transform.z += dz / far * (1.2 - far) * 0.1
+
+# Freezes the player where they stand until the next round.
+fn game_over()
+  let next_round = play_again()
+  if camera.FirstPerson.speed != 0 or camera.FirstPerson.turn != 0
+    camera.Blaster.walk = camera.FirstPerson.speed
+    camera.Blaster.turn = camera.FirstPerson.turn
+    camera.FirstPerson.speed = 0
+    camera.FirstPerson.turn = 0
+  if next_round
+    restart()
+
+# Puts the player and every bot back where they started.
+fn restart()
+  camera.FirstPerson.speed = camera.Blaster.walk
+  camera.FirstPerson.turn = camera.Blaster.turn
+  camera.FirstPerson.yaw = 0
+  camera.cooldown = 15
+  camera.Camera3d.x = 0
+  camera.Camera3d.z = 0
+  for bot in all Bot
+    bot.Transform.x = bot.home_x
+    bot.Transform.y = 0.9
+    bot.Transform.z = bot.home_z
+    bot.bite = 0
+    bot.down = false
+  set(health, 5)
+  set(left, count(all Bot))
+  show(banner, "")
