@@ -67,11 +67,10 @@ fn kept() -> Option<PathBuf> {
     folder.is_absolute().then(|| folder.join(name))
 }
 
-/// The version that a `noi.txt` names in its first line.
+/// The version that a `noi.txt` names in its first line about Noira.
 fn named(text: &str) -> Option<&str> {
     let mut lines = text.lines().map(str::trim);
-    let first = lines.find(|l| !l.is_empty() && !l.starts_with('#'))?;
-    let version = first.strip_prefix("noira ")?.trim();
+    let version = lines.find_map(|l| l.strip_prefix("noira "))?.trim();
     let whole = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
     (version.split('.').count() == 3 && version.split('.').all(whole)).then_some(version)
 }
@@ -101,7 +100,7 @@ fn is_ours(text: &str) -> Result<(), String> {
              Use a NoirEngine that has Noira {version}, or change noi.txt to Noira {ours}."
         )),
         None => Err(format!(
-            "noi.txt: the first line has to name a Noira, such as `noira {ours}`."
+            "noi.txt has to name a Noira in a line such as `noira {ours}`."
         )),
     }
 }
@@ -179,19 +178,13 @@ mod tests {
     fn a_noi_txt_has_to_name_the_same_noira() {
         assert_eq!(is_ours(NOIRA), Ok(()));
         let ours = named(NOIRA).unwrap();
-        let more = format!("# My game\r\n\r\nnoira {ours}\r\nuse something\r\n");
+        let more = format!("# My game\r\n\r\nnoira {ours}\r\n  windows 0c4a\r\nkind game\r\n");
         assert_eq!(is_ours(&more), Ok(()));
         let e = is_ours("noira 0.0.7\n").unwrap_err();
         assert!(e.contains("Noira 0.0.7") && e.contains(ours), "{e}");
-        for wrong in [
-            "",
-            "noira",
-            "noira 1.2",
-            "noira 1.2.x",
-            "use a\nnoira 0.1.24",
-        ] {
+        for wrong in ["", "noira", "noira 1.2", "noira 1.2.x", "# noira 0.1.24"] {
             assert!(
-                is_ours(wrong).unwrap_err().contains("first line"),
+                is_ours(wrong).unwrap_err().contains("has to name"),
                 "{wrong}"
             );
         }

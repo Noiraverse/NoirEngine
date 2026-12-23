@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.204
+
+- A `noi.txt` can have comments, empty lines and other lines above the one that names Noira, as Noi 0.0.10 allows.
+
 ## v0.0.203
 
 - Games in Noira need nothing from Rust any more to be checked, run or reloaded. The `noira` crate is gone from NoirEngine, and with it `NOIRA_COMPILER=crate`. All 1,123 test games play the same without it. `noir export` still needs Rust, because it builds the engine into the game.
