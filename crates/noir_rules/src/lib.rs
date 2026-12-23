@@ -9,9 +9,16 @@
 //! 3. [`install`] checks the rules against the loaded scene.
 //! 4. The schedule runs [`start`], [`tick`] and [`late`].
 
+// A browser can't run a compiler, and gets its rules compiled.
+#[cfg(not(target_arch = "wasm32"))]
+mod compiler;
 mod host;
+#[cfg(not(target_arch = "wasm32"))]
+mod library;
 mod module;
 mod reload;
+#[cfg(not(target_arch = "wasm32"))]
+mod system;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -61,6 +68,9 @@ pub fn not_a_game(path: &Path) -> Option<String> {
 /// The rules a world plays by.
 struct Program {
     rules: Rules,
+    /// The same rules from Noira's own compiler, which then run instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    library: Option<library::Library>,
     /// The name of the file they're from, for its mistakes.
     file: String,
     registry: Registry,
@@ -152,6 +162,28 @@ fn check(
     noira::check_with(source, &scene, &others, &engine).map_err(|e| list(file, &e))
 }
 
+/// The rules as a library, made by the compiler at `path`.
+#[cfg(not(target_arch = "wasm32"))]
+fn compile_library(
+    path: &Path,
+    file: &str,
+    source: &str,
+    registry: &Registry,
+    world: &World,
+    others: &[World],
+) -> Result<library::Library, String> {
+    let others: Vec<_> = others.iter().flat_map(|w| entities(registry, w)).collect();
+    let parts = compiler::Parts {
+        file: file.into(),
+        source: source.into(),
+        engine: format!("noira 1\n{}", engine_components(registry)),
+        scene: compiler::scene(&entities(registry, world), true),
+        others: compiler::scene(&others, false),
+    };
+    let made = compiler::build(path, &parts)?;
+    library::Library::open(&made, file, source, registry, world)
+}
+
 /// The rules that `world` plays by as a Rust module to build into a game:
 /// `noira_rules::rules()` in it is for [`noir_core::rules::set`].
 pub fn compile(world: &World) -> Result<String, String> {
@@ -174,8 +206,17 @@ pub fn install(
     others: &[World],
 ) -> Result<(), String> {
     let rules = check(file, source, &registry, world, others)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let library = match compiler::path() {
+        Some(path) => Some(compile_library(
+            &path, file, source, &registry, world, others,
+        )?),
+        None => None,
+    };
     world.insert_resource(Program {
         rules,
+        #[cfg(not(target_arch = "wasm32"))]
+        library,
         file: file.into(),
         components: host::components(&registry, world),
         start: Start::of(&registry, world),
@@ -239,19 +280,30 @@ pub fn carry_on(world: &mut World, mut fresh: World) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs one event. After a mistake, the world is as it was before.
+fn play(p: &mut Program, world: &mut World, event: Event) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(library) = &mut p.library {
+        return library.run(world, event);
+    }
+    let mut engine = Engine::new(world, &p.registry, &p.components, &p.names);
+    p.rules.run(event, &mut engine).map_err(|e| {
+        engine.undo();
+        format!("{}:{e}", p.file)
+    })
+}
+
 fn run(world: &mut World, event: Event) {
     // Out of the world while it runs, so the rules can have the rest of it.
     let Some(mut p) = world.remove_resource::<Program>() else {
         return;
     };
-    if p.error.is_none() {
-        let mut engine = Engine::new(world, &p.registry, &p.components, &p.names);
-        if let Err(e) = p.rules.run(event, &mut engine) {
-            engine.undo();
-            p.error = Some(format!("{}:{e}", p.file));
-            if p.quit_on_error {
-                world.insert_resource(noir_core::input::Quit);
-            }
+    if p.error.is_none()
+        && let Err(e) = play(&mut p, world, event)
+    {
+        p.error = Some(e);
+        if p.quit_on_error {
+            world.insert_resource(noir_core::input::Quit);
         }
     }
     world.insert_resource(p);

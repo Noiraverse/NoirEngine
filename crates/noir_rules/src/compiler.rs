@@ -1,0 +1,107 @@
+//! Has Noira's own compiler turn a game's rules into a library.
+//!
+//! This is only on when the environment variable `NOIRA_COMPILER` names that
+//! compiler. Otherwise the `noira` crate runs the rules.
+
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use noira::SceneEntity;
+
+/// The compiler to use, if someone asked for it.
+pub(crate) fn path() -> Option<PathBuf> {
+    let path = std::env::var_os("NOIRA_COMPILER")?;
+    (!path.is_empty()).then(|| path.into())
+}
+
+/// What a library is made from.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Parts {
+    /// What messages call the file with the rules.
+    pub(crate) file: String,
+    pub(crate) source: String,
+    /// The engine's components, as Noira declares its own.
+    pub(crate) engine: String,
+    /// What is in the scene next to the rules, and in the game's others.
+    pub(crate) scene: String,
+    pub(crate) others: String,
+}
+
+/// The entities as a scene with only their ids and components. The checker
+/// doesn't need the values, because the engine has them. Others can have the
+/// same ids, so they are numbered when `ids` is false.
+pub(crate) fn scene(entities: &[SceneEntity], ids: bool) -> String {
+    let mut out = String::from("noir-scene 1\n");
+    for (i, entity) in entities.iter().enumerate() {
+        match ids {
+            true => writeln!(out, "[{}]", entity.id),
+            false => writeln!(out, "[other{i}]"),
+        }
+        .expect("a string");
+        for component in &entity.components {
+            writeln!(out, "{}", component.name).expect("a string");
+        }
+    }
+    out
+}
+
+/// Builds the library in a folder of its own, because the same file can't be
+/// opened twice with memory of its own, and Windows doesn't let anyone write
+/// to one that is in use.
+pub(crate) fn build(compiler: &Path, parts: &Parts) -> Result<PathBuf, String> {
+    // A game is often loaded twice in a row from the same files.
+    static LAST: Mutex<Option<(PathBuf, Parts, Vec<u8>)>> = Mutex::new(None);
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("noir-rules-{}-{number}", std::process::id()));
+    let library = folder.join(format!("rules{}", std::env::consts::DLL_SUFFIX));
+    let wrong = |e: std::io::Error| format!("cannot write `{}`: {e}.", folder.display());
+    std::fs::create_dir_all(&folder).map_err(wrong)?;
+    let known = LAST.lock().ok().and_then(|last| {
+        let (by, from, bytes) = last.as_ref()?;
+        (by == compiler && from == parts).then(|| bytes.clone())
+    });
+    if let Some(bytes) = known {
+        std::fs::write(&library, bytes).map_err(wrong)?;
+        return Ok(library);
+    }
+    let made = make(compiler, parts, &folder, &library).and_then(|()| {
+        let bytes = std::fs::read(&library).map_err(wrong)?;
+        if let Ok(mut last) = LAST.lock() {
+            *last = Some((compiler.to_path_buf(), parts.clone(), bytes));
+        }
+        Ok(library)
+    });
+    if made.is_err() {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    made
+}
+
+fn make(compiler: &Path, parts: &Parts, folder: &Path, library: &Path) -> Result<(), String> {
+    let files = [
+        (parts.file.as_str(), &parts.source),
+        ("main.scene", &parts.scene),
+        ("engine.txt", &parts.engine),
+        ("others.scene", &parts.others),
+    ];
+    for (name, text) in files {
+        std::fs::write(folder.join(name), text)
+            .map_err(|e| format!("cannot write `{}`: {e}.", folder.join(name).display()))?;
+    }
+    let done = Command::new(compiler)
+        .current_dir(folder)
+        .args(["build", &parts.file, "--library"])
+        .args(["--engine", "engine.txt", "--scenes", "others.scene"])
+        .arg("--out")
+        .arg(library)
+        .output()
+        .map_err(|e| format!("cannot run Noira's compiler `{}`: {e}.", compiler.display()))?;
+    match done.status.success() {
+        true => Ok(()),
+        false => Err(String::from_utf8_lossy(&done.stderr).trim().to_string()),
+    }
+}

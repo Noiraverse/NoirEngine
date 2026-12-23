@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.178
+
+- The first step towards Noira's own compiler, switched off for now. With `NOIRA_COMPILER` set to that compiler (0.0.105 or later), `noir run` has it turn a game's rules into machine code and runs that, also after each save. In 1,122 of 1,123 test games, the result is the same as before. The other makes twice as many shots every frame, and now stops with a message instead of getting slower and slower.
+
 ## v0.0.177
 
 - Scenes with many 3D objects draw faster on the Radeon Pro WX 2100, where v0.0.175 had slowed the drawing down. With 100,000 mixed shapes, a frame takes 12.5 ms where it took 14.1. The card reads small packed numbers slowly for every vertex, so the shader now unpacks them.
