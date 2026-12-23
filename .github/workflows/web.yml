@@ -9,6 +9,7 @@ on:
     paths:
       - crates/noir_player/**
       - crates/noir_rules/**
+      - examples/**
       - .github/workflows/web.yml
   workflow_dispatch:
 
@@ -59,4 +60,4 @@ jobs:
         run: |
           NOIR_WEB=noira ./target/release/noir exam --only platform.web --result exam-web.json
           # Each export has its rules as a library.
-          test "$(ls target/player/*/rules-wasm32.library | wc -l)" = 3
+          test "$(ls target/player/*/rules-wasm32.library | wc -l)" = 11

@@ -5802,7 +5802,7 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
     let Some(browser) = find_browser() else {
         return fail("", "no Edge or Chrome found to run the web build in.");
     };
-    // With NOIR_WEB=noira, only a few games in Noira.
+    // With NOIR_WEB=noira, only the games in Noira.
     let only_noira = std::env::var("NOIR_WEB").is_ok_and(|v| v == "noira");
     let build = (!only_noira).then(|| {
         Command::new("sh")
@@ -5849,12 +5849,7 @@ pub fn platform_web(ctx: &Ctx, _: &str) -> Outcome {
             Err(e) => return fail("", e),
         }
     }
-    let most = if only_noira {
-        NOIRA_EXPORTS
-    } else {
-        usize::MAX
-    };
-    match noira_hashes(ctx, FRAMES, most) {
+    match noira_hashes(ctx, FRAMES, usize::MAX) {
         Ok(g) => games.extend(g),
         Err(e) => return fail("", e),
     }

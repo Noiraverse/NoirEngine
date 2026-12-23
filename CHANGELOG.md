@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.206
+
+- The Web workflow on GitHub plays all eleven sample games in Noira in Chrome, where it played three. All of them end the same as on the desktop after 120 frames. It also runs when an example changes.
+
 ## v0.0.205
 
 - All eleven sample games now have a version in Noira, in `examples/`. New are Pong, Breakout, Runner, Crossing, Climb, Block Hop, Loop and Ring. The Rust versions stay in `games/`.
