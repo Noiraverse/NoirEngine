@@ -1,7 +1,8 @@
 //! Has Noira's own compiler turn a game's rules into a library.
 //!
-//! This is only on when the environment variable `NOIRA_COMPILER` names that
-//! compiler. Otherwise the `noira` crate runs the rules.
+//! This is only on when the environment variable `NOIRA_COMPILER` is the path
+//! of that compiler, or `download` for the version that NoirEngine gets by
+//! itself. Otherwise the `noira` crate runs the rules.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -12,9 +13,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use noira::SceneEntity;
 
 /// The compiler to use, if someone asked for it.
-pub(crate) fn path() -> Option<PathBuf> {
-    let path = std::env::var_os("NOIRA_COMPILER")?;
-    (!path.is_empty()).then(|| path.into())
+pub(crate) fn path() -> Result<Option<PathBuf>, String> {
+    match std::env::var_os("NOIRA_COMPILER") {
+        Some(path) if path == "download" => crate::download::compiler().map(Some),
+        Some(path) if !path.is_empty() => Ok(Some(path.into())),
+        _ => Ok(None),
+    }
 }
 
 /// What a library is made from.

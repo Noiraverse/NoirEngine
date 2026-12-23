@@ -28,7 +28,7 @@ The weekly run gives each target 15 minutes. It's the Fuzz workflow on the repos
 
 ## Noira's own compiler
 
-`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.1.0 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. After a change to `crates/noir_rules`, run its tests both ways:
+`noir run` can play a game's rules in two ways. By default, the `noira` crate reads them line by line. If the environment variable `NOIRA_COMPILER` holds the path of [Noira's own compiler](https://github.com/kynthesis/Noira), 0.1.0 or later, it turns them into a library with machine code, and `noir` loads that. Both must end with the same state hash and stop with the same mistakes. With `NOIRA_COMPILER=download`, NoirEngine downloads the version it was tested with, checks that it is exactly that file, and keeps it in your cache folder. After a change to `crates/noir_rules`, run its tests both ways:
 
 ```sh
 cargo test -p noir_cli noira

@@ -12,6 +12,8 @@
 // A browser can't run a compiler, and gets its rules compiled.
 #[cfg(not(target_arch = "wasm32"))]
 mod compiler;
+#[cfg(not(target_arch = "wasm32"))]
+mod download;
 mod host;
 #[cfg(not(target_arch = "wasm32"))]
 mod library;
@@ -267,7 +269,7 @@ pub fn install(
 ) -> Result<(), String> {
     let rules = check(file, source, &registry, world, others)?;
     #[cfg(not(target_arch = "wasm32"))]
-    let library = match compiler::path() {
+    let library = match compiler::path()? {
         Some(path) => Some(compile_library(
             &path, file, source, &registry, world, others,
         )?),
