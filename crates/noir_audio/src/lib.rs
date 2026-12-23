@@ -205,6 +205,8 @@ struct Held {
     target: f32,
     /// How much the level may change in a second.
     speed: f32,
+    /// Whether the game still names this track. If so it goes on, also when it can't be heard.
+    wanted: bool,
 }
 
 impl Held {
@@ -336,6 +338,7 @@ impl Mixer {
         for held in self.voices.iter_mut().filter_map(|v| v.held.as_mut()) {
             let mine = track.filter(|m| m.sound == held.sound);
             there |= mine.is_some();
+            held.wanted = mine.is_some();
             held.target = mine.map_or(0.0, |m| m.volume);
             if let Some(m) = &wanted.music {
                 held.speed = speed(m.fade);
@@ -361,6 +364,7 @@ impl Mixer {
                 level: 0.0,
                 target: m.volume,
                 speed: speed(m.fade),
+                wanted: true,
             }),
         });
     }
@@ -409,7 +413,7 @@ impl Mixer {
             }
         }
         self.voices.retain(|v| match &v.held {
-            Some(h) => h.target > 0.0 || h.level > 0.0,
+            Some(h) => h.wanted || h.level > 0.0,
             None => v.bus == Bus::Music || (v.pos as usize) < v.clip.0.len(),
         });
         for o in out.iter_mut() {
@@ -497,6 +501,31 @@ mod tests {
         let mut gone = req("none", 1.0, 0.0, Bus::Music);
         gone.held = true;
         assert!(m.play(&gone).unwrap_err().contains("Known sounds"));
+    }
+
+    #[test]
+    fn silent_music_goes_on() {
+        use noir_core::audio::Music;
+        let mut m = Mixer::new();
+        // Each sample says where it is in the clip.
+        let clip = (0..4 * RATE).map(|i| [i as f32 / (4 * RATE) as f32; 2]);
+        m.add("long", Clip(clip.collect()));
+        let want = |volume| Wanted {
+            music: Some(Music {
+                sound: "long".into(),
+                volume,
+                fade: 0.0,
+            }),
+            volumes: None,
+        };
+        for volume in [1.0, 0.0] {
+            m.follow(&want(volume));
+            loudest(&mut m, 1.0);
+        }
+        assert_eq!(m.playing(), 1);
+        m.follow(&want(1.0));
+        let now = loudest(&mut m, 0.01) / std::f32::consts::FRAC_1_SQRT_2;
+        assert!((now - 0.5).abs() < 0.01, "after two of four seconds: {now}");
     }
 
     fn req(sound: &str, volume: f32, pan: f32, bus: Bus) -> PlaySound {

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.238
+
+- Music goes on in silence while its `volume` is 0, as it does with `Volumes`. Before, the track started again from the beginning when the volume came back.
+
 ## v0.0.237
 
 - A game can keep its best score and progress. A thing with `Saved` has its own components, the number of its `Counter` and its `Volumes` again in the next run. They're in `saved.txt` beside the scene, or in the browser's storage.
