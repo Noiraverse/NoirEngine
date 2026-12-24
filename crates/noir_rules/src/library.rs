@@ -9,15 +9,17 @@ use std::mem::offset_of;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use noir_core::components::{Name, Position, Sprite, Text, Velocity};
+use noir_core::components::{Angle, Name, Position, Sprite, Text, Velocity};
 use noir_core::fields::{Column, FieldData, Schema};
 use noir_core::input::Input;
 use noir_core::levels;
 use noir_core::scene::{ByName, Registry, find};
+use noir_core::space::Transform;
 use noir_core::storage::Rows;
 use noir_core::time::Over;
 use noir_core::{Amount, Component, Entity, Rng, Slots, World};
 use noir_physics::arcade::{self, Again, Clamp, Counter};
+use noir_physics::space3d::Velocity3d;
 use noir_physics::touches::Touches;
 
 use crate::{Event, system};
@@ -225,6 +227,7 @@ struct Shared {
     rows: usize,
     /// Those that have it, when it's one that goes by names.
     things: Vec<Entity>,
+    plain: Option<&'static Plain>,
 }
 
 enum Items {
@@ -243,11 +246,60 @@ struct Field {
     items: Items,
     /// What the things have here, for a component that goes by names.
     values: Vec<FieldData>,
+    /// The same for a [`Plain`] one.
+    numbers: Vec<f32>,
     reads: bool,
     writes: bool,
     makes: bool,
     /// The engine's own column went to the library.
     direct: bool,
+}
+
+/// One of the engine's components that only has numbers and takes any. Games change these for many things in every
+/// frame, so they don't go by names.
+struct Plain {
+    fields: &'static [&'static str],
+    get: fn(&World, Entity, usize) -> f32,
+    set: fn(&mut World, Entity, usize, f32),
+}
+macro_rules! plain {
+    ($type:ty: $($field:ident)*) => {
+        &Plain {
+            fields: &[$(stringify!($field)),*],
+            get: |w, e, i| {
+                let c = w.get::<$type>(e).expect("it has one");
+                [$(c.$field),*][i]
+            },
+            set: |w, e, i, n| {
+                if let Some(c) = w.get_mut::<$type>(e) {
+                    *[$(&mut c.$field),*][i] = n;
+                }
+            },
+        }
+    };
+}
+fn plain(component: &str) -> Option<&'static Plain> {
+    Some(match component {
+        "Transform" => plain!(Transform: x y z yaw pitch roll scale),
+        "Velocity3d" => plain!(Velocity3d: x y z),
+        // Radians in the engine, and degrees here.
+        "Angle" => &Plain {
+            fields: &["deg"],
+            get: |w, e, _| w.get::<Angle>(e).expect("it has one").0.to_degrees(),
+            set: |w, e, _, n| {
+                if let Some(a) = w.get_mut::<Angle>(e) {
+                    a.0 = n.to_radians();
+                }
+            },
+        },
+        _ => return None,
+    })
+}
+
+enum Step {
+    /// A number in a [`Plain`] component, where it can't be wrong.
+    Number(&'static Plain, Entity, usize, f32),
+    Other(Change),
 }
 
 /// Something that the rules did to a component that only the engine knows.
@@ -547,6 +599,7 @@ impl Library {
                         }
                     };
                     parts.push(Shared {
+                        plain: plain(&name),
                         name,
                         home,
                         list: lists.next().unwrap(),
@@ -605,6 +658,7 @@ impl Library {
                         list,
                         items,
                         values: vec![],
+                        numbers: vec![],
                         reads,
                         writes,
                         makes,
@@ -688,9 +742,18 @@ impl Library {
         }
         for field in &mut self.fields {
             let part = &self.parts[field.component];
-            if let Home::Named(of, schema) = &part.home {
-                let name = schema[field.column].0;
-                let things = part.things.iter().filter(|_| field.reads);
+            let Home::Named(of, schema) = &part.home else {
+                continue;
+            };
+            let name = schema[field.column].0;
+            let things = part.things.iter().filter(|_| field.reads);
+            if let Some(plain) = part.plain {
+                let i = plain.fields.iter().position(|f| *f == name).unwrap();
+                field.numbers.clear();
+                field
+                    .numbers
+                    .extend(things.map(|e| (plain.get)(world, *e, i)));
+            } else {
                 field.values = things
                     .map(|e| of.get(world, *e, name).expect("it has one"))
                     .collect();
@@ -885,6 +948,11 @@ impl Library {
                         Items::Wholes(to) => to.fit(count),
                         Items::Ints(to) => to.fit(count),
                     }
+                    if let Items::Numbers(to) = &mut field.items {
+                        for (e, n) in part.things.iter().zip(field.numbers.drain(..)) {
+                            to.items[e.index() as usize] = n;
+                        }
+                    }
                     for (e, value) in part.things.iter().zip(field.values.drain(..)) {
                         let row = e.index() as usize;
                         match (&mut field.items, value) {
@@ -990,11 +1058,16 @@ impl Library {
             }
         }
         // Everything is in its place again, so the engine can do these itself.
-        for change in changes.iter().filter(|_| result.is_ok()) {
-            if let Some(e) = change.thing.filter(|e| world.is_alive(*e)) {
-                change
-                    .make(world, e)
-                    .expect("it was fine on a thing just like it");
+        for step in changes.iter().filter(|_| result.is_ok()) {
+            match step {
+                Step::Number(plain, e, i, n) => (plain.set)(world, *e, *i, *n),
+                Step::Other(change) => {
+                    if let Some(e) = change.thing.filter(|e| world.is_alive(*e)) {
+                        change
+                            .make(world, e)
+                            .expect("it was fine on a thing just like it");
+                    }
+                }
             }
         }
         if result.is_ok() {
@@ -1023,12 +1096,33 @@ impl Library {
     }
 
     /// What the rules did to components that only the engine knows, in order.
-    fn changes(&self) -> Vec<Change> {
-        let mut out: Vec<Change> = vec![];
+    fn changes(&self) -> Vec<Step> {
+        let mut out: Vec<Step> = vec![];
+        // The places of the texts that name fields of plain components.
+        let mut known: Vec<(u64, Option<(&'static Plain, usize)>)> = vec![];
         for part in items::<u64>(self.changes).chunks(5) {
             let [what, thing, bits, line, col] = *part else {
                 unreachable!("they come in fives")
             };
+            let open = matches!(out.last(), Some(Step::Other(Change { new: Some(all), fields, .. })) if fields.len() < *all);
+            if !open {
+                let at = known.iter().position(|(at, _)| *at == what);
+                let at = at.unwrap_or_else(|| {
+                    let text = text_at(what);
+                    let field = text.split_once(' ').and_then(|(component, field)| {
+                        let plain = plain(component)?;
+                        Some((plain, plain.fields.iter().position(|f| *f == field)?))
+                    });
+                    known.push((what, field));
+                    known.len() - 1
+                });
+                if let Some((plain, i)) = known[at].1 {
+                    if let Some(e) = Entity::from_id(thing) {
+                        out.push(Step::Number(plain, e, i, f32::from_bits(bits as u32)));
+                    }
+                    continue;
+                }
+            }
             let what = text_at(what);
             let (component, field) = what.split_once(' ').unwrap_or((&what, ""));
             let home = self
@@ -1051,7 +1145,7 @@ impl Library {
                 }
             };
             if field.is_empty() {
-                out.push(change(Some(bits as usize), vec![]));
+                out.push(Step::Other(change(Some(bits as usize), vec![])));
                 continue;
             }
             let (name, like) = schema.iter().find(|(n, _)| *n == field).unwrap();
@@ -1067,10 +1161,8 @@ impl Library {
                 FieldData::Target(_) => FieldData::Target(Entity::from_id(bits)),
             };
             match out.last_mut() {
-                Some(last) if last.new.is_some_and(|all| last.fields.len() < all) => {
-                    last.fields.push((name, value))
-                }
-                _ => out.push(change(None, vec![(name, value)])),
+                Some(Step::Other(last)) if open => last.fields.push((name, value)),
+                _ => out.push(Step::Other(change(None, vec![(name, value)]))),
             }
         }
         out
@@ -1078,11 +1170,21 @@ impl Library {
 
     /// Finds out if the engine takes all of these, on things that nobody sees. The live rules stop at the first one it
     /// doesn't take.
-    fn try_changes(&self, world: &World, changes: &[Change]) -> Result<(), String> {
+    fn try_changes(&self, world: &World, steps: &[Step]) -> Result<(), String> {
+        let changes: Vec<&Change> = steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Other(change) => Some(change),
+                Step::Number(..) => None,
+            })
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
+        }
         let mut aside = World::new(0);
         // What each new thing with a `Touches` is made of.
         let mut parts: HashMap<Option<Entity>, Vec<&str>> = HashMap::new();
-        let touching = |c: &&Change| c.component == Touches::NAME && c.new.is_some();
+        let touching = |c: &&&Change| c.component == Touches::NAME && c.new.is_some();
         for change in changes.iter().filter(touching) {
             parts.insert(change.thing, vec![]);
         }
@@ -1114,7 +1216,7 @@ impl Library {
                     e
                 });
             let (line, col) = change.place;
-            let missing = match touching(&change) {
+            let missing = match touching(&&change) {
                 true => noir_physics::touches::missing(|name| parts[&change.thing].contains(&name)),
                 false => None,
             };

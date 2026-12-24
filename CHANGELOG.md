@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.274
+
+- Rules that change `Transform`, `Velocity3d` or `Angle` are about seven times as fast. For 10,000 things that move in each frame, they took 4 to 6 ms, and now it's 0.6 to 1 ms.
+
 ## v0.0.273
 
 - glTF models that the camera can't see are left out, as the built-in shapes always were. Models with a skeleton are still always drawn.
