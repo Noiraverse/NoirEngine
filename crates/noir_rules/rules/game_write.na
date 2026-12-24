@@ -1980,9 +1980,9 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if (name == "int" or name == "number") and game_kind(w, e.args[0]).kind == name
     return code(w, e.args[0])
   if name == "int" and w.typed
-    return "int(" + code_as(w, e.args[0], plain_type("number")) + ")"
+    return "int_of" + place + ", " + code_as(w, e.args[0], plain_type("number")) + ")"
   if name == "int"
-    return "limited(int(" + code_as(w, e.args[0], plain_type("number")) + "))"
+    return "limited(int_of" + place + ", " + code_as(w, e.args[0], plain_type("number")) + "))"
   if name == "number"
     return "number(" + code(w, e.args[0]) + ")"
   let rest = values_code(w, e) + ")"

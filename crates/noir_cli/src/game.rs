@@ -3233,6 +3233,53 @@ on tick
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A division by 0 doesn't stop a game, so any number can get into `int`.
+    #[test]
+    fn int_takes_every_number() {
+        let run = |rules: &str| {
+            let (dir, mut g) = noira("int", "[a]\nC\n", rules);
+            g.step();
+            let e = scene::find(&g.world, "a").unwrap();
+            let kept = registry_of(&g.world).keep(&g.world, e);
+            std::fs::remove_dir_all(dir).unwrap();
+            (
+                noir_rules::error(&g.world).map(String::from),
+                format!("{:?}", kept.components),
+            )
+        };
+        let plain = |n: &str| {
+            run(&format!(
+                "component C n=0 w:whole=0\n\non tick\n  a.w = int({n})\n"
+            ))
+        };
+        let typed = |n: &str| {
+            run(&format!(
+                "component C n=0 w:whole=0\n\nfn cut(n: number) -> int\n  return int(n) // 1000000\n\non tick\n  a.w = cut({n})\n"
+            ))
+        };
+        let (e, _) = plain("a.n / a.n");
+        let why = "`int` takes a number, and 0 divided by 0 gives none.";
+        assert_eq!(e.as_deref(), Some(&*format!("main.na:4:9: {why}")));
+        let (e, _) = typed("a.n / a.n");
+        assert_eq!(e.as_deref(), Some(&*format!("main.na:4:10: {why}")));
+        for (n, whole) in [
+            ("1 / a.n", "2147483647"),
+            ("-1 / a.n", "-2147483648"),
+            ("100000000000000000000", "2147483647"),
+            ("-7.9", "-7"),
+        ] {
+            let (e, kept) = plain(n);
+            assert_eq!(e, None, "{n}");
+            assert!(kept.contains(whole), "{n}: {kept}");
+        }
+        let (e, kept) = typed("7000000000");
+        assert_eq!(e, None);
+        assert!(kept.contains("7000"), "{kept}");
+        let (e, kept) = typed("1 / a.n");
+        assert_eq!(e, None);
+        assert!(kept.contains("2147483647"), "{kept}");
+    }
+
     /// The mouse has to be on a button exactly where the picture has it, for any camera and window.
     #[test]
     fn the_mouse_finds_what_stays_on_the_screen() {

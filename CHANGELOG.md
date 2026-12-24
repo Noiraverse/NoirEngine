@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.322
+
+- `int(...)` takes every number in rules. 0 divided by 0 ended the game without a word, and stops it with a message now. A number that is too large, such as 1 divided by 0, becomes the largest one that fits.
+
 ## v0.0.321
 
 - A block that presses a `Walker` against a wall no longer puts it behind the wall. It stays where it is until there is room again.

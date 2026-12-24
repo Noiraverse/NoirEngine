@@ -307,6 +307,19 @@ fn int_from(w: World, line: int, col: int, n: number) -> int
     return 0
   return int(n)
 
+# What `int(...)` gives. Noira's own ends the program for a number that no int holds, and the game with it.
+fn int_of(w: World, line: int, col: int, n: number) -> int
+  if n != n
+    stop_game(w, line, col, "`int` takes a number, and 0 divided by 0 gives none.")
+    return 0
+  let half = shift_left(1, 62)
+  if positive(n) / 2.0 < number(half)
+    return int(n)
+  let most = half - 1 + half
+  if n < 0.0
+    return -most
+  return most
+
 fn all_limited(items: [int]) -> [int]
   for i in 0..length(items)
     if items[i] != limited(items[i])
