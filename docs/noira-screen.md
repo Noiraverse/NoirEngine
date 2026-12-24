@@ -156,6 +156,30 @@ on tick
 - `pressed` is true for one frame. `clicks` counts every press.
 - `off=true` draws a widget darker, and nothing presses it. `hidden=true` takes it away until you set it back. Both work in the scene, too.
 - `focus = true` gives the focus to a widget. When the one with the focus is turned off or hidden, the next one gets it.
+- A menu with several pages needs no `hidden`: say which pages each part is on, and let rules open one. While another page is open, the widget, text, sprite, line or ring isn't there. `Pages` goes on one thing, and any other word, such as `play` here, shows none of them:
+
+```text
+[game]
+Pages now=title
+[start]
+Position x=160 y=80
+Button text=START
+Page on=title
+[settings]
+Position x=160 y=100
+Button text=SETTINGS
+Page on="title pause"
+```
+
+```
+on tick
+  if start.pressed
+    game.Pages.now = "play"
+  if settings.pressed
+    game.Pages.now = "settings"
+```
+
+- To keep a menu on the screen while the camera moves, give its parts an `Anchor` in place of a `Position`.
 - Words of the language, such as `continue`, can't be an id that rules use. So a button that says CONTINUE needs another id.
 
 ## The window and its keys

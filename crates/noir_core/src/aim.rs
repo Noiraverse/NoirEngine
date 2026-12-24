@@ -56,7 +56,10 @@ pub fn aim(world: &mut World) {
 
 /// Whether a point is on an entity's sprite, however it is turned.
 fn on_sprite(world: &World, e: crate::Entity, at: [f32; 2], screen: Option<OnScreen>) -> bool {
-    let Some(s) = world.get::<Sprite>(e) else {
+    let Some(s) = world
+        .get::<Sprite>(e)
+        .filter(|_| crate::ui::on_page(world, e))
+    else {
         return false;
     };
     let (middle, at) = match (world.get::<Anchor>(e), world.get::<Position>(e), screen) {

@@ -403,6 +403,7 @@ fn read_scene_tried(
     let mut doubts = Vec::new();
     doubts.extend(no_way_back(&s.world, &s.binds));
     doubts.extend(seeks_in_3d(&s.world));
+    doubts.extend(no_open_page(&s.world));
     doubts.extend(noir_core::tilemap::unused_layers(&s.world).into_iter().map(|(file, layer)| {
         format!("nothing shows the layer `{layer}` of `{file}`. Add a thing with `Tilemap file={file} layer=\"{layer}\"`.")
     }));
@@ -766,6 +767,19 @@ fn no_way_back(world: &World, binds: &[(String, Vec<String>)]) -> Option<String>
         "`Again` waits for `{}`, and the scene has no `bind` for it, so no key starts another round. Add `bind {name} Space Enter`.{or}",
         waits.join(" ")
     ))
+}
+
+/// Says so when a menu has pages, and nothing can say which of them is open.
+fn no_open_page(world: &World) -> Option<String> {
+    use noir_core::ui::{Page, Pages};
+    let first = world
+        .query::<Page>()
+        .first()
+        .map(|(_, page)| page.on.clone())?;
+    let name = first.split_whitespace().next().unwrap_or("title");
+    world.query::<Pages>().is_empty().then(|| {
+        format!("the scene has a `Page` and no `Pages`, so every page shows at once. Add `Pages now={name}` to one thing, such as `[game]`.")
+    })
 }
 
 /// What a [`Seek`](noir_physics::arcade::Seek) in 3D misses: only a `Walker` can follow it there,
@@ -3106,6 +3120,48 @@ on tick
         );
         let e = checked("mop.x = 1");
         assert!(e.contains("there is no `mop` here or in the scene."), "{e}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rules_open_pages_of_a_menu() {
+        let scene = "[game]\nPages now=title\n[play]\nPosition x=50 y=50\nButton text=\"\"\nPage on=title\n\
+                     [sound]\nPosition x=50 y=50\nSlider\nPage on=\"settings more\"\n\
+                     [word]\nPosition x=50 y=80\nText text=A\nPage on=settings\n\
+                     [card]\nPosition x=90 y=80\nSprite w=5 h=5\nPointer\nPage on=settings\n\
+                     [fixed]\nAnchor\nSprite w=5 h=5\nRing r=9\nPage on=settings\n\
+                     [box]\nPosition x=70 y=80\nSprite w=5 h=5\n";
+        let rules = "on tick\n  if play.pressed\n    game.Pages.now = \"settings\"\n";
+        let (dir, mut g) = noira("pages", scene, rules);
+        let drawn = |g: &Game| {
+            let f = noir_render::scene_frame(&g.world, [320.0, 180.0], [0; 4]);
+            [f.quads.list.len(), f.sprites.len()]
+        };
+        let over = |g: &Game| {
+            let e = scene::find(&g.world, "card").unwrap();
+            g.world.get::<noir_core::aim::Pointer>(e).unwrap().over
+        };
+        g.pointer(90.0, 80.0);
+        g.step();
+        // The box, and the button with its outline.
+        assert_eq!(drawn(&g), [1, 5]);
+        assert!(!over(&g));
+        assert!(noir_core::ui::button_named(&g.world, "play").is_ok());
+        g.pending.push("click:play".into());
+        g.step();
+        g.step();
+        let e = noir_core::ui::button_named(&g.world, "play").unwrap_err();
+        assert!(e.contains("is hidden"), "{e}");
+        let [quads, sprites] = drawn(&g);
+        assert!(quads == 2 && sprites > 12, "{quads} {sprites}");
+        assert!(over(&g));
+        assert_eq!(no_open_page(&g.world), None);
+        g.world.despawn(scene::find(&g.world, "game").unwrap());
+        assert!(
+            no_open_page(&g.world)
+                .unwrap()
+                .contains("`Pages now=title`")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

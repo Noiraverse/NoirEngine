@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.314
+
+- `Pages` and `Page` show one page of a menu at a time, such as the title, the settings or the pause. Rules set `game.Pages.now = "settings"`, where they had to hide and show each button before.
+
 ## v0.0.313
 
 - When rules name a thing that is only in a level, `noir check` says so and shows the loop that reaches it. It used to say that there's no such thing.

@@ -471,6 +471,15 @@ pub fn scene_frame_fit(
             .flatten()
             .unwrap_or_else(|| font::block_sprites(&shown, &block, at, t.size * size, color))
     };
+    // Those on a page of the menus that isn't open, and a bit for each of their slots.
+    let away = noir_core::ui::on_other_pages(world);
+    let is_away = |e: &noir_core::Entity| away.binary_search(e).is_ok();
+    let mut away_words = Vec::new();
+    for e in &away {
+        let (word, bit) = (e.index() as usize / 64, e.index() % 64);
+        away_words.resize(away_words.len().max(word + 1), 0);
+        away_words[word] |= 1 << bit;
+    }
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
         world,
@@ -554,7 +563,7 @@ pub fn scene_frame_fit(
         // one of those is a straight loop over the rows.
         for (i, (s, p)) in drawn.has().iter().zip(positions.has()).enumerate() {
             let has = |words: &[u64]| words.get(i).copied().unwrap_or(0);
-            let shown = s & p & !has(anchors.has());
+            let shown = s & p & !has(anchors.has()) & !has(&away_words);
             let extra = shown & (has(angles.has()) | has(pictures.has()));
             if shown == u64::MAX && extra == 0 && !layered {
                 let rows = i * 64..i * 64 + 64;
@@ -609,6 +618,7 @@ pub fn scene_frame_fit(
         shaped.extend(world.entities_with::<Ring>());
         shaped.sort_unstable();
         shaped.dedup();
+        shaped.retain(|e| !is_away(e));
     }
     for e in shaped.iter().copied() {
         let Some(p) = positions.get(e).filter(|_| anchors.get(e).is_none()) else {
@@ -654,7 +664,7 @@ pub fn scene_frame_fit(
     }
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
-        if anchors.get(e).is_some() {
+        if anchors.get(e).is_some() || is_away(&e) {
             continue;
         }
         if let Some(p) = positions.get(e) {
@@ -669,6 +679,7 @@ pub fn scene_frame_fit(
     let mut anchored: Vec<_> = world
         .query::<Anchor>()
         .into_iter()
+        .filter(|(e, _)| !is_away(e))
         .map(|(e, a)| {
             let at = [
                 origin[0] + (a.x * screen[0] + a.dx) * scale,

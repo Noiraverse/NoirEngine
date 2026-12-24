@@ -15,7 +15,8 @@
 //!
 //! Every widget has three switches. `focus` is true on the one with the
 //! focus, and setting it moves the focus there. A widget that is `off` is
-//! drawn darker and does nothing. A `hidden` one isn't there at all.
+//! drawn darker and does nothing. A `hidden` one isn't there at all. With a [`Page`], a widget is
+//! there only while [`Pages`] has that page open.
 //!
 //! Moving the mouse over a widget focuses it, and where widgets overlap the
 //! one on top gets the mouse. A slider that was pressed follows the pointer
@@ -155,6 +156,41 @@ pub const DEFAULT_BINDS: [(&str, &[&str]); 6] = [
     ("ui_click", &["MouseLeft"]),
 ];
 
+crate::scene_component! {
+    /// Which page of the menus is open, such as `"title"` or `"pause"`. See [`Page`].
+    pub struct Pages { now: String = "" }
+}
+
+crate::scene_component! {
+    /// The pages an entity is on, with spaces between them. While [`Pages`] says another one,
+    /// its widget, text, sprite, line and ring aren't there. Everything else about it goes on.
+    pub struct Page { on: String = "" }
+}
+
+/// Whether an entity can be seen on the page that is open now.
+pub fn on_page(world: &World, e: Entity) -> bool {
+    let Some(page) = world
+        .knows::<Page>()
+        .then(|| world.get::<Page>(e))
+        .flatten()
+    else {
+        return true;
+    };
+    let pages = world.query::<Pages>();
+    let now = pages.first();
+    now.is_none_or(|(_, p)| page.on.split_whitespace().any(|name| name == p.now))
+}
+
+/// Those that are on other pages than the one that is open, in entity order.
+pub fn on_other_pages(world: &World) -> Vec<Entity> {
+    if !world.knows::<Page>() {
+        return Vec::new();
+    }
+    let mut v = world.entities_with::<Page>();
+    v.retain(|e| !on_page(world, *e));
+    v
+}
+
 /// The three switches that every widget has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Switches {
@@ -162,7 +198,7 @@ pub struct Switches {
     pub focus: bool,
     /// It is drawn darker and does nothing.
     pub off: bool,
-    /// It isn't drawn and does nothing.
+    /// It isn't drawn and does nothing, or it is on another page.
     pub hidden: bool,
 }
 
@@ -173,7 +209,8 @@ pub fn switches(world: &World, e: Entity) -> Option<Switches> {
     macro_rules! look {
         ($($kind:ty),*) => {$(
             if let Some(w) = world.get::<$kind>(e) {
-                return Some(Switches { focus: w.focus, off: w.off, hidden: w.hidden });
+                let hidden = w.hidden || !on_page(world, e);
+                return Some(Switches { focus: w.focus, off: w.off, hidden });
             }
         )*};
     }
@@ -190,7 +227,7 @@ pub fn button_named(world: &World, id: &str) -> Result<Entity, String> {
     let b = world
         .get::<Button>(e)
         .ok_or_else(|| format!("`{id}` has no `Button`."))?;
-    if b.hidden {
+    if b.hidden || !on_page(world, e) {
         return Err(format!("the button `{id}` is hidden."));
     }
     if b.off {
@@ -563,6 +600,39 @@ mod tests {
         // Nothing says where the screen is.
         frame(&mut w, &["pointer:360,17", "ui_click"]);
         assert_eq!(clicks(&w, corner), 1);
+    }
+
+    #[test]
+    fn a_widget_is_there_only_on_its_pages() {
+        let mut w = World::new(0);
+        let on = |on: &str| Page { on: on.into() };
+        let play = put(&mut w, 50.0, Button::default());
+        w.insert(play, on("title"));
+        let back = put(&mut w, 50.0, Button::default());
+        w.insert(back, on("settings"));
+        let more = put(&mut w, 100.0, Button::default());
+        w.insert(more, on("title pause"));
+        // Without a `Pages`, all of them are there.
+        assert_eq!(on_other_pages(&w), []);
+        let game = w.spawn();
+        let open = |w: &mut World, now: &str| w.insert(game, Pages { now: now.into() });
+        open(&mut w, "title");
+        assert_eq!(on_other_pages(&w), [back]);
+        // The two are at the same place, and the one that is there gets the click.
+        frame(&mut w, &["pointer:100,50", "ui_click"]);
+        let clicks = |w: &World, e| w.get::<Button>(e).unwrap().clicks;
+        assert_eq!((clicks(&w, play), clicks(&w, back)), (1, 0));
+        open(&mut w, "settings");
+        frame(&mut w, &["ui_click:up"]);
+        assert_eq!(focused(&w), [back]);
+        frame(&mut w, &["ui_ok"]);
+        assert_eq!((clicks(&w, play), clicks(&w, back)), (1, 1));
+        // A name has to be the whole word.
+        open(&mut w, "tit");
+        assert_eq!(on_other_pages(&w), [play, back, more]);
+        frame(&mut w, &["ui_ok:up"]);
+        frame(&mut w, &["ui_ok"]);
+        assert_eq!(clicks(&w, play) + clicks(&w, back) + clicks(&w, more), 2);
     }
 
     #[test]

@@ -941,6 +941,8 @@ impl Registry {
             .register::<crate::levels::Fade>()
             .register::<crate::components::Paragraph>()
             .register::<crate::ui::Button>()
+            .register::<crate::ui::Pages>()
+            .register::<crate::ui::Page>()
             .register::<crate::ui::Field>()
             .register::<crate::ui::Slider>()
             .register::<crate::ui::List>()
