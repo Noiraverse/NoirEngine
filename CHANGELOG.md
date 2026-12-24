@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.277
+
+- Buttons, sliders and lists can be turned off with `off=true` and hidden with `hidden=true`. Setting `focus` to true moves the focus to a widget, in the scene, from rules or from Rust.
+- When the widget with the focus goes away, the next one gets the focus. It used to be the first one in the menu.
+- A thing whose id is a word of the language, such as `continue`, gets a message that says so.
+
 ## v0.0.276
 
 - Rules can ask whether two things touch: `touches(hero, coin)`. It works in 2D and 3D and needs a `Body` and a `Collider` on both.

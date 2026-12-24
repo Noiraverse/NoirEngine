@@ -215,6 +215,26 @@ on tick
 
 `examples/aim` uses all of it.
 
+### Menus
+
+A `Button`, a `Slider` or a `List` in the scene works by itself with the keyboard, the mouse and a gamepad. [Menus](api-2d.md#menus) has their fields. Rules read what the player did, and switch parts of the menu:
+
+```
+on tick
+  if erase.pressed
+    sure.hidden = false
+    sure.focus = true
+  if sure.pressed
+    best.Counter.value = 0
+    sure.hidden = true
+  resume.off = best.Counter.value == 0
+```
+
+- `pressed` is true for one frame. `clicks` counts every press.
+- `off=true` draws a widget darker, and nothing presses it. `hidden=true` takes it away until you set it back. Both work in the scene, too.
+- `focus = true` gives the focus to a widget. When the one with the focus is turned off or hidden, the next one gets it.
+- Words of the language, such as `continue`, can't be an id that rules use. So a button that says CONTINUE needs another id.
+
 ### Timers, and things that move by themselves
 
 `Timer` counts seconds. `Tween` moves, turns, grows or fades its thing over some seconds:

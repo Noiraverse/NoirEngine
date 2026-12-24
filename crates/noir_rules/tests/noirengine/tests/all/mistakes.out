@@ -1093,3 +1093,13 @@ exit 1
 $ noira check unclear.na
 unclear.na:7:7: `.hp` could be `.Boss.hp` (line 3 of the scene) or `.Enemy.hp`. Write the one you mean.
 exit 1
+@ main.scene
+|noir-scene 1
+|[continue]
+|Counter
+@ main.na
+|on tick
+|  continue.value = 1
+$ noira check main.na
+main.na:2:3: `continue` is a word Noira uses itself, so rules can't reach a thing with that id. Give it another one in the scene.
+exit 1

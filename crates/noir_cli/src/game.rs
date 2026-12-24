@@ -2395,6 +2395,53 @@ on tick
     }
 
     #[test]
+    fn rules_switch_the_parts_of_a_menu() {
+        // As in the guide.
+        let scene = "[sure]\nPosition x=50 y=50\nButton text=YES hidden=true\n\
+             [resume]\nPosition x=50 y=20\nButton\n[erase]\nPosition x=50 y=80\nButton\n\
+             [best]\nText text=B\nCounter value=7\n";
+        let rules = "on tick\n  if erase.pressed\n    sure.hidden = false\n    sure.focus = true\n  if sure.pressed\n    \
+             best.Counter.value = 0\n    sure.hidden = true\n  resume.off = best.Counter.value == 0\n";
+        let (dir, mut g) = noira("menu_switches", scene, rules);
+        assert_eq!(g.handle(r#"{"cmd":"pause"}"#)["ok"], true);
+        let button = |g: &Game, id| {
+            let e = noir_core::scene::find(&g.world, id).unwrap();
+            let b = g.world.get::<noir_core::ui::Button>(e).unwrap();
+            (b.focus, b.off, b.hidden, b.clicks)
+        };
+        let mut press = |key: &str| {
+            for req in [
+                format!(r#"{{"cmd":"press","key":"{key}"}}"#),
+                r#"{"cmd":"step","frames":3}"#.into(),
+            ] {
+                let reply = g.handle(&req);
+                assert_eq!(reply["ok"], true, "{reply}");
+            }
+            assert_eq!(noir_rules::error(&g.world), None);
+            ["sure", "resume", "erase"].map(|id| button(&g, id))
+        };
+        let (shown, gone) = ((false, false, false, 0), (false, false, true, 0));
+        assert_eq!(press("Up"), [gone, (true, false, false, 0), shown]);
+        assert_eq!(press("Down"), [gone, shown, (true, false, false, 0)]);
+        let asked = press("Enter");
+        assert_eq!(
+            asked,
+            [(true, false, false, 0), shown, (false, false, false, 1)]
+        );
+        // The next one that isn't off gets the focus.
+        let erased = press("Enter");
+        assert_eq!(
+            erased,
+            [
+                (false, false, true, 1),
+                (false, true, false, 0),
+                (true, false, false, 1)
+            ]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rules_ask_whether_two_things_touch() {
         let flat = "gravity 0 600\n[ground]\nPosition x=50 y=50\nBody kind=fixed\nCollider w=200 h=10\n\
              [hero]\nPosition x=10 y=30\nVelocity\nBody fixed_rotation=true\nCollider w=8 h=8 friction=0\n\
@@ -2417,7 +2464,9 @@ on tick
             let seen = |field| {
                 let e = noir_core::scene::find(&g.world, "seen").unwrap();
                 let place = g.world.declared_place("Seen").unwrap();
-                let value = g.world.declared_value(place, e, usize::from(field == "coin"));
+                let value = g
+                    .world
+                    .declared_value(place, e, usize::from(field == "coin"));
                 value.unwrap().text().parse::<f32>().unwrap()
             };
             let (ground, coin) = (seen("ground"), seen("coin"));

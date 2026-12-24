@@ -13,6 +13,10 @@
 //! | `ui_ok` | Enter, Space, PadA | press the focused button |
 //! | `ui_click` | MouseLeft | press a button, pick a list item, or set a slider where the pointer is |
 //!
+//! Every widget has three switches. `focus` is true on the one with the
+//! focus, and setting it moves the focus there. A widget that is `off` is
+//! drawn darker and does nothing. A `hidden` one isn't there at all.
+//!
 //! Moving the mouse over a widget focuses it, and where widgets overlap the
 //! one on top gets the mouse. A slider that was pressed follows the pointer
 //! until the button is let go, wherever it moves. Mouse hits use the widget's
@@ -27,20 +31,20 @@ crate::scene_component! {
     /// A button `w` x `h` with `text` on it, each font pixel `size` units.
     /// `pressed` is true for the one frame it was clicked or activated;
     /// `clicks` counts every press.
-    pub struct Button { text: String = "", w: f32 = 60.0, h: f32 = 14.0, size: f32 = 1.0, pressed: bool = false, clicks: u32 = 0 }
+    pub struct Button { text: String = "", w: f32 = 60.0, h: f32 = 14.0, size: f32 = 1.0, pressed: bool = false, clicks: u32 = 0, focus: bool = false, off: bool = false, hidden: bool = false }
 }
 
 crate::scene_component! {
     /// A horizontal slider `w` x `h` holding `value` between `min` and
     /// `max`; the arrows move it by `step`.
-    pub struct Slider { w: f32 = 80.0, h: f32 = 8.0, min: f32 = 0.0, max: f32 = 1.0, value: f32 = 0.5, step: f32 = 0.1 }
+    pub struct Slider { w: f32 = 80.0, h: f32 = 8.0, min: f32 = 0.0, max: f32 = 1.0, value: f32 = 0.5, step: f32 = 0.1, focus: bool = false, off: bool = false, hidden: bool = false }
 }
 
 crate::scene_component! {
     /// A list of `items` separated by `|`, one row `h` high and `w` wide
     /// each, top row on the entity's position plus half the rows up.
     /// `selected` is the picked row, from 0.
-    pub struct List { items: String = "", w: f32 = 80.0, h: f32 = 12.0, size: f32 = 1.0, selected: u32 = 0 }
+    pub struct List { items: String = "", w: f32 = 80.0, h: f32 = 12.0, size: f32 = 1.0, selected: u32 = 0, focus: bool = false, off: bool = false, hidden: bool = false }
 }
 
 impl List {
@@ -73,6 +77,45 @@ pub const DEFAULT_BINDS: [(&str, &[&str]); 6] = [
     ("ui_ok", &["Enter", "Space", "PadA"]),
     ("ui_click", &["MouseLeft"]),
 ];
+
+/// The three switches that every widget has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Switches {
+    /// It has the focus.
+    pub focus: bool,
+    /// It is drawn darker and does nothing.
+    pub off: bool,
+    /// It isn't drawn and does nothing.
+    pub hidden: bool,
+}
+
+/// The switches of a widget. One entity can have several kinds of widgets,
+/// and then the button counts before the slider, and the slider before the list.
+pub fn switches(world: &World, e: Entity) -> Option<Switches> {
+    macro_rules! look {
+        ($($kind:ty),*) => {$(
+            if let Some(w) = world.get::<$kind>(e) {
+                return Some(Switches { focus: w.focus, off: w.off, hidden: w.hidden });
+            }
+        )*};
+    }
+    look!(Button, Slider, List);
+    None
+}
+
+fn set_focus(world: &mut World, e: Entity, on: bool) {
+    // Only what changes is written, so a still menu costs nothing.
+    if switches(world, e).is_none_or(|s| s.focus == on) {
+        return;
+    }
+    if let Some(b) = world.get_mut::<Button>(e) {
+        b.focus = on;
+    } else if let Some(s) = world.get_mut::<Slider>(e) {
+        s.focus = on;
+    } else if let Some(l) = world.get_mut::<List>(e) {
+        l.focus = on;
+    }
+}
 
 /// Every widget, in entity order.
 pub fn widgets(world: &World) -> Vec<Entity> {
@@ -108,14 +151,38 @@ pub fn update(world: &mut World) {
     for e in world.entities_with::<Button>() {
         world.get_mut::<Button>(e).expect("listed").pressed = false;
     }
-    let all = widgets(world);
-    if all.is_empty() {
+    let mut shown = widgets(world);
+    if shown.is_empty() {
         return;
     }
+    shown.retain(|e| switches(world, *e).is_some_and(|s| !s.hidden));
+    let all: Vec<Entity> = shown
+        .iter()
+        .copied()
+        .filter(|e| switches(world, *e).is_some_and(|s| !s.off))
+        .collect();
     let input = world.resource::<Input>().cloned().unwrap_or_default();
     let mut focus = world.resource::<Focus>().copied().unwrap_or_default();
-    if focus.entity.is_none_or(|e| !all.contains(&e)) {
-        focus.entity = Some(all[0]);
+    // The game gave the focus to another widget.
+    let given = all
+        .iter()
+        .copied()
+        .find(|e| Some(*e) != focus.entity && switches(world, *e).is_some_and(|s| s.focus));
+    if given.is_some() {
+        focus.entity = given;
+    }
+    if let Some(e) = focus.entity.filter(|e| !all.contains(e)) {
+        // It was turned off or removed: the next one gets the focus.
+        focus.entity = all.iter().copied().find(|other| *other > e);
+    }
+    if focus.entity.is_none() {
+        focus.entity = all.first().copied();
+    }
+    if all.is_empty() {
+        focus.held = None;
+        focus.pointer = input.pointer;
+        finish(world, focus);
+        return;
     }
     let mut at = all
         .iter()
@@ -126,10 +193,11 @@ pub fn update(world: &mut World) {
     let moved = input.pointer.is_some() && input.pointer != focus.pointer;
     focus.pointer = input.pointer;
     let hit = input.pointer.and_then(|p| {
-        // The last one is drawn on top.
-        all.iter()
-            .rposition(|e| bounds(world, *e).is_some_and(|r| inside(r, p)))
-            .map(|i| (i, p))
+        // The last one is drawn on top. One that is off covers what is below it.
+        let top = shown
+            .iter()
+            .rfind(|e| bounds(world, **e).is_some_and(|r| inside(r, p)))?;
+        Some((all.iter().position(|e| e == top)?, p))
     });
     if !input.held("ui_click") || focus.held.is_some_and(|e| !all.contains(&e)) {
         focus.held = None;
@@ -197,6 +265,14 @@ pub fn update(world: &mut World) {
         }
     }
     focus.entity = Some(all[at]);
+    finish(world, focus);
+}
+
+/// Writes down which widget has the focus.
+fn finish(world: &mut World, focus: Focus) {
+    for e in widgets(world) {
+        set_focus(world, e, focus.entity == Some(e));
+    }
     world.insert_resource(focus);
 }
 
@@ -234,6 +310,71 @@ mod tests {
         frame(&mut w, &["pointer:10,10", "ui_click"]);
         frame(&mut w, &["pointer:70,50"]);
         assert_eq!(value(&w, a), 1.0, "pressed somewhere else");
+    }
+
+    fn focused(w: &World) -> Vec<Entity> {
+        let mut all = widgets(w);
+        all.retain(|e| switches(w, *e).unwrap().focus);
+        let entity = w.resource::<Focus>().unwrap().entity;
+        assert_eq!(all, Vec::from_iter(entity));
+        all
+    }
+
+    #[test]
+    fn a_widget_that_is_off_or_hidden_is_left_out() {
+        let mut w = World::new(0);
+        let a = put(&mut w, 20.0, Button::default());
+        let b = put(&mut w, 50.0, Button::default());
+        let c = put(&mut w, 80.0, Slider::default());
+        w.get_mut::<Button>(b).unwrap().off = true;
+        frame(&mut w, &["ui_down"]);
+        assert_eq!(focused(&w), [c], "past the one that is off");
+        frame(&mut w, &["ui_down:up", "pointer:100,50", "ui_click"]);
+        assert_eq!(w.get::<Button>(b).unwrap().clicks, 0);
+        assert_eq!(focused(&w), [c], "the mouse doesn't focus it");
+        // One that is off covers what is under it. A hidden one doesn't.
+        w.get_mut::<Position>(a).unwrap().y = 50.0;
+        frame(&mut w, &["ui_click:up"]);
+        frame(&mut w, &["ui_click"]);
+        assert_eq!(w.get::<Button>(a).unwrap().clicks, 0);
+        w.get_mut::<Button>(b).unwrap().hidden = true;
+        frame(&mut w, &["ui_click:up"]);
+        frame(&mut w, &["ui_click"]);
+        assert_eq!(w.get::<Button>(a).unwrap().clicks, 1);
+        assert_eq!(focused(&w), [a]);
+        // The focus goes on to the next one, and to none when none is left.
+        w.get_mut::<Button>(a).unwrap().off = true;
+        frame(&mut w, &["ui_click:up"]);
+        assert_eq!(focused(&w), [c]);
+        w.get_mut::<Slider>(c).unwrap().hidden = true;
+        frame(&mut w, &["ui_ok"]);
+        assert_eq!(focused(&w), []);
+        w.get_mut::<Button>(a).unwrap().off = false;
+        frame(&mut w, &["ui_ok:up"]);
+        assert_eq!(focused(&w), [a]);
+    }
+
+    #[test]
+    fn a_game_moves_the_focus() {
+        let mut w = World::new(0);
+        let a = put(&mut w, 20.0, Button::default());
+        let b = put(
+            &mut w,
+            50.0,
+            Button {
+                focus: true,
+                ..Button::default()
+            },
+        );
+        frame(&mut w, &["ui_ok"]);
+        assert_eq!(focused(&w), [b]);
+        assert_eq!(w.get::<Button>(b).unwrap().clicks, 1);
+        w.get_mut::<Button>(a).unwrap().focus = true;
+        frame(&mut w, &["ui_ok:up"]);
+        assert_eq!(focused(&w), [a]);
+        w.get_mut::<Button>(a).unwrap().focus = false;
+        frame(&mut w, &[]);
+        assert_eq!(focused(&w), [a], "one always has it");
     }
 
     #[test]

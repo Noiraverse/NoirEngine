@@ -497,6 +497,8 @@ fn game_line(p: Parser, start: Token, out: Stmt, level: int)
       read_spawn(p, start, out, level)
       return
     push(out.args, game_expr(p))
+  else if start.kind == "word" and is_game_keyword(start.text) and p.at + 1 < length(p.lines[p.line].tokens) and p.lines[p.line].tokens[p.at + 1].text == "."
+    fail(p, start, "`" + start.text + "` is a word Noira uses itself, so rules can't reach a thing with that id. Give it another one in the scene.")
   else if eat(p, "return")
     out.kind = "return"
     if peek(p).kind != "end"

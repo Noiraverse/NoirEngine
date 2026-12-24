@@ -1214,9 +1214,13 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
         |r: [f32; 4], c: [u8; 4]| Sprite::rect([r[0], r[1]], [r[2] - r[0], r[3] - r[1]], linear(c));
     let mut out = Vec::new();
     for e in ui::widgets(world) {
-        let Some(r) = ui::bounds(world, e) else {
+        let (Some(r), Some(on)) = (ui::bounds(world, e), ui::switches(world, e)) else {
             continue;
         };
+        if on.hidden {
+            continue;
+        }
+        let first = out.len();
         let center = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
         let focused = focus == Some(e);
         if let Some(b) = world.get::<ui::Button>(e) {
@@ -1245,6 +1249,13 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
                     l.size,
                     WHITE,
                 ));
+            }
+        }
+        if on.off {
+            for s in &mut out[first..] {
+                for c in &mut s.color[..3] {
+                    *c *= 0.25;
+                }
             }
         }
         if focused {
