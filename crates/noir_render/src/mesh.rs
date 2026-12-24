@@ -587,7 +587,8 @@ fn shadow_map(
         format: DEPTH,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
-        texture_binding_view_dimension: None,
+        // With one layer, WebGL would take it for a plain picture, which the shader can't read.
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
     });
     let targets = (0..layers)
         .map(|layer| {

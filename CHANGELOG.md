@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.328
+
+- 3D games start again in browsers that have WebGL and no WebGPU. They had stopped before the first frame since v0.0.281, when lamps began to cast shadows.
+
 ## v0.0.327
 
 - The [known issues](docs/known-issues.md) have two more: folders of a game whose names begin with `dist`, and held keys in web games.
