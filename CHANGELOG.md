@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.326
+
+- The [known issues](docs/known-issues.md) list what a review of v0.0.267 found and what is still open.
+
 ## v0.0.325
 
 - Many things with a `Seek` take turns looking for a way in 2D. They all looked in the same frame, so a game with many of them stuttered every 15 frames. With 50 on a map of 100 x 100 tiles, the slowest frame after the first went from 8.4 ms to 2.0. In a recording from before, seekers can go a little differently.

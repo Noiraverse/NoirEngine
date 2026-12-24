@@ -17,7 +17,7 @@ For a game without Rust, start with [Games in Noira](noira.md).
 | `noir test [GAME]` | Plays its replays and says which reach their [goals](noira-check.md#check-by-playing). |
 | `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira-check.md#games-from-before-00224)). |
 | `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Linux needs SDL 3.4. |
-| `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
+| `noir mcp` | Offers most of these as MCP tools. `noir_launch` takes `scene`. |
 | `noir exam` | Prints the scores. |
 
 Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges or misses a goal, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
