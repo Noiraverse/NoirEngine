@@ -17,7 +17,7 @@
 //! [`update`] turns them into the [`Input`] resource, which systems read
 //! with [`Input::held`], [`Input::pressed`] and [`Input::released`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::components::Velocity;
 use crate::scene::{Fields, SceneComponent};
@@ -233,6 +233,76 @@ pub fn apply_bindings(binds: &mut Bindings, text: &str) -> Vec<String> {
         wrong.extend(read.err().map(|e| format!("line {}: {e}", i + 1)));
     }
     wrong
+}
+
+/// The keys and buttons that are down, by their labels, with the actions that each one started. An
+/// action with several keys goes on until the last of them is let go.
+#[derive(Debug, Default, Clone)]
+pub struct KeysDown(BTreeMap<String, Vec<String>>);
+
+impl KeysDown {
+    /// Whether a key that is down holds `action`.
+    pub fn holds(&self, action: &str) -> bool {
+        self.0.values().flatten().any(|a| a == action)
+    }
+
+    /// The labels of the keys that are down.
+    pub fn labels(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// What the keys that are down hold, each action once.
+    pub fn actions(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        for action in self.0.values().flatten() {
+            if !all.contains(action) {
+                all.push(action.clone());
+            }
+        }
+        all
+    }
+
+    /// The key `label` went down, which is bound to `actions`. Gives those that start with it:
+    /// not the ones that another key or a finger (`touched`) holds already.
+    pub fn press(
+        &mut self,
+        label: &str,
+        actions: &[String],
+        touched: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
+        self.0.remove(label);
+        let starts = |a: &&String| !self.holds(a) && !touched(a);
+        let new = actions.iter().filter(starts).cloned().collect();
+        self.0.insert(label.into(), actions.to_vec());
+        new
+    }
+
+    /// The key `label` was let go. Gives what ends with it, such as `jump:up`. That goes by what its
+    /// press started, and by `bound` for a key that wasn't down.
+    pub fn release(
+        &mut self,
+        label: &str,
+        bound: &[String],
+        touched: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
+        let started = self.0.remove(label).unwrap_or_else(|| bound.to_vec());
+        let ends = |a: &&String| !self.holds(a) && !touched(a);
+        started
+            .iter()
+            .filter(ends)
+            .map(|a| format!("{a}:up"))
+            .collect()
+    }
+
+    /// What the key `label` started, if it's down.
+    pub fn started(&self, label: &str) -> Option<Vec<String>> {
+        self.0.get(label).cloned()
+    }
+
+    /// Forgets a key without ending anything.
+    pub fn forget(&mut self, label: &str) {
+        self.0.remove(label);
+    }
 }
 
 /// This frame's input, built by [`update`].

@@ -689,6 +689,7 @@ impl ApplicationHandler<Incoming> for App<'_> {
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 if !focused {
+                    self.game.let_go();
                     self.free_mouse();
                 }
             }

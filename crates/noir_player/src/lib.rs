@@ -193,8 +193,10 @@ pub struct Game {
     /// A scene's `bind` lines: each action and its key labels.
     binds: Vec<(String, Vec<String>)>,
     pending: Vec<String>,
-    /// Releases queued for the step after their press.
-    release_next: Vec<String>,
+    /// Tapped keys, by their labels, which are let go a step after their press.
+    keys_up_next: Vec<String>,
+    /// The keys and buttons that are down, and what each one started.
+    down: noir_core::input::KeysDown,
     /// Keys down now, to tell a lone release from a normal one.
     held: Vec<KeyCode>,
     /// Keys that are down and went to a field.
@@ -220,7 +222,8 @@ impl Game {
             scene: None,
             binds: Vec::new(),
             pending: Vec::new(),
-            release_next: Vec::new(),
+            keys_up_next: Vec::new(),
+            down: Default::default(),
             held: Vec::new(),
             typing: Vec::new(),
             title: scene::WindowSettings::default().title,
@@ -280,7 +283,8 @@ impl Game {
             scene: Some((s.view, s.clear)),
             binds: s.binds,
             pending: Vec::new(),
-            release_next: Vec::new(),
+            keys_up_next: Vec::new(),
+            down: Default::default(),
             held: Vec::new(),
             typing: Vec::new(),
             title: s.window.title,
@@ -304,7 +308,9 @@ impl Game {
             log(e);
         }
         self.world.set_actions(Vec::new());
-        self.pending.append(&mut self.release_next);
+        for label in std::mem::take(&mut self.keys_up_next) {
+            self.button(&label, false, false);
+        }
         // Once, for checking that this build plays like a native one. Hashing
         // a big world takes a good part of a frame, so doing it often stutters.
         if self.world.frame() == HASH_FRAME {
@@ -367,18 +373,17 @@ impl Game {
     /// A key or mouse button, by its `bind` label, went down or up, or was
     /// tapped: queues the actions the scene binds to it.
     fn button(&mut self, label: &str, down: bool, tap: bool) {
-        let label = label.to_string();
-        for (action, keys) in &self.binds {
-            if keys.contains(&label) {
-                if down || tap {
-                    self.pending.push(action.clone());
-                }
-                if tap {
-                    self.release_next.push(format!("{action}:up"));
-                } else if !down {
-                    self.pending.push(format!("{action}:up"));
-                }
-            }
+        let has = |keys: &[String]| keys.iter().any(|k| k == label);
+        let bound = self.binds.iter().filter(|(_, keys)| has(keys));
+        let bound: Vec<String> = bound.map(|(action, _)| action.clone()).collect();
+        let touched = |a: &str| self.touches.holds(a);
+        self.pending.extend(if down || tap {
+            self.down.press(label, &bound, touched)
+        } else {
+            self.down.release(label, &bound, touched)
+        });
+        if tap {
+            self.keys_up_next.push(label.into());
         }
     }
 
@@ -409,6 +414,8 @@ impl Game {
         let controls = touch::controls(&self.world, &self.binds, size);
         for act in self.touches.touch(&controls, id, phase, at) {
             match act {
+                // A key holds it too, so nothing starts or stops.
+                Act::Action(a) if self.down.holds(a.trim_end_matches(":up")) => {}
                 Act::Action(a) => self.pending.push(a),
                 Act::Pointer(at) => self.pointer(at, size),
                 Act::Click(down) => self.button("MouseLeft", down, false),
@@ -965,6 +972,30 @@ mod tests {
         assert!(!g.quit());
         g.world.insert_resource(noir_core::input::Quit);
         assert!(g.quit());
+    }
+
+    /// An action with two keys goes on until the last of them is let go, also after a tap.
+    #[test]
+    fn two_keys_hold_one_action() {
+        let text = "noir-scene 1\nbind right D Right\n";
+        let mut g = Game::scene_with(text, 1, &[]).unwrap();
+        let mut play = |keys: &[(KeyCode, bool)]| {
+            for (key, down) in keys {
+                g.key(*key, *down);
+            }
+            g.pending.retain(|a| !a.starts_with("ui_"));
+            let did = g.pending.clone();
+            g.step();
+            did
+        };
+        let (d, right) = (KeyCode::KeyD, KeyCode::ArrowRight);
+        assert_eq!(play(&[(d, true), (right, true), (d, false)]), ["right"]);
+        // A release without a press is a tap.
+        assert!(play(&[(d, false)]).is_empty());
+        assert!(play(&[]).is_empty());
+        assert_eq!(play(&[(right, false)]), ["right:up"]);
+        assert_eq!(play(&[(d, false)]), ["right"]);
+        assert_eq!(play(&[]), ["right:up"]);
     }
 
     #[test]

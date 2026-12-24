@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.324
+
+- An action with two keys, such as `bind right D Right`, goes on until the player lets go of the last one. Letting go of the first stopped it, so a hero stood still although a key was down. A second key for an action that is held already is no new press either. The same goes for a gamepad, touch controls and taps over the control channel.
+- A window that loses the focus lets go of every key and mouse button.
+
 ## v0.0.323
 
 - `noir export` refuses a folder where it would lose files, before it touches anything: the game's own folder, one around it, one inside it other than `dist`, `build` and `target`, and another game's. It looks through links and `..` first. An export into the game's own folder deleted `main.scene`, and one into a folder inside it copied itself over and over.

@@ -1263,12 +1263,14 @@ pub struct Game<'a> {
     sounds_sent: usize,
     /// Releases for taps (`press`), applied the frame after the press.
     release_next: Vec<String>,
+    /// The keys of such taps, by their labels.
+    keys_up_next: Vec<String>,
     /// The newest WAV's modified time in `sounds/`, and when it was checked.
     sounds_seen: (Vec<SoundFile>, Option<std::time::Instant>),
     reloaded: bool,
     edited: bool,
-    /// The actions each held key or button started, by its label.
-    held: std::collections::HashMap<String, Vec<String>>,
+    /// The keys and buttons that are down, and what each one started.
+    held: noir_core::input::KeysDown,
     /// The keys that are down and went to a field.
     typing: std::collections::HashSet<KeyCode>,
     /// A headless game run by a control client: it moves only with `step`.
@@ -1312,6 +1314,7 @@ impl<'a> Game<'a> {
             shots: Vec::new(),
             sounds_sent: 0,
             release_next: Vec::new(),
+            keys_up_next: Vec::new(),
             sounds_seen: (Vec::new(), None),
             reloaded: false,
             edited: false,
@@ -1427,6 +1430,8 @@ impl<'a> Game<'a> {
         let mut did = Vec::new();
         for act in self.touches.touch(&controls, id, phase, at) {
             match act {
+                // A key holds it too, so nothing starts or stops.
+                Act::Action(a) if self.held.holds(a.trim_end_matches(":up")) => {}
                 Act::Action(a) => {
                     did.push(a.clone());
                     self.pending.push(a);
@@ -1500,6 +1505,9 @@ impl<'a> Game<'a> {
             self.usual_keys();
         }
         self.pending.append(&mut self.release_next);
+        for label in std::mem::take(&mut self.keys_up_next) {
+            self.button(&label, false);
+        }
         if let Some(o) = &mut self.online {
             o.stepped(&self.world);
         }
@@ -1578,11 +1586,14 @@ impl<'a> Game<'a> {
             self.live_inputs.clear();
             self.pending.clear();
             self.release_next.clear();
-            // Keys still held act again in the new world (CORE-10).
-            for actions in self.held.values() {
-                self.pending.extend(actions.iter().cloned());
+            for label in self.keys_up_next.drain(..) {
+                self.held.forget(&label);
             }
-            self.pending.extend(self.touches.held().map(String::from));
+            // Keys still held act again in the new world (CORE-10).
+            let mut held = self.held.actions();
+            let touched = self.touches.held().filter(|a| !self.held.holds(a));
+            held.extend(touched.map(String::from));
+            self.pending.extend(held);
             self.divergence = None;
             self.reloaded = true;
             self.edited = false;
@@ -1772,23 +1783,27 @@ impl<'a> Game<'a> {
         }
         // A release ends what its press started, even if the key was
         // rebound in between (PLAYBACK-18).
+        let bound = self.content.bound(label);
+        let touched = |a: &str| self.touches.holds(a);
         let actions = if down {
-            let a = self.content.bound(label);
-            self.held.insert(label.to_string(), a.clone());
-            a
+            self.pending.extend(self.held.press(label, &bound, touched));
+            bound
         } else {
-            self.held
-                .remove(label)
-                .unwrap_or_else(|| self.content.bound(label))
+            let started = self.held.started(label).unwrap_or(bound);
+            let ends = self.held.release(label, &started, touched);
+            self.pending.extend(ends);
+            started
         };
-        if actions.is_empty() {
-            return None;
+        (!actions.is_empty()).then(|| KeyEffect::Action(actions.join(",")))
+    }
+
+    /// Lets go of every key and mouse button. A window in the back may not hear when they come up.
+    pub fn let_go(&mut self) {
+        let mut down: Vec<String> = self.held.labels().cloned().collect();
+        down.retain(|label| !label.starts_with("Pad"));
+        for label in down {
+            self.button(&label, false);
         }
-        for a in &actions {
-            self.pending
-                .push(if down { a.clone() } else { format!("{a}:up") });
-        }
-        Some(KeyEffect::Action(actions.join(",")))
     }
 
     /// The mouse moved to world position `x`, `y`, on a screen with the shape of the view.
@@ -1903,9 +1918,7 @@ impl<'a> Game<'a> {
                     let effect =
                         effect.ok_or_else(|| format!("key `{k}` does nothing in this game."))?;
                     if tap && let (KeyEffect::Action(_), Some(label)) = (&effect, label) {
-                        let ups = self.content.bound(&label);
-                        self.release_next
-                            .extend(ups.into_iter().map(|a| format!("{a}:up")));
+                        self.keys_up_next.push(label);
                     }
                     effect
                 } else if let Some(a) = req["action"].as_str() {
@@ -3230,6 +3243,81 @@ on tick
                 .unwrap()
                 .contains("`Pages now=title`")
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An action with two keys goes on until the last of them is let go.
+    #[test]
+    fn two_keys_hold_one_action() {
+        let scene = "bind right D Right\nbind jump Space D\n[a]\nN\n";
+        let rules = "component N held=0 pressed=0\n\non tick\n  if held(\"right\")\n    a.N.held += 1\n  \
+                     if pressed(\"right\")\n    a.N.pressed += 1\n";
+        let (dir, mut g) = noira("two_keys", scene, rules);
+        let counts = |g: &Game| {
+            let e = scene::find(&g.world, "a").unwrap();
+            let kept = registry_of(&g.world).keep(&g.world, e);
+            format!("{:?}", kept.components)
+        };
+        let is = |g: &Game, held: u32, pressed: u32| {
+            let now = counts(g);
+            let has = |name: &str, n: u32| now.contains(&format!("(\"{name}\", \"{n}\")"));
+            assert!(
+                has("held", held) && has("pressed", pressed),
+                "{held} {pressed}: {now}"
+            );
+        };
+        g.button("D", true);
+        g.step();
+        g.button("Right", true);
+        g.step();
+        is(&g, 2, 1);
+        g.button("D", false);
+        g.step();
+        is(&g, 3, 1);
+        // The other action of that key has ended.
+        assert!(
+            !g.world
+                .resource::<noir_core::input::Input>()
+                .unwrap()
+                .held("jump")
+        );
+        g.button("Right", false);
+        g.step();
+        is(&g, 3, 1);
+        // Both within one frame, and let go in the order they came.
+        for (key, down) in [("D", true), ("Right", true), ("D", false)] {
+            g.button(key, down);
+        }
+        g.step();
+        is(&g, 4, 2);
+        g.button("Right", false);
+        g.step();
+        is(&g, 4, 2);
+        // A tap over the control channel, alone and while the other key is down.
+        g.handle(r#"{"cmd":"press","key":"D"}"#);
+        g.step();
+        g.step();
+        is(&g, 5, 3);
+        g.handle(r#"{"cmd":"press","key":"D"}"#);
+        g.handle(r#"{"cmd":"hold","key":"Right"}"#);
+        for _ in 0..3 {
+            g.step();
+        }
+        is(&g, 8, 4);
+        g.handle(r#"{"cmd":"press","key":"D"}"#);
+        g.step();
+        g.step();
+        is(&g, 10, 4);
+        // The window went to the back, and nobody hears of the keys there.
+        g.let_go();
+        g.step();
+        is(&g, 10, 4);
+        g.button("Right", false);
+        g.button("D", true);
+        g.step();
+        g.button("D", false);
+        g.step();
+        is(&g, 11, 5);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
