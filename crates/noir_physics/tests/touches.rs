@@ -138,3 +138,74 @@ fn pairs_are_the_same_after_a_saved_game() {
     }
     assert!(most >= 4, "the floor and the coin at once");
 }
+
+/// The scene with a hero on the ground, played until it has come to rest.
+fn standing(ground: &str) -> (Scene, noir_core::Entity) {
+    let mut s = load(&format!(
+        "gravity 0 700\n{ground}[hero]\nPosition x=50 y=40\nVelocity\nBody fixed_rotation=true\n\
+         Collider w=6 h=10 friction=0\nTouches\n"
+    ));
+    scene_schedule().run_frames(&mut s.world, 30);
+    let hero = scene::find(&s.world, "hero").unwrap();
+    assert!(touches(&s.world, "hero").below);
+    (s, hero)
+}
+
+const GROUND: &str = "[floor]\nPosition x=50 y=50\nBody kind=fixed\nCollider w=100 h=10\n";
+
+#[test]
+fn a_jump_leaves_the_ground_at_once() {
+    for up in [-60.0, -300.0] {
+        let (mut s, hero) = standing(GROUND);
+        s.world.get_mut::<Velocity>(hero).unwrap().y = up;
+        scene_schedule().run_frame(&mut s.world);
+        let t = touches(&s.world, "hero");
+        assert!(!t.below, "{up}");
+    }
+}
+
+#[test]
+fn a_jump_leaves_a_wall_at_once() {
+    let wall = "[wall]\nPosition x=42 y=20\nBody kind=fixed\nCollider w=10 h=50\n";
+    let (mut s, hero) = standing(&(GROUND.to_string() + wall));
+    let mut go = |x: f32, frames| {
+        for _ in 0..frames {
+            s.world.get_mut::<Velocity>(hero).unwrap().x = x;
+            scene_schedule().run_frame(&mut s.world);
+        }
+        touches(&s.world, "hero")
+    };
+    assert!(go(-30.0, 10).left);
+    let t = go(60.0, 1);
+    assert!(!t.left && t.below);
+}
+
+#[test]
+fn a_ride_down_and_steps_on_the_way_keep_the_ground() {
+    // Slower than a fall, so the hero stays on it.
+    let lift = "[lift]\nPosition x=50 y=50\nVelocity x=30 y=40\nBody kind=kinematic\nCollider w=100 h=10\n";
+    for ground in [GROUND, lift] {
+        let (mut s, hero) = standing(ground);
+        for frame in 0..60 {
+            s.world.get_mut::<Velocity>(hero).unwrap().x = 40.0;
+            scene_schedule().run_frame(&mut s.world);
+            assert!(touches(&s.world, "hero").below, "frame {frame}");
+        }
+    }
+}
+
+#[test]
+fn a_bounce_has_a_side() {
+    let mut s = load(&format!(
+        "gravity 0 700\n{GROUND}[ball]\nPosition x=50 y=0\nVelocity\nBody\n\
+         Collider shape=ball r=4 restitution=1\nTouches\n"
+    ));
+    let mut bounces = 0;
+    for _ in 0..120 {
+        scene_schedule().run_frame(&mut s.world);
+        let t = touches(&s.world, "ball");
+        assert_eq!(t.below, t.started);
+        bounces += u32::from(t.started);
+    }
+    assert!(bounces > 1, "{bounces}");
+}

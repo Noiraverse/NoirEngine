@@ -26,12 +26,16 @@ noir_core::scene_component! {
 const STRAIGHT: f32 = 0.7;
 
 /// Adds each contact of `$e` in one of the two solvers to `$found`: who it is with, and the way
-/// from `$e` to it as x and y, which is down. A sensor has no such way.
+/// from `$e` to it as x and y, which is down. A sensor has no such way, and neither has what `$e`
+/// has left in this step. The solver finds contacts before it moves things, so a hero that jumps
+/// would still have the ground below. What `$new` names keeps its way, or a ball that bounces off
+/// would never have touched on any side.
 macro_rules! gather {
-    ($p:expr, $e:expr, $down:expr, $found:expr) => {
+    ($p:expr, $e:expr, $down:expr, $new:expr, $found:expr) => {
         if let Some(t) = $p.tracked.get($e) {
             let w = &$p.world;
             let down: f32 = $down;
+            let close = w.integration_parameters.prediction_distance();
             for h in w.bodies[t.body].colliders().iter().copied() {
                 let who = |a, b| {
                     let other = w.colliders.get(if a == h { b } else { a })?;
@@ -46,8 +50,17 @@ macro_rules! gather {
                     };
                     $found.push((other, None));
                     let way = if c.collider1 == h { 1.0 } else { -1.0 };
+                    let place = |h| w.colliders.get(h).map(|c| *c.position());
+                    let (Some(one), Some(two)) = (place(c.collider1), place(c.collider2)) else {
+                        continue;
+                    };
                     for m in c.manifolds() {
-                        if !m.data.solver_contacts.is_empty() {
+                        let one = m.subshape_pos1().map_or(one, |p| one * *p);
+                        let two = m.subshape_pos2().map_or(two, |p| two * *p);
+                        let near = m.points.iter().any(|p| {
+                            (two * p.local_p2 - one * p.local_p1).dot(m.data.normal) <= close
+                        });
+                        if !m.data.solver_contacts.is_empty() && (near || $new(other)) {
                             let n = m.data.normal * way;
                             $found.push((other, Some([n.x, n.y * down])));
                         }
@@ -79,12 +92,19 @@ pub fn touches(world: &mut World) {
         return;
     }
     for e in all {
+        let changes = world.resource::<Contacts>().map_or(&[][..], |c| &c.0);
+        let mine = |c: &&crate::Contact| c.a == e || c.b == e;
+        let other = |c: &crate::Contact| if c.a == e { c.b } else { c.a };
+        let new = |o: Entity| {
+            let mut started = changes.iter().filter(mine).filter(|c| c.started);
+            started.any(|c| other(c) == o)
+        };
         let mut found: Vec<(Entity, Option<[f32; 2]>)> = Vec::new();
         if let Some(p) = world.resource::<Physics>() {
-            gather!(p, e, 1.0, found);
+            gather!(p, e, 1.0, new, found);
         }
         if let Some(p) = world.resource::<Physics3d>() {
-            gather!(p, e, -1.0, found);
+            gather!(p, e, -1.0, new, found);
         }
         let toward = |x: f32, y: f32| {
             let straight = |way: [f32; 2]| way[0] * x + way[1] * y > STRAIGHT;
@@ -102,9 +122,6 @@ pub fn touches(world: &mut World) {
         things.dedup();
         now.count = things.len() as u32;
 
-        let changes = world.resource::<Contacts>().map_or(&[][..], |c| &c.0);
-        let mine = |c: &&crate::Contact| c.a == e || c.b == e;
-        let other = |c: &crate::Contact| if c.a == e { c.b } else { c.a };
         now.ended = changes.iter().filter(mine).any(|c| !c.started);
         // The newest that is still there, and otherwise the one it was.
         let fresh = changes.iter().filter(mine).filter(|c| c.started).map(other);

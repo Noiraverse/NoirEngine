@@ -32,7 +32,7 @@ fn landed(speed: f32, carry: f32) -> f32 {
 }
 
 /// How straight down the ground has to be: 45 degrees.
-const STANDING: f32 = -0.7;
+pub(crate) const STANDING: f32 = -0.7;
 
 /// How many bodies may lie between a character and the platform.
 const PILE: u32 = 4;
@@ -63,7 +63,7 @@ macro_rules! rides {
             /// A character, its own speed, and the speed of what it stands on, if it stands.
             pub(crate) type Ride = (RigidBodyHandle, Vector, Option<Vector>);
 
-            fn up(w: &PhysicsWorld) -> Option<Vector> {
+            pub(crate) fn up(w: &PhysicsWorld) -> Option<Vector> {
                 (-w.gravity).try_normalize()
             }
 

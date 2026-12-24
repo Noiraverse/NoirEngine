@@ -19,6 +19,7 @@ pub mod arcade;
 pub mod groups;
 pub mod joints;
 pub mod joints3d;
+mod landing;
 pub mod nav3d;
 pub mod query;
 mod ride;
@@ -596,10 +597,12 @@ pub fn step(world: &mut World) {
     sweep::flat::look_ahead(&mut p.world, p.tracked.iter().map(|(_, t)| t.body), dt);
     let riders = ride::riders(&bodies, &p.tracked, |t| t.body);
     let rides = ride::flat::start(&mut p.world, riders, dt);
+    let falls = landing::flat::start(&p.world, p.tracked.iter().map(|(_, t)| t.body));
     let swings = joints::swings(&p.world);
     p.world
         .step_with_events(&NoGrazes(&p.tracked, &passing, dt), &events);
     joints::keep_swinging(&mut p.world, swings);
+    landing::flat::end(&mut p.world, falls);
     ride::flat::end(&mut p.world, rides);
     p.passing = Some(passing);
 

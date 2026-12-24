@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.302
+
+- A hero with `fixed_rotation=true` that lands on something lighter stays on it. It was thrown up again.
+- `Touches.below`, `above`, `left` and `right` end in the frame of a jump, and not one frame later. In the frame where a touch begins they always count.
+- When rules use an id that a level doesn't have, the message names it.
+- The docs show how to jump on an enemy.
+
 ## v0.0.301
 
 - Text can have several lines that wrap: a `Paragraph` with a `width` breaks between words, aligns left, center or right, and can write the text letter by letter.

@@ -1290,6 +1290,10 @@ fn row_code(w: GameWriter, e: Expr, thing: text, kind: int) -> text
   let known = known_thing(w, thing)
   if known
     return "row_with(w, " + place_code(e) + ", " + known.row + ", " + text(kind) + ")"
+  # Something that has an id in the scene can say so when it's missing.
+  for i in 0..length(w.entities)
+    if thing == "w.named[" + text(i) + "]"
+      return "named_row(w, " + place_code(e) + ", " + text(i) + ", " + text(kind) + ")"
   return "row_of(w, " + place_code(e) + ", " + thing + ", " + text(kind) + ")"
 
 # Lists of what is known are never changed, because other places may still go back to them.

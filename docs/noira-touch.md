@@ -57,6 +57,29 @@ on tick
 - A coin has a `Body kind=fixed` and `sensor=true` in its `Collider`, so nothing bumps into it.
 - `on tick` sees what the frame before ended with, and `on late` sees this frame.
 
+### Jumping on an enemy
+
+An enemy that is hit from above goes away, and from the side it takes a life. The hero has a `Hero` in the scene:
+
+```
+component Slime
+component Hero safe=0
+
+on tick
+  if hero.safe > 0
+    hero.safe -= 1
+  for slime in all Slime
+    if touches(slime, hero)
+      if hero.y < slime.y - 7
+        hero.vy = -200
+        destroy(slime)
+      else if hero.safe == 0
+        hero.safe = 60
+        add(lives, -1)
+```
+
+Compare the places and not the speed. The landing has already stopped the fall when `touches` is true, so `hero.vy > 0` is false then. `safe` gives the hero a second to get away, or each frame of the touch would take a life. A hero that is 12 high and stands on a slime that is 8 high is 10 units above it, so the 7 leaves some room. In 3D, up is a larger `y`: `hero.Transform.y > slime.Transform.y + 0.5`.
+
 `examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
 
 ## What touches what in 3D

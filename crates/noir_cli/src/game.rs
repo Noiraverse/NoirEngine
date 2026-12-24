@@ -3333,9 +3333,12 @@ on tick
         let next = |file: &str| format!("  if frame() == 9\n    game.Levels.next = \"{file}\"\n");
         let dir = std::env::temp_dir().join(format!("noir-prefabs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let play = |rules: &str, two: &str| -> Result<Game<'static>, String> {
+        let play_all = |rules: &str, more: &str, two: &str| -> Result<Game<'static>, String> {
             for (file, text) in [
-                ("main.scene", format!("noir-scene 1\n{scene}").as_str()),
+                (
+                    "main.scene",
+                    format!("noir-scene 1\n{scene}{more}").as_str(),
+                ),
                 ("slime.scene", slime),
                 ("levels/two.scene", two),
                 ("main.na", rules),
@@ -3350,6 +3353,7 @@ on tick
             }
             Ok(g)
         };
+        let play = |rules: &str, two: &str| play_all(rules, "", two);
         let slimes = |g: &Game| {
             let world = &g.world;
             let parents = world.query::<noir_core::attach::Parent>();
@@ -3366,6 +3370,18 @@ on tick
         assert_eq!(
             (hats, of.as_deref(), at.unwrap().y),
             (1, Some("boss"), 50.0)
+        );
+
+        // A level without something that the rules use by its id: the message says which one, also
+        // when others are missing too.
+        let lost = "component Slime hp=1\non tick\n  if frame() == 1\n    game.Levels.next = \"levels/two.scene\"\n  if frame() == 0\n    other.x = 1\n  hero.x += 1\n";
+        std::fs::write(dir.join("levels/none.scene"), "noir-scene 1\n").unwrap();
+        let lost = lost.replace("levels/two", "levels/none");
+        let g = play_all(&lost, "[other]\nPosition\n", two).unwrap();
+        let e = noir_rules::error(&g.world).unwrap();
+        assert!(
+            e.starts_with("main.na:7:") && e.contains("no `[hero]`") && !e.contains("other"),
+            "{e}"
         );
 
         // What has a component only from its prefab still has its own place.

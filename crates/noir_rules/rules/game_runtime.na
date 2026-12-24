@@ -373,6 +373,16 @@ fn row_of(w: World, line: int, col: int, thing: int, kind: int) -> int
   no_row(w, line, col, thing, kind)
   return 0
 
+# The same for what has an id in the scene. When it isn't there, the message can say which one it is.
+fn named_row(w: World, line: int, col: int, i: int, kind: int) -> int
+  let thing = w.named[i]
+  if thing == 0
+    not_there(w, line, col, w.scene[i])
+  return row_of(w, line, col, thing, kind)
+
+fn not_there(w: World, line: int, col: int, id: text)
+  stop_game(w, line, col, "there is no `" + id + "` here. This level has no `[" + id + "]`, or something removed it. Give it one, or check first with `if " + id + "`.")
+
 # The same for a row that has a thing.
 fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
   if not w.has[kind][trusted(row)]
@@ -412,6 +422,8 @@ fn was_lost(w: World, thing: int) -> bool
   return row >= 0 and row < length(w.lost) and w.lost[row] == thing
 
 fn no_row(w: World, line: int, col: int, thing: int, kind: int)
+  if thing == 0
+    stop_game(w, line, col, "there is nothing here. The level doesn't have it, nothing was stored in it yet, or something removed it. Check it first with `if`.")
   let who = name_of(w, thing)
   if is_here(w, thing)
     stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")

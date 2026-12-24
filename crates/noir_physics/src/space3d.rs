@@ -464,9 +464,12 @@ pub fn step(world: &mut World) {
     crate::sweep::deep::look_ahead(&mut p.world, all, dt);
     let riders = crate::ride::riders(&bodies, &p.tracked, |t| t.body);
     let rides = crate::ride::deep::start(&mut p.world, riders, dt);
+    let all = p.tracked.iter().map(|(_, t)| t.body);
+    let falls = crate::landing::deep::start(&p.world, all);
     let swings = crate::joints3d::swings(&p.world);
     p.world.step_with_events(&NoGrazes(&passing), &events);
     crate::joints3d::keep_swinging(&mut p.world, swings);
+    crate::landing::deep::end(&mut p.world, falls);
     crate::ride::deep::end(&mut p.world, rides);
     p.passing = Some(passing);
     // Out of the world, so each body's rows are found without a lookup.
