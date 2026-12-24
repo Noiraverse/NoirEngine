@@ -392,6 +392,7 @@ fn read_scene_tried(
     }
     let mut doubts = Vec::new();
     doubts.extend(no_way_back(&s.world, &s.binds));
+    doubts.extend(seeks_in_3d(&s.world));
     doubts.append(&mut s.doubts);
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
@@ -608,6 +609,31 @@ fn no_way_back(world: &World, binds: &[(String, Vec<String>)]) -> Option<String>
         "`Again` waits for `{}`, and the scene has no `bind` for it, so no key starts another round. Add `bind {name} Space Enter`.{or}",
         waits.join(" ")
     ))
+}
+
+/// What a [`Seek`](noir_physics::arcade::Seek) in 3D misses: only a `Walker` can follow it there,
+/// and it walks at its own speed.
+fn seeks_in_3d(world: &World) -> Vec<String> {
+    use noir_physics::{arcade::Seek, walker::Walker};
+    let speed = Seek::default().speed;
+    let doubt = |e, seek: &Seek| {
+        let name = world
+            .get::<noir_core::components::Name>(e)
+            .map_or("", |i| &i.0);
+        world.get::<noir_core::space::Transform>(e)?;
+        match world.get::<Walker>(e) {
+            None => Some(format!(
+                "`{name}` has a `Seek` in 3D and no `Walker`, so it stands still. Add `Body kind=kinematic`, `Collider3d shape=ball` and `Walker speed=2`."
+            )),
+            Some(_) if seek.speed != speed => Some(format!(
+                "`{name}` walks at the speed of its `Walker`, so `speed={}` of its `Seek` does nothing. Write `Walker speed=…`.",
+                seek.speed
+            )),
+            _ => None,
+        }
+    };
+    let all = world.query::<Seek>().into_iter();
+    all.filter_map(|(e, s)| doubt(e, s)).collect()
 }
 
 /// The names in `rules` that nothing answers to: actions that no `bind` has, and sounds that aren't
@@ -2334,6 +2360,10 @@ mod tests {
                 "`Tilemap`",
             ),
             ("hero.x = 2 ^ 3", "Write `x * x` for a square."),
+            (
+                "for enemy in Enemy\n    enemy.hp = 1",
+                "`Enemy` is a component. For the things that have one, write `all Enemy`.",
+            ),
         ] {
             let scene = format!("{scene}Body\nCollider w=8 h=8\n[cube]\nTransform\n");
             lines(
@@ -2353,6 +2383,18 @@ mod tests {
             &[
                 "`Again` waits for `fire`, and the scene has no `bind` for it, so no key starts another round. Add `bind fire Space Enter`. Or name an action it has, as in `Again action=jump`.",
             ],
+        );
+        // In 3D only a walker follows, at its own speed.
+        let cat = |rest: &str| read(&format!("{scene}[cat]\nTransform\n{rest}\n"), &good);
+        let walker = "Body kind=kinematic\nCollider3d shape=ball\nWalker speed=2";
+        lines(&cat(&format!("{walker}\nSeek target=hero")), &[]);
+        lines(
+            &cat("Seek target=hero"),
+            &["`cat` has a `Seek` in 3D and no `Walker`, so it stands still."],
+        );
+        lines(
+            &cat(&format!("{walker}\nSeek target=hero speed=3")),
+            &["so `speed=3` of its `Seek` does nothing. Write `Walker speed=…`."],
         );
         // A child's own place does nothing, but one that is only at its parent is fine.
         let child = |rest: &str| format!("{scene}[hat]\nSprite w=2 h=2\n{rest}\n");

@@ -1,9 +1,9 @@
 noir-scene 1
 # A character in a small yard: two steps, a ramp, a gate on a hinge, a
 # block on a rail, a hanging lamp and crates to shove. WASD or the arrows
-# walk, Space jumps, Q/E turn the camera.
+# walk, Space jumps, Q/E turn the camera. A blue ball follows you.
 # Run: noir run --scene examples/character
-# Shows: Walker, Joint3d, Collider3d capsules, Orbit following a player.
+# Shows: Walker, Joint3d, Collider3d capsules, Orbit following a player, Seek.
 bind up W Up
 bind down S Down
 bind left A Left
@@ -35,6 +35,14 @@ Mesh shape=sphere color=#ffd060
 Transform scale=0.3
 Mesh shape=sphere color=#d06040
 Parent of=player z=0.45
+
+[friend]
+Transform x=-8 z=6 y=0.9 scale=0.6
+Body kind=kinematic
+Collider3d shape=ball r=0.45
+Walker speed=2.5
+Mesh shape=sphere color=#60a0ff
+Seek target=player stop=2
 
 [step1]
 Transform x=-3 y=-0.75 scale=2

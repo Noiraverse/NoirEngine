@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.290
+
+- `Seek` finds its way in 3D: put it on a `Walker`, and it goes around walls and up ramps and stairs to its target. `noir check` says when the `Walker` is missing. examples/character has a ball that follows you.
+- `for enemy in Enemy` in rules says to write `all Enemy`.
+
 ## v0.0.289
 
 - 2D lights cast shadows: give walls, crates or characters a `Shadow`. A tilemap does it with its `solid` tiles. Nothing changes in games without one.

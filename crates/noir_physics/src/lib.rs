@@ -19,6 +19,7 @@ pub mod arcade;
 pub mod groups;
 pub mod joints;
 pub mod joints3d;
+pub mod nav3d;
 pub mod query;
 mod ride;
 pub mod saved;

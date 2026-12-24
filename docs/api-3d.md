@@ -203,6 +203,38 @@ fn guard(world: &mut World) {
 
 A walker is kinematic, so nothing pushes it. Jumping off a moving platform leaves the platform's speed behind.
 
+### Finding a way in 3D
+
+`Seek` walks a `Walker` to another thing: around walls, up ramps and stairs, over bridges, and never over an edge that it can't get back from. It needs no code:
+
+```
+[guard]
+Transform x=8 y=0.9
+Body kind=kinematic
+Collider3d shape=ball r=0.45
+Walker speed=2.5
+Mesh shape=sphere color=#d06040
+Seek target=player stop=1.5
+```
+
+It walks at the walker's own `speed`, so leave out the one of `Seek`. `stop` and `every` are the same [as in 2D](api-2d.md#finding-a-way). A walker that seeks doesn't listen to the keys. To let it chase only a player who is near, set the target in rules:
+
+```noira
+on tick
+  for guard in all Guard
+    if distance(guard, player) < 8
+      guard.Seek.target = "player"
+    else
+      guard.Seek.target = ""
+```
+
+- Only things with `Body kind=fixed` and a `Collider3d` count as walls and floors. Crates, doors on hinges and other walkers don't block the way, and it doesn't ride lifts. When something fixed is moved, made or destroyed, the next look sees it.
+- `Seek.stuck` is true while there is no whole way. It then goes as near as it can and keeps looking.
+- It walks and doesn't jump. A gap has to be a bit wider than the walker, about 10% or more.
+- A search takes from 0.01 ms on open ground to about 10 ms in a large maze. With many seekers in a maze, raise `every`.
+
+From code, `noir_physics::nav3d::way(world, walker, [x, y, z])` returns the points to walk through, and whether they lead the whole way.
+
 ## Moving the camera
 
 Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions. Bind the actions with `bind` lines as usual.

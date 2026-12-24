@@ -9,6 +9,7 @@ use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterCo
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 
+use crate::arcade::Seek;
 use crate::groups::Passing;
 use crate::space3d::{Physics3d, collider, filter, rotation};
 use crate::{Body, BodyKind};
@@ -133,13 +134,15 @@ fn walk_one(
     if body.kind != BodyKind::Kinematic || p.tracked.get(e).is_none() {
         return;
     }
-    let on = |a: &str| !a.is_empty() && input.held(a);
+    // Whoever seeks something isn't the player.
+    let led = world.get::<Seek>(e).is_some_and(|s| !s.target.is_empty());
+    let on = |a: &str| !led && !a.is_empty() && input.held(a);
     // As in `steer`: keys win, and with none held the left stick walks it.
     let axis = |neg: &str, pos: &str, stick: f32| match f32::from(on(pos)) - f32::from(on(neg)) {
         0.0 if !(neg.is_empty() && pos.is_empty()) => stick,
         keys => keys,
     };
-    let [sx, sy] = input.left_stick;
+    let [sx, sy] = if led { [0.0; 2] } else { input.left_stick };
     let (fwd, side) = (axis(&w.back, &w.forward, -sy), axis(&w.left, &w.right, sx));
     // Right of (x, z) is (-z, x).
     let mut dx = ahead.0 * fwd - ahead.1 * side + w.go_x;
@@ -148,7 +151,7 @@ fn walk_one(
     let long = math::hypot(dx, dz).max(1.0);
     (dx, dz) = (dx / long, dz / long);
 
-    w.wish = if !w.leap.is_empty() && input.pressed(&w.leap) {
+    w.wish = if !led && !w.leap.is_empty() && input.pressed(&w.leap) {
         GRACE
     } else {
         w.wish.saturating_sub(1)

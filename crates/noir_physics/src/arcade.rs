@@ -21,9 +21,11 @@ use noir_core::components::{Position, Text, Velocity};
 use noir_core::input::Input;
 use noir_core::math;
 use noir_core::scene::{Registry, find};
+use noir_core::space::Transform;
 use noir_core::time::Over;
 use noir_core::{Amount, Component, Entity, World, scene_component};
 
+use crate::walker::Walker;
 use crate::{Body, BodyKind, Collider, Contacts, Shape};
 
 scene_component! {
@@ -109,6 +111,10 @@ scene_component! {
     /// new way every `every` frames, and when it gets to (`x`, `y`), the
     /// point it's walking to; `tick` counts them. `stuck` is true while
     /// there is no way.
+    ///
+    /// With a [`Walker`](crate::walker::Walker) it does the same in 3D: at the
+    /// walker's own speed, around and over everything fixed ([`crate::nav3d`]).
+    /// `x` and `y` are then the x and z of the point.
     pub struct Seek { target: String = "", speed: f32 = 40.0, stop: f32 = 0.0, every: u32 = 15,
                       x: f32 = 0.0, y: f32 = 0.0, tick: u32 = 0, stuck: bool = false }
 }
@@ -135,6 +141,10 @@ pub fn seek(world: &mut World) {
     }
     for e in world.entities_with::<Seek>() {
         let mut s = world.get::<Seek>(e).cloned().expect("listed above");
+        if world.get::<Walker>(e).is_some() {
+            seek_3d(world, dt, e, s);
+            continue;
+        }
         let Some(at) = world.get::<Position>(e).copied() else {
             continue;
         };
@@ -175,6 +185,47 @@ pub fn seek(world: &mut World) {
         world.insert(e, v);
         world.insert(e, s);
     }
+}
+
+/// The same for a [`Walker`]: says where it goes, and the walker does the rest.
+fn seek_3d(world: &mut World, dt: f32, e: Entity, mut s: Seek) {
+    let target = noir_core::scene::find(world, &s.target);
+    let place = |e: Entity| world.get::<Transform>(e).copied();
+    let (Some(at), goal) = (place(e), target.and_then(place)) else {
+        return;
+    };
+    let near = |x: f32, z: f32| math::hypot(x - at.x, z - at.z);
+    let speed = world.get::<Walker>(e).map_or(0.0, |w| w.speed);
+    let mut go = [0.0; 2];
+    match (goal, target) {
+        (Some(g), Some(target)) if math::hypot(near(g.x, g.z), g.y - at.y) > s.stop => {
+            let step = speed * dt;
+            if s.tick == 0 || (!s.stuck && near(s.x, s.y) < step) {
+                let way = crate::nav3d::way(world, e, target);
+                s.stuck = way.as_ref().is_none_or(|w| !w.whole);
+                // Without a whole way it still goes as near as it can.
+                let first = way.and_then(|w| w.points.first().copied());
+                [s.x, s.y] = first.map_or([at.x, at.z], |p| [p[0], p[2]]);
+                // Not all in the same frame, and less often when there is no way.
+                let every = s.every.max(1);
+                s.tick = if s.stuck {
+                    every * 4
+                } else {
+                    every - e.index() % (every / 4 + 1)
+                };
+            }
+            s.tick -= 1;
+            let d = near(s.x, s.y);
+            // The last step lands on the point instead of passing it.
+            let k = (d / step.max(1e-6)).min(1.0) / d.max(1e-6);
+            go = [(s.x - at.x) * k, (s.y - at.z) * k];
+        }
+        _ => s.tick = 0,
+    }
+    if let Some(w) = world.get_mut::<Walker>(e) {
+        [w.go_x, w.go_z] = go;
+    }
+    world.insert(e, s);
 }
 
 /// Before physics: [`Clamp`] limits.

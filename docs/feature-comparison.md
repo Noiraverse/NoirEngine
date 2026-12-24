@@ -65,10 +65,10 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 | Menus and UI | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Gamepad | 🟡 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Touch | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Pathfinding | 🟡 | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Pathfinding | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Online multiplayer | 🟡 | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Gamepads work on desktop and not yet in web games. Levels, prefabs, contacts, tweens, timers, pausing, saved progress and music work from the scene and from rules in Noira, without Rust. Pathfinding works around the solid tiles of tilemaps, in 2D only. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
+- **NoirEngine:** the UI has buttons, sliders and lists. Gamepads work on desktop and not yet in web games. Levels, prefabs, contacts, tweens, timers, pausing, saved progress and music work from the scene and from rules in Noira, without Rust. Pathfinding works around the solid tiles of tilemaps in 2D, and around and over everything fixed in 3D. Moving things don't block a way. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
