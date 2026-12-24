@@ -10,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use noir_core::components::Align;
+
 use crate::{Sprite, TextureId};
 
 /// The texture id of the font sheet. Text sprites use it; the renderer
@@ -407,6 +409,95 @@ pub fn glyph(c: char) -> [u8; 7] {
     }
 }
 
+/// How the lines of a text lie, as a [`Paragraph`](noir_core::components::Paragraph) says it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Block {
+    /// Lines break before they get wider than this. 0 leaves them as they are.
+    pub width: f32,
+    /// Where each line begins or ends.
+    pub align: Align,
+    /// Only this many characters are drawn, each where it is in the whole text.
+    pub letters: usize,
+}
+impl Default for Block {
+    fn default() -> Block {
+        Block {
+            width: 0.0,
+            align: Align::Center,
+            letters: usize::MAX,
+        }
+    }
+}
+
+/// One line of a text.
+pub(crate) struct Row<'a> {
+    pub(crate) text: &'a str,
+    /// The start of the line, which draws this many of its characters.
+    pub(crate) letters: usize,
+    pub(crate) wide: f32,
+}
+
+impl Block {
+    /// The lines of `text`, when each character takes `advance`.
+    pub(crate) fn rows<'a>(&self, text: &'a str, advance: impl Fn(char) -> f32) -> Vec<Row<'a>> {
+        let mut out: Vec<Row> = Vec::new();
+        let mut before = 0;
+        let mut add = |text: &'a str, after: usize| {
+            let letters = self.letters.saturating_sub(before);
+            before += text.chars().count() + after;
+            let wide = text.chars().map(&advance).sum();
+            out.push(Row {
+                text,
+                letters,
+                wide,
+            });
+        };
+        for line in text.split('\n') {
+            let mut left = line;
+            // Each part before the last ends at a space, or in a word that is too long.
+            loop {
+                let mut wide = 0.0;
+                let mut space = None;
+                let too_far = left.char_indices().position(|(i, c)| {
+                    wide += advance(c);
+                    if c == ' ' {
+                        space = Some(i);
+                    }
+                    c != ' ' && i > 0 && self.width > 0.0 && wide > self.width
+                });
+                let Some(count) = too_far else { break };
+                if let Some(at) = space {
+                    add(&left[..at], 1);
+                    left = &left[at + 1..];
+                } else {
+                    let at = left.char_indices().nth(count).map_or(left.len(), |c| c.0);
+                    add(&left[..at], 0);
+                    left = &left[at..];
+                }
+            }
+            add(left, 1);
+        }
+        out
+    }
+
+    /// How wide all rows are together.
+    pub(crate) fn wide(&self, rows: &[Row]) -> f32 {
+        if self.width > 0.0 {
+            return self.width;
+        }
+        rows.iter().map(|r| r.wide).fold(0.0, f32::max)
+    }
+
+    /// The left end of a line that is `wide`, in a block of `most` around `center`.
+    pub(crate) fn left(&self, center: f32, most: f32, wide: f32) -> f32 {
+        match self.align {
+            Align::Left => center - most / 2.0,
+            Align::Center => center - wide / 2.0,
+            Align::Right => center + most / 2.0 - wide,
+        }
+    }
+}
+
 /// Width and height of `text` in font pixels.
 pub fn measure(text: &str) -> (u32, u32) {
     let (mut most, mut lines) = (0, 0);
@@ -418,33 +509,79 @@ pub fn measure(text: &str) -> (u32, u32) {
     (wide, GLYPH_H + (lines - 1) * LINE)
 }
 
-/// Each line of `text` with the middle it gets around `center`, when lines are `step` apart.
-pub(crate) fn lines(
-    text: &str,
-    center: [f32; 2],
-    step: f32,
-) -> impl Iterator<Item = (&str, [f32; 2])> {
-    let first = center[1] - text.matches('\n').count() as f32 * step / 2.0;
-    let at = move |(i, line)| (line, [center[0], first + i as f32 * step]);
-    text.split('\n').enumerate().map(at)
+/// The middle of each of `count` lines around `center`, when they are `step` apart.
+pub(crate) fn middles(count: usize, center: f32, step: f32) -> impl Iterator<Item = f32> {
+    let first = center - count.saturating_sub(1) as f32 * step / 2.0;
+    (0..count).map(move |i| first + i as f32 * step)
+}
+
+/// How wide and high [`block_sprites`] draws a text, in font pixels of `size` units.
+pub fn measure_block(text: &str, block: &Block, size: f32) -> [f32; 2] {
+    let rows = block.rows_of(text, size);
+    let high = (GLYPH_H as usize + (rows.len() - 1) * LINE as usize) as f32;
+    [block.wide(&rows), high * size]
+}
+
+impl Block {
+    fn rows_of<'a>(&self, text: &'a str, size: f32) -> Vec<Row<'a>> {
+        // The last character of a line has no gap after it.
+        let gap = size;
+        let block = Block {
+            width: if self.width > 0.0 {
+                self.width + gap
+            } else {
+                0.0
+            },
+            ..*self
+        };
+        let mut rows = block.rows(text, |_| ADVANCE as f32 * size);
+        for r in &mut rows {
+            let count = r.text.chars().count() as u32;
+            r.wide = (count * ADVANCE).saturating_sub(1) as f32 * size;
+        }
+        rows
+    }
 }
 
 /// Sprites that draw `text` centered on `center`, one per visible glyph.
 /// `size` is world units per font pixel. Each line is centered.
 pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) -> Vec<Sprite> {
-    if text.contains('\n') {
-        return lines(text, center, LINE as f32 * size)
-            .flat_map(|(line, at)| text_sprites(line, at, size, color))
-            .collect();
+    block_sprites(text, &Block::default(), center, size, color)
+}
+
+/// [`text_sprites`] for a text with lines that wrap or don't show all of their letters yet.
+pub fn block_sprites(
+    text: &str,
+    block: &Block,
+    center: [f32; 2],
+    size: f32,
+    color: [f32; 4],
+) -> Vec<Sprite> {
+    let rows = block.rows_of(text, size);
+    let most = block.wide(&rows);
+    let middles = middles(rows.len(), center[1], LINE as f32 * size);
+    let mut out = Vec::new();
+    for (row, y) in rows.iter().zip(middles) {
+        let left = block.left(center[0], most, row.wide);
+        let top = y - GLYPH_H as f32 * size / 2.0;
+        out.extend(line_sprites(row, [left, top], size, color));
     }
-    let (w, h) = measure(text);
-    let left = center[0] - w as f32 * size / 2.0;
-    let top = center[1] - h as f32 * size / 2.0;
+    out
+}
+
+fn line_sprites(
+    row: &Row,
+    [left, top]: [f32; 2],
+    size: f32,
+    color: [f32; 4],
+) -> impl Iterator<Item = Sprite> {
     let (sheet_w, sheet_h) = sheet_size();
-    text.chars()
+    row.text
+        .chars()
+        .take(row.letters)
         .enumerate()
         .filter(|(_, c)| !matches!(c, ' ' | '\u{a0}'))
-        .map(|(i, c)| {
+        .map(move |(i, c)| {
             let (k, accents) = cell(c);
             // Most letters have no accents, and draw only what they need.
             let (above, w, h) = match accents {
@@ -471,7 +608,6 @@ pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) ->
                 )
             }
         })
-        .collect()
 }
 
 /// Number of lit font pixels in `text`.
@@ -492,6 +628,56 @@ pub fn lit_pixels(text: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_lines_wrap() {
+        let block = |width, letters| Block {
+            width,
+            align: Align::Left,
+            letters,
+        };
+        let rows = |text, width| -> Vec<&str> {
+            let rows = block(width, usize::MAX).rows_of(text, 1.0);
+            rows.iter().map(|r| r.text).collect()
+        };
+        // Seven letters are 41 pixels wide.
+        assert_eq!(rows("ONE TWO THREE", 41.0), ["ONE TWO", "THREE"]);
+        assert_eq!(rows("ONE TWO THREE", 40.0), ["ONE", "TWO", "THREE"]);
+        assert_eq!(rows("A\n\nB  C", 11.0), ["A", "", "B ", "C"]);
+        assert_eq!(rows("ABCDE F", 11.0), ["AB", "CD", "E", "F"]);
+        assert_eq!(rows("ÄÖÜ", 1.0), ["Ä", "Ö", "Ü"]);
+        assert_eq!(rows("ONE TWO", 0.0), ["ONE TWO"]);
+        assert_eq!(rows("", 10.0), [""]);
+        // Letters come one by one, and each is where it stays.
+        let draw = |letters| {
+            block_sprites(
+                "ONE TWO",
+                &block(20.0, letters),
+                [50.0, 50.0],
+                1.0,
+                [1.0; 4],
+            )
+        };
+        let all = draw(usize::MAX);
+        assert_eq!(all.len(), 6);
+        assert_eq!(all[0].pos, [40.0, 40.5]);
+        assert_eq!(all[3].pos, [40.0, 52.5]);
+        for (letters, shown) in [(0, 0), (2, 2), (4, 3), (5, 4), (7, 6)] {
+            assert_eq!(draw(letters), all[..shown], "{letters}");
+        }
+        let word = |letters| {
+            let block = block(11.0, letters);
+            block_sprites("ABCDE", &block, [0.0; 2], 1.0, [1.0; 4]).len()
+        };
+        assert_eq!([word(2), word(3), word(5)], [2, 3, 5]);
+        let right = Block {
+            align: Align::Right,
+            ..block(41.0, usize::MAX)
+        };
+        let right = block_sprites("AB", &right, [50.0, 0.0], 1.0, [1.0; 4]);
+        assert_eq!(right[1].pos[0] + right[1].size[0], 70.5);
+        assert_eq!(measure_block("ONE TWO", &block(20.0, 1), 1.0), [20.0, 19.0]);
+    }
 
     #[test]
     fn a_line_break_starts_a_new_line() {

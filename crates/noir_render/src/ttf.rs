@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use crate::font::Block;
 use crate::{Sprite, TextureId, font};
 
 /// The em size in world units is `size` times this, so `size=1` gives
@@ -78,13 +79,19 @@ pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 /// How wide and high [`text_sprites`] draws `text`, in world units.
-pub fn measure(font_path: &Path, text: &str, size: f32, zoom: f32) -> Option<[f32; 2]> {
+pub fn measure(
+    font_path: &Path,
+    text: &str,
+    block: &Block,
+    size: f32,
+    zoom: f32,
+) -> Option<[f32; 2]> {
     let font = load(font_path).ok()?;
     let s = Setting::new(&font, size, zoom);
-    let wide = |line: &str| line.chars().map(|c| s.advance(&font, c)).sum::<f32>();
-    let width = text.split('\n').map(wide).fold(0.0, f32::max);
-    let below = text.matches('\n').count() as f32 * s.line;
-    Some([width * s.unit, (s.ascent - s.descent + below) * s.unit])
+    let rows = block.rows(text, |c| s.advance(&font, c) * s.unit);
+    let below = (rows.len() - 1) as f32 * s.line;
+    let high = (s.ascent - s.descent + below) * s.unit;
+    Some([block.wide(&rows), high])
 }
 
 /// What all letters of a line share.
@@ -137,6 +144,7 @@ impl Setting {
 pub fn text_sprites(
     font_path: &Path,
     text: &str,
+    block: &Block,
     center: [f32; 2],
     size: f32,
     zoom: f32,
@@ -153,61 +161,56 @@ pub fn text_sprites(
         line,
         fallback,
     } = setting;
-    if text.contains('\n') {
-        let mut out = Vec::new();
-        for (line, at) in font::lines(text, center, line * unit) {
-            out.extend(text_sprites(
-                font_path, line, at, size, zoom, color, glyphs,
-            )?);
-        }
-        return Some(out);
-    }
     let advance = |c: char| setting.advance(&font, c);
-    let width: f32 = text.chars().map(advance).sum();
-    let left = center[0] - width * unit / 2.0;
-    // The line box, ascent above the baseline and descent below, centers on `center`.
-    let baseline = center[1] - (ascent - descent) * unit / 2.0 + ascent * unit;
+    let rows = block.rows(text, |c| advance(c) * unit);
+    let most = block.wide(&rows);
+    let middles = font::middles(rows.len(), center[1], line * unit);
     let mut out = Vec::new();
-    let mut pen = 0.0;
-    for c in text.chars() {
-        if font.lookup_glyph_index(c) == 0 {
-            if c != ' ' {
-                let s = fallback * unit;
-                let w = (font::measure(&c.to_string()).0) as f32 * s;
-                let h = font::GLYPH_H as f32 * s;
-                out.extend(font::text_sprites(
-                    &c.to_string(),
-                    [left + pen * unit + w / 2.0, baseline - h / 2.0],
-                    s,
-                    color,
-                ));
+    for (row, y) in rows.iter().zip(middles) {
+        let left = block.left(center[0], most, row.wide);
+        // The line box, ascent above the baseline and descent below, centers on the middle.
+        let baseline = y - (ascent - descent) * unit / 2.0 + ascent * unit;
+        let mut pen = 0.0;
+        for c in row.text.chars().take(row.letters) {
+            if font.lookup_glyph_index(c) == 0 {
+                if c != ' ' {
+                    let s = fallback * unit;
+                    let w = (font::measure(&c.to_string()).0) as f32 * s;
+                    let h = font::GLYPH_H as f32 * s;
+                    out.extend(font::text_sprites(
+                        &c.to_string(),
+                        [left + pen * unit + w / 2.0, baseline - h / 2.0],
+                        s,
+                        color,
+                    ));
+                }
+                pen += advance(c);
+                continue;
             }
-            pen += advance(c);
-            continue;
+            let m = font.metrics(c, px as f32);
+            if m.width > 0 && m.height > 0 {
+                let g = Glyph {
+                    font: font_path.to_path_buf(),
+                    ch: c,
+                    px,
+                };
+                let i = glyphs.iter().position(|k| *k == g).unwrap_or_else(|| {
+                    glyphs.push(g);
+                    glyphs.len() - 1
+                });
+                let x = left + (pen + m.xmin as f32) * unit;
+                let y = baseline - (m.ymin as f32 + m.height as f32) * unit;
+                out.push(Sprite {
+                    texture: Some(TextureId(GLYPH_BASE + i)),
+                    ..Sprite::rect(
+                        [x, y],
+                        [m.width as f32 * unit, m.height as f32 * unit],
+                        color,
+                    )
+                });
+            }
+            pen += m.advance_width;
         }
-        let m = font.metrics(c, px as f32);
-        if m.width > 0 && m.height > 0 {
-            let g = Glyph {
-                font: font_path.to_path_buf(),
-                ch: c,
-                px,
-            };
-            let i = glyphs.iter().position(|k| *k == g).unwrap_or_else(|| {
-                glyphs.push(g);
-                glyphs.len() - 1
-            });
-            let x = left + (pen + m.xmin as f32) * unit;
-            let y = baseline - (m.ymin as f32 + m.height as f32) * unit;
-            out.push(Sprite {
-                texture: Some(TextureId(GLYPH_BASE + i)),
-                ..Sprite::rect(
-                    [x, y],
-                    [m.width as f32 * unit, m.height as f32 * unit],
-                    color,
-                )
-            });
-        }
-        pen += m.advance_width;
     }
     Some(out)
 }

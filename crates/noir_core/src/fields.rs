@@ -494,6 +494,7 @@ Enemy speed=12.5 angry=true
                     FieldData::Bool(b) => FieldData::Bool(!b),
                     FieldData::Color(_) => FieldData::Color([1, 2, 3, 4]),
                     FieldData::Text(_) => match (name, *field) {
+                        ("Paragraph", "align") => FieldData::Text("right".into()),
                         ("Light", "kind") => FieldData::Text("spot".into()),
                         ("Tween", "ease") => FieldData::Text("bounce".into()),
                         ("Tilemap", "things") => FieldData::Text("o=up.scene".into()),

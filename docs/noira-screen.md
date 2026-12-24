@@ -1,4 +1,4 @@
-# Text, mouse and menus
+# Text, typing, mouse and menus
 
 What a player reads and clicks. Part of [Games in Noira](noira.md), which has the language and a whole game.
 
@@ -37,6 +37,46 @@ on tick
 - For a text in a corner, use an `Anchor` with a `Margin` instead of a `Position`. The text then stays whole on [screens of any shape](api-2d.md#hud-and-screen-shape), however long it gets.
 - For a score alone, `Counter` and `add(score, 10)` do the same with less.
 
+## Longer texts
+
+A `Paragraph` beside a `Text` breaks its lines, so that none gets wider than `width` units:
+
+```text
+[tale]
+Position x=160 y=65
+Text text="THE GATE IS OPEN. COLD AIR COMES UP FROM BELOW."
+Paragraph width=200 speed=40
+```
+
+- `align` is `left`, `center` or `right`. The whole block is still around its `Position`.
+- With a `speed`, that many letters appear in a second, each where it stays. Without one, all are there at once.
+- `done` is true once every letter is there. `tale.shown = 0` begins again, as for a new text, and `tale.shown = 9999` shows everything.
+
+## Typing
+
+A `Field` is a box that the player types into, such as for a name or a password:
+
+```text
+[name]
+Position x=160 y=120
+Field hint="YOUR NAME" most=12
+Saved
+```
+
+```
+on tick
+  if name.entered and name.Field.text != ""
+    show(banner, f"HELLO, {name.Field.text}")
+    name.hidden = true
+```
+
+- `text` is what is in it, and `most` how many characters it takes. `entered` is true for the frame in which the player presses Enter.
+- While it has the focus, letters, digits and the space key only write, so W doesn't walk. Set `name.hidden = true` or give the focus to something else when the player is done.
+- It takes what the keyboard gives, with accents too. The last letter goes away with Backspace. There is no moving about in the text, and phones have no keyboard for it.
+- `Saved` keeps its text for the next time.
+
+`examples/story` uses both, with buttons for what to do next.
+
 ## The mouse and gamepad sticks
 
 `Pointer` on any thing says where the mouse is, and `Sticks` how far each stick of a gamepad is pushed, from -1 to 1:
@@ -61,7 +101,7 @@ on tick
 
 ## Menus
 
-A `Button`, a `Slider` or a `List` in the scene works by itself with the keyboard, the mouse and a gamepad. [The 2D guide](api-2d.md#menus) has their fields. Rules read what the player did, and switch parts of the menu:
+A `Button`, a `Slider`, a `List` or a [`Field`](#typing) in the scene works by itself with the keyboard, the mouse and a gamepad. [The 2D guide](api-2d.md#menus) has their fields. Rules read what the player did, and switch parts of the menu:
 
 ```
 on tick

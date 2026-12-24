@@ -1,4 +1,4 @@
-//! Menu widgets: buttons, sliders and lists, centered on the entity's
+//! Menu widgets: buttons, sliders, lists and fields to type in, centered on the entity's
 //! `Position`, that work with the mouse, keyboard and gamepad. Labels are
 //! plain [`Text`](crate::components::Text).
 //!
@@ -47,6 +47,72 @@ crate::scene_component! {
     pub struct List { items: String = "", w: f32 = 80.0, h: f32 = 12.0, size: f32 = 1.0, selected: u32 = 0, focus: bool = false, off: bool = false, hidden: bool = false }
 }
 
+crate::scene_component! {
+    /// A box `w` x `h` that the player types into. With the focus, letters go to the end of `text`
+    /// and Backspace takes the last one away, and those keys do nothing else in the game.
+    /// It takes `most` characters. `hint` is what it shows while it's empty and doesn't have the focus.
+    /// `entered` is true for the one frame in which Enter was pressed.
+    pub struct Field { text: String = "", hint: String = "", most: u32 = 16, w: f32 = 100.0, h: f32 = 14.0, size: f32 = 1.0, entered: bool = false, focus: bool = false, off: bool = false, hidden: bool = false }
+}
+
+/// Before what the player typed, this is the action that brings it to the [`Field`] with the focus.
+/// Anything but letters and digits is written as `%` and the two hexadecimal digits of each byte,
+/// so that it has no spaces: `type:KHOA%20V`. `%08` is Backspace.
+pub const TYPE: &str = "type:";
+
+/// The action for typing `text`, without what a field can't take. A `\u{8}` in it is Backspace.
+/// `None` when nothing is left.
+pub fn type_action(text: &str) -> Option<String> {
+    let mut out = String::from(TYPE);
+    for c in text.chars().filter(|c| !c.is_control() || *c == '\u{8}') {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else {
+            let mut bytes = [0; 4];
+            for b in c.encode_utf8(&mut bytes).bytes() {
+                out += &format!("%{b:02X}");
+            }
+        }
+    }
+    (out.len() > TYPE.len()).then_some(out)
+}
+
+/// What a [`type_action`] types, or `None` if it isn't one.
+pub fn typed(action: &str) -> Option<String> {
+    let mut parts = action.strip_prefix(TYPE)?.split('%');
+    let mut out = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        out.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        out.extend(part[2..].bytes());
+    }
+    let out = String::from_utf8(out).ok().filter(|t| !t.is_empty())?;
+    let fits = |c: char| c == '\u{8}' || !(c.is_control() || c.is_whitespace() && c != ' ');
+    out.chars().all(fits).then_some(out)
+}
+
+/// Whether what the player types goes to a [`Field`] now.
+pub fn is_typing(world: &World) -> bool {
+    world.knows::<Field>()
+        && world
+            .resource::<Focus>()
+            .and_then(|f| world.get::<Field>(f.entity?))
+            .is_some_and(|f| f.focus && !f.off && !f.hidden)
+}
+
+impl Field {
+    /// The end of the text that fits into the box, with `_` after it when `blink` is true.
+    pub fn visible(&self, blink: bool) -> String {
+        let room = ((self.w - 6.0) / (6.0 * self.size.max(1e-3))).max(1.0) as usize;
+        let count = self.text.chars().count();
+        let skip = (count + usize::from(self.focus)).saturating_sub(room);
+        let mut out: String = self.text.chars().skip(skip).collect();
+        if blink {
+            out.push('_');
+        }
+        out
+    }
+}
+
 impl List {
     /// The items, one per row.
     pub fn rows(&self) -> Vec<&str> {
@@ -90,7 +156,8 @@ pub struct Switches {
 }
 
 /// The switches of a widget. One entity can have several kinds of widgets,
-/// and then the button counts before the slider, and the slider before the list.
+/// and then the button counts before the slider, the slider before the list, and the list before the
+/// field.
 pub fn switches(world: &World, e: Entity) -> Option<Switches> {
     macro_rules! look {
         ($($kind:ty),*) => {$(
@@ -99,7 +166,7 @@ pub fn switches(world: &World, e: Entity) -> Option<Switches> {
             }
         )*};
     }
-    look!(Button, Slider, List);
+    look!(Button, Slider, List, Field);
     None
 }
 
@@ -132,6 +199,8 @@ fn set_focus(world: &mut World, e: Entity, on: bool) {
         s.focus = on;
     } else if let Some(l) = world.get_mut::<List>(e) {
         l.focus = on;
+    } else if let Some(f) = world.get_mut::<Field>(e) {
+        f.focus = on;
     }
 }
 
@@ -140,6 +209,7 @@ pub fn widgets(world: &World) -> Vec<Entity> {
     let mut v = world.entities_with::<Button>();
     v.extend(world.entities_with::<Slider>());
     v.extend(world.entities_with::<List>());
+    v.extend(world.entities_with::<Field>());
     v.sort();
     v.dedup();
     v
@@ -152,9 +222,11 @@ pub fn bounds(world: &World, e: Entity) -> Option<[f32; 4]> {
         (b.w, b.h)
     } else if let Some(s) = world.get::<Slider>(e) {
         (s.w, s.h)
-    } else {
-        let l = world.get::<List>(e)?;
+    } else if let Some(l) = world.get::<List>(e) {
         (l.w, l.h * l.rows().len() as f32)
+    } else {
+        let f = world.get::<Field>(e)?;
+        (f.w, f.h)
     };
     Some([p.x - w / 2.0, p.y - h / 2.0, p.x + w / 2.0, p.y + h / 2.0])
 }
@@ -168,6 +240,13 @@ fn inside(r: [f32; 4], p: [f32; 2]) -> bool {
 pub fn update(world: &mut World) {
     for e in world.entities_with::<Button>() {
         world.get_mut::<Button>(e).expect("listed").pressed = false;
+    }
+    for e in world.entities_with::<Field>() {
+        if world.get::<Field>(e).is_some_and(|f| f.entered)
+            && let Some(f) = world.get_mut::<Field>(e)
+        {
+            f.entered = false;
+        }
     }
     let mut shown = widgets(world);
     if shown.is_empty() {
@@ -267,6 +346,21 @@ pub fn update(world: &mut World) {
 
     // Keys and the gamepad.
     let e = all[at];
+    let typed: String = world.actions().iter().filter_map(|a| typed(a)).collect();
+    if (!typed.is_empty() || input.pressed("ui_ok"))
+        && let Some(f) = world.get_mut::<Field>(e)
+    {
+        let mut count = f.text.chars().count();
+        for c in typed.chars() {
+            if c == '\u{8}' {
+                count -= usize::from(f.text.pop().is_some());
+            } else if count < f.most as usize {
+                f.text.push(c);
+                count += 1;
+            }
+        }
+        f.entered = input.pressed("ui_ok");
+    }
     if input.pressed("ui_ok")
         && let Some(b) = world.get_mut::<Button>(e)
     {
@@ -323,6 +417,54 @@ mod tests {
         w.insert(e, Position { x: 100.0, y });
         w.insert(e, widget);
         e
+    }
+
+    #[test]
+    fn a_field_takes_what_is_typed() {
+        for (text, action) in [
+            ("KHOA V", "type:KHOA%20V"),
+            ("é:up", "type:é%3Aup"),
+            ("\u{8}", "type:%08"),
+            ("100%", "type:100%25"),
+            ("Ế\r\n", "type:Ế"),
+        ] {
+            assert_eq!(type_action(text).as_deref(), Some(action));
+            assert_eq!(typed(action).unwrap(), text.trim_end());
+        }
+        assert_eq!(type_action("\r"), None);
+        for wrong in [
+            "type:", "type:%", "type:%4", "type:%zz", "type:%FF", "type:%0A", "jump",
+        ] {
+            assert_eq!(typed(wrong), None, "{wrong}");
+        }
+        let mut w = World::new(0);
+        assert!(!is_typing(&w));
+        let field = |most| Field {
+            most,
+            ..Field::default()
+        };
+        let name = put(&mut w, 20.0, field(4));
+        let other = put(&mut w, 50.0, field(9));
+        let ok = put(&mut w, 80.0, Button::default());
+        frame(&mut w, &["type:AB", "type:C"]);
+        assert!(is_typing(&w));
+        frame(&mut w, &["type:D%C3%89", "ui_ok"]);
+        let text = |w: &World, e| w.get::<Field>(e).unwrap().text.clone();
+        assert_eq!(text(&w, name), "ABCD");
+        assert!(w.get::<Field>(name).unwrap().entered);
+        frame(&mut w, &["type:%08%08%08%08%08X", "ui_ok:up"]);
+        assert_eq!(text(&w, name), "X");
+        assert!(!w.get::<Field>(name).unwrap().entered);
+        frame(&mut w, &["ui_down"]);
+        frame(&mut w, &["type:LONGER%20TEXT", "ui_down:up"]);
+        assert_eq!([text(&w, name), text(&w, other)], ["X", "LONGER TE"]);
+        let mut f = w.get::<Field>(other).unwrap().clone();
+        f.w = 6.0 + 5.0 * 6.0;
+        assert_eq!(f.visible(true), "R TE_");
+        frame(&mut w, &["ui_down"]);
+        assert!(w.get::<Button>(ok).unwrap().focus && !is_typing(&w));
+        frame(&mut w, &["type:Y"]);
+        assert_eq!([text(&w, name), text(&w, other)], ["X", "LONGER TE"]);
     }
 
     #[test]

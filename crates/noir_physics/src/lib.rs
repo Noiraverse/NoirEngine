@@ -900,7 +900,7 @@ pub fn scene_schedule_starting(
     use noir_core::particles::Emitter;
     use noir_core::space::{FirstPerson, Orbit, Skeleton};
     use noir_core::tween::{Timer, Tween};
-    use noir_core::ui::{Button, List, Slider};
+    use noir_core::ui::{Button, Field, List, Slider};
     // A game that never has their components skips these systems.
     s.add_system("input", noir_core::input::update);
     s.add_system_if(
@@ -931,7 +931,7 @@ pub fn scene_schedule_starting(
     );
     s.add_system_if(
         "ui",
-        |w| w.knows::<Button>() || w.knows::<Slider>() || w.knows::<List>(),
+        |w| w.knows::<Button>() || w.knows::<Slider>() || w.knows::<List>() || w.knows::<Field>(),
         noir_core::ui::update,
     );
     for (name, f) in systems {
@@ -969,6 +969,11 @@ pub fn scene_schedule_starting(
         "animate",
         |w| w.knows::<Animation>(),
         noir_core::components::animate,
+    );
+    s.add_system_if(
+        "write_out",
+        |w| w.knows::<noir_core::components::Paragraph>(),
+        noir_core::components::write_out,
     );
     s.add_system_if(
         "particles",

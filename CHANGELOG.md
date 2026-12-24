@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.301
+
+- Text can have several lines that wrap: a `Paragraph` with a `width` breaks between words, aligns left, center or right, and can write the text letter by letter.
+- Players can type: a `Field` takes letters from the keyboard, with accents too, and `Saved` keeps them. Replays record what was typed. The control channel has `type`, and MCP `noir_type`.
+- A new sample game, `examples/story`: a tale with choices and the player's name in it.
+
 ## v0.0.300
 
 - `nearest(all Enemy, hero)` gives rules the thing that is closest, or nothing. `nearest(all Enemy, hero, 80)` only looks that far. It works in 2D and 3D.

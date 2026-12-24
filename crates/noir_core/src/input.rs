@@ -10,6 +10,7 @@
 //! - `stick:left:X,Y` and `stick:right:X,Y`: a gamepad stick moved, each
 //!   axis -1 to 1 with y down, as the world's y is.
 //! - `click:ID`: the menu button with that id was pressed.
+//! - `type:TEXT`: the player typed that into a field, see [`TYPE`](crate::ui::TYPE).
 //!
 //! [`update`] turns them into the [`Input`] resource, which systems read
 //! with [`Input::held`], [`Input::pressed`] and [`Input::released`].
@@ -214,8 +215,8 @@ pub fn update(world: &mut World) {
     input.pressed.clear();
     input.released.clear();
     for a in world.actions() {
-        // That one is for the menu.
-        if a.starts_with(crate::ui::CLICK) {
+        // Those are for the menu.
+        if a.starts_with(crate::ui::CLICK) || a.starts_with(crate::ui::TYPE) {
             continue;
         }
         if let Some(p) = parse_pointer(a) {

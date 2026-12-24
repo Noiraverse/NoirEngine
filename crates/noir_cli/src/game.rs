@@ -104,6 +104,7 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "release",
     "pointer",
     "stick",
+    "type",
     "touch",
     "spawn",
     "despawn",
@@ -904,6 +905,7 @@ impl Content {
                 binds.iter().any(|(a, _)| a == name)
                     || noir_core::input::parse_pointer(input).is_some()
                     || noir_core::input::parse_stick(input).is_some()
+                    || noir_core::ui::typed(input).is_some()
                     || input
                         .strip_prefix(noir_core::ui::CLICK)
                         .is_some_and(|id| !id.is_empty())
@@ -1145,6 +1147,8 @@ pub struct Game<'a> {
     edited: bool,
     /// The actions each held key or button started, by its label.
     held: std::collections::HashMap<String, Vec<String>>,
+    /// The keys that are down and went to a field.
+    typing: std::collections::HashSet<KeyCode>,
     /// A headless game run by a control client: it moves only with `step`.
     pub headless: bool,
     /// The fingers on a touch screen.
@@ -1190,6 +1194,7 @@ impl<'a> Game<'a> {
             reloaded: false,
             edited: false,
             held: Default::default(),
+            typing: Default::default(),
             headless: false,
             touches: Touches::default(),
             online: None,
@@ -1495,6 +1500,29 @@ impl<'a> Game<'a> {
         self.button(key_label(code)?, down)
     }
 
+    /// A key with `text` on it went down or up while a [`Field`](noir_core::ui::Field) may have the
+    /// focus. Returns whether the field took it, and then it does nothing else.
+    pub fn type_key(&mut self, code: Option<KeyCode>, text: Option<&str>, down: bool) -> bool {
+        if !down {
+            return code.is_some_and(|c| self.typing.remove(&c));
+        }
+        let back = code == Some(KeyCode::Backspace);
+        let text = if back { Some("\u{8}") } else { text };
+        let action = text.and_then(noir_core::ui::type_action);
+        let asks = self.world.resource::<noir_core::input::Rebind>().is_some();
+        let (Some(action), true) = (action, noir_core::ui::is_typing(&self.world) && !asks) else {
+            return false;
+        };
+        self.typing.extend(code);
+        self.pending.push(action);
+        true
+    }
+
+    /// Text came from an input method, which has no keys for it.
+    pub fn type_text(&mut self, text: &str) {
+        self.type_key(None, Some(text), true);
+    }
+
     /// Binds `action` to exactly `keys` and saves every binding to
     /// [`BINDINGS_FILE`] beside the scene, where the next load finds it.
     pub fn rebind(&mut self, action: &str, keys: &[&str]) -> Result<(), String> {
@@ -1740,6 +1768,16 @@ impl<'a> Game<'a> {
                 Ok(
                     json!({ "stick": if left { "left" } else { "right" }, "x": x, "y": y, "frame": frame }),
                 )
+            }
+            "type" => {
+                let text = req["text"].as_str().unwrap_or_default();
+                let action = noir_core::ui::type_action(text)
+                    .ok_or("`type` needs `text`, such as KHOA. \\b in it is Backspace.")?;
+                if !noir_core::ui::is_typing(&self.world) {
+                    return Err("no `Field` has the focus, so nothing can be typed now.".into());
+                }
+                self.pending.push(action);
+                Ok(json!({ "typed": text, "frame": frame }))
             }
             // A finger on a screen the size of a screenshot, so a client can aim by looking at one.
             "touch" => {
@@ -2546,6 +2584,55 @@ mod tests {
         );
         std::fs::remove_file(dir.join("b.scene")).unwrap();
         assert!(wrong_models(&world, &dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn players_type_into_a_field() {
+        let scene =
+            "bind up W\nbind ok Enter\n[name]\nPosition\nField most=5\nSaved\n[seen]\nSeen\n";
+        let rules = "component Seen name=\"\" up=0\non tick\n  if pressed(\"up\")\n    seen.up += 1\n  \
+                     if name.entered\n    seen.name = name.Field.text\n    name.hidden = true\n";
+        let (dir, mut g) = noira("typing", scene, rules);
+        let key = |g: &mut Game, code, text: Option<&str>| {
+            for down in [true, false] {
+                if !g.type_key(Some(code), text.filter(|_| down), down) {
+                    g.key(code, down);
+                }
+            }
+            assert!(g.step());
+        };
+        // Nothing has the focus before the first frame.
+        assert!(g.step());
+        key(&mut g, KeyCode::KeyW, Some("w"));
+        key(&mut g, KeyCode::KeyA, Some("Ä"));
+        key(&mut g, KeyCode::Space, Some(" "));
+        key(&mut g, KeyCode::Backspace, Some("\u{8}"));
+        g.type_text("ấ");
+        key(&mut g, KeyCode::Enter, Some("\r"));
+        assert!(g.step());
+        // The field is gone, so the keys play again.
+        key(&mut g, KeyCode::KeyW, Some("w"));
+        assert!(g.step());
+        let e = noir_core::scene::find(&g.world, "seen").unwrap();
+        let place = g.world.declared_place("Seen").unwrap();
+        let value = |i| {
+            g.world
+                .declared_value(place, e, i)
+                .unwrap()
+                .text()
+                .to_string()
+        };
+        assert_eq!([value(0), value(1)], ["wÄấ", "1"]);
+        let saved = g.world.resource::<Store>().unwrap().text();
+        assert!(saved.contains("wÄấ"), "{saved}");
+        // A recording plays the same.
+        let typed: Vec<_> = g
+            .live_inputs
+            .iter()
+            .filter(|(_, a)| a.contains("type:"))
+            .collect();
+        assert_eq!(typed.len(), 5, "{typed:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

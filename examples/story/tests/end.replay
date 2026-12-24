@@ -1,0 +1,25 @@
+noir-replay 1
+seed 0
+frames 518
+checkpoint_every 60
+goal tale.page == "end"
+input 30 type:MIA
+input 33 type:%08%08IRA
+input 53 ui_ok
+input 54 ui_ok:up
+input 253 ui_ok
+input 254 ui_ok:up
+input 313 skip
+input 313 ui_ok
+input 314 skip:up
+input 314 ui_ok:up
+input 318 ui_ok
+input 319 ui_ok:up
+checkpoint 60 7b8881a5fcedbe10
+checkpoint 120 0a8352157cc2fc4d
+checkpoint 180 e0b8ffb919a0df15
+checkpoint 240 c7093489e24c45b6
+checkpoint 300 605025c50fafe433
+checkpoint 360 379ba8fabf17fafd
+checkpoint 420 aa37e289e6e836e7
+checkpoint 480 9f338f4a486abe6a

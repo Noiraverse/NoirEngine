@@ -197,6 +197,8 @@ pub struct Game {
     release_next: Vec<String>,
     /// Keys down now, to tell a lone release from a normal one.
     held: Vec<KeyCode>,
+    /// Keys that are down and went to a field.
+    typing: Vec<KeyCode>,
     /// The window's title, from the scene's `window` line.
     title: String,
     /// The fingers on the screen.
@@ -220,6 +222,7 @@ impl Game {
             pending: Vec::new(),
             release_next: Vec::new(),
             held: Vec::new(),
+            typing: Vec::new(),
             title: scene::WindowSettings::default().title,
             touches: Touches::default(),
             mouse: None,
@@ -279,6 +282,7 @@ impl Game {
             pending: Vec::new(),
             release_next: Vec::new(),
             held: Vec::new(),
+            typing: Vec::new(),
             title: s.window.title,
             touches,
             mouse: None,
@@ -323,6 +327,26 @@ impl Game {
             self.saved = (store.changes, Some(now));
             write_saved(&self.title, &store.text());
         }
+    }
+
+    /// A key with `text` on it went down or up. Returns whether a field with the focus took it, as
+    /// on the desktop.
+    fn type_key(&mut self, code: KeyCode, text: Option<&str>, down: bool) -> bool {
+        if !down {
+            let at = self.typing.iter().position(|k| *k == code);
+            return at.map(|i| self.typing.remove(i)).is_some();
+        }
+        let back = code == KeyCode::Backspace;
+        let text = if back { Some("\u{8}") } else { text };
+        let action = text.and_then(noir_core::ui::type_action);
+        let Some(action) = action.filter(|_| noir_core::ui::is_typing(&self.world)) else {
+            return false;
+        };
+        if !self.typing.contains(&code) {
+            self.typing.push(code);
+        }
+        self.pending.push(action);
+        true
     }
 
     /// A key went down or up: queues the actions a scene binds to it. A
@@ -739,6 +763,15 @@ impl ApplicationHandler<Result<Gfx, String>> for App {
                     event_loop.exit();
                 }
             }
+            // Letters go to a field that has the focus, also while a key repeats.
+            WindowEvent::KeyboardInput {
+                ref event,
+                is_synthetic: false,
+                ..
+            } if matches!(event.physical_key, PhysicalKey::Code(code)
+                if self.game.scene.is_some()
+                    && self.game.type_key(code, event.text.as_deref(), event.state == ElementState::Pressed)) =>
+                {}
             // A key down as the window gains focus is a made-up press; skip it.
             WindowEvent::KeyboardInput {
                 event,

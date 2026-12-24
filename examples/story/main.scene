@@ -1,0 +1,28 @@
+noir-scene 1
+# Story: a tale in four pages. Type your name, press Enter, and then choose what to do.
+# The keyboard types, the arrow keys and Enter or the mouse choose. While a page is still being
+# written, Space shows all of it.
+# Shows: text that wraps and appears letter by letter, a field to type into, and buttons that change.
+window title=Story
+view 320 180
+clear #16131f
+bind skip Space
+
+[tale]
+Position x=160 y=65
+Text text="" color=#e8dcc0
+Paragraph width=240 speed=40
+Tale
+
+[name]
+Position x=160 y=120
+Field hint="YOUR NAME" most=12
+Saved
+
+[one]
+Position x=160 y=125
+Button text="" w=200 hidden=true
+
+[two]
+Position x=160 y=145
+Button text="" w=200 hidden=true

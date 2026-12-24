@@ -56,6 +56,8 @@ struct App<'a> {
     /// The mouse's last pixel position, and the world position last queued.
     cursor: Option<[f32; 2]>,
     pointer: Option<[f32; 2]>,
+    /// Whether the window takes letters from an input method, for a field with the focus.
+    ime: bool,
     /// `NOIR_LOSE_GPU_AT`: the frame at which to lose the GPU on purpose.
     lose_gpu_at: Option<u64>,
     /// `NOIR_MINIMIZE_AT`: the frame at which to minimize the window for
@@ -166,6 +168,7 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         pad_held: Default::default(),
         cursor: None,
         pointer: None,
+        ime: false,
         lose_gpu_at: std::env::var("NOIR_LOSE_GPU_AT")
             .ok()
             .and_then(|v| v.parse().ok()),
@@ -291,6 +294,11 @@ impl App<'_> {
         let now = Instant::now();
         let elapsed = now - self.last;
         self.last = now;
+        let typing = noir_core::ui::is_typing(&self.game.world);
+        if let Some(gfx) = self.gfx.as_ref().filter(|_| typing != self.ime) {
+            gfx.window.set_ime_allowed(typing);
+            self.ime = typing;
+        }
         match self.game.reload_if_changed() {
             Some(Ok(path)) => eprintln!(
                 "{{\"event\":\"reloaded\",\"file\":{}}}",
@@ -575,6 +583,20 @@ impl ApplicationHandler<Incoming> for App<'_> {
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
             }
+            // Letters go to a field that has the focus, also while a key repeats.
+            WindowEvent::KeyboardInput {
+                ref event,
+                is_synthetic: false,
+                ..
+            } if {
+                let code = match event.physical_key {
+                    PhysicalKey::Code(code) => Some(code),
+                    PhysicalKey::Unidentified(_) => None,
+                };
+                let down = event.state == ElementState::Pressed;
+                self.game.type_key(code, event.text.as_deref(), down)
+            } => {}
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => self.game.type_text(&text),
             // A key already down when the window gains focus arrives as a
             // made-up press; only its release counts (PLAYBACK-1).
             WindowEvent::KeyboardInput {

@@ -1,0 +1,43 @@
+# The page the player is on.
+component Tale page="name"
+
+on start
+  tell("name", "THE LANTERN OF THE OLD MINE HAS BEEN DARK FOR THIRTY YEARS. TONIGHT YOU SEE ITS LIGHT AGAIN.\n\nWHO ARE YOU?", "", "")
+
+on tick
+  # The choices come once the text is there.
+  let choose = tale.done and tale.page != "name"
+  one.hidden = not choose or one.text == ""
+  two.hidden = not choose or two.text == ""
+  if pressed("skip") and not tale.done
+    tale.shown = 9999
+    return
+
+  if tale.page == "name"
+    if name.entered and name.Field.text != ""
+      name.hidden = true
+      tell("gate", f"{name.Field.text}, THE GATE IS OPEN. COLD AIR COMES UP FROM BELOW, AND SOMEBODY IS HUMMING.", "GO DOWN", "CALL OUT")
+  else if tale.page == "gate"
+    if one.pressed
+      tell("deep", "THE STEPS ARE WET. AT THE BOTTOM SITS AN OLD MINER WITH THE LANTERN. \"TOOK YOU LONG ENOUGH,\" HE SAYS.", "TAKE THE LANTERN", "SIT DOWN")
+    if two.pressed
+      tell("end", "THE HUMMING STOPS. THE LIGHT GOES OUT. YOU WILL NEVER KNOW.", "AGAIN", "")
+  else if tale.page == "deep"
+    if one.pressed
+      tell("end", f"HE NODS. \"THEN THE MINE IS YOURS, {name.Field.text}.\" WHEN YOU LOOK UP, THE CHAIR IS EMPTY.", "AGAIN", "")
+    if two.pressed
+      tell("end", "YOU TALK UNTIL MORNING. OUTSIDE, THIRTY YEARS HAVE PASSED.", "AGAIN", "")
+  else if one.pressed
+    name.hidden = false
+    name.focus = true
+    tell("name", "THE LANTERN BURNS AGAIN.\n\nWHO ARE YOU THIS TIME?", "", "")
+
+# Begins a page. A choice without a text isn't there.
+fn tell(page, words, first, second)
+  tale.page = page
+  tale.Text.text = words
+  tale.shown = 0
+  one.Button.text = first
+  two.Button.text = second
+  one.hidden = true
+  two.hidden = true

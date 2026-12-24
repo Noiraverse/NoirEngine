@@ -413,13 +413,15 @@ pub fn scene_frame_fit(
     let scale = camera.view_size[0] / screen[0];
     // A Text's sprites, `size` times its own size: its font if it names one
     // that can be read, else the pixel font.
-    let text = |t: &TextComponent, at: [f32; 2], size: f32, glyphs: &mut Vec<ttf::Glyph>| {
+    let text = |e, t: &TextComponent, at: [f32; 2], size: f32, glyphs: &mut Vec<ttf::Glyph>| {
+        let block = block_of(world, e, size);
         let color = linear(t.color);
         (!t.font.is_empty())
             .then(|| {
                 ttf::text_sprites(
                     &dir.join(&t.font),
                     &t.text,
+                    &block,
                     at,
                     t.size * size,
                     1.0 / scale,
@@ -428,7 +430,7 @@ pub fn scene_frame_fit(
                 )
             })
             .flatten()
-            .unwrap_or_else(|| font::text_sprites(&t.text, at, t.size * size, color))
+            .unwrap_or_else(|| font::block_sprites(&t.text, &block, at, t.size * size, color))
     };
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
@@ -571,7 +573,7 @@ pub fn scene_frame_fit(
             continue;
         }
         if let Some(p) = positions.get(e) {
-            sprites.extend(text(t, [p.x, p.y], 1.0, &mut glyphs));
+            sprites.extend(text(e, t, [p.x, p.y], 1.0, &mut glyphs));
         }
     }
     // Anchored entities draw last, over everything, placed on the screen.
@@ -594,7 +596,7 @@ pub fn scene_frame_fit(
                 .get::<SpriteComponent>(e)
                 .map_or([0.0; 2], |s| [s.w * scale, s.h * scale]);
             if let Some(t) = world.get::<TextComponent>(e) {
-                let text = text_size(t, scale, dir);
+                let text = text_size(t, &block_of(world, e, scale), scale, dir);
                 size = [0, 1].map(|i| size[i].max(text[i]));
             }
             let at = [0, 1].map(|i| {
@@ -632,7 +634,7 @@ pub fn scene_frame_fit(
             });
         }
         if let Some(t) = world.get::<TextComponent>(e) {
-            sprites.extend(text(t, at, scale, &mut glyphs));
+            sprites.extend(text(e, t, at, scale, &mut glyphs));
         }
     }
     // A fade between two levels covers everything.
@@ -661,13 +663,28 @@ pub fn scene_frame_fit(
 }
 
 /// How wide and high an anchored text is, in world units.
-fn text_size(t: &TextComponent, scale: f32, dir: &Path) -> [f32; 2] {
+fn text_size(t: &TextComponent, block: &font::Block, scale: f32, dir: &Path) -> [f32; 2] {
     let own = (!t.font.is_empty())
-        .then(|| ttf::measure(&dir.join(&t.font), &t.text, t.size * scale, 1.0 / scale))
+        .then(|| {
+            ttf::measure(
+                &dir.join(&t.font),
+                &t.text,
+                block,
+                t.size * scale,
+                1.0 / scale,
+            )
+        })
         .flatten();
-    own.unwrap_or_else(|| {
-        let (w, h) = font::measure(&t.text);
-        [w as f32 * t.size * scale, h as f32 * t.size * scale]
+    own.unwrap_or_else(|| font::measure_block(&t.text, block, t.size * scale))
+}
+
+/// How the lines of a thing's text lie, drawn `scale` times as large.
+fn block_of(world: &World, e: noir_core::Entity, scale: f32) -> font::Block {
+    let p = world.get::<noir_core::components::Paragraph>(e);
+    p.map_or(font::Block::default(), |p| font::Block {
+        width: p.width * scale,
+        align: p.align,
+        letters: p.letters(),
     })
 }
 
@@ -1526,6 +1543,28 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
                     WHITE,
                 ));
             }
+        }
+        if let Some(f) = world.get::<ui::Field>(e) {
+            out.push(boxed(r, FACE));
+            let block = font::Block {
+                align: noir_core::components::Align::Left,
+                ..font::Block::default()
+            };
+            let hint = f.text.is_empty() && !focused;
+            let text = if hint {
+                f.hint.clone()
+            } else {
+                f.visible(focused && (world.frame() / 30).is_multiple_of(2))
+            };
+            let from = r[0] + 3.0 + font::measure(&text).0 as f32 * f.size / 2.0;
+            let color = WHITE.map(|c| if hint { c * 0.4 } else { c });
+            out.extend(font::block_sprites(
+                &text,
+                &block,
+                [from, center[1]],
+                f.size,
+                color,
+            ));
         }
         if on.off {
             for s in &mut out[first..] {

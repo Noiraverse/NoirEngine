@@ -125,7 +125,8 @@ fn allowed(action: &str, player: u8, actions: &[String]) -> bool {
             .iter()
             .any(|a| a == action.strip_suffix(":up").unwrap_or(action))
             || noir_core::input::parse_pointer(action).is_some()
-            || noir_core::input::parse_stick(action).is_some())
+            || noir_core::input::parse_stick(action).is_some()
+            || noir_core::ui::typed(action).is_some())
 }
 
 /// The binds that matter to `player`, for the touch controls.

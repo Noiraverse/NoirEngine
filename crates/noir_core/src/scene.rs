@@ -181,6 +181,8 @@ pub trait FieldValue: Sized {
     fn data(&self) -> FieldData {
         fields::guess(&self.write())
     }
+    /// The words it can be, for a type that only takes some.
+    const WORDS: Option<&'static str> = None;
     /// The value `data` holds, if it's of this type.
     fn from_data(data: &FieldData) -> Option<Self>;
 }
@@ -369,7 +371,7 @@ macro_rules! typed_fields {
         fn set_field(&mut self, name: &str, value: &$crate::fields::FieldData) -> Result<(), String> {
             $(if name == stringify!($field) {
                 self.$field = $crate::scene::FieldValue::from_data(value)
-                    .ok_or_else(|| $crate::scene::wrong_kind(Self::schema(), name))?;
+                    .ok_or_else(|| $crate::scene::wrong_value(&self.$field, Self::schema(), name, value))?;
                 return Ok(());
             })*
             Err($crate::scene::no_field(<Self as $crate::Component>::NAME, name))
@@ -497,6 +499,14 @@ pub fn from_pairs<T: SceneComponent>(pairs: Vec<(String, String)>) -> Result<T, 
 }
 
 /// The message for a value of the wrong kind.
+#[doc(hidden)]
+pub fn wrong_value<T: FieldValue>(_: &T, schema: Schema, name: &str, value: &FieldData) -> String {
+    match (T::WORDS, value) {
+        (Some(words), FieldData::Text(t)) => format!("`{name}` must be {words}, got `{t}`."),
+        _ => wrong_kind(schema, name),
+    }
+}
+/// What is wrong when a field gets a value of another kind.
 #[doc(hidden)]
 pub fn wrong_kind(schema: Schema, name: &str) -> String {
     let kind = schema.iter().find(|(n, _)| *n == name);
@@ -929,7 +939,9 @@ impl Registry {
             .register::<crate::components::Anchor>()
             .register::<crate::components::Margin>()
             .register::<crate::levels::Fade>()
+            .register::<crate::components::Paragraph>()
             .register::<crate::ui::Button>()
+            .register::<crate::ui::Field>()
             .register::<crate::ui::Slider>()
             .register::<crate::ui::List>()
             .register::<crate::components::Camera2d>()

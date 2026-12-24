@@ -86,7 +86,7 @@ The two games must match, or the host turns the guest away. Every 60 frames they
 What it can't do yet:
 
 - More than two players, or a view of its own for each player. Both see the same screen.
-- Mouse and gamepad sticks for the guest. Its keys, gamepad buttons and touch buttons work.
+- Mouse, gamepad sticks and typing for the guest. Its keys, gamepad buttons and touch buttons work.
 - Web and Android players.
 - Finding each other. On the same network the printed address is enough. Over the internet, the host's router has to forward the port, or both computers join the same VPN.
 - Encryption or a password. Anyone who reaches the port before your friend can take the second place. They can only send player 2's actions, and the port closes once someone has joined.
@@ -99,4 +99,4 @@ The `Move` component steers an entity without code: `Move left=left right=right 
 
 ## From an agent
 
-Over the control channel, `step` with `"watch":["ball"]` returns the named entities' position and velocity, and `"watch":["score.Text"]` returns all fields of a component. `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, `pointer` moves the mouse, and `stick` moves a gamepad stick: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","key":"PadA"}`, `{"cmd":"pointer","x":40,"y":90}`, `{"cmd":"stick","stick":"left","x":-0.5,"y":0}`. Stick moves replay as `stick:left:X,Y` actions. The MCP server has all but `stick` as `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.
+Over the control channel, `step` with `"watch":["ball"]` returns the named entities' position and velocity, and `"watch":["score.Text"]` returns all fields of a component. `type` writes into the `Field` with the focus: `{"cmd":"type","text":"MIRA"}`, where `\b` is Backspace. A replay keeps that as `type:MIRA`, with `%20` for a space. `press` taps a key or action (down now, up next frame), `hold` and `release` do one half each, `pointer` moves the mouse, and `stick` moves a gamepad stick: `{"cmd":"hold","key":"Left"}`, `{"cmd":"press","key":"PadA"}`, `{"cmd":"pointer","x":40,"y":90}`, `{"cmd":"stick","stick":"left","x":-0.5,"y":0}`. Stick moves replay as `stick:left:X,Y` actions. The MCP server has all but `stick` as `noir_type`, `noir_press`, `noir_hold`, `noir_release` and `noir_pointer`.

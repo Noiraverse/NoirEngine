@@ -337,6 +337,87 @@ pub fn animate(world: &mut World) {
     }
 }
 
+/// Where the lines of a [`Paragraph`] begin or end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    /// All begin at the left.
+    Left,
+    /// Each is in the middle.
+    Center,
+    /// All end at the right.
+    Right,
+}
+
+impl crate::scene::FieldValue for Align {
+    const WORDS: Option<&'static str> = Some("left, center or right");
+    fn read(f: &mut crate::scene::Fields, key: &str, default: Self) -> Result<Self, String> {
+        let text = f.text(key, Some(&default.write()))?;
+        Self::from_data(&crate::fields::FieldData::Text(text.as_str().into()))
+            .ok_or_else(|| format!("`{key}` must be left, center or right, got `{text}`."))
+    }
+    fn write(&self) -> String {
+        match self {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+        }
+        .into()
+    }
+    fn from_data(data: &crate::fields::FieldData) -> Option<Self> {
+        match data {
+            crate::fields::FieldData::Text(t) => match &**t {
+                "left" => Some(Align::Left),
+                "center" => Some(Align::Center),
+                "right" => Some(Align::Right),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+crate::scene_component! {
+    /// Makes the entity's [`Text`] a block of several lines, still around its place. Words that
+    /// don't fit into `width` units go to the next line. With a `speed`, that many letters appear
+    /// in a second. `shown` counts them, and `done` is true once all are there. A game that
+    /// changes the text sets `shown` to 0 to begin again, or to a high number to show all at once.
+    #[derive(Copy)]
+    pub struct Paragraph { width: f32 = 0.0, align: Align = Align::Left, speed: f32 = 0.0, shown: f32 = 0.0, done: bool = false }
+}
+
+impl Paragraph {
+    /// How many letters are there by now.
+    pub fn letters(&self) -> usize {
+        if self.speed > 0.0 {
+            self.shown as usize
+        } else {
+            usize::MAX
+        }
+    }
+}
+
+/// Built-in system: shows more letters of every [`Paragraph`] with a `speed`.
+pub fn write_out(world: &mut World) {
+    for e in world.entities_with::<Paragraph>() {
+        let dt = crate::time::pace_of(world, e).dt;
+        let count = world
+            .get::<Text>(e)
+            .map_or(0, |t| t.text.chars().count() as u32);
+        let mut p = *world.get::<Paragraph>(e).expect("listed");
+        let was = p;
+        if p.speed > 0.0 {
+            // It stops at the end, so what still stands doesn't change.
+            p.shown = (p.shown + p.speed * dt).clamp(0.0, count as f32);
+        }
+        p.done = p.speed <= 0.0 || p.shown >= count as f32;
+        if p != was
+            && let Some(now) = world.get_mut::<Paragraph>(e)
+        {
+            *now = p;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

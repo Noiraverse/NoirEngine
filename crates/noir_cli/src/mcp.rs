@@ -168,6 +168,7 @@ impl Mcp {
             "noir_hold" => forward("hold"),
             "noir_release" => forward("release"),
             "noir_pointer" => forward("pointer"),
+            "noir_type" => forward("type"),
             "noir_touch" => forward("touch"),
             "noir_profile" => forward("profile"),
             "noir_step" => forward("step"),
@@ -417,6 +418,15 @@ fn tools() -> Vec<Value> {
                 "type": "object",
                 "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
                 "required": ["x", "y"]
+            }),
+        ),
+        tool(
+            "noir_type",
+            "Type text into the `Field` that has the focus. \\b is Backspace. Press Enter with noir_press.",
+            &json!({
+                "type": "object",
+                "properties": { "text": { "type": "string" } },
+                "required": ["text"]
             }),
         ),
         tool(
