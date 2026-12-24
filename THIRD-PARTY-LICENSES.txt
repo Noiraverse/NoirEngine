@@ -1,7 +1,10 @@
-NoirEngine and the games made with it contain the Rust crates below. Each license stands
-under the names of the crates that it belongs to.
+NoirEngine and the games made with it contain the Rust crates below and the runtime of
+Noira, https://github.com/Noiraverse/Noira. Each license stands under the names of what
+it belongs to.
 
 ================================================================================
+NoirEngine
+Noira 0.2.22
 ab_glyph 0.2.33
 ab_glyph_rasterizer 0.1.10
 ahash 0.8.17
@@ -367,6 +370,13 @@ zune-jpeg 0.5.17
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+================================================================================
+NoirEngine
+================================================================================
+
+NoirEngine
+Copyright 2026 NoirMoon (noirmoon.com)
 
 ================================================================================
 adler2 2.0.1

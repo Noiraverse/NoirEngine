@@ -32,6 +32,12 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 | winit | 0.30.13 | Apache-2.0 | Windows, keyboard and touch input |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | Reading JPEG textures in glTF models |
 
+## Noira
+
+| What | Version | License | Used for |
+|---|---|---|---|
+| [Noira](https://github.com/Noiraverse/Noira) | 0.2.22 | Apache-2.0 | The rules of games. Its runtime is in NoirEngine's programs and in every game with rules |
+
 ## Not in the build
 
 `noir projects` downloads the first of these on Windows and Macs, and the program that it opens has the letters of the second in it. The license of the letters is in the folder of that program, and on Windows the one of SDL too.

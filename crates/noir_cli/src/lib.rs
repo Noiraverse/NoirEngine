@@ -2480,7 +2480,7 @@ mod tests {
     fn every_crate_is_in_the_notices() {
         let lock = include_str!("../../../Cargo.lock").replace("\r\n", "\n");
         let notices = include_str!("../../../THIRD-PARTY-NOTICES.md");
-        let (direct, rest) = notices.split_once("## Not in the build").unwrap();
+        let (direct, rest) = notices.split_once("## Noira").unwrap();
         let (_, every) = rest.split_once("## Every crate in the build").unwrap();
         let named = |text: &str, key: &str| {
             let line = text.lines().find(|l| l.starts_with(key))?;
@@ -2505,7 +2505,12 @@ mod tests {
             let start = format!("{} | {} |", cells.next().unwrap(), cells.next().unwrap());
             assert!(every.contains(&start), "{start} isn't in the build");
         }
+        let noira = include_str!("../../noir_rules/noira.txt");
+        let noira = noira.split_whitespace().nth(1).unwrap();
+        assert!(rest.contains(&format!("/Noira) | {noira} |")), "{noira}");
         for needed in [
+            &format!("Noira {noira}"),
+            "NoirEngine",
             "draco-core 2",
             "meshopt-pure 1",
             "basisu 0",

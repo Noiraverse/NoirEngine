@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.297
+
+- The license texts of exports and of `noir licenses` name NoirEngine and Noira too. Noira's runtime is part of every game with rules.
+
 ## v0.0.296
 
 - Large 3D scenes in which a few things move are faster. With 100,000 cubes and one that moves, the rules take 0.3 ms a step instead of 1.3, and collecting what to draw takes 0.03 ms instead of 0.65. A frame in which nothing changed uses its draw calls again.

@@ -1,4 +1,4 @@
-"""Writes the licenses of the crates that NoirEngine is built from.
+"""Writes the licenses of the crates that NoirEngine is built from, and of Noira.
 
 Run it after a change in Cargo.lock: python3 tools/licenses.py
 
@@ -62,7 +62,13 @@ def main():
             if len(words) > 1 and (words[0], words[1][1:]) in packages:
                 used.add((words[0], words[1][1:]))
 
+    # The compiled rules of NoirEngine and of each game have Noira's runtime in them.
+    # Noira has the same license as NoirEngine.
+    noira = (ROOT / "crates/noir_rules/noira.txt").read_text("utf-8").split()[1]
     found, without = {}, []
+    for text in texts_of(ROOT):
+        notice = text.startswith("NoirEngine")
+        found[" ".join(text.split())] = (text, [("NoirEngine", "")] + [("Noira", noira)] * (not notice))
     for key in sorted(used):
         p = packages[key]
         texts = list(texts_of(Path(p["manifest_path"]).parent))
@@ -73,11 +79,12 @@ def main():
             if key not in crates:
                 crates.append(key)
 
-    out = "NoirEngine and the games made with it contain the Rust crates below. Each license stands\n"
-    out += "under the names of the crates that it belongs to.\n"
+    out = "NoirEngine and the games made with it contain the Rust crates below and the runtime of\n"
+    out += "Noira, https://github.com/Noiraverse/Noira. Each license stands under the names of what\n"
+    out += "it belongs to.\n"
     line = "=" * 80
     for text, crates in found.values():
-        out += f"\n{line}\n" + "\n".join(f"{n} {v}" for n, v in crates) + f"\n{line}\n\n{text}\n"
+        out += f"\n{line}\n" + "\n".join(f"{n} {v}".strip() for n, v in crates) + f"\n{line}\n\n{text}\n"
     out += f"\n{line}\nThese crates come without a text of their own. Each can be used under the Apache\n"
     out += "License, Version 2.0, which is above.\n" + line + "\n\n" + "\n".join(without) + "\n"
     (ROOT / "THIRD-PARTY-LICENSES.txt").write_text(out, "utf-8", newline="\n")
