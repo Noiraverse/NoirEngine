@@ -1203,16 +1203,23 @@ impl Registry {
         };
         let owners: Vec<_> = self.schemas().into_iter().filter_map(has).collect();
         let own = self.schemas().into_iter().find(|(n, _)| *n == component);
-        let own = own
+        let own: Vec<_> = own
             .iter()
-            .flat_map(|(_, s)| s.iter().map(|(name, _)| *name));
-        let near = did_you_mean(field, own);
+            .flat_map(|(_, s)| s.iter().map(|(name, _)| *name))
+            .collect();
+        let near = did_you_mean(field, own.iter().copied());
+        let list = match own.len() {
+            0 => " It has none.".to_string(),
+            1 => format!(" Its field is {}.", own[0]),
+            _ => format!(" Its fields are {}.", own.join(", ")),
+        };
+        let list = if near.is_empty() { list } else { String::new() };
         let hint = match owners.len() {
             1 => format!(" {} has one.", owners[0]),
             2 | 3 => format!(" {} have one.", owners.join(" and ")),
             _ => near,
         };
-        Err(no_field(component, field) + &hint)
+        Err(no_field(component, field) + &hint + &list)
     }
 
     /// Points the targets that [`Registry::read`] found at the entities they name.
@@ -2152,7 +2159,10 @@ mod tests {
             "`Mesh` has no field `shpe`. Did you mean `shape`?"
         );
         // Too many have an `x` for that to help.
-        assert_eq!(said("Mesh x=2"), "`Mesh` has no field `x`.");
+        assert_eq!(
+            said("Mesh x=2"),
+            "`Mesh` has no field `x`. Its fields are shape, file, color, metallic, roughness."
+        );
     }
 
     #[test]

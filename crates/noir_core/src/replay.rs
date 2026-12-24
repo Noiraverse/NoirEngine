@@ -13,6 +13,11 @@
 //!
 //! - `input F ACTION` applies `ACTION` while frame `F` runs (the first frame is 0).
 //!   Several inputs on one frame apply in file order.
+//! - `click F ID` presses the menu button with that id in frame `F`.
+//! - `wait CONDITION` waits until something is true, written like a goal. The
+//!   frames of the lines after it count from that moment. A script with
+//!   `click` or `wait` lines comes as [`Replay::steps`], because only playing
+//!   the game tells which frames they are on.
 //! - `checkpoint F HASH` is the state hash after `F` frames have run.
 //!   Checkpoints are optional; a hand-written input script usually has none.
 //! - `goal plate.finished` is something that has to be true at the end.
@@ -30,6 +35,17 @@ pub const DEFAULT_CHECKPOINT_EVERY: u64 = 60;
 /// The longest run a replay may ask for, so a bad file can't keep a run going for years (SEC-5).
 pub const MAX_FRAMES: u64 = 10_000_000;
 
+/// One line of a script that has `click` or `wait` lines.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    /// An action, and the frame since the last wait.
+    Input(u64, String),
+    /// The id of a button to press, and the frame since the last wait.
+    Click(u64, String),
+    /// What has to be true before the next lines count.
+    Wait(String),
+}
+
 /// A parsed replay file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replay {
@@ -41,6 +57,8 @@ pub struct Replay {
     pub checkpoint_every: u64,
     /// `(frame, action)`, sorted by frame; same-frame inputs keep file order.
     pub inputs: Vec<(u64, String)>,
+    /// All inputs in file order when some are `click` or `wait` lines, and then `inputs` is empty.
+    pub steps: Vec<Step>,
     /// `(frame, state hash)`, sorted by frame.
     pub checkpoints: Vec<(u64, u64)>,
     /// What the game had kept from earlier runs, a line for each component.
@@ -68,7 +86,7 @@ impl Replay {
         }
 
         let (mut seed, mut frames, mut every) = (None, None, None);
-        let mut inputs = Vec::new();
+        let mut steps = Vec::new();
         let mut checkpoints = Vec::new();
         let mut saved = Vec::new();
         let mut goals = Vec::new();
@@ -114,7 +132,20 @@ impl Replay {
                 }
                 "input" => {
                     expect_len(3, "input FRAME ACTION")?;
-                    inputs.push((num(1, "a frame number")?, words[2].to_string()));
+                    steps.push(Step::Input(num(1, "a frame number")?, words[2].to_string()));
+                }
+                "click" => {
+                    expect_len(3, "click FRAME BUTTON")?;
+                    steps.push(Step::Click(num(1, "a frame number")?, words[2].to_string()));
+                }
+                "wait" => {
+                    let what = line["wait".len()..].trim();
+                    if what.is_empty() {
+                        return Err(format!(
+                            "line {n}: `wait` needs something to wait for, such as `wait count(all Enemy) == 0`."
+                        ));
+                    }
+                    steps.push(Step::Wait(what.to_string()));
                 }
                 "checkpoint" => {
                     expect_len(3, "checkpoint FRAME HASH")?;
@@ -130,7 +161,7 @@ impl Replay {
                 "goal" => goals.push(line["goal".len()..].trim().to_string()),
                 other => {
                     return Err(format!(
-                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, saved, goal, input or checkpoint."
+                        "line {n}: unknown key `{other}`. Use seed, frames, checkpoint_every, saved, goal, input, click, wait or checkpoint."
                     ));
                 }
             }
@@ -138,6 +169,14 @@ impl Replay {
 
         let seed = seed.ok_or("missing `seed N` line.")?;
         let frames = frames.ok_or("missing `frames N` line.")?;
+        let mut inputs = Vec::new();
+        if steps.iter().all(|s| matches!(s, Step::Input(..))) {
+            for step in steps.drain(..) {
+                if let Step::Input(f, a) = step {
+                    inputs.push((f, a));
+                }
+            }
+        }
         if let Some((f, a)) = inputs.iter().find(|(f, _)| *f >= frames) {
             return Err(format!(
                 "input `{a}` is on frame {f}, but the run has only {frames} frames (0 to {}).",
@@ -168,6 +207,7 @@ impl Replay {
             frames,
             checkpoint_every: every,
             inputs,
+            steps,
             checkpoints,
             saved,
             goals,

@@ -27,6 +27,7 @@ mod goals;
 mod mcp;
 mod online;
 mod projects;
+mod script;
 mod window;
 
 /// The text of a file in the running scene's folder, by its path there
@@ -551,6 +552,7 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
                 .checkpoint_every
                 .unwrap_or(replay::DEFAULT_CHECKPOINT_EVERY),
             inputs: Vec::new(),
+            steps: Vec::new(),
             checkpoints: Vec::new(),
             saved: Vec::new(),
             goals: Vec::new(),
@@ -558,7 +560,9 @@ fn run(args: &[String], log: &mut Log, report: &mut Report) -> Result<(), Failur
     };
     rec.goals.extend(opts.goals.iter().cloned());
     let goals = goals::parse(&rec.goals).map_err(|e| fail(2, e))?;
-    let (content, mut world) = match opts.scene.as_ref().or(game_def().scene.as_ref()) {
+    let scene = opts.scene.as_ref().or(game_def().scene.as_ref());
+    script::settle(&mut rec, scene.map(PathBuf::as_path)).map_err(|e| fail(e.0, e.1))?;
+    let (content, mut world) = match scene {
         Some(path) => game::read_scene(path, rec.seed).map_err(|e| fail(2, e))?,
         // Benchmark hook: `NOIR_BENCH_BOXES=N` starts the sample with N boxes.
         None => match std::env::var("NOIR_BENCH_BOXES")
@@ -1280,7 +1284,8 @@ fn test_game(args: &[String]) -> ExitCode {
 /// Plays one replay to its end. A game that was edited since then plays a bit differently, so with goals only those count.
 fn test_replay(scene: &Path, file: &Path) -> Result<String, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("Cannot read it: {e}."))?;
-    let rec = Replay::parse(&text)?;
+    let mut rec = Replay::parse(&text)?;
+    script::settle(&mut rec, Some(scene)).map_err(|e| e.1)?;
     let goals = goals::parse(&rec.goals)?;
     let (content, mut world) = game::read_scene(scene, rec.seed)?;
     let registry = game::registry_of(&world);

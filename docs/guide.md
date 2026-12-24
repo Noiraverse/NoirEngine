@@ -128,7 +128,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 
 | Request | What it does |
 |---|---|
-| `{"cmd":"press","key":"Space"}` | Taps a key through the scene's `bind` lines, the same as in the window: down this frame, up the next. Keys use the names in [api-input.md](api-input.md#bindings-and-actions), such as `A`, `7`, `Space`, `Left`, `Escape` or `PadA`. `{"action":"jump"}` taps an action instead. In the built-in sample, R, S and D reverse, spawn and despawn. `hold` and `release` do one half each. |
+| `{"cmd":"press","key":"Space"}` | Taps a key through the scene's `bind` lines, the same as in the window: down this frame, up the next. Keys use the names in [api-input.md](api-input.md#bindings-and-actions), such as `A`, `7`, `Space`, `Left`, `Escape` or `PadA`. `{"action":"jump"}` taps an action instead, and `{"button":"play"}` presses the menu button with the id `play`. In the built-in sample, R, S and D reverse, spawn and despawn. `hold` and `release` do one half each. |
 | `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
 | `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. |
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |

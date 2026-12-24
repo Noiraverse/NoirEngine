@@ -767,6 +767,7 @@ fn replay_check(_: &Ctx, _: &str) -> Outcome {
         frames: 300,
         checkpoint_every: 60,
         inputs,
+        steps: Vec::new(),
         checkpoints,
         saved: Vec::new(),
         goals: Vec::new(),

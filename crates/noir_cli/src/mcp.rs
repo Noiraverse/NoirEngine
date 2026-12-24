@@ -388,10 +388,10 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "noir_press",
-            "Tap a key (such as Space, Left, W, R or Escape) or an action the game binds: down on the frame the reply names, up on the next. Recorded in replays.",
+            "Tap a key (such as Space, Left, W, R or Escape) or an action the game binds: down on the frame the reply names, up on the next. Or press a menu button by the id it has in the scene. Recorded in replays.",
             &json!({
                 "type": "object",
-                "properties": { "key": { "type": "string" }, "action": { "type": "string" } }
+                "properties": { "key": { "type": "string" }, "action": { "type": "string" }, "button": { "type": "string" } }
             }),
         ),
         tool(

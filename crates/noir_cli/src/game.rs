@@ -731,6 +731,9 @@ impl Content {
                 binds.iter().any(|(a, _)| a == name)
                     || noir_core::input::parse_pointer(input).is_some()
                     || noir_core::input::parse_stick(input).is_some()
+                    || input
+                        .strip_prefix(noir_core::ui::CLICK)
+                        .is_some_and(|id| !id.is_empty())
             }
         }
     }
@@ -1520,9 +1523,14 @@ impl<'a> Game<'a> {
                         self.release_next.push(format!("{a}:up"));
                     }
                     effect
+                } else if let (Some(id), true) = (req["button"].as_str(), tap) {
+                    noir_core::ui::button_named(&self.world, id)?;
+                    let action = format!("{}{id}", noir_core::ui::CLICK);
+                    self.pending.push(action.clone());
+                    KeyEffect::Action(action)
                 } else {
                     return Err(format!(
-                        "`{cmd}` needs `key` (such as Space or R) or `action`."
+                        "`{cmd}` needs `key` (such as Space or R) or `action`, and `press` can have the id of a menu's `button`."
                     ));
                 };
                 Ok(match effect {

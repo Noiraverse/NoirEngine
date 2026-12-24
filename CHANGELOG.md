@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.278
+
+- A recording written by hand can press a menu's button by its id, as in `click 5 play`, and wait until something is true, as in `wait count(all Enemy) == 0`. Frames after a `wait` count from that moment.
+- Over the control channel and MCP, `press` takes the id of a `button`, too.
+- When a scene gives a component a field that it doesn't have, the message lists the fields that it has.
+
 ## v0.0.277
 
 - Buttons, sliders and lists can be turned off with `off=true` and hidden with `hidden=true`. Setting `focus` to true moves the focus to a widget, in the scene, from rules or from Rust.

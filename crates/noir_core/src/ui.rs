@@ -103,6 +103,24 @@ pub fn switches(world: &World, e: Entity) -> Option<Switches> {
     None
 }
 
+/// Before the id of a button, this is the action that presses it.
+pub const CLICK: &str = "click:";
+
+/// The button with this id, if a player could press it now. The error says why not.
+pub fn button_named(world: &World, id: &str) -> Result<Entity, String> {
+    let e = crate::scene::find(world, id).ok_or_else(|| format!("there is no `{id}`."))?;
+    let b = world
+        .get::<Button>(e)
+        .ok_or_else(|| format!("`{id}` has no `Button`."))?;
+    if b.hidden {
+        return Err(format!("the button `{id}` is hidden."));
+    }
+    if b.off {
+        return Err(format!("the button `{id}` is turned off."));
+    }
+    Ok(e)
+}
+
 fn set_focus(world: &mut World, e: Entity, on: bool) {
     // Only what changes is written, so a still menu costs nothing.
     if switches(world, e).is_none_or(|s| s.focus == on) {
@@ -231,6 +249,20 @@ pub fn update(world: &mut World) {
     {
         let t = ((p[0] - r[0]) / (r[2] - r[0]).max(1e-3)).clamp(0.0, 1.0);
         s.value = s.min + t * (s.max - s.min);
+    }
+
+    // Buttons that a script presses by name.
+    let named: Vec<Entity> = world
+        .actions()
+        .iter()
+        .filter_map(|a| button_named(world, a.strip_prefix(CLICK)?).ok())
+        .collect();
+    for e in named {
+        if let Some(b) = world.get_mut::<Button>(e) {
+            b.pressed = true;
+            b.clicks += 1;
+        }
+        at = all.iter().position(|w| *w == e).unwrap_or(at);
     }
 
     // Keys and the gamepad.

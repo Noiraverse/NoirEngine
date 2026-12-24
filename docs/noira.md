@@ -578,7 +578,21 @@ mygame/tests/win.replay: failed. The goal `plate.finished` wasn't reached: it is
 - `noir run --headless --scene mygame --replay mygame/tests/win.replay` checks both, and adds the options for screenshots and `--dump` when you want to see why.
 - `noir run --headless --scene mygame --debug --frames 60 --screenshot 60:shot.png` saves a picture with an outline around everything that can be touched, and its name. In a window, F3 shows the same and how long each part of a step takes. [The guide](guide.md#the-debug-view) says what the colors mean.
 - You can write a recording by hand, too. `input 30 jump` presses `jump` in frame 30, and `input 40 jump:up` lets go.
-- The exit code is 0 when all pass, 1 when one fails and 2 when there are none.
+- `click 5 play` presses the button of a menu that has the id `play`, wherever it is.
+- `wait count(all Enemy) == 0` waits until something is true, and is written like a goal. The frames of the lines after it count from that moment. So the recording still fits when the game gets a bit slower or faster. `frames` is the most that the game may take:
+
+```text
+noir-replay 1
+seed 1
+frames 3000
+click 5 play
+wait count(all Enemy) == 0
+click 30 next
+wait banner.text == "LEVEL 2"
+goal lives.Counter.value == 3
+```
+
+The exit code of `noir test` is 0 when all pass, 1 when one fails and 2 when there are none.
 
 `examples/shards/tests/win.replay` picks up all five shards and ends on the plate. An export leaves recordings and the `tests` folder out.
 

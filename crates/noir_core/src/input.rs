@@ -9,6 +9,7 @@
 //! - `pointer:X,Y`: the mouse moved to world position X, Y.
 //! - `stick:left:X,Y` and `stick:right:X,Y`: a gamepad stick moved, each
 //!   axis -1 to 1 with y down, as the world's y is.
+//! - `click:ID`: the menu button with that id was pressed.
 //!
 //! [`update`] turns them into the [`Input`] resource, which systems read
 //! with [`Input::held`], [`Input::pressed`] and [`Input::released`].
@@ -213,6 +214,10 @@ pub fn update(world: &mut World) {
     input.pressed.clear();
     input.released.clear();
     for a in world.actions() {
+        // That one is for the menu.
+        if a.starts_with(crate::ui::CLICK) {
+            continue;
+        }
         if let Some(p) = parse_pointer(a) {
             input.pointer = Some(p);
         } else if let Some((left, v)) = parse_stick(a) {

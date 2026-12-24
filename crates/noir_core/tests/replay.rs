@@ -19,6 +19,7 @@ fn record(seed: u64, frames: u64, ins: &[(u64, &str)]) -> Replay {
         frames,
         checkpoint_every: 60,
         inputs: ins,
+        steps: Vec::new(),
         checkpoints: cps,
         saved: vec!["best Best score=3".into()],
         goals: vec!["best.score >= 3".into()],
@@ -220,5 +221,31 @@ fn every_checkpoint_a_replay_may_name_is_checked() {
                 assert_eq!(d.frame, at, "frames {frames}, every {every}");
             }
         }
+    }
+}
+
+#[test]
+fn a_script_can_click_and_wait() {
+    let base = "noir-replay 1\nseed 0\nframes 60\n";
+    let r = Replay::parse(&format!(
+        "{base}input 9 a\nclick 3 play\nwait banner.text == \"YOU WON\"\ninput 100 b\n"
+    ))
+    .unwrap();
+    assert_eq!(r.inputs, []);
+    use noir_core::replay::Step::{Click, Input, Wait};
+    let steps = [
+        Input(9, "a".into()),
+        Click(3, "play".into()),
+        Wait("banner.text == \"YOU WON\"".into()),
+        Input(100, "b".into()),
+    ];
+    assert_eq!(r.steps, steps);
+    for (line, says) in [
+        ("wait", "line 4: `wait` needs something to wait for"),
+        ("click play", "line 4: expected `click FRAME BUTTON`"),
+        ("click x play", "line 4: a frame number must be"),
+    ] {
+        let err = Replay::parse(&format!("{base}{line}\n")).unwrap_err();
+        assert!(err.contains(says), "{err}");
     }
 }
