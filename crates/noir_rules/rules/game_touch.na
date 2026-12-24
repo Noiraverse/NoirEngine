@@ -142,7 +142,8 @@ fn write_boxes(w: GameWriter)
       w.indent -= 1
       line(w, "return " + column + side + "[row]")
       w.indent -= 1
-    line(w, "return g.c2_" + side + "[row]")
+    # A mirrored picture has a size below 0, and its box is as large.
+    line(w, "return positive(g.c2_" + side + "[row])")
   open_function(w, "has_box(w: World, row: int) -> bool")
   if collider >= 0
     line(w, "return w.has[0][row] and (w.has[2][row] or " + has + ")")

@@ -42,6 +42,7 @@ mod amount;
 pub mod attach;
 pub mod audio;
 pub mod board;
+pub mod clips;
 pub mod components;
 pub mod files;
 pub mod input;

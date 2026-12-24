@@ -153,7 +153,7 @@ pub fn seek(world: &mut World) {
                 Shape::Box { w, h } => [w, h],
                 Shape::Ball { r } => [2.0 * r; 2],
             },
-            (None, Some(s)) => [s.w, s.h],
+            (None, Some(s)) => [s.w.abs(), s.h.abs()],
             (None, None) => [0.0; 2],
         };
         let goal = noir_core::scene::find(world, &s.target).and_then(|t| world.get::<Position>(t));

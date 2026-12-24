@@ -1,16 +1,21 @@
 noir-scene 1
-# A PNG sprite sheet: one still cell and one looping animation.
+# A PNG sprite sheet: one still cell, one looping animation, and one that has a name.
 # Run: noir run --scene examples/sprite_sheet
-# Shows: Image, Animation.
+# Shows: Image, Animation, Clips.
 view 160 90
 clear #202030
 
 [still]
-Position x=50 y=45
+Position x=35 y=45
 Sprite w=32 h=32
 Image file=images/sheet.png cols=4 rows=1 cell=2
 [spinner]
-Position x=110 y=45
+Position x=80 y=45
 Sprite w=32 h=32
 Image file=images/sheet.png cols=4 rows=1
 Animation first=0 count=4 every=10
+[named]
+Position x=125 y=45
+Sprite w=32 h=32
+Image file=images/sheet.png cols=4 rows=1
+Clips list="blink=0-1/20 turn=0-3/5!" play=turn

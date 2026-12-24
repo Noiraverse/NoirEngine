@@ -1245,7 +1245,7 @@ exit 0
 |  let place = 0
 |  for alien in all Alien
 |    place += 1
-|    if abs(alien.x - shot.x) < (alien.w + shot.w) / 2 and abs(alien.y - shot.y) < (alien.h + shot.h) / 2
+|    if abs(alien.x - shot.x) < (abs(alien.w) + abs(shot.w)) / 2 and abs(alien.y - shot.y) < (abs(alien.h) + abs(shot.h)) / 2
 |      sum = (sum * 31 + place) % 65521
 |      if not overlap(alien, shot)
 |        let bad = [0][5]
@@ -1298,8 +1298,8 @@ exit 0
 |      if random(0, 1) < 0.5
 |        destroy(alien)
 $ noira run main.na --frames 600
-600 frames, hash 85b5db4fffddaf9e
-score: 297289
+600 frames, hash 9ebbdae31b71b666
+score: 283762
 exit 0
 @ main.na
 |

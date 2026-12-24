@@ -117,6 +117,10 @@ Light2d radius=120 color=#ffe0b0
 - Each light with shadows takes about 0.1 to 0.3 ms of the processor in every frame.
 - To hide something in the dark, such as a ghost, it only has to be a sprite: what no light reaches is drawn with `ambient` alone.
 
+## Animations by name
+
+`Clips list="idle=0-1/30 run=2-5/6 hit=8-10/5!" play=idle` beside an `Image` names the animations of a sheet, and changing `play` switches. It works for models too. [How it works](noira-time.md#animations-by-name).
+
 ## Particles
 
 An `Emitter` sprays small square particles from its entity's `Position`:

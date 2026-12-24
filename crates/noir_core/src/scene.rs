@@ -977,6 +977,7 @@ impl Registry {
             .register::<crate::input::Mouse>()
             .register::<crate::input::Screen>()
             .register::<crate::space::Skeleton>()
+            .register::<crate::clips::Clips>()
             .register::<crate::touch::TouchButton>()
             .register::<crate::touch::TouchPad>()
             .register::<crate::attach::Parent>()

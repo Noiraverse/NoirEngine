@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.306
+
+- Animations have names: `Clips list="idle=0-1/30 run=2-5/6 hit=8-10/5!" play=idle`. Rules set `play`, and `done` says when one that plays only once is over. It works for sprite sheets and for 3D models.
+- `overlap`, `touching` and `touches_tile` work for a thing whose picture is mirrored by a negative `w` or `h`. It never touched anything.
+- `noir check` says when a model has no animation of that name, and which ones it has.
+
 ## v0.0.305
 
 - Rules can end the game with `quit()`, and let the player pick another key with `change_key("jump")`. `<key jump>` in a text shows which key it is now.

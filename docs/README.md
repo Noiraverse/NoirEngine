@@ -4,7 +4,7 @@
   - [Walls and touches](noira-touch.md)
   - [Tiles and boards](noira-grids.md)
   - [Text, mouse and menus](noira-screen.md)
-  - [Timers, tweens and pause](noira-time.md)
+  - [Timers, tweens, animations and pause](noira-time.md)
   - [Levels, saves and music](noira-levels.md)
   - [Test and export](noira-check.md)
 - [Guide](guide.md): running games, scenes, screenshots, replays, the control channel, MCP, web and Android builds, and the repo layout

@@ -1,6 +1,6 @@
 # Time
 
-Timers, tweens, pause and slow motion. Part of [Games in Noira](noira.md), which has the language and a whole game.
+Timers, tweens, animations, pause and slow motion. Part of [Games in Noira](noira.md), which has the language and a whole game.
 
 ## Timers, and things that move by themselves
 
@@ -44,6 +44,36 @@ on tick
 
 `examples/climb` has lifts, falling rocks and a title that fades out.
 
+## Animations by name
+
+`Clips` gives the cells of a picture names, and rules say which one plays:
+
+```text
+[hero]
+Position x=40 y=100
+Velocity
+Sprite w=16 h=16
+Image file=images/hero.png cols=8 rows=2
+Clips list="idle=0-1/30 run=2-5/6 jump=6 hit=8-10/5!" play=idle
+```
+
+```
+on tick
+  if hero.Clips.play == "hit" and not hero.Clips.done
+    return
+  if hero.vx == 0
+    hero.Clips.play = "idle"
+  else
+    hero.Clips.play = "run"
+    hero.w = 16 * sign(hero.vx)
+```
+
+- `run=2-5/6` shows the cells 2 to 5 for 6 frames each, and again from the start. `!` at the end plays it only once, and it stays on its last cell. Cells count from 0, from left to right and then down.
+- A new name in `play` begins at its first cell, and the same name goes on. To begin the same one again, also set `hero.Clips.now = ""`.
+- `done` is true once an animation with `!` is over.
+- A `Sprite` with a negative `w` is mirrored, so one picture is enough for left and right.
+- A 3D model works the same, with the names of its own animations: `Clips play=walk`. The list then has only those that play once, with their seconds, as in `list="attack=0.8!"`. `noir check` names the animations of a model and their seconds when `play` has a wrong name.
+
 ## Pause and slow motion
 
 One thing gets a `Time`, and its `speed` says how fast everything goes. 0 is a pause, 0.5 is half as fast:
@@ -69,7 +99,7 @@ on tick
     return
 ```
 
-- It works on everything that the engine moves: velocities, physics, `Timer`, `Tween`, `Animation`, `Emitter` and `Skeleton`. Music, sounds and buttons go on.
+- It works on everything that the engine moves: velocities, physics, `Timer`, `Tween`, `Animation`, `Clips`, `Emitter` and `Skeleton`. Music, sounds and buttons go on.
 - Your own rules run in a pause too, so that they can end it. The `return` above skips the rest of `on tick`. Give `on late` the same two lines if you have one.
 - For what your rules move themselves in slow motion, use `dt * game.Time.speed` in place of `dt`. `every(n)` and `frame()` count every frame.
 - A thing with `Always` goes on at the normal speed, such as a menu that slides in. It doesn't work for a thing with a `Body`.

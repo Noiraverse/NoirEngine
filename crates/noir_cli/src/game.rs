@@ -571,6 +571,7 @@ fn name_from(dir: &Path, file: &Path) -> Option<String> {
 fn wrong_files(world: &World, dir: &Path) -> Vec<String> {
     let mut wrong: Vec<String> = [
         noir_core::components::check(world),
+        noir_core::clips::check(world),
         noir_physics::tiles::check(world),
         noir_physics::touches::check(world),
         noir_physics::tweens::check(world),
@@ -629,7 +630,27 @@ pub fn wrong_models(world: &World, path: &Path) -> Vec<String> {
     let dir = main.parent().unwrap_or(Path::new("."));
     let (_, others) = other_scenes(dir, &main, &registry());
     let mut files = std::collections::BTreeSet::new();
+    // The animations that something wants to play, by model.
+    let mut plays = std::collections::BTreeSet::new();
     let mut note = |world: &World| {
+        use noir_core::{clips::Clips, components::Name, space::Skeleton};
+        for (e, mesh) in world.query::<Mesh>() {
+            let id = world.get::<Name>(e).map_or("", |n| n.0.as_str());
+            let mut add = |clip: &str| {
+                if !clip.is_empty() {
+                    plays.insert((mesh.file.clone(), clip.to_string(), id.to_string()));
+                }
+            };
+            if let Some(s) = world.get::<Skeleton>(e) {
+                add(&s.clip);
+            }
+            if let Some(c) = world.get::<Clips>(e) {
+                add(&c.play);
+                for clip in c.read().unwrap_or_default() {
+                    add(&clip.name);
+                }
+            }
+        }
         files.extend(
             world
                 .query::<Mesh>()
@@ -651,11 +672,32 @@ pub fn wrong_models(world: &World, path: &Path) -> Vec<String> {
     let mut wrong = Vec::new();
     for file in files {
         match noir_render::model_summary(&dir.join(&file)) {
-            Ok(s) => wrong.extend(
-                s.unread
+            Ok(s) => {
+                wrong.extend(
+                    s.unread
+                        .iter()
+                        .map(|why| format!("model `{file}` is drawn without {why}.")),
+                );
+                let names = || s.clips.iter().map(|(name, _)| name.as_str());
+                let missing = plays
                     .iter()
-                    .map(|why| format!("model `{file}` is drawn without {why}.")),
-            ),
+                    .filter(|(f, clip, _)| *f == file && !names().any(|n| n == clip));
+                for (_, clip, id) in missing {
+                    let near = scene::did_you_mean(clip, names());
+                    let all: Vec<_> = s
+                        .clips
+                        .iter()
+                        .map(|(n, t)| format!("{n} ({t:.2} s)"))
+                        .collect();
+                    wrong.push(format!(
+                        "`{id}` should play `{clip}`, and model `{file}` has {}.{near}",
+                        match all.is_empty() {
+                            true => "no animations".to_string(),
+                            false => all.join(", "),
+                        }
+                    ));
+                }
+            }
             Err(e) => wrong.push(format!("model `{file}` can't be drawn: {e}")),
         }
     }
@@ -2693,6 +2735,35 @@ mod tests {
         );
         std::fs::remove_file(dir.join("b.scene")).unwrap();
         assert!(wrong_models(&world, &dir).is_empty());
+        // An animation that the model doesn't have.
+        let slime =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/slimes/models/slime.glb");
+        std::fs::copy(slime, dir.join("slime.glb")).unwrap();
+        let play = |clips: &str| {
+            let head = "noir-scene 1\n[a]\nTransform\nMesh file=slime.glb\n";
+            save("main.scene", &format!("{head}{clips}\n"));
+            wrong_models(&read_scene(&dir, 0).unwrap().1, &dir)
+        };
+        assert!(play("Clips play=hop list=\"sleep=0.5!\"").is_empty());
+        assert_eq!(
+            play("Clips play=hopp"),
+            [
+                "`a` should play `hopp`, and model `slime.glb` has hop (0.60 s), sleep (2.40 s). Did you mean `hop`?"
+            ]
+        );
+        assert_eq!(play("Skeleton clip=wave").len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_mirrored_picture_touches_as_much() {
+        let scene = "[a]\nPosition x=10 y=10\nSprite w=-16 h=16\n[b]\nPosition x=20 y=10\n\
+             Sprite w=-8 h=-8\nMark\n[seen]\nSeen\n";
+        let rules = "component Mark\ncomponent Seen yes=0\non tick\n  if overlap(a, b)\n    \
+             seen.yes += 1\n  for m in all Mark touching a\n    seen.yes += 10\n";
+        let (dir, mut g) = noira("mirror", scene, rules);
+        assert!(g.step());
+        assert!(g.world.dump().contains("yes: 11"), "{}", g.world.dump());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

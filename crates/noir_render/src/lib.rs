@@ -51,6 +51,8 @@ pub struct ModelSummary {
     pub color: [f32; 3],
     /// Whether it has a skeleton that animations move.
     pub skinned: bool,
+    /// Its animations by name, and how many seconds each takes.
+    pub clips: Vec<(String, f32)>,
     /// The pictures it is drawn without, because they can't be read, and why.
     pub unread: Vec<String>,
 }
@@ -105,6 +107,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
         triangles: indices.len() / 3,
         color,
         skinned: skin.is_some(),
+        clips: skin.as_ref().map_or(Vec::new(), |(s, _)| s.clips()),
         unread: model.unread,
     })
 }

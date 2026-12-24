@@ -977,6 +977,11 @@ pub fn scene_schedule_starting(
     s.add_system_if("bounce", |w| w.knows::<arcade::Bouncer>(), arcade::bounce);
     s.add_system_if("attach", |w| w.knows::<Parent>(), noir_core::attach::attach);
     s.add_system_if(
+        "clips",
+        |w| w.knows::<noir_core::clips::Clips>(),
+        noir_core::clips::play,
+    );
+    s.add_system_if(
         "animate",
         |w| w.knows::<Animation>(),
         noir_core::components::animate,
@@ -1003,7 +1008,7 @@ pub fn scene_schedule_starting(
     );
     s.add_system_if(
         "skeletons",
-        |w| w.knows::<Skeleton>(),
+        |w| w.knows::<Skeleton>() || w.knows::<noir_core::clips::Clips>(),
         noir_core::space::skeletons,
     );
     for (name, f) in late {

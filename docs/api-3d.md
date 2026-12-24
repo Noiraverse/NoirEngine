@@ -38,6 +38,8 @@ Skeleton clip=walk speed=1 looping=true
 |---|---|---|
 | `Skeleton` | `clip`: the glTF animation's name, empty for the first one; `speed`: 1 is normal speed; `looping`: wrap around or hold the last frame; `time`: seconds into the clip, advanced each step | first clip, 1, true, 0 |
 
+To play them by name from rules, and to know when one is over, use [`Clips`](noira-time.md#animations-by-name) instead of a `Skeleton`.
+
 A system can switch clips by changing `clip` and setting `time` back to 0. It plays the translation, rotation and scale of joints and parts, and how much of each morph target there is, with steps, straight lines or curves between the keys. A mesh can have up to 1,024 morph targets. One that no animation of the file blends keeps the shape it starts with.
 
 ## Materials

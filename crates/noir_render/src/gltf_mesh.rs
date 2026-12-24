@@ -72,6 +72,12 @@ pub(crate) struct Skin {
 }
 
 impl Skin {
+    /// The animations by name, and how many seconds each takes.
+    pub(crate) fn clips(&self) -> Vec<(String, f32)> {
+        let clips = self.clips.iter();
+        clips.map(|c| (c.name.clone(), c.duration)).collect()
+    }
+
     /// Appends one matrix per joint for `clip` (by name; empty is the
     /// first) at `time` seconds, looped or held at the end. An unknown
     /// clip gives the rest pose. The weights of the morph targets follow, 16 to a matrix.

@@ -184,7 +184,7 @@ spawn
 | Walls, tilemaps, moving platforms, what touches what, what is in the way, who sees whom | [Walls and touches](noira-touch.md) |
 | Dig, build and ask for tiles, coins and enemies from letters in a map, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
 | Text with numbers, longer texts, typing, the mouse and sticks, menus, full screen | [Text, typing, mouse and menus](noira-screen.md) |
-| Timers, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
+| Timers, animations, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
 | Levels, saved scores, enemies from a file, music and volume | [Levels, saves and music](noira-levels.md) |
 | Prove that a game can be won, more than one file, export, older games | [Test and export](noira-check.md) |
 | Camera, lights and shadows, particles, corners of the screen, finding a way | [2D](api-2d.md) |
