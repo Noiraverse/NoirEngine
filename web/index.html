@@ -16,6 +16,11 @@
   // page, which `noir export --web` puts there, or the built-in sample.
   // A game without Rust code has its rules and its other files beside the page.
   import init, * as player from "./pkg/noir_player.js";
+  if (!document.createElement("canvas").getContext("webgl2") && !(await navigator.gpu?.requestAdapter())) {
+    document.body.textContent = "This game needs WebGL 2 or WebGPU, and this browser has neither. Try another browser, or turn on hardware acceleration in its settings.";
+    document.body.style.cssText = "color: #ddd; font: 18px sans-serif; padding: 2em;";
+    throw new Error("no WebGL 2 or WebGPU");
+  }
   await init();
   const params = new URLSearchParams(location.search);
   const path = params.get("scene") ?? ((await fetch("main.scene")).ok ? "main.scene" : null);

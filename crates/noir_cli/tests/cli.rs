@@ -879,6 +879,7 @@ fn an_export_never_goes_over_the_game() {
             "noir-scene 1\n[b]\nPosition\n",
         );
     }
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut places = vec![
         "all/game",
         "all/game/.",
