@@ -140,6 +140,19 @@ pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
 fn parts(source: &Source, registry: &Registry, world: &World, others: &[World]) -> compiler::Parts {
     let mut others: Vec<_> = others.iter().flat_map(|w| things(registry, w)).collect();
     let mut scene = things(registry, world);
+    // Prefabs are filled in by the time the rules run, and the others have them filled in already.
+    for t in scene
+        .iter_mut()
+        .filter(|t| t.components.iter().any(|c| c == "Prefab"))
+    {
+        for filled in others.iter().filter(|o| o.id == t.id) {
+            for c in &filled.components {
+                if !t.components.contains(c) {
+                    t.components.push(c.clone());
+                }
+            }
+        }
+    }
     leave_out(&mut others, &Default::default());
     leave_out(&mut scene, &source.words());
     compiler::Parts {

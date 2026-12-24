@@ -89,6 +89,7 @@ Prefab file=slime.scene
 ```
 
 - It gets all components of the first thing in the file, except those that it has already. So `Position` says where it goes, and a `Slime hp=20` beside it replaces the whole `Slime` of the file.
+- With an id in `main.scene`, rules can name it and what the file gives it, as in `slime1.hp`.
 - Other things in the file come along. With `Parent of=slime`, they stay attached to it.
 - The file's components are there right after the rules that spawned it. To change them in the spawn itself, write the component there.
 

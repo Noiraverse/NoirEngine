@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.309
+
+- A `Tilemap` reads maps from the editor Tiled (`.tmx`), with their layers, pictures, turned tiles and objects. The class of a tile is the letter that rules see, or the file of the thing that it becomes.
+- `noir check` knows what a thing in `main.scene` with an id gets from its `Prefab`, so rules can write `boss.hp`. Before, it called that a mistake.
+- An edited map of the main scene comes in while the game runs, as levels do.
+- `examples/crypt` is a small game with a map from Tiled, a sword, skulls, a key and a door.
+
 ## v0.0.308
 
 - `Line` draws a line from a thing, and `Ring` a circle, a disc or a part of one, for ranges, beams and how long something still takes.

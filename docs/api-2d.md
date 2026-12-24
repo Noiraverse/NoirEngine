@@ -173,6 +173,8 @@ Position x=0 y=0
 Tilemap file=levels/one.txt tile=8 image=images/tiles.png cols=4 rows=2 legend="=@0 ^@5 ~#3050a0" solid="="
 ```
 
+A map can also be one from the editor [Tiled](noira-grids.md#maps-from-tiled): `Tilemap file=levels/one.tmx layer=ground solid="#"`. It has its own pictures, so it needs no `legend` and no `image`.
+
 A map without a `file` draws the [`Board`](noira-grids.md#boards) on the same thing. Rules in Noira [read and change tiles](noira-grids.md) with `tile` and `set_tile`.
 
 Tiles draw under sprites, and only the tiles inside the view are drawn.

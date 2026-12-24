@@ -218,7 +218,7 @@ impl SceneFiles {
                     let text = self.text(map);
                     text.map_err(|e| format!("in `{file}`, tilemap `{map}`: {e}"))
                 })?;
-                let new = crate::tilemap::place_things(world, e, folder);
+                let new = crate::tilemap::place_things(world, e, folder)?;
                 added.entities.extend(new);
             }
             // A level in a folder can use the prefabs beside it, and those beside the main scene.

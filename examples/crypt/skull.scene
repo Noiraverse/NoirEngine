@@ -1,0 +1,11 @@
+noir-scene 1
+[skull]
+Position
+Velocity
+Collider w=10 h=10
+Sprite w=16 h=16
+Image file=images/figures.png cols=13 rows=1
+Clips list="sleep=9 float=9-12/7" play=sleep
+Seek speed=38 stop=6
+Layer order=1
+Skull

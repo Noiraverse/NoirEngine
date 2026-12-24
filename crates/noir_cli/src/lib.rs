@@ -2157,6 +2157,8 @@ fn player_file(path: &Path) -> bool {
         Some(
             "scene"
                 | "txt"
+                | "tmx"
+                | "tsx"
                 | "png"
                 | "jpg"
                 | "jpeg"

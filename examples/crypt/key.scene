@@ -1,0 +1,7 @@
+noir-scene 1
+[key]
+Position
+Ring r=4 w=2 color=#ffd166
+Line y=9 w=2 color=#ffd166
+Sprite w=10 h=10 color=#ffd16600
+Key

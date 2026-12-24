@@ -1,0 +1,13 @@
+noir-scene 1
+# The ring around the hero shows how much life is left.
+[hero]
+Position
+Velocity
+Body fixed_rotation=true
+Collider w=9 h=11 friction=0
+Sprite w=16 h=16
+Image file=images/figures.png cols=13 rows=1
+Clips list="idle=0-1/24 run=2-5/6 swing=6-8/4!" play=idle
+Ring r=11 w=1 color=#7bd88f90
+Layer order=2
+Hero

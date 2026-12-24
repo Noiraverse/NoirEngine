@@ -371,7 +371,8 @@ fn read_scene_tried(
     }
     s.world
         .insert_resource(noir_core::input::Keys(s.binds.clone()));
-    if let Err(e) = noir_core::tilemap::read_files(&mut s.world, dir) {
+    let note = |file: &Path| included.borrow_mut().push(file.into());
+    if let Err(e) = noir_core::tilemap::read_files_noting(&mut s.world, dir, &note) {
         mistakes.push(format!("scene `{}`, {e}", path.display()));
     }
     let files = wrong_files(&s.world, dir).into_iter();
@@ -402,6 +403,9 @@ fn read_scene_tried(
     let mut doubts = Vec::new();
     doubts.extend(no_way_back(&s.world, &s.binds));
     doubts.extend(seeks_in_3d(&s.world));
+    doubts.extend(noir_core::tilemap::unused_layers(&s.world).into_iter().map(|(file, layer)| {
+        format!("nothing shows the layer `{layer}` of `{file}`. Add a thing with `Tilemap file={file} layer=\"{layer}\"`.")
+    }));
     doubts.extend(wrong_targets(&s.world));
     doubts.extend(wrong_keys(&s.world, &s.binds));
     doubts.append(&mut s.doubts);
@@ -436,8 +440,10 @@ fn read_scene_tried(
         let whole = |(file, s): (PathBuf, scene::Scene)| unpacked(s.world, &file, dir, files);
         let mut others: Vec<World> = others.into_iter().map(whole).collect();
         if !s.world.query::<noir_core::levels::Prefab>().is_empty()
-            && let Some(again) = load_alone(&path, &registry()?)
+            && let Some(mut again) = load_alone(&path, &registry()?)
         {
+            // Maps have things too, and what is wrong with a map is said already.
+            let _ = noir_core::tilemap::read_files(&mut again.world, dir);
             others.push(unpacked(again.world, &path, dir, files));
         }
         match fix {
@@ -588,7 +594,11 @@ fn wrong_files(world: &World, dir: &Path) -> Vec<String> {
     let tiles = world
         .query::<tilemap::Tilemap>()
         .into_iter()
-        .map(|(_, t)| ("Tilemap", t.image.clone()));
+        .flat_map(|(_, t)| {
+            let sheets = t.tiled.iter().flat_map(|m| m.images());
+            let sheets = sheets.map(|file| ("Tileset", file.clone()));
+            sheets.chain([("Tilemap", t.image.clone())])
+        });
     let meshes = world
         .query::<space::Mesh>()
         .into_iter()
@@ -707,6 +717,11 @@ pub fn wrong_models(world: &World, path: &Path) -> Vec<String> {
 fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
     scene::inside_folder(file).map_err(|e| format!("{component} {e}"))?;
     let path = dir.join(file);
+    if component == "Tileset" && !path.is_file() {
+        return Err(format!(
+            "no file `{file}`, the picture of a tileset. Choose it again in Tiled, from the game's folder."
+        ));
+    }
     if !path.is_file() {
         return Err(format!(
             "no file `{file}` next to it. Check the `{component} {}=` path.",
@@ -717,7 +732,7 @@ fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
             },
         ));
     }
-    if matches!(component, "Image" | "Tilemap") {
+    if matches!(component, "Image" | "Tilemap" | "Tileset") {
         std::fs::read(&path)
             .map_err(|e| e.to_string())
             .and_then(|b| noir_render::decode_png(&b).map(|_| ()).map_err(|e| e.0))
@@ -3050,6 +3065,53 @@ on tick
         g.key(KeyCode::KeyQ, true);
         g.step();
         assert!(g.done());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rules_know_what_a_named_prefab_has() {
+        let dir = std::env::temp_dir().join(format!("noir_named_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
+        write(
+            "main.scene",
+            "noir-scene 1\n[boss]\nPosition\nPrefab file=slime.scene\n[map]\nTilemap file=m.tmx\n",
+        );
+        write("slime.scene", "noir-scene 1\n[s]\nVelocity\nSlime\n");
+        write(
+            "m.tmx",
+            "<map width=\"1\" height=\"1\" tilewidth=\"8\" tileheight=\"8\"><objectgroup name=\"o\">\
+             <object id=\"1\" name=\"pet\" class=\"slime\" x=\"4\" y=\"6\"/></objectgroup></map>",
+        );
+        let rules =
+            "component Slime hp=5\non tick\n  boss.hp -= 1\n  pet.vx = 60\n  pet.hp = boss.hp\n";
+        write("main.na", rules);
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 60, &[], false);
+        for _ in 0..3 {
+            assert!(g.step(), "{:?}", noir_rules::error(&g.world));
+        }
+        let pet = scene::find(&g.world, "pet").unwrap();
+        let at = g.world.get::<noir_core::components::Position>(pet).unwrap();
+        assert_eq!((at.x, at.y), (7.0, 6.0));
+        // An edited map comes in while the game runs.
+        let map = std::fs::read_to_string(dir.join("m.tmx")).unwrap();
+        let map = map.replace(
+            "</map>",
+            "<layer name=\"l\"><data encoding=\"csv\">1</data></layer></map>",
+        );
+        let set = "<tileset firstgid=\"1\" tilewidth=\"8\" tileheight=\"8\"><tile id=\"0\" class=\"#\"/>\
+                   <image source=\"t.png\" width=\"8\" height=\"8\"/></tileset><objectgroup";
+        noir_render::write_png(&dir.join("t.png"), 8, 8, &[9; 256]).unwrap();
+        assert!(g.reload_if_changed().is_none());
+        save_file(&dir, "m.tmx", &map.replace("<objectgroup", set), 5);
+        assert!(matches!(g.reload_if_changed(), Some(Ok(_))));
+        let map = g.world.entities_with::<noir_core::tilemap::Tilemap>()[0];
+        let map = g.world.get::<noir_core::tilemap::Tilemap>(map).unwrap();
+        assert_eq!(map.rows, [['#']]);
+        write("main.na", &rules.replace("pet.vx", "pet.wx"));
+        let e = read_scene(&dir, 1).err().unwrap();
+        assert!(e.contains("`pet` has no field `wx`"), "{e}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

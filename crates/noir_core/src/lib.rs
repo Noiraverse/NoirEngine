@@ -58,12 +58,14 @@ pub mod scene;
 mod schedule;
 pub mod space;
 pub mod storage;
+pub mod tiled;
 pub mod tilemap;
 pub mod time;
 pub mod touch;
 pub mod tween;
 pub mod ui;
 mod world;
+mod xml;
 
 pub mod fields;
 

@@ -182,7 +182,7 @@ spawn
 | To do this | Read |
 |---|---|
 | Walls, tilemaps, moving platforms, what touches what, what is in the way, who sees whom | [Walls and touches](noira-touch.md) |
-| Dig, build and ask for tiles, coins and enemies from letters in a map, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
+| Dig, build and ask for tiles, coins and enemies from a map, maps from Tiled, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
 | Text with numbers, longer texts, typing, lines and rings, the mouse and sticks, menus, full screen | [Text, typing, mouse and menus](noira-screen.md) |
 | Timers, animations, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
 | Levels, saved scores, enemies from a file, music and volume | [Levels, saves and music](noira-levels.md) |
@@ -192,4 +192,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 39 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 40 small games and scenes.

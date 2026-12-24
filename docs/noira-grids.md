@@ -1,6 +1,6 @@
 # Tiles and boards
 
-Maps that rules read and change, and a number for each cell of a board. Part of [Games in Noira](noira.md), which has the language and a whole game.
+Maps that rules read and change, maps from the editor Tiled, and a number for each cell of a board. Part of [Games in Noira](noira.md), which has the language and a whole game.
 
 ## The tiles of a map
 
@@ -32,6 +32,43 @@ on tick
 **Letters that become things.** `things="o=gem.scene s=slime.scene"` makes a thing from that file in the middle of each such tile, when the map comes in. So a level is drawn in its text file, with its coins and enemies. In rules they are there from `on start` on, as in `for gem in all Gem`. The file needs no `Position`. The letter stays in the map, so `tile` still finds it, and with a color in the `legend` it's drawn under the thing.
 
 `examples/dig` is a small game with all of this: earth to dig, boulders that fall, gems and a gate.
+
+## Maps from Tiled
+
+[Tiled](https://www.mapeditor.org) is a free editor for maps. A `Tilemap` reads its files as they are, with the pictures:
+
+```text
+[floor]
+Position
+Tilemap file=levels/crypt.tmx layer=floor
+[walls]
+Position
+Tilemap file=levels/crypt.tmx layer=walls solid="#D"
+Body kind=fixed
+[things]
+Position
+Tilemap file=levels/crypt.tmx layer=things
+```
+
+```
+on tick
+  if hero.key and touches_tile(hero, walls, "D")
+    set_tile(walls, hero.x, hero.y - 16, ".")
+```
+
+The class of a tile or an object says what it is. In Tiled, choose tiles in the tileset editor, or an object on the map, and write it into Class.
+
+- **One letter** on a tile, such as `#`, is what `tile`, `touches_tile` and `solid` see. Many tiles can have the same one, so all pictures of a wall are `#`. A tile with a picture and no class is `?`, and an empty one is `.`.
+- **A longer class**, such as `coin`, puts `coin.scene` in the place of that tile, and in the middle of an object. The file is beside the scene. Rules visit them with `for coin in all Coin`.
+- **An object's name** becomes the id of its thing. Name the one hero `hero`, and rules can write `hero.x`.
+- `layer` is the name of a layer, with tiles or with objects. Without it, the map shows its first layer with tiles and makes the things of all object layers, which is enough for a small map. `noir check` names the layers that nothing shows.
+- Each layer is a thing of its own. Those that come first in the scene are drawn first, and all are under the sprites.
+- `set_tile(walls, x, y, "#")` draws the first tile with that class, or the map's own picture where it had one.
+- `tile=8` draws the map at 8 units a tile. Without it, that's the size in pixels that the map has.
+- Mirrored and turned tiles, tiles that are larger than the map's, the opacity and tint of a layer, hidden layers and tilesets in the map or in files of their own (`.tsx`) all work. Animated tiles show their first picture.
+- It has to be a map of squares with a fixed size, and its Tile Layer Format has to be CSV. `noir check` says so if it isn't. Keep the maps and tilesets in `levels/` and the pictures in `images/`.
+
+`examples/crypt` is a small game with such a map: a hero with a sword, skulls, a key and a door.
 
 ## Boards
 

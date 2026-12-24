@@ -1695,14 +1695,48 @@ fn tiles(world: &World, view: [f32; 4], dir: &Path, images: &mut Vec<PathBuf>) -
             .copied()
             .unwrap_or(Position { x: 0.0, y: 0.0 });
         let texture = (!t.image.is_empty()).then(|| image_in(images, dir.join(&t.image)));
+        // Pictures from Tiled can be larger than their tile, and then they reach up and to the right.
+        let tiled = t.tiled.as_deref();
+        let reach = tiled.map_or(0.0, |m| m.reach() * t.tile);
+        let sheets: Vec<(&str, TextureId)> = tiled.map_or(vec![], |m| {
+            m.images()
+                .iter()
+                .map(|file| (file.as_str(), image_in(images, dir.join(file))))
+                .collect()
+        });
         let range = |origin: f32, lo: f32, hi: f32, n: usize| {
             let first = ((lo - origin) / t.tile).floor().max(0.0) as usize;
             let last = (((hi - origin) / t.tile).ceil().max(0.0) as usize).min(n);
             first..last
         };
-        for r in range(o.y, view[1], view[3], t.rows.len()) {
+        for r in range(o.y, view[1], view[3] + reach, t.rows.len()) {
             let row = &t.rows[r];
-            for c in range(o.x, view[0], view[2], row.len()) {
+            for c in range(o.x, view[0] - reach, view[2], row.len()) {
+                if let (Some(m), Some(look)) = (tiled, t.look(r, c)) {
+                    let size = look.size.map(|v| v * t.tile);
+                    // The room it takes when it's turned.
+                    let [wide, high] = if look.turned {
+                        [size[1], size[0]]
+                    } else {
+                        size
+                    };
+                    let left = o.x + c as f32 * t.tile;
+                    let bottom = o.y + (r + 1) as f32 * t.tile;
+                    let middle = [left + wide / 2.0, bottom - high / 2.0];
+                    let at = [middle[0] - size[0] / 2.0, middle[1] - size[1] / 2.0];
+                    let mut tile = Sprite::rect(at, size, linear(m.tint));
+                    tile.lit = true;
+                    tile.uv = look.uv;
+                    tile.angle = if look.turned {
+                        std::f32::consts::FRAC_PI_2
+                    } else {
+                        0.0
+                    };
+                    let sheet = sheets.iter().find(|(file, _)| *file == look.image);
+                    tile.texture = sheet.map(|(_, texture)| *texture);
+                    out.push(tile);
+                    continue;
+                }
                 if let Some(color) = t.color(row[c]) {
                     let at = [o.x + c as f32 * t.tile, o.y + r as f32 * t.tile];
                     let mut tile = Sprite::rect(at, [t.tile, t.tile], linear(color));

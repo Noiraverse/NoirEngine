@@ -1,0 +1,6 @@
+noir-scene 1
+[gem]
+Position
+Sprite w=16 h=16
+Image file=images/crypt.png cols=4 rows=2 cell=6
+Gem

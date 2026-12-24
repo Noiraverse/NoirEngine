@@ -14,12 +14,14 @@
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::board::Board;
-use crate::components::Position;
+use crate::components::{Name, Position};
 use crate::fields::FieldData;
 use crate::levels::Prefab;
 use crate::scene::{FieldValue, Fields, SceneComponent, color_text, parse_color};
+use crate::tiled::{self, Tiled};
 use crate::{Component, Entity, World};
 
 #[derive(Clone, PartialEq, Default)]
@@ -27,7 +29,11 @@ use crate::{Component, Entity, World};
 pub struct Tilemap {
     /// The map file, relative to the scene file.
     pub file: String,
-    /// Tile size in world units.
+    /// Which layer of a map from Tiled this is. Empty for the first one, and all objects.
+    pub layer: String,
+    /// The pictures of a map from Tiled.
+    pub tiled: Option<Arc<Tiled>>,
+    /// Tile size in world units. 0 for the size in pixels that a map from Tiled has, until it's read.
     pub tile: f32,
     /// What each character draws as.
     pub legend: Vec<(char, [u8; 4])>,
@@ -90,14 +96,19 @@ impl fmt::Debug for Tilemap {
         if !self.things.is_empty() {
             write!(f, " things {:?}", self.things)?;
         }
+        if !self.layer.is_empty() {
+            write!(f, " layer {:?}", self.layer)?;
+        }
         Ok(())
     }
 }
 
 impl SceneComponent for Tilemap {
     fn set_field(&mut self, name: &str, value: &FieldData) -> Result<(), String> {
-        if name == "file" {
-            return Err("a Tilemap's `file` can't change while the game runs. Use another level, or change its tiles.".into());
+        if name == "file" || name == "layer" {
+            return Err(format!(
+                "a Tilemap's `{name}` can't change while the game runs. Use another level, or change its tiles."
+            ));
         }
         let pairs = self.to_fields().into_iter();
         let mut pairs: Vec<(String, String)> = pairs
@@ -108,12 +119,12 @@ impl SceneComponent for Tilemap {
         let new: Tilemap = crate::scene::from_pairs(pairs)?;
         let old = std::mem::replace(self, new);
         (self.rows, self.original, self.kept) = (old.rows, old.original, old.kept);
-        self.placed = old.placed;
+        (self.placed, self.tiled) = (old.placed, old.tiled);
         Ok(())
     }
     fn schema() -> crate::fields::Schema {
         crate::fields::schema(
-            "file= tile=8 legend= solid= image= cols:whole=1 rows:whole=1 things=",
+            "file= tile=8 legend= solid= image= cols:whole=1 rows:whole=1 things= layer=",
         )
     }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
@@ -153,8 +164,10 @@ impl SceneComponent for Tilemap {
             }
             colors.push((ch, parse_color(color).ok_or_else(bad)?));
         }
-        let tile = f.f32("tile", Some(8.0))?;
-        if tile <= 0.0 {
+        let file = f.text("file", Some(""))?;
+        let from_map = tiled::is_map(&file) && !f.has("tile");
+        let tile = f.f32("tile", Some(if from_map { 0.0 } else { 8.0 }))?;
+        if tile <= 0.0 && !from_map {
             return Err(format!("`tile` must be above 0, got `{tile}`."));
         }
         let mut things = Vec::new();
@@ -173,7 +186,9 @@ impl SceneComponent for Tilemap {
         let kept = f.has("tiles");
         let rows = f.text("tiles", Some(""))?;
         Ok(Tilemap {
-            file: f.text("file", Some(""))?,
+            file,
+            layer: f.text("layer", Some(""))?,
+            tiled: None,
             things,
             placed,
             tile,
@@ -202,10 +217,15 @@ impl SceneComponent for Tilemap {
             .collect();
         let mut v = vec![
             ("file", self.file.clone()),
-            ("tile", self.tile.to_string()),
             ("legend", legend.join(" ")),
             ("solid", self.solid.clone()),
         ];
+        if self.tile > 0.0 {
+            v.insert(1, ("tile", self.tile.to_string()));
+        }
+        if !self.layer.is_empty() {
+            v.push(("layer", self.layer.clone()));
+        }
         if !self.image.is_empty() || [self.cols, self.sheet_rows] != [1, 1] {
             v.extend([
                 ("image", self.image.clone()),
@@ -216,9 +236,9 @@ impl SceneComponent for Tilemap {
         if !self.things.is_empty() {
             let things = self.things.iter().map(|(c, file)| format!("{c}={file}"));
             v.push(("things", things.collect::<Vec<_>>().join(" ")));
-            if self.placed {
-                v.push(("placed", "true".into()));
-            }
+        }
+        if self.placed && self.has_things() {
+            v.push(("placed", "true".into()));
         }
         if self.kept || self.rows != self.original {
             let rows = self.rows.iter().map(|r| r.iter().chain(['\n'].iter()));
@@ -233,10 +253,48 @@ impl Tilemap {
     pub fn fill(&mut self, text: &str) {
         // Some editors start a UTF-8 file with a byte-order mark, which isn't a tile.
         let text = text.trim_start_matches('\u{feff}');
-        self.original = text.lines().map(|l| l.chars().collect()).collect();
+        self.keep(text.lines().map(|l| l.chars().collect()).collect());
+    }
+
+    fn keep(&mut self, rows: Vec<Vec<char>>) {
+        self.original = rows;
         if !self.kept {
             self.rows = self.original.clone();
         }
+    }
+
+    /// Takes the tiles from `text`, the file of a map from Tiled. `read` gives its tilesets.
+    fn fill_tiled(
+        &mut self,
+        text: &str,
+        read: &dyn Fn(&str) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let found = tiled::read(&self.file, text, &self.layer, read)?;
+        if self.tile == 0.0 {
+            self.tile = found.map.tile;
+        }
+        let known = |c: &char| found.map.has(*c) || self.color(*c).is_some();
+        if let Some(c) = self.solid.chars().find(|c| !known(c)) {
+            return Err(format!(
+                "tilemap `{}`: `solid` names `{c}`, and no tile has that class. In Tiled, open the tileset, choose the tiles and write `{c}` as their class.",
+                self.file
+            ));
+        }
+        self.keep(found.letters);
+        self.tiled = Some(Arc::new(found.map));
+        Ok(())
+    }
+
+    /// Whether something in the map becomes a thing.
+    fn has_things(&self) -> bool {
+        !self.things.is_empty() || self.tiled.as_ref().is_some_and(|t| !t.things.is_empty())
+    }
+
+    /// How the tile at row `r`, column `c` looks, if a map from Tiled has a picture for it.
+    pub fn look(&self, r: usize, c: usize) -> Option<tiled::Look<'_>> {
+        let first = self.original.get(r).and_then(|row| row.get(c)).copied();
+        let letter = *self.rows.get(r)?.get(c)?;
+        self.tiled.as_ref()?.look([r, c], letter, first)
     }
 
     /// The character at row `r`, column `c`, if the map has one there.
@@ -279,8 +337,18 @@ impl Tilemap {
 /// Reads the file of every tilemap in `world`, relative to `dir`. A map
 /// whose tiles changed before it was saved keeps the tiles from the save.
 pub fn read_files(world: &mut World, dir: &Path) -> Result<(), String> {
+    read_files_noting(world, dir, &|_| {})
+}
+
+/// [`read_files`], which hands the path of each file to `note` before it's read.
+pub fn read_files_noting(
+    world: &mut World,
+    dir: &Path,
+    note: &dyn Fn(&Path),
+) -> Result<(), String> {
     read_files_with(world, &|file| {
         let path = dir.join(file);
+        note(&path);
         std::fs::read_to_string(&path).map_err(|err| {
             format!(
                 "cannot read tilemap `{}`: {err}. Check `file=`.",
@@ -306,7 +374,7 @@ pub fn read_files_with(
             crate::scene::inside_folder(file).map_err(|m| format!("Tilemap {m}"))?;
             read(file)
         })?;
-        place_things(world, e, "");
+        place_things(world, e, "")?;
     }
     Ok(())
 }
@@ -319,7 +387,19 @@ pub(crate) fn read_file(
 ) -> Result<(), String> {
     let t = world.get_mut::<Tilemap>(e).expect("it has one");
     if !t.file.is_empty() {
+        if let Some(e) = tiled::wrong_kind(&t.file) {
+            return Err(e);
+        }
         let text = read(&t.file)?;
+        if tiled::is_map(&t.file) {
+            return t.fill_tiled(&text, read);
+        }
+        if !t.layer.is_empty() {
+            return Err(format!(
+                "tilemap `{}`: only a map from Tiled, a `.tmx` file, has a `layer`.",
+                t.file
+            ));
+        }
         t.fill(&text);
         return Ok(());
     }
@@ -330,15 +410,46 @@ pub(crate) fn read_file(
     Ok(())
 }
 
-/// Makes a thing for each character in `things`, once. Files are named from `folder`.
-pub(crate) fn place_things(world: &mut World, e: Entity, folder: &str) -> Vec<Entity> {
+/// The layers of maps from Tiled that no tilemap in `world` shows, as a file and a layer.
+pub fn unused_layers(world: &World) -> Vec<(String, String)> {
+    let maps = world.query::<Tilemap>().into_iter();
+    let maps = maps.filter_map(|(_, t)| Some((&t.file, t.tiled.as_ref()?)));
+    let layers = maps.flat_map(|(file, t)| t.layers.iter().map(move |(l, used)| (file, l, *used)));
+    let (mut used, mut left) = (Vec::new(), Vec::new());
+    for (file, layer, is_used) in layers {
+        let of = if is_used { &mut used } else { &mut left };
+        of.push((file.clone(), layer.clone()));
+    }
+    left.retain(|l| !used.contains(l));
+    left.sort();
+    left.dedup();
+    left
+}
+
+/// Makes a thing for each character in `things`, and for what a map from Tiled has, once. Files are named from `folder`.
+pub(crate) fn place_things(
+    world: &mut World,
+    e: Entity,
+    folder: &str,
+) -> Result<Vec<Entity>, String> {
     let corner = world.get::<Position>(e).copied();
     let corner = corner.unwrap_or(Position { x: 0.0, y: 0.0 });
     let t = world.get_mut::<Tilemap>(e).expect("it has one");
-    if t.things.is_empty() || std::mem::replace(&mut t.placed, true) {
-        return vec![];
+    if !t.has_things() || std::mem::replace(&mut t.placed, true) {
+        return Ok(vec![]);
     }
     let mut new = Vec::new();
+    if let Some(tiled) = &t.tiled {
+        let size = t.tile / tiled.tile;
+        for thing in &tiled.things {
+            let [x, y] = thing.at;
+            let at = Position {
+                x: corner.x + x * size,
+                y: corner.y + y * size,
+            };
+            new.push((at, format!("{folder}{}", thing.file), thing.id.clone()));
+        }
+    }
     for (r, row) in t.rows.iter().enumerate() {
         for (c, ch) in row.iter().enumerate() {
             if let Some((_, file)) = t.things.iter().find(|(of, _)| of == ch) {
@@ -347,17 +458,27 @@ pub(crate) fn place_things(world: &mut World, e: Entity, folder: &str) -> Vec<En
                     x: middle(c, corner.x),
                     y: middle(r, corner.y),
                 };
-                new.push((at, format!("{folder}{file}")));
+                new.push((at, format!("{folder}{file}"), String::new()));
             }
         }
     }
-    let make = |(at, file)| {
+    let map = t.file.clone();
+    let mut made = Vec::new();
+    for (at, file, id) in new {
+        if !id.is_empty() && crate::scene::find(world, &id).is_some() {
+            return Err(format!(
+                "tilemap `{map}`: an object has the id `{id}`, which something else has already. Change its name in Tiled."
+            ));
+        }
         let e = world.spawn();
         world.insert(e, at);
         world.insert(e, Prefab { file });
-        e
-    };
-    new.into_iter().map(make).collect()
+        if !id.is_empty() {
+            world.insert(e, Name(id));
+        }
+        made.push(e);
+    }
+    Ok(made)
 }
 
 /// Every tilemap in a world with its top-left corner, looked up once for

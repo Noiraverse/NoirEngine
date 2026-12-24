@@ -1,0 +1,53 @@
+noir-scene 1
+# Crypt: find the key, open the door and get to the stairs. Skulls wake up when you come close.
+# WASD or the arrow keys move, Space swings the sword and starts again.
+# Shows: a map from the editor Tiled with layers and objects, animations by name, and rings.
+window title=Crypt
+view 320 180
+clear #0e0c14
+gravity 0 0
+bind left A Left PadLeft
+bind right D Right PadRight
+bind up W Up PadUp
+bind down S Down PadDown
+bind fire Space Enter PadA
+
+[game]
+Levels
+Keep
+
+[floor]
+Position
+Tilemap file=levels/crypt.tmx layer=floor
+
+[walls]
+Position
+Tilemap file=levels/crypt.tmx layer=walls solid="#D"
+Body kind=fixed
+
+[things]
+Position
+Tilemap file=levels/crypt.tmx layer=things
+
+[camera]
+Camera2d x=160 y=90 left=0 top=0 right=480 bottom=256
+
+[gems]
+Position
+Text text="GEMS 0"
+Counter label="GEMS "
+Anchor x=0 y=0
+Margin
+
+[banner]
+Position
+Text text="FIND THE KEY"
+Anchor x=0.5 y=0
+Margin
+
+[again]
+Position
+Text text=""
+Again text="PRESS SPACE"
+Anchor x=0.5 y=1
+Margin

@@ -1,0 +1,115 @@
+component Hero hp=4 safe=0 look=0 key=false
+component Skull hp=2 hurt=0
+component Gem
+component Key
+component Slash left=0
+
+fn walk()
+  hero.vx = 0
+  hero.vy = 0
+  if held("left")
+    hero.vx = -70
+  if held("right")
+    hero.vx = 70
+  if held("up")
+    hero.vy = -70
+  if held("down")
+    hero.vy = 70
+  if hero.vx != 0 or hero.vy != 0
+    hero.look = atan2(hero.vy, hero.vx)
+  if hero.vx != 0
+    hero.w = 16 * sign(hero.vx)
+  # The swing goes on to its end, whatever the hero does.
+  if hero.Clips.play == "swing" and not hero.Clips.done
+    return
+  if hero.vx == 0 and hero.vy == 0
+    hero.Clips.play = "idle"
+  else
+    hero.Clips.play = "run"
+
+# A sword stroke is a part of a ring that turns from one side to the other.
+fn swing()
+  hero.Clips.play = "swing"
+  play("jump", 0.2, 1.8)
+  spawn
+    Position x=hero.x y=hero.y
+    Angle
+    Ring r=22 w=9 part=0.12 color=#e8e6f2b0
+    Layer order=3
+    Slash left=12
+  for skull in all Skull
+    let ahead = (skull.x - hero.x) * cos(hero.look) + (skull.y - hero.y) * sin(hero.look)
+    if distance(skull, hero) < 28 and ahead > 0
+      hit(skull)
+
+fn hit(skull)
+  skull.Skull.hp -= 1
+  skull.hurt = 20
+  play("hit", 0.5)
+  if skull.Skull.hp <= 0
+    destroy(skull)
+
+fn turn_slashes()
+  for slash in all Slash
+    slash.left -= 1
+    slash.x = hero.x
+    slash.y = hero.y
+    # Rings begin at the top, so 0 degrees is up.
+    slash.Angle.deg = hero.look * 180 / pi + 90 - 22 + slash.left * 10 - 60
+    if slash.left <= 0
+      destroy(slash)
+
+fn chase()
+  for skull in all Skull
+    if distance(skull, hero) < 80
+      skull.Seek.target = "hero"
+      skull.Clips.play = "float"
+    if skull.hurt > 0
+      skull.hurt -= 1
+      skull.vx = 0
+      skull.vy = 0
+    else if hero.safe == 0 and overlap(skull, hero)
+      hero.Hero.hp -= 1
+      hero.safe = 60
+      play("explosion", 0.3)
+      if hero.Hero.hp <= 0
+        stop(banner, "THE CRYPT KEEPS YOU")
+
+fn collect()
+  for gem in all Gem
+    if overlap(gem, hero)
+      add(gems, 1)
+      play("coin", 0.4)
+      destroy(gem)
+  for key in all Key
+    if overlap(key, hero)
+      hero.key = true
+      show(banner, "OPEN THE DOOR")
+      play("coin", 0.5, 0.6)
+      destroy(key)
+  if hero.key and touches_tile(hero, walls, "D")
+    set_tile(walls, 392, 104, ".")
+    hero.key = false
+    show(banner, "TO THE STAIRS")
+    play("hit", 0.5, 0.5)
+  if tile(walls, hero.x, hero.y) == "e"
+    stop(banner, "YOU ARE OUT")
+
+on tick
+  if over()
+    if play_again()
+      game.Levels.next = game.Levels.now
+    return
+  hero.safe = max(hero.safe - 1, 0)
+  walk()
+  if pressed("fire") and count(all Slash) == 0
+    swing()
+  turn_slashes()
+  chase()
+  collect()
+  hero.Ring.part = hero.Hero.hp / 4
+  hero.Sprite.color = #ffffff
+  if hero.safe % 10 > 5
+    hero.Sprite.color = #ff8080
+  camera.Camera2d.x = hero.x
+  camera.Camera2d.y = hero.y

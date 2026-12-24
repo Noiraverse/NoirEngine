@@ -469,7 +469,7 @@ Enemy speed=12.5 angry=true
         for (name, fields) in reg.schemas() {
             let c = reg.by_name(name).unwrap();
             for (field, default) in &fields {
-                if (name, *field) == ("Tilemap", "file") {
+                if name == "Tilemap" && ["file", "layer"].contains(field) {
                     continue;
                 }
                 let mut w = World::new(0);
