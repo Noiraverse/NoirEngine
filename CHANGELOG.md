@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.317
+
+- A `Walker` no longer falls through the floor when a lift comes down on it, or when it starts in a block that rests on the floor. That was new in v0.0.310.
+
 ## v0.0.316
 
 - New sample game `beacon`: carry a flame up three towers. It has a title menu, settings for the sound, the keys and the full screen, saved progress, a pause and an end, so it shows how the parts of a whole game fit together.

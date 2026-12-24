@@ -115,15 +115,16 @@ fn carried(
 }
 
 /// The way out for a character that overlaps something solid, such as a wall that it started in.
-/// It goes to the nearest free place, or nowhere if there is none close by.
+/// It goes to the nearest free place, or nowhere if there is none close by. Its middle never passes
+/// through another body: with a lift on its head and the floor under its feet, the way down would
+/// end below the floor.
 fn way_out(p: &Physics3d, others: QueryFilter, shape: &dyn Shape, pose: &Pose) -> Vector {
-    // Loose bodies are pushed away. Meshes have no inside, so nothing says which way is out.
-    let solid = |_: ColliderHandle, c: &Collider| {
-        let body = c.parent().map(|b| &p.world.bodies[b]);
-        c.shape().is_convex() && body.is_none_or(|b| !b.is_dynamic())
-    };
+    // Loose bodies are pushed away.
     let kept = others.predicate;
-    let both = |h: ColliderHandle, c: &Collider| kept.is_none_or(|k| k(h, c)) && solid(h, c);
+    let both = |h: ColliderHandle, c: &Collider| {
+        let body = c.parent().map(|b| &p.world.bodies[b]);
+        kept.is_none_or(|k| k(h, c)) && body.is_none_or(|b| !b.is_dynamic())
+    };
     let query = p.world.broad_phase.as_query_pipeline(
         p.world.narrow_phase.query_dispatcher(),
         &p.world.bodies,
@@ -144,6 +145,12 @@ fn way_out(p: &Physics3d, others: QueryFilter, shape: &dyn Shape, pose: &Pose) -
         let Some((dist, _, normal)) = deepest else {
             return to.translation - pose.translation;
         };
+        // Bodies that its middle is in already are the ones it leaves.
+        let way = Ray::new(to.translation, normal);
+        let mut met = query.intersect_ray(way, GAP - dist, true);
+        if met.any(|(_, _, hit)| hit.time_of_impact > 0.0) {
+            return Vector::ZERO;
+        }
         to.translation += normal * (GAP - dist);
     }
     Vector::ZERO

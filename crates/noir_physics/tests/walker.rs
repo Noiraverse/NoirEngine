@@ -320,3 +320,74 @@ fn it_gets_out_of_what_it_starts_in() {
     let (me, _) = start(-5.0, 0.5, 5.0);
     assert_eq!((me.x, me.z), (-5.0, 5.0));
 }
+
+/// Under a lift, or in a block on the floor, the nearest way out is down. It has to stay above
+/// the floor, whatever that is made of.
+#[test]
+fn nothing_pushes_it_through_the_floor() {
+    let player = "Body kind=kinematic\nCollider3d shape=capsule r=0.3 h=1.8\nWalker\n";
+    let floors = [
+        "Transform y=-0.5\nBody kind=fixed\nCollider3d w=20 h=1 d=20\n".to_string(),
+        "Transform y=-0.05\nBody kind=fixed\nCollider3d w=20 h=0.1 d=20\n".to_string(),
+    ];
+    for floor in floors {
+        for x in [0.0, 0.7, 1.3] {
+            // The lift comes down until it rests on the floor.
+            let mut s = load(&format!(
+                "[floor]\n{floor}[lift]\nTransform y=3\nBody kind=kinematic\nVelocity3d y=-3\n\
+                 Collider3d w=3 h=1 d=3\n[me]\nTransform x={x} y=0.92\n{player}"
+            ));
+            for _ in 0..240 {
+                hold(&mut s.world, &[], 1);
+                if at(&s.world, "lift").y <= 0.55 {
+                    let lift = noir_core::scene::find(&s.world, "lift").unwrap();
+                    s.world.insert(lift, space3d::Velocity3d::default());
+                }
+                let me = at(&s.world, "me");
+                assert!(me.y > 0.3, "it fell through the floor: {me:?}");
+            }
+            let start = load(&format!(
+                "[floor]\n{floor}[block]\nTransform y=0.5\nBody kind=kinematic\n\
+                 Collider3d w=3 h=1 d=3\n[me]\nTransform x={x} y=0.3\n{player}"
+            ));
+            let mut s = start;
+            hold(&mut s.world, &[], 240);
+            let me = at(&s.world, "me");
+            assert!(me.y > 0.3, "it fell through the floor: {me:?}");
+        }
+    }
+}
+
+/// Blocks of all sizes come from everywhere, also into the floor and against a wall.
+#[test]
+fn moving_blocks_never_push_it_below_the_floor() {
+    let mut seed = 7u32;
+    let mut pick = |from: f32, to: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        from + (to - from) * (seed >> 8) as f32 / 16_777_216.0
+    };
+    for n in 0..400 {
+        let mut text = String::from(
+            "[floor]\nTransform y=-0.25\nBody kind=fixed\nCollider3d w=60 h=0.5 d=60\n\
+             [wall]\nTransform x=1.5 y=1.5\nBody kind=fixed\nCollider3d w=0.4 h=3 d=20\n",
+        );
+        for i in 0..2 {
+            let [w, h, d] = [0.0; 3].map(|_| pick(0.2, 4.0));
+            let from = [pick(-3.0, 3.0), pick(0.0, 5.0), pick(-3.0, 3.0)];
+            let by = [pick(-3.0, 3.0), pick(-6.0, 1.0), pick(-3.0, 3.0)];
+            text += &format!(
+                "[block{i}]\nTransform x={} y={} z={}\nBody kind=kinematic\nCollider3d w={w} h={h} d={d}\n\
+                 Velocity3d x={} y={} z={}\n",
+                from[0], from[1], from[2], by[0], by[1], by[2]
+            );
+        }
+        text += "[me]\nTransform y=0.92\nBody kind=kinematic\nCollider3d shape=capsule r=0.3 h=1.8\nWalker\n";
+        let mut s = load(&text);
+        let keys: &[&str] = [&[][..], &["up"], &["right"], &["left", "jump"]][n % 4];
+        for _ in 0..180 {
+            hold(&mut s.world, keys, 1);
+            let me = at(&s.world, "me");
+            assert!(me.y > 0.0, "{n}: {me:?}\n{text}");
+        }
+    }
+}
