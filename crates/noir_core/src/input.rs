@@ -209,22 +209,21 @@ pub fn bindings_text(binds: &Bindings) -> String {
 }
 
 /// Applies saved `bind ACTION KEY...` lines over a scene's bindings.
-/// Actions the game no longer has are skipped, so an old file can't
-/// stop it loading.
-pub fn apply_bindings(binds: &mut Bindings, text: &str) -> Result<(), String> {
+/// Actions the game no longer has are skipped. A line that can't be read leaves the action its keys,
+/// so an old or damaged file can't stop the game from loading. Returns what is wrong with those.
+pub fn apply_bindings(binds: &mut Bindings, text: &str) -> Vec<String> {
+    let mut wrong = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let words: Vec<&str> = line.split_whitespace().collect();
-        match words.as_slice() {
-            [] => {}
-            ["bind", action, keys @ ..] => {
-                if binds.iter().any(|(a, _)| a == action) {
-                    rebind(binds, action, keys).map_err(|e| format!("line {}: {e}", i + 1))?;
-                }
-            }
-            _ => return Err(format!("line {}: expected `bind ACTION KEY...`.", i + 1)),
-        }
+        let read = match words.as_slice() {
+            [] => Ok(()),
+            ["bind", action, ..] if !binds.iter().any(|(a, _)| a == action) => Ok(()),
+            ["bind", action, keys @ ..] if !keys.is_empty() => rebind(binds, action, keys),
+            _ => Err("expected `bind ACTION KEY...`.".into()),
+        };
+        wrong.extend(read.err().map(|e| format!("line {}: {e}", i + 1)));
     }
-    Ok(())
+    wrong
 }
 
 /// This frame's input, built by [`update`].

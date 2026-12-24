@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.318
+
+- A damaged `bindings.txt` doesn't stop a game from starting any more. The lines that can't be read are left out, and those actions have the scene's keys. The file is written as safely as `saved.txt` now.
+
 ## v0.0.317
 
 - A `Walker` no longer falls through the floor when a lift comes down on it, or when it starts in a block that rests on the floor. That was new in v0.0.310.

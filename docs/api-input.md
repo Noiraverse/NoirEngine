@@ -26,7 +26,7 @@ input.pointer;          // Some([x, y]) once the mouse has moved
 input.left_stick;       // [x, y], each -1 to 1 with y down; also right_stick
 ```
 
-To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` as a resource. The next key or mouse button they press becomes `jump`'s only key, comes off any other action, and doesn't act. The action keeps its gamepad buttons, and Escape changes nothing. Agents can send `{"cmd":"rebind","action":"jump","keys":["W","Up"]}`. Either way, every binding is saved to `bindings.txt` beside the scene, and loading the scene applies it. Saved lines for actions the scene no longer has are skipped.
+To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` as a resource. The next key or mouse button they press becomes `jump`'s only key, comes off any other action, and doesn't act. The action keeps its gamepad buttons, and Escape changes nothing. Agents can send `{"cmd":"rebind","action":"jump","keys":["W","Up"]}`. Either way, every binding is saved to `bindings.txt` beside the scene, and loading the scene applies it. Saved lines for actions the scene no longer has are skipped, and so are damaged ones, which leave the action the scene's keys.
 
 `<key jump>` in a `Text` or a `Button` shows the first key of that action, and `...` while the game waits for the player to pick one. Only the picture has it: `query` gives the text as it was written, and the game plays the same with any keys.
 

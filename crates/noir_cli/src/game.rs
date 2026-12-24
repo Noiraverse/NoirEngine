@@ -361,13 +361,18 @@ fn read_scene_tried(
         }
     }
     let saved = dir.join(BINDINGS_FILE);
-    if let Ok(text) = std::fs::read_to_string(&saved) {
-        noir_core::input::apply_bindings(&mut s.binds, &text).map_err(|e| {
-            format!(
-                "`{}`, {e} Fix or delete the file to use the scene's keys.",
-                saved.display()
-            )
-        })?;
+    if let Ok(text) = std::fs::read(&saved) {
+        // Nobody who double-clicked a game would see why it doesn't open.
+        let text = String::from_utf8_lossy(&text);
+        for wrong in noir_core::input::apply_bindings(&mut s.binds, &text) {
+            eprintln!(
+                "{{\"event\":\"bindings_damaged\",\"reason\":{}}}",
+                json!(format!(
+                    "`{}`, {wrong} The scene's keys count there.",
+                    saved.display()
+                ))
+            );
+        }
     }
     s.world
         .insert_resource(noir_core::input::Keys(s.binds.clone()));
@@ -1647,8 +1652,7 @@ impl<'a> Game<'a> {
         self.world
             .insert_resource(noir_core::input::Keys(binds.clone()));
         let file = path.parent().unwrap_or(Path::new(".")).join(BINDINGS_FILE);
-        std::fs::write(&file, noir_core::input::bindings_text(binds))
-            .map_err(|e| format!("cannot save `{}`: {e}", file.display()))
+        write_whole(&file, &noir_core::input::bindings_text(binds))
     }
 
     /// Reloads the WAV files in `sounds/` into `mixer` when one was added

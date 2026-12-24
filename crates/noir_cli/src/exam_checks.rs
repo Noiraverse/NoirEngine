@@ -3598,8 +3598,8 @@ pub fn physics_bodies(_: &Ctx, _: &str) -> Outcome {
 /// Space. The game asks for a rebind and the player presses W; an agent
 /// rebinds `left` over the control protocol. The new keys must act and
 /// the old ones not, the bindings must come back when the scene loads
-/// again, and a broken bindings file must give a clear error while one
-/// naming a removed action must still load.
+/// again, and the game must still load with a broken bindings file and with
+/// one naming a removed action.
 pub fn rebinding(_: &Ctx, _: &str) -> Outcome {
     use noir_core::input::Rebind;
     let dir = temp("rebind");
@@ -3646,21 +3646,22 @@ pub fn rebinding(_: &Ctx, _: &str) -> Outcome {
         "fire,ui_ok",
     ];
     let file = dir.join(game::BINDINGS_FILE);
-    let _ = std::fs::write(&file, "bind jump Nope\n");
-    let broken = game::read_scene(&scene, 0).err();
+    let _ = std::fs::write(&file, "bind jump Nope\nbind left H\nbi");
+    // Only the line that can't be read is left out.
+    let broken = new_game().map(|mut g| act(&mut g, "Space") + ";" + &act(&mut g, "H"));
     let _ = std::fs::write(&file, "bind fly F\nbind jump K\n");
     let old = new_game().map(|mut g| act(&mut g, "K"));
     let metric = format!(
         "keys gave {seen:?}; control reply {reply}; broken file: {}; file with a removed action: {}",
-        broken.as_deref().unwrap_or("loaded!"),
+        broken.as_deref().unwrap_or_else(|e| e),
         old.as_deref().unwrap_or_else(|e| e)
     );
     if seen != want {
         fail(metric, format!("expected {want:?}."))
-    } else if broken.is_none() || old.as_deref() != Ok("jump") {
+    } else if broken.as_deref() != Ok("jump,fire,ui_ok;left") || old.as_deref() != Ok("jump") {
         fail(
             metric,
-            "a bad file should be an error, and an old one should still load.",
+            "a damaged file should leave the scene's keys, and an old one should still load.",
         )
     } else {
         pass(metric)
