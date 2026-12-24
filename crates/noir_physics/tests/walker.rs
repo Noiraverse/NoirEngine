@@ -358,6 +358,48 @@ fn nothing_pushes_it_through_the_floor() {
     }
 }
 
+/// Between a block and a wall with no room left, it stays on its side of the wall.
+#[test]
+fn nothing_presses_it_through_a_wall() {
+    for (thick, speed) in [0.1, 0.3, 0.5, 1.0]
+        .into_iter()
+        .flat_map(|t| [1.0, 3.0, 12.0].map(|v| (t, v)))
+    {
+        let mut s = load(&format!(
+            "[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=40 h=1 d=20\n\
+             [wall]\nTransform x={} y=1.5\nBody kind=fixed\nCollider3d w={thick} h=3 d=20\n\
+             [push]\nTransform x=-3 y=1.5\nBody kind=kinematic\nVelocity3d x={speed}\nCollider3d w=1 h=3 d=3\n\
+             [me]\nTransform y=1\nBody kind=kinematic\nCollider3d shape=capsule r=0.3 h=1.8\nWalker\n",
+            1.95 + thick / 2.0
+        ));
+        let push = noir_core::scene::find(&s.world, "push").unwrap();
+        for _ in 0..360 {
+            hold(&mut s.world, &[], 1);
+            if at(&s.world, "push").x >= 1.4 {
+                s.world.insert(push, space3d::Velocity3d::default());
+            }
+            let me = at(&s.world, "me");
+            assert!(me.x < 1.95 && me.y > 0.3, "{thick} {speed}: {me:?}");
+        }
+        // Once there is room again, it can walk away.
+        s.world.insert(
+            push,
+            space3d::Velocity3d {
+                x: -3.0,
+                ..Default::default()
+            },
+        );
+        hold(&mut s.world, &[], 60);
+        go(&mut s.world, -1.0, 0.0);
+        hold(&mut s.world, &[], 30);
+        assert!(
+            at(&s.world, "me").x < 1.0,
+            "{thick} {speed}: {:?}",
+            at(&s.world, "me")
+        );
+    }
+}
+
 /// Blocks of all sizes come from everywhere, also into the floor and against a wall.
 #[test]
 fn moving_blocks_never_push_it_below_the_floor() {

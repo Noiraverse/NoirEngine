@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.321
+
+- A block that presses a `Walker` against a wall no longer puts it behind the wall. It stays where it is until there is room again.
+
 ## v0.0.320
 
 - Debug builds stopped with an overflow when a 2D light stood near a tilemap that casts shadows. Release builds never did.

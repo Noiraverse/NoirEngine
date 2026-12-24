@@ -114,23 +114,45 @@ fn carried(
     (by, (ground.angvel().y * dt).to_degrees())
 }
 
-/// The way out for a character that overlaps something solid, such as a wall that it started in.
-/// It goes to the nearest free place, or nowhere if there is none close by. Its middle never passes
-/// through another body: with a lift on its head and the floor under its feet, the way down would
-/// end below the floor.
-fn way_out(p: &Physics3d, others: QueryFilter, shape: &dyn Shape, pose: &Pose) -> Vector {
-    // Loose bodies are pushed away.
+/// Whether something solid is in the way of a character's middle. Bodies that it is in already are
+/// the ones it leaves, and loose ones are pushed away.
+fn passes_through(p: &Physics3d, others: QueryFilter, from: Vector, by: Vector) -> bool {
     let kept = others.predicate;
-    let both = |h: ColliderHandle, c: &Collider| {
+    let solid = is_solid(p);
+    let both = |h: ColliderHandle, c: &Collider| kept.is_none_or(|k| k(h, c)) && solid(h, c);
+    let long = by.length();
+    let way = Ray::new(from, by.normalize_or_zero());
+    let query = looking(p, others.predicate(&both));
+    query
+        .intersect_ray(way, long, true)
+        .any(|(_, _, hit)| hit.time_of_impact > 0.0)
+}
+
+fn is_solid(p: &Physics3d) -> impl Fn(ColliderHandle, &Collider) -> bool {
+    |_, c| {
         let body = c.parent().map(|b| &p.world.bodies[b]);
-        kept.is_none_or(|k| k(h, c)) && body.is_none_or(|b| !b.is_dynamic())
-    };
-    let query = p.world.broad_phase.as_query_pipeline(
+        body.is_none_or(|b| !b.is_dynamic())
+    }
+}
+
+fn looking<'a>(p: &'a Physics3d, others: QueryFilter<'a>) -> QueryPipeline<'a> {
+    p.world.broad_phase.as_query_pipeline(
         p.world.narrow_phase.query_dispatcher(),
         &p.world.bodies,
         &p.world.colliders,
-        others.predicate(&both),
-    );
+        others,
+    )
+}
+
+/// The way out for a character that overlaps something solid, such as a wall that it started in.
+/// It goes to the nearest free place, and is `None` if there is none close by. Its middle never
+/// passes through another body: with a lift on its head and the floor under its feet, the way down
+/// would end below the floor.
+fn way_out(p: &Physics3d, others: QueryFilter, shape: &dyn Shape, pose: &Pose) -> Option<Vector> {
+    let kept = others.predicate;
+    let solid = is_solid(p);
+    let both = |h: ColliderHandle, c: &Collider| kept.is_none_or(|k| k(h, c)) && solid(h, c);
+    let query = looking(p, others.predicate(&both));
     let mut to = *pose;
     // Out of one wall can be into the next.
     for _ in 0..8 {
@@ -143,17 +165,15 @@ fn way_out(p: &Physics3d, others: QueryFilter, shape: &dyn Shape, pose: &Pose) -
             .filter(|(dist, ..)| *dist < -GAP)
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let Some((dist, _, normal)) = deepest else {
-            return to.translation - pose.translation;
+            return Some(to.translation - pose.translation);
         };
-        // Bodies that its middle is in already are the ones it leaves.
-        let way = Ray::new(to.translation, normal);
-        let mut met = query.intersect_ray(way, GAP - dist, true);
-        if met.any(|(_, _, hit)| hit.time_of_impact > 0.0) {
-            return Vector::ZERO;
+        let by = normal * (GAP - dist);
+        if passes_through(p, others, to.translation, by) {
+            return None;
         }
-        to.translation += normal * (GAP - dist);
+        to.translation += by;
     }
-    Vector::ZERO
+    None
 }
 
 fn walk_one(
@@ -231,7 +251,8 @@ fn walk_one(
     let meets = |_: ColliderHandle, c: &Collider| !passing.apart(mine, c.user_data);
     let others = filter(p, Some(e)).predicate(&meets);
     let mut pose = Pose::from_parts(Vector::new(at.x, at.y, at.z), rotation(&at));
-    let out = way_out(p, others, me.shape(), &pose);
+    let free = way_out(p, others, me.shape(), &pose);
+    let out = free.unwrap_or(Vector::ZERO);
     pose.translation += out;
     let (carry, spin) = if w.air == 0 && !rising {
         carried(p, dt, others, me.shape(), &pose)
@@ -249,7 +270,11 @@ fn walk_one(
         &p.world.colliders,
         others,
     );
-    let moved = control.move_shape(dt, &query, me.shape(), &pose, want, |h| hits.push(h));
+    let mut moved = control.move_shape(dt, &query, me.shape(), &pose, want, |h| hits.push(h));
+    // Pressed between two bodies, Rapier puts it behind the next wall.
+    if free.is_none() && passes_through(p, others, pose.translation, moved.translation) {
+        moved.translation = Vector::ZERO;
+    }
     let tracked = p.tracked.get(e).expect("checked at the top").body;
     let world3d = &mut p.world;
     let skip = QueryFilter::default()
