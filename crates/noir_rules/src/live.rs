@@ -138,14 +138,31 @@ pub fn pack(world: &World, to: BuiltFor) -> Result<Vec<u8>, String> {
 }
 
 fn parts(source: &Source, registry: &Registry, world: &World, others: &[World]) -> compiler::Parts {
-    let others: Vec<_> = others.iter().flat_map(|w| things(registry, w)).collect();
+    let mut others: Vec<_> = others.iter().flat_map(|w| things(registry, w)).collect();
+    let mut scene = things(registry, world);
+    leave_out(&mut others, &Default::default());
+    leave_out(&mut scene, &source.words());
     compiler::Parts {
         source: source.clone(),
         engine: engine_components(registry),
-        scene: compiler::scene(&things(registry, world), true),
+        scene: compiler::scene(&scene, true),
         others: compiler::scene(&others, false),
     }
 }
+
+/// Takes those that say nothing new out of a large scene: rules don't name them, and others have the
+/// same components. The library knows each thing by its name, so 100,000 crates would take minutes to
+/// build and slow every frame down.
+fn leave_out(things: &mut Vec<compiler::Thing>, named: &std::collections::HashSet<&str>) {
+    if things.len() <= MANY {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    things.retain(|t| seen.insert(t.components.clone()) || named.contains(&t.id[..]));
+}
+
+/// A smaller scene is told whole, for the names in messages.
+const MANY: usize = 500;
 
 /// Brings the rules in `source`, which come from the game folder `dir` and
 /// [`Source::read_older`], up to date there. It takes the same as [`install`].

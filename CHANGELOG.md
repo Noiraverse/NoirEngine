@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.295
+
+- Games with rules start fast with very many things in their scene. With 100,000, the start took minutes, and it takes about a second now. A step is faster in them, too.
+
 ## v0.0.294
 
 - `noir export` puts the licenses of the libraries inside a game beside it, as `engine-licenses.txt`, and `noir licenses` prints them. Keep the file when you give a game to others.

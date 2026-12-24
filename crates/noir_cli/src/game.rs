@@ -3036,6 +3036,39 @@ on tick
     }
 
     #[test]
+    fn rules_play_in_a_scene_with_very_many_things() {
+        let dir = std::env::temp_dir().join(format!("noir-many-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut scene = String::from("noir-scene 1\n");
+        for i in 0..20_000 {
+            scene += &format!("[crate{i}]\nPosition x={}\n", i % 300);
+        }
+        scene += "[hero]\nPosition y=5\n[lamp]\nPosition\nLit\n";
+        std::fs::write(dir.join("main.scene"), scene).unwrap();
+        let rules = "component Lit\non tick\n  hero.x = count(all Position)\n  crate15000.y = 7\n  for l in all Lit\n    l.x = distance(hero, crate15000)\n";
+        let play = |rules: &str| {
+            std::fs::write(dir.join("main.na"), rules).unwrap();
+            read_scene(&dir, 1)
+        };
+        let start = std::time::Instant::now();
+        let (content, world) = play(rules).unwrap();
+        // It took minutes when the compiler got all the names.
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+        let mut g = Game::new(content, world, None, &[], 60, &[], false);
+        g.step();
+        let at = |id: &str| {
+            *g.world
+                .get::<Position>(scene::find(&g.world, id).unwrap())
+                .unwrap()
+        };
+        assert_eq!((at("hero").x, at("crate15000").y), (20_002.0, 7.0));
+        assert_eq!(at("lamp").x, 20_002.0f32.hypot(2.0));
+        let e = play("on tick\n  crate99999.x = 1\n").err().unwrap();
+        assert!(e.contains("there is no `crate99999`"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn noira_rules_switch_levels_and_spawn_prefabs() {
         let scene = "[game]\nLevels\nKeep\n[hero]\nPosition\n";
         let slime = "noir-scene 1\n[slime]\nPosition\nVelocity x=60\nSlime hp=9\n[hat]\nParent of=slime y=-5\n";

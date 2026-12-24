@@ -72,6 +72,13 @@ impl Source {
         found
     }
 
+    /// Every word in the rules, those in texts and comments too.
+    pub(crate) fn words(&self) -> std::collections::HashSet<&str> {
+        let apart = |c: char| !c.is_alphanumeric() && c != '_';
+        let texts = self.files.iter().map(|(_, text)| text);
+        texts.flat_map(|text| text.split(apart)).collect()
+    }
+
     /// Every text with values in it that makes the name of a scene file, such as
     /// `f"levels/{n}.scene"`, with its place and what stands before the first and after the last
     /// value.
