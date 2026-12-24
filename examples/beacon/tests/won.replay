@@ -1,0 +1,61 @@
+noir-replay 1
+seed 0
+frames 1400
+checkpoint_every 60
+goal banner.Text.text == "THE BEACON BURNS. 0:21"
+goal record.Text.text == "BEST TIME 0:21"
+goal game.Game.level == 1
+input 5 ui_ok
+input 6 ui_ok:up
+input 25 right
+input 127 jump
+input 128 jump:up
+input 187 jump
+input 188 jump:up
+input 247 jump
+input 248 jump:up
+input 313 jump
+input 314 jump:up
+input 391 jump
+input 392 jump:up
+input 445 right:up
+input 465 right
+input 531 jump
+input 532 jump:up
+input 603 jump
+input 604 jump:up
+input 657 jump
+input 658 jump:up
+input 711 jump
+input 712 jump:up
+input 771 jump
+input 772 jump:up
+input 777 right:up
+input 789 right
+input 807 jump
+input 808 jump:up
+input 861 jump
+input 862 jump:up
+input 891 right:up
+input 928 right
+input 934 jump
+input 935 jump:up
+input 970 jump
+input 971 jump:up
+input 1006 jump
+input 1007 jump:up
+input 1066 jump
+input 1067 jump:up
+input 1120 jump
+input 1121 jump:up
+input 1126 right:up
+input 1126 left
+input 1132 left:up
+input 1138 right
+input 1174 jump
+input 1175 jump:up
+input 1234 jump
+input 1235 jump:up
+input 1288 jump
+input 1289 jump:up
+input 1330 right:up

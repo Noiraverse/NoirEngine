@@ -596,8 +596,8 @@ fn test_says_which_replays_reach_their_goals() {
     let dir = temp_dir("goals");
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     for game in [
-        "coins", "climb", "shards", "dig", "blocks", "towers", "sneak", "range", "crypt", "story",
-        "lantern", "slimes",
+        "coins", "climb", "shards", "dig", "blocks", "towers", "sneak", "range", "crypt", "beacon",
+        "story", "lantern", "slimes",
     ] {
         let out = noir(&dir, &["test", &format!("{root}/examples/{game}")]);
         let said = String::from_utf8_lossy(&out.stdout);
@@ -605,7 +605,7 @@ fn test_says_which_replays_reach_their_goals() {
         assert!(said.contains("reached"), "{said}");
         let all = match game {
             "lantern" => 2,
-            "slimes" => 3,
+            "slimes" | "beacon" => 3,
             _ => 1,
         };
         assert!(said.contains(&format!("{all} of {all} passed")), "{said}");

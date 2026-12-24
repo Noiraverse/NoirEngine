@@ -1,0 +1,6 @@
+noir-scene 1
+[slime]
+Position
+Velocity x=25
+Sprite w=10 h=8 color=#6fbf73
+Slime

@@ -1,0 +1,8 @@
+noir-scene 1
+[lift]
+Position
+Velocity
+Body kind=kinematic
+Collider w=30 h=6
+Sprite w=30 h=6 color=#8f86c4
+Tween y=-60 seconds=2.5 back=true repeat=true

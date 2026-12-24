@@ -180,6 +180,7 @@ on tick
 ```
 
 - To keep a menu on the screen while the camera moves, give its parts an `Anchor` in place of a `Position`.
+- `examples/beacon` is a whole game with a title, settings, a pause and an end, in three levels.
 - Words of the language, such as `continue`, can't be an id that rules use. So a button that says CONTINUE needs another id.
 
 ## The window and its keys

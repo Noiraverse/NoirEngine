@@ -1,0 +1,112 @@
+noir-scene 1
+# Beacon: carry the flame up through three towers and light the lamp at the top of each.
+# A and D or the arrow keys move, Space jumps, and Escape opens the menu.
+# Shows: a whole game, with a title menu, settings, levels, saving, a pause and an end.
+window title=Beacon
+view 320 180
+clear #12101c
+gravity 0 600
+bind left A Left PadLeft
+bind right D Right PadRight
+bind jump Space W Up PadA
+bind menu Escape PadStart
+
+[game]
+Levels
+Keep
+Fade seconds=0.3
+Time
+Screen
+Music sound=climb volume=0.5
+Volumes
+Game
+Saved
+Pages now=title
+
+[title]
+Page on=title
+Position x=160 y=36
+Text text="BEACON" size=4 color=#ffd166
+[record]
+Page on=title
+Position x=160 y=62
+Text text="" color=#8f86c4
+
+[start]
+Page on=title
+Button text="NEW GAME" w=110
+Anchor dy=-8
+Keep
+[resume]
+Page on="title pause"
+Button text="CONTINUE" w=110
+Anchor dy=10
+Keep
+[again]
+Page on=pause
+Button text="START LEVEL AGAIN" w=110
+Anchor dy=10
+Keep
+[settings]
+Page on="title pause"
+Button text="SETTINGS" w=110
+Anchor dy=28
+Keep
+[leave]
+Page on="title pause"
+Button text="QUIT" w=110
+Anchor dy=46
+Keep
+
+[music_label]
+Page on=settings
+Text text=MUSIC
+Anchor dy=-46
+Keep
+[music]
+Page on=settings
+Slider w=110
+Anchor dy=-34
+Keep
+[sound_label]
+Page on=settings
+Text text=SOUNDS
+Anchor dy=-20
+Keep
+[sound]
+Page on=settings
+Slider w=110
+Anchor dy=-8
+Keep
+[jump_key]
+Page on=settings
+Button text="JUMP: <key jump>" w=110
+Anchor dy=10
+Keep
+[full]
+Page on=settings
+Button text="FULL SCREEN" w=110
+Anchor dy=28
+Keep
+[back]
+Page on=settings
+Button text="BACK" w=110
+Anchor dy=46
+Keep
+
+[lives]
+Text text=""
+Counter value=3 label="LIVES "
+Anchor x=0 y=0
+Margin
+Keep
+[clock]
+Text text=""
+Anchor x=1 y=0
+Margin
+Keep
+[banner]
+Text text="" size=2
+Anchor y=0.3
+Timer seconds=1.5 on=false
+Keep

@@ -192,4 +192,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 40 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 41 small games and scenes.

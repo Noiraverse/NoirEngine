@@ -1,0 +1,168 @@
+component Game level=1 best=0 seconds=0 ended=false
+component Hero ground=0 safe=0
+component Slime
+component Ground
+component Lamp lit=false
+
+fn clock_text(seconds)
+  let rest = floor(seconds) % 60
+  if rest < 10
+    return f"{seconds // 60}:0{rest}"
+  return f"{seconds // 60}:{rest}"
+
+fn say(words)
+  show(banner, words)
+  banner.Timer.passed = 0
+  banner.Timer.on = true
+
+# Shows one page of the menu, or none of them for "play".
+fn open(page)
+  game.Pages.now = page
+  resume.off = page == "title" and game.level == 1
+  resume.Anchor.dy = 10
+  leave.text = "QUIT"
+  if page == "pause"
+    resume.Anchor.dy = -8
+    leave.text = "TO THE TITLE"
+  if page == "settings"
+    music.value = game.Volumes.music
+    sound.value = game.Volumes.sounds
+  game.Time.speed = 1
+  if page == "pause" or page == "settings"
+    game.Time.speed = 0
+
+fn go(level)
+  game.level = level
+  open("play")
+  game.Levels.next = f"levels/{level}.scene"
+
+fn to_title()
+  show(clock, "")
+  show(lives, "")
+  open("title")
+  game.Levels.next = "main.scene"
+
+fn menus()
+  if start.pressed
+    game.Game.seconds = 0
+    set(lives, 3)
+    go(1)
+  if resume.pressed
+    if game.Pages.now == "pause"
+      open("play")
+    else
+      set(lives, 3)
+      go(game.level)
+  if again.pressed
+    go(game.level)
+  if settings.pressed
+    open("settings")
+  if leave.pressed
+    if game.Pages.now == "pause"
+      to_title()
+    else
+      quit()
+  if game.Pages.now == "settings"
+    game.Volumes.music = music.value
+    game.Volumes.sounds = sound.value
+    if jump_key.pressed
+      change_key("jump")
+    if full.pressed
+      game.Screen.full = not game.Screen.full
+    if back.pressed or pressed("menu")
+      if game.Levels.now == "main.scene"
+        open("title")
+      else
+        open("pause")
+
+fn hurt(hero)
+  hero.safe = 60
+  play("explosion", 0.4)
+  if add(lives, -1) == 0
+    say("THE FLAME WENT OUT")
+    set(lives, 3)
+    game.Levels.next = game.Levels.now
+    return
+  hero.x = 25
+  hero.y = 155
+  hero.vx = 0
+  hero.vy = 0
+
+fn move(hero)
+  hero.vx = 0
+  if held("left")
+    hero.vx = -80
+  if held("right")
+    hero.vx = 80
+  hero.ground = max(hero.ground - 1, 0)
+  if hero.Touches.below
+    hero.ground = 6
+  if pressed("jump") and hero.ground > 0
+    hero.vy = -260
+    hero.ground = 0
+    play("jump", 0.3)
+  if hero.Touches.hit > 200
+    play("hit", 0.2)
+
+fn meet(hero, ground)
+  hero.safe = max(hero.safe - 1, 0)
+  for slime in all Slime
+    if tile(ground, slime.x + 7 * sign(slime.vx), slime.y + 8) != "#" or tile(ground, slime.x + 7 * sign(slime.vx), slime.y) == "#"
+      slime.vx = -slime.vx
+    if overlap(slime, hero) and hero.safe == 0
+      if hero.y < slime.y - 5
+        destroy(slime)
+        hero.vy = -180
+        play("hit", 0.5)
+      else
+        hurt(hero)
+        return
+  if touches_tile(hero, ground, "^") and hero.safe == 0
+    hurt(hero)
+
+fn finish(hero)
+  for lamp in all Lamp
+    if overlap(lamp, hero) and not lamp.lit
+      lamp.lit = true
+      lamp.Sprite.color = #ffd166
+      lamp.Light2d.radius = 160
+      play("coin", 0.6)
+      if game.level < 3
+        go(game.level + 1)
+      else
+        let first = game.best == 0
+        if first or game.Game.seconds < game.best
+          game.best = game.Game.seconds
+        game.level = 1
+        game.ended = true
+        to_title()
+
+on start
+  open("title")
+
+on tick
+  if banner.Timer.done
+    show(banner, "")
+  menus()
+  if game.Levels.now == "main.scene"
+    if game.Levels.began and game.best > 0
+      show(record, f"BEST TIME {clock_text(game.best)}")
+      if game.ended
+        say(f"THE BEACON BURNS. {clock_text(game.Game.seconds)}")
+        game.ended = false
+    return
+  if pressed("menu") and game.Pages.now == "play"
+    open("pause")
+    return
+  if game.Pages.now != "play"
+    return
+  if game.Levels.began
+    say(f"TOWER {game.level}")
+    set(lives, lives.Counter.value)
+  game.Game.seconds += dt
+  show(clock, clock_text(game.Game.seconds))
+  for hero in all Hero
+    move(hero)
+    for ground in all Ground
+      meet(hero, ground)
+    finish(hero)

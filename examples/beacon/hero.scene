@@ -1,0 +1,10 @@
+noir-scene 1
+[hero]
+Position
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Sprite w=8 h=10 color=#ffb347
+Light2d radius=70 color=#ffd9a0
+Touches
+Hero

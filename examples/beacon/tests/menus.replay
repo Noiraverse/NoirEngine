@@ -1,0 +1,43 @@
+noir-replay 1
+seed 0
+frames 4000
+goal game.Levels.now == "main.scene"
+goal game.Volumes.music == 0.9
+goal game.Screen.full
+goal game.Game.level == 1
+goal game.Pages.now == "title"
+goal resume.off
+goal game.Time.speed == 1
+click 5 settings
+input 10 ui_left
+input 11 ui_left:up
+click 20 full
+click 30 back
+wait game.Pages.now == "title"
+click 5 start
+wait game.Levels.now == "levels/1.scene"
+input 60 right
+input 70 menu
+input 71 menu:up
+input 75 right:up
+click 130 settings
+click 140 back
+click 150 resume
+input 160 right
+wait lives.Counter.value == 2
+input 1 right:up
+input 100 right
+wait lives.Counter.value == 1
+input 1 right:up
+input 80 menu
+input 81 menu:up
+click 90 again
+wait game.Levels.began
+input 100 right
+wait lives.Counter.value == 3
+input 1 right:up
+input 100 menu
+input 101 menu:up
+click 110 leave
+wait game.Levels.now == "main.scene"
+wait banner.Text.text == ""

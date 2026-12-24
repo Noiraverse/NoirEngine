@@ -1,0 +1,16 @@
+noir-scene 1
+view 320 180
+clear #12101c
+gravity 0 600
+[map]
+Position
+Tilemap file=2.txt tile=10 legend="##5b5470 ^#e05a5a" solid="#" things="s=slime.scene l=lamp.scene u=lift.scene"
+Body kind=fixed
+Ground
+[night]
+Lighting2d ambient=0.45
+[hero]
+Position x=25 y=155
+Prefab file=hero.scene
+[camera]
+Camera2d target=hero follow=0.2 left=0 top=0 right=640 bottom=180

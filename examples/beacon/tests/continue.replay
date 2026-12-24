@@ -1,0 +1,7 @@
+noir-replay 1
+seed 0
+frames 60
+saved game Game level=2 best=95 seconds=90
+goal game.Levels.now == "levels/2.scene"
+goal clock.Text.text == "1:30"
+click 5 resume
