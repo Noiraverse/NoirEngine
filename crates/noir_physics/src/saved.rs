@@ -18,7 +18,8 @@ use crate::arcade::{Counter, set_count};
 
 noir_core::scene_component! {
     /// Keeps the thing's own components from one run of the game to the next, and also the value
-    /// of its `Counter`, the cells of its `Board`, the text of its `Field` and its `Volumes`. The engine's other components start as the scene says.
+    /// of its `Counter`, the cells of its `Board`, the text of its `Field`, its `Volumes`
+    /// and its `Screen`. The engine's other components start as the scene says.
     #[derive(Copy)]
     pub struct Saved {}
 }
@@ -93,6 +94,7 @@ fn names(schema: Option<&Schema>, component: &str) -> Vec<&'static str> {
         (None, "Board") => vec!["cells", "cols"],
         (None, "Counter") => vec!["value"],
         (None, "Field") => vec!["text"],
+        (None, "Screen") => vec!["full"],
         (None, "Volumes") => vec!["all", "music", "sounds"],
         _ => vec![],
     }
@@ -116,6 +118,7 @@ fn state(world: &World, registry: &Registry, e: Entity) -> BTreeMap<String, Fiel
         ("Board", None),
         ("Counter", None),
         ("Field", None),
+        ("Screen", None),
         ("Volumes", None),
     ]) {
         let Some(component) = registry.by_name(name).filter(|c| c.has(world, e)) else {
@@ -220,7 +223,7 @@ pub fn check(world: &World, registry: &Registry) -> Result<(), String> {
             let name = world.get::<Name>(e);
             let name = name.map_or(String::new(), |n| format!("[{}]: ", n.0));
             return Err(format!(
-                "{name}`Saved` has nothing to save here. Give the thing a component of your own, a `Board`, a `Counter`, a `Field` or `Volumes`."
+                "{name}`Saved` has nothing to save here. Give the thing a component of your own, a `Board`, a `Counter`, a `Field`, `Volumes` or a `Screen`."
             ));
         }
     }

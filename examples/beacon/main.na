@@ -67,6 +67,8 @@ fn menus()
     game.Volumes.sounds = sound.value
     if jump_key.pressed
       change_key("jump")
+    if usual.pressed
+      usual_keys()
     if full.pressed
       game.Screen.full = not game.Screen.full
     if back.pressed or pressed("menu")

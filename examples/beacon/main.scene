@@ -83,15 +83,20 @@ Page on=settings
 Button text="JUMP: <key jump>" w=110
 Anchor dy=10
 Keep
+[usual]
+Page on=settings
+Button text="USUAL KEYS" w=110
+Anchor dy=28
+Keep
 [full]
 Page on=settings
 Button text="FULL SCREEN" w=110
-Anchor dy=28
+Anchor dy=46
 Keep
 [back]
 Page on=settings
 Button text="BACK" w=110
-Anchor dy=46
+Anchor dy=64
 Keep
 
 [lives]

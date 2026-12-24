@@ -87,7 +87,7 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "nearest:le:m", "round:n:n"]
     push(out, builtin(f))
-  for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t", "touches_tile:eet:b"]
+  for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t", "touches_tile:eet:b", "usual_keys::-"]
     push(out, builtin(f))
   for f in ["int:c:w", "length:L:w", "number:c:n", "text:c:t"]
     push(out, builtin(f))

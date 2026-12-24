@@ -172,7 +172,7 @@ spawn
 | `stop(banner, "GAME OVER")` | The game is over: shows that text and stops everything that moves. Things with a `Body`, a `Walker` and each `Timer` then stand still until `play_again()` is true or another level starts, and `Touches.thing` is empty. A `Timer` whose thing has an `Always` goes on |
 | `over()` | True from `stop` until `play_again()` is true or another level starts |
 | `play_again()` | Ask it in every frame after the end, as in `if over() and play_again()`. True once the player wants another round, which needs a thing with `Again` |
-| `quit()`, `change_key("jump")` | Ends the game, and makes the next key that the player presses the one for `jump`. [More about the window, keys and the mouse](noira-screen.md#the-window-and-its-keys) |
+| `quit()`, `change_key("jump")`, `usual_keys()` | Ends the game, makes the next key that the player presses the one for `jump`, and gives all actions their keys back. [More about the window, keys and the mouse](noira-screen.md#the-window-and-its-keys) |
 | `play("coin", 0.4)` | Plays a sound at that volume. `play("hit", 0.4, random(0.9, 1.1))` also gives it a pitch, so that no two hits sound the same: 1 is as recorded, 2 twice as fast and high, and 0.5 half |
 
 `pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `match` and `while` can't be names, because they may get a meaning later.

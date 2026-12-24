@@ -360,6 +360,8 @@ fn read_scene_tried(
                 .push((action.into(), keys.iter().map(|k| k.to_string()).collect()));
         }
     }
+    s.world
+        .insert_resource(noir_core::input::UsualKeys(s.binds.clone()));
     let saved = dir.join(BINDINGS_FILE);
     if let Ok(text) = std::fs::read(&saved) {
         // Nobody who double-clicked a game would see why it doesn't open.
@@ -1490,6 +1492,13 @@ impl<'a> Game<'a> {
                 json!(e)
             );
         }
+        if self
+            .world
+            .remove_resource::<noir_core::input::ResetKeys>()
+            .is_some()
+        {
+            self.usual_keys();
+        }
         self.pending.append(&mut self.release_next);
         if let Some(o) = &mut self.online {
             o.stepped(&self.world);
@@ -1653,6 +1662,23 @@ impl<'a> Game<'a> {
             .insert_resource(noir_core::input::Keys(binds.clone()));
         let file = path.parent().unwrap_or(Path::new(".")).join(BINDINGS_FILE);
         write_whole(&file, &noir_core::input::bindings_text(binds))
+    }
+
+    /// Gives every action the keys of the scene, and forgets what the player picked. A recording or
+    /// a test leaves the player's file alone.
+    fn usual_keys(&mut self) {
+        let Some(usual) = self.world.resource::<noir_core::input::UsualKeys>() else {
+            return;
+        };
+        let usual = usual.0.clone();
+        let Content::Scene { binds, path, .. } = &mut self.content else {
+            return;
+        };
+        binds.clone_from(&usual);
+        if self.saved_file.is_some() {
+            let _ = std::fs::remove_file(path.with_file_name(BINDINGS_FILE));
+        }
+        self.world.insert_resource(noir_core::input::Keys(usual));
     }
 
     /// Reloads the WAV files in `sounds/` into `mixer` when one was added
@@ -3052,10 +3078,10 @@ on tick
     fn rules_quit_change_keys_and_hold_the_mouse() {
         let dir = std::env::temp_dir().join(format!("noir-window-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let scene = "noir-scene 1\nbind jump Space Up PadA PadX\nbind away Q\nbind ask A\nbind menu Escape PadStart\n\
+        let scene = "noir-scene 1\nbind jump Space Up PadA PadX\nbind away Q\nbind ask A\nbind reset R\nbind menu Escape PadStart\n\
              [game]\nMouse turn=0.5\nScreen\n[cam]\nCamera3d\nFirstPerson\n\
              [help]\nPosition\nText text=\"<key jump>\"\n";
-        let rules = "on tick\n  if pressed(\"ask\")\n    change_key(\"jump\")\n  \
+        let rules = "on tick\n  if pressed(\"reset\")\n    usual_keys()\n  if pressed(\"ask\")\n    change_key(\"jump\")\n  \
              if pressed(\"away\")\n    quit()\n  if pressed(\"menu\")\n    \
              game.Mouse.hold = false\n    game.Screen.full = true\n";
         std::fs::write(dir.join("main.scene"), scene).unwrap();
@@ -3111,6 +3137,19 @@ on tick
                 .contains("doesn't hold the mouse")
         );
         assert!(!g.done());
+        // The scene's keys come back. Only a game that keeps things forgets the file, too.
+        let file = dir.join(BINDINGS_FILE);
+        for keeps in [false, true] {
+            g.saved_file = keeps.then(|| dir.join(SAVED_FILE));
+            g.rebind("jump", &["K"]).unwrap();
+            assert_eq!(shown(&g), "K");
+            g.key(KeyCode::KeyR, true);
+            g.key(KeyCode::KeyR, false);
+            g.step();
+            assert_eq!(shown(&g), "SPACE");
+            assert_eq!(g.content.bound("PadX"), ["jump"]);
+            assert_eq!(file.exists(), !keeps);
+        }
         g.key(KeyCode::KeyQ, true);
         g.step();
         assert!(g.done());

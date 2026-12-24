@@ -1117,6 +1117,8 @@ impl Library {
             // `quit()` and `change_key("jump")` come the same way.
             if sound == ":quit" {
                 world.insert_resource(noir_core::input::Quit);
+            } else if sound == ":keys" {
+                world.insert_resource(noir_core::input::ResetKeys);
             } else if let Some(action) = sound.strip_prefix(":key ") {
                 world.insert_resource(noir_core::input::Rebind(action.into()));
             } else {

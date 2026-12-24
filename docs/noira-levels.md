@@ -60,7 +60,7 @@ on tick
     set(best, score.Counter.value)
 ```
 
-- It keeps every field of the components that you declared, the number in a `Counter`, the cells of a `Board`, and `Volumes`. Everything else, such as `Position`, starts as the scene says. A field that refers to a thing isn't kept.
+- It keeps every field of the components that you declared, the number in a `Counter`, the cells of a `Board`, `Volumes`, and whether a `Screen` is full. Everything else, such as `Position`, starts as the scene says. A field that refers to a thing isn't kept.
 - What was saved is there right from the start, also in `on start`. In a level that comes later, it's there from the first `on tick`. There's nothing to call: each change is saved by itself.
 - To start afresh, set the fields back in your rules.
 - The thing needs an id, such as `[best]`, because that's how it's found again.

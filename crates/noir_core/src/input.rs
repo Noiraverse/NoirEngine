@@ -114,6 +114,15 @@ pub struct Quit;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Keys(pub Bindings);
 
+/// The keys that each action has in the scene, whatever the player picked since.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsualKeys(pub Bindings);
+
+/// Insert as a resource to give every action the keys of the scene again. The runner then removes
+/// it, and what the player had picked is forgotten.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResetKeys;
+
 /// How a text names the key of an action: `<key jump>`.
 const KEY: &str = "<key ";
 

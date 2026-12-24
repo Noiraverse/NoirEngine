@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.319
+
+- `usual_keys()` in rules gives every action the keys of the scene again. The settings of `beacon` offer it, because a key that was picked for jumping was gone from walking for good.
+- A `Saved` beside a `Screen` remembers the full screen for the next start.
+
 ## v0.0.318
 
 - A damaged `bindings.txt` doesn't stop a game from starting any more. The lines that can't be read are left out, and those actions have the scene's keys. The file is written as safely as `saved.txt` now.

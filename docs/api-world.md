@@ -91,7 +91,7 @@ Every frame still runs, with your systems in it, but less time passes in each. A
 
 ## Kept between runs
 
-A `Saved` on an entity keeps its game's own components for the next run, and also a `Counter`'s value and `Volumes`. Only entities with a scene id can have it. The first frame that an entity is there, before your systems run, it gets what was saved, and what it has at the end of each frame is noted.
+A `Saved` on an entity keeps its game's own components for the next run, and also a `Counter`'s value, `Volumes` and `Screen`. Only entities with a scene id can have it. The first frame that an entity is there, before your systems run, it gets what was saved, and what it has at the end of each frame is noted.
 
 `noir run` writes it to `saved.txt` beside the scene within a second of a change, and at the end. `--saved FILE` names another file. Headless runs keep nothing without it, and online games never do, because the two computers would differ. A recording has a `saved` line for each component that was kept before it began. The web player uses the browser's storage and the Android player the app's folder. In a test, insert `noir_physics::saved::Store::read(lines)?` as a resource before the first frame.
 

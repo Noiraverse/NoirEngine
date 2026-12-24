@@ -12,6 +12,7 @@ click 5 settings
 input 10 ui_left
 input 11 ui_left:up
 click 20 full
+click 25 usual
 click 30 back
 wait game.Pages.now == "title"
 click 5 start
