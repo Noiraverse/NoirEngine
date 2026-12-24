@@ -563,6 +563,32 @@ fn pick_living(w: World, line: int, col: int, list: [int]) -> int
       left -= 1
   return 0
 
+# What is closest to a thing, or 0 when nothing is within `most`. The thing itself doesn't count. Of two that are as close,
+# it's the one that a loop visits first. `part` is the component with the places in `x`, `y` and, when `deep`, `z`.
+fn nearest_of(w: World, line: int, col: int, list: [int], thing: int, part: int, most: number, x: [number], y: [number], z: [number], deep: bool) -> int
+  let from = row_of(w, line, col, thing, part)
+  let best = 0
+  let least = most
+  for other in list
+    if other != thing and is_here(w, other)
+      let row = slot_in(w, other)
+      if w.has[part][trusted(row)]
+        let far = 0.0
+        if deep
+          far = hypotenuse3(x[row] - x[from], y[row] - y[from], z[row] - z[from])
+        else
+          far = hypotenuse(x[row] - x[from], y[row] - y[from])
+        if far < least or far == least and best == 0
+          best = other
+          least = far
+  return best
+
+fn nearest_any(w: World, line: int, col: int, kind: int, thing: int, part: int, most: number, x: [number], y: [number], z: [number], deep: bool) -> int
+  let list = all_things(w, kind)
+  let out = nearest_of(w, line, col, list, thing, part, most, x, y, z, deep)
+  done(w, list)
+  return out
+
 fn count_living(w: World, list: [int]) -> number
   let count = 0
   for thing in list

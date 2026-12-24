@@ -1,0 +1,48 @@
+noir-scene 1
+# Towers: slimes walk along the road to your house. Click on the grass to build a tower for 10 coins.
+# A tower shoots at the slime that is nearest to it. Hold out against all 40 of them.
+# The mouse builds, Space starts again.
+# Shows: `nearest` in rules, and things that find their way through a map.
+window title=Towers
+view 320 180
+clear #14100e
+bind build MouseLeft
+bind fire Space Enter
+
+[map]
+Position y=20
+Tilemap file=map.txt tile=20 legend="##3f7a52 .#a98c5f T#5b5470" solid="#T"
+Pointer
+
+[house]
+Position x=310 y=150
+Sprite w=16 h=16 color=#e8c170
+
+[mark]
+Position x=-20 y=-20
+Sprite w=20 h=20 color=#ffffff30
+Layer order=1
+
+[game]
+Game
+
+[coins]
+Position x=50 y=10
+Text text="COINS 30"
+Counter value=30 label="COINS "
+
+[lives]
+Position x=270 y=10
+Text text="LIVES 5"
+Counter value=5 label="LIVES "
+
+[banner]
+Position x=160 y=10
+Text text="CLICK ON THE GRASS"
+Layer order=2
+
+[again]
+Position x=160 y=170
+Text text=""
+Again text="PRESS SPACE"
+Layer order=2

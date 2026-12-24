@@ -2550,6 +2550,39 @@ mod tests {
     }
 
     #[test]
+    fn rules_find_what_is_nearest() {
+        for (part, far) in [("Position", 5), ("Transform", 13)] {
+            let z = if part == "Transform" { "z=12" } else { "" };
+            // The second and third are as close, and the last has no place in that world.
+            let scene = format!(
+                "[a]\n{part} x=1 y=1\nRock\n[b]\n{part} x=5 y=4 {z}\nRock\n[c]\n{part} x=-3 y=4 {z}\nRock\n\
+                 [d]\n{part} x=1 y=90\nRock\n[seen]\nSeen\n"
+            );
+            let rules = format!(
+                "component Rock\ncomponent Seen one=false two=false three=false four=false five=false\n\n\
+                 on tick\n  let rocks = all Rock\n  seen.one = nearest(all Rock, a) == b\n  \
+                 seen.two = not nearest(all Rock, a, {far} - 0.1) and nearest(rocks, a, {far}) == b\n  \
+                 destroy(b)\n  let left = nearest(rocks, a)\n  if left\n    seen.three = left == c\n  \
+                 clear(all Rock)\n  spawn\n    {part} x=1\n    Rock\n  seen.four = not nearest(rocks, seen_from())\n  \
+                 seen.five = not nearest([seen_from()], seen_from())\n\nfn seen_from()\n  return pick(all Rock)\n"
+            );
+            let (dir, mut g) = noira(&format!("nearest-{part}"), &scene, &rules);
+            assert!(g.step(), "{:?}", noir_rules::error(&g.world));
+            let e = noir_core::scene::find(&g.world, "seen").unwrap();
+            let place = g.world.declared_place("Seen").unwrap();
+            for field in 0..5 {
+                let is = g.world.declared_value(place, e, field).unwrap();
+                assert_eq!(
+                    is,
+                    noir_core::fields::FieldData::Bool(true),
+                    "{part} {field}"
+                );
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn rules_read_and_change_tiles_and_boards() {
         let scene = "gravity 0 600\n[map]\nPosition x=10\nTilemap file=m.txt tile=10 solid=\"#o\" things=\"o=coin.scene\"\n\
              Body kind=fixed\n[ball]\nPosition x=35 y=5\nBody fixed_rotation=true\nCollider w=8 h=8\n\

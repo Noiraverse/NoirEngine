@@ -1,0 +1,98 @@
+# How many slimes came, and when the next one does.
+component Game came=0 wait=120
+component Tower rest=0
+component Slime hp=2
+component Shot left=30
+
+on tick
+  if over()
+    if play_again()
+      start_over()
+    return
+  build()
+  send_slimes()
+
+  for tower in all Tower
+    tower.rest -= 1
+    # Only what is within 55 units counts, and it may be nothing.
+    let slime = nearest(all Slime, tower, 55)
+    if slime and tower.rest <= 0
+      tower.rest = 40
+      let far = distance(tower, slime)
+      play("blip", 0.1)
+      spawn
+        Position x=tower.x y=tower.y
+        Velocity x=(slime.x - tower.x) / far * 200 y=(slime.y - tower.y) / far * 200
+        Sprite w=3 h=3 color=#ffe9a8
+        Layer order=1
+        Shot
+
+  for shot in all Shot
+    shot.left -= 1
+    if shot.left == 0
+      destroy(shot)
+
+  for slime in all Slime
+    for shot in all Shot touching slime
+      destroy(shot)
+      slime.hp -= 1
+      slime.w -= 1
+      slime.h -= 1
+    if slime.hp <= 0
+      play("hit", 0.2)
+      add(coins, 2)
+      destroy(slime)
+    else if overlap(slime, house)
+      play("explosion", 0.3)
+      destroy(slime)
+      if add(lives, -1) == 0
+        stop(banner, "THE HOUSE IS LOST")
+        return
+
+  if game.came == 40 and count(all Slime) == 0
+    play("coin", 0.4)
+    stop(banner, "THE HOUSE IS SAFE")
+
+# Shows where the mouse is, and puts a tower there.
+fn build()
+  let x = map.Pointer.x // 20 * 20 + 10
+  let y = map.Pointer.y // 20 * 20 + 10
+  let free = map.Pointer.seen and tile(map, x, y) == "#"
+  mark.x = -20
+  if free
+    mark.x = x
+    mark.y = y
+  if free and pressed("build") and coins.Counter.value >= 10
+    add(coins, -10)
+    set_tile(map, x, y, "T")
+    play("tone", 0.2)
+    show(banner, "")
+    spawn
+      Position x=x y=y
+      Sprite w=8 h=8 color=#c9b8ff
+      Tower
+
+fn send_slimes()
+  game.wait -= 1
+  if game.wait > 0 or game.came == 40
+    return
+  game.wait = 70 - game.came
+  game.came += 1
+  let hp = 2 + game.came // 8
+  spawn
+    Position x=10 y=50
+    Sprite w=5 + hp h=5 + hp color=#8fd16b
+    Seek target="house" speed=30
+    Slime hp=hp
+
+fn start_over()
+  for tower in all Tower
+    set_tile(map, tower.x, tower.y, "#")
+  clear(all Tower)
+  clear(all Slime)
+  clear(all Shot)
+  game.came = 0
+  game.wait = 120
+  set(coins, 30)
+  set(lives, 5)
+  show(banner, "CLICK ON THE GRASS")

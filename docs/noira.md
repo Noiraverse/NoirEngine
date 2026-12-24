@@ -149,6 +149,7 @@ spawn
 | `lerp(a, b, t)` | From `a` at `t` 0 to `b` at `t` 1 |
 | `sin(n)`, `cos(n)`, `atan2(y, x)` | Angles are in radians |
 | `distance(a, b)` | How far apart two things are |
+| `nearest(all Enemy, hero)`, `nearest(all Enemy, hero, 80)` | The one that is closest to a thing, in 2D and 3D, or nothing. With a number, only what is within that distance counts. The thing itself never does. Ask before you use it: `let enemy = nearest(all Enemy, hero)` and then `if enemy` |
 | `overlap(a, b)` | Whether the boxes of two things touch |
 | `touches(a, b)` | Whether two things with a `Body` touch, in 2D and 3D. [More about it](noira-touch.md#what-touches-what) |
 | `tile(map, x, y)`, `set_tile(map, x, y, "#")` | The letter that a `Tilemap` has at a place, and another one for it. [More about tiles](noira-grids.md) |
@@ -189,4 +190,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 35 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 36 small games and scenes.

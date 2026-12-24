@@ -74,7 +74,8 @@ fn mark_engine(components: [Component])
       if is_type(field.type, "whole")
         field.type = GameType(kind="whole", name="engine")
 
-# `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
+# `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value,
+# `m` one of those that may be missing, `-` nothing.
 # `L` list of anything, `c` int or number, `w` a number that is an int in a function with types.
 fn game_builtins() -> [Builtin]
   let out: [Builtin] = []
@@ -84,7 +85,7 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))
-  for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "round:n:n"]
+  for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "nearest:le:m", "round:n:n"]
     push(out, builtin(f))
   for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t"]
     push(out, builtin(f))
@@ -1329,6 +1330,9 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
   # Only this one takes a value more if there is one: the pitch.
   if built_in and e.name == "play" and length(e.args) == 3
     push(types, plain_type("number"))
+  # And this one how far away it may be.
+  if built_in and e.name == "nearest" and length(e.args) == 3
+    push(types, plain_type("number"))
   if length(types) != length(e.args)
     let s = "s"
     if length(types) == 1
@@ -1336,6 +1340,8 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
     let takes = "`" + e.name + "` takes " + text(length(types)) + " value" + s
     if built_in and e.name == "play" and length(e.args) > 3
       takes += ", or 3 with a pitch"
+    if built_in and e.name == "nearest"
+      takes += ", or 3 with how far away it may be"
     return bad_expr(c, e, takes + ", but this gives it " + text(length(e.args)) + ".")
   for i in 0..length(types)
     let got = check_game_arg(c, e, e.args[i], types[i], built_in, f, i)
@@ -1353,12 +1359,16 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
       gives = type_in(list)
+    if built_in and built_in.gives == "m" and list.kind == "list"
+      gives = as_kind(type_in(list), "maybe")
   if c.typed and f and not f.ints
     push(c.handed, Handed(from=c.caller, to=f.name, at=-1, type=gives))
   if built_in and e.name == "touches" and not is_engines(c, "Body")
     return bad_expr(c, e, "`touches` needs an engine with a `Body`. `overlap` compares the boxes of two things.")
   if built_in and e.name == "distance"
     check_distance(c, e)
+  if built_in and e.name == "nearest"
+    check_nearest(c, e)
   if f
     for thing in slice(f.moves, 0, length(f.moves))
       check_moved(c, e.line, e.col, thing)
@@ -1416,6 +1426,35 @@ fn check_distance(c: GameChecker, e: Expr)
     push(steps, Expr(line=e.line, col=e.col, kind="-", args=sides))
   e.args = steps
   e.name = "far apart"
+
+# `nearest` goes by one kind of place for everything, which its new name says. No function of a game can have that name.
+fn check_nearest(c: GameChecker, e: Expr)
+  let list = known(c, game_type(c, e.args[0]))
+  let from = known(c, game_type(c, e.args[1]))
+  let part = ""
+  let first = ""
+  for thing in [from, known(c, type_in(list))]
+    # What a function is given can be of any kind, so it goes by the other one.
+    if thing.what == "any"
+      continue
+    for shape in shapes_of(c, thing)
+      let has = ""
+      if is_in(shape.parts, "Position")
+        has = "Position"
+      else if is_in(shape.parts, "Transform")
+        has = "Transform"
+      else
+        bad_expr(c, e, "`nearest` needs a place, and " + shape.where + " has no `Position` and no `Transform`.")
+        return
+      if part == ""
+        part = has
+        first = shape.where
+      else if has != part
+        bad_expr(c, e, "`nearest` can't mix 2D and 3D: " + first + " has a `" + part + "`, and " + shape.where + " a `" + has + "`.")
+        return
+  if part == ""
+    part = "Position"
+  e.name = "nearest " + part
 
 fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: GameType, built_in: Builtin?, f: Signature?, at: int) -> GameType
   let got = game_value(c, arg)

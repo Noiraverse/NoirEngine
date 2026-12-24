@@ -246,7 +246,7 @@ fn describe(p: Planner, e: Expr) -> Which
     if known
       return known
     return Which(what="scene", name=e.name)
-  if e.kind == "call" and e.name == "pick" and not rule_named(writer(p), "pick") and e.args[0].kind == "all"
+  if e.kind == "call" and is_in(["pick", "nearest Position", "nearest Transform"], e.name) and not rule_named(writer(p), e.name) and e.args[0].kind == "all"
     return Which(what="has", name=e.args[0].name)
   return Which()
 
@@ -454,6 +454,17 @@ fn see_call(p: Planner, f: Facts, e: Expr)
       destroy_one(p, f, found)
   else if name == "destroy"
     destroy_one(p, f, first)
+  else if name == "nearest Position" or name == "nearest Transform"
+    let found = Which()
+    if e.args[0].kind == "all"
+      found = Which(what="has", name=e.args[0].name)
+    let part = slice(name, 8, length(name))
+    note_use(f, found, "here", false, "")
+    for field in ["x", "y", "z"]
+      if part == "Transform" or field != "z"
+        note_use(f, found, part + "." + field, false, "")
+        use_field(p, f, describe(p, e.args[1]), part, field, false, "")
+    f.stops = true
   else if name == "distance"
     for arg in e.args
       for field in ["x", "y"]

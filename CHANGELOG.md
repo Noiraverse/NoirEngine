@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.300
+
+- `nearest(all Enemy, hero)` gives rules the thing that is closest, or nothing. `nearest(all Enemy, hero, 80)` only looks that far. It works in 2D and 3D.
+- A new sample game, `examples/towers`: build towers along a road, and each shoots at the nearest slime.
+
 ## v0.0.299
 
 - Rules can ask for the tile at a place with `tile(map, x, y)`, and change it with `set_tile(map, x, y, "#")`. What is drawn and what is solid follows.

@@ -1725,7 +1725,7 @@ fn kind_of_value(w: GameWriter, e: Expr) -> GameType
     let f = rule_named(w, e.name)
     if f and f.gives
       return f.gives
-    if e.name == "pick"
+    if e.name == "pick" or e.name == "nearest Position" or e.name == "nearest Transform"
       return item_type(game_kind(w, e.args[0]))
     if e.name == "int"
       return plain_type("whole")
@@ -1958,6 +1958,8 @@ fn call_code(w: GameWriter, e: Expr) -> text
     if name == "pick"
       return helper(w, "pick", type) + place + values_code(w, e) + ")"
     return length_code(w, list)
+  if name == "nearest Position" or name == "nearest Transform"
+    return nearest_code(w, e, slice(name, 8, length(name)))
   if name == "length"
     return length_code(w, e.args[0])
   if name == "text" and length(e.args) == 2
@@ -2084,6 +2086,24 @@ fn call_code(w: GameWriter, e: Expr) -> text
   else if is_in(["atan2", "lerp", "round", "sign"], name)
     called = name + "_of"
   return called + "(" + slice(rest, 2, length(rest))
+
+fn nearest_code(w: GameWriter, e: Expr, part: text) -> text
+  let index = component_index(w, part)
+  let out = "nearest_of(w, " + place_code(e) + ", "
+  if e.args[0].kind == "all"
+    out = "nearest_any(w, " + place_code(e) + ", " + text(component_index(w, e.args[0].name)) + ", "
+  else
+    out += code(w, e.args[0]) + ", "
+  out += code(w, e.args[1]) + ", " + text(index) + ", "
+  if length(e.args) == 3
+    out += code_as(w, e.args[2], plain_type("number"))
+  else
+    out += "1.0 / 0.0"
+  if part == "Position"
+    return out + ", w.x, w.y, w.x, false)"
+  for axis in ["x", "y", "z"]
+    out += ", g." + column_code(w, index, axis)
+  return out + ", true)"
 
 # A value as it is shown in a text.
 fn text_code(w: GameWriter, e: Expr) -> text
