@@ -31,7 +31,7 @@ NoirEngine wins on memory, start time and export size. It loses on build times, 
 
 - **Sprites.** NoirEngine was made faster with this very test. It held about 79,000 sprites before that, level with Bevy's 81,000, and 313,125 after. Nobody tuned the other engines for it, and four of them ran it once. Each also has a faster way than the one its users usually take, such as Entities in Unity, and those weren't tried. The test also looks at the 95th percentile of the frame times, so it says nothing about single slow frames.
 - **Physics.** Every engine ran with its default settings. A physics engine that takes fewer or looser steps is faster and lets stacks sink further, and Bevy's stacks sink less than half as far as NoirEngine's. Compare the speed and [how firm the stacks are](#physics-checks) together.
-- **Age.** NoirEngine's numbers are from v0.0.99 and v0.0.107. An export has grown since then: on Linux a small game has 23 MB in v0.0.265, or 19 MB when it's made with a `noir` from a release. It hasn't been measured on Windows again.
+- **Age.** NoirEngine's numbers are from v0.0.99 and v0.0.107. An export has grown since then: on Linux a small game has 23 MB in v0.0.265, or 19 MB when it's made with a `noir` from a release. On Windows the `noir` of a release has 20.3 MB, and an export is about as large.
 
 ## Charts
 
@@ -122,6 +122,7 @@ Box2D 3.2 is the fastest physics here, and as firm as NoirEngine's. NoirEngine i
 - **Export.** Size of the folder a player needs, without debug symbols. NoirEngine's is Breakout. Godot's export took 5.0 to 6.5 s. Unity's time is the whole batch-mode run, editor start included (the build alone took 38 s).
 - **Builds.** A cold build starts from an empty build folder with dependencies already downloaded: `cargo build --release` for the Rust engines, the C++ editor target for Unreal, and the C# scripts for Unity. "One-line change" is an edit to one game source file.
 - **Install size.** The editor, or for the Rust engines the Rust toolchain plus crate sources. The toolchain is the stable Windows one as rustup installs it by default, without extra targets (1,404 MB). Each Rust engine adds the unpacked sources and downloaded `.crate` files of every crate its test project's Cargo.lock names, measured on 2026-12-22: NoirEngine 485.0 + 64.7 MB, Bevy 0.20 770.7 + 103.3 MB, Fyrox 1.0 651.6 + 88.8 MB. NoirEngine's own repository adds 2.2 MB. Unity's includes Windows and Web build support; Godot's includes export templates.
+- **Godot's own benchmarks.** [bench/godot](../bench/godot) plays 17 of them in both engines. Its numbers aren't here yet.
 - The test projects for the other engines aren't in this repo yet, so these results can't be reproduced from it alone.
 
 ## Feature parity

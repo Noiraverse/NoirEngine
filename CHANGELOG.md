@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.272
+
+- `bench/godot` plays 17 of Godot's own benchmarks in Godot and in NoirEngine, in turns, and says what isn't the same and which ones can't be compared.
+- `NOIR_BENCH_SIZE=1920x1080` sets the size of the window for a benchmark, and its numbers have the mean too.
+
 ## v0.0.271
 
 - Characters that ride against a wall stop there. The platform pressed them up to 1.3 pixels into each other and threw them back.

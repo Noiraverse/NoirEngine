@@ -170,7 +170,7 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         };
         println!(
             "{}",
-            serde_json::json!({"event": "frame_stats", "frames": ms.len(), "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99),
+            serde_json::json!({"event": "frame_stats", "frames": ms.len(), "mean_ms": ms.iter().sum::<f64>() / ms.len().max(1) as f64, "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99),
                 "slowest_ms": at(1.0), "seconds": ms.iter().sum::<f64>() / 1000.0,
                 "split_ms": app.split.map(|d| d.as_secs_f64() * 1000.0 / (gaps.len() + 60) as f64)})
         );
@@ -179,6 +179,16 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         Some(e) => Err(e),
         None => Ok(app.game.into_session()),
     }
+}
+
+/// The window's size in pixels for a benchmark that asks for one.
+fn bench_size() -> Option<winit::dpi::PhysicalSize<u32>> {
+    let size = std::env::var("NOIR_BENCH_SIZE").ok()?;
+    let (w, h) = size.split_once('x')?;
+    Some(winit::dpi::PhysicalSize::new(
+        w.parse().ok()?,
+        h.parse().ok()?,
+    ))
 }
 
 impl App<'_> {
@@ -401,11 +411,12 @@ impl App<'_> {
         let attrs = Window::default_attributes()
             .with_title(&set.title)
             .with_window_icon(icon())
-            // Benchmark runs use the same 640x360 window as the other engines' tests.
-            .with_inner_size(if self.gaps.is_some() {
-                LogicalSize::new(640, 360)
-            } else {
-                LogicalSize::new(set.size[0], set.size[1])
+            // Benchmark runs use the same 640x360 window as the other engines' tests, or the pixels
+            // in `NOIR_BENCH_SIZE`, such as 1920x1080.
+            .with_inner_size(match self.gaps.is_some().then(bench_size) {
+                Some(Some(size)) => winit::dpi::Size::Physical(size),
+                Some(None) => LogicalSize::new(640, 360).into(),
+                None => LogicalSize::new(set.size[0], set.size[1]).into(),
             })
             .with_fullscreen(set.fullscreen.then_some(Fullscreen::Borderless(None)));
         let window = Arc::new(
