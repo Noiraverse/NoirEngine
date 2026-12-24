@@ -99,7 +99,9 @@ impl Instances {
             data[*i as usize] = *instance;
             uses[*i as usize] = *how;
         }
-        let which = new.iter().map(|(i, ..)| *i).collect();
+        // The renderer joins neighbors, and those of one mesh lie elsewhere than in the scene.
+        let mut which: Vec<u32> = new.iter().map(|(i, ..)| *i).collect();
+        which.sort_unstable();
         self.before = Some((id, std::sync::Arc::new(which)));
     }
 

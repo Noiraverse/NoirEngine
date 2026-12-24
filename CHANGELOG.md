@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.283
+
+- **Fixes v0.0.282.** Moving 3D things could stand still on the screen, or the game could end with an error, when things of different shapes moved at the same time. The game itself went on correctly behind the old picture. v0.0.281 and older don't have this.
+- A new test draws 40 frames in a row, as a window does, and compares each with the same frame drawn alone. It does so in six scenes, where things move, come and go, are animated or cast shadows.
+
 ## v0.0.282
 
 - 3D scenes with many still things stay fast when something is animated or has an `Lod`. Before, one animated model made the engine look at all of them again in every frame. With 100,000 cubes, that part of a frame takes 1.8 ms instead of 5.7, and 1.1 ms instead of 3.0 when nothing moves.
