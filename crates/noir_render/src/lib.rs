@@ -26,6 +26,7 @@ mod gltf_mesh;
 mod mesh;
 mod post;
 mod quads;
+mod shadow2d;
 mod sky;
 pub mod ttf;
 pub use mesh::{Frame3d, GpuLight, Instances, MAX_LIGHTS, MeshInstance, MeshSource, MeshUse, Pose};
@@ -193,6 +194,9 @@ pub struct Lights2d {
     pub ambient: f32,
     /// Position, radius and linear color times intensity, at most [`MAX_LIGHTS_2D`].
     pub lights: Vec<([f32; 2], f32, [f32; 3])>,
+    /// What stops each light, `shadow2d::STEPS` directions for each. Empty when nothing casts a
+    /// shadow.
+    pub shadows: Vec<[f32; 4]>,
 }
 
 /// The sprite pass's uniforms.
@@ -202,7 +206,7 @@ struct Globals2d {
     clip: [f32; 4],
     /// x: ambient, y: light count, z: 1 when lighting is on.
     ambient: [f32; 4],
-    /// Per light: x, y, radius, then linear color.
+    /// Per light: x, y, radius, 1 with shadows, then linear color.
     lights: [[f32; 8]; MAX_LIGHTS_2D],
 }
 
@@ -647,7 +651,7 @@ pub fn scene_frame_fit(
         images,
         glyphs,
         scene3d: scene3d(world, view, aspect, dir),
-        lights2d: lights2d(world, camera.center),
+        lights2d: lights2d(world, camera.center, camera.view_size),
     }
 }
 
@@ -1390,33 +1394,42 @@ fn shadow_cascades(
 
 /// One sprite per drawn tile of every tilemap, skipping tiles outside the view.
 /// The scene's 2D lights, nearest to `center` first, if it has any.
-fn lights2d(world: &World, center: [f32; 2]) -> Option<Lights2d> {
-    let mut lights: Vec<([f32; 2], f32, [f32; 3])> = world
+fn lights2d(world: &World, center: [f32; 2], view: [f32; 2]) -> Option<Lights2d> {
+    let mut lights: Vec<_> = world
         .query::<noir_core::components::Light2d>()
         .into_iter()
         .filter_map(|(e, l)| {
             let p = world.get::<Position>(e)?;
             let c = linear(l.color);
-            Some((
-                [p.x, p.y],
-                l.radius,
-                [c[0], c[1], c[2]].map(|v| v * l.intensity),
-            ))
+            let color = [c[0], c[1], c[2]].map(|v| v * l.intensity);
+            Some((([p.x, p.y], l.radius, color), l.shadows))
         })
         .collect();
     if lights.is_empty() {
         return None;
     }
-    let d =
-        |l: &([f32; 2], f32, [f32; 3])| (l.0[0] - center[0]).powi(2) + (l.0[1] - center[1]).powi(2);
-    lights.sort_by(|a, b| d(a).total_cmp(&d(b)));
+    let d = |at: [f32; 2]| (at[0] - center[0]).powi(2) + (at[1] - center[1]).powi(2);
+    lights.sort_by(|(a, _), (b, _)| d(a.0).total_cmp(&d(b.0)));
     lights.truncate(MAX_LIGHTS_2D);
     let ambient = world
         .query::<noir_core::components::Lighting2d>()
         .into_iter()
         .next()
         .map_or(0.15, |(_, l)| l.ambient);
-    Some(Lights2d { ambient, lights })
+    let mut shadows = Vec::new();
+    if let Some(mut casters) = shadow2d::Casters::of(world) {
+        for ((at, radius, _), on) in &lights {
+            // One that can't be seen needs no shadows either.
+            let seen = (0..2).all(|k| (at[k] - center[k]).abs() < view[k] * 0.501 + radius);
+            casters.look(*at, if *on && seen { *radius } else { 0.0 }, &mut shadows);
+        }
+    }
+    let lights = lights.into_iter().map(|(l, _)| l).collect();
+    Some(Lights2d {
+        ambient,
+        lights,
+        shadows,
+    })
 }
 
 /// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
@@ -1719,6 +1732,8 @@ pub struct Renderer {
     quads: quads::QuadPass,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
+    /// A row for each 2D light, with what stops it in each direction.
+    shadows: wgpu::Texture,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     white: wgpu::BindGroup,
@@ -1978,16 +1993,28 @@ impl Renderer {
         });
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("camera"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite texture"),
@@ -2038,13 +2065,35 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let shadows = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("2D shadows"),
+            size: wgpu::Extent3d {
+                width: shadow2d::STEPS as u32,
+                height: MAX_LIGHTS_2D as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shadow_view = shadows.create_view(&Default::default());
         let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("camera"),
             layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+            ],
         });
         // Nearest filtering keeps pixel art crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -2065,6 +2114,7 @@ impl Renderer {
             quads,
             camera_buffer,
             camera_group,
+            shadows,
             white: texture_group(device, queue, &texture_layout, &sampler, 1, 1, &[255; 4]),
             font,
             texture_layout,
@@ -2122,7 +2172,25 @@ impl Renderer {
             let n = l.lights.len().min(MAX_LIGHTS_2D);
             g.ambient = [l.ambient, n as f32, 1.0, 0.0];
             for (slot, (at, r, c)) in g.lights.iter_mut().zip(&l.lights) {
-                *slot = [at[0], at[1], *r, 0.0, c[0], c[1], c[2], 0.0];
+                let shaded = f32::from(u8::from(!l.shadows.is_empty()));
+                *slot = [at[0], at[1], *r, shaded, c[0], c[1], c[2], 0.0];
+            }
+            let rows = l.shadows.len() / shadow2d::STEPS;
+            if rows > 0 {
+                queue.write_texture(
+                    self.shadows.as_image_copy(),
+                    bytemuck::cast_slice(&l.shadows),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(shadow2d::STEPS as u32 * 16),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width: shadow2d::STEPS as u32,
+                        height: rows as u32,
+                        depth_or_array_layers: 1,
+                    },
+                );
             }
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));

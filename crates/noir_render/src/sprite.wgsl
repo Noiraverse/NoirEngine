@@ -1,7 +1,7 @@
 // Instanced 2D sprites: one quad per instance, drawn as a 4-vertex triangle strip.
 
 struct Light {
-    // x, y, radius.
+    // x, y, radius, and 1 when things cast shadows in it.
     at: vec4<f32>,
     // Linear color times intensity.
     color: vec4<f32>,
@@ -17,6 +17,9 @@ struct Camera {
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+// For each light, a row of directions. For each of them: where the light meets something, where it
+// would come out behind it, how far it gets into it, and the number of the side it hits.
+@group(0) @binding(1) var shadows: texture_2d<f32>;
 @group(1) @binding(0) var sprite_texture: texture_2d<f32>;
 @group(1) @binding(1) var sprite_sampler: sampler;
 
@@ -92,6 +95,30 @@ fn place(vertex: u32, inst: Instance) -> VertexOut {
     return out;
 }
 
+// How much of a light still gets as far as `d`, when it meets `hit`.
+fn beyond(hit: vec4<f32>, d: f32) -> f32 {
+    if (d >= hit.y) {
+        return 0.0;
+    }
+    return clamp(1.0 - (d - hit.x) / hit.z, 0.0, 1.0);
+}
+
+// How much of light `i` gets to a place `to` away from it.
+fn reaches(i: u32, to: vec2<f32>, d: f32) -> f32 {
+    let steps = 1024u;
+    let turn = (atan2(to.y, to.x) / 6.28318531 + 0.5) * f32(steps) - 0.5;
+    let first = floor(turn);
+    let a = textureLoad(shadows, vec2<u32>(u32(first + f32(steps)) % steps, i), 0);
+    let b = textureLoad(shadows, vec2<u32>(u32(first + f32(steps) + 1.0) % steps, i), 0);
+    let part = turn - first;
+    if (a.w == b.w && a.w > 0.0) {
+        // On a straight side, 1 / distance changes evenly from one direction to the next.
+        let near = 1.0 / mix(1.0 / a.x, 1.0 / b.x, part);
+        return beyond(vec4<f32>(near, mix(a.y, b.y, part), a.z, a.w), d);
+    }
+    return mix(beyond(a, d), beyond(b, d), part);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var c = textureSample(sprite_texture, sprite_sampler, in.uv) * in.color;
@@ -99,8 +126,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         var light = vec3<f32>(camera.ambient.x);
         for (var i = 0u; i < u32(camera.ambient.y); i++) {
             let l = camera.lights[i];
-            let fade = clamp(1.0 - distance(in.world, l.at.xy) / l.at.z, 0.0, 1.0);
-            light += l.color.rgb * fade * fade;
+            let to = in.world - l.at.xy;
+            let d = length(to);
+            var fade = clamp(1.0 - d / l.at.z, 0.0, 1.0);
+            fade *= fade;
+            if (l.at.w > 0.5 && fade > 0.0) {
+                fade *= reaches(i, to, d);
+            }
+            light += l.color.rgb * fade;
         }
         c = vec4<f32>(c.rgb * light, c.a);
     }

@@ -85,10 +85,35 @@ Lighting2d ambient=0.1
 
 | Component | Fields | Defaults |
 |---|---|---|
-| `Light2d` | `radius` in world units; `intensity`; `color` | 64, 1, white |
+| `Light2d` | `radius` in world units; `intensity`; `color`; `shadows`: whether a `Shadow` stops it | 64, 1, white, true |
+| `Shadow` | `round`: a circle and not a box; `depth`: how many units the light still gets into the thing | false, 6 |
 | `Lighting2d` | `ambient`: the share of color kept away from every light, 0 to 1 | 0.15 |
 
 A lit point gets ambient plus, for each light, its color times intensity times (1 - distance/radius)². Up to 16 lights draw at once, the ones nearest the view's center. Moving a light is moving its entity.
+
+Give a thing a `Shadow`, and the lights stop at it. A sprite casts the shadow of its box, also when it's turned, and a tilemap that of its `solid` tiles:
+
+```text
+[walls]
+Position
+Tilemap file=levels/cave.txt tile=8 legend="##a0785a .#8f9bb0" solid="#"
+Shadow
+[crate]
+Position x=120 y=110
+Sprite w=16 h=16 color=#c9a15a
+Shadow
+[hero]
+Position x=90 y=90
+Sprite w=8 h=8 color=#7fd1ae
+Shadow
+Light2d radius=120 color=#ffe0b0
+```
+
+- The side toward the light stays bright for `depth` units, so walls can be seen. With `depth=0` the whole thing is dark.
+- A light shines out of the thing that it is in, so the hero above can carry one, and a torch can hang in a wall. Others still get a shadow from the hero.
+- The floor has to be drawn under the light too. Here the map draws it, with the `.` in its `legend`.
+- Each light with shadows takes about 0.1 to 0.3 ms of the processor in every frame.
+- To hide something in the dark, such as a ghost, it only has to be a sprite: what no light reaches is drawn with `ambient` alone.
 
 ## Particles
 

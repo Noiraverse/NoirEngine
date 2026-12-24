@@ -1,7 +1,7 @@
 noir-scene 1
-# 2D lights in a dark room: a warm torch and a cold lamp.
+# 2D lights in a dark room: a warm torch, and a cold lamp that moves behind pillars.
 # Run: noir run --scene examples/lights
-# Shows: Light2d, Lighting2d.
+# Shows: Light2d, Lighting2d, Shadow.
 view 320 180
 clear #000000
 
@@ -13,6 +13,21 @@ Sprite w=320 h=180 color=#8090a0
 [torch]
 Position x=90 y=100
 Light2d radius=80 intensity=1 color=#ffd090
+[pillar1]
+Position x=130 y=80
+Sprite w=12 h=12 color=#b08a6a
+Shadow
+[pillar2]
+Position x=190 y=100
+Angle deg=20
+Sprite w=12 h=12 color=#b08a6a
+Shadow
+[column]
+Position x=240 y=110
+Sprite w=10 h=10 color=#a0b0a0
+Shadow round=true
 [lamp]
-Position x=240 y=70
-Light2d radius=60 intensity=0.8 color=#80b0ff
+Position x=250 y=60
+Sprite w=4 h=4 color=#c0e0ff
+Tween x=-80 seconds=4 back=true repeat=true
+Light2d radius=110 intensity=0.8 color=#80b0ff

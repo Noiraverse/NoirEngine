@@ -181,7 +181,7 @@ spawn
 | Timers, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
 | Levels, saved scores, enemies from a file, music and volume | [Levels, saves and music](noira-levels.md) |
 | Prove that a game can be won, more than one file, export, older games | [Test and export](noira-check.md) |
-| Camera, lights, particles, corners of the screen, finding a way | [2D](api-2d.md) |
+| Camera, lights and shadows, particles, corners of the screen, finding a way | [2D](api-2d.md) |
 | A game in 3D | [3D](api-3d.md), and its part about [touches](noira-touch.md#what-touches-what-in-3d) |
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |

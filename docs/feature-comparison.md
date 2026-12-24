@@ -37,7 +37,6 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 | Particles | ✅ | ✅ | 🧩 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 2D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
 
-- **NoirEngine:** its 2D lights don't cast shadows.
 - **Bevy:** it draws tilemap chunks, but reading map files and tile collision are up to you.
 - **Unreal:** 2D sprites live in a 3D world, so they use the 3D lights and the 3D physics.
 - **GameMaker:** 2D lighting means writing your own shader.

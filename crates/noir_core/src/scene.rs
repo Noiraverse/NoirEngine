@@ -916,6 +916,7 @@ impl Registry {
             .register::<crate::ui::List>()
             .register::<crate::components::Camera2d>()
             .register::<crate::components::Light2d>()
+            .register::<crate::components::Shadow>()
             .register::<crate::components::Lighting2d>()
             .register::<Text>()
             .register::<crate::input::Move>()
@@ -1342,6 +1343,9 @@ pub fn load_with(
     let mut scene = added.scene;
     if !is_save {
         scene.doubts = crate::attach::misplaced(&scene.world);
+        scene
+            .doubts
+            .extend(crate::components::no_shadow(&scene.world));
         crate::attach::attach(&mut scene.world);
     }
     // Aim Orbit and FirstPerson cameras now, so frame 0 isn't drawn looking

@@ -25,7 +25,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 - Sheen, bending glass, morph animations and lights from glTF files, and files compressed with Draco, meshopt or KTX2 ([the full list](gltf-models.md))
 - Pathfinding in 3D, or around anything but solid tiles
-- Bounced light, and shadows from 2D lights
+- Bounced light
 - Online play for more than two players, with a view for each player, or on the web and Android ([what works](api-input.md#two-players-on-one-computer-or-two))
 - An inspector that changes values in a running game, and GPU times in the profiler
 

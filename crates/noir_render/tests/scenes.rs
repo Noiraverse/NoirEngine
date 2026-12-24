@@ -849,3 +849,44 @@ fn a_cut_out_part_casts_the_shadow_of_what_is_left() {
         assert!(dark[0] + 40 < lit[0], "{light}: {dark:?} {lit:?}");
     }
 }
+
+#[test]
+fn a_2d_light_stops_at_things_with_a_shadow() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    // Pixels are half a unit. The light is in the middle, with a box on its right and a round thing
+    // below. The one on its left has no shadow.
+    let scene = |light: &str| {
+        format!(
+            "noir-scene 1\n[night]\nLighting2d ambient=0\n\
+             [floor]\nPosition x=160 y=90\nSprite w=320 h=180\n\
+             [box]\nPosition x=200 y=90\nSprite w=20 h=20\nShadow depth=5\n\
+             [disc]\nPosition x=160 y=130\nSprite w=20 h=20\nShadow round=true depth=5\n\
+             [none]\nPosition x=120 y=90\nSprite w=20 h=20\n\
+             [lamp]\nPosition x=160 y=90\nSprite w=6 h=6\nShadow\nLight2d radius=150 {light}\n"
+        )
+    };
+    let s = draw(&mut o, &scene(""));
+    let all = draw(&mut o, &scene("shadows=false"));
+    let at = |s: &Shot, x: usize, y: usize| s.at(x * 2, y * 2)[0];
+    for (what, x, y, lit) in [
+        ("in front of the box", 187, 90, true),
+        ("the near edge of the box", 191, 90, true),
+        ("the far side of the box", 206, 90, false),
+        ("behind the box", 230, 90, false),
+        ("beside its shadow", 230, 60, true),
+        ("behind the disc", 160, 150, false),
+        // The light passes the corner that a box would have there.
+        ("beside the shadow of the disc", 178, 150, true),
+        ("behind the thing without a shadow", 90, 90, true),
+    ] {
+        let (light, full) = (at(&s, x, y), at(&all, x, y));
+        assert!(full > 60, "{what}: {full}");
+        if lit {
+            assert!(light > full / 2, "{what}: {light} of {full}");
+        } else {
+            assert!(light < 8, "{what}: {light} of {full}");
+        }
+    }
+}

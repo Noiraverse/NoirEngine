@@ -158,8 +158,9 @@ pub fn follow(world: &mut World) {
 /// A 2D point light at the entity's [`Position`]. Once a scene has one,
 /// sprites and tiles are lit: they keep the [`Lighting2d`] ambient share of
 /// their color, plus each light's `color` times `intensity`, fading to
-/// nothing at `radius`. Text and particles stay unlit.
-#[derive(Debug, Clone, PartialEq)]
+/// nothing at `radius`. Text and particles stay unlit. Things with a [`Shadow`]
+/// keep it from what is behind them.
+#[derive(Clone, PartialEq)]
 pub struct Light2d {
     /// Distance at which the light fades to nothing, in world units.
     pub radius: f32,
@@ -167,6 +168,21 @@ pub struct Light2d {
     pub intensity: f32,
     /// sRGB, alpha ignored.
     pub color: [u8; 4],
+    /// Whether things with a [`Shadow`] stop it.
+    pub shadows: bool,
+}
+// Leaves `shadows` out of dumps while it's on, so state hashes from before it existed still match.
+impl fmt::Debug for Light2d {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut d = f.debug_struct("Light2d");
+        d.field("radius", &self.radius)
+            .field("intensity", &self.intensity)
+            .field("color", &self.color);
+        if !self.shadows {
+            d.field("shadows", &self.shadows);
+        }
+        d.finish()
+    }
 }
 impl Component for Light2d {
     const NAME: &'static str = "Light2d";
@@ -178,6 +194,7 @@ impl crate::scene::SceneComponent for Light2d {
             radius: f.f32("radius", Some(64.0))?,
             intensity: f.f32("intensity", Some(1.0))?,
             color: f.color("color", Some([255; 4]))?,
+            shadows: <bool as crate::scene::FieldValue>::read(f, "shadows", true)?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
@@ -185,8 +202,41 @@ impl crate::scene::SceneComponent for Light2d {
             ("radius", self.radius.to_string()),
             ("intensity", self.intensity.to_string()),
             ("color", crate::scene::color_text(self.color)),
+            ("shadows", self.shadows.to_string()),
         ]
     }
+}
+
+crate::scene_component! {
+    /// Casts a shadow in the light of every [`Light2d`]. A sprite does it as the box that it is, or
+    /// as a circle with `round`, and a tilemap with its `solid` tiles. The light still gets `depth`
+    /// units into the thing and fades out there, so its near side can be seen.
+    #[derive(Copy)]
+    pub struct Shadow { round: bool = false, depth: f32 = 6.0 }
+}
+
+/// Finds things in a scene whose [`Shadow`] does nothing.
+pub(crate) fn no_shadow(world: &World) -> Vec<String> {
+    let mut found = Vec::new();
+    for (e, _) in world.query::<Shadow>() {
+        let id = world.get::<Name>(e).map_or("", |n| &n.0);
+        if world.get::<crate::space::Transform>(e).is_some() {
+            found.push(format!(
+                "[{id}]: `Shadow` is for 2D. In 3D everything casts a shadow in the light of a `Sun`, and of a `Light` with `shadows=true`."
+            ));
+        } else if let Some(t) = world.get::<crate::tilemap::Tilemap>(e) {
+            if t.solid.is_empty() {
+                found.push(format!(
+                    "[{id}]: the tiles in `solid` cast the shadow, and this `Tilemap` has none. Add for example `solid=\"#\"`."
+                ));
+            }
+        } else if world.get::<Sprite>(e).is_none() {
+            found.push(format!(
+                "[{id}]: `Shadow` needs a `Sprite` or a `Tilemap` on the same thing, because that is what casts it."
+            ));
+        }
+    }
+    found
 }
 
 crate::scene_component! {
