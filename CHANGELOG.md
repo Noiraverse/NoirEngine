@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.315
+
+- Picking a new key no longer takes the gamepad's buttons from an action, and picking a gamepad button leaves the keys.
+- Escape cancels picking a key in every game. In one with `bind menu Escape`, it became the new key for `jump`, and the player couldn't open the menu again.
+
 ## v0.0.314
 
 - `Pages` and `Page` show one page of a menu at a time, such as the title, the settings or the pause. Rules set `game.Pages.now = "settings"`, where they had to hide and show each button before.

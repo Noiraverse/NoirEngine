@@ -213,7 +213,8 @@ on tick
 ```
 
 - `<key jump>` in a `Text` or a `Button` shows the key that the player has for `jump` now. While the game waits for a new one, it shows `...`.
-- The next key, mouse button or gamepad button after `change_key` belongs to that action alone and does nothing else. The game keeps it for the next time. Escape changes nothing, unless the scene has a `bind` for it.
+- The next key, mouse button or gamepad button after `change_key` belongs to that action alone and does nothing else. The game keeps it for the next time. A new key replaces the action's keys and mouse buttons, and a new gamepad button its gamepad buttons.
+- Escape changes nothing and leaves the key as it was. So a player can't lose the way to a menu that opens with it.
 - Without a `bind` for Escape, that key ends the game. So bind it when the game has a menu, and offer `quit()` there.
 - `Screen` decides from the first frame on. Without one, `window fullscreen=true` in the scene starts with the full screen.
 

@@ -98,7 +98,8 @@ pub fn valid_action(name: &str) -> bool {
 
 /// Insert as a resource to rebind an action: the next key or mouse button
 /// the player presses becomes that action's only key (and leaves any other
-/// action it was on), instead of acting. The runner then removes it and
+/// action it was on), instead of acting. A key leaves the action its gamepad buttons, a gamepad
+/// button leaves it its keys, and Escape changes nothing. The runner then removes it and
 /// saves the bindings to `bindings.txt` beside the scene.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rebind(pub String);

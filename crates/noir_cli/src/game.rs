@@ -1693,13 +1693,23 @@ impl<'a> Game<'a> {
         // A press-a-key prompt comes first, so Escape there cancels it
         // instead of closing the game (PLAYBACK-4).
         if down && let Some(noir_core::input::Rebind(action)) = self.world.remove_resource() {
-            if label == "Escape" && self.content.bound(label).is_empty() {
+            // Escape opens the menu in most games. If the new key took it away, nobody could get
+            // back there.
+            if label == "Escape" && !self.content.bound(label).contains(&action) {
                 return Some(KeyEffect::Action(format!("rebind:{action}:cancel")));
             }
             // The key becomes this action's alone, as a player choosing it
             // expects, but menus keep their keys and no action is left
             // with none (PLAYBACK-6).
+            let mut keys = vec![label.to_string()];
             if let Content::Scene { binds, .. } = &mut self.content {
+                // Who picks a key goes on having the buttons of the gamepad, and the other way round.
+                let pad = |key: &str| key.starts_with("Pad");
+                let old = binds.iter().filter(|(a, _)| *a == action);
+                keys.extend(
+                    old.flat_map(|(_, k)| k.iter().cloned())
+                        .filter(|k| pad(k) != pad(label)),
+                );
                 for (_, keys) in binds
                     .iter_mut()
                     .filter(|(a, _)| *a != action && !a.starts_with("ui_"))
@@ -1708,7 +1718,7 @@ impl<'a> Game<'a> {
                     keys.retain(|k| k != label);
                 }
             }
-            return match self.rebind(&action, &[label]) {
+            return match self.rebind(&action, &keys.iter().map(|k| &**k).collect::<Vec<_>>()) {
                 Ok(()) => Some(KeyEffect::Action(format!("rebind:{action}"))),
                 Err(e) => {
                     eprintln!("rebind: {e}");
@@ -3038,7 +3048,7 @@ on tick
     fn rules_quit_change_keys_and_hold_the_mouse() {
         let dir = std::env::temp_dir().join(format!("noir-window-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let scene = "noir-scene 1\nbind jump Space\nbind away Q\nbind ask A\nbind menu Escape\n\
+        let scene = "noir-scene 1\nbind jump Space Up PadA PadX\nbind away Q\nbind ask A\nbind menu Escape PadStart\n\
              [game]\nMouse turn=0.5\nScreen\n[cam]\nCamera3d\nFirstPerson\n\
              [help]\nPosition\nText text=\"<key jump>\"\n";
         let rules = "on tick\n  if pressed(\"ask\")\n    change_key(\"jump\")\n  \
@@ -3070,6 +3080,21 @@ on tick
             g.key(KeyCode::KeyK, true),
             Some(KeyEffect::Action("jump".into()))
         );
+        // It takes the place of the other keys, but not of the gamepad's.
+        assert_eq!(g.content.bound("PadA"), ["jump", "ui_ok"]);
+        assert_eq!(g.content.bound("Up"), ["ui_up"]);
+        // The key of the menu can't be picked by accident. It changes nothing.
+        g.key(KeyCode::KeyA, false);
+        g.key(KeyCode::KeyA, true);
+        g.step();
+        assert_eq!(shown(&g), "...");
+        g.key(KeyCode::Escape, true);
+        g.key(KeyCode::Escape, false);
+        g.step();
+        assert_eq!(shown(&g), "K");
+        let game = noir_core::scene::find(&g.world, "game").unwrap();
+        assert!(!g.world.get::<noir_core::input::Screen>(game).unwrap().full);
+        assert_eq!(g.content.bound("Escape"), ["menu"]);
         g.key(KeyCode::Escape, true);
         g.step();
         let game = noir_core::scene::find(&g.world, "game").unwrap();
