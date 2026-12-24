@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.310
+
+- A `Walker` that starts inside a wall, or that a wall moves into, goes to the nearest free place. Before, it was stuck and sank into the floor.
+
 ## v0.0.309
 
 - A `Tilemap` reads maps from the editor Tiled (`.tmx`), with their layers, pictures, turned tiles and objects. The class of a tile is the letter that rules see, or the file of the thing that it becomes.

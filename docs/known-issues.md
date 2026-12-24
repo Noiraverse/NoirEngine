@@ -15,7 +15,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Physics and replays
 
 - Bodies that start inside each other push each other out, and a crowd of them can slide off the edge of a small floor.
-- A `Walker` that starts inside something solid can't get out, and it sinks a little into the floor. Start it in a free place.
+- A `Walker` that starts inside something solid moves to the nearest free place, but not out of a model's mesh or a terrain, and not when it's stuck between things on all sides.
 - Tall 2D stacks settle into each other: 10 boxes of 10 units lose about 1% of their height and 30 lose about 3.5%. With strong gravity (1,500), an uneven stack of 30 can fall. Stiffer contacts would stop that, but then a pyramid leans and a pile of balls bursts apart when it lands.
 
 ## Games and scripting

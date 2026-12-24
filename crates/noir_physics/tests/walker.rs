@@ -290,3 +290,33 @@ fn scene_lines_round_trip_and_reject_nonsense() {
         );
     }
 }
+
+#[test]
+fn it_gets_out_of_what_it_starts_in() {
+    let start = |x: f32, y: f32, z: f32| {
+        let mut s = load(&format!(
+            "[floor]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=40 h=1 d=40\n\
+             [wall]\nTransform x=2 y=1.5\nBody kind=fixed\nCollider3d w=1 h=3 d=10\n\
+             [side]\nTransform x=0 y=1.5 z=-4\nBody kind=fixed\nCollider3d w=4 h=3 d=1\n\
+             [me]\nTransform x={x} y={y} z={z}\nBody kind=kinematic\nCollider3d shape=capsule r=0.3 h=1.6\nWalker\n"
+        ));
+        go(&mut s.world, 0.0, 0.0);
+        hold(&mut s.world, &[], 90);
+        let me = at(&s.world, "me");
+        assert!((me.y - 0.81).abs() < 0.02, "it stands on the floor: {me:?}");
+        assert!(walker(&s.world).grounded());
+        (me, s)
+    };
+    // In a wall, on its left and on its right half.
+    let (me, mut s) = start(1.8, 0.8, 0.0);
+    assert!((me.x - 1.19).abs() < 0.02 && me.z.abs() < 0.01, "{me:?}");
+    go(&mut s.world, -1.0, 0.0);
+    hold(&mut s.world, &[], 30);
+    assert!(at(&s.world, "me").x < -0.5, "it walks away");
+    assert!((start(2.3, 0.8, 0.0).0.x - 2.81).abs() < 0.02);
+    // In the corner of two walls, and in the floor.
+    let (me, _) = start(1.4, 0.8, -3.3);
+    assert!(me.x < 1.21 && me.z > -3.21, "{me:?}");
+    let (me, _) = start(-5.0, 0.5, 5.0);
+    assert_eq!((me.x, me.z), (-5.0, 5.0));
+}
