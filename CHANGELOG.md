@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.307
+
+- A saved file only brings back what the game saves. It could also change how large a `Board` or a `Field` is, which could end the game.
+- The cells of a `Board` are saved with its width. When the board has another shape now, it starts as the scene says, and no cell lands in the wrong place.
+- Backspace in a `Field` takes a whole letter, with its accents, and a joined emoji at once.
+- A very long `Ray` has a `distance` that is a number.
+
 ## v0.0.306
 
 - Animations have names: `Clips list="idle=0-1/30 run=2-5/6 hit=8-10/5!" play=idle`. Rules set `play`, and `done` says when one that plays only once is over. It works for sprite sheets and for 3D models.

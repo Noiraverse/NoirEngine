@@ -73,7 +73,13 @@ impl Place {
 }
 
 fn length([x, y, z]: [f32; 3]) -> f32 {
-    (x * x + y * y + z * z).sqrt()
+    // Divided first, so that very long ones don't become endless.
+    let most = x.abs().max(y.abs()).max(z.abs());
+    if most.is_nan() || most <= 1e15 {
+        return (x * x + y * y + z * z).sqrt();
+    }
+    let [x, y, z] = [x / most, y / most, z / most];
+    most * (x * x + y * y + z * z).sqrt()
 }
 
 /// Casts a ray in one of the two solvers. `$skip` are the things that it goes through.

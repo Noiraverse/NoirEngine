@@ -6,10 +6,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use noir_core::board::Board;
 use noir_core::components::Name;
-use noir_core::fields::FieldData;
+use noir_core::fields::{FieldData, Schema};
 use noir_core::levels::SceneFiles;
 use noir_core::scene::{Registry, quote, tokenize};
+use noir_core::ui::Field;
 use noir_core::{Entity, World};
 
 use crate::arcade::{Counter, set_count};
@@ -82,6 +84,29 @@ impl Store {
     }
 }
 
+/// The fields of a component that are saved: all of a game's own, and those that play changes of the
+/// engine's.
+fn names(schema: Option<&Schema>, component: &str) -> Vec<&'static str> {
+    match (schema, component) {
+        (Some(s), _) => s.iter().map(|(n, _)| *n).collect(),
+        // Cells only make sense on a board that is as wide.
+        (None, "Board") => vec!["cells", "cols"],
+        (None, "Counter") => vec!["value"],
+        (None, "Field") => vec!["text"],
+        (None, "Volumes") => vec!["all", "music", "sounds"],
+        _ => vec![],
+    }
+}
+
+/// Whether a board still has the shape that its cells were saved for. Before v0.0.307 a file
+/// didn't say how wide that was, so there only their number tells.
+fn fits(board: &Board, fields: &Fields) -> bool {
+    let of = |name: &str| fields.iter().find(|(n, _)| n == name).map(|(_, v)| v);
+    let cells = of("cells").map_or(0, |c| c.split_whitespace().count());
+    let cols = of("cols").map(|c| c.parse() == Ok(board.cols));
+    cells == board.cells.len() && cols.unwrap_or(true)
+}
+
 /// What a thing would save now.
 fn state(world: &World, registry: &Registry, e: Entity) -> BTreeMap<String, Fields> {
     let mut out = BTreeMap::new();
@@ -96,13 +121,7 @@ fn state(world: &World, registry: &Registry, e: Entity) -> BTreeMap<String, Fiel
         let Some(component) = registry.by_name(name).filter(|c| c.has(world, e)) else {
             continue;
         };
-        let names: Vec<&str> = match (&schema, name) {
-            (Some(s), _) => s.iter().map(|(n, _)| *n).collect(),
-            (None, "Board") => vec!["cells"],
-            (None, "Counter") => vec!["value"],
-            (None, "Field") => vec!["text"],
-            (None, _) => vec!["all", "music", "sounds"],
-        };
+        let names = names(schema.as_ref(), name);
         let field = |n: &str| match component.get(world, e, n)? {
             // Another thing has another number in the next run.
             FieldData::Target(_) => None,
@@ -131,11 +150,19 @@ pub fn load(world: &mut World) {
         let (Some(id), Some(registry)) = (id, &registry) else {
             continue;
         };
+        let own = registry.game_schemas();
         for (name, fields) in store.things.get(&id).into_iter().flatten() {
+            let schema = own.iter().find(|(n, _)| *n == name.as_str()).map(|s| &s.1);
+            // Anything else in the file isn't from the game.
+            let names = names(schema, name);
+            let board = world.get::<Board>(e).filter(|_| name == "Board");
+            if board.is_some_and(|b| !fits(b, fields)) {
+                continue;
+            }
             let component = registry.by_name(name).filter(|c| c.has(world, e));
             // A newer version of the game may not have it any more, or have another type of value.
             let Some(component) = component else { continue };
-            for (field, text) in fields {
+            for (field, text) in fields.iter().filter(|(f, _)| names.contains(&f.as_str())) {
                 let now = component.get(world, e, field);
                 // Never written, so the file is damaged there.
                 let endless = text.parse::<f64>().is_ok_and(|n| !n.is_finite());
@@ -145,6 +172,12 @@ pub fn load(world: &mut World) {
                 if let Some(value) = now.and_then(|now| now.parse_like(text)) {
                     let _ = component.set(world, e, field, &value);
                 }
+            }
+            if name == "Field"
+                && let Some(f) = world.get_mut::<Field>(e)
+            {
+                let typed = f.text.chars().filter(|c| !c.is_control());
+                f.text = typed.take(f.most as usize).collect();
             }
             if name == "Counter"
                 && let Some(value) = world.get::<Counter>(e).map(|c| c.value)

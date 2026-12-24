@@ -2971,7 +2971,7 @@ on tick
         // What is saved comes back in the next run.
         let saved = g.world.resource::<Store>().unwrap().text();
         assert!(
-            saved.contains("b Board cells=\"1 1 1 1 1 1 7 1 1 1 1 1\""),
+            saved.contains("b Board cells=\"1 1 1 1 1 1 7 1 1 1 1 1\" cols=4"),
             "{saved}"
         );
         let mut next = play(&saved);

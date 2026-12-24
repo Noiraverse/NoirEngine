@@ -66,6 +66,13 @@ fn a_ray_ends_at_the_first_thing() {
         near(far, 100.0) && near(end[0], 10.0) && near(end[1], 110.0),
         "{far} {end:?}"
     );
+    w.get_mut::<Ray>(gun).unwrap().x = 1e30;
+    step(&mut w);
+    assert!(
+        ray(&w).1.is_finite() && ray(&w).2[1] > 1e29,
+        "{:?}",
+        ray(&w)
+    );
     w.get_mut::<Ray>(gun).unwrap().x = 0.0;
     step(&mut w);
     assert_eq!((ray(&w).0, ray(&w).1), (None, 0.0));

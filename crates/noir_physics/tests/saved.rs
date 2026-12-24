@@ -1,9 +1,11 @@
 //! What goes from one run of a game to the next.
 
 use noir_core::audio::Volumes;
+use noir_core::board::Board;
 use noir_core::components::{Position, Text};
 use noir_core::levels::{SceneFiles, change_scene};
 use noir_core::scene::{self, Registry, find};
+use noir_core::ui::Field;
 use noir_core::{Schedule, World};
 use noir_physics::arcade::Counter;
 use noir_physics::saved::Store;
@@ -132,4 +134,36 @@ fn what_no_longer_fits_is_left_out() {
     let bare = scene::load("noir-scene 1\n[a]\nPosition\nSaved\n", &registry(), 0).unwrap();
     let m = noir_physics::saved::check(&bare.world, &registry()).unwrap_err();
     assert!(m.contains("[a]: `Saved` has nothing to save"), "{m}");
+}
+
+#[test]
+fn only_what_the_game_saves_is_read() {
+    let game = "noir-scene 1\n[well]\nBoard cols=5 rows=2\nSaved\n\
+         [name]\nPosition\nField most=4\nSaved\n[best]\nCounter value=1\nSaved\n";
+    let run = |saved: &str| {
+        let mut w = scene::load(game, &registry(), 0).unwrap().world;
+        w.insert_resource(SceneFiles::new(registry(), move |_| Ok(game.into())));
+        w.insert_resource(Store::read(saved.lines()).unwrap());
+        noir_physics::scene_schedule().run_frame(&mut w);
+        let board = w.get::<Board>(find(&w, "well").unwrap()).unwrap();
+        let field = w.get::<Field>(find(&w, "name").unwrap()).unwrap();
+        (
+            (board.cols, board.rows, board.outside, board.cells[7]),
+            (field.text.clone(), field.most, field.size),
+        )
+    };
+    let empty = (5, 2, 0.0, 0.0);
+    let cells = "cells=\"0 1 2 3 4 5 6 7 8 9\"";
+    // From before the width was saved, and with it.
+    assert_eq!(run(&format!("well Board {cells}")).0, (5, 2, 0.0, 7.0));
+    assert_eq!(
+        run(&format!("well Board {cells} cols=5 outside=3")).0,
+        (5, 2, 0.0, 7.0)
+    );
+    // Another board.
+    assert_eq!(run(&format!("well Board {cells} cols=2 rows=5")).0, empty);
+    assert_eq!(run("well Board cols=2 rows=2 cells=\"5 5 5 5\"").0, empty);
+    assert_eq!(run("well Board cols=99999").0, empty);
+    let long = run("name Field most=5000 size=9999 text=\"MI\\nRANDA\"").1;
+    assert_eq!(long, ("MIRA".to_string(), 4, 1.0));
 }

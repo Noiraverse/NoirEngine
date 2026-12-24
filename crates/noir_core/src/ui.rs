@@ -99,6 +99,17 @@ pub fn is_typing(world: &World) -> bool {
             .is_some_and(|f| f.focus && !f.off && !f.hidden)
 }
 
+/// Takes the last letter off, with the accents and joined signs that belong to it.
+fn erase(text: &mut String) {
+    let joiner = '\u{200d}';
+    let part = |c| matches!(c, '\u{300}'..='\u{36f}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}');
+    while let Some(c) = text.pop() {
+        if c != joiner && !part(c) && !text.ends_with(joiner) {
+            break;
+        }
+    }
+}
+
 impl Field {
     /// The end of the text that fits into the box, with `_` after it when `blink` is true.
     pub fn visible(&self, blink: bool) -> String {
@@ -353,7 +364,8 @@ pub fn update(world: &mut World) {
         let mut count = f.text.chars().count();
         for c in typed.chars() {
             if c == '\u{8}' {
-                count -= usize::from(f.text.pop().is_some());
+                erase(&mut f.text);
+                count = f.text.chars().count();
             } else if count < f.most as usize {
                 f.text.push(c);
                 count += 1;
@@ -595,5 +607,19 @@ mod tests {
         assert_eq!(w.resource::<Focus>().unwrap().entity, Some(s));
         frame(&mut w, &["ui_down:up", "ui_right"]);
         assert!((w.get::<Slider>(s).unwrap().value - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_letter_goes_with_what_belongs_to_it() {
+        let after = |t: &str| {
+            let mut t = t.to_string();
+            erase(&mut t);
+            t
+        };
+        assert_eq!(after("abế"), "ab");
+        assert_eq!(after("abe\u{302}\u{301}"), "ab");
+        assert_eq!(after("a\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}"), "a");
+        assert_eq!(after("a\u{1f44b}\u{1f3fd}"), "a");
+        assert_eq!((after("a"), after("")), (String::new(), String::new()));
     }
 }
