@@ -16,7 +16,7 @@ get() {
 for m in Box BoxTextured Duck CesiumMan Fox BrainStem DamagedHelmet; do
   get "$base/$m/glTF-Binary/$m.glb" "$out/$m.glb"
 done
-# A Draco-compressed box, which must fail with a clear error.
+# A box packed by Draco.
 mkdir -p "$out/draco"
 for f in Box.gltf Box.bin; do
   get "$base/Box/glTF-Draco/$f" "$out/draco/$f"

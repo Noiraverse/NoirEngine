@@ -1223,9 +1223,12 @@ fn check_game(args: &[String]) -> ExitCode {
         true => Ok(String::new()),
         false => noir_rules::speed(&world),
     };
-    let checked = game::read_scene(&scene, 0).and_then(|(content, world)| match content.doubts() {
-        [] => speed(world),
-        doubts => Err(doubts.join("\n")),
+    let checked = game::read_scene(&scene, 0).and_then(|(content, world)| {
+        let doubts = [content.doubts(), &game::wrong_models(&world, &scene)].concat();
+        match doubts.is_empty() {
+            true => speed(world),
+            false => Err(doubts.join("\n")),
+        }
     });
     match checked {
         Ok(said) => {

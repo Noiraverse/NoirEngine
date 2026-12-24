@@ -921,6 +921,9 @@ impl MeshPass {
                     .inspect(|m| {
                         if let Some(p) = source.file() {
                             note_size(p, m);
+                            for why in &m.unread {
+                                eprintln!("mesh {source:?} is drawn without {why}.");
+                            }
                         }
                     })
                     .map(|m| upload(device, queue, &self.material_layout, &self.white, m));
@@ -1930,6 +1933,7 @@ fn upload(
         parts,
         images,
         mut morphs,
+        unread: _,
     } = model;
     // Each image is uploaded once as colors and once as numbers, however many parts use it.
     let mut views: HashMap<(usize, bool), wgpu::TextureView> = HashMap::new();

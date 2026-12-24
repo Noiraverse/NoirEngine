@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.292
+
+- Compressed models load: Draco, meshoptimizer (`EXT_meshopt_compression`) and KTX2 textures.
+- `noir check` opens each model that the scenes use. It lists those that can't be drawn, and pictures in them that can't be read. In the game, a model that is drawn without a picture says so.
+- `query` and `step` with `watch` give a text such as "007" back as it is, not as the number 7.
+
 ## v0.0.291
 
 - Models whose shape changes (morph targets) play: faces, flags, squash and stretch. Add a `Skeleton`, as for any other animation.

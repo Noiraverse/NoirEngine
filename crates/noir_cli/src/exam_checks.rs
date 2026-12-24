@@ -6071,8 +6071,8 @@ const GLTF_SAMPLES: [&str; 7] = [
 /// it yellow, which shows textures are read, and CesiumMan and the
 /// DamagedHelmet must lose their white, which shows JPEGs are. The
 /// 12-triangle BoxTextured must show its logo's sharp edges, which only
-/// per-pixel sampling draws. A Draco-compressed box must
-/// fail with an error naming the extension.
+/// per-pixel sampling draws. A box packed by Draco must
+/// load, too.
 pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
     let root = ctx.games.parent().unwrap_or(Path::new("."));
     // Absolute, since the test scenes live in a temp folder.
@@ -6175,14 +6175,15 @@ pub fn gltf_samples(ctx: &Ctx, _: &str) -> Outcome {
     }
     let draco = dir.join("draco/Box.gltf");
     match noir_render::model_summary(&draco) {
-        Err(e) if e.contains("KHR_draco_mesh_compression") => {}
-        Err(e) => wrong.push(format!(
-            "the Draco box failed without naming the extension: {e}"
+        Ok(s) if s.triangles == 12 => {}
+        Ok(s) => wrong.push(format!(
+            "the Draco box has {} triangles, not 12",
+            s.triangles
         )),
-        Ok(_) => wrong.push("the Draco box loaded, but its geometry can't be read".into()),
+        Err(e) => wrong.push(format!("the Draco box doesn't load: {e}")),
     }
     let metric = format!(
-        "{} of {} samples drawn (triangles): {}; a Draco file names its extension",
+        "{} of {} samples drawn (triangles): {}; and a box packed by Draco",
         drawn.len(),
         GLTF_SAMPLES.len(),
         drawn.join(", ")

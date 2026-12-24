@@ -363,6 +363,187 @@ fn what_only_refines_a_surface_can_be_left_out() {
         ))
     };
     assert_eq!(triangles(&with("KHR_materials_sheen")), 2);
-    let e = model_summary(&with("KHR_draco_mesh_compression")).unwrap_err();
-    assert!(e.contains("KHR_draco_mesh_compression"), "{e}");
+    let e = model_summary(&with("EXT_unknown_packing")).unwrap_err();
+    assert!(e.contains("EXT_unknown_packing"), "{e}");
+}
+
+/// Two triangles that make a square from -1 to 1.
+const CORNERS: [[f32; 3]; 4] = [
+    [-1.0, -1.0, 0.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, 1.0, 0.0],
+    [1.0, 1.0, 0.0],
+];
+
+fn bytes_of(corners: &[[f32; 3]]) -> Vec<u8> {
+    let numbers = corners.iter().flatten();
+    numbers.flat_map(|n| n.to_le_bytes()).collect()
+}
+
+/// A model whose only buffer is `bytes`, in which there are only packed things.
+fn packed(f: &Folder, bytes: &[u8], extension: &str, parts: &str) -> Result<usize, String> {
+    std::fs::write(f.0.join("packed.bin"), bytes).unwrap();
+    let file = f.0.join("packed.gltf");
+    let text = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scene":0,{ONE},"extensionsRequired":["{extension}"],{parts}}}"#
+    )
+    .replace("LONG", &bytes.len().to_string());
+    std::fs::write(&file, text).unwrap();
+    let s = model_summary(&file)?;
+    assert_eq!((s.min, s.max), ([-1.0, -1.0, 0.0], [1.0, 1.0, 0.0]));
+    Ok(s.triangles)
+}
+
+#[test]
+fn meshes_packed_by_draco_are_read() {
+    use draco_core::{
+        DataType, FaceIndex, GeometryAttributeType, Mesh, PointAttribute, PointIndex,
+    };
+    let f = Folder::new("draco");
+    let mut mesh = Mesh::new();
+    let (kind, bytes) = (GeometryAttributeType::Position, bytes_of(&CORNERS));
+    let place = PointAttribute::from_packed_bytes(kind, 3, DataType::Float32, false, 4, bytes);
+    mesh.add_attribute(place.unwrap());
+    mesh.set_num_faces(2);
+    mesh.set_face(FaceIndex(0), [0, 1, 2].map(PointIndex));
+    mesh.set_face(FaceIndex(1), [2, 1, 3].map(PointIndex));
+    let options = draco_core::EncoderOptions::new();
+    let good = draco_core::MeshEncoder::encode_to_vec(mesh, &options).unwrap();
+    let parts = r#""buffers":[{"uri":"packed.bin","byteLength":LONG}],"bufferViews":[{"buffer":0,"byteLength":LONG}],
+        "accessors":[{"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},{"componentType":5123,"count":6,"type":"SCALAR"}],
+        "meshes":[{"name":"sail","primitives":[{"attributes":{"POSITION":0},"indices":1,
+            "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}]"#;
+    let load = |bytes: &[u8], parts: &str| packed(&f, bytes, "KHR_draco_mesh_compression", parts);
+    assert_eq!(load(&good, parts), Ok(2));
+    let e = load(&good[..good.len() / 2], parts).unwrap_err();
+    assert!(e.contains("compressed mesh `sail` is damaged"), "{e}");
+    for (from, to, says) in [
+        (r#""POSITION":0}}"#, r#""POSITION":7}}"#, "no POSITION"),
+        (r#""indices":1"#, r#""indices":9"#, "accessor 9"),
+        (r#""type":"VEC3""#, r#""type":"VEC2""#, "wrong type"),
+        (r#""bufferView":0"#, r#""bufferView":5"#, "past the end"),
+    ] {
+        let e = load(&good, &parts.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+}
+
+#[test]
+fn parts_packed_by_meshoptimizer_are_read() {
+    let f = Folder::new("meshopt");
+    let corners = bytes_of(&CORNERS);
+    let mut bytes = vec![0; meshoptimizer::encode_vertex_buffer_bound(4, 12).unwrap()];
+    let room = bytes.len();
+    let first = meshoptimizer::encode_vertex_buffer(&mut bytes, room, &corners, 4, 12).unwrap();
+    bytes.truncate(first);
+    let mut faces = vec![0; meshoptimizer::encode_index_buffer_bound(6, 4).unwrap()];
+    let room = faces.len();
+    let list = [0u16, 1, 2, 2, 1, 3];
+    let second = meshoptimizer::encode_index_buffer(&mut faces, room, &list, 6).unwrap();
+    bytes.extend(&faces[..second]);
+    let name = "EXT_meshopt_compression";
+    // Buffer 1 is for those who can't read the packed one. It isn't there.
+    let parts = format!(
+        r#""buffers":[{{"uri":"packed.bin","byteLength":LONG}},{{"byteLength":60,"extensions":{{"{name}":{{"fallback":true}}}}}}],
+        "bufferViews":[{{"buffer":1,"byteLength":48,"byteStride":12,"extensions":{{"{name}":{{"buffer":0,"byteLength":{first},"byteStride":12,"count":4,"mode":"ATTRIBUTES"}}}}}},
+            {{"buffer":1,"byteOffset":48,"byteLength":12,"extensions":{{"{name}":{{"buffer":0,"byteOffset":{first},"byteLength":{second},"byteStride":2,"count":6,"mode":"TRIANGLES"}}}}}}],
+        "accessors":[{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]}},{{"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}}],
+        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}]"#
+    );
+    let load = |bytes: &[u8], parts: &str| packed(&f, bytes, name, parts);
+    assert_eq!(load(&bytes, &parts), Ok(2));
+    let newer = parts.replace(name, "KHR_meshopt_compression");
+    assert_eq!(load(&bytes, &newer), Ok(2));
+    let mut bad = bytes.clone();
+    bad[0] = 7;
+    let e = load(&bad, &parts).unwrap_err();
+    assert!(e.contains("compressed part 0 is damaged"), "{e}");
+    for (from, to, says) in [
+        (
+            r#""count":4,"mode""#,
+            r#""count":4000000000,"mode""#,
+            "larger than 512 MB",
+        ),
+        (
+            r#""count":4,"mode""#,
+            r#""count":40000000,"mode""#,
+            "ends too early",
+        ),
+        ("ATTRIBUTES", "SECRETS", "unknown mode"),
+        (r#""byteOffset":48"#, r#""byteOffset":49"#, ""),
+    ] {
+        let read = load(&bytes, &parts.replacen(from, to, 1));
+        let e = read.err().unwrap_or_default();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+}
+
+/// A red square of 4 by 4 pixels, as Basis Universal packs one color (UASTC).
+fn red_ktx2() -> Vec<u8> {
+    let mut b = b"\xABKTX 20\xBB\r\n\x1A\n".to_vec();
+    // The format, how large a number is, width, height, depth, layers, faces, levels, packing, then
+    // where the description is and how long.
+    let head: [u32; 13] = [0, 1, 4, 4, 0, 0, 1, 1, 0, 104, 44, 0, 0];
+    b.extend(head.iter().flat_map(|n| n.to_le_bytes()));
+    b.extend([0; 16]);
+    // The only level: where it is, and its size twice.
+    b.extend([148u64, 16, 16].iter().flat_map(|n| n.to_le_bytes()));
+    // UASTC with four channels, in blocks of 4 by 4.
+    let say: [u32; 11] = [
+        44,
+        0,
+        2 | 40 << 16,
+        166 | 1 << 8 | 2 << 16,
+        3 | 3 << 8,
+        16,
+        0,
+        127 << 16 | 3 << 24,
+        0,
+        0,
+        u32::MAX,
+    ];
+    b.extend(say.iter().flat_map(|n| n.to_le_bytes()));
+    // Mode 8 in five bits, then red, green, blue and alpha.
+    let block = 0x17u128 | 255 << 5 | 255 << 29;
+    b.extend(block.to_le_bytes());
+    b
+}
+
+#[test]
+fn ktx2_textures_are_drawn_and_one_that_is_damaged_is_named() {
+    let f = Folder::new("ktx2");
+    let good = red_ktx2();
+    std::fs::write(f.0.join("red.ktx2"), &good).unwrap();
+    let mesh = r#""extensionsRequired":["KHR_texture_basisu"],"textures":[{"extensions":{"KHR_texture_basisu":{"source":0}}}],
+        "images":[{"uri":"red.ktx2","mimeType":"image/ktx2"}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":4},"indices":8,"material":0}]}]"#;
+    let file = f.model(&format!("{ONE},{mesh}"));
+    let s = model_summary(&file).unwrap();
+    assert_eq!((s.unread, s.color), (vec![], [1.0, 0.0, 0.0]));
+    if let Some(c) = f.draw("", &[(160, 90)]) {
+        assert!(c[0][0] > 200 && c[0][1] < 80, "{c:?}");
+    }
+    let mut large = good.clone();
+    large[20..24].copy_from_slice(&8192u32.to_le_bytes());
+    let mut plain = good.clone();
+    plain[12] = 37;
+    for (bytes, says) in [
+        (&large[..], "its image 0: it is 8192x4; the limit is 4096"),
+        (&plain, "not packed by Basis Universal"),
+        (&good[..150], "cannot read KTX2"),
+        (b"\xFF\xD8nothing", "cannot read JPEG"),
+        (b"RIFFnothing", "cannot read WebP"),
+        (b"", "the file is empty"),
+    ] {
+        std::fs::write(f.0.join("red.ktx2"), bytes).unwrap();
+        let unread = model_summary(&file).unwrap().unread;
+        assert!(
+            unread.len() == 1 && unread[0].contains(says),
+            "{says}: {unread:?}"
+        );
+    }
+    std::fs::remove_file(f.0.join("red.ktx2")).unwrap();
+    let unread = model_summary(&file).unwrap().unread;
+    assert!(unread[0].contains("`red.ktx2`: "), "{unread:?}");
 }

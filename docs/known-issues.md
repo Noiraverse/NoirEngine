@@ -23,7 +23,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Not built yet
 
-- Sheen, bending glass and lights from glTF files, and files compressed with Draco, meshopt or KTX2 ([the full list](gltf-models.md))
+- Sheen, bending glass and lights from glTF files ([the full list](gltf-models.md))
 - Pathfinding around 2D bodies, which only sees solid tiles, and around things that move
 - Bounced light
 - Online play for more than two players, with a view for each player, or on the web and Android ([what works](api-input.md#two-players-on-one-computer-or-two))

@@ -18,6 +18,7 @@ use gltf::json::Value;
 
 use crate::mesh::{SkinVertex, Vertex};
 use crate::morph::Shapes;
+use crate::unpack::PACKED;
 
 /// A node's rest transform and its parent, for posing a skeleton.
 #[derive(Debug, Clone)]
@@ -203,6 +204,8 @@ pub(crate) struct Model {
     pub(crate) parts: Vec<Part>,
     /// The file's images by glTF index; `None` for one unused or unreadable.
     pub(crate) images: Vec<Option<Pixels>>,
+    /// Which images it is drawn without, and why.
+    pub(crate) unread: Vec<String>,
 }
 
 pub(crate) struct Part {
@@ -316,6 +319,7 @@ impl Model {
             morphs: Vec::new(),
             parts,
             images: Vec::new(),
+            unread: Vec::new(),
         }
     }
 
@@ -362,23 +366,24 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     {
         return Err("the .glb file is damaged".into());
     }
-    let gltf::Gltf { document, mut blob } = match gltf::Gltf::from_slice_without_validation(bytes) {
+    let gltf::Gltf { document, blob } = match gltf::Gltf::from_slice_without_validation(bytes) {
         Ok(g) => g,
         Err(e) => without_pointers(bytes).ok_or_else(|| e.to_string())?,
     };
-    // Compression and texture formats we can't decode would load as garbage or nothing.
+    // What we can't decode would load as garbage or nothing.
     let mut json = document.into_json();
-    if let Some(ext) = json
-        .extensions_required
-        .iter()
-        .find(|e| !(SUPPORTED.contains(&e.as_str()) || e.starts_with("KHR_materials_")))
-    {
+    if let Some(ext) = json.extensions_required.iter().find(|e| {
+        let known = SUPPORTED.contains(&e.as_str()) || PACKED.contains(&e.as_str());
+        !known && !e.starts_with("KHR_materials_")
+    }) {
         return Err(format!(
             "it needs the glTF extension {ext}, which NoirEngine doesn't read. Export it without that extension."
         ));
     }
     // The gltf crate refuses the ones we do read ourselves, so they go before it checks the file.
     json.extensions_required.clear();
+    let mut buffers = read_buffers(&json, blob, dir)?;
+    crate::unpack::unpack(&mut json, &mut buffers)?;
     crate::gltf_check::check(&json)?;
     // Animations of things we don't move, such as an extension's material colors, are left out.
     // The gltf crate checks no part of a channel's target.
@@ -391,14 +396,15 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 && c.sampler.value() < samplers
         });
     }
-    // Files that need WebP name the image only in the extension.
+    // Files that need WebP or KTX2 name the image only in the extension.
     let images = json.images.len();
     for t in &mut json.textures {
-        let webp = t.extensions.as_ref().and_then(|e| {
-            let source = e.others.get("EXT_texture_webp")?.get("source")?.as_u64()?;
-            u32::try_from(source).ok()
+        let named = t.extensions.as_ref().and_then(|e| {
+            let named = ["EXT_texture_webp", "KHR_texture_basisu"];
+            let e = named.iter().find_map(|name| e.others.get(*name))?;
+            u32::try_from(e.get("source")?.as_u64()?).ok()
         });
-        if let Some(i) = webp.filter(|i| (*i as usize) < images) {
+        if let Some(i) = named.filter(|i| (*i as usize) < images) {
             t.source = gltf::json::Index::new(i);
         }
     }
@@ -410,25 +416,6 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
             .get_or_insert_with(|| gltf::json::image::MimeType(String::new()));
     }
     let doc = gltf::Document::from_json(json).map_err(|e| e.to_string())?;
-    let buffers = doc
-        .buffers()
-        .map(|b| match b.source() {
-            // Only the first buffer is the file's own. A copy for each of thousands would fill the memory.
-            gltf::buffer::Source::Bin if b.index() > 0 => Ok(Vec::new()),
-            gltf::buffer::Source::Bin => blob
-                .take()
-                .ok_or_else(|| "the .glb has no binary chunk".to_string()),
-            gltf::buffer::Source::Uri(uri) => match uri.strip_prefix("data:") {
-                Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)),
-                None => {
-                    let file = percent_decode(uri);
-                    noir_core::scene::inside_folder(&file)?;
-                    noir_core::files::read(&dir.join(&file))
-                        .map_err(|e| format!("buffer `{file}`: {e}"))
-                }
-            },
-        })
-        .collect::<Result<Vec<_>, _>>()?;
     let parents = parents(&doc)?;
     // Each image decoded on first use; the inner `None` marks one we can't read.
     let mut images: Vec<Option<Option<Pixels>>> = vec![None; doc.images().len()];
@@ -621,7 +608,7 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 let image = texture.source();
                 let slot = &mut images[image.index()];
                 if slot
-                    .get_or_insert_with(|| image_pixels(&image, &buffers, dir))
+                    .get_or_insert_with(|| image_pixels(&image, &buffers, dir).ok())
                     .is_none()
                 {
                     continue;
@@ -784,7 +771,15 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     for m in morphs.iter_mut().step_by(2) {
         m[3] += (joints * 16) as f32;
     }
+    // There are few of those, so reading them again to say why takes no time.
+    let unread = doc.images().zip(&images).filter(|(_, i)| **i == Some(None));
+    let unread = unread.filter_map(|(image, _)| {
+        let why = image_pixels(&image, &buffers, dir).err()?;
+        Some(format!("its image {}: {why}", image.index()))
+    });
+    let unread = unread.collect();
     Ok(Model {
+        unread,
         vertices,
         morphs,
         indices,
@@ -959,7 +954,7 @@ fn clearness(
     let image = texture.source();
     let slot = &mut images[image.index()];
     let (w, h, rgba) = slot
-        .get_or_insert_with(|| image_pixels(&image, buffers, dir))
+        .get_or_insert_with(|| image_pixels(&image, buffers, dir).ok())
         .as_ref()?;
     // shortcut: read at the corners only, so fine patterns blur; use a texture if frosted patterns matter.
     let red = |uv: [f32; 2]| {
@@ -972,6 +967,38 @@ fn clearness(
             .map(|uv| solid(f32::from(red(uv)) / 255.0))
             .collect(),
     )
+}
+
+/// The bytes of a file's buffers. `blob` is the one in a `.glb`.
+fn read_buffers(
+    json: &gltf::json::Root,
+    mut blob: Option<Vec<u8>>,
+    dir: &Path,
+) -> Result<Vec<Vec<u8>>, String> {
+    // Holds the same as a compressed one, for those who can't read that, and may have no bytes.
+    let spare = |b: &gltf::json::Buffer| {
+        let e = b.extensions.as_ref();
+        e.is_some_and(|e| {
+            let packed = PACKED.iter().filter_map(|name| e.others.get(*name));
+            packed.into_iter().any(|e| e["fallback"] == true)
+        })
+    };
+    let read = |(i, b): (usize, &gltf::json::Buffer)| match &b.uri {
+        // Only the first buffer is the file's own. A copy for each of thousands would fill the memory.
+        None if i == 0 && blob.is_some() => Ok(blob.take().unwrap_or_default()),
+        None if i > 0 || spare(b) => Ok(Vec::new()),
+        None => Err("the .glb has no binary chunk".to_string()),
+        Some(uri) => match uri.strip_prefix("data:") {
+            Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)),
+            None => {
+                let file = percent_decode(uri);
+                noir_core::scene::inside_folder(&file)?;
+                noir_core::files::read(&dir.join(&file))
+                    .map_err(|e| format!("buffer `{file}`: {e}"))
+            }
+        },
+    };
+    json.buffers.iter().enumerate().map(read).collect()
 }
 
 /// Reads a file whose animations also move things that aren't nodes
@@ -1096,7 +1123,7 @@ pub(crate) type Pixels = (u32, u32, Vec<u8>);
 /// Required glTF extensions a model still draws right with, or close to it.
 /// Those that begin with `KHR_materials_` are fine too: they refine a surface
 /// that has its color and roughness without them.
-const SUPPORTED: [&str; 7] = [
+const SUPPORTED: [&str; 8] = [
     "KHR_texture_transform",
     "KHR_mesh_quantization",
     "KHR_node_visibility",
@@ -1104,6 +1131,7 @@ const SUPPORTED: [&str; 7] = [
     "KHR_animation_pointer",
     "EXT_mesh_gpu_instancing",
     "EXT_texture_webp",
+    "KHR_texture_basisu",
 ];
 
 /// Decodes the images that the meshes' materials use, on every core. The web
@@ -1139,7 +1167,7 @@ fn read_images(
     let work = || {
         let mut done = Vec::new();
         while let Some(i) = used.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            done.push((i.index(), image_pixels(i, buffers, dir)));
+            done.push((i.index(), image_pixels(i, buffers, dir).ok()));
         }
         done
     };
@@ -1154,20 +1182,20 @@ fn read_images(
     });
 }
 
-/// An image's RGBA pixels, or `None` if it isn't a PNG, JPEG or WebP we can read.
-fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<Pixels> {
+/// An image's RGBA pixels, from a PNG, JPEG, WebP or KTX2 file.
+fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Result<Pixels, String> {
     let bytes = match image.source() {
         gltf::image::Source::View { view, .. } => {
-            let b = buffers.get(view.buffer().index())?;
-            b.get(view.offset()..view.offset() + view.length())?
-                .to_vec()
+            let b = buffers.get(view.buffer().index());
+            let b = b.and_then(|b| b.get(view.offset()..view.offset() + view.length()));
+            b.ok_or("it ends past the end of the file")?.to_vec()
         }
         gltf::image::Source::Uri { uri, .. } => match uri.strip_prefix("data:") {
-            Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d)).ok()?,
+            Some(data) => base64(data.split_once(";base64,").map_or("", |(_, d)| d))?,
             None => {
                 let file = percent_decode(uri);
-                noir_core::scene::inside_folder(&file).ok()?;
-                noir_core::files::read(&dir.join(file)).ok()?
+                noir_core::scene::inside_folder(&file)?;
+                noir_core::files::read(&dir.join(&file)).map_err(|e| format!("`{file}`: {e}"))?
             }
         },
     };
@@ -1176,44 +1204,82 @@ fn image_pixels(image: &gltf::Image, buffers: &[Vec<u8>], dir: &Path) -> Option<
         decode_jpeg(&bytes)
     } else if bytes.starts_with(b"RIFF") {
         decode_webp(&bytes)
+    } else if bytes.starts_with(b"\xABKTX 20\xBB") {
+        decode_ktx2(&bytes)
     } else {
-        crate::decode_png(&bytes).ok()
+        crate::decode_png(&bytes).map_err(|e| e.0)
     }
 }
 
-/// A JPEG as RGBA bytes. One over [`crate::MAX_IMAGE_SIZE`] is refused from its
-/// header, before any memory is set aside for it, as a PNG is.
-pub(crate) fn decode_jpeg(bytes: &[u8]) -> Option<Pixels> {
+/// Refuses an image over [`crate::MAX_IMAGE_SIZE`], before any memory is set aside for it.
+fn small_enough(w: u32, h: u32) -> Result<(), String> {
+    let most = crate::MAX_IMAGE_SIZE;
+    if w.max(h) <= most {
+        return Ok(());
+    }
+    Err(format!(
+        "it is {w}x{h}; the limit is {most} on a side, so scale it down"
+    ))
+}
+
+/// A JPEG as RGBA bytes.
+pub(crate) fn decode_jpeg(bytes: &[u8]) -> Result<Pixels, String> {
     use zune_jpeg::zune_core::{
         bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions,
     };
-    let limit = crate::MAX_IMAGE_SIZE as usize;
     let options = DecoderOptions::default()
-        .set_max_width(limit)
-        .set_max_height(limit)
+        .set_max_width(usize::from(u16::MAX))
+        .set_max_height(usize::from(u16::MAX))
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut d = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    let rgba = d.decode().ok()?;
-    let info = d.info()?;
+    let damaged = |e: &dyn std::fmt::Debug| format!("cannot read JPEG: {e:?}");
+    d.decode_headers().map_err(|e| damaged(&e))?;
+    let info = d.info().ok_or("cannot read JPEG: it has no size")?;
     let (w, h) = (u32::from(info.width), u32::from(info.height));
-    (rgba.len() == (w * h * 4) as usize).then_some((w, h, rgba))
+    small_enough(w, h)?;
+    let rgba = d.decode().map_err(|e| damaged(&e))?;
+    match rgba.len() == (w * h * 4) as usize {
+        true => Ok((w, h, rgba)),
+        false => Err("cannot read JPEG: it ends too early".into()),
+    }
 }
 
-/// A WebP as RGBA bytes, with the same limit as [`decode_jpeg`].
-fn decode_webp(bytes: &[u8]) -> Option<Pixels> {
-    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+/// A WebP as RGBA bytes.
+fn decode_webp(bytes: &[u8]) -> Result<Pixels, String> {
+    let damaged = |e: image_webp::DecodingError| format!("cannot read WebP: {e}");
+    let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(damaged)?;
     let (w, h) = d.dimensions();
-    if w.max(h) > crate::MAX_IMAGE_SIZE {
-        return None;
-    }
-    let mut px = vec![0; d.output_buffer_size()?];
-    d.read_image(&mut px).ok()?;
+    small_enough(w, h)?;
+    let mut px = vec![
+        0;
+        d.output_buffer_size()
+            .ok_or("cannot read WebP: too large")?
+    ];
+    d.read_image(&mut px).map_err(damaged)?;
     if !d.has_alpha() {
         px = (px.as_chunks::<3>().0.iter())
             .flat_map(|[r, g, b]| [*r, *g, *b, 255])
             .collect();
     }
-    Some((w, h, px))
+    Ok((w, h, px))
+}
+
+/// The largest level of a KTX2 texture packed by Basis Universal, as RGBA bytes.
+// shortcut: takes 4 times the graphics memory that BC7 would; ask for that if textures fill it up.
+pub(crate) fn decode_ktx2(bytes: &[u8]) -> Result<Pixels, String> {
+    let damaged = |e: basisu::Error| match e {
+        basisu::Error::InvalidData => {
+            "cannot read KTX2: it is damaged, or not packed by Basis Universal (ETC1S or UASTC)"
+                .into()
+        }
+        e => format!("cannot read KTX2: {e:?}"),
+    };
+    let t = basisu::Transcoder::new(bytes).map_err(damaged)?;
+    let (w, h) = t.base_dimensions();
+    small_enough(w, h)?;
+    let as_is = basisu::DecodeFlags::NONE;
+    let rgba = t.transcode(0, basisu::TargetFormat::Rgba32, as_is);
+    Ok((w, h, rgba.map_err(damaged)?))
 }
 
 /// `%20` and friends in a relative URI.
@@ -1415,7 +1481,7 @@ mod tests {
             let mut b = red.to_vec();
             b[at..at + 2].copy_from_slice(&h.to_be_bytes());
             b[at + 2..at + 4].copy_from_slice(&w.to_be_bytes());
-            super::decode_jpeg(&b).is_some()
+            super::decode_jpeg(&b).is_ok()
         };
         assert!(sized(4096, 8), "4096 is allowed");
         assert!(!sized(4097, 8) && !sized(8, 4097));

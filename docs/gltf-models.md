@@ -13,4 +13,6 @@ Khronos, who write the glTF standard, keep [157 models](https://github.com/Khron
 | Points and lines | Left out | MeshPrimitiveModes, PrimitiveModeNormalsTest |
 | The older `pbrSpecularGlossiness` materials | Color and roughness are right, and metals come out dark | SpecGlossVsMetalRough |
 
-Some models also come in compressed versions. NoirEngine doesn't read Draco, meshopt or KTX2, so 28 of the 353 files are refused, with a message that names the extension. Export such a model without compression. PNG, JPEG and WebP images work.
+28 of the 353 files are compressed, by Draco or meshoptimizer, or with KTX2 textures. Since 0.0.292 they load too, and look the same as the plain ones. In graphics memory a KTX2 texture is as large as a PNG of the same size.
+
+A file that is damaged or too large is left out of the picture, with a message that says why. Unpacked, a model's compressed parts can have up to 512 MB, and a picture 4,096 pixels on a side. A model whose picture can't be read is drawn without it. `noir check` finds all of these before you play.

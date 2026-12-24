@@ -76,8 +76,13 @@ fn fields_json(
     e: noir_core::Entity,
     component: &str,
 ) -> Option<serde_json::Map<String, Value>> {
+    use noir_core::fields::FieldData;
     let fields = reg.fields(world, e, component)?;
-    let value = |v: String| match (v.parse::<f64>(), v.as_str()) {
+    let kinds = reg.by_name(component)?;
+    // A text such as "007" is no number.
+    let is_text = |k: &str| matches!(kinds.get(world, e, k), Some(FieldData::Text(_)));
+    let value = |k: &str, v: String| match (v.parse::<f64>(), v.as_str()) {
+        _ if is_text(k) => json!(v),
         (Ok(f), _) if f.is_finite() => json!(f),
         (_, "true") => json!(true),
         (_, "false") => json!(false),
@@ -86,7 +91,7 @@ fn fields_json(
     Some(
         fields
             .into_iter()
-            .map(|(k, v)| (k.into(), value(v)))
+            .map(|(k, v)| (k.into(), value(k, v)))
             .collect(),
     )
 }
@@ -558,6 +563,50 @@ fn wrong_files(world: &World, dir: &Path) -> Vec<String> {
         .collect();
     for (component, file) in named {
         wrong.extend(check_file(component, &file, dir).err());
+    }
+    wrong
+}
+
+/// What is wrong with the models of the game at `path`, in `world` and its other scenes. The game
+/// plays without those, or without their pictures.
+pub fn wrong_models(world: &World, path: &Path) -> Vec<String> {
+    use noir_core::space::{Lod, Mesh};
+    let main = match path.is_dir() {
+        true => path.join("main.scene"),
+        false => path.to_path_buf(),
+    };
+    let dir = main.parent().unwrap_or(Path::new("."));
+    let (_, others) = other_scenes(dir, &main, &registry());
+    let mut files = std::collections::BTreeSet::new();
+    let mut note = |world: &World| {
+        files.extend(
+            world
+                .query::<Mesh>()
+                .into_iter()
+                .map(|(_, m)| m.file.clone()),
+        );
+        files.extend(
+            world
+                .query::<Lod>()
+                .into_iter()
+                .map(|(_, l)| l.file.clone()),
+        );
+    };
+    note(world);
+    for (_, scene) in &others {
+        note(&scene.world);
+    }
+    files.remove("");
+    let mut wrong = Vec::new();
+    for file in files {
+        match noir_render::model_summary(&dir.join(&file)) {
+            Ok(s) => wrong.extend(
+                s.unread
+                    .iter()
+                    .map(|why| format!("model `{file}` is drawn without {why}.")),
+            ),
+            Err(e) => wrong.push(format!("model `{file}` can't be drawn: {e}")),
+        }
     }
     wrong
 }
@@ -2200,6 +2249,20 @@ mod tests {
         assert!(r["entities"][0]["x"].is_f64(), "{r}");
         let r = g.handle(r#"{"cmd":"query","component":"Mass"}"#);
         assert!(r["error"].as_str().unwrap().contains("Sprite"), "{r}");
+        // A text that looks like a number stays one.
+        let e = noir_core::scene::find(&g.world, "banner").unwrap();
+        let old = g
+            .world
+            .get::<noir_core::components::Text>(e)
+            .unwrap()
+            .clone();
+        g.world
+            .get_mut::<noir_core::components::Text>(e)
+            .unwrap()
+            .text = "007".into();
+        let r = g.handle(r#"{"cmd":"query","component":"Text"}"#);
+        assert_eq!(r["entities"][0]["text"], "007", "{r}");
+        g.world.insert(e, old);
         // The same fields come back from a step.
         let r =
             g.handle(r#"{"cmd":"step","watch":["banner.Text","banner.Body","banner","no.Text"]}"#);
@@ -2415,6 +2478,29 @@ mod tests {
             &read(scene, &far),
             &["in `levels/2.scene`, line 3: unknown component `Positon`"],
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn models_of_every_scene_are_opened_by_a_check() {
+        let dir = std::env::temp_dir().join(format!("noir-models-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let save = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        save("main.scene", "noir-scene 1\n[a]\nTransform\nMesh\n");
+        save(
+            "b.scene",
+            "noir-scene 1\n[b]\nTransform\nMesh file=bad.glb\n",
+        );
+        save("bad.glb", "glTF, but no more");
+        // The game itself plays without it.
+        let (_, world) = read_scene(&dir, 0).unwrap();
+        let wrong = wrong_models(&world, &dir);
+        assert!(
+            wrong.len() == 1 && wrong[0].starts_with("model `bad.glb` can't be drawn: "),
+            "{wrong:?}"
+        );
+        std::fs::remove_file(dir.join("b.scene")).unwrap();
+        assert!(wrong_models(&world, &dir).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

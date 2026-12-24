@@ -30,6 +30,7 @@ mod quads;
 mod shadow2d;
 mod sky;
 pub mod ttf;
+mod unpack;
 pub use mesh::{Frame3d, GpuLight, Instances, MAX_LIGHTS, MeshInstance, MeshSource, MeshUse, Pose};
 pub use post::Post;
 use quads::Shown;
@@ -50,6 +51,8 @@ pub struct ModelSummary {
     pub color: [f32; 3],
     /// Whether it has a skeleton that animations move.
     pub skinned: bool,
+    /// The pictures it is drawn without, because they can't be read, and why.
+    pub unread: Vec<String>,
 }
 
 /// Loads a glTF model the way `Mesh file=` does and sums it up. The error
@@ -102,6 +105,7 @@ pub fn model_summary(path: &Path) -> Result<ModelSummary, String> {
         triangles: indices.len() / 3,
         color,
         skinned: skin.is_some(),
+        unread: model.unread,
     })
 }
 
@@ -2870,7 +2874,7 @@ pub mod fuzzing {
 
     /// Decodes a JPEG.
     pub fn jpeg(bytes: &[u8]) {
-        if let Some((w, h, rgba)) = gltf_mesh::decode_jpeg(bytes) {
+        if let Ok((w, h, rgba)) = gltf_mesh::decode_jpeg(bytes) {
             assert!(w <= crate::MAX_IMAGE_SIZE && h <= crate::MAX_IMAGE_SIZE);
             assert_eq!(rgba.len(), (w * h * 4) as usize);
         }
