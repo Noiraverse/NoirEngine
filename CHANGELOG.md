@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.299
+
+- Rules can ask for the tile at a place with `tile(map, x, y)`, and change it with `set_tile(map, x, y, "#")`. What is drawn and what is solid follows.
+- Letters in a map can become things: `things="o=coin.scene"` in a `Tilemap` makes a coin in the middle of each `o`.
+- A `Board` remembers a number for each cell. Rules use it with `cell`, `set_cell`, `fill` and `shuffle`, a `Tilemap` without a file draws it, and `Saved` keeps it. A board with one row is a list that can change.
+- Two new sample games: `examples/dig` and `examples/blocks`.
+- `noir check` knows that a file which makes a thing in 2D may leave its `Position` out.
+
 ## v0.0.298
 
 - `\n` in a text starts a new line. It drew a box, although the guide for games in Noira said otherwise.

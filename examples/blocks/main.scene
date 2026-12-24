@@ -1,0 +1,46 @@
+noir-scene 1
+# Blocks: fill whole rows to clear them, before the pile reaches the top.
+# A/D or Left/Right move a piece, W or Up turns it, S or Down lets it fall faster, Space drops it.
+# Shows: a Board that rules read and change by column and row, a Tilemap that draws it, and shuffle.
+window title=Blocks
+view 320 180
+clear #101420
+bind left A Left
+bind right D Right
+bind turn W Up
+bind down S Down
+bind drop Space
+bind fire Enter
+
+# 0 is empty, and the walls and the floor count as 9.
+[well]
+Position x=120 y=10
+Board cols=10 rows=20 outside=9
+Tilemap tile=8 legend="0#1a2030 1#5ec4e8 2#e8d25e 3#b07ae0 4#6fd07a 5#e8705e 6#5e86e8 7#e8a05e"
+
+# The next seven pieces. Each kind comes once, in any order.
+[bag]
+Board cols=7 rows=1 cells="1 2 3 4 5 6 7"
+
+[piece]
+Piece
+
+[score]
+Position x=60 y=20
+Text text="ROWS 0"
+Counter label="ROWS "
+
+[best]
+Position x=60 y=34
+Text text="BEST 0"
+Counter label="BEST "
+Saved
+
+[banner]
+Position x=260 y=80
+Text text=""
+
+[again]
+Position x=260 y=94
+Text text=""
+Again action=fire text="PRESS ENTER"

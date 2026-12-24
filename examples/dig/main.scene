@@ -1,0 +1,41 @@
+noir-scene 1
+# Dig: eat your way through the earth, collect every gem and leave through the gate that opens then.
+# Boulders fall when nothing is under them, so don't stand there. Spikes hurt too.
+# WASD or the arrow keys move, Space starts again.
+# Shows: rules that read and change the tiles of a map, and letters in a map that become things.
+window title=Dig
+view 320 180
+clear #14100e
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+bind fire Space Enter
+
+[game]
+Levels
+Keep
+
+[mine]
+Position y=20
+Tilemap file=levels/mine.txt tile=10 legend="##5b5470 d#6b4a32 b#9a9aa8 ^#e05a5a D#d9a441 e#3f7a52" things="o=gem.scene"
+
+[hero]
+Position x=15 y=35
+Sprite w=7 h=7 color=#ffd166
+Hero
+Layer order=1
+
+[gems]
+Position x=60 y=10
+Text text="GEMS 0"
+Counter label="GEMS "
+
+[banner]
+Position x=160 y=10
+Text text="FIND ALL GEMS"
+
+[again]
+Position x=260 y=10
+Text text=""
+Again text="PRESS SPACE"

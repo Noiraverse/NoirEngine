@@ -1,0 +1,5 @@
+noir-scene 1
+[gem]
+Sprite w=5 h=5 color=#7fe0ff
+Angle deg=45
+Gem

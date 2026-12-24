@@ -496,6 +496,8 @@ Enemy speed=12.5 angry=true
                     FieldData::Text(_) => match (name, *field) {
                         ("Light", "kind") => FieldData::Text("spot".into()),
                         ("Tween", "ease") => FieldData::Text("bounce".into()),
+                        ("Tilemap", "things") => FieldData::Text("o=up.scene".into()),
+                        ("Board", "cells") => FieldData::Text("0 1 2".into()),
                         ("Tilemap", "legend") => FieldData::Text("=#010203".into()),
                         _ => FieldData::Text("up".into()),
                     },

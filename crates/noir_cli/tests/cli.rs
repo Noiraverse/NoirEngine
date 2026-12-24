@@ -595,7 +595,9 @@ fn shards_plays_as_recorded() {
 fn test_says_which_replays_reach_their_goals() {
     let dir = temp_dir("goals");
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    for game in ["coins", "climb", "shards", "lantern", "slimes"] {
+    for game in [
+        "coins", "climb", "shards", "dig", "blocks", "lantern", "slimes",
+    ] {
         let out = noir(&dir, &["test", &format!("{root}/examples/{game}")]);
         let said = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(0), "{said}");

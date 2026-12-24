@@ -209,20 +209,25 @@ impl SceneFiles {
         let include = |f: &str| self.text(&format!("{folder}{f}"));
         let mut added = scene::load_into(world, &text, &self.registry, &include, folder)
             .map_err(|e| format!("in `{file}`, {e}"))?;
-        for e in &added.entities {
+        let mut at = 0;
+        while let Some(e) = added.entities.get(at).copied() {
+            at += 1;
+            let world = &mut added.scene.world;
+            if world.get::<Tilemap>(e).is_some() {
+                crate::tilemap::read_file(world, e, &|map| {
+                    let text = self.text(map);
+                    text.map_err(|e| format!("in `{file}`, tilemap `{map}`: {e}"))
+                })?;
+                let new = crate::tilemap::place_things(world, e, folder);
+                added.entities.extend(new);
+            }
             // A level in a folder can use the prefabs beside it, and those beside the main scene.
-            if let Some(p) = added.scene.world.get_mut::<Prefab>(*e)
+            if let Some(p) = added.scene.world.get_mut::<Prefab>(e)
                 && let Some(beside_main) = p.file.strip_prefix(folder)
                 && self.text(&p.file).is_err()
                 && self.text(beside_main).is_ok()
             {
                 p.file = beside_main.into();
-            }
-            if let Some(t) = added.scene.world.get_mut::<Tilemap>(*e) {
-                let map = self
-                    .text(&t.file)
-                    .map_err(|e| format!("in `{file}`, tilemap `{}`: {e}", t.file))?;
-                t.fill(&map);
             }
         }
         Ok(added)
@@ -528,8 +533,8 @@ fn unpack(world: &mut World, e: Entity, file: &str) -> Result<(), String> {
     let map = kept.components.iter().any(|(n, _)| *n == "Tilemap");
     world.despawn(root);
     files.registry.restore(world, e, kept);
-    if map && let Some(t) = world.get_mut::<Tilemap>(e) {
-        t.fill(&files.text(&t.file)?);
+    if map {
+        crate::tilemap::read_file(world, e, &|map| files.text(map))?;
     }
     Ok(())
 }

@@ -86,6 +86,8 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "round:n:n"]
     push(out, builtin(f))
+  for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t"]
+    push(out, builtin(f))
   for f in ["int:c:w", "length:L:w", "number:c:n", "text:c:t"]
     push(out, builtin(f))
   return out
@@ -1343,6 +1345,10 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
       check_solid(c, e.args[i], got)
       if c.wrong
         return gives
+    if built_in and i == 0 and grid_part(e.name) != ""
+      check_grid(c, e, got)
+      if c.wrong
+        return gives
     # An item of the list.
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
@@ -1699,6 +1705,24 @@ fn check_solid(c: GameChecker, e: Expr, thing: GameType)
   for shape in shapes_of(c, thing)
     if not is_in(shape.parts, "Body")
       bad_expr(c, e, "`touches` needs a `Body`, and " + shape.where + " has none. `overlap` only looks at boxes.")
+
+# The component that a function for tiles or cells works on.
+fn grid_part(name: text) -> text
+  if name == "tile" or name == "set_tile"
+    return "Tilemap"
+  if name == "cell" or name == "set_cell" or name == "fill" or name == "shuffle"
+    return "Board"
+  return ""
+
+fn check_grid(c: GameChecker, e: Expr, thing: GameType)
+  let part = grid_part(e.name)
+  if not is_engines(c, part)
+    bad_expr(c, e, "`" + e.name + "` needs an engine with a `" + part + "`.")
+    return
+  for shape in shapes_of(c, thing)
+    if not is_in(shape.parts, part)
+      bad_expr(c, e.args[0], "`" + e.name + "` needs a `" + part + "`, and " + shape.where + " has none.")
+      return
 
 # What this can be, as far as the scene and the rules tell.
 fn shapes_of(c: GameChecker, thing: GameType) -> [Shape]

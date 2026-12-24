@@ -22,6 +22,7 @@ use noir_physics::arcade::{self, Again, Clamp, Counter};
 use noir_physics::space3d::Velocity3d;
 use noir_physics::touches::Touches;
 
+use crate::grids::Grids;
 use crate::{Event, system};
 
 /// What `inside.na` says is in the table. Noira's addresses have 64 bits everywhere, also on the web.
@@ -40,13 +41,13 @@ pub(crate) struct Table {
 
 /// A list of Noira's. `at` is where its items are.
 #[repr(C)]
-struct List {
+pub(crate) struct List {
     count: u64,
     room: u64,
     at: u64,
 }
 impl List {
-    fn new(count: usize, room: usize, at: usize) -> List {
+    pub(crate) fn new(count: usize, room: usize, at: usize) -> List {
         List {
             count: count as u64,
             room: room as u64,
@@ -75,13 +76,13 @@ impl<T: Copy + Default> Lent<T> {
 }
 
 /// What the library has in a list now.
-fn items<'a, T>(list: *const List) -> &'a mut [T] {
+pub(crate) fn items<'a, T>(list: *const List) -> &'a mut [T] {
     // SAFETY: the library keeps its lists right, and nobody else uses this one while the engine reads it.
     unsafe { std::slice::from_raw_parts_mut((*list).at as usize as *mut T, (*list).count as usize) }
 }
 
 /// The bytes of a text of Noira's.
-fn text_at(at: u64) -> String {
+pub(crate) fn text_at(at: u64) -> String {
     let at = at as usize;
     // SAFETY: a text is its length and then its bytes.
     let bytes = unsafe {
@@ -93,9 +94,9 @@ fn text_at(at: u64) -> String {
 
 /// Texts of the engine as Noira has them, for one event.
 #[derive(Default)]
-struct Texts(Vec<Box<[u64]>>);
+pub(crate) struct Texts(Vec<Box<[u64]>>);
 impl Texts {
-    fn add(&mut self, text: &str) -> u64 {
+    pub(crate) fn add(&mut self, text: &str) -> u64 {
         let mut words = vec![0u64; 1 + text.len().div_ceil(8)].into_boxed_slice();
         words[0] = text.len() as u64;
         // SAFETY: there is room for the bytes after the first word.
@@ -348,6 +349,9 @@ pub(crate) struct Library {
     /// Every two things that touch, for rules that ask.
     touching: *mut List,
     asks_touching: bool,
+    /// The tiles of maps and the cells of boards, for rules that ask.
+    grids: Option<Grids>,
+    grid_lists: [*mut List; 5],
     parts: Vec<Shared>,
     fields: Vec<Field>,
     /// The first of every two fields that are x and y of a `Position` or `Velocity`, used in the same way.
@@ -481,7 +485,7 @@ fn understood(about: &str) -> Result<(), String> {
                 "`{component}.{field}` is of the type `{kind}` there"
             )),
             ["component" | "name" | "event", _] | ["exact", _, _, _] => None,
-            ["action", ..] | ["any", "action"] | ["touching"] | ["file", ..] => None,
+            ["action", ..] | ["any", "action"] | ["touching" | "grids"] | ["file", ..] => None,
             _ => Some(format!("they say `{line}`")),
         };
         if let Some(unknown) = unknown {
@@ -580,6 +584,7 @@ impl Library {
         let mut actions: Vec<String> = vec![];
         let mut any_action = false;
         let mut asks_touching = false;
+        let mut grids = None;
         for line in about.lines() {
             let mut words: Vec<&str> = line.split(' ').collect();
             if words[0] == "exact" {
@@ -628,6 +633,7 @@ impl Library {
                 // A rule works out which action it asks for, so this could be anything.
                 "any" => any_action = true,
                 "touching" => asks_touching = true,
+                "grids" => grids = Some(Grids::default()),
                 _ => {
                     let component = parts.iter().position(|p| p.name == words[1]).unwrap();
                     let (kind, column) = match &parts[component].home {
@@ -713,6 +719,8 @@ impl Library {
             over: lists.next().unwrap(),
             touching: lists.next().unwrap(),
             asks_touching,
+            grids,
+            grid_lists: std::array::from_fn(|_| lists.next().unwrap()),
             parts,
             pairs,
             fields,
@@ -797,6 +805,9 @@ impl Library {
                     .map(|e| of.get(world, *e, name).expect("it has one"))
                     .collect();
             }
+        }
+        if let Some(grids) = &mut self.grids {
+            grids.read(world);
         }
         let slots = world.take_slots();
         let count = slots.ids.len();
@@ -1066,6 +1077,9 @@ impl Library {
             false => vec![],
         };
         lend(self.touching, &mut touching);
+        if let Some(grids) = &mut self.grids {
+            grids.lend(self.grid_lists, &mut texts);
+        }
         let [state, step] = world.rng.state();
         self.table.frame = world.frame() as i64;
         self.table.random = state;
@@ -1110,6 +1124,12 @@ impl Library {
                 }
             }
         }
+        if let Some(grids) = &mut self.grids {
+            match result {
+                Ok(()) => grids.take_back(world, self.grid_lists),
+                Err(_) => grids.forget(),
+            }
+        }
         // Everything is in its place again, so the engine can do these itself.
         for step in changes.iter().filter(|_| result.is_ok()) {
             match step {
@@ -1124,6 +1144,7 @@ impl Library {
             }
         }
         if result.is_ok() {
+            Grids::show(world);
             match over[0] {
                 0 => drop(world.remove_resource::<Over>()),
                 // `stop` was called, now or again.

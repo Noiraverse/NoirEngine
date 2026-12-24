@@ -947,6 +947,7 @@ impl Registry {
             .register::<crate::audio::Music>()
             .register::<crate::audio::Volumes>()
             .register::<crate::tilemap::Tilemap>()
+            .register::<crate::board::Board>()
             .register::<crate::components::Image>()
             .register::<crate::components::Animation>()
             .register::<crate::particles::Emitter>()

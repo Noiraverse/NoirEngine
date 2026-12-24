@@ -15,10 +15,12 @@
 use std::fmt;
 use std::path::Path;
 
+use crate::board::Board;
 use crate::components::Position;
 use crate::fields::FieldData;
+use crate::levels::Prefab;
 use crate::scene::{FieldValue, Fields, SceneComponent, color_text, parse_color};
-use crate::{Component, World};
+use crate::{Component, Entity, World};
 
 #[derive(Clone, PartialEq, Default)]
 /// A grid of tiles from a map file, drawn and collided as one entity.
@@ -40,6 +42,10 @@ pub struct Tilemap {
     pub sheet_rows: u32,
     /// The sheet cell each character draws, tinted by its `legend` color.
     pub cells: Vec<(char, u32)>,
+    /// Characters that stand for things: each is made from a scene file, in the middle of its tile.
+    pub things: Vec<(char, String)>,
+    /// The `things` were made, so they aren't made again.
+    pub placed: bool,
     /// The file's rows, filled by [`read_files`].
     pub rows: Vec<Vec<char>>,
     /// The rows as the file has them, so a save can tell what play changed.
@@ -81,6 +87,9 @@ impl fmt::Debug for Tilemap {
                 self.image, self.cols, self.sheet_rows, self.cells
             )?;
         }
+        if !self.things.is_empty() {
+            write!(f, " things {:?}", self.things)?;
+        }
         Ok(())
     }
 }
@@ -99,10 +108,13 @@ impl SceneComponent for Tilemap {
         let new: Tilemap = crate::scene::from_pairs(pairs)?;
         let old = std::mem::replace(self, new);
         (self.rows, self.original, self.kept) = (old.rows, old.original, old.kept);
+        self.placed = old.placed;
         Ok(())
     }
     fn schema() -> crate::fields::Schema {
-        crate::fields::schema("file= tile=8 legend= solid= image= cols:whole=1 rows:whole=1")
+        crate::fields::schema(
+            "file= tile=8 legend= solid= image= cols:whole=1 rows:whole=1 things=",
+        )
     }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         let legend = f.text("legend", Some(""))?;
@@ -145,11 +157,25 @@ impl SceneComponent for Tilemap {
         if tile <= 0.0 {
             return Err(format!("`tile` must be above 0, got `{tile}`."));
         }
+        let mut things = Vec::new();
+        for t in f.text("things", Some(""))?.split_whitespace() {
+            let mut c = t.chars();
+            let entry = c.next().zip(c.as_str().strip_prefix('='));
+            let (ch, file) = entry.filter(|(_, file)| !file.is_empty()).ok_or_else(|| {
+                format!("each `things` entry is a character, a `=` and a scene file, like o=coin.scene; got `{t}`.")
+            })?;
+            things.push((ch, file.to_string()));
+        }
+        // Only a save says that the things are there already.
+        let placed = f.has("placed");
+        f.text("placed", Some(""))?;
         // Only a save has `tiles`: every row, each ended by a line break.
         let kept = f.has("tiles");
         let rows = f.text("tiles", Some(""))?;
         Ok(Tilemap {
-            file: f.text("file", None)?,
+            file: f.text("file", Some(""))?,
+            things,
+            placed,
             tile,
             legend: colors,
             image,
@@ -187,6 +213,13 @@ impl SceneComponent for Tilemap {
                 ("rows", self.sheet_rows.to_string()),
             ]);
         }
+        if !self.things.is_empty() {
+            let things = self.things.iter().map(|(c, file)| format!("{c}={file}"));
+            v.push(("things", things.collect::<Vec<_>>().join(" ")));
+            if self.placed {
+                v.push(("placed", "true".into()));
+            }
+        }
         if self.kept || self.rows != self.original {
             let rows = self.rows.iter().map(|r| r.iter().chain(['\n'].iter()));
             v.push(("tiles", rows.flatten().collect()));
@@ -210,6 +243,23 @@ impl Tilemap {
     pub fn get(&self, r: i64, c: i64) -> Option<char> {
         let row = self.rows.get(usize::try_from(r).ok()?)?;
         row.get(usize::try_from(c).ok()?).copied()
+    }
+
+    /// Puts a character into the tile at row `r`, column `c`. A row that is too short grows. Says
+    /// whether the map has such a tile.
+    pub fn set(&mut self, r: i64, c: i64, ch: char) -> bool {
+        let wide = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let (Ok(r), Ok(c)) = (usize::try_from(r), usize::try_from(c)) else {
+            return false;
+        };
+        let Some(row) = self.rows.get_mut(r).filter(|_| c < wide) else {
+            return false;
+        };
+        if row.len() <= c {
+            row.resize(c + 1, ' ');
+        }
+        row[c] = ch;
+        true
     }
 
     /// The cell of the `image` sheet a character draws, if it has one.
@@ -252,12 +302,62 @@ pub fn read_files_with(
         .map(|(e, t)| (e, t.file.clone()))
         .collect::<Vec<_>>()
     {
-        let t = world.get_mut::<Tilemap>(e).unwrap();
-        crate::scene::inside_folder(&t.file).map_err(|m| format!("Tilemap {m}"))?;
-        let text = read(&t.file)?;
-        t.fill(&text);
+        read_file(world, e, &|file| {
+            crate::scene::inside_folder(file).map_err(|m| format!("Tilemap {m}"))?;
+            read(file)
+        })?;
+        place_things(world, e, "");
     }
     Ok(())
+}
+
+/// Fills the tilemap `e` from its file, or from the `Board` on the same thing.
+pub(crate) fn read_file(
+    world: &mut World,
+    e: Entity,
+    read: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<(), String> {
+    let t = world.get_mut::<Tilemap>(e).expect("it has one");
+    if !t.file.is_empty() {
+        let text = read(&t.file)?;
+        t.fill(&text);
+        return Ok(());
+    }
+    if world.get::<Board>(e).is_none() {
+        return Err("a `Tilemap` needs a file, such as `file=levels/one.txt`, or a `Board` on the same thing.".into());
+    }
+    crate::board::show(world, e);
+    Ok(())
+}
+
+/// Makes a thing for each character in `things`, once. Files are named from `folder`.
+pub(crate) fn place_things(world: &mut World, e: Entity, folder: &str) -> Vec<Entity> {
+    let corner = world.get::<Position>(e).copied();
+    let corner = corner.unwrap_or(Position { x: 0.0, y: 0.0 });
+    let t = world.get_mut::<Tilemap>(e).expect("it has one");
+    if t.things.is_empty() || std::mem::replace(&mut t.placed, true) {
+        return vec![];
+    }
+    let mut new = Vec::new();
+    for (r, row) in t.rows.iter().enumerate() {
+        for (c, ch) in row.iter().enumerate() {
+            if let Some((_, file)) = t.things.iter().find(|(of, _)| of == ch) {
+                let middle = |i: usize, from: f32| from + (i as f32 + 0.5) * t.tile;
+                let at = Position {
+                    x: middle(c, corner.x),
+                    y: middle(r, corner.y),
+                };
+                new.push((at, format!("{folder}{file}")));
+            }
+        }
+    }
+    let make = |(at, file)| {
+        let e = world.spawn();
+        world.insert(e, at);
+        world.insert(e, Prefab { file });
+        e
+    };
+    new.into_iter().map(make).collect()
 }
 
 /// Every tilemap in a world with its top-left corner, looked up once for
@@ -389,5 +489,39 @@ mod tests {
             let e = load(line).err().unwrap().message;
             assert!(e.contains(why), "{e}");
         }
+    }
+
+    #[test]
+    fn letters_become_things_once() {
+        let reg = crate::scene::Registry::new();
+        let scene = "noir-scene 1\n[m]\nPosition x=10 y=0\nTilemap file=m.txt tile=4 things=\"o=coin.scene ==b.scene\"\n";
+        assert!(crate::scene::load(&scene.replace("==b.scene", "x="), &reg, 0).is_err());
+        let mut s = crate::scene::load(scene, &reg, 0).unwrap();
+        let read = |_: &str| Ok("..o\n=\n.o".to_string());
+        read_files_with(&mut s.world, &read).unwrap();
+        let there = |w: &World| -> Vec<(f32, f32, String)> {
+            let all = w.query::<Prefab>().into_iter();
+            all.map(|(e, p)| (e, p.file.clone()))
+                .map(|(e, file)| (w.get::<Position>(e).unwrap(), file))
+                .map(|(p, file)| (p.x, p.y, file))
+                .collect()
+        };
+        let coin = |x, y| (x, y, "coin.scene".to_string());
+        let block = (12.0, 6.0, "b.scene".to_string());
+        let all = [coin(20.0, 2.0), block, coin(16.0, 10.0)];
+        assert_eq!(there(&s.world), all);
+        // Neither a changed file nor a saved game makes them again.
+        read_files_with(&mut s.world, &read).unwrap();
+        assert_eq!(there(&s.world), all);
+        let text = crate::scene::save_game(&s, &reg);
+        let mut again = crate::scene::load(&text, &reg, 0).unwrap();
+        read_files_with(&mut again.world, &read).unwrap();
+        assert_eq!(there(&again.world), all);
+        let t = s
+            .world
+            .get_mut::<Tilemap>(crate::scene::find(&again.world, "m").unwrap());
+        let t = t.unwrap();
+        assert!(t.set(1, 2, '#') && !t.set(1, 3, '#') && !t.set(-1, 0, '#') && !t.set(3, 0, '#'));
+        assert_eq!(t.rows[1], ['=', ' ', '#']);
     }
 }

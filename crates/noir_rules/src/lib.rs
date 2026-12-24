@@ -14,6 +14,7 @@
 mod compiler;
 #[cfg(not(target_arch = "wasm32"))]
 mod download;
+mod grids;
 mod library;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;

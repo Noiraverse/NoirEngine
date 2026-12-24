@@ -189,6 +189,8 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
       push(about, "action " + action)
   if w.touching
     push(about, "touching")
+  if w.grids
+    push(about, "grids")
   # An event without rules isn't worth handing everything over for.
   if w.game
     for e in w.game.events
@@ -230,6 +232,8 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "push(lists, address(w.changes))")
   line(w, "push(lists, address(w.over))")
   line(w, "push(lists, address(w.touching))")
+  line(w, "for list in [address(w.maps), address(w.tiles), address(w.letters), address(w.boards), address(w.cells)]")
+  line(w, "  push(lists, list)")
   line(w, "store(table + 48, load(address(lists) + 16))")
   line(w, "store(table + 56, address(" + quoted(join(about, "\n")) + "))")
   line(w, "store(load(globals() + 48) + 16, begin)")

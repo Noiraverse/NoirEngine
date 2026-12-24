@@ -41,6 +41,7 @@ pub mod aim;
 mod amount;
 pub mod attach;
 pub mod audio;
+pub mod board;
 pub mod components;
 pub mod files;
 pub mod input;

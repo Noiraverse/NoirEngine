@@ -16,7 +16,7 @@ use crate::arcade::{Counter, set_count};
 
 noir_core::scene_component! {
     /// Keeps the thing's own components from one run of the game to the next, and also the value
-    /// of its `Counter` and its `Volumes`. The engine's other components start as the scene says.
+    /// of its `Counter`, the cells of its `Board` and its `Volumes`. The engine's other components start as the scene says.
     #[derive(Copy)]
     pub struct Saved {}
 }
@@ -87,12 +87,13 @@ fn state(world: &World, registry: &Registry, e: Entity) -> BTreeMap<String, Fiel
     let mut out = BTreeMap::new();
     let schemas = registry.game_schemas();
     let schemas = schemas.into_iter().map(|(n, s)| (n, Some(s)));
-    for (name, schema) in schemas.chain([("Counter", None), ("Volumes", None)]) {
+    for (name, schema) in schemas.chain([("Board", None), ("Counter", None), ("Volumes", None)]) {
         let Some(component) = registry.by_name(name).filter(|c| c.has(world, e)) else {
             continue;
         };
         let names: Vec<&str> = match (&schema, name) {
             (Some(s), _) => s.iter().map(|(n, _)| *n).collect(),
+            (None, "Board") => vec!["cells"],
             (None, "Counter") => vec!["value"],
             (None, _) => vec!["all", "music", "sounds"],
         };
@@ -180,7 +181,7 @@ pub fn check(world: &World, registry: &Registry) -> Result<(), String> {
             let name = world.get::<Name>(e);
             let name = name.map_or(String::new(), |n| format!("[{}]: ", n.0));
             return Err(format!(
-                "{name}`Saved` has nothing to save here. Give the thing a component of your own, a `Counter` or `Volumes`."
+                "{name}`Saved` has nothing to save here. Give the thing a component of your own, a `Board`, a `Counter` or `Volumes`."
             ));
         }
     }

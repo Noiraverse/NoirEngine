@@ -151,6 +151,8 @@ spawn
 | `distance(a, b)` | How far apart two things are |
 | `overlap(a, b)` | Whether the boxes of two things touch |
 | `touches(a, b)` | Whether two things with a `Body` touch, in 2D and 3D. [More about it](noira-touch.md#what-touches-what) |
+| `tile(map, x, y)`, `set_tile(map, x, y, "#")` | The letter that a `Tilemap` has at a place, and another one for it. [More about tiles](noira-grids.md) |
+| `cell(board, col, row)`, `set_cell(board, col, row, n)`, `fill(board, n)`, `shuffle(board)` | The numbers in a `Board`. [More about boards](noira-grids.md#boards) |
 | `random(low, high)` | A number from `low` up to but not including `high`. The same run always gets the same ones |
 | `pick(list)` | One item by chance, as in `pick(all Enemy)` |
 | `every(n)` | True once every `n` frames |
@@ -177,6 +179,7 @@ spawn
 | To do this | Read |
 |---|---|
 | Walls, tilemaps, moving platforms, what touches what, what passes through what | [Walls and touches](noira-touch.md) |
+| Dig, build and ask for tiles, coins and enemies from letters in a map, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
 | Text with numbers, the mouse and sticks, menus | [Text, mouse and menus](noira-screen.md) |
 | Timers, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
 | Levels, saved scores, enemies from a file, music and volume | [Levels, saves and music](noira-levels.md) |
@@ -186,4 +189,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 33 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 35 small games and scenes.

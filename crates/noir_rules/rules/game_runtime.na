@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] touching:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] touching:[int] maps:[int] tiles:[int] letters:[text] boards:[int] cells:[number] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -1412,6 +1412,111 @@ fn things_touch(w: World, line: int, col: int, a: int, b: int, body: int) -> boo
     else
       high = middle
   return low * 2 < length(w.touching) and w.touching[low * 2] == first and w.touching[low * 2 + 1] == second
+
+# The tiles of maps and the cells of boards. The engine gives all of them before each event, and looks at those that say
+# that they changed afterwards. A map has eight ints in `maps`: the thing, where its first tile is in `tiles`, how many
+# there are across and down, then the bits of its corner's x and y and of the size of a tile, and whether it changed. A
+# tile is a place in `letters`, which begins with an empty text for what no row of the map reaches. A board has six in
+# `boards`: the thing, its first cell in `cells`, how many across and down, the bits of what is outside, and whether it
+# changed.
+
+# Where a thing is in one of these lists, where each takes `size` places.
+fn grid_of(w: World, line: int, col: int, list: [int], size: int, thing: int, kind: int) -> int
+  row_of(w, line, col, thing, kind)
+  let at = 0
+  while at < length(list)
+    if list[at] == thing
+      return at
+    at += size
+  stop_game(w, line, col, "this `" + w.names[kind] + "` was made just now, so it can be used from the next frame on.")
+  return 0
+
+# A place in a row of this many, or -1 when it is before the first or after the last one.
+fn whole_place(at: number, count: int) -> int
+  let whole = floor_of(at)
+  if whole >= 0.0 and whole < number(count)
+    return int(whole)
+  return -1
+
+# Where the tile under a point is in `tiles`, or -1.
+fn tile_under(w: World, map: int, x: number, y: number) -> int
+  let size = number_at(w.maps[map + 6])
+  let c = whole_place((x - number_at(w.maps[map + 4])) / size, w.maps[map + 2])
+  let r = whole_place((y - number_at(w.maps[map + 5])) / size, w.maps[map + 3])
+  if c < 0 or r < 0
+    return -1
+  return w.maps[map + 1] + r * w.maps[map + 2] + c
+
+fn tile_at(w: World, line: int, col: int, thing: int, x: number, y: number, kind: int) -> text
+  let at = tile_under(w, grid_of(w, line, col, w.maps, 8, thing, kind), x, y)
+  if at < 0
+    return ""
+  return w.letters[w.tiles[at]]
+
+fn change_tile(w: World, line: int, col: int, thing: int, x: number, y: number, letter: text, kind: int)
+  let map = grid_of(w, line, col, w.maps, 8, thing, kind)
+  let new = letter
+  if letter == ""
+    new = " "
+  let which = 1
+  while which < length(w.letters) and w.letters[which] != new
+    which += 1
+  if which == length(w.letters)
+    let count = 0
+    for i in 0..length(new)
+      # The other bytes of a letter are from 128 to 191.
+      if new[i] < 128 or new[i] > 191
+        count += 1
+    if count != 1 or new[0] == 10 or new[0] == 13
+      stop_game(w, line, col, "a tile is one letter, and this is `" + letter + "`.")
+    push(w.letters, new)
+  let at = tile_under(w, map, x, y)
+  if at >= 0 and w.tiles[at] != which
+    w.tiles[at] = which
+    w.maps[map + 7] = 1
+
+fn cell_place(w: World, board: int, across: number, down: number) -> int
+  let c = whole_place(across, w.boards[board + 2])
+  let r = whole_place(down, w.boards[board + 3])
+  if c < 0 or r < 0
+    return -1
+  return w.boards[board + 1] + r * w.boards[board + 2] + c
+
+fn cell_at(w: World, line: int, col: int, thing: int, across: number, down: number, kind: int) -> number
+  let board = grid_of(w, line, col, w.boards, 6, thing, kind)
+  let at = cell_place(w, board, across, down)
+  if at < 0
+    return number_at(w.boards[board + 4])
+  return w.cells[at]
+
+fn change_cell(w: World, line: int, col: int, thing: int, across: number, down: number, n: number, kind: int)
+  let board = grid_of(w, line, col, w.boards, 6, thing, kind)
+  let at = cell_place(w, board, across, down)
+  if at < 0
+    let size = text(w.boards[board + 2]) + " columns and " + text(w.boards[board + 3]) + " rows"
+    stop_game(w, line, col, "this board has " + size + ", counted from 0, and no cell in column " + text(across) + ", row " + text(down) + ".")
+  w.cells[at] = n
+  w.boards[board + 5] = 1
+
+fn fill_board(w: World, line: int, col: int, thing: int, n: number, kind: int)
+  let board = grid_of(w, line, col, w.boards, 6, thing, kind)
+  let first = w.boards[board + 1]
+  for i in first..first + w.boards[board + 2] * w.boards[board + 3]
+    w.cells[i] = n
+  w.boards[board + 5] = 1
+
+# Every order is as likely as any other.
+fn shuffle_board(w: World, line: int, col: int, thing: int, kind: int)
+  let board = grid_of(w, line, col, w.boards, 6, thing, kind)
+  let first = w.boards[board + 1]
+  let left = w.boards[board + 2] * w.boards[board + 3]
+  while left > 1
+    let other = first + below(w, left)
+    left -= 1
+    let n = w.cells[other]
+    w.cells[other] = w.cells[first + left]
+    w.cells[first + left] = n
+  w.boards[board + 5] = 1
 
 fn is_held(w: World, action: text) -> bool
   return in_texts(w.held, action)

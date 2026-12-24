@@ -2,6 +2,7 @@
 
 - **Start here:** [Games in Noira](noira.md), with the language and a whole small game. Its parts, by task:
   - [Walls and touches](noira-touch.md)
+  - [Tiles and boards](noira-grids.md)
   - [Text, mouse and menus](noira-screen.md)
   - [Timers, tweens and pause](noira-time.md)
   - [Levels, saves and music](noira-levels.md)

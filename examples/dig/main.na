@@ -1,0 +1,86 @@
+component Hero wait=0
+component Gem
+
+# The middle of a tile, from its column and row.
+fn at_col(c)
+  return c * 10 + 5
+fn at_row(r)
+  return r * 10 + 25
+
+# A boulder falls into an empty tile under it, one tile at a time. Going from the bottom up moves each only once.
+fn boulders()
+  for up in 0..15
+    for c in 0..32
+      let x = at_col(c)
+      let y = at_row(14 - up)
+      if tile(mine, x, y) == "b" and is_free(x, y + 10)
+        set_tile(mine, x, y, ".")
+        set_tile(mine, x, y + 10, "b")
+        if hero.x == x and hero.y == y + 20 and is_free(x, y + 20)
+          stop(banner, "SQUASHED")
+          play("hit", 0.5)
+
+# Nothing is there, and a boulder that lies still doesn't push the hero.
+fn is_free(x, y)
+  let there = tile(mine, x, y)
+  if there == "d" or there == "b" or there == "#" or there == "^" or there == "D" or there == "e" or there == "o"
+    return false
+  return hero.x != x or hero.y != y
+
+fn walk(dx, dy)
+  let x = hero.x + dx * 10
+  let y = hero.y + dy * 10
+  let there = tile(mine, x, y)
+  if there == "#" or there == "b" or there == "D"
+    return
+  if there == "d"
+    set_tile(mine, x, y, ".")
+    play("blip", 0.1, random(0.5, 0.6))
+  hero.x = x
+  hero.y = y
+  hero.wait = 7
+  if there == "^"
+    stop(banner, "OUCH")
+    play("hit", 0.5)
+  if there == "e"
+    stop(banner, "YOU ARE OUT")
+    play("coin", 0.5)
+
+fn open_gate()
+  for c in 0..32
+    for r in 0..16
+      if tile(mine, at_col(c), at_row(r)) == "D"
+        set_tile(mine, at_col(c), at_row(r), ".")
+  show(banner, "THE GATE IS OPEN")
+  play("explosion", 0.3)
+
+on tick
+  if over()
+    if play_again()
+      game.Levels.next = game.Levels.now
+    return
+
+  hero.wait = max(hero.wait - 1, 0)
+  if hero.wait == 0
+    if held("left")
+      walk(-1, 0)
+    else if held("right")
+      walk(1, 0)
+    else if held("up")
+      walk(0, -1)
+    else if held("down")
+      walk(0, 1)
+  if over()
+    return
+
+  if every(8)
+    boulders()
+
+  for gem in all Gem
+    if gem.x == hero.x and gem.y == hero.y
+      set_tile(mine, gem.x, gem.y, ".")
+      destroy(gem)
+      add(gems, 1)
+      play("coin", 0.4)
+      if count(all Gem) == 0
+        open_gate()

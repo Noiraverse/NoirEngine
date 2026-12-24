@@ -431,6 +431,11 @@ fn see_call(p: Planner, f: Facts, e: Expr)
   let first = describe(p, e.args[0])
   if name == "random"
     f.chance = true
+  else if grid_part(name) != ""
+    # What one of these does to a tile, the next one sees.
+    f.stops = true
+    if name == "shuffle"
+      f.chance = true
   else if name == "play"
     f.sound = true
   else if name == "every"

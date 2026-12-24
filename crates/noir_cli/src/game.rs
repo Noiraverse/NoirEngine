@@ -529,9 +529,28 @@ fn unpacked(mut world: World, file: &Path, dir: &Path, files: &SceneFiles) -> Wo
             p.file = format!("{within}/{}", p.file);
         }
     }
+    // Whoever makes a thing from a file says where it goes, so the file may leave that out.
+    if let Some(first) = world.entities().first().copied()
+        && has_a_place_later(&world, first)
+    {
+        world.insert(first, noir_core::components::Position { x: 0.0, y: 0.0 });
+    }
     world.insert_resource(files.clone());
     noir_core::levels::prefabs(&mut world);
     world
+}
+
+/// Whether this is something in 2D that no line of its file puts anywhere.
+fn has_a_place_later(world: &World, e: noir_core::Entity) -> bool {
+    use noir_core::components::{Anchor, Position, Sprite};
+    use noir_core::{attach::Parent, space::Transform};
+    let solid =
+        world.get::<Sprite>(e).is_some() || world.get::<noir_physics::Collider>(e).is_some();
+    let placed = world.get::<Position>(e).is_some()
+        || world.get::<Transform>(e).is_some()
+        || world.get::<Anchor>(e).is_some()
+        || world.get::<Parent>(e).is_some();
+    solid && !placed
 }
 
 /// How a scene or rules name `file`: from the game's folder `dir`, with `/`.
@@ -2527,6 +2546,123 @@ mod tests {
         );
         std::fs::remove_file(dir.join("b.scene")).unwrap();
         assert!(wrong_models(&world, &dir).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rules_read_and_change_tiles_and_boards() {
+        let scene = "gravity 0 600\n[map]\nPosition x=10\nTilemap file=m.txt tile=10 solid=\"#o\" things=\"o=coin.scene\"\n\
+             Body kind=fixed\n[ball]\nPosition x=35 y=5\nBody fixed_rotation=true\nCollider w=8 h=8\n\
+             [b]\nPosition\nBoard cols=4 rows=3 outside=9 cells=\"0 1 2 3 4 5 6 7 8 9 10 11\"\n\
+             Tilemap legend=\"1#ffffff\"\nSaved\n[seen]\nSeen\n";
+        let rules = r##"component Coin worth=1
+component Seen worth=0 under="" out="-" around=0 sum=0 order="" first=0 stop=false
+
+on start
+  for coin in all Coin
+    seen.worth += coin.worth * coin.x
+  seen.first = cell(b, 1, 0)
+  shuffle(b)
+
+on tick
+  if frame() == 40
+    seen.under = tile(map, ball.x, ball.y + 10) + tile(map, 15, 15)
+    seen.out = tile(map, 9, 15) + tile(map, 15, 45)
+    set_tile(map, ball.x, ball.y + 10, ".")
+    set_tile(map, 0, 0, "#")
+    seen.under += tile(map, ball.x, ball.y + 10)
+    seen.around = cell(b, -1, 0) + cell(b, 4, 2) + cell(b, 0, 3)
+    for i in 0..12
+      seen.sum += cell(b, i % 4, i // 4)
+      seen.order += text(cell(b, i % 4, i // 4)) + " "
+    fill(b, 1)
+    set_cell(b, 2, 1, 7)
+  if seen.stop
+    set_tile(map, 15, 15, "!")
+    set_cell(b, 0, 0, 5)
+    set_cell(b, 4, 0, 5)
+"##;
+        let dir = std::env::temp_dir().join(format!("noir-noira-grids-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write("m.txt", "\n##o####\n.......\n####");
+        // It has no place of its own.
+        let coin = "noir-scene 1\n[coin]\nSprite w=4 h=4\nCoin worth=2\n";
+        write("coin.scene", coin);
+        write("main.scene", &format!("noir-scene 1\n{scene}"));
+        write("main.na", rules);
+        let play = |saved: &str| {
+            let (content, world) = read_scene(&dir, 1).unwrap();
+            let mut g = Game::new(content, world, None, &[], 60, &[], false);
+            if !saved.is_empty() {
+                g.world.insert_resource(Store::read(saved.lines()).unwrap());
+            }
+            g
+        };
+        let mut g = play("");
+        let value = |g: &Game, field: usize| {
+            let e = noir_core::scene::find(&g.world, "seen").unwrap();
+            let place = g.world.declared_place("Seen").unwrap();
+            g.world
+                .declared_value(place, e, field)
+                .unwrap()
+                .text()
+                .to_string()
+        };
+        for _ in 0..40 {
+            assert!(g.step());
+        }
+        let ball = noir_core::scene::find(&g.world, "ball").unwrap();
+        let y = |g: &Game| {
+            g.world
+                .get::<noir_core::components::Position>(ball)
+                .unwrap()
+                .y
+        };
+        assert!((y(&g) - 6.0).abs() < 0.5, "it lies on the map: {}", y(&g));
+        assert!(g.step());
+        assert_eq!(value(&g, 0), "70", "a coin worth 2 at x 35");
+        assert_eq!(value(&g, 1), "o#.");
+        assert_eq!(value(&g, 2), "");
+        assert_eq!([value(&g, 3), value(&g, 4)], ["27", "66"]);
+        assert_ne!(value(&g, 5), "0 1 2 3 4 5 6 7 8 9 10 11 ");
+        // The board is drawn, and the same game gives the same order.
+        let b = noir_core::scene::find(&g.world, "b").unwrap();
+        let map = g.world.get::<noir_core::tilemap::Tilemap>(b).unwrap();
+        assert_eq!(map.rows[1], ['1', '1', '7', '1']);
+        let mut again = play("");
+        for _ in 0..41 {
+            assert!(again.step());
+        }
+        assert_eq!(again.world.state_hash(), g.world.state_hash());
+        // What is saved comes back in the next run.
+        let saved = g.world.resource::<Store>().unwrap().text();
+        assert!(
+            saved.contains("b Board cells=\"1 1 1 1 1 1 7 1 1 1 1 1\""),
+            "{saved}"
+        );
+        let mut next = play(&saved);
+        assert!(next.step());
+        assert_eq!(value(&next, 6), "1");
+        for _ in 0..30 {
+            assert!(g.step());
+        }
+        assert!(y(&g) > 20.0, "it falls through the hole: {}", y(&g));
+        // A mistake leaves no trace in either.
+        let e = noir_core::scene::find(&g.world, "seen").unwrap();
+        let place = g.world.declared_place("Seen").unwrap();
+        g.world
+            .set_declared_value(place, e, 7, noir_core::fields::FieldData::Bool(true));
+        g.step();
+        let said = noir_rules::error(&g.world).unwrap();
+        assert!(said.contains("no cell in column 4, row 0"), "{said}");
+        assert_eq!(
+            g.world.get::<noir_core::board::Board>(b).unwrap().cells[0],
+            1.0
+        );
+        let map = noir_core::scene::find(&g.world, "map").unwrap();
+        let map = g.world.get::<noir_core::tilemap::Tilemap>(map).unwrap();
+        assert!(!map.rows.iter().flatten().any(|c| *c == '!'));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

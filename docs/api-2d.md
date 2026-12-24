@@ -155,12 +155,15 @@ Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
 - `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
 - `solid`: the characters that block movement.
 - `image`, `cols`, `rows`: a sheet of tile pictures, `cols` by `rows` equal cells. A legend entry then picks a cell with `@`, counting from 0 along each row: `=@3` draws cell 3, and `=@3#ff8080` tints it. Entries with only a color still draw plain squares.
+- `things`: characters that become things, as in `things="o=coin.scene"`: each is made from that scene file, in the middle of its tile, when the map comes in.
 
 ```
 [ground]
 Position x=0 y=0
 Tilemap file=levels/one.txt tile=8 image=images/tiles.png cols=4 rows=2 legend="=@0 ^@5 ~#3050a0" solid="="
 ```
+
+A map without a `file` draws the [`Board`](noira-grids.md#boards) on the same thing. Rules in Noira [read and change tiles](noira-grids.md) with `tile` and `set_tile`.
 
 Tiles draw under sprites, and only the tiles inside the view are drawn.
 

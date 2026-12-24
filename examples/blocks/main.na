@@ -1,0 +1,137 @@
+component Piece kind=0 col=0 row=0 turn=0 used=7 fall=0 slide=0
+
+# Where the four blocks of each piece are, as columns and rows from the one that it turns around.
+fn shape(kind)
+  if kind == 1
+    return [-1, 0, 0, 0, 1, 0, 2, 0]
+  if kind == 2
+    return [0, 0, 1, 0, 0, 1, 1, 1]
+  if kind == 3
+    return [-1, 0, 0, 0, 1, 0, 0, -1]
+  if kind == 4
+    return [-1, 0, 0, 0, 0, -1, 1, -1]
+  if kind == 5
+    return [-1, -1, 0, -1, 0, 0, 1, 0]
+  if kind == 6
+    return [-1, -1, -1, 0, 0, 0, 1, 0]
+  return [1, -1, -1, 0, 0, 0, 1, 0]
+
+# Column and row of block `i` after `turn` quarter turns.
+fn block(i, turn)
+  let c = shape(piece.kind)[i * 2]
+  let r = shape(piece.kind)[i * 2 + 1]
+  if piece.kind != 2
+    for n in 0..turn
+      let was = c
+      c = -r
+      r = was
+  return [c, r]
+
+fn draw(n)
+  for i in 0..4
+    let b = block(i, piece.turn)
+    let row = piece.row + b[1]
+    if row >= 0
+      set_cell(well, piece.col + b[0], row, n)
+
+# Above the well there is always room.
+fn fits(col, row, turn)
+  for i in 0..4
+    let b = block(i, turn)
+    let c = col + b[0]
+    let r = row + b[1]
+    if c < 0 or c > 9 or r >= 0 and cell(well, c, r) != 0
+      return false
+  return true
+
+# Goes there if there's room.
+fn move(col, row, turn)
+  draw(0)
+  let ok = fits(col, row, turn)
+  if ok
+    piece.col = col
+    piece.row = row
+    piece.turn = turn
+  draw(piece.kind)
+  return ok
+
+fn next_piece()
+  if piece.used == 7
+    shuffle(bag)
+    piece.used = 0
+  piece.kind = cell(bag, piece.used, 0)
+  piece.used += 1
+  piece.col = 4
+  piece.row = 0
+  piece.turn = 0
+  if not fits(4, 0, 0)
+    stop(banner, "GAME OVER")
+    play("explosion", 0.4)
+  draw(piece.kind)
+
+fn is_full(row)
+  for col in 0..10
+    if cell(well, col, row) == 0
+      return false
+  return true
+
+# Everything above a full row comes down by one.
+fn clear_rows()
+  for row in 0..20
+    if is_full(row)
+      for up in 0..row
+        for col in 0..10
+          set_cell(well, col, row - up, cell(well, col, row - up - 1))
+      for col in 0..10
+        set_cell(well, col, 0, 0)
+      add(score, 1)
+      play("coin", 0.4)
+      if score.Counter.value > best.Counter.value
+        set(best, score.Counter.value)
+
+on start
+  next_piece()
+
+on tick
+  if over()
+    if play_again()
+      fill(well, 0)
+      set(score, 0)
+      show(banner, "")
+      next_piece()
+    return
+
+  if pressed("turn")
+    # Beside a wall it may have to step aside.
+    for aside in [0, 1, -1, 2, -2]
+      if move(piece.col + aside, piece.row, (piece.turn + 1) % 4)
+        play("blip", 0.2)
+        break
+
+  let dir = 0
+  if held("left")
+    dir -= 1
+  if held("right")
+    dir += 1
+  if dir == 0
+    piece.slide = 0
+  else
+    # Once at first, and after a short wait again and again.
+    if piece.slide == 0 or piece.slide > 10 and piece.slide % 3 == 0
+      move(piece.col + dir, piece.row, piece.turn)
+    piece.slide += 1
+
+  let down = false
+  piece.fall += 1
+  if piece.fall >= max(30 - score.Counter.value, 6) or held("down") and piece.fall >= 3
+    piece.fall = 0
+    down = not move(piece.col, piece.row + 1, piece.turn)
+  if pressed("drop")
+    for n in 0..20
+      if not move(piece.col, piece.row + 1, piece.turn)
+        break
+    down = true
+  if down
+    play("hit", 0.2)
+    clear_rows()
+    next_piece()
