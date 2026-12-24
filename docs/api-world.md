@@ -110,7 +110,7 @@ The result file lists each change of track with the bus `music`, and an empty `s
 
 | Call | What it does |
 |---|---|
-| `change_scene(world, "levels/two.scene") -> Result<(), String>` | Switches to another scene file when the current system ends. A file with a mistake is an error, and the game goes on where it was. |
+| `change_scene(world, "levels/two.scene") -> Result<(), String>` | Switches to another scene file when the current system ends. A file with a mistake is an error, and the game goes on where it was. To fade the screen in between, use a `Levels` with a [`Fade`](noira.md#levels) and set its `next`. |
 | `spawn_prefab(world, "bullet.scene", x, y) -> Result<Entity, String>` | Adds a scene file's entities to the game and returns the first, placed at (`x`, `y`). |
 | `spawn_prefab_3d(world, "crate.scene", [x, y, z])` | The same, placing a `Transform`. |
 

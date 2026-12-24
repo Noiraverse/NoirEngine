@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.279
+
+- A `Fade` beside `Levels` darkens the screen before the next level comes and brightens it after. The old level stands still meanwhile, so nothing happens to a player who can't see it.
+
 ## v0.0.278
 
 - A recording written by hand can press a menu's button by its id, as in `click 5 play`, and wait until something is true, as in `wait count(all Enemy) == 0`. Frames after a `wait` count from that moment.

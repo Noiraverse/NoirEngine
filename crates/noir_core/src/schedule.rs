@@ -38,6 +38,7 @@ pub struct Profile {
 #[derive(Default)]
 pub struct Schedule {
     systems: Vec<(&'static str, System, Option<Needs>)>,
+    always: Vec<&'static str>,
     profile: Option<RefCell<Profile>>,
 }
 
@@ -76,6 +77,13 @@ impl Schedule {
         self
     }
 
+    /// Lets the systems with these names run while a level is on its way out behind a
+    /// [`Fade`](crate::levels::Fade). All others wait then. Without this call, none does.
+    pub fn run_always(&mut self, names: &[&'static str]) -> &mut Self {
+        self.always.extend(names);
+        self
+    }
+
     /// Names of the systems, in run order.
     pub fn system_names(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.systems.iter().map(|(n, ..)| *n)
@@ -87,7 +95,11 @@ impl Schedule {
     /// [`World::defer`] are applied before the next system starts.
     pub fn run_frame(&self, world: &mut World) {
         let frame = world.frame();
-        for (i, (_, system, needs)) in self.systems.iter().enumerate() {
+        let still = !self.always.is_empty() && crate::levels::leaving(world);
+        for (i, (name, system, needs)) in self.systems.iter().enumerate() {
+            if still && !self.always.contains(name) {
+                continue;
+            }
             if needs.is_some_and(|needs| !needs(world)) {
                 continue;
             }

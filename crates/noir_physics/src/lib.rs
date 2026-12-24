@@ -993,6 +993,7 @@ pub fn scene_schedule_starting(
     s.add_system("music", noir_core::audio::music);
     s.add_system_if("save", |w| w.knows::<saved::Saved>(), saved::save);
     s.add_system_if("levels", |w| w.knows::<Levels>(), noir_core::levels::levels);
+    s.run_always(&["input", "music", "levels"]);
     s
 }
 

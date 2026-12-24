@@ -52,6 +52,46 @@ crate::scene_component! {
 }
 
 crate::scene_component! {
+    /// Beside a [`Levels`], this fades the screen to `color` before the next level comes, and
+    /// back once it is there. Each half takes `seconds`. The old level stands still meanwhile, so
+    /// nothing happens to a player who can't see it. `dark` is how far it is, from 0 to 1, and a
+    /// scene that sets it to 1 begins with the fade.
+    pub struct Fade { seconds: f32 = 0.4, color: [u8; 4] = [0, 0, 0, 255], dark: f32 = 0.0 }
+}
+
+/// Whether a level is on its way out behind a [`Fade`]. Everything but the input, the music and
+/// the fade itself waits then.
+pub fn leaving(world: &World) -> bool {
+    world.knows::<Fade>()
+        && world.query::<Fade>().into_iter().any(|(e, f)| {
+            f.dark > 0.0 && world.get::<Levels>(e).is_some_and(|l| !l.next.is_empty())
+        })
+}
+
+/// Moves every fade by a frame. Says whether the next level has to wait for one.
+fn fade(world: &mut World, leaving: bool) -> bool {
+    let mut wait = false;
+    for e in world.entities_with::<Fade>() {
+        if world.get::<Levels>(e).is_none() {
+            continue;
+        }
+        let f = world.get::<Fade>(e).expect("listed");
+        let step = if f.seconds > 0.0 {
+            crate::FIXED_DT / f.seconds
+        } else {
+            1.0
+        };
+        let dark = (f.dark + if leaving { step } else { -step }).clamp(0.0, 1.0);
+        // One frame is all dark, so that the switch can't be seen.
+        wait |= leaving && f.seconds > 0.0 && f.dark < 1.0;
+        if dark != f.dark {
+            world.get_mut::<Fade>(e).expect("listed").dark = dark;
+        }
+    }
+    wait
+}
+
+crate::scene_component! {
     /// Fills this entity with what a scene file describes: the first entity's components, except
     /// those that this one has already, and the file's other entities beside it. Then this
     /// component is gone.
@@ -504,6 +544,15 @@ pub fn levels(world: &mut World) {
         let l = world.get::<Levels>(*e).expect("listed");
         (!l.next.is_empty()).then(|| l.next.clone())
     });
+    if world.knows::<Fade>() && fade(world, asked.is_some()) {
+        for e in all {
+            let l = world.get_mut::<Levels>(e).expect("listed");
+            l.next
+                .clone_from(asked.as_ref().expect("only then it waits"));
+            l.began = false;
+        }
+        return;
+    }
     let now = asked.clone().unwrap_or_else(|| current(world));
     for e in all {
         *world.get_mut::<Levels>(e).expect("listed") = Levels {
@@ -554,7 +603,17 @@ fn keeps(world: &World) -> Result<(), String> {
             "{}`Levels` needs `Keep` too, or it would be gone in the next level.",
             id(world, e)
         )),
-        None => Ok(()),
+        None => match world
+            .query::<Fade>()
+            .into_iter()
+            .find(|(e, _)| world.get::<Levels>(*e).is_none())
+        {
+            Some((e, _)) => Err(format!(
+                "{}`Fade` needs a `Levels` on the same thing, because it fades from one level to the next.",
+                id(world, e)
+            )),
+            None => Ok(()),
+        },
     }
 }
 
@@ -736,6 +795,63 @@ mod tests {
         w.get_mut::<Levels>(g).unwrap().next = "none.scene".into();
         levels(&mut w);
         assert!(crate::rules::error(&w).unwrap().contains("none.scene"));
+    }
+
+    #[test]
+    fn a_fade_goes_dark_before_the_next_level_and_back_after_it() {
+        let mut w = game();
+        let g = w.spawn();
+        w.insert(g, Keep {});
+        w.insert(
+            g,
+            Fade {
+                seconds: 0.1,
+                ..Fade::default()
+            },
+        );
+        assert!(check(&w).unwrap_err().contains("`Levels`"));
+        w.insert(g, Levels::default());
+        check(&w).unwrap();
+        let mut s = crate::Schedule::new();
+        s.add_system("begin", begin);
+        s.add_system("rules", |w| {
+            let rock = find(w, "rock").or(find(w, "tree")).unwrap();
+            w.get_mut::<Position>(rock).unwrap().x += 1.0;
+        });
+        s.add_system("levels", levels).run_always(&["levels"]);
+        let look = |w: &World| {
+            let rock = find(w, "rock").or(find(w, "tree")).unwrap();
+            (
+                w.get::<Fade>(g).unwrap().dark,
+                find(w, "tree").is_some(),
+                w.get::<Position>(rock).unwrap().x,
+            )
+        };
+        s.run_frame(&mut w);
+        let (dark, _, x) = look(&w);
+        assert_eq!(dark, 0.0);
+        w.get_mut::<Levels>(g).unwrap().next = "levels/two.scene".into();
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            s.run_frame(&mut w);
+            seen.push(look(&w));
+        }
+        assert_eq!(crate::rules::error(&w), None);
+        let first = seen.iter().position(|s| s.1).unwrap();
+        assert_eq!(first, 6, "{seen:?}");
+        assert!(seen[..first].windows(2).all(|p| p[0].0 <= p[1].0));
+        assert!(
+            seen[..first].iter().all(|s| s.2 == x + 1.0),
+            "it stands still"
+        );
+        assert_eq!((seen[first - 1].0, seen[first].0), (1.0, 1.0));
+        assert!(
+            seen[first..]
+                .windows(2)
+                .all(|p| p[0].0 >= p[1].0 && p[0].2 + 1.0 == p[1].2)
+        );
+        assert_eq!(seen[19].0, 0.0);
+        assert!(!w.get::<Levels>(g).unwrap().began);
     }
 
     #[test]

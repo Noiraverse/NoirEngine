@@ -606,6 +606,19 @@ pub fn scene_frame_fit(
             sprites.extend(text(t, at, scale, &mut glyphs));
         }
     }
+    // A fade between two levels covers everything.
+    if world.knows::<noir_core::levels::Fade>() {
+        for (_, f) in world.query::<noir_core::levels::Fade>() {
+            if f.dark > 0.0 {
+                let mut color = linear(f.color);
+                color[3] *= f.dark;
+                // A bit larger, because the camera's edges are rounded.
+                let [w, h] = camera.view_size.map(|s| s * 1.1);
+                let corner = [camera.center[0] - w / 2.0, camera.center[1] - h / 2.0];
+                sprites.push(Sprite::rect(corner, [w, h], color));
+            }
+        }
+    }
     Frame {
         clear: linear(clear),
         camera,

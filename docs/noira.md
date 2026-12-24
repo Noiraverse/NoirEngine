@@ -397,6 +397,7 @@ on tick
 - `now` is the level that is being played, and starts as `main.scene`. Setting `next` to it starts the level again.
 - `began` is true in the first frame of each level. `on start` runs only once in the whole game.
 - Rules know things by the ids in `main.scene`. If they use `hero`, each level needs a `[hero]`, unless the hero has a `Keep`. Reach everything else with a loop, such as `for enemy in all Enemy`.
+- With a `Fade` beside `Levels`, the screen goes dark before the next level and comes back in it. `Fade seconds=0.4 color=#000000` are its fields, and each half takes that long. The old level stands still meanwhile, and rules wait too. A scene with `dark=1` begins with a fade.
 - Name levels from the folder of `main.scene`. A level's own images and tilemaps are looked up from the level's folder.
 
 ### Things from a file
