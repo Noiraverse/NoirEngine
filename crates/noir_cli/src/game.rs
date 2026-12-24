@@ -461,6 +461,7 @@ fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
 /// the load with their names instead of drawing blank.
 fn wrong_files(world: &World, dir: &Path) -> Vec<String> {
     let mut wrong: Vec<String> = [
+        noir_core::components::check(world),
         noir_physics::tiles::check(world),
         noir_physics::touches::check(world),
         noir_physics::tweens::check(world),

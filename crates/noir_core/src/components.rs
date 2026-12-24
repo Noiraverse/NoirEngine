@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use crate::{Component, World};
+use crate::{Component, Entity, World};
 
 /// Center of an entity, in world units. World y grows downward.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,6 +89,26 @@ crate::scene_component! {
     /// edge at 4:3, 16:9 or 21:9. The entity's `Position` is ignored.
     #[derive(Copy)]
     pub struct Anchor { x: f32 = 0.5, y: f32 = 0.5, dx: f32 = 0.0, dy: f32 = 0.0 }
+}
+
+crate::scene_component! {
+    /// Beside an [`Anchor`], keeps the whole text and sprite on the screen, at least `size` view
+    /// units from its edges. So `Anchor x=0 y=0` with a `Margin` starts in the top left corner,
+    /// and a number at `x=1` grows to the left. What is larger than the screen sits in the middle.
+    #[derive(Copy)]
+    pub struct Margin { size: f32 = 4.0 }
+}
+
+/// Finds a [`Margin`] that has no [`Anchor`].
+pub fn check(world: &World) -> Result<(), String> {
+    let alone = |(e, _): &(Entity, &Margin)| world.get::<Anchor>(*e).is_none();
+    let Some((e, _)) = world.query::<Margin>().into_iter().find(alone) else {
+        return Ok(());
+    };
+    let id = world.get::<Name>(e).map_or("", |n| n.0.as_str());
+    Err(format!(
+        "[{id}]: `Margin` needs an `Anchor` on the same thing, because only those have a place on the screen."
+    ))
 }
 
 crate::scene_component! {

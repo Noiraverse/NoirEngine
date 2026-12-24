@@ -191,6 +191,7 @@ on tick
 
 - A number shows up to two digits after the dot and no zeros at its end: 2.5, or 3. For a number that shouldn't jump about, `{text(n, 1)}` always shows one: 2.5, or 3.0.
 - `{{` and `}}` are plain braces.
+- For a text in a corner, use an `Anchor` with a `Margin` instead of a `Position`. The text then stays whole on [screens of any shape](api-2d.md#hud-and-screen-shape), however long it gets.
 - For a score alone, `Counter` and `add(score, 10)` do the same with less.
 
 ### The mouse and gamepad sticks

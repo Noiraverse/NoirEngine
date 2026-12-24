@@ -648,3 +648,47 @@ fn touch_controls_sit_over_the_scene_and_light_up() {
     );
     assert_eq!(held.at(button[0], button[1]), idle.at(button[0], button[1]));
 }
+
+/// Where anything is drawn, as left, top, right and bottom in pixels.
+fn drawn(rgba: &[u8], w: usize) -> [usize; 4] {
+    let lit = rgba.chunks(4).enumerate().filter(|(_, c)| c[0] > 100);
+    lit.fold([usize::MAX, usize::MAX, 0, 0], |b, (i, _)| {
+        let (x, y) = (i % w, i / w);
+        [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+    })
+}
+
+#[test]
+fn a_margin_keeps_the_whole_text_on_the_screen() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    // The view is 320 x 180, so 4 units are 8 pixels.
+    let mut at = |lines: &str| {
+        let scene = format!("noir-scene 1\n[c]\nCamera2d x=70 y=-20 zoom=3\n[a]\n{lines}\n");
+        drawn(&draw(&mut o, &scene).0, 640)
+    };
+    for text in ["B", "SCORE 1234567"] {
+        for (font, near) in [("", 1), (" font=test.ttf", 8)] {
+            let text = format!("Text text=\"{text}\"{font}\nMargin\n");
+            let [left, top, ..] = at(&format!("{text}Anchor x=0 y=0"));
+            assert!(
+                (8..=8 + near).contains(&left) && (8..=8 + near).contains(&top),
+                "{text} {left} {top}"
+            );
+            let [.., right, bottom] = at(&format!("{text}Anchor x=1 y=1 dx=3"));
+            let (right, bottom) = (640 - 1 - right, 360 - 1 - bottom);
+            assert!(
+                (7..=8 + near).contains(&right) && (7..=8 + near).contains(&bottom),
+                "{text} {right} {bottom}"
+            );
+            // Away from the edges it changes nothing.
+            let middle = format!("{text}Anchor x=0.5 y=0.5 dy=9");
+            assert_eq!(at(&middle), at(&middle.replace("Margin\n", "")));
+        }
+    }
+    let wide = at("Sprite w=50 h=20\nMargin size=10\nAnchor x=1 y=0");
+    assert_eq!(wide, [520, 20, 619, 59]);
+    let [left, _, right, _] = at("Sprite w=400 h=20\nMargin\nAnchor x=0.9");
+    assert_eq!((left, right), (0, 639));
+}

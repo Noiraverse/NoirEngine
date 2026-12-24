@@ -1,6 +1,6 @@
 noir-scene 1
 # Sprites, text and layers. Run: noir run --scene examples/sprites
-# Shows: Position, Velocity, Sprite, Angle, Layer, Text, Anchor.
+# Shows: Position, Velocity, Sprite, Angle, Layer, Text, Anchor, Margin.
 view 320 180
 clear #1b1b2a
 
@@ -21,5 +21,6 @@ Sprite w=8 h=8 color=#60d080
 Position x=160 y=30
 Text text="HELLO NOIR" size=2 color=#ffffff
 [corner]
-Anchor x=1 y=1 dx=-40 dy=-8
+Anchor x=1 y=1
+Margin
 Text text="ANCHORED" color=#a0a0c0

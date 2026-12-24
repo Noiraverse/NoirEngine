@@ -77,6 +77,53 @@ pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
     (m.width > 0 && m.height > 0).then_some((m.width as u32, m.height as u32, rgba))
 }
 
+/// How wide and high [`text_sprites`] draws `text`, in world units.
+pub fn measure(font_path: &Path, text: &str, size: f32, zoom: f32) -> Option<[f32; 2]> {
+    let font = load(font_path).ok()?;
+    let s = Setting::new(&font, size, zoom);
+    let width: f32 = text.chars().map(|c| s.advance(&font, c)).sum();
+    Some([width * s.unit, (s.ascent - s.descent) * s.unit])
+}
+
+/// What all letters of a line share.
+struct Setting {
+    /// The raster size.
+    px: u32,
+    /// World units for each raster pixel.
+    unit: f32,
+    ascent: f32,
+    descent: f32,
+    /// The size of the pixel font's letters, which stand in for missing ones.
+    fallback: f32,
+}
+
+impl Setting {
+    fn new(font: &fontdue::Font, size: f32, zoom: f32) -> Setting {
+        let em = size * EM_PER_SIZE;
+        let px = (em * zoom * PX_PER_UNIT).round().clamp(4.0, MAX_PX) as u32;
+        let line = font.horizontal_line_metrics(px as f32);
+        let (ascent, descent) = line.map_or((px as f32 * 0.8, -(px as f32) * 0.2), |l| {
+            (l.ascent, l.descent)
+        });
+        Setting {
+            px,
+            unit: em / px as f32,
+            ascent,
+            descent,
+            // Cap height 0.7 em.
+            fallback: 0.7 * px as f32 / font::GLYPH_H as f32,
+        }
+    }
+
+    fn advance(&self, font: &fontdue::Font, c: char) -> f32 {
+        if font.lookup_glyph_index(c) == 0 {
+            self.fallback * font::ADVANCE as f32
+        } else {
+            font.metrics(c, self.px as f32).advance_width
+        }
+    }
+}
+
 /// Sprites for `text` in `font`, centered on `center`, `size` as in
 /// `Text`, for a camera zoomed in `zoom` times. Each glyph is pushed to `glyphs`; a sprite's texture is
 /// `GLYPH_BASE` plus its index there. `None` if the font can't be read.
@@ -91,23 +138,15 @@ pub fn text_sprites(
     glyphs: &mut Vec<Glyph>,
 ) -> Option<Vec<Sprite>> {
     let font = load(font_path).ok()?;
-    let em = size * EM_PER_SIZE;
-    let px = (em * zoom * PX_PER_UNIT).round().clamp(4.0, MAX_PX) as u32;
-    // World units per raster pixel.
-    let unit = em / px as f32;
-    let line = font.horizontal_line_metrics(px as f32);
-    let (ascent, descent) = line.map_or((px as f32 * 0.8, -(px as f32) * 0.2), |l| {
-        (l.ascent, l.descent)
-    });
-    // A missing character draws from the pixel font, cap height 0.7 em.
-    let fallback = 0.7 * px as f32 / font::GLYPH_H as f32;
-    let advance = |c: char| {
-        if font.lookup_glyph_index(c) == 0 {
-            fallback * font::ADVANCE as f32
-        } else {
-            font.metrics(c, px as f32).advance_width
-        }
-    };
+    let setting = Setting::new(&font, size, zoom);
+    let Setting {
+        px,
+        unit,
+        ascent,
+        descent,
+        fallback,
+    } = setting;
+    let advance = |c: char| setting.advance(&font, c);
     let width: f32 = text.chars().map(advance).sum();
     let left = center[0] - width * unit / 2.0;
     // The line box, ascent above the baseline and descent below, centers on `center`.

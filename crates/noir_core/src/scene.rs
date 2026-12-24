@@ -909,6 +909,7 @@ impl Registry {
             .register::<crate::components::Angle>()
             .register::<crate::components::Layer>()
             .register::<crate::components::Anchor>()
+            .register::<crate::components::Margin>()
             .register::<crate::levels::Fade>()
             .register::<crate::ui::Button>()
             .register::<crate::ui::Slider>()

@@ -391,7 +391,7 @@ pub fn scene_frame_fit(
     dir: &Path,
     aspect: f32,
 ) -> Frame {
-    use noir_core::components::Anchor;
+    use noir_core::components::{Anchor, Margin};
     use noir_core::scene::{ClearColor, ViewSize};
     // A game that switched scenes shows the new one's view and background.
     let view = world.resource::<ViewSize>().map_or(view, |v| v.0);
@@ -578,6 +578,26 @@ pub fn scene_frame_fit(
                 origin[0] + (a.x * screen[0] + a.dx) * scale,
                 origin[1] + (a.y * screen[1] + a.dy) * scale,
             ];
+            let Some(margin) = world.get::<Margin>(e) else {
+                return (e, at);
+            };
+            let mut size = world
+                .get::<SpriteComponent>(e)
+                .map_or([0.0; 2], |s| [s.w * scale, s.h * scale]);
+            if let Some(t) = world.get::<TextComponent>(e) {
+                let text = text_size(t, scale, dir);
+                size = [0, 1].map(|i| size[i].max(text[i]));
+            }
+            let at = [0, 1].map(|i| {
+                let near = size[i] / 2.0 + margin.size * scale;
+                let far = screen[i] * scale - near;
+                origin[i]
+                    + if near < far {
+                        (at[i] - origin[i]).clamp(near, far)
+                    } else {
+                        screen[i] * scale / 2.0
+                    }
+            });
             (e, at)
         })
         .collect();
@@ -629,6 +649,17 @@ pub fn scene_frame_fit(
         scene3d: scene3d(world, view, aspect, dir),
         lights2d: lights2d(world, camera.center),
     }
+}
+
+/// How wide and high an anchored text is, in world units.
+fn text_size(t: &TextComponent, scale: f32, dir: &Path) -> [f32; 2] {
+    let own = (!t.font.is_empty())
+        .then(|| ttf::measure(&dir.join(&t.font), &t.text, t.size * scale, 1.0 / scale))
+        .flatten();
+    own.unwrap_or_else(|| {
+        let (w, h) = font::measure(&t.text);
+        [w as f32 * t.size * scale, h as f32 * t.size * scale]
+    })
 }
 
 /// A number that sorts like the pair does.

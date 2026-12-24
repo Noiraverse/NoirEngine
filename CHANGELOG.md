@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.280
+
+- A `Margin` beside an `Anchor` keeps a text or picture whole on the screen. A score in a corner no longer runs off the edge when it grows, on screens of any shape.
+
 ## v0.0.279
 
 - A `Fade` beside `Levels` darkens the screen before the next level comes and brightens it after. The old level stands still meanwhile, so nothing happens to a player who can't see it.

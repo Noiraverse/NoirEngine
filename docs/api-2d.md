@@ -35,6 +35,21 @@ Anchor x=0 y=0 dx=40 dy=10
 
 `x` and `y` pick the point on the screen, 0 to 1 from the left and top edge: `x=1 y=0` is the top-right corner and `x=0.5 y=1` the middle of the bottom edge. `dx` and `dy` offset it in view units. The entity needs no `Position`. Anchored items keep to their edges at 4:3, 16:9 and 21:9, and zooming the camera leaves their size alone.
 
+That point is the middle of the text, so a score that grows would run off the edge. A `Margin` beside the `Anchor` keeps all of it on the screen, at least `size` units (4 without it) from the edges:
+
+```
+[lives]
+Text text="LIVES 3"
+Anchor x=0 y=0
+Margin
+[score]
+Text text="SCORE 0"
+Anchor x=1 y=0
+Margin size=6
+```
+
+`LIVES 3` starts in the top left corner here, and the score ends in the top right one and grows to the left.
+
 ## Menus
 
 `Button`, `Slider` and `List` widgets sit centered on their `Position`. A label is plain `Text`.
