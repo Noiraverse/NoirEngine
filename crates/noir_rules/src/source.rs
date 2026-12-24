@@ -72,6 +72,29 @@ impl Source {
         found
     }
 
+    /// Every text with values in it that makes the name of a scene file, such as
+    /// `f"levels/{n}.scene"`, with its place and what stands before the first and after the last
+    /// value.
+    pub fn scene_file_patterns(&self) -> Vec<(String, String, String)> {
+        let mut found = Vec::new();
+        for (name, text) in &self.files {
+            for (at, line) in text.lines().enumerate() {
+                for (col, file) in texts_in(line) {
+                    let before = &line[..col];
+                    if let (true, Some(open), Some(close)) =
+                        (before.ends_with('f'), file.find('{'), file.rfind('}'))
+                        && close > open
+                        && file.ends_with(".scene")
+                    {
+                        let place = format!("{name}:{}:{}", at + 1, before.chars().count());
+                        found.push((place, file[..open].into(), file[close + 1..].into()));
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// Every text that stands as the first value of a call of one of these functions, with its file,
     /// line and column and the function. A function that the game made itself isn't meant.
     pub fn names_given(&self, functions: &[&'static str]) -> Vec<(String, &'static str, String)> {

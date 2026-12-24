@@ -845,7 +845,15 @@ fn short_field(c: GameChecker, e: Expr, thing: GameType, name: text) -> Short
   for f in engines
     push(options, f.name)
   # An `x` that isn't the short name of `Position` or `Velocity`.
+  # Its place is meant more often than its `Scale`.
+  let owners: [text] = []
   for owner in components_of(c, thing)
+    if owner == "Transform"
+      push(owners, owner)
+  for owner in components_of(c, thing)
+    if owner != "Transform"
+      push(owners, owner)
+  for owner in owners
     let k = find_known(c, owner)
     if k and k.engine and thing.what != "any" and is_field_of(k, name)
       let path = name_of_thing(thing) + "." + owner + "." + name

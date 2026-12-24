@@ -398,7 +398,8 @@ on tick
 - `now` is the level that is being played, and starts as `main.scene`. Setting `next` to it starts the level again.
 - `began` is true in the first frame of each level. `on start` runs only once in the whole game.
 - Rules know things by the ids in `main.scene`. If they use `hero`, each level needs a `[hero]`, unless the hero has a `Keep`. Reach everything else with a loop, such as `for enemy in all Enemy`.
-- With a `Fade` beside `Levels`, the screen goes dark before the next level and comes back in it. `Fade seconds=0.4 color=#000000` are its fields, and each half takes that long. The old level stands still meanwhile, and rules wait too. A scene with `dark=1` begins with a fade.
+- With a `Fade` beside `Levels`, the screen goes dark before the next level and comes back in it. `Fade seconds=0.4 color=#000000` are its fields, and each half takes that long. The old level stands still meanwhile, and rules wait too. `frame()` goes on counting, so use a `Timer` and not `if frame() == 300` for what has to happen in a level. A scene with `dark=1` begins with a fade.
+- Each level has its own `clear`, `view` and `gravity` line. Without one it gets the usual value and not the one of `main.scene`. Keys and the window are those of `main.scene`.
 - Name levels from the folder of `main.scene`. A level's own images and tilemaps are looked up from the level's folder.
 
 ### Things from a file
@@ -423,7 +424,7 @@ Prefab file=slime.scene
 - Other things in the file come along. With `Parent of=slime`, they stay attached to it.
 - The file's components are there right after the rules that spawned it. To change them in the spawn itself, write the component there.
 
-`noir check` reads the levels and files that the rules name, and says what is wrong in them. `examples/coins` has two levels made of such files.
+`noir check` reads the levels and files that the rules name, and says what is wrong in them. It finds names such as `f"levels/{n}.scene"` too. `examples/coins` has two levels made of such files.
 
 ### Music and volume
 
@@ -509,7 +510,7 @@ on tick
       destroy(gem)
 ```
 
-`examples/shards` is a small game with this.
+`examples/shards` is a small game with this, and `examples/lantern` a bigger one: a dark cellar with a menu, two levels, lamps with shadows and a saved best.
 
 ### What passes through what
 
@@ -574,7 +575,7 @@ mygame/tests/win.replay: failed. The goal `plate.finished` wasn't reached: it is
 0 of 1 passed
 ```
 
-- A goal is written like a condition in rules: `hero.x > 200`, `banner.text == "WON"` or `count(all Enemy) == 0`. `plate.finished` alone means that it's true. When two components of the thing have such a field, name the one you mean, as in `score.Counter.value`.
+- A goal is written like a condition in rules: `hero.x > 200`, `banner.text == "WON"` or `count(all Enemy) == 0`. `over()` is true when the game has ended. `plate.finished` alone means that it's true. When two components of the thing have such a field, name the one you mean, as in `score.Counter.value`.
 - Each goal is a line in the recording, such as `goal plate.finished`, so you can also add or change it there.
 - Only the goals count when a recording has some. A small change to the game often makes it play a bit differently from then on, and `noir test` just mentions that. Without a goal, everything has to be the same as when it was recorded.
 - `noir run --headless --scene mygame --replay mygame/tests/win.replay` checks both, and adds the options for screenshots and `--dump` when you want to see why.

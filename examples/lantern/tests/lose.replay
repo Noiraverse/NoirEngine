@@ -1,0 +1,29 @@
+noir-replay 1
+seed 1
+frames 4000
+click 5 start
+wait game.Levels.now == "levels/1.scene"
+input 1 down
+wait hero.Transform.z > 3
+input 1 down:up
+input 2 right
+wait hero.Transform.x > -1.85
+input 1 right:up
+wait lives.Counter.value == 2
+input 1 down
+wait hero.Transform.z > 3
+input 1 down:up
+input 2 right
+wait hero.Transform.x > -1.85
+input 1 right:up
+wait lives.Counter.value == 1
+input 1 down
+wait hero.Transform.z > 3
+input 1 down:up
+input 2 right
+wait hero.Transform.x > -1.85
+input 1 right:up
+wait over()
+goal banner.text == "THE LIGHT WENT OUT"
+goal lives.Counter.value == 0
+goal game.Levels.now == "levels/1.scene"

@@ -590,17 +590,18 @@ fn shards_plays_as_recorded() {
     assert!(dump.contains("Plate { finished: true }"), "{dump}");
 }
 
-/// `noir test` on the same three, and on a game whose replay misses its goal.
+/// `noir test` on the games with goals, and on a game whose replay misses its goal.
 #[test]
 fn test_says_which_replays_reach_their_goals() {
     let dir = temp_dir("goals");
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    for game in ["coins", "climb", "shards"] {
+    for game in ["coins", "climb", "shards", "lantern"] {
         let out = noir(&dir, &["test", &format!("{root}/examples/{game}")]);
         let said = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(0), "{said}");
         assert!(said.contains("reached"), "{said}");
-        assert!(said.contains("1 of 1 passed"), "{said}");
+        let all = if game == "lantern" { 2 } else { 1 };
+        assert!(said.contains(&format!("{all} of {all} passed")), "{said}");
         assert!(!said.contains("differently"), "{said}");
     }
 

@@ -19,6 +19,8 @@ enum What {
     Count(String),
     /// A field of the thing with this id, and which component it is in when the goal says so.
     Field(String, Option<String>, String),
+    /// Whether the game has ended.
+    Over,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -49,7 +51,7 @@ enum Value {
     Color(String),
 }
 
-const USAGE: &str = "Write it like `plate.finished`, `score.Counter.value >= 5`, `banner.text == \"WON\"` or `count(all Enemy) == 0`.";
+const USAGE: &str = "Write it like `plate.finished`, `score.Counter.value >= 5`, `banner.text == \"WON\"`, `count(all Enemy) == 0` or `over()`.";
 
 fn is_name(word: &str) -> bool {
     !word.is_empty() && word.chars().all(|c| c.is_alphanumeric() || c == '_')
@@ -78,6 +80,7 @@ impl Goal {
             .and_then(|l| l.trim().strip_prefix("all "));
         let parts: Vec<_> = left.split('.').map(str::trim).collect();
         let what = match (count, &parts[..]) {
+            _ if left == "over()" => What::Over,
             (Some(c), _) if is_name(c.trim()) => What::Count(c.trim().into()),
             (None, [id, field]) if !id.is_empty() && is_name(field) => {
                 What::Field((*id).into(), None, (*field).into())
@@ -105,6 +108,9 @@ impl Goal {
         if !matches!(value, Value::Number(_)) && !matches!(op, Op::Is | Op::IsNot) {
             return Err(wrong("can only compare numbers that way"));
         }
+        if what == What::Over && !matches!(value, Value::Bool(_)) {
+            return Err(wrong("has to be `over()` alone or `over() == false`"));
+        }
         if matches!(what, What::Count(_)) && !matches!(value, Value::Number(_)) {
             return Err(wrong("has to compare the count with a number"));
         }
@@ -121,6 +127,7 @@ impl Goal {
         let wrong = |why: String| Err(format!("The goal `{}`: {why}", self.text));
         let schemas = registry.schemas();
         let part = match &self.what {
+            What::Over => return Ok(()),
             What::Count(c) => c,
             What::Field(_, Some(c), _) => c,
             What::Field(_, None, field) => {
@@ -153,6 +160,7 @@ impl Goal {
     pub fn reached(&self, world: &World, registry: &Registry) -> Result<(), String> {
         let not = |why: String| Err(format!("The goal `{}` wasn't reached: {why}", self.text));
         let is = match &self.what {
+            What::Over => noir_core::time::over(world).to_string(),
             What::Count(part) => {
                 let all = world.entities().into_iter();
                 let count = all.filter(|e| registry.fields(world, *e, part).is_some());
@@ -275,6 +283,7 @@ mod tests {
             "score.color == #ff0000",
             "count(all Text) == 2",
             "count( all Walker ) == 0",
+            "over() == false",
         ] {
             assert_eq!(ask(yes), Ok(()), "{yes}");
         }
@@ -297,6 +306,8 @@ mod tests {
         no("hero.x == left", "needs a number");
         no("score.text > \"a\"", "only compare numbers");
         no("score", "doesn't name a field");
+        no("over()", "it is `false`");
+        no("over() == 1", "has to be `over()` alone");
         no("count(all Text)", "compare the count with a number");
     }
 }

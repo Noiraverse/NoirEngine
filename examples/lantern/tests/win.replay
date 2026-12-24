@@ -1,0 +1,73 @@
+noir-replay 1
+seed 1
+frames 2400
+click 5 start
+wait game.Levels.now == "levels/1.scene"
+input 60 down
+wait score.Counter.value == 1
+input 1 down:up
+input 2 right
+wait hero.Transform.x > -0.1
+input 1 right:up
+input 2 up
+wait score.Counter.value == 2
+wait hero.Transform.z < -3
+input 1 up:up
+input 2 right
+wait hero.Transform.x > 5.9
+input 1 right:up
+input 2 down
+wait score.Counter.value == 3
+input 1 down:up
+input 2 up
+wait game.Levels.now == "levels/2.scene"
+input 1 up:up
+input 10 down
+wait hero.Transform.z > 1.6
+input 1 down:up
+input 2 right
+wait hero.Transform.x > -3.1
+input 1 right:up
+input 2 down
+wait hero.Transform.z > 5.9
+input 1 down:up
+input 2 left
+wait score.Counter.value == 4
+input 1 left:up
+input 2 right
+wait hero.Transform.x > -3.1
+input 1 right:up
+input 2 up
+wait hero.Transform.z < 0.1
+input 1 up:up
+wait ghost0.Transform.z > 2
+input 1 right
+wait score.Counter.value == 5
+input 1 right:up
+input 2 up
+wait hero.Transform.z < -1.4
+input 1 up:up
+input 2 right
+wait hero.Transform.x > 0.9
+input 1 right:up
+input 2 down
+wait hero.Transform.z > 5.9
+input 1 down:up
+wait ghost1.Transform.z < 1
+input 1 right
+wait hero.Transform.x > 5.9
+input 1 right:up
+input 2 up
+wait count(all Ember) == 0
+input 1 up:up
+input 2 down
+wait over()
+input 1 down:up
+wait hint.Text.text != ""
+input 30 jump
+input 32 jump:up
+wait game.Levels.now == "main.scene"
+goal score.Counter.value == 7
+goal lives.Counter.value == 3
+goal best.Counter.value == 7
+goal resume.off

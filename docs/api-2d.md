@@ -224,4 +224,4 @@ Sprite w=4 h=10
 | `yaw`, `pitch`, `roll` | the same in 3D, where the parent has a `Transform` | 0 |
 | `turn` | `false` follows without turning, for a health bar or a name | `true` |
 
-The child keeps a normal `Position` (or `Transform`) in world units, set after everything has moved. Move it by changing its `Parent` offset, because a change to its `Position` is overwritten. A child can be a parent too. Despawning a parent despawns its children, and removing the `Parent` component lets a child go. A child with a `Body` should be `kinematic`.
+The child keeps a normal `Position` (or `Transform`) in world units, set after everything has moved. A place that the scene gives it there does nothing, and `noir check` says so. Only `scale` counts. Move it by changing its `Parent` offset, because a change to its `Position` is overwritten. A child can be a parent too. Despawning a parent despawns its children, and removing the `Parent` component lets a child go. A child with a `Body` should be `kinematic`.

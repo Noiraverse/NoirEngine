@@ -19,6 +19,18 @@ pub enum MeshSource {
     Shape(String),
     /// A mesh file, by path.
     File(PathBuf),
+    /// One of the others in its plain color, whatever the light.
+    Unlit(Box<MeshSource>),
+}
+
+impl MeshSource {
+    fn file(&self) -> Option<&PathBuf> {
+        match self {
+            MeshSource::Shape(_) => None,
+            MeshSource::File(p) => Some(p),
+            MeshSource::Unlit(source) => source.file(),
+        }
+    }
 }
 
 /// One drawn mesh: where it is, its rotation and scale, and its color. The GPU reads it as it is.
@@ -287,6 +299,8 @@ pub struct Frame3d {
     pub view_proj: [[f32; 4]; 4],
     /// Direction toward the light (normalized) and the ambient share.
     pub light: [f32; 4],
+    /// The sun's color in linear light, times its brightness.
+    pub sun: [f32; 3],
     /// Point and spot lights; past [`MAX_LIGHTS`] they are ignored.
     pub lights: Vec<GpuLight>,
     /// The meshes the instances draw, indexed by [`MeshInstance`].
@@ -411,6 +425,7 @@ struct Globals {
     /// What each color byte is in linear light, 4 to a row, then as alpha.
     tones: [[[f32; 4]; 64]; 2],
     lamps: [[[f32; 4]; 4]; LAMP_VIEWS],
+    sun: [f32; 4],
 }
 
 struct GpuMesh {
@@ -876,16 +891,13 @@ impl MeshPass {
         }
         for &source in &sources {
             // shortcut: one file stat per model per frame, and only of the model itself; an edited texture or .bin beside it shows once the model is saved too.
-            let now = match source {
-                MeshSource::File(p) => saved(p),
-                MeshSource::Shape(_) => None,
-            };
+            let now = source.file().and_then(|p| saved(p));
             if self.meshes.get(source).is_none_or(|(at, _)| *at != now) {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
                     .inspect(|m| {
-                        if let MeshSource::File(p) = source {
+                        if let Some(p) = source.file() {
                             note_size(p, m);
                         }
                     })
@@ -933,6 +945,7 @@ impl MeshPass {
                     sh: [[0.0; 4]; 9],
                     tones: self.tones,
                     lamps: [[[0.0; 4]; 4]; LAMP_VIEWS],
+                    sun: [frame.sun[0], frame.sun[1], frame.sun[2], 0.0],
                 };
                 for (slot, l) in g.lamps.iter_mut().zip(lamps) {
                     *slot = l.view_proj;
@@ -1982,6 +1995,13 @@ fn load(source: &MeshSource) -> Result<crate::gltf_mesh::Model, String> {
             .map(|(v, i)| crate::gltf_mesh::Model::plain(v, i))
             .ok_or_else(|| format!("no built-in shape `{s}`; use cube, sphere or plane")),
         MeshSource::File(p) => crate::gltf_mesh::load(p),
+        MeshSource::Unlit(source) => {
+            let mut model = load(source)?;
+            for part in &mut model.parts {
+                part.look.unlit = true;
+            }
+            Ok(model)
+        }
     }
 }
 

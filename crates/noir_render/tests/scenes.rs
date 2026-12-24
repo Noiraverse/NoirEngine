@@ -793,3 +793,32 @@ fn a_spot_casts_a_shadow_and_lights_the_rest_as_before() {
             .count();
     assert_eq!(off, 0);
 }
+
+#[test]
+fn the_sun_has_a_color_and_a_mesh_can_shine_by_itself() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    let wall = |sun: &str, mesh: &str| {
+        format!(
+            "noir-scene 1\nclear #000000\n[camera]\nCamera3d x=0 y=0 z=2\n[sun]\nSun x=0 y=0 z=-1 {sun}\n[wall]\nTransform\nMesh color=#c08040 {mesh}\n"
+        )
+    };
+    let mut middle = |sun: &str, mesh: &str| draw(&mut o, &wall(sun, mesh)).at(320, 180);
+    let full = middle("ambient=0", "");
+    assert_eq!(middle("ambient=0 intensity=1 color=#ffffff", ""), full);
+    let red = middle("ambient=0 color=#ff0000", "");
+    assert!(red[0] == full[0] && red[1] == 0 && red[2] == 0, "{red:?}");
+    let half = middle("ambient=0 intensity=0.5", "");
+    assert!(
+        half[0] < full[0] && half[0] > full[0] / 2,
+        "{half:?} {full:?}"
+    );
+    assert_eq!(middle("ambient=0 intensity=0", ""), [0, 0, 0]);
+    // A little of what shines everywhere stays without the sun.
+    assert!(middle("ambient=0.2 intensity=0", "")[0] > 20);
+    assert!(close(
+        middle("ambient=0 intensity=0", "lit=false"),
+        [0xc0, 0x80, 0x40]
+    ));
+}

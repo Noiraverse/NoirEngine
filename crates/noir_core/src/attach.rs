@@ -33,6 +33,38 @@ crate::scene_component! {
                         yaw: f32 = 0.0, pitch: f32 = 0.0, roll: f32 = 0.0, turn: bool = true }
 }
 
+/// Finds children in a scene file that say where they are in their `Position` or `Transform`. Their
+/// `Parent` sets it, so what they say there does nothing.
+pub(crate) fn misplaced(world: &World) -> Vec<String> {
+    let mut found = Vec::new();
+    for (e, p) in world.query::<Parent>() {
+        if [p.x, p.y, p.z] != [0.0; 3] {
+            continue;
+        }
+        let (name, at) = match (world.get::<Transform>(e), world.get::<Position>(e)) {
+            (Some(t), _) => ("Transform", [t.x, t.y, t.z]),
+            (None, Some(p)) => ("Position", [p.x, p.y, 0.0]),
+            _ => continue,
+        };
+        if at == [0.0; 3] {
+            continue;
+        }
+        let written: Vec<String> = ["x", "y", "z"]
+            .iter()
+            .zip(at)
+            .filter(|(_, v)| *v != 0.0)
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        let written = written.join(" ");
+        let id = world.get::<Name>(e).map_or("", |n| &n.0);
+        found.push(format!(
+            "[{id}]: its `Parent` places it, so `{name} {written}` does nothing. To put it there on `{of}`, write `Parent of={of} {written}`.",
+            of = p.of,
+        ));
+    }
+    found
+}
+
 /// The entities named by each [`Parent`], in child order; `None` when the
 /// name is missing from the world.
 fn links(world: &World) -> Vec<(Entity, Option<Entity>)> {

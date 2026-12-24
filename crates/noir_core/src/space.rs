@@ -30,17 +30,99 @@ crate::scene_component! {
                           fov: f32 = 60.0, near: f32 = 0.1, far: f32 = 1000.0 }
 }
 
-crate::scene_component! {
-    /// The directional light: the direction it shines in, how much light
-    /// the shaded side still gets (0 is black, 1 is no shading), and
-    /// whether it casts shadows.
-    #[derive(Copy)]
-    pub struct Sun { x: f32 = -0.4, y: f32 = -1.0, z: f32 = -0.6, ambient: f32 = 0.3, shadows: bool = true }
+/// The directional light: the direction it shines in, how much light the shaded side still gets
+/// (0 is black, 1 is no shading), and whether it casts shadows.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Sun {
+    /// The direction it shines in, to the right.
+    pub x: f32,
+    /// The direction it shines in, up.
+    pub y: f32,
+    /// The direction it shines in, toward the front.
+    pub z: f32,
+    /// How much light the shaded side keeps, 0 to 1. It doesn't depend on `intensity`.
+    pub ambient: f32,
+    /// Whether it casts shadows.
+    pub shadows: bool,
+    /// sRGB, alpha ignored.
+    pub color: [u8; 4],
+    /// Brightness; 0 turns it off and leaves the `ambient` light.
+    pub intensity: f32,
+}
+
+impl Default for Sun {
+    fn default() -> Self {
+        Sun {
+            x: -0.4,
+            y: -1.0,
+            z: -0.6,
+            ambient: 0.3,
+            shadows: true,
+            color: [255; 4],
+            intensity: 1.0,
+        }
+    }
+}
+
+// As it was before `color` and `intensity`, for suns without them, so that older recordings fit.
+impl std::fmt::Debug for Sun {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut s = f.debug_struct("Sun");
+        s.field("x", &self.x)
+            .field("y", &self.y)
+            .field("z", &self.z)
+            .field("ambient", &self.ambient)
+            .field("shadows", &self.shadows);
+        if self.color != [255; 4] {
+            s.field("color", &self.color);
+        }
+        if self.intensity != 1.0 {
+            s.field("intensity", &self.intensity);
+        }
+        s.finish()
+    }
+}
+
+impl Component for Sun {
+    const NAME: &'static str = "Sun";
+}
+
+impl SceneComponent for Sun {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let d = Sun::default();
+        let sun = Sun {
+            x: f.f32("x", Some(d.x))?,
+            y: f.f32("y", Some(d.y))?,
+            z: f.f32("z", Some(d.z))?,
+            ambient: f.f32("ambient", Some(d.ambient))?,
+            shadows: f.bool("shadows", d.shadows)?,
+            color: f.color("color", Some(d.color))?,
+            intensity: f.f32("intensity", Some(d.intensity))?,
+        };
+        if sun.intensity < 0.0 {
+            return Err(format!(
+                "`intensity` must be 0 or more, got `{}`.",
+                sun.intensity
+            ));
+        }
+        Ok(sun)
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("x", self.x.to_string()),
+            ("y", self.y.to_string()),
+            ("z", self.z.to_string()),
+            ("ambient", self.ambient.to_string()),
+            ("shadows", self.shadows.to_string()),
+            ("color", color_text(self.color)),
+            ("intensity", self.intensity.to_string()),
+        ]
+    }
 }
 
 /// What a 3D entity looks like: a built-in `shape` (cube, sphere or plane,
 /// each 1 unit across) or a mesh `file`, in a color.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Mesh {
     /// Built-in shape: `cube`, `sphere` or `plane`; empty when `file` is set.
     pub shape: String,
@@ -53,6 +135,25 @@ pub struct Mesh {
     pub metallic: Option<f32>,
     /// See `metallic`.
     pub roughness: Option<f32>,
+    /// Whether light and shadow fall on it. `false` shows its plain color in the dark too, as for a
+    /// lamp, a screen or a ghost.
+    pub lit: bool,
+}
+
+// As it was before `lit`, for meshes that are, so that older recordings still fit.
+impl std::fmt::Debug for Mesh {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut s = f.debug_struct("Mesh");
+        s.field("shape", &self.shape)
+            .field("file", &self.file)
+            .field("color", &self.color)
+            .field("metallic", &self.metallic)
+            .field("roughness", &self.roughness);
+        if !self.lit {
+            s.field("lit", &false);
+        }
+        s.finish()
+    }
 }
 
 impl Component for Mesh {
@@ -64,13 +165,14 @@ impl Component for Mesh {
             color: [0; 4],
             metallic: None,
             roughness: None,
+            lit: true,
         })
     }
 }
 
 impl SceneComponent for Mesh {
     fn schema() -> crate::fields::Schema {
-        crate::fields::schema("shape=cube file= color=#ffffff metallic=-1 roughness=-1")
+        crate::fields::schema("shape=cube file= color=#ffffff metallic=-1 roughness=-1 lit=true")
     }
     fn from_fields(f: &mut Fields) -> Result<Self, String> {
         Ok(Mesh {
@@ -85,6 +187,7 @@ impl SceneComponent for Mesh {
                 .has("roughness")
                 .then(|| f.f32("roughness", None))
                 .transpose()?,
+            lit: f.bool("lit", true)?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
@@ -95,6 +198,7 @@ impl SceneComponent for Mesh {
         ];
         v.extend(self.metallic.map(|m| ("metallic", m.to_string())));
         v.extend(self.roughness.map(|r| ("roughness", r.to_string())));
+        v.extend((!self.lit).then(|| ("lit", "false".into())));
         v
     }
 }

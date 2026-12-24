@@ -1250,6 +1250,8 @@ pub struct Scene {
     pub binds: Vec<(String, Vec<String>)>,
     /// The `window` line: how the desktop window opens.
     pub window: WindowSettings,
+    /// What the file says that has no effect, for `noir check`.
+    pub doubts: Vec<String>,
 }
 
 /// How a game's desktop window opens, from the scene's `window` line:
@@ -1339,6 +1341,7 @@ pub fn load_with(
     let is_save = added.is_save;
     let mut scene = added.scene;
     if !is_save {
+        scene.doubts = crate::attach::misplaced(&scene.world);
         crate::attach::attach(&mut scene.world);
     }
     // Aim Orbit and FirstPerson cameras now, so frame 0 isn't drawn looking
@@ -1525,6 +1528,7 @@ fn load_inner(
         gravity: None,
         binds: Vec::new(),
         window: WindowSettings::default(),
+        doubts: Vec::new(),
     };
     let mut current: Option<(Entity, Vec<&'static str>)> = None;
     let mut ids: HashSet<String> = HashSet::new();
@@ -2163,7 +2167,7 @@ mod tests {
         // Too many have an `x` for that to help.
         assert_eq!(
             said("Mesh x=2"),
-            "`Mesh` has no field `x`. Its fields are shape, file, color, metallic, roughness."
+            "`Mesh` has no field `x`. Its fields are shape, file, color, metallic, roughness, lit."
         );
     }
 

@@ -1,0 +1,71 @@
+component Progress level=1
+component Hero home_x=0 home_z=0 safe=0
+component Ember
+component Ghost
+component Door open=false
+
+fn level_file(n)
+  return f"levels/{n}.scene"
+
+fn begin(n)
+  set(score, 0)
+  set(lives, 3)
+  game.Levels.next = level_file(n)
+
+on tick
+  if game.Levels.now == "main.scene"
+    resume.off = progress.level < 2
+    if start.pressed
+      progress.level = 1
+      begin(1)
+    if resume.pressed
+      begin(progress.level)
+    if erase.pressed
+      sure.hidden = false
+      sure.focus = true
+    if sure.pressed
+      set(best, 0)
+      sure.hidden = true
+    return
+
+  if over()
+    if play_again()
+      show(banner, "")
+      game.Levels.next = "main.scene"
+    return
+
+  if pressed("menu")
+    game.Levels.next = "main.scene"
+    return
+
+  if game.Levels.began
+    show(banner, "")
+
+  for hero in all Hero
+    hero.safe = max(0, hero.safe - dt)
+    for ember in all Ember
+      if touches(hero, ember)
+        add(score, 1)
+        play("coin", 0.4)
+        destroy(ember)
+    if score.Counter.value > best.Counter.value
+      set(best, score.Counter.value)
+    for ghost in all Ghost
+      if hero.safe == 0 and touches(hero, ghost)
+        hero.safe = 1
+        hero.Transform.x = hero.home_x
+        hero.Transform.z = hero.home_z
+        if add(lives, -1) == 0
+          stop(banner, "THE LIGHT WENT OUT")
+    for door in all Door
+      if count(all Ember) == 0 and not door.open
+        door.open = true
+        door.Light.color = #60ff90
+        show(banner, "THE DOOR IS OPEN")
+      if door.open and touches(hero, door)
+        if progress.level == 2
+          progress.level = 1
+          stop(banner, "YOU FOUND THE WAY OUT")
+        else
+          progress.level += 1
+          game.Levels.next = level_file(progress.level)

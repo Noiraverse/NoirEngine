@@ -370,6 +370,7 @@ fn read_scene_tried(
     }
     let mut doubts = Vec::new();
     doubts.extend(no_way_back(&s.world, &s.binds));
+    doubts.append(&mut s.doubts);
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
         for (place, file) in rules.scene_files() {
@@ -381,7 +382,23 @@ fn read_scene_tried(
                 mistakes.push(format!("{place}: {m}"));
             }
         }
-        let others = other_scenes(dir, &path, &registry()?);
+        let (found, others) = other_scenes(dir, &path, &registry()?);
+        for (place, start, end) in rules.scene_file_patterns() {
+            for file in found.iter().filter_map(|f| name_from(dir, f)) {
+                if file.len() >= start.len() + end.len()
+                    && file.starts_with(&start)
+                    && file.ends_with(&end)
+                    && let Err(m) = noir_core::levels::read(&s.world, &file)
+                {
+                    mistakes.push(format!("{place}: {m}"));
+                }
+            }
+        }
+        for (file, scene) in &others {
+            let file = name_from(dir, file).unwrap_or_default();
+            doubts.extend(scene.doubts.iter().map(|d| format!("{file}: {d}")));
+        }
+        let others: Vec<World> = others.into_iter().map(|(_, s)| s.world).collect();
         match fix {
             Some(_) if !mistakes.is_empty() => {}
             Some(said) => *said = noir_rules::fix(dir, rules, &registry()?, &s.world, &others)?,
@@ -420,9 +437,13 @@ fn read_scene_tried(
 }
 
 /// The game's other scenes, for checking what rules may find in its levels
-/// and prefabs. One that doesn't load is skipped: the game says why when it
-/// uses it.
-fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
+/// and prefabs: the files of all, and what is in those that load. The game says
+/// why another doesn't when it uses it.
+fn other_scenes(
+    dir: &Path,
+    main: &Path,
+    registry: &Registry,
+) -> (Vec<PathBuf>, Vec<(PathBuf, scene::Scene)>) {
     let mut found = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -445,16 +466,25 @@ fn other_scenes(dir: &Path, main: &Path, registry: &Registry) -> Vec<World> {
         }
     }
     found.sort();
-    let load = |file: &PathBuf| {
+    let load = |file: &PathBuf| -> Option<(PathBuf, scene::Scene)> {
         let text = std::fs::read_to_string(file).ok()?;
         let folder = file.parent()?;
         let include = |f: &str| {
             scene::inside_folder(f)?;
             std::fs::read_to_string(folder.join(f)).map_err(|e| e.to_string())
         };
-        Some(scene::load_with(&text, registry, 0, &include).ok()?.world)
+        let scene = scene::load_with(&text, registry, 0, &include).ok()?;
+        Some((file.clone(), scene))
     };
-    found.iter().filter_map(load).collect()
+    let scenes = found.iter().filter_map(load).collect();
+    (found, scenes)
+}
+
+/// How a scene or rules name `file`: from the game's folder `dir`, with `/`.
+fn name_from(dir: &Path, file: &Path) -> Option<String> {
+    let parts = file.strip_prefix(dir).ok()?.components();
+    let parts: Option<Vec<_>> = parts.map(|p| p.as_os_str().to_str()).collect();
+    Some(parts?.join("/"))
 }
 
 /// Finds missing and broken files that a scene in `dir` names, so they stop
@@ -2272,6 +2302,25 @@ mod tests {
             &[
                 "`Again` waits for `fire`, and the scene has no `bind` for it, so no key starts another round. Add `bind fire Space Enter`. Or name an action it has, as in `Again action=jump`.",
             ],
+        );
+        // A child's own place does nothing, but one that is only at its parent is fine.
+        let child = |rest: &str| format!("{scene}[hat]\nSprite w=2 h=2\n{rest}\n");
+        let on = |rest: &str| read(&child(rest), &good);
+        lines(&on("Position\nParent of=hero"), &[]);
+        lines(&on("Position y=3\nParent of=hero y=-6"), &[]);
+        lines(
+            &on("Position y=-6\nParent of=hero"),
+            &[
+                "[hat]: its `Parent` places it, so `Position y=-6` does nothing. To put it there on `hero`, write `Parent of=hero y=-6`.",
+            ],
+        );
+        // A level whose name has a value in it is read as well.
+        std::fs::create_dir_all(dir.join("levels")).unwrap();
+        std::fs::write(dir.join("levels/2.scene"), "noir-scene 1\n[a]\nPositon\n").unwrap();
+        let far = format!("{good}  if hero.x > 90\n    play(f\"levels/{{1 + 1}}.scene\", 1)\n");
+        lines(
+            &read(scene, &far),
+            &["in `levels/2.scene`, line 3: unknown component `Positon`"],
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

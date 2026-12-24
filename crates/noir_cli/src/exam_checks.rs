@@ -1687,6 +1687,7 @@ pub fn instancing(_: &Ctx, _: &str) -> Outcome {
                     color: [90 + (c % 160) as u8, 120, 90 + (r % 160) as u8, 255],
                     metallic: None,
                     roughness: None,
+                    lit: true,
                 },
             );
         }
@@ -2104,6 +2105,7 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
                 color: [200, 200, 200, 255],
                 metallic: None,
                 roughness: None,
+                lit: true,
             },
         );
     }
@@ -2203,6 +2205,7 @@ pub fn lod(_: &Ctx, _: &str) -> Outcome {
         Ok(match &f.meshes[i.mesh as usize] {
             noir_render::MeshSource::Shape(s) => s.clone(),
             noir_render::MeshSource::File(p) => p.display().to_string(),
+            noir_render::MeshSource::Unlit(_) => "mesh in its plain color".into(),
         })
     };
     match (drawn_as(10.0), drawn_as(30.0)) {

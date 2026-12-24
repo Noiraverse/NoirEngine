@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.285
+
+- New sample game: `examples/lantern`, a dark cellar with a menu, two levels, ghosts, lamps with shadows and a saved best. It was written from the docs alone, and what got in the way is fixed here.
+- `Sun` has a `color` and an `intensity`, so a night can be blue, and a cellar has no sun at all with `intensity=0`.
+- `Mesh lit=false` shows a mesh in its plain color in the dark too. A lamp looked dark itself, because its light sits in its middle.
+- `noir check` says when a thing with a `Parent` also has a place of its own in the scene, which does nothing. It also reads levels that rules name with a value, such as `f"levels/{n}.scene"`.
+- A recording can wait for the end of a game with `wait over()`, and `goal over()` checks it.
+- In Rust, `Sun` and `Mesh` have these new fields, so code that names every field of one needs them too.
+- For a thing in 3D with a `Scale`, the message about `thing.x` points to `Transform` and no longer to `Scale`.
+
 ## v0.0.284
 
 - **Existing 2D games change a little.** Things that rest on or bounce off each other end in slightly different places, so recordings of games with a 2D `Body` can play differently. Those of the sample games are recorded again.

@@ -1,0 +1,124 @@
+noir-scene 1
+clear #05060a
+[camera]
+Camera3d
+Orbit follow=hero distance=8 yaw=0 pitch=50 left= right= up= down=
+[night]
+Sun intensity=0 ambient=0.04
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=20 h=1 d=20
+[ground]
+Transform scale=20
+Mesh shape=plane color=#5a5048
+[wall0]
+Transform x=0 y=1 z=-8
+Scale x=16.4 y=2 z=0.4
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=16.4 h=2 d=0.4
+[wall1]
+Transform x=0 y=1 z=8
+Scale x=16.4 y=2 z=0.4
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=16.4 h=2 d=0.4
+[wall2]
+Transform x=-8 y=1 z=0
+Scale x=0.4 y=2 z=16
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=0.4 h=2 d=16
+[wall3]
+Transform x=8 y=1 z=0
+Scale x=0.4 y=2 z=16
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=0.4 h=2 d=16
+[wall4]
+Transform x=-4 y=1 z=-3
+Scale x=0.4 y=2 z=7
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=0.4 h=2 d=7
+[wall5]
+Transform x=0 y=1 z=3
+Scale x=0.4 y=2 z=7
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=0.4 h=2 d=7
+[wall6]
+Transform x=4 y=1 z=-3
+Scale x=0.4 y=2 z=7
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=0.4 h=2 d=7
+[wall7]
+Transform x=-6 y=1 z=3
+Scale x=3.6 y=2 z=0.4
+Mesh color=#7a6a58
+Body kind=fixed
+Collider3d w=3.6 h=2 d=0.4
+[hero]
+Transform x=-6 y=1 z=-6
+Mesh shape=sphere color=#d0d8ff
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+Walker speed=4 jump=6
+Hero home_x=-6 home_z=-6
+[lantern]
+Transform scale=0.25
+Mesh shape=sphere color=#ffcf80 lit=false
+Light color=#ffb060 intensity=2 range=8 shadows=true
+Parent of=hero x=0.5 y=0.6 z=0.3
+[ember0]
+Transform x=-6 y=0.6 z=6 scale=0.35
+Mesh shape=sphere color=#ff7030 lit=false
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Tween y=0.3 seconds=0.8 back=true repeat=true
+Ember
+[ember1]
+Transform x=-2 y=0.6 z=0 scale=0.35
+Mesh shape=sphere color=#ff7030 lit=false
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Tween y=0.3 seconds=0.8 back=true repeat=true
+Ember
+[ember2]
+Transform x=2 y=0.6 z=6 scale=0.35
+Mesh shape=sphere color=#ff7030 lit=false
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Tween y=0.3 seconds=0.8 back=true repeat=true
+Ember
+[ember3]
+Transform x=6 y=0.6 z=-6 scale=0.35
+Mesh shape=sphere color=#ff7030 lit=false
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Tween y=0.3 seconds=0.8 back=true repeat=true
+Ember
+[ghost0]
+Transform x=-2 y=1 z=-6
+Mesh shape=sphere color=#a0c0ff90 lit=false
+Body kind=kinematic
+Collider3d shape=ball r=0.5 sensor=true
+Tween x=0 z=10 seconds=3 back=true repeat=true
+Ghost
+[ghost1]
+Transform x=2 y=1 z=6
+Mesh shape=sphere color=#a0c0ff90 lit=false
+Body kind=kinematic
+Collider3d shape=ball r=0.5 sensor=true
+Tween x=0 z=-10 seconds=3 back=true repeat=true
+Ghost
+[door]
+Transform x=6 y=1 z=-2
+Scale x=1 y=2 z=0.2
+Mesh color=#406048
+Body kind=fixed
+Collider3d w=1 h=2 d=1 sensor=true
+Light kind=point color=#ff4040 range=4
+Door

@@ -20,8 +20,8 @@ Mesh shape=cube color=#d06040
 | `Camera3d` | `x`, `y`, `z`: where it sits; `tx`, `ty`, `tz`: the point it looks at; `fov`: vertical field of view in degrees, at the scene's `view` shape; `near`, `far`: clip distances | 0, 5, 10; 0, 0, 0; 60; 0.1, 1000 |
 | `Transform` | `x`, `y`, `z`: position; `yaw`, `pitch`, `roll`: degrees, applied in that order (yaw turns about Y); `scale`: uniform | 0; 0; 1 |
 | `Scale` | `x`, `y`, `z`: stretch the mesh along its own axes before it turns, on top of `Transform scale`. Lighting stays right on stretched faces. It doesn't change a `Collider3d`, which has its own size | 1, 1, 1 |
-| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1 | cube, none, white; the model's own, or 0 and 1 for shapes |
-| `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows | -0.4, -1, -0.6; 0.3; true |
+| `Mesh` | `shape`: `cube`, `sphere` or `plane`, each 1 unit across; `file`: a glTF model instead of a shape; `color`; `metallic` and `roughness`, 0 to 1; `lit`: with `false` it shows its plain color in the dark too, as a lamp, a screen or a ghost does | cube, none, white; the model's own, or 0 and 1 for shapes; true |
+| `Sun` | the scene's directional light. `x`, `y`, `z`: the direction the light shines in; `ambient`: how much light the shaded side keeps, 0 to 1; `shadows`: whether it casts shadows; `color` and `intensity`: its color and brightness, such as `color=#8090c0 intensity=0.3` for a moon | -0.4, -1, -0.6; 0.3; true; white, 1 |
 
 ## Skinned animation
 
@@ -67,9 +67,9 @@ A `color` with alpha below 255 (`#0000ff60`) makes the whole mesh see-through. S
 | `color`, `intensity` | color and brightness | white, 1 |
 | `range` | distance where the light fades to nothing | 10 |
 | `angle` | a spot's cone, in degrees from its center | 30 |
-| `shadows` | whether meshes in its way cast shadows. The mesh of the same entity doesn't, so a lamp can have its light in the middle | false |
+| `shadows` | whether meshes in its way cast shadows. The mesh of the same entity doesn't, so a lamp can have its light in the middle. Give that mesh `lit=false`, or the lamp itself looks dark | false |
 
-The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`).
+The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, turn the sun off with `Sun intensity=0`. Its `ambient=0.05` then says how much you see where no lamp shines.
 
 A point light with `shadows=true` looks six ways and a spot one way, and each way draws the meshes near it once more. Up to 16 ways fit in a frame, so two point lights and four spots, for example. The lights nearest to the camera get theirs first, and those that light nothing on the screen don't count.
 

@@ -712,6 +712,8 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         .map(|(_, s)| *s)
         .unwrap_or_default();
     let toward = -Vec3::new(sun.x, sun.y, sun.z).normalize_or(Vec3::NEG_Y);
+    let shine = linear(sun.color);
+    let sunshine = [shine[0], shine[1], shine[2]].map(|c| c * sun.intensity);
     let mut lights = Vec::new();
     // Which of `lights` ask for shadows: the entity and the angle of a spot.
     let mut shaded = Vec::new();
@@ -750,8 +752,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     });
     let view_proj = proj * look;
     let planes = planes_of(view_proj);
-    let shadows = sun
-        .shadows
+    let shadows = (sun.shadows && sun.intensity > 0.0)
         .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
     let eye = Vec3::new(cam.x, cam.y, cam.z);
     let lamps = lamps(&mut lights, shaded, &planes, eye);
@@ -790,6 +791,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     Some(Frame3d {
         view_proj: view_proj.to_cols_array_2d(),
         light: [toward.x, toward.y, toward.z, sun.ambient],
+        sun: sunshine,
         lights,
         shadows,
         lamps,
@@ -949,7 +951,7 @@ struct LastMeshes {
     /// By slot. Those without a `Mesh` hold nothing useful.
     looks: Vec<MeshLook>,
     /// Shape and file of each different mesh.
-    keys: Vec<(String, String)>,
+    keys: Vec<Key>,
     /// The stamps and the view that `instances` and the rest are from.
     from: Option<([u64; 5], Seen)>,
     /// Every `Transform` that `instances` is from, by slot, and which slots have one.
@@ -960,7 +962,7 @@ struct LastMeshes {
     /// Where the mesh of each slot is in `instances`, or [`HIDDEN`].
     index: Vec<u32>,
     /// `keys`, then those that only an `Lod` has.
-    all_keys: Vec<(String, String)>,
+    all_keys: Vec<Key>,
     instances: mesh::Instances,
     meshes: Vec<MeshSource>,
     poses: Vec<Pose>,
@@ -969,6 +971,9 @@ struct LastMeshes {
 thread_local! {
     static LAST_MESHES: std::cell::RefCell<LastMeshes> = Default::default();
 }
+
+/// A mesh's shape, its file, and whether light falls on it.
+type Key = (String, String, bool);
 
 /// The camera doesn't see this one.
 const HIDDEN: u32 = u32::MAX;
@@ -995,10 +1000,10 @@ fn radius_of(shape: &str, file: &str, dir: &Path) -> f32 {
 }
 
 /// The place of this mesh in `keys`, where it's added if it's new.
-fn key_of(keys: &mut Vec<(String, String)>, shape: &str, file: &str) -> u32 {
-    let same = |(s, f): &(String, String)| same_text(s, shape) && same_text(f, file);
+fn key_of(keys: &mut Vec<Key>, shape: &str, file: &str, lit: bool) -> u32 {
+    let same = |(s, f, l): &Key| *l == lit && same_text(s, shape) && same_text(f, file);
     keys.iter().rposition(same).unwrap_or_else(|| {
-        keys.push((shape.into(), file.into()));
+        keys.push((shape.into(), file.into(), lit));
         keys.len() - 1
     }) as u32
 }
@@ -1019,12 +1024,14 @@ impl LastMeshes {
         // Neighbors often share a mesh, so the last one is kept.
         let mut last: Option<(&Mesh, u32, f32)> = None;
         world.view::<Mesh>().for_each(|e, m| {
-            let same = |o: &Mesh| same_text(&o.shape, &m.shape) && same_text(&o.file, &m.file);
+            let same = |o: &Mesh| {
+                o.lit == m.lit && same_text(&o.shape, &m.shape) && same_text(&o.file, &m.file)
+            };
             let (_, mesh, radius) = match last {
                 Some(l) if same(l.0) => l,
                 _ => *last.insert((
                     m,
-                    key_of(&mut self.keys, &m.shape, &m.file),
+                    key_of(&mut self.keys, &m.shape, &m.file, m.lit),
                     radius_of(&m.shape, &m.file, dir),
                 )),
             };
@@ -1158,6 +1165,7 @@ impl LastMeshes {
             ),
             false => (self.keys.clone(), Vec::new()),
         };
+        let meshes = world.view::<Mesh>();
         // `had` is where its pose is, for one that is looked at again.
         let mut place = |e: noir_core::Entity, had: Option<u32>| {
             let t = if noir_core::storage::has(has, e.index() as usize) {
@@ -1170,7 +1178,8 @@ impl LastMeshes {
             if let Some(l) = lods.then(|| world.get::<Lod>(e)).flatten()
                 && eye.distance_squared(at) > l.distance * l.distance
             {
-                look.mesh = key_of(&mut keys, &l.shape, &l.file);
+                let lit = meshes.get(e).is_none_or(|m| m.lit);
+                look.mesh = key_of(&mut keys, &l.shape, &l.file, lit);
                 look.radius = radius_of(&l.shape, &l.file, dir);
             }
             let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
@@ -1241,7 +1250,6 @@ impl LastMeshes {
                 mesh::MeshUse::new(&instance, look.mesh, shadow_only, casts, lit),
             ))
         };
-        let meshes = world.view::<Mesh>();
         let mut patch = Vec::new();
         let patched = few
             && moved.iter().all(|&slot| {
@@ -1293,11 +1301,15 @@ impl LastMeshes {
         }
         self.meshes = keys
             .iter()
-            .map(|(shape, file)| {
-                if file.is_empty() {
+            .map(|(shape, file, lit)| {
+                let source = if file.is_empty() {
                     MeshSource::Shape(shape.clone())
                 } else {
                     MeshSource::File(dir.join(file))
+                };
+                match lit {
+                    true => source,
+                    false => MeshSource::Unlit(Box::new(source)),
                 }
             })
             .collect();

@@ -37,6 +37,8 @@ struct Globals {
     tones: array<vec4<f32>, 128>,
     // What the lights with shadows see: one view for a spot, six for a point light.
     lamps: array<mat4x4<f32>, 16>,
+    // The sun's color, times its brightness.
+    sun: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -307,7 +309,7 @@ fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>
     let f0 = mix(vec3<f32>(0.04), base, metallic);
     let c_diff = base * (1.0 - metallic);
     var color = vec3<f32>(0.0);
-    let sun = brdf(n, view, g.light.xyz, f0, c_diff, a);
+    let sun = brdf(n, view, g.light.xyz, f0, c_diff, a) * g.sun.rgb;
     if (any(sun > vec3<f32>(0.0))) {
         color += sun * (1.0 - g.light.w) * sunlight(v.world, face * side);
     }

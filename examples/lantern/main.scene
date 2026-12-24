@@ -1,0 +1,84 @@
+noir-scene 1
+# Lantern: find the embers in the dark cellar, and keep away from the ghosts.
+window title=Lantern
+view 320 180
+clear #05060a
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+bind jump Space
+bind menu Escape
+
+[game]
+Levels
+Fade seconds=0.4 color=#000000
+Keep
+[camera]
+Camera3d x=0 y=3 z=7 tx=0 ty=1.2 tz=0
+[night]
+Sun intensity=0 ambient=0.05
+[floor]
+Transform scale=30
+Mesh shape=plane color=#5a5048
+[lamp]
+Transform x=0 y=2.2 z=1
+Mesh shape=sphere color=#ffcf80 lit=false
+Light color=#ffb060 intensity=2 range=9 shadows=true
+[post1]
+Transform x=-2.4 y=1
+Scale x=0.5 y=2 z=0.5
+Mesh color=#7a6a58
+[post2]
+Transform x=2.4 y=1
+Scale x=0.5 y=2 z=0.5
+Mesh color=#7a6a58
+
+[title]
+Position x=160 y=36
+Text text="LANTERN" size=4 color=#ffcf80
+[start]
+Position x=160 y=90
+Button text="NEW GAME" w=80 h=14
+[resume]
+Position x=160 y=110
+Button text="CONTINUE" w=80 h=14
+[erase]
+Position x=160 y=130
+Button text="CLEAR BEST" w=80 h=14
+[sure]
+Position x=250 y=130
+Button text="SURE?" w=50 h=14 hidden=true
+
+[best]
+Text text="BEST 0" color=#ffffff
+Anchor x=0.5 y=1
+Margin
+Counter label="BEST "
+Saved
+Keep
+[progress]
+Progress
+Saved
+Keep
+[score]
+Text text=""
+Anchor x=1 y=0
+Margin
+Counter label="EMBERS "
+Keep
+[lives]
+Text text=""
+Anchor x=0 y=0
+Margin
+Counter value=3 label="LIVES "
+Keep
+[banner]
+Position x=160 y=70
+Text text="" size=2 color=#ffcf80
+Keep
+[hint]
+Position x=160 y=100
+Text text=""
+Again action="jump" text="SPACE FOR THE MENU"
+Keep
