@@ -242,7 +242,7 @@ Seek target=hero speed=40 stop=8
 | `stop` | how near is near enough | 0 |
 | `every` | frames between looking for a new way | 15 |
 
-The entity's `Collider` size, or its `Sprite` size without one, decides which gaps it fits through. `stuck` is true while there is no way to the target. `x`, `y` and `tick` hold where it is heading.
+The entity's `Collider` size, or its `Sprite` size without one, decides which gaps it fits through. `stuck` is true while there is no way to the target. `x`, `y` and `tick` hold where it is heading. Many seekers take turns looking for a way, so they don't all do it in the same frame.
 
 When a touch sends the player back to the start, make sure that the seeker isn't waiting there. With `stop=0` it follows, and the player can be sent back forever. Destroy the seeker, move it away too, or ignore touches for a second.
 

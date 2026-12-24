@@ -166,7 +166,9 @@ pub fn seek(world: &mut World) {
                     // No way: stand still, and look again next time.
                     s.stuck = way.is_none();
                     [s.x, s.y] = way.map_or([at.x, at.y], |p| p[0]);
-                    s.tick = 0;
+                    // Each has frames of its own for that, or many at once would make a game stutter.
+                    let turn = world.frame().wrapping_add(e.index() as u64);
+                    s.tick = (turn % u64::from(s.every.max(1))) as u32;
                 }
                 let d = near(s.x, s.y);
                 // The last step lands on the point instead of passing it.

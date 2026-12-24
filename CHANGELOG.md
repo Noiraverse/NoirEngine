@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.325
+
+- Many things with a `Seek` take turns looking for a way in 2D. They all looked in the same frame, so a game with many of them stuttered every 15 frames. With 50 on a map of 100 x 100 tiles, the slowest frame after the first went from 8.4 ms to 2.0. In a recording from before, seekers can go a little differently.
+
 ## v0.0.324
 
 - An action with two keys, such as `bind right D Right`, goes on until the player lets go of the last one. Letting go of the first stopped it, so a hero stood still although a key was down. A second key for an action that is held already is no new press either. The same goes for a gamepad, touch controls and taps over the control channel.
