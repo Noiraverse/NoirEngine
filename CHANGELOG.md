@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.291
+
+- Models whose shape changes (morph targets) play: faces, flags, squash and stretch. Add a `Skeleton`, as for any other animation.
+- Curved animations (`CUBICSPLINE`) play as curves. They went in straight lines from key to key before.
+
 ## v0.0.290
 
 - `Seek` finds its way in 3D: put it on a `Walker`, and it goes around walls and up ramps and stairs to its target. `noir check` says when the `Walker` is missing. examples/character has a ball that follows you.

@@ -382,6 +382,8 @@ pub(crate) struct Vertex {
 pub(crate) struct SkinVertex {
     pub(crate) joints: [u32; 4],
     pub(crate) weights: [f32; 4],
+    /// Where its moves by morph targets begin, and how many there are.
+    pub(crate) morph: [u32; 2],
 }
 
 /// The most point and spot lights a frame draws with.
@@ -434,6 +436,8 @@ struct GpuMesh {
     count: u32,
     parts: Vec<GpuPart>,
     skin: Option<(crate::gltf_mesh::Skin, wgpu::Buffer)>,
+    /// What its morph targets do to its vertices.
+    moves: Option<wgpu::TextureView>,
 }
 
 struct GpuPart {
@@ -547,6 +551,8 @@ pub(crate) struct MeshPass {
     joint_rows: u32,
     joint_layout: wgpu::BindGroupLayout,
     joint_group: wgpu::BindGroup,
+    /// For meshes without morph targets.
+    no_moves: wgpu::TextureView,
     /// Group 2: a mesh part's textures, their sampler and its [`Material`].
     material_layout: wgpu::BindGroupLayout,
     /// Stands in for a texture a part doesn't have.
@@ -609,8 +615,9 @@ impl MeshPass {
         };
         let joint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("joints"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
+            // The joints, and how morph targets move the mesh.
+            entries: &[0, 1].map(|binding| wgpu::BindGroupLayoutEntry {
+                binding,
                 visibility: wgpu::ShaderStages::VERTEX,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: false },
@@ -618,9 +625,11 @@ impl MeshPass {
                     multisampled: false,
                 },
                 count: None,
-            }],
+            }),
         });
-        let (joints, joint_group) = joint_texture(device, &joint_layout, 1);
+        let joints = numbers_texture(device, "joints", JOINTS_PER_ROW * 4, 1);
+        let no_moves = view(&numbers_texture(device, "no morph targets", 1, 1));
+        let joint_group = joint_group(device, &joint_layout, &view(&joints), &no_moves);
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow cascade"),
             entries: &[uniform(0)],
@@ -813,6 +822,7 @@ impl MeshPass {
             joint_rows: 1,
             joint_layout,
             joint_group,
+            no_moves,
             material_layout,
             white,
             plain,
@@ -1039,7 +1049,7 @@ impl MeshPass {
             if as_is && skin.is_none() {
                 continue;
             }
-            let skin = skin.filter(|s| s.joint_count() > 0);
+            let skin = skin.filter(|s| !s.still());
             if as_is {
                 copied.push((run.clone(), data.len()));
             }
@@ -1208,26 +1218,28 @@ impl MeshPass {
         let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
         if rows > self.joint_rows {
             self.joint_rows = rows.next_power_of_two();
-            (self.joints, self.joint_group) =
-                joint_texture(device, &self.joint_layout, self.joint_rows);
+            self.joints = numbers_texture(device, "joints", JOINTS_PER_ROW * 4, self.joint_rows);
+            let joints = view(&self.joints);
+            self.joint_group = joint_group(device, &self.joint_layout, &joints, &self.no_moves);
         }
         if rows > 0 {
             palette.resize((rows * JOINTS_PER_ROW) as usize, [[0.0; 4]; 4]);
-            queue.write_texture(
-                self.joints.as_image_copy(),
-                bytemuck::cast_slice(&palette),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(JOINTS_PER_ROW * 64),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: JOINTS_PER_ROW * 4,
-                    height: rows,
-                    depth_or_array_layers: 1,
-                },
+            write_numbers(
+                queue,
+                &self.joints,
+                bytemuck::cast_slice(palette.as_flattened()),
             );
         }
+        // Meshes with morph targets bring those along with the joints.
+        let joints: Vec<Option<wgpu::BindGroup>> = models
+            .iter()
+            .map(|m| {
+                let moves = m.as_ref()?.moves.as_ref()?;
+                let joints = view(&self.joints);
+                Some(joint_group(device, &self.joint_layout, &joints, moves))
+            })
+            .collect();
+        let joints = |mesh: usize| joints[mesh].as_ref().unwrap_or(&self.joint_group);
         let count = (before + data.len()) as u64;
         if count > self.capacity {
             self.capacity = count.next_power_of_two();
@@ -1294,7 +1306,7 @@ impl MeshPass {
             for (mesh, instances) in draws {
                 if let Some(m) = models.get(*mesh).copied().flatten() {
                     let skinned = usize::from(m.skin.is_some());
-                    m.bind(&mut pass);
+                    m.bind(&mut pass, joints(*mesh));
                     if !m.parts.iter().any(|p| p.look.cut) {
                         pass.set_pipeline(&self.shadow_pipeline[skinned]);
                         pass.draw_indexed(0..m.count, 0, instances.clone());
@@ -1359,7 +1371,7 @@ impl MeshPass {
                 pass.set_pipeline(&self.pipelines[&b.kind]);
             }
             if mesh.replace(b.mesh) != Some(b.mesh) {
-                m.bind(&mut pass);
+                m.bind(&mut pass, joints(b.mesh));
             }
             let p = &m.parts[b.part];
             pass.set_bind_group(2, p.material.as_ref().unwrap_or(&self.plain), &[]);
@@ -1440,9 +1452,10 @@ impl MeshInstance {
 
 impl GpuMesh {
     /// Binds its vertices, joints and indices, for drawing instances of it.
-    fn bind(&self, pass: &mut wgpu::RenderPass) {
+    fn bind(&self, pass: &mut wgpu::RenderPass, joints: &wgpu::BindGroup) {
         if let Some((_, s)) = &self.skin {
             pass.set_vertex_buffer(2, s.slice(..));
+            pass.set_bind_group(1, joints, &[]);
         }
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1557,8 +1570,8 @@ fn sky_pipeline(
 const VERTEX_ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 7 => Float32x4, 8 => Float32x2, 11 => Float32x2, 14 => Float32x2, 13 => Float32
 ];
-const SKIN_ATTRS: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4];
+const SKIN_ATTRS: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![9 => Uint32x4, 10 => Float32x4, 15 => Uint32x2];
 // Color and pbr are packed into one number each, which the shader takes apart:
 // a Radeon Pro WX 2100 reads Uint8x4 and Snorm16x2 slowly for every vertex.
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
@@ -1667,15 +1680,12 @@ fn sky_texture(
 
 const JOINTS_PER_ROW: u32 = 256;
 
-fn joint_texture(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    rows: u32,
-) -> (wgpu::Texture, wgpu::BindGroup) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("joints"),
+/// A texture that the vertex shader reads numbers from, four to a texel.
+fn numbers_texture(device: &wgpu::Device, label: &str, wide: u32, rows: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
         size: wgpu::Extent3d {
-            width: JOINTS_PER_ROW * 4,
+            width: wide,
             height: rows,
             depth_or_array_layers: 1,
         },
@@ -1686,16 +1696,48 @@ fn joint_texture(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    })
+}
+
+/// Fills the first rows of a [`numbers_texture`].
+fn write_numbers(queue: &wgpu::Queue, texture: &wgpu::Texture, numbers: &[[f32; 4]]) {
+    let wide = texture.width();
+    let rows = numbers.len() as u32 / wide;
+    queue.write_texture(
+        texture.as_image_copy(),
+        bytemuck::cast_slice(numbers),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(wide * 16),
+            rows_per_image: Some(rows),
+        },
+        wgpu::Extent3d {
+            width: wide,
+            height: rows,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+fn view(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&Default::default())
+}
+
+fn joint_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    joints: &wgpu::TextureView,
+    moves: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    let entry = |(binding, view)| wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("joints"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())),
-        }],
-    });
-    (texture, group)
+        entries: &[(0, joints), (1, moves)].map(entry),
+    })
 }
 
 fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
@@ -1887,6 +1929,7 @@ fn upload(
         skin,
         parts,
         images,
+        mut morphs,
     } = model;
     // Each image is uploaded once as colors and once as numbers, however many parts use it.
     let mut views: HashMap<(usize, bool), wgpu::TextureView> = HashMap::new();
@@ -1926,8 +1969,18 @@ fn upload(
             center: p.center,
         })
         .collect();
+    let moves = (!morphs.is_empty()).then(|| {
+        let rows = (morphs.len() as u32).div_ceil(crate::morph::ROW);
+        // A browser may have room for less. What is past the end doesn't move.
+        let rows = rows.min(device.limits().max_texture_dimension_2d);
+        let texture = numbers_texture(device, "morph targets", crate::morph::ROW, rows);
+        morphs.resize((rows * crate::morph::ROW) as usize, [0.0; 4]);
+        write_numbers(queue, &texture, &morphs);
+        view(&texture)
+    });
     GpuMesh {
         parts,
+        moves,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&vertices),

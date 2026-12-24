@@ -257,6 +257,56 @@ fn an_animation_moves_a_model_without_a_skeleton() {
 }
 
 #[test]
+fn morph_targets_play() {
+    let f = Folder::new("morphs");
+    // Its one other shape is twice as large, and it is that after a second.
+    let grow = r#""animations":[{"samplers":[{"input":2,"output":2}],"channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]"#;
+    let mesh = MESH.replace(
+        r#""indices":8"#,
+        r#""indices":8,"targets":[{"POSITION":0}]"#,
+    );
+    assert_ne!(mesh, MESH);
+    let parts = format!("{ONE},{mesh},{RED},{grow}");
+    f.model(&parts);
+    let places = [(160, 90), (160 + 45, 90)];
+    let Some(c) = f.draw("", &places) else { return };
+    assert!(c[0][0] > 100 && c[1] == [0; 3], "at rest: {c:?}");
+    for (time, large) in [(0.0, false), (0.99, true)] {
+        let c = f.draw(&format!("Skeleton speed=0 time={time}\n"), &places);
+        let c = c.unwrap();
+        assert!(c[0][0] > 100 && (c[1][0] > 100) == large, "{time}: {c:?}");
+        // Its flat face is as bright as before.
+        assert!(!large || c[0][0].abs_diff(c[1][0]) < 3, "{time}: {c:?}");
+    }
+    // Copies elsewhere, each at a time of its own.
+    let two =
+        "Skeleton speed=0\n[b]\nTransform x=3\nMesh file=m.gltf\nSkeleton speed=0 time=0.99\n";
+    let c = f
+        .draw(two, &[places[0], places[1], (160 + 70, 90)])
+        .unwrap();
+    assert!(c[1][0] > 100 && c[2][0] > 100, "{c:?}");
+    // A model that is damaged, or has far too many.
+    let many = [r#"{"POSITION":0}"#; 1025].join(",");
+    for (from, to, says) in [
+        (
+            r#""targets":[{"POSITION":0}]"#,
+            format!(r#""targets":[{many}]"#),
+            "1025 morph targets",
+        ),
+        (
+            r#""targets":[{"POSITION":0}]"#,
+            r#""targets":[{"POSITION":99}]"#.into(),
+            "accessor 99",
+        ),
+        (r#""output":2"#, r#""output":0"#.into(), "wrong type"),
+    ] {
+        let e = model_summary(&f.model(&parts.replacen(from, &to, 1)));
+        let e = e.err().unwrap_or_default().to_string();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+}
+
+#[test]
 fn each_mesh_follows_its_own_skin() {
     let f = Folder::new("skins");
     let two = r#""scenes":[{"nodes":[0,1,2,3]}],"skins":[{"joints":[2]},{"joints":[3]}],

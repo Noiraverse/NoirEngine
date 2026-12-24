@@ -7,7 +7,7 @@ fn seen(v: In, pos: vec3<f32>) -> vec4<f32> {
 }
 
 fn posed(v: In, s: SkinIn) -> vec3<f32> {
-    return (skin(v.joint_base, s) * vec4<f32>(v.pos, 1.0)).xyz;
+    return (skin(v.joint_base, s) * vec4<f32>(morphed(v, s).pos, 1.0)).xyz;
 }
 
 @vertex

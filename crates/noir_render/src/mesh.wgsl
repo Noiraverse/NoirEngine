@@ -191,8 +191,9 @@ fn vs_skinned(v: In, s: SkinIn) -> Out {
     let a = m[0].xyz; let b = m[1].xyz; let c = m[2].xyz;
     // The inverse transpose up to scale, so stretched or mirrored joints keep normals square to faces.
     let turn = mat3x3<f32>(cross(b, c), cross(c, a), cross(a, b));
-    let n = turn * v.normal * select(1.0, -1.0, dot(a, turn[0]) < 0.0);
-    return vertex(v, (m * vec4<f32>(v.pos, 1.0)).xyz, n);
+    let shape = morphed(v, s);
+    let n = turn * shape.normal * select(1.0, -1.0, dot(a, turn[0]) < 0.0);
+    return vertex(v, (m * vec4<f32>(shape.pos, 1.0)).xyz, n);
 }
 
 fn vertex(v: In, pos: vec3<f32>, normal: vec3<f32>) -> Out {

@@ -25,7 +25,7 @@ Mesh shape=cube color=#d06040
 
 ## Skinned animation
 
-A glTF model plays its animations when the entity also has a `Skeleton`. That goes for a character with a skin and for a model with moving parts, such as a windmill:
+A glTF model plays its animations when the entity also has a `Skeleton`. That goes for a character with a skin, for a model with moving parts, such as a windmill, and for one whose shape changes (morph targets), such as a face that smiles or a flag in the wind:
 
 ```
 [hero]
@@ -38,7 +38,7 @@ Skeleton clip=walk speed=1 looping=true
 |---|---|---|
 | `Skeleton` | `clip`: the glTF animation's name, empty for the first one; `speed`: 1 is normal speed; `looping`: wrap around or hold the last frame; `time`: seconds into the clip, advanced each step | first clip, 1, true, 0 |
 
-A system can switch clips by changing `clip` and setting `time` back to 0. Joints follow translation, rotation and scale keys. Cubic-spline keys play as straight lines between their values.
+A system can switch clips by changing `clip` and setting `time` back to 0. It plays the translation, rotation and scale of joints and parts, and how much of each morph target there is, with steps, straight lines or curves between the keys. A mesh can have up to 1,024 morph targets. One that no animation of the file blends keeps the shape it starts with.
 
 ## Materials
 

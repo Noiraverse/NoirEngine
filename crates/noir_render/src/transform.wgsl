@@ -26,6 +26,8 @@ struct In {
 struct SkinIn {
     @location(9) joints: vec4<u32>,
     @location(10) weights: vec4<f32>,
+    // Where its moves by morph targets begin, and how many there are.
+    @location(15) morph: vec2<u32>,
 };
 
 // Yaw about Y, then pitch about X, then roll about Z: R = Ry * Rx * Rz.
@@ -59,4 +61,30 @@ fn skin(b: u32, s: SkinIn) -> mat4x4<f32> {
     }
     return joint(b + s.joints.x) * s.weights.x + joint(b + s.joints.y) * s.weights.y
         + joint(b + s.joints.z) * s.weights.z + joint(b + s.joints.w) * s.weights.w;
+}
+
+// What morph targets do to each vertex: how far one moves it and which weight that has, then how
+// it turns the normal.
+@group(1) @binding(1) var moves: texture_2d<f32>;
+
+struct Shape {
+    pos: vec3<f32>,
+    normal: vec3<f32>,
+};
+
+// The vertex in the shape that its mesh has now.
+fn morphed(v: In, s: SkinIn) -> Shape {
+    var out = Shape(v.pos, v.normal);
+    for (var k = 0u; k < s.morph.y; k++) {
+        let i = s.morph.x + 2u * k;
+        let by = textureLoad(moves, vec2<u32>(i % 1024u, i / 1024u), 0);
+        // After the joints, four to a texel.
+        let w = v.joint_base * 16u + u32(by.w);
+        let weight = textureLoad(joints, vec2<u32>((w / 4u) % 1024u, w / 4096u), 0)[w % 4u];
+        if (weight != 0.0) {
+            out.pos += by.xyz * weight;
+            out.normal += textureLoad(moves, vec2<u32>((i + 1u) % 1024u, (i + 1u) / 1024u), 0).xyz * weight;
+        }
+    }
+    return out;
 }

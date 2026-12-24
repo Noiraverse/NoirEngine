@@ -9,9 +9,7 @@ Khronos, who write the glTF standard, keep [157 models](https://github.com/Khron
 | Light inside the material (`scatter`, `diffuse_transmission`) | Left out | ScatteringSkull, ScatterAnemone, DiffuseTransmissionTest |
 | Lacquer, brushed metal, colors that change with the angle, specular strength (`clearcoat`, `anisotropy`, `iridescence`, `dispersion`, `specular`, `ior`) | Left out. The surface keeps its color, metal and roughness | ClearCoatTest, AnisotropyDiscTest, IridescenceAbalone, SpecularTest |
 | Lights in the file (`lights_punctual`) | Left out. Put a `Light` in the scene | PointLightIntensityTest, DirectionalLight, PlaysetLightTest |
-| Shapes that blend into each other (morph targets) | Drawn in the shape the file starts with, and not animated | AnimatedMorphCube, MorphStressTest |
 | Animations that change a color or a texture (`animation_pointer`) | Left out. Animations of moving parts play | AnimatedColorsCube, AnimationPointerUVs |
-| Curved animation (`CUBICSPLINE`) | Plays in straight lines between its keys | InterpolationTest |
 | Points and lines | Left out | MeshPrimitiveModes, PrimitiveModeNormalsTest |
 | The older `pbrSpecularGlossiness` materials | Color and roughness are right, and metals come out dark | SpecGlossVsMetalRough |
 

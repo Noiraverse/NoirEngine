@@ -11,11 +11,13 @@
 use std::ops::Range;
 use std::path::Path;
 
-use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use gltf::accessor::Item;
+use gltf::animation::{Interpolation, Property};
 use gltf::json::Value;
 
 use crate::mesh::{SkinVertex, Vertex};
+use crate::morph::Shapes;
 
 /// A node's rest transform and its parent, for posing a skeleton.
 #[derive(Debug, Clone)]
@@ -31,16 +33,20 @@ enum Prop {
     Translation,
     Rotation,
     Scale,
+    /// How much of each morph target.
+    Weights,
 }
 
 #[derive(Debug, Clone)]
 struct Channel {
     node: usize,
     prop: Prop,
-    step: bool,
+    how: Interpolation,
     times: Vec<f32>,
-    /// xyz for translation and scale, xyzw for rotation.
-    values: Vec<Vec4>,
+    /// How many numbers a value has: xyz for translation and scale, xyzw for rotation.
+    width: usize,
+    /// One value for each time. With cubic splines, each has a tangent before and after it.
+    values: Vec<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -58,12 +64,16 @@ pub(crate) struct Skin {
     joints: Vec<usize>,
     inverse_bind: Vec<Mat4>,
     clips: Vec<Clip>,
+    /// The nodes whose mesh has moving morph targets, and where their weights begin.
+    morphs: Vec<(usize, usize)>,
+    /// How much of each morph target there is at rest.
+    weights: Vec<f32>,
 }
 
 impl Skin {
     /// Appends one matrix per joint for `clip` (by name; empty is the
     /// first) at `time` seconds, looped or held at the end. An unknown
-    /// clip gives the rest pose.
+    /// clip gives the rest pose. The weights of the morph targets follow, 16 to a matrix.
     pub(crate) fn pose(&self, clip: &str, time: f32, looping: bool, out: &mut Vec<[[f32; 4]; 4]>) {
         self.posed(Some(clip), time, looping, out);
     }
@@ -75,6 +85,7 @@ impl Skin {
 
     fn posed(&self, clip: Option<&str>, time: f32, looping: bool, out: &mut Vec<[[f32; 4]; 4]>) {
         let mut nodes = self.nodes.clone();
+        let mut weights = self.weights.clone();
         let found = match clip {
             None => None,
             Some("") => self.clips.first(),
@@ -86,12 +97,20 @@ impl Skin {
                 _ => time.clamp(0.0, c.duration),
             };
             for ch in &c.channels {
-                let v = sample(ch, t);
+                let now = ch.at(t);
                 let n = &mut nodes[ch.node];
+                let v = |i| ch.part(now, i);
                 match ch.prop {
-                    Prop::Translation => n.t = v.truncate(),
-                    Prop::Rotation => n.r = Quat::from_vec4(v).normalize(),
-                    Prop::Scale => n.s = v.truncate(),
+                    Prop::Translation => n.t = Vec3::from_array([0, 1, 2].map(v)),
+                    Prop::Rotation => n.r = ch.turn(now),
+                    Prop::Scale => n.s = Vec3::from_array([0, 1, 2].map(v)),
+                    Prop::Weights => {
+                        for (_, first) in self.morphs.iter().filter(|(n, _)| *n == ch.node) {
+                            for i in 0..ch.width {
+                                weights[first + i] = v(i);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -112,28 +131,64 @@ impl Skin {
                 .zip(&self.inverse_bind)
                 .map(|(&j, ib)| (global(j) * *ib).to_cols_array_2d()),
         );
+        out.extend(weights.chunks(16).map(|w| {
+            let mut m = [0.0; 16];
+            m[..w.len()].copy_from_slice(w);
+            Mat4::from_cols_array(&m).to_cols_array_2d()
+        }));
     }
 
-    pub(crate) fn joint_count(&self) -> usize {
-        self.joints.len()
+    /// Whether nothing moves its vertices.
+    pub(crate) fn still(&self) -> bool {
+        self.joints.is_empty() && self.weights.is_empty()
     }
 }
 
-fn sample(ch: &Channel, t: f32) -> Vec4 {
-    let i = ch.times.partition_point(|&k| k <= t);
-    if i == 0 {
-        return ch.values[0];
+/// Between which two keys a moment is, how far from the first to the second, and how many seconds
+/// are between them.
+type Moment = (usize, usize, f32, f32);
+
+impl Channel {
+    fn at(&self, t: f32) -> Moment {
+        let i = self.times.partition_point(|&k| k <= t);
+        if i == 0 || i >= self.times.len() || self.how == Interpolation::Step {
+            let i = i.saturating_sub(1);
+            return (i, i, 0.0, 0.0);
+        }
+        let between = self.times[i] - self.times[i - 1];
+        let f = (t - self.times[i - 1]) / between;
+        (i - 1, i, if between > 0.0 { f } else { 0.0 }, between)
     }
-    if i >= ch.times.len() || ch.step {
-        return ch.values[(i - 1).min(ch.values.len() - 1)];
+
+    /// The `i`th number of a key's value.
+    fn key(&self, key: usize, i: usize) -> f32 {
+        self.values[match self.how {
+            Interpolation::CubicSpline => (key * 3 + 1) * self.width + i,
+            _ => key * self.width + i,
+        }]
     }
-    let (t0, t1) = (ch.times[i - 1], ch.times[i]);
-    let f = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
-    let (a, b) = (ch.values[i - 1], ch.values[i]);
-    if ch.prop == Prop::Rotation {
-        Quat::from_vec4(a).slerp(Quat::from_vec4(b), f).into()
-    } else {
-        a.lerp(b, f)
+
+    /// The `i`th number of the value at a moment.
+    fn part(&self, (a, b, f, between): Moment, i: usize) -> f32 {
+        let (from, to) = (self.key(a, i), self.key(b, i));
+        if self.how != Interpolation::CubicSpline || a == b {
+            return from + (to - from) * f;
+        }
+        let out = self.values[(a * 3 + 2) * self.width + i] * between;
+        let into = self.values[b * 3 * self.width + i] * between;
+        let (f2, f3) = (f * f, f * f * f);
+        (2.0 * f3 - 3.0 * f2 + 1.0) * from
+            + (f3 - 2.0 * f2 + f) * out
+            + (3.0 * f2 - 2.0 * f3) * to
+            + (f3 - f2) * into
+    }
+
+    fn turn(&self, now: Moment) -> Quat {
+        if self.how == Interpolation::CubicSpline {
+            return Quat::from_array([0, 1, 2, 3].map(|i| self.part(now, i))).normalize();
+        }
+        let key = |k| Quat::from_array([0, 1, 2, 3].map(|i| self.key(k, i)));
+        key(now.0).slerp(key(now.1), now.2).normalize()
     }
 }
 
@@ -142,6 +197,8 @@ pub(crate) struct Model {
     pub(crate) vertices: Vec<Vertex>,
     pub(crate) indices: Vec<u32>,
     pub(crate) skin: Option<(Skin, Vec<SkinVertex>)>,
+    /// What the morph targets do to each vertex ([`crate::morph`]).
+    pub(crate) morphs: Vec<[f32; 4]>,
     /// Runs of vertices and triangles that share a base color texture.
     pub(crate) parts: Vec<Part>,
     /// The file's images by glTF index; `None` for one unused or unreadable.
@@ -256,6 +313,7 @@ impl Model {
             vertices,
             indices,
             skin: None,
+            morphs: Vec::new(),
             parts,
             images: Vec::new(),
         }
@@ -383,11 +441,18 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     let moves = doc
         .nodes()
         .any(|n| n.skin().is_some() && n.mesh().is_some());
-    let moves = moves || {
-        use gltf::animation::Property;
-        let mut channels = doc.animations().flat_map(|a| a.channels());
-        channels.any(|c| c.target().property() != Property::MorphTargetWeights)
-    };
+    let mut channels = doc.animations().flat_map(|a| a.channels());
+    let moves = moves
+        || channels.any(|c| {
+            let t = c.target();
+            t.property() != Property::MorphTargetWeights || shapes(&t.node()) > 0
+        });
+    // The nodes whose mesh blends into other shapes in an animation. The rest keep one shape.
+    let mut blends = vec![false; doc.nodes().len()];
+    for c in doc.animations().flat_map(|a| a.channels()) {
+        let t = c.target();
+        blends[t.node().index()] |= t.property() == Property::MorphTargetWeights;
+    }
     // The skins' joints one after the other, and where each skin's begin.
     let (mut skin, firsts) = if moves {
         let (skin, firsts) = read_skins(&doc, &buffers, &parents);
@@ -397,6 +462,7 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     };
     let (mut vertices, mut indices, mut skin_vertices) = (Vec::new(), Vec::new(), Vec::new());
     let mut parts: Vec<Part> = Vec::new();
+    let mut morphs: Vec<[f32; 4]> = Vec::new();
     let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((node, parent)) = stack.pop() {
         let hidden = node.extension_value("KHR_node_visibility");
@@ -427,7 +493,18 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
         };
         let skin_joints = |s: gltf::Skin| (firsts[s.index()], s.joints().count());
         let (first_joint, skin_joints) = node.skin().map_or((0, 0), skin_joints);
-        let morphs = node.weights().or(mesh.weights()).unwrap_or_default();
+        let weights = node.weights().or(mesh.weights()).unwrap_or_default();
+        let shapes = shapes(&node);
+        let first_shape = match &mut skin {
+            Some(s) if blends[node.index()] && shapes > 0 => {
+                let first = s.weights.len();
+                s.morphs.push((node.index(), first));
+                s.weights.extend(weights.iter().take(shapes));
+                s.weights.resize(first + shapes, 0.0);
+                Some(first)
+            }
+            _ => None,
+        };
         let copies = copies(&node, &doc, &buffers);
         for (prim, copy) in mesh
             .primitives()
@@ -468,13 +545,22 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 .get(&gltf::Semantic::Normals)
                 .and_then(|a| vectors::<3>(a, &buffers))
                 .filter(|n| n.len() == count);
-            // shortcut: a mesh keeps the shape its file starts with; move it on the GPU to play morph animations.
-            for (target, weight) in prim.morph_targets().zip(morphs) {
+            let moves = |a: Option<gltf::Accessor>| {
+                a.and_then(|a| vectors::<3>(a, &buffers))
+                    .unwrap_or_default()
+            };
+            let moving = first_shape
+                .map(|first| {
+                    let targets = prim.morph_targets();
+                    let targets = targets.map(|t| [moves(t.positions()), moves(t.normals())]);
+                    Shapes::new(targets, first)
+                })
+                .transpose()?;
+            // Without an animation the mesh has one shape for good.
+            let fixed = weights.iter().filter(|_| moving.is_none());
+            for (target, weight) in prim.morph_targets().zip(fixed) {
                 let add = |to: &mut Vec<[f32; 3]>, by: Option<gltf::Accessor>| {
-                    let by = by
-                        .and_then(|a| vectors::<3>(a, &buffers))
-                        .unwrap_or_default();
-                    for (to, by) in to.iter_mut().zip(by) {
+                    for (to, by) in to.iter_mut().zip(moves(by)) {
                         *to = std::array::from_fn(|i| to[i] + by[i] * weight);
                     }
                 };
@@ -608,7 +694,9 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
             let bones = |k: usize| SkinVertex {
                 joints: joints.get(k).copied().unwrap_or_default(),
                 weights: weights.get(k).copied().unwrap_or_default(),
+                morph: [0; 2],
             };
+            let place = (world_m, normal_m);
             // Any weight but 0 counts, so a damaged one (NaN) does too.
             let past = |b: SkinVertex| {
                 (0..4).any(|i| {
@@ -639,7 +727,13 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
             let first_index = indices.len() as u32;
             if let Some(normals) = &normals {
                 vertices.extend((0..count).map(|k| vertex(k, normals[k].into())));
-                skin_vertices.extend((0..count).map(bones));
+                for (k, n) in normals.iter().enumerate() {
+                    let mut v = bones(k);
+                    if let Some(m) = &moving {
+                        v.morph = m.add(k, None, place, Vec3::from(*n), &mut morphs)?;
+                    }
+                    skin_vertices.push(v);
+                }
                 indices.extend(corners.iter().map(|i| base + i));
             } else {
                 // Without normals glTF asks for flat faces, so each triangle gets corners of its own.
@@ -647,7 +741,13 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                     let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(positions[t[i] as usize]));
                     let n = (b - a).cross(c - a) * if mirrored { -1.0 } else { 1.0 };
                     vertices.extend(t.iter().map(|&k| vertex(k as usize, n)));
-                    skin_vertices.extend(t.iter().map(|&k| bones(k as usize)));
+                    for k in t.iter().map(|k| *k as usize) {
+                        let mut v = bones(k);
+                        if let Some(m) = &moving {
+                            v.morph = m.add(k, Some((*t, &positions)), place, n, &mut morphs)?;
+                        }
+                        skin_vertices.push(v);
+                    }
                 }
                 indices.extend(base..vertices.len() as u32);
             }
@@ -679,8 +779,14 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
     if indices.is_empty() {
         return Err("the file has no triangles".into());
     }
+    // The weights come after all the joints, which are known now.
+    let joints = skin.as_ref().map_or(0, |s| s.joints.len());
+    for m in morphs.iter_mut().step_by(2) {
+        m[3] += (joints * 16) as f32;
+    }
     Ok(Model {
         vertices,
+        morphs,
         indices,
         skin: skin.map(|s| (s, skin_vertices)),
         parts,
@@ -892,6 +998,16 @@ fn without_pointers(bytes: &[u8]) -> Option<gltf::Gltf> {
     let root = gltf::json::deserialize::from_value(json).ok()?;
     let document = gltf::Document::from_json_without_validation(root);
     Some(gltf::Gltf { document, blob })
+}
+
+/// How many morph targets a node's mesh has.
+fn shapes(node: &gltf::Node) -> usize {
+    let mesh = node.mesh();
+    let primitives = mesh.iter().flat_map(gltf::Mesh::primitives);
+    primitives
+        .map(|p| p.morph_targets().len())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Each node's parent. A node that is its own ancestor, or has two parents,
@@ -1177,32 +1293,32 @@ fn read_skins(
                     use gltf::animation::util::ReadOutputs;
                     let reader = ch.reader(get);
                     let times: Vec<f32> = reader.read_inputs()?.collect();
-                    let (prop, values): (Prop, Vec<Vec4>) = match reader.read_outputs()? {
-                        ReadOutputs::Translations(v) => (
-                            Prop::Translation,
-                            v.map(|v| Vec3::from(v).extend(0.0)).collect(),
-                        ),
-                        ReadOutputs::Rotations(v) => {
-                            (Prop::Rotation, v.into_f32().map(Vec4::from).collect())
-                        }
-                        ReadOutputs::Scales(v) => {
-                            (Prop::Scale, v.map(|v| Vec3::from(v).extend(0.0)).collect())
-                        }
-                        ReadOutputs::MorphTargetWeights(_) => return None,
+                    let node = ch.target().node();
+                    let (prop, width, values): (Prop, usize, Vec<f32>) =
+                        match reader.read_outputs()? {
+                            ReadOutputs::Translations(v) => {
+                                (Prop::Translation, 3, v.flatten().collect())
+                            }
+                            ReadOutputs::Rotations(v) => {
+                                (Prop::Rotation, 4, v.into_f32().flatten().collect())
+                            }
+                            ReadOutputs::Scales(v) => (Prop::Scale, 3, v.flatten().collect()),
+                            ReadOutputs::MorphTargetWeights(v) => {
+                                (Prop::Weights, shapes(&node), v.into_f32().collect())
+                            }
+                        };
+                    let how = ch.sampler().interpolation();
+                    let each = match how {
+                        Interpolation::CubicSpline => 3 * width,
+                        _ => width,
                     };
-                    let interpolation = ch.sampler().interpolation();
-                    // Cubic splines store in-tangent, value, out-tangent per key.
-                    // shortcut: they play as linear between their values; use the tangents if curves look off.
-                    let values = if interpolation == gltf::animation::Interpolation::CubicSpline {
-                        values.into_iter().skip(1).step_by(3).collect()
-                    } else {
-                        values
-                    };
-                    (!times.is_empty() && values.len() >= times.len()).then_some(Channel {
-                        node: ch.target().node().index(),
+                    let enough = values.len() / each.max(1) >= times.len();
+                    (width > 0 && !times.is_empty() && enough).then_some(Channel {
+                        node: node.index(),
                         prop,
-                        step: interpolation == gltf::animation::Interpolation::Step,
+                        how,
                         times,
+                        width,
                         values,
                     })
                 })
@@ -1222,6 +1338,8 @@ fn read_skins(
         joints,
         inverse_bind,
         clips,
+        morphs: Vec::new(),
+        weights: Vec::new(),
     };
     (skin, firsts)
 }
@@ -1251,6 +1369,32 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{Channel, Interpolation, Prop};
+    #[test]
+    fn values_between_keys_follow_the_interpolation() {
+        // From 0 to 4 in 2 seconds, with a slope of 1 at the start and none at the end.
+        let mut c = Channel {
+            node: 0,
+            prop: Prop::Translation,
+            how: Interpolation::CubicSpline,
+            times: vec![1.0, 3.0],
+            width: 1,
+            values: vec![9.0, 0.0, 1.0, 0.0, 4.0, 9.0],
+        };
+        let at = |c: &Channel, t| c.part(c.at(t), 0);
+        assert_eq!(
+            [0.0, 1.0, 3.0, 9.0].map(|t| at(&c, t)),
+            [0.0, 0.0, 4.0, 4.0]
+        );
+        // Halfway: half of the way, and an eighth of the slope times the two seconds.
+        assert_eq!(at(&c, 2.0), 2.25);
+        c.values = vec![0.0, 4.0];
+        c.how = Interpolation::Linear;
+        assert_eq!([0.0, 2.0, 2.5].map(|t| at(&c, t)), [0.0, 2.0, 3.0]);
+        c.how = Interpolation::Step;
+        assert_eq!([0.0, 2.9, 3.0].map(|t| at(&c, t)), [0.0, 0.0, 4.0]);
+    }
+
     #[test]
     fn texels_wrap_and_turn_linear() {
         // 2x1: white then black.

@@ -24,6 +24,7 @@ pub mod font;
 mod gltf_check;
 mod gltf_mesh;
 mod mesh;
+mod morph;
 mod post;
 mod quads;
 mod shadow2d;
