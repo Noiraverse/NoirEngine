@@ -217,7 +217,7 @@ Mesh shape=sphere color=#d06040
 Seek target=player stop=1.5
 ```
 
-It walks at the walker's own `speed`, so leave out the one of `Seek`. `stop` and `every` are the same [as in 2D](api-2d.md#finding-a-way). A walker that seeks doesn't listen to the keys. To let it chase only a player who is near, set the target in rules:
+It walks at the walker's own `speed`, so leave out the one of `Seek`. `stop` and `every` are the same [as in 2D](api-2d.md#finding-a-way). A walker with a `Seek` doesn't listen to the keys, also while its `target` is empty. To let it chase only a player who is near, set the target in rules:
 
 ```noira
 on tick

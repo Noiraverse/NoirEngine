@@ -1,0 +1,223 @@
+noir-scene 1
+# The walls.
+clear #141a2c
+[camera]
+Camera3d fov=45
+Orbit follow=hero distance=15 yaw=0 pitch=55 left= right= up= down=
+[dusk]
+Sun x=-0.5 y=-1 z=-0.4 ambient=0.25 intensity=0.6 color=#9ab0ff
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=28 h=1 d=22
+[ground]
+Scale x=28 z=22
+Transform
+Mesh shape=plane color=#5c6650
+[wall1]
+Transform x=0 y=1 z=-10
+Scale x=28 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=28 h=2 d=2
+[wall2]
+Transform x=-13 y=1 z=-5
+Scale x=2 y=2 z=8
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=8
+[wall3]
+Transform x=-3 y=1 z=-7
+Scale x=2 y=2 z=4
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=4
+[wall4]
+Transform x=13 y=1 z=-3
+Scale x=2 y=2 z=12
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=12
+[wall5]
+Transform x=-3 y=1 z=-2
+Scale x=2 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=2
+[wall6]
+Transform x=-11 y=1 z=0
+Scale x=6 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=6 h=2 d=2
+[wall7]
+Transform x=-4 y=1 z=0
+Scale x=4 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=4 h=2 d=2
+[wall8]
+Transform x=-13 y=1 z=5
+Scale x=2 y=2 z=8
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=8
+[wall9]
+Transform x=-1 y=1 z=2
+Scale x=2 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=2
+[wall10]
+Transform x=2 y=1 z=4
+Scale x=8 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=8 h=2 d=2
+[wall11]
+Transform x=11 y=1 z=4
+Scale x=6 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=6 h=2 d=2
+[wall12]
+Transform x=5 y=1 z=7
+Scale x=2 y=2 z=4
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=4
+[wall13]
+Transform x=13 y=1 z=7
+Scale x=2 y=2 z=4
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=4
+[wall14]
+Transform x=-1 y=1 z=8
+Scale x=2 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=2 h=2 d=2
+[wall15]
+Transform x=0 y=1 z=10
+Scale x=28 y=2 z=2
+Mesh color=#8a8494
+Body kind=fixed
+Collider3d w=28 h=2 d=2
+[keep1]
+Transform x=7 y=0.75 z=-4
+Scale x=6 y=1.5 z=2
+Mesh color=#6f6a80
+Body kind=fixed
+Collider3d w=6 h=1.5 d=2
+[keep2]
+Transform x=5 y=0.75 z=-2
+Scale x=2 y=1.5 z=2
+Mesh color=#6f6a80
+Body kind=fixed
+Collider3d w=2 h=1.5 d=2
+[keep3]
+Transform x=9 y=0.75 z=-2
+Scale x=2 y=1.5 z=2
+Mesh color=#6f6a80
+Body kind=fixed
+Collider3d w=2 h=1.5 d=2
+[keep4]
+Transform x=7 y=0.75 z=0
+Scale x=6 y=1.5 z=2
+Mesh color=#6f6a80
+Body kind=fixed
+Collider3d w=6 h=1.5 d=2
+[ramp1]
+Transform x=2.07022 y=0.562734 z=-4 roll=20.56
+Scale x=4.272 y=0.4 z=2
+Mesh color=#7a5636
+Body kind=fixed
+Collider3d w=4.272 h=0.4 d=2
+[hero]
+Transform x=-11 y=0.4 z=-8
+Mesh shape=sphere color=#d8dcf0 roughness=0.4
+Body kind=kinematic
+Collider3d shape=ball r=0.4
+Walker jump=6.5
+Scale x=0.8 y=0.8 z=0.8
+Hero home_x=-11 home_z=-8
+[plume]
+Transform
+Scale x=0.16 y=0.3 z=0.5
+Mesh shape=sphere color=#e04848
+Parent of=hero y=0.45 z=-0.1
+[visor]
+Transform
+Scale x=0.5 y=0.12 z=0.3
+Mesh shape=sphere color=#202028
+Parent of=hero y=0.1 z=0.28
+[slime1]
+Transform x=3 y=0.4 z=-6 yaw=22
+Prefab file=slime.scene
+[gem1]
+Transform x=-7 y=0.6 z=-4 yaw=20 pitch=35
+Scale x=0.4 y=0.4 z=0.4
+Mesh color=#40e0ff metallic=0.2 roughness=0.1
+Body kind=fixed
+Collider3d shape=ball r=0.45 sensor=true
+Tween y=0.25 turn=360 seconds=1.5 back=true repeat=true
+Gem
+[keep5]
+Transform x=7 y=0.75 z=-2
+Scale x=2 y=1.5 z=2
+Mesh color=#6f6a80
+Body kind=fixed
+Collider3d w=2 h=1.5 d=2
+[gem2]
+Transform x=7 y=2.1 z=-2 yaw=20 pitch=35
+Scale x=0.4 y=0.4 z=0.4
+Mesh color=#40e0ff metallic=0.2 roughness=0.1
+Body kind=fixed
+Collider3d shape=ball r=0.45 sensor=true
+Tween y=0.25 turn=360 seconds=1.5 back=true repeat=true
+Gem
+[lamp1]
+Transform x=-1 y=2.5 z=2 scale=0.4
+Mesh shape=sphere color=#ffd090 lit=false
+Light color=#ffb060 intensity=2.5 range=11 shadows=true
+[gem3]
+Transform x=-7 y=0.6 z=4 yaw=20 pitch=35
+Scale x=0.4 y=0.4 z=0.4
+Mesh color=#40e0ff metallic=0.2 roughness=0.1
+Body kind=fixed
+Collider3d shape=ball r=0.45 sensor=true
+Tween y=0.25 turn=360 seconds=1.5 back=true repeat=true
+Gem
+[gate1]
+Transform x=-1 y=0.9 z=6
+Scale x=0.4 y=1.8 z=2
+Mesh color=#7a5636
+Body kind=fixed
+Collider3d w=0.4 h=1.8 d=2
+Gate gems=3
+Tween y=-2.2 seconds=0.8 on=false
+[slime2]
+Transform x=3 y=0.4 z=6 yaw=64
+Prefab file=slime.scene
+[gem4]
+Transform x=11 y=0.6 z=6 yaw=20 pitch=35
+Scale x=0.4 y=0.4 z=0.4
+Mesh color=#40e0ff metallic=0.2 roughness=0.1
+Body kind=fixed
+Collider3d shape=ball r=0.45 sensor=true
+Tween y=0.25 turn=360 seconds=1.5 back=true repeat=true
+Gem
+[exit]
+Transform x=-7 y=0.05 z=8
+Scale x=1.6 y=0.1 z=1.6
+Mesh color=#c8b060
+Light color=#ff4040 intensity=1 range=4
+Exit
+[pole]
+Transform x=-7.6 y=1.5 z=7.4
+Scale x=0.1 y=3 z=0.1
+Mesh color=#c0c0c8 metallic=0.9 roughness=0.3
+[flag]
+Transform x=-7.55 y=0.1 z=7.4 yaw=-25
+Prefab file=flag.scene

@@ -91,7 +91,7 @@ on tick
       destroy(gem)
 ```
 
-`examples/shards` is a small game with this, and `examples/lantern` a bigger one: a dark cellar with a menu, two levels, lamps with shadows and a saved best.
+`examples/shards` is a small game with this, and `examples/lantern` a bigger one: a dark cellar with a menu, two levels, lamps with shadows and a saved best. `examples/slimes` has the most in it: three levels in 3D with slimes that wake up, find their way to you over ramps and are squashed by a jump, animated models, gates and a run that costs breath.
 
 ## What passes through what
 

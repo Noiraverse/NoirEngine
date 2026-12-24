@@ -1,0 +1,9 @@
+noir-scene 1
+# The flag at the exit. It's a prefab because a level in a folder can't name
+# a model beside the main scene, but it can name a prefab there.
+[flag]
+Transform
+Mesh file=models/flag.glb
+Skeleton clip=wave
+Tween y=1.8 seconds=1 on=false ease=out
+Flag

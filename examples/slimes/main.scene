@@ -1,0 +1,92 @@
+noir-scene 1
+# Slime Keep: find the gems, wake the slimes and get to the flag. WASD or the
+# arrows walk, Space jumps, Shift runs. Land on a slime to squash it.
+# Shows: Seek in 3D, a model with morph targets, levels, a menu, saved times.
+window title="Slime Keep"
+clear #1a1626
+bind up W Up
+bind down S Down
+bind left A Left
+bind right D Right
+bind jump Space
+bind run Shift
+bind menu Escape
+
+[game]
+Levels
+Fade seconds=0.4 color=#0a0810
+Run
+Keep
+[camera]
+Camera3d x=0 y=1.6 z=6 tx=0 ty=0.9 tz=0 fov=45
+[dusk]
+Sun x=-0.5 y=-1 z=-0.4 ambient=0.25 intensity=0.6 color=#ffb080
+[floor]
+Transform y=-0.4 scale=30
+Mesh shape=plane color=#5c6650
+[left_slime]
+Transform x=-2.2 z=0.4 yaw=25
+Mesh file=models/slime.glb
+Skeleton clip=hop
+[right_slime]
+Transform x=2.2 z=0.8 yaw=-30
+Mesh file=models/slime.glb
+Skeleton clip=sleep
+[lamp]
+Transform x=0 y=2.6 z=1.5
+Light color=#ffb060 intensity=2.5 range=9 shadows=true
+
+[title]
+Position x=160 y=34
+Text text="SLIME KEEP" size=4 color=#80f0a0
+[start]
+Position x=160 y=96
+Button text="NEW GAME" w=80 h=14
+[resume]
+Position x=160 y=116
+Button text="CONTINUE" w=80 h=14
+[keys]
+Position x=160 y=164
+Text text="WASD WALK   SPACE JUMP   SHIFT RUN"
+
+[best]
+Text text=""
+Anchor x=0.5 y=1
+Margin
+Best
+Saved
+Keep
+[progress]
+Progress
+Saved
+Keep
+[gems]
+Text text=""
+Anchor x=1 y=0
+Margin
+Keep
+[time]
+Text text=""
+Anchor x=0.5 y=0
+Margin
+Keep
+[lives]
+Text text=""
+Anchor x=0 y=0
+Margin
+Counter value=3 label="LIVES "
+Keep
+[breath]
+Position x=30 y=20
+Sprite w=0 h=3 color=#80f0a0
+Keep
+[banner]
+Position x=160 y=60
+Text text="" size=2 color=#ffe0a0
+Timer seconds=2 on=false
+Keep
+[hint]
+Position x=160 y=84
+Text text=""
+Again action="jump" text="SPACE FOR THE MENU"
+Keep

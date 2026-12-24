@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.293
+
+- A fuller sample game, examples/slimes: a 3D keep in three levels with slimes that find their way to you, animated models, gates, a menu and a saved best time.
+- `noir check` finds mistakes in prefabs that a level uses. It said `ok` before, and the game stopped when it got to that level.
+- Rules can use everything that a thing in a level has, also when its prefab gives it only a part. `noir check` said that it "never has a `Transform`".
+- `distance` between a thing in 3D and one that a function is given works.
+- A `Walker` with a `Seek` doesn't listen to the player's keys while its `target` is empty either, so a guard that waits stands still.
+
 ## v0.0.292
 
 - Compressed models load: Draco, meshoptimizer (`EXT_meshopt_compression`) and KTX2 textures.

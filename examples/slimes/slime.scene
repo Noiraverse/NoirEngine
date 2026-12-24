@@ -1,0 +1,11 @@
+noir-scene 1
+# One slime: levels name it with `Prefab`.
+[slime]
+Transform
+Mesh file=models/slime.glb
+Skeleton clip=sleep
+Body kind=kinematic
+Collider3d shape=ball r=0.4
+Walker speed=2.3
+Seek every=20
+Slime

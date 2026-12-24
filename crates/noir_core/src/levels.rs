@@ -580,13 +580,28 @@ pub fn check_field(world: &World, component: &str, field: &str, file: &str) -> R
 
 /// Reads a level or prefab that the game may use later, to find its mistakes now.
 pub fn read(world: &World, file: &str) -> Result<(), String> {
-    let files = files(world)?;
-    let added = files.load(World::new(0), file)?;
-    keeps(&added.scene.world).map_err(|e| format!("in `{file}`, {e}"))?;
-    match &files.check {
-        Some(check) => check(&added.scene.world).map_err(|e| format!("in `{file}`, {e}")),
-        None => Ok(()),
+    read_deep(&files(world)?, file, &mut Vec::new())
+}
+
+/// [`read`] for a file that is in a prefab in each of `outer`.
+fn read_deep(files: &SceneFiles, file: &str, outer: &mut Vec<String>) -> Result<(), String> {
+    if outer.iter().any(|f| f == file) {
+        return Err(format!(
+            "`{file}` has itself inside, so it would never end."
+        ));
     }
+    let world = files.load(World::new(0), file)?.scene.world;
+    let within = |e: String| format!("in `{file}`, {e}");
+    keeps(&world).map_err(within)?;
+    if let Some(check) = &files.check {
+        check(&world).map_err(within)?;
+    }
+    outer.push(file.into());
+    for (_, p) in world.query::<Prefab>() {
+        read_deep(files, &p.file, outer).map_err(within)?;
+    }
+    outer.pop();
+    Ok(())
 }
 
 /// The id of `e` for a message, as a scene writes it.

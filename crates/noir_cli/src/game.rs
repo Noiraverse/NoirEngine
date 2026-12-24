@@ -426,7 +426,14 @@ fn read_scene_tried(
             let file = name_from(dir, file).unwrap_or_default();
             doubts.extend(scene.doubts.iter().map(|d| format!("{file}: {d}")));
         }
-        let others: Vec<World> = others.into_iter().map(|(_, s)| s.world).collect();
+        let files = s.world.resource::<SceneFiles>().expect("just inserted");
+        let whole = |(file, s): (PathBuf, scene::Scene)| unpacked(s.world, &file, dir, files);
+        let mut others: Vec<World> = others.into_iter().map(whole).collect();
+        if !s.world.query::<noir_core::levels::Prefab>().is_empty()
+            && let Some(again) = load_alone(&path, &registry()?)
+        {
+            others.push(unpacked(again.world, &path, dir, files));
+        }
         match fix {
             Some(_) if !mistakes.is_empty() => {}
             Some(said) => *said = noir_rules::fix(dir, rules, &registry()?, &s.world, &others)?,
@@ -494,18 +501,37 @@ fn other_scenes(
         }
     }
     found.sort();
-    let load = |file: &PathBuf| -> Option<(PathBuf, scene::Scene)> {
-        let text = std::fs::read_to_string(file).ok()?;
-        let folder = file.parent()?;
-        let include = |f: &str| {
-            scene::inside_folder(f)?;
-            std::fs::read_to_string(folder.join(f)).map_err(|e| e.to_string())
-        };
-        let scene = scene::load_with(&text, registry, 0, &include).ok()?;
-        Some((file.clone(), scene))
-    };
+    let load = |file: &PathBuf| Some((file.clone(), load_alone(file, registry)?));
     let scenes = found.iter().filter_map(load).collect();
     (found, scenes)
+}
+
+/// What is in one scene file, if it loads.
+fn load_alone(file: &Path, registry: &Registry) -> Option<scene::Scene> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let folder = file.parent()?;
+    let include = |f: &str| {
+        scene::inside_folder(f)?;
+        std::fs::read_to_string(folder.join(f)).map_err(|e| e.to_string())
+    };
+    scene::load_with(&text, registry, 0, &include).ok()
+}
+
+/// Fills in the prefabs that a scene `file` of the game in `dir` names, so that its things have
+/// everything they have in the game.
+fn unpacked(mut world: World, file: &Path, dir: &Path, files: &SceneFiles) -> World {
+    let folder = file.parent().unwrap_or(dir);
+    let within = name_from(dir, folder).unwrap_or_default();
+    for e in world.entities_with::<noir_core::levels::Prefab>() {
+        let p = world.get_mut::<noir_core::levels::Prefab>(e);
+        let p = p.expect("listed");
+        if !within.is_empty() && folder.join(&p.file).is_file() {
+            p.file = format!("{within}/{}", p.file);
+        }
+    }
+    world.insert_resource(files.clone());
+    noir_core::levels::prefabs(&mut world);
+    world
 }
 
 /// How a scene or rules name `file`: from the game's folder `dir`, with `/`.
@@ -3052,6 +3078,23 @@ on tick
             (hats, of.as_deref(), at.unwrap().y),
             (1, Some("boss"), 50.0)
         );
+
+        // What has a component only from its prefab still has its own place.
+        let bare = "noir-scene 1\n[rock]\nRock\n";
+        std::fs::write(dir.join("bare.scene"), bare).unwrap();
+        let two = "noir-scene 1\n[small]\nTransform y=2\nPrefab file=bare.scene\n";
+        let by_prefab = "component Slime hp=1\ncomponent Rock\nfn near(thing)\n  for r in all Rock\n    if distance(r, thing) < 1\n      return true\n  return false\non tick\n  for r in all Rock\n    r.Transform.y = 0\n    if near(r)\n      r.Transform.x = 1\n";
+        assert_eq!(play(by_prefab, two).err(), None);
+        // A level with a broken prefab inside is a mistake of the game, too.
+        std::fs::write(dir.join("bare.scene"), "noir-scene 1\n[rock]\nRock x=oh\n").unwrap();
+        let next_two = by_prefab.to_string()
+            + "  if frame() == 9\n    game.Levels.next = \"levels/two.scene\"\n";
+        let e = play(&next_two, two).err().unwrap();
+        assert!(
+            e.contains("in `levels/two.scene`, in `bare.scene`, line 3"),
+            "{e}"
+        );
+        let two = "noir-scene 1\n[boss]\nPosition x=100 y=50\nPrefab file=slime.scene\n";
 
         // Mistakes show before anyone plays.
         let e = play(&(start.to_string() + &next("levels/tow.scene")), two)

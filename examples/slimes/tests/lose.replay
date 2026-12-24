@@ -1,0 +1,41 @@
+noir-replay 1
+seed 1
+frames 1175
+input 6 ui_ok
+input 7 ui_ok:up
+input 43 right
+input 59 down
+input 75 right:up
+input 111 right
+input 127 down:up
+input 167 down
+input 179 right:up
+input 279 left
+input 295 down:up
+input 359 left:up
+input 359 right
+input 423 up
+input 439 right:up
+input 475 right
+input 487 up:up
+input 559 down
+input 575 right:up
+input 601 down:up
+input 601 right
+input 677 down
+input 693 right:up
+input 789 right
+input 801 down:up
+input 871 down
+input 887 right:up
+input 891 down:up
+input 891 right
+input 967 down
+input 983 right:up
+input 1075 right
+input 1091 down:up
+input 1133 down
+input 1143 down:up
+input 1145 right:up
+goal banner.text == "THE SLIMES GOT YOU"
+goal lives.Counter.value == 0

@@ -135,7 +135,7 @@ fn walk_one(
         return;
     }
     // Whoever seeks something isn't the player.
-    let led = world.get::<Seek>(e).is_some_and(|s| !s.target.is_empty());
+    let led = world.get::<Seek>(e).is_some();
     let on = |a: &str| !led && !a.is_empty() && input.held(a);
     // As in `steer`: keys win, and with none held the left stick walks it.
     let axis = |neg: &str, pos: &str, stick: f32| match f32::from(on(pos)) - f32::from(on(neg)) {

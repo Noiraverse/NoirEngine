@@ -1,0 +1,174 @@
+component Progress level=1
+component Best seconds=0
+component Run seconds=0 found=0 breath=1
+component Hero home_x=0 home_z=0 safe=0
+component Gem
+component Slime awake=false
+component Gate gems=1 open=false
+component Exit open=false
+component Flag
+component Splat
+
+fn level_file(n)
+  return f"levels/{n}.scene"
+
+fn clock(seconds)
+  let whole = floor(seconds)
+  let rest = whole % 60
+  if rest < 10
+    return f"{whole // 60}:0{rest}"
+  return f"{whole // 60}:{rest}"
+
+fn say(words)
+  show(banner, words)
+  banner.Timer.passed = 0
+  banner.Timer.on = true
+
+fn begin(n)
+  set(lives, 3)
+  game.Run.seconds = 0
+  progress.level = n
+  game.Levels.next = level_file(n)
+
+fn menu()
+  if best.Best.seconds > 0
+    show(best, f"BEST TIME {clock(best.Best.seconds)}")
+  resume.off = progress.level < 2
+  if start.pressed
+    begin(1)
+  if resume.pressed
+    begin(progress.level)
+
+fn to_menu()
+  show(banner, "")
+  show(gems, "")
+  show(time, "")
+  show(lives, "")
+  breath.w = 0
+  game.Levels.next = "main.scene"
+
+# Running takes breath, and standing or walking gives it back.
+fn run(hero)
+  let walks = held("up") or held("down") or held("left") or held("right")
+  hero.Walker.speed = 4
+  if held("run") and walks and game.Run.breath > 0
+    hero.Walker.speed = 6.5
+    game.Run.breath = max(0, game.Run.breath - dt / 2)
+  else if not held("run")
+    game.Run.breath = min(1, game.Run.breath + dt / 3)
+  breath.w = 40 * game.Run.breath
+
+fn squash(slime)
+  play("hit", 0.5, random(0.8, 1.1))
+  spawn
+    Transform x=slime.Transform.x y=slime.Transform.y - 0.35 z=slime.Transform.z
+    Scale x=1 y=0.1 z=1
+    Mesh shape="sphere" color=#38b04c
+    Tween fade=0 seconds=0.8
+    Splat
+  destroy(slime)
+
+fn hurt(hero)
+  hero.safe = 1.5
+  hero.Transform.x = hero.home_x
+  hero.Transform.y = 0.4
+  hero.Transform.z = hero.home_z
+  play("explosion", 0.4)
+  for slime in all Slime
+    calm(slime)
+  if add(lives, -1) == 0
+    stop(banner, "THE SLIMES GOT YOU")
+
+fn reached(exit)
+  for hero in all Hero
+    if distance(hero, exit) < 1.2
+      return true
+  return false
+
+fn calm(slime)
+  slime.awake = false
+  slime.Seek.target = ""
+  slime.Skeleton.clip = "sleep"
+
+fn wake(slime)
+  slime.awake = true
+  slime.Seek.target = "hero"
+  slime.Skeleton.clip = "hop"
+  play("blip", 0.4, random(0.5, 0.7))
+
+on tick
+  if game.Levels.now == "main.scene"
+    menu()
+    return
+  if over()
+    if play_again()
+      to_menu()
+    return
+  if pressed("menu")
+    to_menu()
+    return
+  if game.Levels.began
+    game.Run.found = 0
+    game.Run.breath = 1
+    show(best, "")
+    show(lives, f"LIVES {lives.Counter.value}")
+    say(f"LEVEL {progress.level}")
+  if banner.Timer.done
+    show(banner, "")
+  for splat in all Splat
+    if splat.Tween.done
+      destroy(splat)
+
+  game.Run.seconds += dt
+  let left = count(all Gem)
+  show(gems, f"GEMS {game.Run.found} / {game.Run.found + left}")
+  show(time, clock(game.Run.seconds))
+
+  for hero in all Hero
+    run(hero)
+    hero.safe = max(0, hero.safe - dt)
+    for gem in all Gem
+      if touches(hero, gem)
+        game.Run.found += 1
+        play("coin", 0.4)
+        destroy(gem)
+    for slime in all Slime
+      let far = distance(hero, slime)
+      if not slime.awake and far < 5
+        wake(slime)
+      else if slime.awake and far > 14
+        calm(slime)
+      if far < 0.85
+        let above = hero.Transform.y - slime.Transform.y
+        if above > 0.2
+          hero.Walker.vy = 5
+          squash(slime)
+        else if hero.safe == 0
+          hurt(hero)
+          break
+
+  for gate in all Gate
+    if not gate.open and game.Run.found >= gate.gems
+      gate.open = true
+      gate.Tween.on = true
+      play("explosion", 0.3, 0.6)
+      say("A GATE OPENS")
+
+  for exit in all Exit
+    if left == 0 and not exit.open
+      exit.open = true
+      exit.Light.color = #60ff90
+      for flag in all Flag
+        flag.Tween.on = true
+      say("RUN TO THE FLAG")
+    if exit.open and reached(exit)
+      play("coin", 0.5, 1.5)
+      if progress.level < 3
+        progress.level += 1
+        game.Levels.next = level_file(progress.level)
+        return
+      progress.level = 1
+      let took = game.Run.seconds
+      if best.Best.seconds == 0 or took < best.Best.seconds
+        best.Best.seconds = took
+      stop(banner, f"YOU WON IN {clock(took)}")

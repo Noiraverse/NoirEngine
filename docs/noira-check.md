@@ -124,7 +124,7 @@ It can't know what you want below zero, so it lists the lines with a `%` or `//`
 
 - `noir` plays games only. A Noira file with `fn main()` is a program, which `noira build` makes.
 
-- A level in a folder can't use images or tilemaps from outside of that folder.
+- A level in a folder can't use images, models or tilemaps from outside of that folder. It can use a prefab beside `main.scene`, so put the thing with the image or model into one.
 
 ## The sample games
 

@@ -1,0 +1,12 @@
+noir-replay 1
+seed 1
+frames 700
+saved progress Progress level=2
+click 5 resume
+wait game.Levels.now == "levels/2.scene"
+input 30 menu
+input 31 menu:up
+wait game.Levels.now == "main.scene"
+click 40 start
+goal game.Levels.now == "levels/1.scene"
+goal progress.level == 1
