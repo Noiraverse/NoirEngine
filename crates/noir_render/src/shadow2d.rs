@@ -235,7 +235,8 @@ fn tiles(
     }
     let solid = |cell: [i64; 2]| {
         let [x, y] = [0, 1].map(|k| (cell[k] - low[k] as i64) as usize);
-        x < across && near.get(y * across + x).is_some_and(|s| *s)
+        // A cell above the map is a huge number here, which `y * across` can't hold.
+        x < across && y < near.len() && near.get(y * across + x).is_some_and(|s| *s)
     };
     let home = origin.map(|o| o.floor() as i64);
     for i in 0..STEPS {

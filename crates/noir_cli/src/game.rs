@@ -2239,7 +2239,7 @@ mod tests {
 
     #[test]
     fn a_run_that_ends_with_a_mistake_keeps_its_save() {
-        let dir = std::env::temp_dir().join(format!("noir-kept-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("noir-kept-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("main.scene"),
@@ -2261,7 +2261,7 @@ mod tests {
             file.display().to_string(),
         ]);
         words.extend(["--result".into(), dir.join("r.json").display().to_string()]);
-        crate::main_with(words);
+        let _ = crate::main_with(words);
         let kept = std::fs::read_to_string(&file).unwrap();
         assert!(kept.contains("best Counter value=9"), "{kept}");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -2283,7 +2283,7 @@ mod tests {
         let words = ["run", "--headless", "--frames", "100", "--scene"];
         let mut words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         words.extend([dir.display().to_string(), "--result".into(), result.clone()]);
-        crate::main_with(words);
+        let _ = crate::main_with(words);
         let said = std::fs::read_to_string(&result).unwrap();
         assert!(said.contains("\"pass\""), "{said}");
         std::fs::remove_dir_all(&dir).unwrap();

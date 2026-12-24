@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.320
+
+- Debug builds stopped with an overflow when a 2D light stood near a tilemap that casts shadows. Release builds never did.
+- Two tests used the same folder, and one could delete it while the other was still running.
+
 ## v0.0.319
 
 - `usual_keys()` in rules gives every action the keys of the scene again. The settings of `beacon` offer it, because a key that was picked for jumping was gone from walking for good.
