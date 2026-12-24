@@ -28,6 +28,10 @@ input.left_stick;       // [x, y], each -1 to 1 with y down; also right_stick
 
 To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` as a resource. The next key or mouse button they press becomes `jump`'s only key, comes off any other action, and doesn't act. Agents can send `{"cmd":"rebind","action":"jump","keys":["W","Up"]}`. Either way, every binding is saved to `bindings.txt` beside the scene, and loading the scene applies it. Saved lines for actions the scene no longer has are skipped.
 
+`<key jump>` in a `Text` or a `Button` shows the first key of that action, and `...` while the game waits for the player to pick one. Only the picture has it: `query` gives the text as it was written, and the game plays the same with any keys.
+
+`Mouse` holds the mouse for looking around, with `hold`, `turn`, `dx` and `dy`, and `Screen full=true` fills the screen. [How they work](noira-screen.md#the-window-and-its-keys). An agent moves a held mouse with `{"cmd":"look","x":120,"y":-30}`, in dots to the right and down, or with the MCP tool `noir_look`. Replays record it as `look:120.00,-30.00`.
+
 ## The mouse and sticks as components
 
 `Pointer` and `Sticks` hold the same as fields, which is how [rules in Noira](noira-screen.md#the-mouse-and-gamepad-sticks) read them. Put them on any entity:

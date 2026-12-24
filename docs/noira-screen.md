@@ -118,3 +118,64 @@ on tick
 - `off=true` draws a widget darker, and nothing presses it. `hidden=true` takes it away until you set it back. Both work in the scene, too.
 - `focus = true` gives the focus to a widget. When the one with the focus is turned off or hidden, the next one gets it.
 - Words of the language, such as `continue`, can't be an id that rules use. So a button that says CONTINUE needs another id.
+
+## The window and its keys
+
+A menu can switch to the full screen, let the player pick another key, and end the game:
+
+```text
+bind jump Space
+bind menu Escape
+[game]
+Screen
+[full]
+Position x=160 y=60
+Button text="FULL SCREEN" w=130 h=14
+[key]
+Position x=160 y=80
+Button text="JUMP WITH: <key jump>" w=130 h=14
+[leave]
+Position x=160 y=100
+Button text="QUIT" w=130 h=14
+```
+
+```
+on tick
+  if full.pressed
+    game.Screen.full = not game.Screen.full
+  if key.pressed
+    change_key("jump")
+  if leave.pressed
+    quit()
+```
+
+- `<key jump>` in a `Text` or a `Button` shows the key that the player has for `jump` now. While the game waits for a new one, it shows `...`.
+- The next key, mouse button or gamepad button after `change_key` belongs to that action alone and does nothing else. The game keeps it for the next time. Escape changes nothing, unless the scene has a `bind` for it.
+- Without a `bind` for Escape, that key ends the game. So bind it when the game has a menu, and offer `quit()` there.
+- `Screen` decides from the first frame on. Without one, `window fullscreen=true` in the scene starts with the full screen.
+
+## Looking around with the mouse
+
+A `Mouse` holds the mouse: its arrow is gone, it can't leave the window, and moving it turns a `FirstPerson` or `Orbit` camera.
+
+```text
+bind menu Escape
+[game]
+Mouse turn=0.1
+[camera]
+Camera3d y=1.6
+FirstPerson speed=4
+```
+
+```
+on tick
+  if pressed("menu")
+    game.Mouse.hold = not game.Mouse.hold
+```
+
+- `turn` is how many degrees the camera turns for each dot that the mouse moves. For something else, `dx` and `dy` are the dots of this frame.
+- Set `hold = false` while a menu is open, so that the player can click.
+- Escape and leaving the window always free the mouse, whatever the rules say. The next click gives it back to the game and does nothing else.
+- A recording, a test and a script never take the real mouse or the whole screen. A script moves a held mouse with `{"cmd":"look","x":120,"y":-30}`.
+
+`examples/range` is a small shooting range with all of it. Its `Ray` starts at the eye and says what a shot meets.

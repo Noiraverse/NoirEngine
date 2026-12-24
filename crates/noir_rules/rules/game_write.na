@@ -2022,6 +2022,11 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "stop_all" + wide + rest
   if name == "play" and length(e.args) == 3
     return "play_pitched(w" + rest
+  # The engine gets both of these along with the sounds.
+  if name == "quit"
+    return "play_sound(w, \":quit\", 1.0)"
+  if name == "change_key"
+    return "play_sound(w, \":key \" + " + code(w, e.args[0]) + ", 1.0)"
   if name == "play"
     return "play_sound(w" + rest
   if name == "touches"

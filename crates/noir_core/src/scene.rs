@@ -974,6 +974,8 @@ impl Registry {
             .register::<crate::space::Post>()
             .register::<crate::space::Orbit>()
             .register::<crate::space::FirstPerson>()
+            .register::<crate::input::Mouse>()
+            .register::<crate::input::Screen>()
             .register::<crate::space::Skeleton>()
             .register::<crate::touch::TouchButton>()
             .register::<crate::touch::TouchPad>()

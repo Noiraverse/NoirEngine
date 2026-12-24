@@ -11,10 +11,10 @@ use noir_render::wgpu;
 use noir_render::{Gpu, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::PhysicalKey;
-use winit::window::{Fullscreen, Icon, Window, WindowId};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{CursorGrabMode, Fullscreen, Icon, Window, WindowId};
 
 use crate::control::{self, Incoming};
 use crate::game::{Game, Session};
@@ -58,6 +58,15 @@ struct App<'a> {
     pointer: Option<[f32; 2]>,
     /// Whether the window takes letters from an input method, for a field with the focus.
     ime: bool,
+    /// Whether a person plays. A script or a test never gets the whole screen or the mouse.
+    live: bool,
+    /// Whether the window has the focus.
+    focused: bool,
+    /// Whether the mouse is held now, and whether the player took it back until the next click.
+    holding: bool,
+    freed: bool,
+    /// Whether the game fills the screen now.
+    full: bool,
     /// `NOIR_LOSE_GPU_AT`: the frame at which to lose the GPU on purpose.
     lose_gpu_at: Option<u64>,
     /// `NOIR_MINIMIZE_AT`: the frame at which to minimize the window for
@@ -132,6 +141,7 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         .map_err(|e| {
             format!("cannot open a window: {e}. Use `--headless` on machines without a display.")
         })?;
+    let control_free = control.is_none();
     if let Some(listener) = control {
         let proxy = event_loop.create_proxy();
         control::serve(listener, move |inc| proxy.send_event(inc).is_ok());
@@ -152,6 +162,7 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         "{}",
         serde_json::json!({"event": "gamepad_off", "reason": "this build has no gamepad support. Build noir_cli with its `gamepad` feature, which is on by default, to use one."})
     );
+    let live = control_free && game.is_live() && std::env::var_os("NOIR_BENCH_STATS").is_none();
     let mut app = App {
         gfx: None,
         audio,
@@ -169,6 +180,11 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
         cursor: None,
         pointer: None,
         ime: false,
+        live,
+        focused: false,
+        holding: false,
+        freed: false,
+        full: false,
         lose_gpu_at: std::env::var("NOIR_LOSE_GPU_AT")
             .ok()
             .and_then(|v| v.parse().ok()),
@@ -220,6 +236,55 @@ fn bench_size() -> Option<winit::dpi::PhysicalSize<u32>> {
 }
 
 impl App<'_> {
+    /// Fills the screen or goes back to a window when the game's `Screen` says so.
+    fn update_screen(&mut self) {
+        let screens = self.game.world.query::<noir_core::input::Screen>();
+        let Some(full) = screens.first().map(|(_, s)| s.full && self.live) else {
+            return;
+        };
+        if let Some(gfx) = self.gfx.as_ref().filter(|_| full != self.full) {
+            gfx.window
+                .set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
+            self.full = full;
+        }
+    }
+
+    /// Holds the mouse while the game wants it, and never when another window has the focus.
+    fn update_mouse(&mut self) {
+        let wants = noir_core::input::holds_mouse(&self.game.world);
+        self.freed &= wants;
+        let hold = wants && self.live && self.focused && !self.freed;
+        let Some(gfx) = self.gfx.as_ref().filter(|_| hold != self.holding) else {
+            return;
+        };
+        self.holding = hold;
+        let window = &gfx.window;
+        if !hold {
+            let _ = window.set_cursor_grab(CursorGrabMode::None);
+            window.set_cursor_visible(true);
+            return;
+        }
+        // Some systems can't lock it in place, and then it stays in the window.
+        let held = window
+            .set_cursor_grab(CursorGrabMode::Locked)
+            .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
+        match held {
+            Ok(()) => window.set_cursor_visible(false),
+            Err(e) => eprintln!(
+                "{}",
+                serde_json::json!({"event": "mouse_not_held", "reason": e.to_string()})
+            ),
+        }
+    }
+
+    /// Gives the mouse back to the player until the next click. Returns whether it was held.
+    fn free_mouse(&mut self) -> bool {
+        let was = self.holding;
+        self.freed |= was;
+        self.update_mouse();
+        was
+    }
+
     /// Queues the mouse's world position when it changed, from its last
     /// pixel position and the camera now.
     fn update_pointer(&mut self) {
@@ -345,6 +410,8 @@ impl App<'_> {
             }
             self.behind -= STEP;
         }
+        self.update_screen();
+        self.update_mouse();
         self.play_sounds();
     }
 
@@ -441,6 +508,10 @@ impl App<'_> {
 
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx, String> {
         let set = self.game.content.window();
+        let screens = self.game.world.query::<noir_core::input::Screen>();
+        let full = screens.first().map_or(set.fullscreen, |(_, s)| s.full);
+        // The exam looks at a window that fills the screen, and it asks for that itself.
+        self.full = full && (self.live || std::env::var_os("NOIR_WINDOW_INFO").is_some());
         let attrs = Window::default_attributes()
             .with_title(&set.title)
             .with_window_icon(icon())
@@ -451,7 +522,7 @@ impl App<'_> {
                 Some(None) => LogicalSize::new(640, 360).into(),
                 None => LogicalSize::new(set.size[0], set.size[1]).into(),
             })
-            .with_fullscreen(set.fullscreen.then_some(Fullscreen::Borderless(None)));
+            .with_fullscreen(self.full.then_some(Fullscreen::Borderless(None)));
         let window = Arc::new(
             event_loop
                 .create_window(attrs)
@@ -605,9 +676,29 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 ..
             } if !event.repeat && !(is_synthetic && event.state == ElementState::Pressed) => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    self.game.key(code, event.state == ElementState::Pressed);
+                    let down = event.state == ElementState::Pressed;
+                    // Escape always frees the mouse. Without a `bind` for it, that is all it does then.
+                    let escape = down && code == KeyCode::Escape;
+                    if escape && self.free_mouse() && !self.game.binds_key("Escape") {
+                        return;
+                    }
+                    self.game.key(code, down);
                     self.exit_if_done(event_loop);
                 }
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.free_mouse();
+                }
+            }
+            // The click that gives the mouse back to the game does nothing else.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } if self.live && self.freed && noir_core::input::holds_mouse(&self.game.world) => {
+                self.freed = false;
+                self.update_mouse();
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let label = match button {
@@ -618,6 +709,7 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 };
                 self.game.button(label, state == ElementState::Pressed);
             }
+            WindowEvent::CursorMoved { .. } if self.holding => {}
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some([position.x as f32, position.y as f32]);
                 self.update_pointer();
@@ -662,6 +754,14 @@ impl ApplicationHandler<Incoming> for App<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.holding
+        {
+            self.game.look(x as f32, y as f32);
         }
     }
 

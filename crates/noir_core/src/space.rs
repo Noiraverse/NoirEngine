@@ -371,10 +371,11 @@ pub fn cameras(world: &mut crate::World) {
         f32::from(on(pos)) - f32::from(on(neg))
     };
     let dt = crate::FIXED_DT;
+    let [look_x, look_y] = crate::input::mouse_turn(world);
     for e in world.entities_with::<Orbit>() {
         let mut o = world.get::<Orbit>(e).cloned().unwrap();
-        o.yaw += axis(&o.left, &o.right) * o.turn * dt;
-        o.pitch = (o.pitch + axis(&o.down, &o.up) * o.turn * dt).clamp(-89.0, 89.0);
+        o.yaw += axis(&o.left, &o.right) * o.turn * dt - look_x;
+        o.pitch = (o.pitch + axis(&o.down, &o.up) * o.turn * dt + look_y).clamp(-89.0, 89.0);
         let followed =
             crate::scene::find(world, &o.follow).and_then(|f| world.get::<Transform>(f).copied());
         let Some(cam) = world.get_mut::<Camera3d>(e) else {
@@ -391,7 +392,10 @@ pub fn cameras(world: &mut crate::World) {
     }
     for e in world.entities_with::<FirstPerson>() {
         let mut f = world.get::<FirstPerson>(e).cloned().unwrap();
-        f.yaw += axis(&f.turn_right, &f.turn_left) * f.turn * dt;
+        f.yaw += axis(&f.turn_right, &f.turn_left) * f.turn * dt - look_x;
+        if look_y != 0.0 {
+            f.pitch = (f.pitch - look_y).clamp(-89.0, 89.0);
+        }
         let (yaw, pitch) = (f.yaw.to_radians(), f.pitch.to_radians());
         let (ahead, side) = (axis(&f.back, &f.forward), axis(&f.left, &f.right));
         let Some(cam) = world.get_mut::<Camera3d>(e) else {

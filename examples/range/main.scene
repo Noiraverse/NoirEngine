@@ -1,0 +1,88 @@
+noir-scene 1
+# Range: hit as many targets as you can in 30 seconds. They turn up somewhere else after each hit.
+# The mouse looks around, its left button shoots, and Escape opens a menu. The menu has the full screen, another key for shooting
+# and the way out.
+# Shows: `Mouse`, `Screen`, `<key fire>` in a text, and `quit` and `change_key` in rules.
+window title=Range
+view 320 180
+clear #8fb4d8
+bind fire MouseLeft Space
+bind menu Escape
+bind turn_left Left A
+bind turn_right Right D
+
+[game]
+Mouse turn=0.08
+Screen
+Range
+
+[camera]
+Camera3d x=0 y=1.6 z=0
+FirstPerson speed=0
+[eye]
+Transform y=1.6
+Ray z=-60
+
+[sun]
+Sun x=-0.4 y=-1 z=-0.6 ambient=0.5 shadows=true
+[ground]
+Transform y=-0.5 z=-15
+Scale x=60 y=1 z=50
+Mesh color=#7c9a5e
+[wall]
+Transform y=3 z=-26
+Scale x=40 y=6 z=1
+Mesh color=#8a6f57
+Body kind=fixed
+Collider3d w=40 h=6 d=1
+
+[target1]
+Transform x=-6 y=1.5 z=-16
+Mesh shape=sphere color=#e8705a
+Body kind=kinematic
+Collider3d shape=ball r=0.5
+Target
+
+[target2]
+Transform x=0 y=2.5 z=-20
+Mesh shape=sphere color=#ffd166
+Body kind=kinematic
+Collider3d shape=ball r=0.5
+Target
+
+[target3]
+Transform x=6 y=1.2 z=-12
+Mesh shape=sphere color=#7fd1ae
+Body kind=kinematic
+Collider3d shape=ball r=0.5
+Target
+
+[cross]
+Text text="+"
+Anchor x=0.5 y=0.5
+[score]
+Text text="HITS 0"
+Counter label="HITS "
+Anchor x=0 y=0
+Margin size=6
+[clock]
+Text text="30"
+Anchor x=1 y=0
+Margin size=6
+[help]
+Text text="<key fire> SHOOTS, <key menu> OPENS THE MENU"
+Anchor x=0.5 y=1
+Margin size=6
+
+[resume]
+Position x=160 y=50
+Button text="GO ON" w=130 h=14 hidden=true
+[full]
+Position x=160 y=72
+Button text="FULL SCREEN" w=130 h=14 hidden=true
+[key]
+Position x=160 y=94
+Button text="SHOOT WITH: <key fire>" w=130 h=14 hidden=true
+[leave]
+Position x=160 y=116
+Button text="QUIT" w=130 h=14 hidden=true

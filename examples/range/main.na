@@ -1,0 +1,52 @@
+component Target
+component Range left:whole=1800 paused=false
+
+on tick
+  if resume.pressed or pressed("menu")
+    open_menu(not game.paused)
+    return
+  if game.paused
+    if full.pressed
+      game.Screen.full = not game.Screen.full
+    if key.pressed
+      change_key("fire")
+    if leave.pressed
+      quit()
+    return
+
+  if game.left == 0
+    show(help, "TIME IS UP. <key fire> STARTS AGAIN")
+    if pressed("fire")
+      game.left = 1800
+      set(score, 0)
+      show(help, "<key fire> SHOOTS, <key menu> OPENS THE MENU")
+    return
+  game.left -= 1
+  show(clock, f"{(game.left + 59) // 60}")
+
+  if pressed("fire")
+    play("blip", 0.3)
+    for target in all Target
+      if eye.Ray.thing == target
+        play("coin", 0.4)
+        add(score, 1)
+        target.Transform.x = random(-9, 9)
+        target.Transform.y = random(1, 4)
+        target.Transform.z = random(-22, -10)
+
+# The eye looks where the camera does, and its ray shows what a shot meets.
+on late
+  eye.yaw = camera.FirstPerson.yaw
+  eye.pitch = camera.FirstPerson.pitch
+
+fn open_menu(open)
+  game.paused = open
+  game.Mouse.hold = not open
+  resume.hidden = not open
+  full.hidden = not open
+  key.hidden = not open
+  leave.hidden = not open
+  show(cross, "+")
+  if open
+    show(cross, "")
+    resume.focus = true

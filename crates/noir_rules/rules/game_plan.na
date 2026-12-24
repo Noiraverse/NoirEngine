@@ -427,6 +427,8 @@ fn see_call(p: Planner, f: Facts, e: Expr)
   if length(e.args) == 0
     if name == "play_again"
       see_again(f)
+    if name == "quit"
+      f.sound = true
     return
   let first = describe(p, e.args[0])
   if name == "random"
@@ -438,7 +440,7 @@ fn see_call(p: Planner, f: Facts, e: Expr)
       use_box(p, f, first)
     if name == "shuffle"
       f.chance = true
-  else if name == "play"
+  else if name == "play" or name == "change_key"
     f.sound = true
   else if name == "every"
     if not is_literal_whole(e.args[0]) or e.args[0].value == 0

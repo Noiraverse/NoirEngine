@@ -242,6 +242,8 @@ Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions
 - `Orbit follow=player distance=10 yaw=0 pitch=25 turn=90` circles a target: the entity named in `follow`, or the camera's own `tx`, `ty`, `tz`. `left` and `right` change `yaw`, `up` and `down` change `pitch`, at `turn` degrees a second. Each action field names the action to read, `left=left` by default; set one empty (`up=`) to ignore it.
 - `FirstPerson speed=5 turn=90` walks the camera on the ground plane. `forward`, `back`, `left` and `right` default to the actions up, down, left and right; `turn_left` and `turn_right` turn it. `yaw` 0 looks toward -Z, and `pitch` tilts the view up.
 
+With a `Mouse` in the scene, both turn with the mouse as well. [More about it](noira-screen.md#looking-around-with-the-mouse).
+
 A game can also set `Camera3d` fields itself every frame.
 
 ## glTF models

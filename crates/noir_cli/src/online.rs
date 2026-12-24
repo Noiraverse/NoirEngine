@@ -126,6 +126,7 @@ fn allowed(action: &str, player: u8, actions: &[String]) -> bool {
             .any(|a| a == action.strip_suffix(":up").unwrap_or(action))
             || noir_core::input::parse_pointer(action).is_some()
             || noir_core::input::parse_stick(action).is_some()
+            || noir_core::input::parse_look(action).is_some()
             || noir_core::ui::typed(action).is_some())
 }
 

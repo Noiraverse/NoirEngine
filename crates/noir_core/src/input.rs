@@ -9,6 +9,7 @@
 //! - `pointer:X,Y`: the mouse moved to world position X, Y.
 //! - `stick:left:X,Y` and `stick:right:X,Y`: a gamepad stick moved, each
 //!   axis -1 to 1 with y down, as the world's y is.
+//! - `look:X,Y`: the mouse moved by that many dots while the game holds it, see [`Mouse`].
 //! - `click:ID`: the menu button with that id was pressed.
 //! - `type:TEXT`: the player typed that into a field, see [`TYPE`](crate::ui::TYPE).
 //!
@@ -107,6 +108,77 @@ pub struct Rebind(pub String);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Quit;
 
+/// The keys that each action has now, for texts that name them. See [`with_keys`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Keys(pub Bindings);
+
+/// How a text names the key of an action: `<key jump>`.
+const KEY: &str = "<key ";
+
+/// The actions that `text` names a key of, as in `<key jump>`.
+pub fn keys_in(text: &str) -> Vec<&str> {
+    let ends = |part: &'_ str| part.find('>');
+    let parts = text.split(KEY).skip(1);
+    parts.filter_map(|p| p.get(..ends(p)?)).collect()
+}
+
+/// `text` as the player sees it: each `<key jump>` is the first key of that action, or `...` while
+/// the game waits for the player to pick one. Only the picture shows it, and the game goes on
+/// having the text as it was written, so it plays the same whatever keys the player has.
+pub fn with_keys<'a>(world: &World, text: &'a str) -> std::borrow::Cow<'a, str> {
+    let actions = keys_in(text);
+    if actions.is_empty() {
+        return text.into();
+    }
+    let binds = world.resource::<Keys>();
+    let mut out = text.to_string();
+    for action in actions {
+        let asks = world.resource::<Rebind>().is_some_and(|r| r.0 == action);
+        let keys = binds.and_then(|k| k.0.iter().find(|(a, _)| a == action));
+        let key = match keys.and_then(|(_, keys)| keys.first()) {
+            _ if asks => "...",
+            Some(key) => match key.as_str() {
+                "MouseLeft" => "left mouse",
+                "MouseRight" => "right mouse",
+                "MouseMiddle" => "middle mouse",
+                key => key,
+            },
+            None => "?",
+        };
+        out = out.replace(&format!("{KEY}{action}>"), &key.to_uppercase());
+    }
+    out.into()
+}
+
+crate::scene_component! {
+    /// Holds the mouse while `hold` is true, for a game where moving it looks around: the arrow is
+    /// gone and can't leave the window. `dx` and `dy` are how far the mouse moved in this frame, in
+    /// dots, and 0 while it isn't held. A [`FirstPerson`](crate::space::FirstPerson) or
+    /// [`Orbit`](crate::space::Orbit) camera then turns by `turn` degrees for each dot. Escape and
+    /// leaving the window always free the mouse, and a click takes it back.
+    #[derive(Copy)]
+    pub struct Mouse { hold: bool = true, turn: f32 = 0.1, dx: f32 = 0.0, dy: f32 = 0.0 }
+}
+
+crate::scene_component! {
+    /// The game's window: with `full` it fills the whole screen. Without a `Screen`, the scene's
+    /// `window` line says that once at the start.
+    #[derive(Copy)]
+    pub struct Screen { full: bool = false }
+}
+
+/// Whether the game wants the mouse to itself.
+pub fn holds_mouse(world: &World) -> bool {
+    world.query::<Mouse>().iter().any(|(_, m)| m.hold)
+}
+
+/// How many degrees the camera turns in this frame, right and down, because the mouse moved.
+pub fn mouse_turn(world: &World) -> [f32; 2] {
+    let all = world.query::<Mouse>();
+    let mouse = all.iter().find(|(_, m)| m.hold);
+    mouse.map_or([0.0; 2], |(_, m)| [m.dx * m.turn, m.dy * m.turn])
+}
+
 /// Each action and the keys bound to it, as a scene's `bind` lines give.
 pub type Bindings = Vec<(String, Vec<String>)>;
 
@@ -165,6 +237,8 @@ pub struct Input {
     pub left_stick: [f32; 2],
     /// The right stick, like `left_stick`.
     pub right_stick: [f32; 2],
+    /// How far the mouse moved in this frame while the game holds it, in dots.
+    pub look: [f32; 2],
 }
 
 impl Input {
@@ -193,6 +267,13 @@ pub fn parse_pointer(action: &str) -> Option<[f32; 2]> {
     p.iter().all(|v: &f32| v.is_finite()).then_some(p)
 }
 
+/// Parses `look:X,Y`.
+pub fn parse_look(action: &str) -> Option<[f32; 2]> {
+    let (x, y) = action.strip_prefix("look:")?.split_once(',')?;
+    let p = [x.parse().ok()?, y.parse().ok()?];
+    p.iter().all(|v: &f32| v.is_finite()).then_some(p)
+}
+
 /// Parses `stick:left:X,Y` or `stick:right:X,Y`: `(true for left, [x, y])`.
 pub fn parse_stick(action: &str) -> Option<(bool, [f32; 2])> {
     let (side, xy) = action.strip_prefix("stick:")?.split_once(':')?;
@@ -214,6 +295,7 @@ pub fn update(world: &mut World) {
     let mut input = world.remove_resource::<Input>().unwrap_or_default();
     input.pressed.clear();
     input.released.clear();
+    input.look = [0.0; 2];
     for a in world.actions() {
         // Those are for the menu.
         if a.starts_with(crate::ui::CLICK) || a.starts_with(crate::ui::TYPE) {
@@ -221,6 +303,8 @@ pub fn update(world: &mut World) {
         }
         if let Some(p) = parse_pointer(a) {
             input.pointer = Some(p);
+        } else if let Some([x, y]) = parse_look(a) {
+            input.look = [input.look[0] + x, input.look[1] + y];
         } else if let Some((left, v)) = parse_stick(a) {
             *if left {
                 &mut input.left_stick
@@ -235,7 +319,15 @@ pub fn update(world: &mut World) {
             input.pressed.push(a.clone());
         }
     }
+    let look = input.look;
     world.insert_resource(input);
+    for e in world.entities_with::<Mouse>() {
+        let now = *world.get::<Mouse>(e).expect("listed");
+        let [dx, dy] = if now.hold { look } else { [0.0; 2] };
+        if [dx, dy] != [now.dx, now.dy] {
+            world.insert(e, Mouse { dx, dy, ..now });
+        }
+    }
 }
 
 /// Steers an entity: its `Velocity` follows the held actions, `speed`
@@ -317,6 +409,39 @@ mod tests {
     fn frame(w: &mut World, actions: &[&str]) {
         w.set_actions(actions.iter().map(|s| s.to_string()).collect());
         update(w);
+    }
+
+    #[test]
+    fn the_mouse_moves_only_while_it_is_held() {
+        let mut w = World::new(0);
+        let e = w.spawn();
+        w.insert(e, Mouse::default());
+        let at = |w: &World| {
+            let m = w.get::<Mouse>(e).unwrap();
+            (m.dx, m.dy, mouse_turn(w))
+        };
+        frame(&mut w, &["look:10,-5", "look:2,1", "look:nan,1", "look:3"]);
+        assert_eq!(at(&w), (12.0, -4.0, [12.0 * 0.1, -4.0 * 0.1]));
+        frame(&mut w, &[]);
+        assert_eq!(at(&w), (0.0, 0.0, [0.0; 2]));
+        w.get_mut::<Mouse>(e).unwrap().hold = false;
+        frame(&mut w, &["look:10,-5"]);
+        assert_eq!(at(&w), (0.0, 0.0, [0.0; 2]));
+        assert!(!holds_mouse(&w));
+    }
+
+    #[test]
+    fn texts_name_the_keys_of_the_player() {
+        let mut w = World::new(0);
+        let says = |w: &World, t: &str| with_keys(w, t).into_owned();
+        assert_eq!(says(&w, "JUMP: <key jump>"), "JUMP: ?");
+        let keys = |k: &str| (k.to_string(), vec!["Space".to_string(), "W".to_string()]);
+        w.insert_resource(Keys(vec![keys("jump"), keys("fire")]));
+        assert_eq!(says(&w, "<key jump>, <key fire>!"), "SPACE, SPACE!");
+        w.insert_resource(Rebind("jump".into()));
+        assert_eq!(says(&w, "<key jump>, <key fire>!"), "..., SPACE!");
+        assert_eq!(says(&w, "<key jump"), "<key jump");
+        assert_eq!(says(&w, "a < b > <key >"), "a < b > ?");
     }
 
     #[test]

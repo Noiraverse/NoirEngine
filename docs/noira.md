@@ -172,6 +172,7 @@ spawn
 | `stop(banner, "GAME OVER")` | The game is over: shows that text and stops everything that moves. Things with a `Body`, a `Walker` and each `Timer` then stand still until `play_again()` is true or another level starts, and `Touches.thing` is empty. A `Timer` whose thing has an `Always` goes on |
 | `over()` | True from `stop` until `play_again()` is true or another level starts |
 | `play_again()` | Ask it in every frame after the end, as in `if over() and play_again()`. True once the player wants another round, which needs a thing with `Again` |
+| `quit()`, `change_key("jump")` | Ends the game, and makes the next key that the player presses the one for `jump`. [More about the window, keys and the mouse](noira-screen.md#the-window-and-its-keys) |
 | `play("coin", 0.4)` | Plays a sound at that volume. `play("hit", 0.4, random(0.9, 1.1))` also gives it a pitch, so that no two hits sound the same: 1 is as recorded, 2 twice as fast and high, and 0.5 half |
 
 `pi` is a number, and `dt` is how long a frame takes, 1/60 of a second. `match` and `while` can't be names, because they may get a meaning later.
@@ -182,7 +183,7 @@ spawn
 |---|---|
 | Walls, tilemaps, moving platforms, what touches what, what is in the way, who sees whom | [Walls and touches](noira-touch.md) |
 | Dig, build and ask for tiles, coins and enemies from letters in a map, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
-| Text with numbers, longer texts, typing, the mouse and sticks, menus | [Text, typing, mouse and menus](noira-screen.md) |
+| Text with numbers, longer texts, typing, the mouse and sticks, menus, full screen | [Text, typing, mouse and menus](noira-screen.md) |
 | Timers, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
 | Levels, saved scores, enemies from a file, music and volume | [Levels, saves and music](noira-levels.md) |
 | Prove that a game can be won, more than one file, export, older games | [Test and export](noira-check.md) |
@@ -191,4 +192,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 38 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 39 small games and scenes.

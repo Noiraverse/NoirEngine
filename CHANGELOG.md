@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.305
+
+- Rules can end the game with `quit()`, and let the player pick another key with `change_key("jump")`. `<key jump>` in a text shows which key it is now.
+- `Screen full=true` fills the whole screen, and rules can switch it.
+- `Mouse` holds the mouse for a game that looks around with it, and turns a `FirstPerson` or `Orbit` camera. Escape and leaving the window always free the mouse. Recordings, tests and scripts never take the mouse or the whole screen. The control channel has `look`, and MCP `noir_look`.
+- A new sample game, `examples/range`: a shooting range with a menu for all of this.
+
 ## v0.0.304
 
 - `Ray` is a straight line that ends at the first thing it meets, for lasers, shots and a look at what is ahead. It says which thing that is, how far away and where.

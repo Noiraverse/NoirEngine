@@ -168,6 +168,7 @@ impl Mcp {
             "noir_hold" => forward("hold"),
             "noir_release" => forward("release"),
             "noir_pointer" => forward("pointer"),
+            "noir_look" => forward("look"),
             "noir_type" => forward("type"),
             "noir_touch" => forward("touch"),
             "noir_profile" => forward("profile"),
@@ -414,6 +415,15 @@ fn tools() -> Vec<Value> {
         tool(
             "noir_pointer",
             "Move the mouse to world position x, y. Scenes only.",
+            &json!({
+                "type": "object",
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
+                "required": ["x", "y"]
+            }),
+        ),
+        tool(
+            "noir_look",
+            "Move the mouse by x dots to the right and y down, in a game that holds it to look around.",
             &json!({
                 "type": "object",
                 "properties": { "x": { "type": "number" }, "y": { "type": "number" } },

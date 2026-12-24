@@ -1,0 +1,64 @@
+noir-replay 1
+seed 0
+frames 186
+checkpoint_every 60
+goal score.Counter.value == 15
+goal game.paused
+input 2 look:0.00,-32.21
+input 6 fire
+input 7 fire:up
+input 12 look:-256.95,36.40
+input 16 fire
+input 17 fire:up
+input 22 look:589.01,17.16
+input 26 fire
+input 27 fire:up
+input 32 look:-43.07,-105.61
+input 36 fire
+input 37 fire:up
+input 42 look:92.62,38.90
+input 46 fire
+input 47 fire:up
+input 52 look:-561.76,11.14
+input 56 fire
+input 57 fire:up
+input 62 look:482.39,-1.29
+input 66 fire
+input 67 fire:up
+input 72 look:-486.02,-30.02
+input 76 fire
+input 77 fire:up
+input 82 look:470.10,-5.52
+input 86 fire
+input 87 fire:up
+input 92 look:-420.61,-35.30
+input 96 fire
+input 97 fire:up
+input 102 look:-271.74,51.71
+input 106 fire
+input 107 fire:up
+input 112 look:267.51,-30.33
+input 116 fire
+input 117 fire:up
+input 122 look:306.98,49.43
+input 126 fire
+input 127 fire:up
+input 132 look:-251.46,37.89
+input 136 fire
+input 137 fire:up
+input 142 look:164.12,-135.47
+input 146 fire
+input 147 fire:up
+input 152 menu
+input 153 menu:up
+input 154 click:full
+input 156 click:full
+input 158 click:resume
+input 178 menu
+input 179 menu:up
+input 180 click:key
+input 184 fire:up
+input 185 click:leave
+checkpoint 60 41d39b9e05db2628
+checkpoint 120 e04033ef3bb9f408
+checkpoint 180 988f1a225ac19def

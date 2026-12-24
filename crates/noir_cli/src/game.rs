@@ -104,6 +104,7 @@ pub const CONTROL_COMMANDS: &[&str] = &[
     "release",
     "pointer",
     "stick",
+    "look",
     "type",
     "touch",
     "spawn",
@@ -368,6 +369,8 @@ fn read_scene_tried(
             )
         })?;
     }
+    s.world
+        .insert_resource(noir_core::input::Keys(s.binds.clone()));
     if let Err(e) = noir_core::tilemap::read_files(&mut s.world, dir) {
         mistakes.push(format!("scene `{}`, {e}", path.display()));
     }
@@ -400,6 +403,7 @@ fn read_scene_tried(
     doubts.extend(no_way_back(&s.world, &s.binds));
     doubts.extend(seeks_in_3d(&s.world));
     doubts.extend(wrong_targets(&s.world));
+    doubts.extend(wrong_keys(&s.world, &s.binds));
     doubts.append(&mut s.doubts);
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
@@ -752,6 +756,24 @@ fn wrong_targets(world: &World) -> Vec<String> {
         .collect()
 }
 
+/// The keys in texts, as in `<key jump>`, of actions that the scene doesn't bind.
+fn wrong_keys(world: &World, binds: &[(String, Vec<String>)]) -> Vec<String> {
+    use noir_core::{components::Name, input::keys_in, scene, ui::Button};
+    let actions = || binds.iter().map(|(a, _)| a.as_str());
+    let texts = world.query::<noir_core::components::Text>().into_iter();
+    let buttons = world.query::<Button>().into_iter();
+    (texts.map(|(e, t)| (e, &t.text)))
+        .chain(buttons.map(|(e, b)| (e, &b.text)))
+        .flat_map(|(e, text)| keys_in(text).into_iter().map(move |a| (e, a)))
+        .filter(|(_, action)| !actions().any(|a| a == *action))
+        .map(|(e, action)| {
+            let name = world.get::<Name>(e).map_or("", |n| &n.0);
+            let near = scene::did_you_mean(action, actions());
+            format!("`{name}` shows `<key {action}>`, and the scene has no `bind {action}`.{near}")
+        })
+        .collect()
+}
+
 /// The names in `rules` that nothing answers to: actions that no `bind` has, and sounds that aren't
 /// there. The game plays, but those lines never do anything.
 fn wrong_names(
@@ -780,7 +802,7 @@ fn wrong_names(
         _ => names.join(", "),
     };
     let mut wrong = Vec::new();
-    for (place, call, name) in rules.names_given(&["held", "pressed", "play"]) {
+    for (place, call, name) in rules.names_given(&["change_key", "held", "pressed", "play"]) {
         if call == "play" {
             if !name.is_empty() && !sounds.contains(&name.as_str()) {
                 let near = scene::did_you_mean(&name, sounds.iter().copied());
@@ -926,6 +948,7 @@ impl Content {
                 binds.iter().any(|(a, _)| a == name)
                     || noir_core::input::parse_pointer(input).is_some()
                     || noir_core::input::parse_stick(input).is_some()
+                    || noir_core::input::parse_look(input).is_some()
                     || noir_core::ui::typed(input).is_some()
                     || input
                         .strip_prefix(noir_core::ui::CLICK)
@@ -1551,6 +1574,8 @@ impl<'a> Game<'a> {
             return Err("the sample has fixed keys; scenes can rebind.".into());
         };
         noir_core::input::rebind(binds, action, keys)?;
+        self.world
+            .insert_resource(noir_core::input::Keys(binds.clone()));
         let file = path.parent().unwrap_or(Path::new(".")).join(BINDINGS_FILE);
         std::fs::write(&file, noir_core::input::bindings_text(binds))
             .map_err(|e| format!("cannot save `{}`: {e}", file.display()))
@@ -1665,6 +1690,33 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// The mouse moved by `x`, `y` dots while the game holds it. The moves of a frame add up.
+    pub fn look(&mut self, x: f32, y: f32) {
+        if !noir_core::input::holds_mouse(&self.world) || !(x + y).is_finite() {
+            return;
+        }
+        let mut sum = [x, y];
+        self.pending.retain(|a| {
+            let before = noir_core::input::parse_look(a);
+            if let Some([x, y]) = before {
+                sum = [sum[0] + x, sum[1] + y];
+            }
+            before.is_none()
+        });
+        self.pending
+            .push(format!("look:{:.2},{:.2}", sum[0], sum[1]));
+    }
+
+    /// Whether an action has this key, by its `bind` label.
+    pub fn binds_key(&self, label: &str) -> bool {
+        !self.content.bound(label).is_empty()
+    }
+
+    /// Whether a person may be playing: a recording or a test has a last frame.
+    pub fn is_live(&self) -> bool {
+        self.limit.is_none()
+    }
+
     /// A gamepad stick moved: each axis -1 to 1, y down. Rounded to 0.01,
     /// so a resting stick's noise doesn't fill the replay.
     pub fn stick(&mut self, left: bool, x: f32, y: f32) {
@@ -1769,6 +1821,16 @@ impl<'a> Game<'a> {
                 }
                 self.pointer(x as f32, y as f32);
                 Ok(json!({ "pointer": [x, y], "frame": frame }))
+            }
+            "look" => {
+                let (Some(x), Some(y)) = (req["x"].as_f64(), req["y"].as_f64()) else {
+                    return Err("`look` needs numbers `x` and `y`: how many dots the mouse moves right and down.".into());
+                };
+                if !noir_core::input::holds_mouse(&self.world) {
+                    return Err("the game doesn't hold the mouse now, which takes a thing with `Mouse hold=true`. Use `pointer` to move the arrow.".into());
+                }
+                self.look(x as f32, y as f32);
+                Ok(json!({ "look": [x, y], "frame": frame }))
             }
             "stick" => {
                 let (Some(x), Some(y)) = (req["x"].as_f64(), req["y"].as_f64()) else {
@@ -2563,6 +2625,17 @@ mod tests {
             &cat(&format!("{walker}\nSeek target=hero speed=3")),
             &["so `speed=3` of its `Seek` does nothing. Write `Walker speed=…`."],
         );
+        // A key of an action that isn't there.
+        let help = |t: &str| {
+            read(
+                &format!("{scene}[help]\nPosition\nText text=\"{t}\"\n"),
+                &good,
+            )
+        };
+        lines(
+            &help("<key left> OR <key jumpp>"),
+            &["`help` shows `<key jumpp>`, and the scene has no `bind jumpp`."],
+        );
         // A target that nothing is called.
         let eye = |target: &str| {
             read(
@@ -2852,6 +2925,60 @@ on tick
         let map = noir_core::scene::find(&g.world, "map").unwrap();
         let map = g.world.get::<noir_core::tilemap::Tilemap>(map).unwrap();
         assert!(!map.rows.iter().flatten().any(|c| *c == '!'));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rules_quit_change_keys_and_hold_the_mouse() {
+        let dir = std::env::temp_dir().join(format!("noir-window-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = "noir-scene 1\nbind jump Space\nbind away Q\nbind ask A\nbind menu Escape\n\
+             [game]\nMouse turn=0.5\nScreen\n[cam]\nCamera3d\nFirstPerson\n\
+             [help]\nPosition\nText text=\"<key jump>\"\n";
+        let rules = "on tick\n  if pressed(\"ask\")\n    change_key(\"jump\")\n  \
+             if pressed(\"away\")\n    quit()\n  if pressed(\"menu\")\n    \
+             game.Mouse.hold = false\n    game.Screen.full = true\n";
+        std::fs::write(dir.join("main.scene"), scene).unwrap();
+        std::fs::write(dir.join("main.na"), rules).unwrap();
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 0, &[], false);
+        let ask = |g: &mut Game, line: &str| g.handle(line);
+        let shown = |g: &Game| noir_core::input::with_keys(&g.world, "<key jump>").into_owned();
+        assert_eq!(shown(&g), "SPACE");
+        // The moves of one frame add up, and turn the camera.
+        ask(&mut g, r#"{"cmd":"look","x":10,"y":4}"#);
+        ask(&mut g, r#"{"cmd":"look","x":10,"y":-24}"#);
+        g.step();
+        let cam = noir_core::scene::find(&g.world, "cam").unwrap();
+        let f = g.world.get::<noir_core::space::FirstPerson>(cam).unwrap();
+        assert_eq!((f.yaw, f.pitch), (-10.0, 10.0));
+        // The key that the player picks doesn't act, and the text names it from then on.
+        g.key(KeyCode::KeyA, true);
+        g.step();
+        assert_eq!(shown(&g), "...");
+        g.key(KeyCode::KeyK, true);
+        g.key(KeyCode::KeyK, false);
+        g.step();
+        assert_eq!(shown(&g), "K");
+        assert_eq!(
+            g.key(KeyCode::KeyK, true),
+            Some(KeyEffect::Action("jump".into()))
+        );
+        g.key(KeyCode::Escape, true);
+        g.step();
+        let game = noir_core::scene::find(&g.world, "game").unwrap();
+        assert!(g.world.get::<noir_core::input::Screen>(game).unwrap().full);
+        let no = ask(&mut g, r#"{"cmd":"look","x":1,"y":1}"#);
+        assert!(
+            no["error"]
+                .as_str()
+                .unwrap()
+                .contains("doesn't hold the mouse")
+        );
+        assert!(!g.done());
+        g.key(KeyCode::KeyQ, true);
+        g.step();
+        assert!(g.done());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

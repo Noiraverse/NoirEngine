@@ -83,7 +83,7 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "over::b", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b", "touches:ee:b"]
     push(out, builtin(f))
-  for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
+  for f in ["change_key:t:-", "quit::-", "pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "nearest:le:m", "round:n:n"]
     push(out, builtin(f))

@@ -415,12 +415,13 @@ pub fn scene_frame_fit(
     // that can be read, else the pixel font.
     let text = |e, t: &TextComponent, at: [f32; 2], size: f32, glyphs: &mut Vec<ttf::Glyph>| {
         let block = block_of(world, e, size);
+        let shown = noir_core::input::with_keys(world, &t.text);
         let color = linear(t.color);
         (!t.font.is_empty())
             .then(|| {
                 ttf::text_sprites(
                     &dir.join(&t.font),
-                    &t.text,
+                    &shown,
                     &block,
                     at,
                     t.size * size,
@@ -430,7 +431,7 @@ pub fn scene_frame_fit(
                 )
             })
             .flatten()
-            .unwrap_or_else(|| font::block_sprites(&t.text, &block, at, t.size * size, color))
+            .unwrap_or_else(|| font::block_sprites(&shown, &block, at, t.size * size, color))
     };
     let half = [camera.view_size[0] / 2.0, camera.view_size[1] / 2.0];
     let mut sprites = tiles(
@@ -596,7 +597,8 @@ pub fn scene_frame_fit(
                 .get::<SpriteComponent>(e)
                 .map_or([0.0; 2], |s| [s.w * scale, s.h * scale]);
             if let Some(t) = world.get::<TextComponent>(e) {
-                let text = text_size(t, &block_of(world, e, scale), scale, dir);
+                let shown = noir_core::input::with_keys(world, &t.text);
+                let text = text_size(t, &shown, &block_of(world, e, scale), scale, dir);
                 size = [0, 1].map(|i| size[i].max(text[i]));
             }
             let at = [0, 1].map(|i| {
@@ -663,19 +665,25 @@ pub fn scene_frame_fit(
 }
 
 /// How wide and high an anchored text is, in world units.
-fn text_size(t: &TextComponent, block: &font::Block, scale: f32, dir: &Path) -> [f32; 2] {
+fn text_size(
+    t: &TextComponent,
+    shown: &str,
+    block: &font::Block,
+    scale: f32,
+    dir: &Path,
+) -> [f32; 2] {
     let own = (!t.font.is_empty())
         .then(|| {
             ttf::measure(
                 &dir.join(&t.font),
-                &t.text,
+                shown,
                 block,
                 t.size * scale,
                 1.0 / scale,
             )
         })
         .flatten();
-    own.unwrap_or_else(|| font::measure_block(&t.text, block, t.size * scale))
+    own.unwrap_or_else(|| font::measure_block(shown, block, t.size * scale))
 }
 
 /// How the lines of a thing's text lie, drawn `scale` times as large.
@@ -1518,7 +1526,8 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
         let focused = focus == Some(e);
         if let Some(b) = world.get::<ui::Button>(e) {
             out.push(boxed(r, if focused { LIT } else { FACE }));
-            out.extend(font::text_sprites(&b.text, center, b.size, WHITE));
+            let text = noir_core::input::with_keys(world, &b.text);
+            out.extend(font::text_sprites(&text, center, b.size, WHITE));
         } else if let Some(s) = world.get::<ui::Slider>(e) {
             let mid = center[1];
             out.push(boxed([r[0], mid - 1.0, r[2], mid + 1.0], FACE));

@@ -1113,7 +1113,15 @@ impl Library {
             .iter()
             .zip(items::<f32>(volumes).chunks(2))
         {
-            noir_core::audio::play_pitched(world, &text_at(*sound), how[0], 0.0, how[1]);
+            let sound = text_at(*sound);
+            // `quit()` and `change_key("jump")` come the same way.
+            if sound == ":quit" {
+                world.insert_resource(noir_core::input::Quit);
+            } else if let Some(action) = sound.strip_prefix(":key ") {
+                world.insert_resource(noir_core::input::Rebind(action.into()));
+            } else {
+                noir_core::audio::play_pitched(world, &sound, how[0], 0.0, how[1]);
+            }
         }
         for part in &mut self.parts {
             match &mut part.home {
