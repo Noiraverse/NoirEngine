@@ -2588,6 +2588,39 @@ mod tests {
     }
 
     #[test]
+    fn rules_ask_what_tiles_a_thing_touches() {
+        let scene = "[map]\nPosition x=10 y=20\nTilemap tile=10 file=m.txt\n\
+             [hero]\nPosition\nSprite w=8 h=8\n[seen]\nSeen\n";
+        let rules = r##"component Seen said=""
+
+on tick
+  let across = [45, 45, 49, 49, 55, 200, -90]
+  let down = [36, 34, 36, 34, 25, 25, 25]
+  for i in 0..7
+    hero.x = across[i]
+    hero.y = down[i]
+    for letters in ["#", "ế^", ".", ""]
+      if touches_tile(hero, map, letters)
+        seen.said += letters
+    seen.said += " "
+"##;
+        let dir = std::env::temp_dir().join(format!("noir-noira-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write("m.txt", "#..ế^\n....\n####");
+        write("main.scene", &format!("noir-scene 1\n{scene}"));
+        write("main.na", rules);
+        let (content, world) = read_scene(&dir, 1).unwrap();
+        let mut g = Game::new(content, world, None, &[], 60, &[], false);
+        assert!(g.step(), "{:?}", noir_rules::error(&g.world));
+        let e = noir_core::scene::find(&g.world, "seen").unwrap();
+        let place = g.world.declared_place("Seen").unwrap();
+        let said = g.world.declared_value(place, e, 0).unwrap().text();
+        assert_eq!(said, "#. ế^. #. ế^. ế^   ");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn players_type_into_a_field() {
         let scene =
             "bind up W\nbind ok Enter\n[name]\nPosition\nField most=5\nSaved\n[seen]\nSeen\n";

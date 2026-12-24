@@ -108,7 +108,7 @@ fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGam
 
 # Whether a function needs this component to find its tiles or cells.
 fn asks_grid(tree: text, part: text) -> bool
-  for name in ["cell", "fill", "set_cell", "set_tile", "shuffle", "tile"]
+  for name in ["cell", "fill", "set_cell", "set_tile", "shuffle", "tile", "touches_tile"]
     if grid_part(name) == part and has_word(tree, name)
       return true
   return false

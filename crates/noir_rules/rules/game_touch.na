@@ -162,6 +162,11 @@ fn write_boxes(w: GameWriter)
   line(w, "return is_touching(w, g, i, g.c0_x[j], g.c0_y[j], box_w(w, g, j), box_h(w, g, j))")
   open_function(w, "is_touching(w: World, g: Game, row: int, x: number, y: number, wide: number, high: number) -> bool")
   line(w, "return has_box(w, row) and boxes_touch(g.c0_x[row], g.c0_y[row], box_w(w, g, row), box_h(w, g, row), x, y, wide, high)")
+  if w.grids
+    open_function(w, "box_on_tile(w: World, g: Game, l: int, c: int, thing: int, map: int, letters: text, kind: int) -> bool")
+    line(w, "let i = row_of(w, l, c, thing, 0)")
+    line(w, "check_box(w, g, l, c, i)")
+    line(w, "return tile_in_box(w, l, c, map, letters, kind, g.c0_x[i], g.c0_y[i], box_w(w, g, i), box_h(w, g, i))")
   if not w.sized
     return
   open_function(w, "half_box(w: World, g: Game, row: int) -> number")

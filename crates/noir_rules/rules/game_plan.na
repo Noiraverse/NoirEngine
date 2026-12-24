@@ -434,6 +434,8 @@ fn see_call(p: Planner, f: Facts, e: Expr)
   else if grid_part(name) != ""
     # What one of these does to a tile, the next one sees.
     f.stops = true
+    if name == "touches_tile"
+      use_box(p, f, first)
     if name == "shuffle"
       f.chance = true
   else if name == "play"

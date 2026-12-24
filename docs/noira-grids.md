@@ -15,9 +15,9 @@ Body kind=fixed
 
 ```
 on tick
-  let feet = tile(mine, hero.x, hero.y + 8)
-  if feet == "^"
+  if touches_tile(hero, mine, "^v")
     stop(banner, "OUCH")
+  let feet = tile(mine, hero.x, hero.y + 8)
   if pressed("dig") and feet == "d"
     set_tile(mine, hero.x, hero.y + 8, ".")
 ```
@@ -25,6 +25,7 @@ on tick
 - A letter in the `legend` is drawn, and one in `solid` holds bodies. Both follow a changed tile at once. `"."` or any other letter that is in neither is empty.
 - Outside the map, `tile` gives `""`, and `set_tile` does nothing.
 - With `tile=10`, the middle of the tile at `x` is `x // 10 * 10 + 5`, if the map starts at 0.
+- `touches_tile` looks at all tiles under the box of a thing and right beside it, so spikes hurt from every side. It needs no `Body`, and it also finds tiles that nothing stands on, such as water.
 - `Touches.thing` is the whole map. To know which tile a hero stands on, ask for the one below, as above.
 - A level that starts again has its first tiles again.
 

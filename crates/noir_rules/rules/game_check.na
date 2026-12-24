@@ -87,7 +87,7 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "nearest:le:m", "round:n:n"]
     push(out, builtin(f))
-  for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t"]
+  for f in ["cell:enn:n", "fill:en:-", "set_cell:ennn:-", "set_tile:ennt:-", "shuffle:e:-", "tile:enn:t", "touches_tile:eet:b"]
     push(out, builtin(f))
   for f in ["int:c:w", "length:L:w", "number:c:n", "text:c:t"]
     push(out, builtin(f))
@@ -1351,7 +1351,7 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
       check_solid(c, e.args[i], got)
       if c.wrong
         return gives
-    if built_in and i == 0 and grid_part(e.name) != ""
+    if built_in and i == grid_place(e.name) and grid_part(e.name) != ""
       check_grid(c, e, got)
       if c.wrong
         return gives
@@ -1747,20 +1747,31 @@ fn check_solid(c: GameChecker, e: Expr, thing: GameType)
 
 # The component that a function for tiles or cells works on.
 fn grid_part(name: text) -> text
-  if name == "tile" or name == "set_tile"
+  if name == "tile" or name == "set_tile" or name == "touches_tile"
     return "Tilemap"
   if name == "cell" or name == "set_cell" or name == "fill" or name == "shuffle"
     return "Board"
   return ""
+
+# Which of its values is the map or the board.
+fn grid_place(name: text) -> int
+  if name == "touches_tile"
+    return 1
+  return 0
 
 fn check_grid(c: GameChecker, e: Expr, thing: GameType)
   let part = grid_part(e.name)
   if not is_engines(c, part)
     bad_expr(c, e, "`" + e.name + "` needs an engine with a `" + part + "`.")
     return
+  if e.name == "touches_tile"
+    for shape in shapes_of(c, game_type(c, e.args[0]))
+      if not is_in(shape.parts, "Position") or not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
+        bad_expr(c, e.args[0], "`touches_tile` needs a `Position` and a size, and " + shape.where + " has only one of them or none. Add a `Sprite` or a `Collider`.")
+        return
   for shape in shapes_of(c, thing)
     if not is_in(shape.parts, part)
-      bad_expr(c, e.args[0], "`" + e.name + "` needs a `" + part + "`, and " + shape.where + " has none.")
+      bad_expr(c, e.args[grid_place(e.name)], "`" + e.name + "` needs a `" + part + "`, and " + shape.where + " has none.")
       return
 
 # What this can be, as far as the scene and the rules tell.

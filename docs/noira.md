@@ -153,6 +153,7 @@ spawn
 | `overlap(a, b)` | Whether the boxes of two things touch |
 | `touches(a, b)` | Whether two things with a `Body` touch, in 2D and 3D. [More about it](noira-touch.md#what-touches-what) |
 | `tile(map, x, y)`, `set_tile(map, x, y, "#")` | The letter that a `Tilemap` has at a place, and another one for it. [More about tiles](noira-grids.md) |
+| `touches_tile(hero, map, "^v")` | Whether the box of a thing touches a tile with one of these letters |
 | `cell(board, col, row)`, `set_cell(board, col, row, n)`, `fill(board, n)`, `shuffle(board)` | The numbers in a `Board`. [More about boards](noira-grids.md#boards) |
 | `random(low, high)` | A number from `low` up to but not including `high`. The same run always gets the same ones |
 | `pick(list)` | One item by chance, as in `pick(all Enemy)` |

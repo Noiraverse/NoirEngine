@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.303
+
+- Rules can ask with `touches_tile(hero, map, "^v")` whether a thing touches a tile with one of these letters.
+
 ## v0.0.302
 
 - A hero with `fixed_rotation=true` that lands on something lighter stays on it. It was thrown up again.

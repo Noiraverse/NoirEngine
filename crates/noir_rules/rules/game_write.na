@@ -1737,7 +1737,7 @@ fn kind_of_value(w: GameWriter, e: Expr) -> GameType
       return plain_type("text")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
       return plain_type("whole")
-    if is_in(["every", "held", "over", "overlap", "play_again", "pressed", "touches"], e.name)
+    if is_in(["every", "held", "over", "overlap", "play_again", "pressed", "touches", "touches_tile"], e.name)
       return plain_type("bool")
     return plain_type("number")
   if is_in(["neg", "+", "-", "*", "//", "%"], kind) and is_whole_math(w, e.args)
@@ -2027,6 +2027,10 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if name == "touches"
     w.touching = true
     return "things_touch" + place + values_code(w, e) + ", " + text(component_index(w, "Body")) + ")"
+  if name == "touches_tile"
+    w.grids = true
+    w.boxed = true
+    return "box_on_tile" + wide + values_code(w, e) + ", " + text(component_index(w, "Tilemap")) + ")"
   if grid_part(name) != ""
     w.grids = true
     let called = "fill_board"

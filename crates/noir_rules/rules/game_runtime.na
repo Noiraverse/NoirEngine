@@ -1491,6 +1491,40 @@ fn tile_at(w: World, line: int, col: int, thing: int, x: number, y: number, kind
     return ""
   return w.letters[w.tiles[at]]
 
+# Whether a box touches a tile with one of these letters. It rests on the ground with a tiny gap, so a unit more counts.
+fn tile_in_box(w: World, line: int, col: int, thing: int, letters: text, kind: int, x: number, y: number, wide: number, high: number) -> bool
+  let map = grid_of(w, line, col, w.maps, 8, thing, kind)
+  let size = number_at(w.maps[map + 6])
+  let left = (x - wide / 2.0 - 1.0 - number_at(w.maps[map + 4])) / size
+  let top = (y - high / 2.0 - 1.0 - number_at(w.maps[map + 5])) / size
+  let across = w.maps[map + 2]
+  let c = int(clamp_of(floor_of(left), 0.0, number(across)))
+  let r = int(clamp_of(floor_of(top), 0.0, number(w.maps[map + 3])))
+  let right = left + (wide + 2.0) / size
+  let below = top + (high + 2.0) / size
+  while r < w.maps[map + 3] and number(r) < below
+    let at = c
+    while at < across and number(at) < right
+      if has_letter(letters, w.letters[w.tiles[w.maps[map + 1] + r * across + at]])
+        return true
+      at += 1
+    r += 1
+  return false
+
+fn clamp_of(n: number, low: number, high: number) -> number
+  return smaller_of(larger_of(n, low), high)
+
+fn has_letter(letters: text, letter: text) -> bool
+  if length(letter) == 0
+    return false
+  for i in 0..length(letters) - length(letter) + 1
+    let same = 0
+    while same < length(letter) and letters[i + same] == letter[same]
+      same += 1
+    if same == length(letter)
+      return true
+  return false
+
 fn change_tile(w: World, line: int, col: int, thing: int, x: number, y: number, letter: text, kind: int)
   let map = grid_of(w, line, col, w.maps, 8, thing, kind)
   let new = letter
