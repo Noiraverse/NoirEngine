@@ -1,15 +1,19 @@
 //! A frame made from what the last one kept looks like one made afresh.
 
 use noir_core::scene::{Registry, Scene, load, save_game};
-use noir_core::space::{Camera3d, Lod, Mesh, Scale, Transform};
+use noir_core::space::{Camera3d, Light, Lod, Mesh, Scale, Skeleton, Transform};
 use noir_core::{Entity, Rng};
 use noir_render::{Frame, Offscreen, scene_frame};
 
 const MODEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/cube.gltf");
+const RIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/rig.gltf");
 
 #[test]
 fn a_frame_after_small_changes_is_as_one_made_afresh() {
-    let mut text = String::from("noir-scene 1\n[camera]\nCamera3d y=6 z=12\n[sun]\nSun\n");
+    let mut text = String::from(
+        "noir-scene 1\n[camera]\nCamera3d y=6 z=12\n[sun]\nSun\n\
+         [lamp]\nTransform y=3\nMesh\nLight range=9 shadows=true\n",
+    );
     for i in 0..150 {
         let shape = ["cube", "sphere", "plane"][i / 7 % 3];
         let (x, z) = ((i % 15) as f32 - 7.0, (i / 15) as f32 * 3.0 - 12.0);
@@ -17,6 +21,7 @@ fn a_frame_after_small_changes_is_as_one_made_afresh() {
         text += &format!("[m{i}]\nTransform x={x} z={z} scale=0.8\n");
         text += &match i % 13 {
             0 => format!("Mesh file=\"{MODEL}\"\n"),
+            1 => format!("Mesh file=\"{RIG}\"\nSkeleton speed=0 time=0.{i}\n"),
             _ => format!("Mesh shape={shape} color=#c08040{glass}\n"),
         };
     }
@@ -41,7 +46,19 @@ fn a_frame_after_small_changes_is_as_one_made_afresh() {
         let all: Vec<Entity> = w.entities_with::<Mesh>();
         let e = all[some % all.len()];
         let far = (some >> 8 & 15) as f32 - 8.0;
-        match rng.next_u32() % 16 {
+        // Most rounds something is animated, as in most games.
+        for a in w.entities_with::<Skeleton>() {
+            w.get_mut::<Skeleton>(a).unwrap().time += if round % 5 == 0 { 0.0 } else { 0.03 };
+        }
+        match rng.next_u32() % 19 {
+            16 => {
+                w.remove::<Skeleton>(e);
+            }
+            17 => w.insert(e, Skeleton::default()),
+            18 => {
+                let l = w.entities_with::<Light>()[0];
+                w.get_mut::<Transform>(l).unwrap().x = far;
+            }
             0 | 9..=13 => w.get_mut::<Transform>(e).unwrap().x = far,
             1 => w.get_mut::<Mesh>(e).unwrap().color[3] ^= 0x7f,
             2 => w.get_mut::<Mesh>(e).unwrap().shape = "sphere".into(),

@@ -103,9 +103,38 @@ impl Instances {
         self.before = Some((id, std::sync::Arc::new(which)));
     }
 
+    /// Puts those that draw together next to each other, so that the renderer can take them as they
+    /// are, frame after frame. Gives where each of them went, or `None` if all stay.
+    pub(crate) fn group(&mut self) -> Option<Vec<u32>> {
+        let uses = &self.lists.1;
+        let (runs, sorted) = runs(uses.len(), |i| uses[i].group());
+        if sorted {
+            return None;
+        }
+        let mut to = vec![0; uses.len()];
+        let (data, uses) = &*self.lists;
+        let mut new = (Vec::with_capacity(to.len()), Vec::with_capacity(to.len()));
+        for run in runs {
+            let from = new.0.len() as u32;
+            for (to, i) in to[run.clone()].iter_mut().zip(from..) {
+                *to = i;
+            }
+            new.0.extend_from_slice(&data[run.clone()]);
+            new.1.extend_from_slice(&uses[run]);
+        }
+        *self.change() = new;
+        Some(to)
+    }
+
     /// Every instance with how it's drawn.
     pub fn iter(&self) -> impl Iterator<Item = (&MeshInstance, &MeshUse)> {
         self.lists.0.iter().zip(&self.lists.1)
+    }
+
+    /// The `i`th, if there is one.
+    pub(crate) fn nth(&self, i: u32) -> Option<(&MeshInstance, &MeshUse)> {
+        let i = i as usize;
+        Some((self.lists.0.get(i)?, self.lists.1.get(i)?))
     }
 
     /// How each instance is drawn.
@@ -123,6 +152,28 @@ impl PartialEq for Instances {
     fn eq(&self, other: &Self) -> bool {
         self.lists == other.lists
     }
+}
+
+/// Neighbors of the same group as runs, in the order of their groups, and whether they came in
+/// that order. Runs of one group keep theirs.
+fn runs(count: usize, group: impl Fn(usize) -> usize) -> (Vec<Range<usize>>, bool) {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    let (mut now, mut sorted) = (0, true);
+    for k in 0..count {
+        let g = group(k);
+        match runs.last_mut() {
+            Some(run) if g == now => run.end = k + 1,
+            last => {
+                sorted &= last.is_none() || g > now;
+                now = g;
+                runs.push(k..k + 1);
+            }
+        }
+    }
+    if !sorted {
+        runs.sort_by_key(|r| group(r.start));
+    }
+    (runs, sorted)
 }
 
 /// The lists of an [`Instances`] that is being filled.
@@ -146,6 +197,11 @@ impl MeshUse {
     /// its shadow can still fall on screen.
     pub fn shadow_only(&self) -> bool {
         self.how & SHADOW_ONLY != 0
+    }
+
+    /// The same for all that draw together.
+    pub(crate) fn group(&self) -> usize {
+        (self.mesh as usize) << 3 | usize::from(self.how)
     }
 
     /// Whether it draws in the sorted, blended pass.
@@ -914,24 +970,10 @@ impl MeshPass {
         let mesh = |i: usize| drawn.get(i).copied().unwrap_or(uses[i].mesh) as usize;
         // Group instances by mesh and by how they draw, so each group is one draw call per part.
         let group = |i: usize| mesh(i) << 3 | usize::from(uses[i].how);
-        // Usually they already are in order, and then nothing has to move.
+        // They came in order, but spheres of different detail may be mixed now.
         let mut order: Vec<u32> = Vec::new();
-        let mut runs: Vec<Range<usize>> = Vec::new();
-        let (mut now, mut sorted) = (0, true);
-        for k in 0..all.len() {
-            let g = group(k);
-            match runs.last_mut() {
-                Some(run) if g == now => run.end = k + 1,
-                last => {
-                    sorted &= last.is_none() || g > now;
-                    now = g;
-                    runs.push(k..k + 1);
-                }
-            }
-        }
+        let (mut runs, sorted) = runs(all.len(), group);
         if !sorted {
-            // Each run moves as a whole. The sort keeps those of a group in their order.
-            runs.sort_by_key(|r| group(r.start));
             order.reserve(all.len());
             let mut joined: Vec<Range<usize>> = Vec::new();
             for r in runs {
@@ -956,15 +998,26 @@ impl MeshPass {
         data.clear();
         let skin_of = |run: &Range<usize>| {
             let model = models.get(mesh(run.start)).copied().flatten()?;
-            Some(&model.skin.as_ref()?.0).filter(|s| s.joint_count() > 0)
+            Some(&model.skin.as_ref()?.0)
         };
-        // Without joints and in order, they go to the GPU as they are. Copies come after them.
-        let as_is =
-            order.is_empty() && frame.poses.is_empty() && runs.iter().all(|r| skin_of(r).is_none());
-        for run in runs.iter().filter(|_| !as_is) {
+        // In order, they go to the GPU as they are, and stay there while nothing changes. Copies come
+        // after them, and so do those with joints, because their joints are elsewhere in every frame.
+        let as_is = order.is_empty();
+        // How many there are before the first in `data`.
+        let before = if as_is { all.len() } else { 0 };
+        // The runs that `data` has, and where they start in it.
+        let mut copied: Vec<(Range<usize>, usize)> = Vec::new();
+        for run in &runs {
+            let skin = skin_of(run);
+            if as_is && skin.is_none() {
+                continue;
+            }
+            let skin = skin.filter(|s| s.joint_count() > 0);
+            if as_is {
+                copied.push((run.clone(), data.len()));
+            }
             // All that stand still share the same joints.
             let mut rest = None;
-            let skin = skin_of(run);
             data.extend(run.clone().map(|k| {
                 let i = nth(k);
                 // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
@@ -983,9 +1036,15 @@ impl MeshPass {
                 MeshInstance { pose, ..*i }
             }));
         }
-        // How many there are before the first in `data`.
-        let before = if as_is { all.len() } else { 0 };
-        let row = |data: &[MeshInstance], k: usize| if as_is { all[k] } else { data[k] };
+        // Where the `k`th is in the buffer. Runs that go together there are together here, too.
+        let slot = |k: usize| match copied.iter().find(|(run, _)| run.contains(&k)) {
+            Some((run, at)) => before + at + k - run.start,
+            None => k,
+        };
+        let row = |data: &[MeshInstance], k: usize| match slot(k) {
+            k if k < before => all[k],
+            k => data[k - before],
+        };
         let how = |k: usize| &uses[at(k)];
         let kind = |i: &MeshUse, m: &GpuMesh, p: &GpuPart, blend| Kind {
             skinned: m.skin.is_some(),
@@ -1020,7 +1079,10 @@ impl MeshPass {
                         kind: kind(first, m, p, false),
                         mesh: mesh(instances.start),
                         part,
-                        instances: instances.start as u32..instances.end as u32,
+                        instances: {
+                            let from = slot(instances.start) as u32;
+                            from..from + instances.len() as u32
+                        },
                     });
                 }
             }
@@ -1064,7 +1126,8 @@ impl MeshPass {
                 let casts = |k: usize| how(k).casts >> cascade & 1 == 1;
                 let Some(on_screen) = on_screen else {
                     let chosen = start..end;
-                    draws.extend(few(chosen, casts, before, &mut data, row).map(|r| (own, r)));
+                    draws
+                        .extend(few(chosen, casts, before, slot, &mut data, row).map(|r| (own, r)));
                     continue;
                 };
                 // A sphere can be coarser here, by how many texels of the shadow map it covers.
@@ -1074,7 +1137,7 @@ impl MeshPass {
                 };
                 for (level, mesh) in spheres.iter().enumerate().skip(on_screen) {
                     let fits = |k: usize| casts(k) && shape(nth(k)) == level;
-                    let drawn = few(start..end, fits, before, &mut data, row);
+                    let drawn = few(start..end, fits, before, slot, &mut data, row);
                     draws.extend(drawn.map(|r| (*mesh, r)));
                 }
             }
@@ -1098,7 +1161,7 @@ impl MeshPass {
                     false => [run.clone(), 0..0],
                 };
                 for part in parts {
-                    let drawn = few(part, casts, before, &mut data, row);
+                    let drawn = few(part, casts, before, slot, &mut data, row);
                     draws.extend(drawn.map(|r| (mesh(run.start), r)));
                 }
             }
@@ -1868,6 +1931,7 @@ fn few(
     all: Range<usize>,
     casts: impl Fn(usize) -> bool,
     before: usize,
+    slot: impl Fn(usize) -> usize,
     data: &mut Vec<MeshInstance>,
     row: impl Fn(&[MeshInstance], usize) -> MeshInstance,
 ) -> Option<Range<u32>> {
@@ -1876,7 +1940,8 @@ fn few(
         return None;
     }
     if count * 2 > all.len() {
-        return Some(all.start as u32..all.end as u32);
+        let from = slot(all.start);
+        return Some(from as u32..(from + all.len()) as u32);
     }
     let from = before + data.len();
     for k in all.filter(|k| casts(*k)) {

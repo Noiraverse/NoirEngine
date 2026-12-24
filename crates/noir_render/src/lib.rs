@@ -955,8 +955,12 @@ struct LastMeshes {
     /// Every `Transform` that `instances` is from, by slot, and which slots have one.
     places: Vec<Transform>,
     placed: Vec<u64>,
+    /// Everything with a `Skeleton`.
+    skeletal: Vec<noir_core::Entity>,
     /// Where the mesh of each slot is in `instances`, or [`HIDDEN`].
     index: Vec<u32>,
+    /// `keys`, then those that only an `Lod` has.
+    all_keys: Vec<(String, String)>,
     instances: mesh::Instances,
     meshes: Vec<MeshSource>,
     poses: Vec<Pose>,
@@ -1109,14 +1113,53 @@ impl LastMeshes {
         };
         // Whether sunlight carries a shadow inward through each plane.
         let inward = planes.map(|p| p.truncate().dot(-*toward) > 0.0);
-        let mut keys = self.keys.clone();
-        let mut poses = Vec::new();
         let lods = !world.entities_with::<Lod>().is_empty();
-        let skeletons = !world.entities_with::<Skeleton>().is_empty();
+        let skeletal = world.entities_with::<Skeleton>();
+        let skeletons = !skeletal.is_empty();
         let scales = !world.entities_with::<Scale>().is_empty();
         let places = world.view::<Transform>();
         let (has, rows) = (places.has(), places.rows().unwrap_or(&[]));
-        let mut place = |e: noir_core::Entity| {
+        // When only a few things moved, only those are looked at again.
+        let only_moved = (self.from.as_ref())
+            .is_some_and(|(s, v)| s[2] == stamps[2] && s[4] == stamps[4] && v == seen)
+            && self.skeletal == skeletal
+            && self.places.len() == rows.len()
+            && self.placed == has;
+        let mut moved = Vec::new();
+        let few = only_moved && {
+            // What is animated changes in every frame.
+            if stamps[3] != self.from.as_ref().map_or(0, |(s, _)| s[3]) {
+                moved.extend(skeletal.iter().map(|e| e.index() as usize));
+            }
+            let most = 64 + self.index.len() / 8;
+            let blocks = rows.chunks(64).zip(self.places.chunks(64)).enumerate();
+            for (block, (new, old)) in blocks {
+                if new
+                    .iter()
+                    .zip(old)
+                    .fold(true, |s, (a, b)| s & same_place(a, b))
+                {
+                    continue;
+                }
+                let differ = (0..new.len()).filter(|i| !same_place(&new[*i], &old[*i]));
+                moved.extend(differ.map(|i| block * 64 + i));
+                if moved.len() > most {
+                    break;
+                }
+            }
+            moved.sort_unstable();
+            moved.dedup();
+            moved.len() <= most
+        };
+        let (mut keys, mut poses) = match few {
+            true => (
+                std::mem::take(&mut self.all_keys),
+                std::mem::take(&mut self.poses),
+            ),
+            false => (self.keys.clone(), Vec::new()),
+        };
+        // `had` is where its pose is, for one that is looked at again.
+        let mut place = |e: noir_core::Entity, had: Option<u32>| {
             let t = if noir_core::storage::has(has, e.index() as usize) {
                 rows[e.index() as usize]
             } else {
@@ -1167,12 +1210,21 @@ impl LastMeshes {
             }
             let pose = match skeletons.then(|| world.get::<Skeleton>(e)).flatten() {
                 Some(s) => {
-                    poses.push(Pose {
+                    let pose = Pose {
                         clip: s.clip.clone(),
                         time: s.time,
                         looping: s.looping,
-                    });
-                    poses.len() as u32 - 1
+                    };
+                    match had {
+                        Some(i) => {
+                            poses[i as usize] = pose;
+                            i
+                        }
+                        None => {
+                            poses.push(pose);
+                            poses.len() as u32 - 1
+                        }
+                    }
                 }
                 None => u32::MAX,
             };
@@ -1190,42 +1242,17 @@ impl LastMeshes {
             ))
         };
         let meshes = world.view::<Mesh>();
-        // When only a few things moved, only those are looked at again.
-        let only_moved = !lods
-            && !skeletons
-            && (self.from.as_ref()).is_some_and(|(s, v)| {
-                let [_, _, rest @ ..] = s;
-                *rest == stamps[2..] && v == seen
-            })
-            && self.places.len() == rows.len()
-            && self.placed == has;
-        let mut moved = Vec::new();
-        let few = only_moved && {
-            let most = 64 + self.index.len() / 8;
-            let blocks = rows.chunks(64).zip(self.places.chunks(64)).enumerate();
-            for (block, (new, old)) in blocks {
-                if new
-                    .iter()
-                    .zip(old)
-                    .fold(true, |s, (a, b)| s & same_place(a, b))
-                {
-                    continue;
-                }
-                let differ = (0..new.len()).filter(|i| !same_place(&new[*i], &old[*i]));
-                moved.extend(differ.map(|i| block * 64 + i));
-                if moved.len() > most {
-                    break;
-                }
-            }
-            moved.len() <= most
-        };
         let mut patch = Vec::new();
         let patched = few
             && moved.iter().all(|&slot| {
                 let index = self.index.get(slot).copied().unwrap_or(HIDDEN);
                 let mesh = noir_core::storage::has(meshes.has(), slot);
-                match meshes.entity(slot).filter(|_| mesh).and_then(&mut place) {
-                    Some((instance, how)) if index != HIDDEN => {
+                let old = self.instances.nth(index);
+                let had = old.map(|(i, _)| i.pose).filter(|p| *p != u32::MAX);
+                let e = meshes.entity(slot).filter(|_| mesh);
+                match e.and_then(|e| place(e, had)) {
+                    // Another mesh or way to draw it would belong elsewhere.
+                    Some((instance, how)) if old.is_some_and(|(_, u)| u.group() == how.group()) => {
                         patch.push((index, instance, how));
                         true
                     }
@@ -1234,19 +1261,28 @@ impl LastMeshes {
                 }
             });
         if patched {
-            for slot in moved {
+            for slot in moved.into_iter().filter(|s| *s < rows.len()) {
                 self.places[slot] = rows[slot];
             }
             self.instances.patch(&patch);
+        } else if few {
+            // One of them belongs elsewhere now, so everything is looked at again.
+            self.from = None;
+            return self.update(world, seen);
         } else {
             // The last frame's memory is used again, unless someone still has it.
             let mut kept = std::mem::take(&mut self.instances);
             let mut instances = kept.start();
             self.index.clear();
             for slot in noir_core::storage::slots(meshes.has()) {
-                if let Some((instance, how)) = meshes.entity(slot).and_then(&mut place) {
+                if let Some((instance, how)) = meshes.entity(slot).and_then(|e| place(e, None)) {
                     self.index.resize(slot + 1, HIDDEN);
                     self.index[slot] = instances.push(instance, how);
+                }
+            }
+            if let Some(to) = kept.group() {
+                for i in self.index.iter_mut().filter(|i| **i != HIDDEN) {
+                    *i = to[*i as usize];
                 }
             }
             self.instances = kept;
@@ -1256,15 +1292,17 @@ impl LastMeshes {
             self.placed.extend_from_slice(has);
         }
         self.meshes = keys
-            .into_iter()
+            .iter()
             .map(|(shape, file)| {
                 if file.is_empty() {
-                    MeshSource::Shape(shape)
+                    MeshSource::Shape(shape.clone())
                 } else {
                     MeshSource::File(dir.join(file))
                 }
             })
             .collect();
+        self.all_keys = keys;
+        self.skeletal = skeletal;
         self.poses = poses;
         self.from = Some((stamps, seen.clone()));
         (

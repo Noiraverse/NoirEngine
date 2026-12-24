@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.282
+
+- 3D scenes with many still things stay fast when something is animated or has an `Lod`. Before, one animated model made the engine look at all of them again in every frame. With 100,000 cubes, that part of a frame takes 1.8 ms instead of 5.7, and 1.1 ms instead of 3.0 when nothing moves.
+
 ## v0.0.281
 
 - Point and spot lights can cast shadows, with `Light shadows=true`. It is off without it, so games look as they did.
