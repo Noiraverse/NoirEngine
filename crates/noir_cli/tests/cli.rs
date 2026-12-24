@@ -750,3 +750,83 @@ fn a_noira_program_is_not_run_or_exported_as_a_game() {
     says(&["run", "--headless", "--scene", "tool"]);
     says(&["run", "--headless", "--scene", "tool/main.scene"]);
 }
+
+/// The blocks of a page in `docs/`.
+fn blocks(page: &str) -> Vec<String> {
+    let text = fs::read_to_string(docs().join(page)).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let inside = text.split("```").skip(1).step_by(2);
+    inside
+        .map(|b| b.split_once('\n').unwrap().1.to_string())
+        .collect()
+}
+
+fn docs() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs")
+}
+
+#[test]
+fn the_whole_game_in_the_docs_plays() {
+    let dir = temp_dir("docs-game");
+    let blocks = blocks("noira.md");
+    let starting = |with: &str| blocks.iter().find(|b| b.starts_with(with)).unwrap();
+    fs::write(dir.join("main.scene"), starting("noir-scene 1")).unwrap();
+    fs::write(dir.join("main.na"), starting("component Coin")).unwrap();
+    let out = noir(&dir, &["check"]);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success() && said.contains("ok"), "{said}");
+    // It ends, starts again with a key, catches something in the middle and ends again.
+    fs::write(
+        dir.join("lose.replay"),
+        "noir-replay 1\nseed 1\nframes 20000\ninput 1 left\ninput 60 left:up\nwait over()\n\
+         input 60 fire\ninput 62 fire:up\nwait lives.Counter.value == 3\nwait score.Counter.value == 0\n\
+         input 1 right\ninput 50 right:up\nwait score.Counter.value == 1\nwait over()\ngoal over()\n",
+    )
+    .unwrap();
+    let out = noir(&dir, &["test"]);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{said}");
+}
+
+#[test]
+fn links_in_the_docs_lead_somewhere() {
+    // As GitHub makes them from headings.
+    let anchors = |text: &str| -> Vec<String> {
+        let headings = text.lines().filter(|l| l.starts_with('#'));
+        headings
+            .map(|l| {
+                let title = l.trim_start_matches('#').trim().to_lowercase();
+                let kept = title
+                    .chars()
+                    .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
+                kept.map(|c| if c == ' ' { '-' } else { c }).collect()
+            })
+            .collect()
+    };
+    let mut wrong = Vec::new();
+    for page in fs::read_dir(docs()).unwrap() {
+        let page = page.unwrap().path();
+        if page.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let text = fs::read_to_string(&page).unwrap();
+        for link in text.split("](").skip(1).filter_map(|l| l.split(')').next()) {
+            if link.contains("://") {
+                continue;
+            }
+            let (file, anchor) = link.split_once('#').unwrap_or((link, ""));
+            let to = match file {
+                "" => page.clone(),
+                f => docs().join(f),
+            };
+            let found = match anchor {
+                "" => to.exists(),
+                a => fs::read_to_string(&to).is_ok_and(|t| anchors(&t).iter().any(|h| h == a)),
+            };
+            if !found {
+                wrong.push(format!("{}: {link}", page.display()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

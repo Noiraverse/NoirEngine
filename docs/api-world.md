@@ -78,7 +78,7 @@ fn scatter(world: &mut World) {
 
 A tween counts from how its thing is when it starts, and leaves alone what it doesn't change. It moves a `Position`, a `Transform` or the offset of a `Parent`. A 2D thing with a `Velocity` gets the speed that takes it there, so a kinematic platform carries and pushes others. `turn` is the `Angle`, or `yaw` in 3D. `grow` and `fade` change `Sprite` and `Text`, and `grow` the `scale` of a `Transform` too.
 
-Both run right after the game's own systems, so those see `done` in the next frame. [Timers in Noira](noira.md#timers-and-things-that-move-by-themselves) has examples.
+Both run right after the game's own systems, so those see `done` in the next frame. [Timers in Noira](noira-time.md#timers-and-things-that-move-by-themselves) has examples.
 
 ## Pause and slow motion
 
@@ -110,7 +110,7 @@ The result file lists each change of track with the bus `music`, and an empty `s
 
 | Call | What it does |
 |---|---|
-| `change_scene(world, "levels/two.scene") -> Result<(), String>` | Switches to another scene file when the current system ends. A file with a mistake is an error, and the game goes on where it was. To fade the screen in between, use a `Levels` with a [`Fade`](noira.md#levels) and set its `next`. |
+| `change_scene(world, "levels/two.scene") -> Result<(), String>` | Switches to another scene file when the current system ends. A file with a mistake is an error, and the game goes on where it was. To fade the screen in between, use a `Levels` with a [`Fade`](noira-levels.md#levels) and set its `next`. |
 | `spawn_prefab(world, "bullet.scene", x, y) -> Result<Entity, String>` | Adds a scene file's entities to the game and returns the first, placed at (`x`, `y`). |
 | `spawn_prefab_3d(world, "crate.scene", [x, y, z])` | The same, placing a `Transform`. |
 
@@ -137,7 +137,7 @@ Paths are relative to the main scene. Files that a level names, such as its tile
 
 Switching levels removes every entity except those with a `Keep` component: give one to the player and the score. If the new scene has an entity with a kept one's id, the kept one stays. That way each level can hold its own `[hero]` and still be played alone. `view`, `clear` and `gravity` follow the level. Key bindings and the window come from the main scene, so a level that binds an action the main scene lacks is an error. The frame count, the random numbers and a recording carry on, so one replay covers a whole game.
 
-Without code, and from [rules in Noira](noira.md#levels), two components do the same. `Levels` needs a `Keep` beside it: its `next` is the scene to switch to, `now` the one being played, and `began` is true in a level's first frame. `Prefab file=slime.scene` fills its entity with what the file describes, except for components the entity has already, and then it's gone. The engine unpacks them before the first frame and after each part of the game's code. From inside a folder, such as `levels/`, a `Prefab` also finds files beside the main scene.
+Without code, and from [rules in Noira](noira-levels.md#levels), two components do the same. `Levels` needs a `Keep` beside it: its `next` is the scene to switch to, `now` the one being played, and `began` is true in a level's first frame. `Prefab file=slime.scene` fills its entity with what the file describes, except for components the entity has already, and then it's gone. The engine unpacks them before the first frame and after each part of the game's code. From inside a folder, such as `levels/`, a `Prefab` also finds files beside the main scene.
 
 A prefab is an ordinary scene file. Attach its other entities to the first with [`Parent`](api-2d.md#attaching-entities) and they move together. Each spawned entity's id gets a number added, such as `tank_12_0`, and links inside the prefab follow. Files are read once, so spawning often is cheap.
 

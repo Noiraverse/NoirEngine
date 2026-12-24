@@ -1,6 +1,6 @@
 # NoirEngine API guide for agents
 
-The short version. The repository's tests check everything here.
+For a game without Rust, start with [Games in Noira](noira.md).
 
 ## Running
 
@@ -14,11 +14,11 @@ The short version. The repository's tests check everything here.
 | `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
 | `noir check [GAME] [--speed]` | Lists mistakes in a game's rules and scene. `--speed` also says how each loop runs. |
-| `noir test [GAME]` | Plays its replays and says which reach their [goals](noira.md#check-by-playing). |
-| `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira.md#games-from-before-00224)). |
-| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Only tested on Windows. Linux needs SDL 3.4. |
+| `noir test [GAME]` | Plays its replays and says which reach their [goals](noira-check.md#check-by-playing). |
+| `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira-check.md#games-from-before-00224)). |
+| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Linux needs SDL 3.4. |
 | `noir mcp` | Offers all of the above as MCP tools. `noir_launch` takes `scene`. |
-| `noir exam` | Prints the scorecard. |
+| `noir exam` | Prints the scores. |
 
 Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges or misses a goal, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
 
@@ -91,7 +91,7 @@ An entity needs `Position`, `Body` and `Collider` to take part, and leaves the s
 7. `bounce` runs the arcade pieces below, then `attach` puts every [`Parent`](api-2d.md#attaching-entities)'s child in its place.
 8. The game's late systems, then `attach` again.
 
-Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. [`Group` and `OneWay`](noira.md#what-passes-through-what) say what passes through it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. A `gravity X Y` line at the top of the scene changes it, and a `noir_physics::Gravity([x, y])` resource in Rust wins over that line. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
+Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. [`Group` and `OneWay`](noira-touch.md#what-passes-through-what) say what passes through it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. A `gravity X Y` line at the top of the scene changes it, and a `noir_physics::Gravity([x, y])` resource in Rust wins over that line. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
 
 ## Arcade pieces
 

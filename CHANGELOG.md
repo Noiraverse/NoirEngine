@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.288
+
+- The docs for games in Noira start with one short page: the language, the scene format and a whole small game. The rest is in five parts, listed by task. An AI that writes a small game reads about 4,000 tokens now, where it was about 12,000.
+
 ## v0.0.287
 
 - `step` on the control channel returns any component with `"watch":["score.Counter"]`, so a bot that plays a 3D game or reads a score needs one request per frame. The MCP server's `noir_step` takes `watch` too.

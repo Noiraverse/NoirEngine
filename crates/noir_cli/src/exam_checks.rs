@@ -702,20 +702,26 @@ pub fn game_size(ctx: &Ctx, _: &str) -> Outcome {
 }
 
 pub fn api_size(ctx: &Ctx, _: &str) -> Outcome {
-    let path = ctx
-        .games
-        .parent()
-        .unwrap_or(std::path::Path::new(""))
-        .join("docs/api.md");
-    let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else {
-        return fail("", format!("cannot read {}", path.display()));
-    };
-    let kb = size as f64 / 1024.0;
-    let metric = format!("docs/api.md {kb:.1} KB, about {} tokens", size / 4);
-    if kb < 16.0 {
+    let root = ctx.games.parent().unwrap_or(std::path::Path::new(""));
+    let (mut metric, mut long) = (Vec::new(), Vec::new());
+    for (page, most) in [("docs/api.md", 16.0), ("docs/noira.md", 12.0)] {
+        let path = root.join(page);
+        let Ok(size) = std::fs::metadata(&path).map(|m| m.len()) else {
+            return fail("", format!("cannot read {}", path.display()));
+        };
+        let kb = size as f64 / 1024.0;
+        metric.push(format!("{page} {kb:.1} KB, about {} tokens", size / 4));
+        if kb >= most {
+            long.push(format!(
+                "{page} needs under {most} KB. Move what a small game can do without into another page."
+            ));
+        }
+    }
+    let metric = metric.join(", ");
+    if long.is_empty() {
         pass(metric)
     } else {
-        fail(metric, "needs under 16 KB. Cut it down to recipes.")
+        fail(metric, long.join(" "))
     }
 }
 

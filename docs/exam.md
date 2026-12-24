@@ -169,7 +169,7 @@ The "Now" column is from v0.0.29 on Windows with an RTX 4070 Ti SUPER, release b
 |---|---|---|
 | `agent.mcp` | `noir mcp` does the MCP handshake and lists its tools | pass |
 | `agent.game_size` | Every finished exam game is under 200 non-blank lines of its own Rust | pass |
-| `agent.api_size` | docs/api.md is under 16 KB (about 4,000 tokens) | pass |
+| `agent.api_size` | docs/noira.md is under 12 KB (about 3,000 tokens) and docs/api.md under 16 KB | pass |
 | `agent.rebuild` | After a code change, a game rebuilds in under 10 s | pass |
 | `agent.golden_images` | Every exam game has golden screenshots that a run compares against | pass (8 games, 3 screenshots each from the exam replay; up to 0.5% of pixels may differ by more than 8 per channel, for other GPUs. A swapped image fails with 8.6% different) |
 | `agent.docs` | Every public API item has docs, and docs/api.md covers every component and command | pass (all six library crates deny `missing_docs`, so an undocumented public item fails the build; the API guides and the guide's control-channel table name all 39 components, 5 CLI commands and 16 control commands) |

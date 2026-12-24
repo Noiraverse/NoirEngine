@@ -1,0 +1,131 @@
+# Walls and touches
+
+What holds, what touches and what passes through. Part of [Games in Noira](noira.md), which has the language and a whole game.
+
+## Standing on a tilemap
+
+Give the map `Body kind=fixed`, and everything with a `Body` and a `Collider` lands on its `solid` tiles:
+
+```text
+bind left A Left
+bind right D Right
+[level]
+Position
+Tilemap file=levels/one.txt tile=8 legend="##5b6ea8" solid="#"
+Body kind=fixed
+[hero]
+Position x=40 y=10
+Velocity
+Body fixed_rotation=true
+Collider w=6 h=8 friction=0
+Sprite w=6 h=8 color=#7fd1ae
+```
+
+```
+on tick
+  hero.vx = 0
+  if held("left")
+    hero.vx = -60
+  if held("right")
+    hero.vx = 60
+```
+
+`friction=0` keeps the hero from sticking to walls. Of two things that touch, the lower `friction` and the higher `restitution` count. So a ball with `restitution=1` bounces off any wall at full speed, and the wall needs nothing. `fixed_rotation=true` keeps it upright.
+
+A hero with `fixed_rotation=true` also rides on a moving platform, whatever its `friction` is. The platform is a `Body kind=kinematic` that moves by its `Velocity` or a `Tween`. While the hero stands on it, `hero.vx` is the speed on the platform, so the rules above work there as on the ground. In the air it's the speed in the world: a jump takes the platform's speed along, and a rule that sets `hero.vx = 0` there takes it away again, so the hero comes down further back. To keep it, change `vx` in the air only when a key is held. A platform with `friction=0` is ice and carries nobody. A thing that can turn, such as a crate, is only held by its friction, so with `friction=0` the platform slides away under it.
+
+## What touches what
+
+Give a thing with a `Body` and a `Collider` the component `Touches`, and rules can ask what it touches:
+
+```
+component Coin
+
+on tick
+  if pressed("jump") and hero.Touches.below
+    hero.vy = -250
+  for coin in all Coin
+    if coin.Touches.thing == hero
+      add(score, 1)
+      destroy(coin)
+```
+
+- `below`, `above`, `left` and `right` say whether something solid is on that side.
+- `thing` is what it touches, and empty when that is nothing. To use its fields, ask first: `if coin.Touches.thing`.
+- `started` and `ended` are true in the one frame where a touch begins or ends, and `count` is how many things it touches.
+- `thing` holds just one, so put `Touches` on each coin or enemy and not only on the hero. Or ask about two things with `touches(hero, coin)`. That needs no `Touches`, only a `Body` and a `Collider` on both.
+- A coin has a `Body kind=fixed` and `sensor=true` in its `Collider`, so nothing bumps into it.
+- `on tick` sees what the frame before ended with, and `on late` sees this frame.
+
+`examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
+
+## What touches what in 3D
+
+All of this works the same in 3D, with a `Collider3d` instead of a `Collider`. A pickup is then a sensor that the player walks through, with no distances to work out:
+
+```text
+[ground]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=20 h=1 d=20
+[player]
+Transform y=1
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+Walker speed=4 jump=6
+[gem1]
+Transform x=3 y=1 scale=0.4
+Mesh color=#ffd166
+Body kind=fixed
+Collider3d shape=ball r=0.4 sensor=true
+Touches
+Gem
+```
+
+```
+component Gem
+
+on tick
+  for gem in all Gem
+    if gem.Touches.thing == player
+      destroy(gem)
+```
+
+`examples/shards` is a small game with this, and `examples/lantern` a bigger one: a dark cellar with a menu, two levels, lamps with shadows and a saved best.
+
+## What passes through what
+
+`OneWay` makes a platform to jump up through: it holds only what lands on it from above. `Group` lets things of one kind ignore another:
+
+```text
+bind down S Down
+[ledge]
+Position x=110 y=60
+Body kind=fixed
+Collider w=110 h=6
+Sprite w=110 h=6 color=#4a4366
+OneWay
+Group name=ledge
+[hero]
+Position x=110 y=40
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Sprite w=8 h=10 color=#7fd1ae
+Group name=hero
+```
+
+```
+on tick
+  hero.Group.ignores = ""
+  if held("down")
+    hero.Group.ignores = "ledge"
+```
+
+- `ignores` lists the names of groups, as in `Group name=rock ignores="rock coin"`. These rocks pass through each other and through coins. It's enough if one of the two ignores the other. A thing without a `Group` meets everything.
+- What is ignored doesn't show up in `Touches` either. `overlap`, `near` and `touching` in rules only look at places, so they ignore no one.
+- The rule above lets the hero climb down through the ledge.
+- `OneWay` works on a `Tilemap` too. Put the platforms in a map of their own, and the solid ground in another.
+- `Group` also works in 3D, and `OneWay` in 2D only.
+
+`examples/climb` has a ledge to jump up through, and rocks that ignore each other.

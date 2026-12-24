@@ -359,7 +359,7 @@ fn items() -> Vec<Item> {
         ),
         (
             "agent.api_size",
-            "docs/api.md, everything an agent reads to write a game, is under 16 KB (about 4,000 tokens)",
+            "What an agent reads first is short: docs/noira.md for a game in Noira under 12 KB (about 3,000 tokens), docs/api.md for one in Rust under 16 KB",
             checks::api_size,
         ),
         (

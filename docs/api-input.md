@@ -30,7 +30,7 @@ To let the player pick a key, insert `noir_core::input::Rebind("jump".into())` a
 
 ## The mouse and sticks as components
 
-`Pointer` and `Sticks` hold the same as fields, which is how [rules in Noira](noira.md) read them. Put them on any entity:
+`Pointer` and `Sticks` hold the same as fields, which is how [rules in Noira](noira-screen.md#the-mouse-and-gamepad-sticks) read them. Put them on any entity:
 
 | Component | Fields, filled in right after input |
 |---|---|
