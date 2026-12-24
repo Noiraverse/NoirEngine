@@ -17,6 +17,7 @@
 
 pub mod arcade;
 pub mod groups;
+mod hits;
 pub mod joints;
 pub mod joints3d;
 mod landing;
@@ -595,6 +596,7 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let before = hits::wanted(world).then(|| hits::flat::start(&p.world));
     sweep::flat::look_ahead(&mut p.world, p.tracked.iter().map(|(_, t)| t.body), dt);
     let riders = ride::riders(&bodies, &p.tracked, |t| t.body);
     let rides = ride::flat::start(&mut p.world, riders, dt);
@@ -663,15 +665,28 @@ pub fn step(world: &mut World) {
                 sensor,
             })
         });
+    let mut parts = Vec::new();
     let is_map = |e| p.tracked.get(e).is_some_and(|t| t.map);
     if p.tracked.iter().any(|(_, t)| t.map) {
         let now = |map, thing| {
             let thing = p.tracked.get(thing).map(|t| t.body);
             thing.map_or(0, |thing| tiles::count(&p.world, map, thing))
         };
-        contacts.extend(tiles::whole(changes.collect(), &tiles_gone, is_map, now));
+        let changes: Vec<Contact> = changes.collect();
+        if before.is_some() {
+            // A hero at the wall of a map can still fall onto its floor.
+            parts = changes.iter().filter(|c| c.started).copied().collect();
+        }
+        contacts.extend(tiles::whole(changes, &tiles_gone, is_map, now));
     } else {
         contacts.extend(changes);
+    }
+    if let Some(before) = before {
+        let mut hits = hits::Hits::default();
+        hits::flat::end(&p, &before, &contacts, 0.0, &mut hits);
+        let little = hits::LITTLE * p.world.integration_parameters.length_unit;
+        hits::flat::end(&p, &before, &parts, little, &mut hits);
+        hits::keep(world, hits, true);
     }
     world.insert_resource(Contacts(contacts));
     world.insert_resource(p);

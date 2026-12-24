@@ -460,6 +460,7 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let before = crate::hits::wanted(world).then(|| crate::hits::deep::start(&p.world));
     let all = p.tracked.iter().map(|(_, t)| t.body);
     crate::sweep::deep::look_ahead(&mut p.world, all, dt);
     let riders = crate::ride::riders(&bodies, &p.tracked, |t| t.body);
@@ -521,6 +522,11 @@ pub fn step(world: &mut World) {
             sensor,
         })
     }));
+    if let Some(before) = before {
+        let mut hits = crate::hits::Hits::default();
+        crate::hits::deep::end(&p, &before, &contacts, 0.0, &mut hits);
+        crate::hits::keep(world, hits, world.resource::<crate::Physics>().is_none());
+    }
     // The 2D step starts the list afresh each frame; without it, do that here.
     let mut all = world.remove_resource::<Contacts>().unwrap_or_default();
     if world.resource::<crate::Physics>().is_none() {

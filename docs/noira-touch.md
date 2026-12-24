@@ -53,6 +53,14 @@ on tick
 - `below`, `above`, `left` and `right` say whether something solid is on that side.
 - `thing` is what it touches, and empty when that is nothing. To use its fields, ask first: `if coin.Touches.thing`.
 - `started` and `ended` are true in the one frame where a touch begins or ends, and `count` is how many things it touches.
+- `hit` is how fast the two came together, in units a second, in the frame where they meet, and 0 in all others. It also counts when a hero at the wall of a map falls onto its floor, although `started` is false then. So a long fall can cost a life, and a hard landing can be louder:
+
+```
+on tick
+  if hero.Touches.hit > 400
+    add(lives, -1)
+```
+
 - `thing` holds just one, so put `Touches` on each coin or enemy and not only on the hero. Or ask about two things with `touches(hero, coin)`. That needs no `Touches`, only a `Body` and a `Collider` on both.
 - A coin has a `Body kind=fixed` and `sensor=true` in its `Collider`, so nothing bumps into it.
 - `on tick` sees what the frame before ended with, and `on late` sees this frame.
@@ -78,7 +86,7 @@ on tick
         add(lives, -1)
 ```
 
-Compare the places and not the speed. The landing has already stopped the fall when `touches` is true, so `hero.vy > 0` is false then. `safe` gives the hero a second to get away, or each frame of the touch would take a life. A hero that is 12 high and stands on a slime that is 8 high is 10 units above it, so the 7 leaves some room. In 3D, up is a larger `y`: `hero.Transform.y > slime.Transform.y + 0.5`.
+Compare the places and not the speed. The landing has already stopped the fall when `touches` is true, so `hero.vy > 0` is false then. How hard it was is in `hero.Touches.hit`. `safe` gives the hero a second to get away, or each frame of the touch would take a life. A hero that is 12 high and stands on a slime that is 8 high is 10 units above it, so the 7 leaves some room. In 3D, up is a larger `y`: `hero.Transform.y > slime.Transform.y + 0.5`.
 
 `examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
 

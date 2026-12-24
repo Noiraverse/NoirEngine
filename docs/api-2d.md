@@ -215,6 +215,7 @@ Touches
 | `thing` | what it touches: the newest one that is still there, or nothing |
 | `count` | how many things it touches |
 | `started`, `ended` | whether a touch began or ended in this frame |
+| `hit` | how fast the two came together when the touch began, in units a second, and 0 in all other frames. Of several at once, the hardest. For something solid, only the speed toward it counts, and for a `sensor` all of it. A map also counts when another part of it is reached |
 | `below`, `above`, `left`, `right` | whether something solid is on that side of it. In 3D, `below` is toward the ground, and left and right go along `x` |
 
 Put `Touches` on the many, such as each coin or enemy, rather than on the player. `thing` holds only one, so a player who stands on the ground and touches two coins would miss one. A `sensor` counts for everything but the four sides. Two bodies only touch when one of them is dynamic or a sensor.

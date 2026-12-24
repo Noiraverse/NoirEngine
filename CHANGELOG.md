@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.311
+
+- `Touches.hit` says how fast two things came together, in the frame in which they meet, so that a long fall can hurt. Games with `Touches` have other hashes in those frames.
+
 ## v0.0.310
 
 - A `Walker` that starts inside a wall, or that a wall moves into, goes to the nearest free place. Before, it was stuck and sank into the floor.

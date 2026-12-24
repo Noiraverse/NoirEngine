@@ -1,25 +1,106 @@
 //! What a thing touches, as fields that game rules can read.
 
+use noir_core::scene::{FieldValue, Fields, SceneComponent};
 use noir_core::tilemap::Tilemap;
-use noir_core::{Entity, World};
+use noir_core::{Component, Entity, World};
 
 use crate::space3d::{Collider3d, Physics3d};
 use crate::{Body, Collider, Contacts, Physics, keyed};
 
-noir_core::scene_component! {
-    /// Says what its thing touches. The engine fills it in after each physics step, so a rule in
-    /// `on tick` reads what the last frame ended with, and one in `on late` what this one did.
-    #[derive(Copy)]
-    pub struct Touches {
-        thing: Option<Entity> = None,
-        count: u32 = 0,
-        started: bool = false,
-        ended: bool = false,
-        below: bool = false,
-        above: bool = false,
-        left: bool = false,
-        right: bool = false,
+/// Says what its thing touches. The engine fills it in after each physics step, so a rule in
+/// `on tick` reads what the last frame ended with, and one in `on late` what this one did.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Touches {
+    /// What it touches: the newest that is still there.
+    pub thing: Option<Entity>,
+    /// How many things it touches.
+    pub count: u32,
+    /// Whether a touch began in this frame.
+    pub started: bool,
+    /// Whether a touch ended in this frame.
+    pub ended: bool,
+    /// Whether something solid is below it.
+    pub below: bool,
+    /// Whether something solid is above it.
+    pub above: bool,
+    /// Whether something solid is at its left.
+    pub left: bool,
+    /// Whether something solid is at its right.
+    pub right: bool,
+    /// How fast it and what it touches came together, in units a second, in the frame in which the
+    /// touch began. 0 in all others. A map also counts when another part of it is reached.
+    pub hit: f32,
+}
+
+// As it was before `hit`, for frames without one, so that older recordings fit.
+impl std::fmt::Debug for Touches {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut s = f.debug_struct("Touches");
+        s.field("thing", &self.thing)
+            .field("count", &self.count)
+            .field("started", &self.started)
+            .field("ended", &self.ended)
+            .field("below", &self.below)
+            .field("above", &self.above)
+            .field("left", &self.left)
+            .field("right", &self.right);
+        if self.hit != 0.0 {
+            s.field("hit", &self.hit);
+        }
+        s.finish()
     }
+}
+
+impl Component for Touches {
+    const NAME: &'static str = "Touches";
+    fn blank() -> Option<Self> {
+        Some(Self::default())
+    }
+}
+
+impl SceneComponent for Touches {
+    fn from_fields(f: &mut Fields) -> Result<Self, String> {
+        let d = Self::default();
+        Ok(Self {
+            thing: FieldValue::read(f, "thing", d.thing)?,
+            count: FieldValue::read(f, "count", d.count)?,
+            started: FieldValue::read(f, "started", d.started)?,
+            ended: FieldValue::read(f, "ended", d.ended)?,
+            below: FieldValue::read(f, "below", d.below)?,
+            above: FieldValue::read(f, "above", d.above)?,
+            left: FieldValue::read(f, "left", d.left)?,
+            right: FieldValue::read(f, "right", d.right)?,
+            hit: FieldValue::read(f, "hit", d.hit)?,
+        })
+    }
+    fn to_fields(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("thing", FieldValue::write(&self.thing)),
+            ("count", FieldValue::write(&self.count)),
+            ("started", FieldValue::write(&self.started)),
+            ("ended", FieldValue::write(&self.ended)),
+            ("below", FieldValue::write(&self.below)),
+            ("above", FieldValue::write(&self.above)),
+            ("left", FieldValue::write(&self.left)),
+            ("right", FieldValue::write(&self.right)),
+            ("hit", FieldValue::write(&self.hit)),
+        ]
+    }
+    fn schema() -> noir_core::fields::Schema {
+        let d = Self::default();
+        vec![
+            ("thing", FieldValue::data(&d.thing)),
+            ("count", FieldValue::data(&d.count)),
+            ("started", FieldValue::data(&d.started)),
+            ("ended", FieldValue::data(&d.ended)),
+            ("below", FieldValue::data(&d.below)),
+            ("above", FieldValue::data(&d.above)),
+            ("left", FieldValue::data(&d.left)),
+            ("right", FieldValue::data(&d.right)),
+            ("hit", FieldValue::data(&d.hit)),
+        ]
+    }
+    noir_core::typed_fields!(Self::default(); thing, count, started, ended, below, above, left, right, hit);
 }
 
 /// How straight a contact has to push for its side to count: 45 degrees.
@@ -91,6 +172,9 @@ pub fn touches(world: &mut World) {
         }
         return;
     }
+    // Taken away, so that none is left over in a pause.
+    let hits = world.remove_resource::<crate::hits::Hits>();
+    let hits = hits.unwrap_or_default();
     for e in all {
         let changes = world.resource::<Contacts>().map_or(&[][..], |c| &c.0);
         let mine = |c: &&crate::Contact| c.a == e || c.b == e;
@@ -127,6 +211,7 @@ pub fn touches(world: &mut World) {
         let fresh = changes.iter().filter(mine).filter(|c| c.started).map(other);
         let fresh = fresh.filter(|o| things.binary_search(o).is_ok()).min();
         now.started = fresh.is_some();
+        now.hit = hits.of(e);
         let was = world.get::<Touches>(e).and_then(|t| t.thing);
         let was = was.filter(|o| things.binary_search(o).is_ok());
         now.thing = fresh.or(was).or(things.first().copied());
