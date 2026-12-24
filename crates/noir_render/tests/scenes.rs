@@ -822,3 +822,30 @@ fn the_sun_has_a_color_and_a_mesh_can_shine_by_itself() {
         [0xc0, 0x80, 0x40]
     ));
 }
+
+#[test]
+fn a_cut_out_part_casts_the_shadow_of_what_is_left() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    // A disc cut out of a square, over a floor. Each light has the middle of its shadow, and a
+    // place that only a corner of the square would cover.
+    let sun = "[sun]\nSun x=0.3 y=-1 z=0.6 ambient=0.2\n";
+    let lamp = "[sun]\nSun intensity=0\n\
+                [lamp]\nTransform x=-1 y=5 z=-2\nLight range=20 shadows=true intensity=4\n";
+    for (light, middle, corner) in [
+        (sun, (338, 187), (287, 213)),
+        (lamp, (340, 185), (262, 225)),
+    ] {
+        let s = draw(
+            &mut o,
+            &format!(
+                "noir-scene 1\n[camera]\nCamera3d y=6 z=9\n{light}\
+                 [floor]\nTransform scale=14\nMesh shape=plane color=#c0c0c0\n\
+                 [disc]\nTransform y=2 z=-1 pitch=-90 scale=4\nMesh file=mask.gltf\n"
+            ),
+        );
+        let (dark, lit) = (s.at(middle.0, middle.1), s.at(corner.0, corner.1));
+        assert!(dark[0] + 40 < lit[0], "{light}: {dark:?} {lit:?}");
+    }
+}

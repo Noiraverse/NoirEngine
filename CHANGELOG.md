@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.286
+
+- Cut-out parts of a model, such as leaves and fences, cast a shadow with the same holes. It was the shadow of their whole shape before.
+
 ## v0.0.285
 
 - New sample game: `examples/lantern`, a dark cellar with a menu, two levels, ghosts, lamps with shadows and a saved best. It was written from the docs alone, and what got in the way is fixed here.

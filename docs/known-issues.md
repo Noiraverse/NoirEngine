@@ -10,7 +10,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## 3D drawing
 
-- See-through meshes that cross or surround each other can blend in the wrong order, and cut-out textures cast the shadow of their whole shape.
+- See-through meshes that cross or surround each other can blend in the wrong order.
 
 ## Physics and replays
 

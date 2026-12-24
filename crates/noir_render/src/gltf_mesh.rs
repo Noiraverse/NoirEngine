@@ -181,6 +181,8 @@ pub(crate) struct Look {
     pub(crate) double_sided: bool,
     /// See-through, so drawn after everything solid.
     pub(crate) blend: bool,
+    /// Has holes where its alpha is low, so its shadow has them too.
+    pub(crate) cut: bool,
 }
 
 impl Look {
@@ -589,6 +591,7 @@ pub(crate) fn parse(bytes: &[u8], dir: &Path) -> Result<Model, String> {
                 },
                 gltf::material::AlphaMode::Blend => 0.0,
             };
+            look.cut = cutoff > 0.0;
             let joints: Vec<[u32; 4]> = match reader.read_joints(0).filter(|_| skinned) {
                 Some(j) => {
                     let first = first_joint as u32;

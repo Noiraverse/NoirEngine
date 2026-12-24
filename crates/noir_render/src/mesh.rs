@@ -536,7 +536,8 @@ pub(crate) struct MeshPass {
     /// Mesh pipelines, each made when a frame first needs it.
     pipelines: HashMap<Kind, wgpu::RenderPipeline>,
     /// Plain and skinned.
-    shadow_pipeline: [wgpu::RenderPipeline; 2],
+    /// Plain and skinned, then the same for parts with holes.
+    shadow_pipeline: [wgpu::RenderPipeline; 4],
     /// For the plain target, and for the HDR one once a scene asks for post effects.
     sky_pipeline: [Option<wgpu::RenderPipeline>; 2],
     format: wgpu::TextureFormat,
@@ -634,45 +635,6 @@ impl MeshPass {
                 concat!(include_str!("transform.wgsl"), include_str!("shadow.wgsl")).into(),
             ),
         });
-        let shadow_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("shadow"),
-                bind_group_layouts: &[Some(&shadow_layout), Some(&joint_layout)],
-                immediate_size: 0,
-            });
-        let shadow_pipeline = [false, true].map(|skinned| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("shadow"),
-                layout: Some(&shadow_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shadow_shader,
-                    entry_point: Some(if skinned {
-                        "vs_shadow_skinned"
-                    } else {
-                        "vs_shadow"
-                    }),
-                    compilation_options: Default::default(),
-                    buffers: &vertex_layouts(skinned),
-                },
-                // Both faces cast, so planes and open models shadow from either side.
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: wgpu::DepthBiasState {
-                        constant: 2,
-                        slope_scale: 2.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: Default::default(),
-                fragment: None,
-                multiview_mask: None,
-                cache: None,
-            })
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mesh globals"),
             entries: &[
@@ -755,6 +717,56 @@ impl MeshPass {
             ],
         });
         let white = texture_view(device, queue, &(1, 1, vec![255; 4]), false);
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow"),
+                bind_group_layouts: &[
+                    Some(&shadow_layout),
+                    Some(&joint_layout),
+                    Some(&material_layout),
+                ],
+                immediate_size: 0,
+            });
+        let kinds = [(false, false), (true, false), (false, true), (true, true)];
+        let shadow_pipeline = kinds.map(|(skinned, cut)| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shadow"),
+                layout: Some(&shadow_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shadow_shader,
+                    entry_point: Some(match (skinned, cut) {
+                        (false, false) => "vs_shadow",
+                        (true, false) => "vs_shadow_skinned",
+                        (false, true) => "vs_cut",
+                        (true, true) => "vs_cut_skinned",
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: &vertex_layouts(skinned),
+                },
+                // Both faces cast, so planes and open models shadow from either side.
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: 2,
+                        slope_scale: 2.0,
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: Default::default(),
+                fragment: cut.then(|| wgpu::FragmentState {
+                    module: &shadow_shader,
+                    entry_point: Some("fs_cut"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
         let plain = material_group(device, &material_layout, [&white; 5], &Look::default());
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
@@ -1277,12 +1289,25 @@ impl MeshPass {
             });
             pass.set_bind_group(0, group, &[]);
             pass.set_bind_group(1, &self.joint_group, &[]);
+            pass.set_bind_group(2, &self.plain, &[]);
             pass.set_vertex_buffer(1, self.instances.slice(..));
             for (mesh, instances) in draws {
                 if let Some(m) = models.get(*mesh).copied().flatten() {
-                    pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
+                    let skinned = usize::from(m.skin.is_some());
                     m.bind(&mut pass);
-                    pass.draw_indexed(0..m.count, 0, instances.clone());
+                    if !m.parts.iter().any(|p| p.look.cut) {
+                        pass.set_pipeline(&self.shadow_pipeline[skinned]);
+                        pass.draw_indexed(0..m.count, 0, instances.clone());
+                        continue;
+                    }
+                    for p in &m.parts {
+                        let cut = usize::from(p.look.cut);
+                        pass.set_pipeline(&self.shadow_pipeline[skinned + 2 * cut]);
+                        if p.look.cut {
+                            pass.set_bind_group(2, p.material.as_ref().unwrap_or(&self.plain), &[]);
+                        }
+                        pass.draw_indexed(p.indices.clone(), 0, instances.clone());
+                    }
                 }
             }
         }
@@ -1884,6 +1909,7 @@ fn upload(
                 != Look {
                     double_sided: p.look.double_sided,
                     blend: p.look.blend,
+                    cut: p.look.cut,
                     ..Look::default()
                 })
             .then(|| {
