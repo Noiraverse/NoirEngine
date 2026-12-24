@@ -1,21 +1,23 @@
 # Third-party notices
 
-NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own license. All of them allow use in open-source and commercial games. When you ship a NoirEngine binary, include the license texts of these crates with it.
+NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own license. All of them allow use in open-source and commercial games. Their license texts are in `THIRD-PARTY-LICENSES.txt`. `noir licenses` prints them, and `noir export` puts them beside each game as `engine-licenses.txt`. Keep that file with the game.
 
 ## Direct dependencies
 
 | Crate | Version | License | Used for |
 |---|---|---|---|
+| basisu | 0.1.1 | Apache-2.0 | Reading KTX2 textures in glTF models |
 | bincode | 1.3.3 | MIT | Saving the physics state in save games |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | Casting sprite data to GPU bytes |
 | cpal | 0.18.2 | Apache-2.0 | Sound output (WASAPI, CoreAudio, ALSA and others) |
+| draco-core | 2.7.0 | Apache-2.0 | Unpacking glTF models packed with Draco |
 | fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | Reading and rasterizing TrueType and OpenType fonts |
 | gilrs | 0.11.2 | Apache-2.0/MIT | Gamepad buttons and sticks |
 | glam | 0.34.3 | MIT OR Apache-2.0 | Vector and matrix math for 3D |
 | gltf | 1.4.1 | MIT OR Apache-2.0 | Reading glTF 3D models |
 | hound | 3.5.1 | Apache-2.0 | Reading WAV files |
 | lewton | 0.10.2 | MIT OR Apache-2.0 | Reading Ogg Vorbis files |
-| noira | 0.0.37 | Apache-2.0 | Running game rules written in Noira |
+| meshopt-pure | 1.3.0 | MIT | Unpacking glTF models packed with meshoptimizer |
 | png | 0.18.1 | MIT OR Apache-2.0 | Reading images and writing screenshots |
 | pollster | 1.0.3 | MIT OR Apache-2.0 | Waiting on GPU setup without an async runtime |
 | rapier2d | 0.36.1 | Apache-2.0 | 2D physics, with its enhanced-determinism feature |
@@ -41,7 +43,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 
 ## Every crate in the build
 
-This list covers all platforms, so a Windows build uses only part of it. To regenerate it after a dependency change, run `cargo metadata --format-version 1` and list each non-workspace package with its `license` field.
+This list covers all platforms, so a Windows build uses only part of it. To regenerate it after a dependency change, run `python3 tools/licenses.py`.
 
 | Crate | Version | License |
 |---|---|---|
@@ -61,17 +63,20 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ash | 0.38.0+1.3.281 | MIT OR Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |
+| basisu | 0.1.1 | Apache-2.0 |
 | bincode | 1.3.3 | MIT |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | bit-vec | 0.10.2 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 |
 | block2 | 0.5.1 | MIT |
 | block2 | 0.6.2 | MIT |
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
 | byteorder | 1.5.1 | Unlicense OR MIT |
+| byteorder-lite | 0.1.0 | Unlicense OR MIT |
 | calloop | 0.13.0 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | cc | 1.15.0 | MIT OR Apache-2.0 |
@@ -86,11 +91,14 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | core_maths | 0.1.1 | MIT |
 | coreaudio-rs | 0.14.2 | MIT/Apache-2.0 |
 | cpal | 0.18.2 | Apache-2.0 |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
+| digest | 0.10.7 | MIT OR Apache-2.0 |
 | dispatch | 0.2.0 | MIT |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
 | dlib | 0.5.3 | MIT |
@@ -98,6 +106,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |
 | downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
+| draco-core | 2.7.0 | Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | ena | 0.14.4 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
@@ -116,6 +125,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
+| generic-array | 0.14.7 | MIT |
 | gethostname | 1.1.0 | Apache-2.0 |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | gilrs | 0.11.2 | Apache-2.0/MIT |
@@ -141,6 +151,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | heapless | 0.8.0 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hound | 3.5.1 | Apache-2.0 |
+| image-webp | 0.2.5 | MIT OR Apache-2.0 |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT |
 | inflections | 1.1.1 | MIT |
 | inotify | 0.11.5 | ISC |
@@ -173,6 +184,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | matrixmultiply | 0.3.11 | MIT/Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
+| meshopt-pure | 1.3.0 | MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | naga | 31.0.1 | MIT OR Apache-2.0 |
@@ -183,7 +195,6 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | nix | 0.31.4 | MIT |
-| noira | 0.0.37 | Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
 | num-derive | 0.4.2 | MIT OR Apache-2.0 |
@@ -248,6 +259,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | profiling | 1.0.18 | MIT OR Apache-2.0 |
 | profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 |
+| quick-error | 2.0.1 | MIT/Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -268,6 +280,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| ruzstd | 0.9.1 | MIT |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | sctk-adwaita | 0.10.1 | MIT |
@@ -277,6 +290,7 @@ This list covers all platforms, so a Windows build uses only part of it. To rege
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | simba | 0.10.2 | Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.294
+
+- `noir export` puts the licenses of the libraries inside a game beside it, as `engine-licenses.txt`, and `noir licenses` prints them. Keep the file when you give a game to others.
+
 ## v0.0.293
 
 - A fuller sample game, examples/slimes: a 3D keep in three levels with slimes that find their way to you, animated models, gates, a menu and a saved best time.

@@ -380,6 +380,44 @@ fn bytes_of(corners: &[[f32; 3]]) -> Vec<u8> {
     numbers.flat_map(|n| n.to_le_bytes()).collect()
 }
 
+/// Reads `good` 3,000 times with something wrong in it each time: other bytes, absurd numbers, an
+/// early end or parts twice. It may load or say why not, but never panic, hang or take the memory.
+fn damaged(good: &[u8], file: &Path, model: &Path) {
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut random = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % below.max(1) as u64) as usize
+    };
+    let mut slowest = std::time::Duration::ZERO;
+    for _ in 0..3000 {
+        let mut bad = good.to_vec();
+        for _ in 0..1 + random(4) {
+            let at = random(bad.len());
+            match random(5) {
+                0 => bad[at] = random(256) as u8,
+                1 => bad[at] ^= 1 << random(8),
+                2 => {
+                    let absurd = [u32::MAX, 1 << 31, 0, 1 << 30][random(4)].to_le_bytes();
+                    let end = (at + 4).min(bad.len());
+                    bad[at..end].copy_from_slice(&absurd[..end - at]);
+                }
+                3 => bad.truncate(at.max(1)),
+                _ => {
+                    let again = bad[at..].to_vec();
+                    bad.extend(again);
+                }
+            }
+        }
+        std::fs::write(file, bad).unwrap();
+        let start = std::time::Instant::now();
+        let _ = model_summary(model);
+        slowest = slowest.max(start.elapsed());
+    }
+    assert!(slowest.as_secs() < 5, "{slowest:?}");
+}
+
 /// A model whose only buffer is `bytes`, in which there are only packed things.
 fn packed(f: &Folder, bytes: &[u8], extension: &str, parts: &str) -> Result<usize, String> {
     std::fs::write(f.0.join("packed.bin"), bytes).unwrap();
@@ -426,6 +464,8 @@ fn meshes_packed_by_draco_are_read() {
         let e = load(&good, &parts.replacen(from, to, 1)).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
     }
+    load(&good, parts).unwrap();
+    damaged(&good, &f.0.join("packed.bin"), &f.0.join("packed.gltf"));
 }
 
 #[test]
@@ -476,6 +516,34 @@ fn parts_packed_by_meshoptimizer_are_read() {
         let e = read.err().unwrap_or_default();
         assert!(e.contains(says), "{says}: {e}");
     }
+    let sizes = [
+        "0",
+        "1",
+        "255",
+        "65537",
+        "4294967296",
+        "18446744073709551615",
+        "-1",
+        "1e300",
+    ];
+    for key in ["count", "byteStride", "byteOffset", "byteLength", "buffer"] {
+        for size in sizes {
+            for (i, _) in parts.match_indices(&format!("\"{key}\":")) {
+                let from = i + key.len() + 3;
+                let old = parts[from..].find([',', '}']).unwrap();
+                let absurd = format!("{}{size}{}", &parts[..from], &parts[from + old..]);
+                let read = std::panic::catch_unwind(|| load(&bytes, &absurd));
+                // What loads may have other bounds, which `packed` doesn't accept.
+                let said = read.err().and_then(|e| e.downcast::<String>().ok());
+                assert!(
+                    said.is_none_or(|e| e.contains("left == right")),
+                    "{key} {size}"
+                );
+            }
+        }
+    }
+    load(&bytes, &parts).unwrap();
+    damaged(&bytes, &f.0.join("packed.bin"), &f.0.join("packed.gltf"));
 }
 
 /// A red square of 4 by 4 pixels, as Basis Universal packs one color (UASTC).
@@ -543,6 +611,7 @@ fn ktx2_textures_are_drawn_and_one_that_is_damaged_is_named() {
             "{says}: {unread:?}"
         );
     }
+    damaged(&good, &f.0.join("red.ktx2"), &file);
     std::fs::remove_file(f.0.join("red.ktx2")).unwrap();
     let unread = model_summary(&file).unwrap().unread;
     assert!(unread[0].contains("`red.ktx2`: "), "{unread:?}");

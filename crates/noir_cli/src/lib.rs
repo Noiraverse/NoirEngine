@@ -71,6 +71,7 @@ Usage: noir run [--headless] [--scene FILE] [options]
        noir fix [GAME]
        noir export GAME [--web | --android] [--out DIR]
        noir projects
+       noir licenses
        noir mcp
        noir exam [--only PREFIX]
 
@@ -91,6 +92,9 @@ Commands:
   projects
          Open a window with your games, to make, import, run and remove them
          (Windows only so far)
+  licenses
+         Print the licenses of the libraries that NoirEngine and exported games
+         contain. An export has them in engine-licenses.txt
   mcp    Serve MCP over stdio so an AI agent can launch and drive games
   exam   Score the engine against a fixed list of checks (see noir exam --help)
 
@@ -449,6 +453,11 @@ fn main_with(args: Vec<String>) -> ExitCode {
         Some("check") => return check_game(&args[1..]),
         Some("test") => return test_game(&args[1..]),
         Some("fix") => return fix_game(&args[1..]),
+        Some("licenses") => {
+            // Whoever reads it may close the pipe early, as `head` does.
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), LICENSES.as_bytes());
+            return ExitCode::SUCCESS;
+        }
         _ => {}
     }
     if let [a] = &args[..]
@@ -1512,6 +1521,8 @@ fn export_game(args: &[String]) -> ExitCode {
                 fs::write(out.join(noir_rules::PACKED), rules)?;
                 files.push(noir_rules::PACKED.into());
             }
+            fs::write(out.join(LICENSES_FILE), LICENSES)?;
+            files.push(LICENSES_FILE.into());
             let list: String = files.iter().map(|f| format!("{}\n", f.display())).collect();
             fs::write(out.join(EXPORT_LIST), list)
         });
@@ -1828,6 +1839,7 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
         fs::copy(built.join(format!("release/apk/{name}.apk")), &apk).map_err(io)?;
         apk
     };
+    fs::write(out.join(LICENSES_FILE), LICENSES).map_err(io)?;
     Ok(exported_player(platform, out, &file, start))
 }
 
@@ -1841,6 +1853,10 @@ fn exported_player(
         "dir": out.display().to_string(), "file": file.display().to_string(),
         "bytes": dir_size(out), "secs": start.elapsed().as_secs_f64()})
 }
+
+/// The license texts of the crates that this program and exported games are built from.
+const LICENSES: &str = include_str!("../../../THIRD-PARTY-LICENSES.txt");
+const LICENSES_FILE: &str = "engine-licenses.txt";
 
 /// The SHA-256 of the ready-made player for web pages in the same release as
 /// this `noir`. `tools/web_player.py` makes it. A `noir` that isn't from a
@@ -1901,6 +1917,7 @@ fn export_packed_web(game: &Path, out: &Path, sha: &str) -> Result<(), String> {
             }
         }
         fs::copy(game.join("main.scene"), out.join("main.scene"))?;
+        fs::write(out.join(LICENSES_FILE), LICENSES)?;
         fs::write(out.join(noir_rules::PACKED), &rules)?;
         fs::write(out.join(noir_rules::FILES), &files)
     };
@@ -2458,6 +2475,46 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_crate_is_in_the_notices() {
+        let lock = include_str!("../../../Cargo.lock").replace("\r\n", "\n");
+        let notices = include_str!("../../../THIRD-PARTY-NOTICES.md");
+        let (direct, rest) = notices.split_once("## Not in the build").unwrap();
+        let (_, every) = rest.split_once("## Every crate in the build").unwrap();
+        let named = |text: &str, key: &str| {
+            let line = text.lines().find(|l| l.starts_with(key))?;
+            Some(line.split('"').nth(1)?.to_string())
+        };
+        let mut count = 0;
+        for package in lock
+            .split("[[package]]")
+            .filter(|p| p.contains("source = "))
+        {
+            let (name, version) = (named(package, "name"), named(package, "version"));
+            let row = format!("| {} | {} |", name.unwrap(), version.unwrap());
+            assert!(
+                every.contains(&row),
+                "{row} is missing. Run `python3 tools/licenses.py`."
+            );
+            count += 1;
+        }
+        assert!(count > 100, "{count}");
+        for row in direct.lines().filter(|l| l.contains(" | ")).skip(1) {
+            let mut cells = row.split(" | ");
+            let start = format!("{} | {} |", cells.next().unwrap(), cells.next().unwrap());
+            assert!(every.contains(&start), "{start} isn't in the build");
+        }
+        for needed in [
+            "draco-core 2",
+            "meshopt-pure 1",
+            "basisu 0",
+            "rapier2d 0",
+            "wgpu 31",
+        ] {
+            assert!(LICENSES.contains(needed), "{needed}");
+        }
+    }
 
     #[test]
     fn export_copies_subfolders_and_sums_sizes() {

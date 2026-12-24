@@ -241,4 +241,4 @@ A failing item names the feature it's missing, so the scorecard is also the to-d
 - `examples/`: small scenes, one or more per feature, and the eleven sample games in Noira (see above).
 - `scripts/gates.sh`: the checks every commit passes, in order: formatting, clippy, tests, the web build, the full exam and the seed-42 hash. Run it with `bash scripts/gates.sh`.
 
-Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`.
+Third-party crates and their licenses are listed in `THIRD-PARTY-NOTICES.md`, and `noir licenses` prints the texts. `noir export` puts them beside the game as `engine-licenses.txt`. Keep that file when you give the game to others.
