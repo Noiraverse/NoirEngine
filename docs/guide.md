@@ -130,7 +130,7 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 |---|---|
 | `{"cmd":"press","key":"Space"}` | Taps a key through the scene's `bind` lines, the same as in the window: down this frame, up the next. Keys use the names in [api-input.md](api-input.md#bindings-and-actions), such as `A`, `7`, `Space`, `Left`, `Escape` or `PadA`. `{"action":"jump"}` taps an action instead, and `{"button":"play"}` presses the menu button with the id `play`. In the built-in sample, R, S and D reverse, spawn and despawn. `hold` and `release` do one half each. |
 | `{"cmd":"spawn"}`, `{"cmd":"despawn"}` | Queues that action |
-| `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. |
+| `{"cmd":"step","frames":N}` | Runs N frames. The game must be paused, and headless controlled games always are. Add `"watch":["ball","paddle"]` to get those entities' position and velocity in the reply, so a bot needs one request per frame. `"hero.Transform"` or `"score.Counter"` in that list gives all fields of a component, built-in or the game's own. What isn't there is `null`. |
 | `{"cmd":"pause"}`, `{"cmd":"resume"}` | Pauses or resumes a window's real-time clock |
 | `{"cmd":"touch","phase":"start","x":590,"y":310}` | A finger comes down (`start`), slides (`move`) or lifts (`end`), in pixels of a 640x360 screenshot ([touch](api-input.md#touch)) |
 | `{"cmd":"profile"}` | Average and longest time of each system, slowest first. The first call starts the timing |
@@ -139,6 +139,8 @@ Send one JSON object per line and get one JSON reply per line. Every reply has `
 | `{"cmd":"screenshot","path":"a.png"}` | Saves a 640x360 PNG in the game's own `noir-shots-<process id>` folder in the system temp folder and returns its full path and pixel hash. The name must stay inside that folder. `"debug":true` draws the [debug view](#the-debug-view) over it |
 | `{"cmd":"result"}` | Checkpoints and the inputs sent so far |
 | `{"cmd":"quit"}` | Ends the game, which writes its result file and recording |
+
+The channel can't change a component, because a recording holds inputs only and would then play differently. To try other values, change the scene file: it reloads while the game runs in a window.
 
 Inputs land on the frame named in the reply and are recorded with `--record`, so a driven session replays headless with the same hashes. Without `--headless`, the same channel drives a real window.
 

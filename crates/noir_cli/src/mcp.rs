@@ -441,7 +441,13 @@ fn tools() -> Vec<Value> {
             "noir_step",
             "Run N fixed 60 Hz frames (default 1). The game must be paused; headless games always are.",
             &json!({
-                "type": "object", "properties": { "frames": { "type": "integer", "minimum": 0 } }
+                "type": "object", "properties": {
+                    "frames": { "type": "integer", "minimum": 0 },
+                    "watch": {
+                        "type": "array", "items": { "type": "string" },
+                        "description": "What the reply shows after the last frame: `ball` for a thing's position and velocity in 2D, `ball.Transform` for all fields of a component."
+                    }
+                }
             }),
         ),
         tool("noir_pause", "Pause a windowed game.", &none),

@@ -69,6 +69,28 @@ pub fn registry_of(world: &World) -> Registry {
     r
 }
 
+/// A component's fields as a scene file writes them, with numbers and booleans as JSON ones.
+fn fields_json(
+    reg: &Registry,
+    world: &World,
+    e: noir_core::Entity,
+    component: &str,
+) -> Option<serde_json::Map<String, Value>> {
+    let fields = reg.fields(world, e, component)?;
+    let value = |v: String| match (v.parse::<f64>(), v.as_str()) {
+        (Ok(f), _) if f.is_finite() => json!(f),
+        (_, "true") => json!(true),
+        (_, "false") => json!(false),
+        _ => json!(v),
+    };
+    Some(
+        fields
+            .into_iter()
+            .map(|(k, v)| (k.into(), value(v)))
+            .collect(),
+    )
+}
+
 /// Reads a scene file. A directory means its `main.scene`.
 /// Every control-channel `cmd`, as `handle` matches them.
 pub const CONTROL_COMMANDS: &[&str] = &[
@@ -1645,6 +1667,26 @@ impl<'a> Game<'a> {
                         .as_u64()
                         .ok_or("`frames` must be a non-negative integer.")?,
                 };
+                // `ball` for its position and velocity, or `ball.Text` for a component's fields.
+                // A mistake is found before the game moves on.
+                let watch: Vec<&str> = match &req["watch"] {
+                    Value::Null => Vec::new(),
+                    v => v
+                        .as_array()
+                        .and_then(|ids| ids.iter().map(Value::as_str).collect())
+                        .ok_or(
+                            "`watch` must be a list of ids, such as [\"ball\", \"score.Text\"].",
+                        )?,
+                };
+                let reg = registry_of(&self.world);
+                for (_, component) in watch.iter().filter_map(|w| w.split_once('.')) {
+                    if !reg.names().contains(&component) {
+                        return Err(format!(
+                            "`watch` names `{component}`, but there is no such component. There are: {}.",
+                            reg.names().join(", ")
+                        ));
+                    }
+                }
                 for _ in 0..n {
                     if self.done() {
                         break;
@@ -1652,11 +1694,15 @@ impl<'a> Game<'a> {
                     self.step();
                 }
                 let mut v = self.status()?;
-                // `watch`: named entities' position and velocity, so a bot
-                // needs one request per step.
-                if let Some(ids) = req["watch"].as_array() {
+                if !req["watch"].is_null() {
                     let mut seen = serde_json::Map::new();
-                    for id in ids.iter().filter_map(Value::as_str) {
+                    for id in watch {
+                        if let Some((thing, component)) = id.split_once('.') {
+                            let fields = noir_core::scene::find(&self.world, thing)
+                                .and_then(|e| fields_json(&reg, &self.world, e, component));
+                            seen.insert(id.into(), fields.map_or(Value::Null, Value::Object));
+                            continue;
+                        }
                         let e = noir_core::scene::find(&self.world, id);
                         let p = e.and_then(|e| self.world.get::<Position>(e));
                         let vel = e.and_then(|e| self.world.get::<Velocity>(e));
@@ -1706,7 +1752,6 @@ impl<'a> Game<'a> {
                     .ok_or_else(|| {
                         format!("`query` needs `component`, one of: {}.", names.join(", "))
                     })?;
-                // Fields as a scene file writes them, with numbers and booleans as JSON ones.
                 let entities: Vec<Value> = self
                     .world
                     .entities()
@@ -1717,15 +1762,7 @@ impl<'a> Game<'a> {
                         if let Some(noir_core::components::Name(id)) = self.world.get(e) {
                             o.insert("id".into(), json!(id));
                         }
-                        for (k, v) in reg.fields(&self.world, e, name)? {
-                            let value = match (v.parse::<f64>(), v.as_str()) {
-                                (Ok(f), _) if f.is_finite() => json!(f),
-                                (_, "true") => json!(true),
-                                (_, "false") => json!(false),
-                                _ => json!(v),
-                            };
-                            o.insert(k.into(), value);
-                        }
+                        o.extend(fields_json(&reg, &self.world, e, name)?);
                         Some(Value::Object(o))
                     })
                     .collect();
@@ -2137,6 +2174,20 @@ mod tests {
         assert!(r["entities"][0]["x"].is_f64(), "{r}");
         let r = g.handle(r#"{"cmd":"query","component":"Mass"}"#);
         assert!(r["error"].as_str().unwrap().contains("Sprite"), "{r}");
+        // The same fields come back from a step.
+        let r =
+            g.handle(r#"{"cmd":"step","watch":["banner.Text","banner.Body","banner","no.Text"]}"#);
+        assert_eq!(r["watch"]["banner.Text"]["text"], "GAME OVER", "{r}");
+        for none in ["banner.Body", "banner", "no.Text"] {
+            assert!(r["watch"][none].is_null(), "{none}: {r}");
+        }
+        // A mistake in the list is named before the game moves.
+        let before = g.handle(r#"{"cmd":"state"}"#)["frame"].clone();
+        for bad in [r#"["banner.Txt"]"#, r#""banner""#, "[1]"] {
+            let r = g.handle(&format!(r#"{{"cmd":"step","watch":{bad}}}"#));
+            assert!(r["error"].as_str().unwrap().contains("watch"), "{r}");
+        }
+        assert_eq!(g.handle(r#"{"cmd":"state"}"#)["frame"], before);
     }
 
     #[test]

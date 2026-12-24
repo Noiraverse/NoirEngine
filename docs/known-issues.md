@@ -20,7 +20,6 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 ## Games and scripting
 
 - Some example games are thin: Ring and Drift are easy to win, Crossing's home row has no slots to fill, Runner has no finish line, and Loop has no rivals or timer.
-- The control channel can read any component with `query` but can't change values, and `step`'s `watch` returns only position and velocity.
 
 ## Not built yet
 
