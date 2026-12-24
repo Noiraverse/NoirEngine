@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.323
+
+- `noir export` refuses a folder where it would lose files, before it touches anything: the game's own folder, one around it, one inside it other than `dist`, `build` and `target`, and another game's. It looks through links and `..` first. An export into the game's own folder deleted `main.scene`, and one into a folder inside it copied itself over and over.
+
 ## v0.0.322
 
 - `int(...)` takes every number in rules. 0 divided by 0 ended the game without a word, and stops it with a message now. A number that is too large, such as 1 divided by 0, becomes the largest one that fits.

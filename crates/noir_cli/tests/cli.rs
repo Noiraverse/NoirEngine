@@ -837,3 +837,103 @@ fn links_in_the_docs_lead_somewhere() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Every file under `dir` with what is in it. Links are listed and not followed.
+fn everything(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap() {
+        let path = e.unwrap().path();
+        let kind = fs::symlink_metadata(&path).unwrap().file_type();
+        if kind.is_dir() {
+            out.push((path.clone(), Vec::new()));
+            out.extend(everything(&path));
+        } else if kind.is_file() {
+            out.push((path.clone(), fs::read(&path).unwrap()));
+        } else {
+            out.push((path, Vec::new()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// An export that would go over the game, or into what it copies, touches nothing.
+#[test]
+fn an_export_never_goes_over_the_game() {
+    let dir = temp_dir("export-over");
+    let write = |file: &str, text: &str| {
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    for game in ["all/game", "other"] {
+        write(
+            &format!("{game}/main.scene"),
+            "noir-scene 1\n[a]\nPosition\n",
+        );
+        write(&format!("{game}/main.na"), "on tick\n  a.x += 1\n");
+        write(&format!("{game}/saved.txt"), "noir-saved 1\n");
+        write(&format!("{game}/bindings.txt"), "bind jump K\n");
+        write(
+            &format!("{game}/levels/1.scene"),
+            "noir-scene 1\n[b]\nPosition\n",
+        );
+    }
+    let mut places = vec![
+        "all/game",
+        "all/game/.",
+        "all/game/levels/..",
+        "all/game/new/..",
+        "all/../all/game",
+        "all/game/release",
+        "all/game/levels/new/deep",
+        "all/game/levels",
+        "all/game/src",
+        "all",
+        "other",
+    ];
+    #[cfg(unix)]
+    {
+        let link = |to: &str, from: &str| {
+            std::os::unix::fs::symlink(dir.join(to), dir.join(from)).unwrap();
+        };
+        fs::create_dir_all(dir.join("shared/inner")).unwrap();
+        write("shared/a.txt", "a");
+        link("all/game", "to-game");
+        link("all/game/levels", "to-levels");
+        link("all/game", "all/game/dist");
+        link("shared", "all/game/pictures");
+        fs::create_dir_all(dir.join("linked")).unwrap();
+        link("all/game/levels", "linked/levels");
+        places.extend([
+            "linked",
+            "to-game",
+            "to-game/release",
+            "to-levels/new",
+            "all/game/dist",
+            "all/game/dist/release",
+            "shared",
+            "shared/inner/new",
+        ]);
+    }
+    let before = everything(&dir);
+    for place in places {
+        for platform in [None, Some("--web")] {
+            let mut args = vec!["export", "all/game", "--out", place];
+            args.extend(platform);
+            let out = noir(&dir, &args);
+            let said = String::from_utf8_lossy(&out.stderr);
+            let after = everything(&dir);
+            assert!(before == after, "`{place}` changed something: {said}");
+            assert_eq!(out.status.code(), Some(2), "{place}: {said}");
+            assert!(
+                said.contains("Pick a folder outside the game"),
+                "{place}: {said}"
+            );
+        }
+    }
+    // From inside the game, too.
+    let out = noir(&dir.join("all/game"), &["export", ".", "--out", "."]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(before == everything(&dir));
+}

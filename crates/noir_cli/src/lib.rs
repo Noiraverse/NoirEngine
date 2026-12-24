@@ -1457,6 +1457,10 @@ fn export_game(args: &[String]) -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
+    if let Err(e) = check_export_folder(&game, &out) {
+        eprintln!("error: {e} Nothing was changed.");
+        return ExitCode::from(2);
+    }
     if platform != "desktop" {
         return match export_player(&game, &out, platform) {
             Ok(json) => {
@@ -1561,6 +1565,111 @@ fn export_game(args: &[String]) -> ExitCode {
             "bytes": bytes, "secs": start.elapsed().as_secs_f64()})
     );
     ExitCode::SUCCESS
+}
+
+/// Where `path` really is, with every link followed, also when its end isn't there yet.
+fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    use std::path::Component;
+    let path = std::path::absolute(path)?;
+    if let Ok(real) = path.canonicalize() {
+        return Ok(real);
+    }
+    let mut parts = path.components();
+    let last = parts.next_back();
+    let before = real_path(parts.as_path())?;
+    Ok(match last {
+        Some(Component::Normal(name)) => before.join(name),
+        Some(Component::ParentDir) => before.parent().unwrap_or(&before).into(),
+        _ => before,
+    })
+}
+
+/// Refuses an `out` where an export would go over the game that it copies, over another one, or
+/// into itself. It changes nothing.
+fn check_export_folder(game: &Path, out: &Path) -> Result<(), String> {
+    let unread = |p: &Path, e: std::io::Error| format!("cannot read `{}`: {e}.", p.display());
+    let real = real_path(out).map_err(|e| unread(out, e))?;
+    let home = game.canonicalize().map_err(|e| unread(game, e))?;
+    let refuse = |why: String| {
+        Err(format!(
+            "cannot export to `{}`: {why}. Pick a folder outside the game, or leave `--out` away and it goes into `dist` there.",
+            out.display()
+        ))
+    };
+    if real == home {
+        return refuse("that is the game's own folder, and its files would be lost".into());
+    }
+    if home.starts_with(&real) {
+        return refuse("the game itself is in there".into());
+    }
+    if noir_rules::find(&real).is_some() || real.join("Cargo.toml").is_file() {
+        return refuse("there is a game in it already, and its files would be lost".into());
+    }
+    if let Ok(inside) = real.strip_prefix(&home) {
+        let first = inside.components().next();
+        let first = first.map(|c| c.as_os_str().to_string_lossy().into_owned());
+        // Exports leave these out.
+        let spare = |n: &String| n.starts_with("dist") || n == "build" || n == "target";
+        if !first.as_ref().is_some_and(spare) {
+            return refuse("it is in the game's folder, so the export would copy itself".into());
+        }
+    }
+    // Writing through a link in the folder would reach the game as well.
+    let mut left = vec![real.clone()];
+    while let Some(dir) = left.pop().filter(|d| d.is_dir()) {
+        for e in fs::read_dir(&dir).map_err(|e| unread(&dir, e))? {
+            let e = e.map_err(|e| unread(&dir, e))?;
+            let kind = e.file_type().map_err(|err| unread(&e.path(), err))?;
+            if kind.is_dir() {
+                left.push(e.path());
+            } else if kind.is_symlink()
+                && let Ok(to) = e.path().canonicalize()
+                && to.starts_with(&home)
+                && !to.starts_with(&real)
+            {
+                let link = e.path();
+                let link = link.strip_prefix(&real).unwrap_or(&link).display();
+                return refuse(format!("`{link}` in there is a link into the game"));
+            }
+        }
+    }
+    // The game can have links to folders elsewhere, and those are copied too.
+    let mut left = vec![(home.clone(), vec![home.clone()])];
+    while let Some((dir, above)) = left.pop() {
+        for e in fs::read_dir(&dir).map_err(|e| unread(&dir, e))? {
+            let e = e.map_err(|e| unread(&dir, e))?;
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if (above.len() == 1 && not_shipped(&name)) || dev_file(&name) {
+                continue;
+            }
+            let from = e
+                .path()
+                .canonicalize()
+                .map_err(|err| unread(&e.path(), err))?;
+            let shown = e.path();
+            let shown = shown.strip_prefix(&home).unwrap_or(&shown).display();
+            if from.starts_with(&real) {
+                return refuse(format!("`{shown}` of the game is a link into it"));
+            }
+            if from.is_dir() {
+                if real.starts_with(&from) {
+                    return refuse(format!(
+                        "it is in `{shown}` of the game, so the export would copy itself"
+                    ));
+                }
+                if above.contains(&from) {
+                    return Err(format!(
+                        "`{shown}` in the game is a link to a folder that it is in itself, so a copy would never end. Remove the link."
+                    ));
+                }
+                let mut above = above.clone();
+                above.push(from.clone());
+                left.push((from, above));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The engine's source tree, where the web and Android players are built.
@@ -1811,6 +1920,7 @@ pub fn export_player(game: &Path, out: &Path, platform: &str) -> Result<serde_js
                 .arg(&wasm),
         )?;
         fs::copy(root.join("web/index.html"), out.join("index.html")).map_err(io)?;
+        let _ = fs::remove_file(out.join("main.scene"));
         fs::copy(&scene_file, out.join("main.scene")).map_err(io)?;
         out.join("index.html")
     } else {
@@ -1916,6 +2026,7 @@ fn export_packed_web(game: &Path, out: &Path, sha: &str) -> Result<(), String> {
                 fs::write(out.join("pkg").join(name), bytes)?;
             }
         }
+        let _ = fs::remove_file(out.join("main.scene"));
         fs::copy(game.join("main.scene"), out.join("main.scene"))?;
         fs::write(out.join(LICENSES_FILE), LICENSES)?;
         fs::write(out.join(noir_rules::PACKED), &rules)?;
@@ -2521,6 +2632,41 @@ mod tests {
         ] {
             assert!(LICENSES.contains(needed), "{needed}");
         }
+    }
+
+    #[test]
+    fn an_export_can_go_beside_the_game_or_into_dist() {
+        let dir = std::env::temp_dir().join(format!("noir-export-to-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let game = dir.join("game");
+        fs::create_dir_all(game.join("levels")).unwrap();
+        fs::create_dir_all(dir.join("old")).unwrap();
+        // An earlier export has the scene, and no rules or code.
+        for file in [
+            "game/main.scene",
+            "game/main.na",
+            "old/main.scene",
+            "old/.noir-export",
+        ] {
+            fs::write(dir.join(file), "").unwrap();
+        }
+        for out in [
+            "game/dist",
+            "game/dist-web",
+            "game/dist/a/b",
+            "game/build/x",
+            "old",
+            "new",
+            "game2",
+            "gam",
+            "a/b/../c",
+        ] {
+            assert_eq!(check_export_folder(&game, &dir.join(out)), Ok(()), "{out}");
+        }
+        for out in ["game", "game/", "game/disk", "game/levels/dist", ""] {
+            assert!(check_export_folder(&game, &dir.join(out)).is_err(), "{out}");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
