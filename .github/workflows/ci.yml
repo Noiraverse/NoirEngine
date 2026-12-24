@@ -30,6 +30,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The Vulkan loader 1.4.341 of Ubuntu can crash when one test names a buffer while another drops its device.
+  WGPU_DEBUG: 0
 
 jobs:
   test:

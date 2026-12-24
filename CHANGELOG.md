@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.330
+
+- The tests on GitHub no longer crash on Linux. Debug builds give names to what they put on the graphics card, and Ubuntu's Vulkan loader 1.4.341 can crash while a name is given and another test closes its device. Release builds give no names.
+
 ## v0.0.329
 
 - A web game says so when the browser has neither WebGL 2 nor WebGPU. The page stayed black.
