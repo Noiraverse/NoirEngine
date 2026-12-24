@@ -8,6 +8,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 - A scene or recording that starts with a byte order mark is refused. PowerShell 5 writes one with `-Encoding UTF8`. Save the file as UTF-8 without it.
 - A desktop export copies files of kinds it doesn't know, such as `password.key`, without a word. Look through the folder before you share it.
+- An export leaves out folders of the game whose names begin with `dist`, such as `distance`, without a word. It can also be told to write into one of them. Give such a folder another name.
 - `bindings.txt` keeps the keys of every action, so a new version of a game can't add a key to an action for players who changed one.
 - `noir new con` makes a folder with a name that Windows reserves. It has only been tried on Linux.
 - A folder of sounds that can't be read counts as one without sounds.
@@ -34,6 +35,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 - Each library of rules asks for a stack of 1 GiB on Linux. How much of it is really used hasn't been measured.
 - 20,000 huge rings drawn in one frame take seconds.
 - Some example games are thin: Ring and Drift are easy to win, Crossing's home row has no slots to fill, Runner has no finish line, and Loop has no rivals or timer.
+- In a web game, a key that comes up while the player is in another tab stays held until it is pressed again. A window on the desktop lets go of every key.
 
 ## Not built yet
 

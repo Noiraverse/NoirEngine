@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.327
+
+- The [known issues](docs/known-issues.md) have two more: folders of a game whose names begin with `dist`, and held keys in web games.
+
 ## v0.0.326
 
 - The [known issues](docs/known-issues.md) list what a review of v0.0.267 found and what is still open.
