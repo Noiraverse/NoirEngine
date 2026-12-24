@@ -326,6 +326,8 @@ pub const GLYPH_W: u32 = 5;
 pub const GLYPH_H: u32 = 7;
 /// Distance from one glyph to the next, gap included.
 pub const ADVANCE: u32 = 6;
+/// Distance from one line to the next. Accents fit in between.
+pub const LINE: u32 = 12;
 
 const UNKNOWN: [u8; 7] = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
 
@@ -407,13 +409,34 @@ pub fn glyph(c: char) -> [u8; 7] {
 
 /// Width and height of `text` in font pixels.
 pub fn measure(text: &str) -> (u32, u32) {
-    let n = text.chars().count() as u32;
-    (if n == 0 { 0 } else { n * ADVANCE - 1 }, GLYPH_H)
+    let (mut most, mut lines) = (0, 0);
+    for line in text.split('\n') {
+        most = most.max(line.chars().count() as u32);
+        lines += 1;
+    }
+    let wide = (most * ADVANCE).saturating_sub(1);
+    (wide, GLYPH_H + (lines - 1) * LINE)
+}
+
+/// Each line of `text` with the middle it gets around `center`, when lines are `step` apart.
+pub(crate) fn lines(
+    text: &str,
+    center: [f32; 2],
+    step: f32,
+) -> impl Iterator<Item = (&str, [f32; 2])> {
+    let first = center[1] - text.matches('\n').count() as f32 * step / 2.0;
+    let at = move |(i, line)| (line, [center[0], first + i as f32 * step]);
+    text.split('\n').enumerate().map(at)
 }
 
 /// Sprites that draw `text` centered on `center`, one per visible glyph.
-/// `size` is world units per font pixel.
+/// `size` is world units per font pixel. Each line is centered.
 pub fn text_sprites(text: &str, center: [f32; 2], size: f32, color: [f32; 4]) -> Vec<Sprite> {
+    if text.contains('\n') {
+        return lines(text, center, LINE as f32 * size)
+            .flat_map(|(line, at)| text_sprites(line, at, size, color))
+            .collect();
+    }
     let (w, h) = measure(text);
     let left = center[0] - w as f32 * size / 2.0;
     let top = center[1] - h as f32 * size / 2.0;
@@ -469,6 +492,19 @@ pub fn lit_pixels(text: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_break_starts_a_new_line() {
+        let draw = |text| text_sprites(text, [100.0, 50.0], 2.0, [1.0; 4]);
+        let two = draw("ABC\nD");
+        assert_eq!(two.len(), 4);
+        assert_eq!(measure("ABC\nD"), (17, 19));
+        // Each line stands in the middle, and both together too.
+        let middle = |s: &Sprite| [0, 1].map(|i| s.pos[i] + s.size[i] / 2.0);
+        assert_eq!(middle(&two[1]), [100.0, 38.0]);
+        assert_eq!(middle(&two[3]), [100.0, 62.0]);
+        assert_eq!(draw("\nA")[0].pos, [95.0, 55.0]);
+    }
 
     #[test]
     fn one_sprite_per_glyph_and_the_sheet_holds_every_lit_pixel() {

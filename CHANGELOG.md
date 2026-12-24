@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.298
+
+- `\n` in a text starts a new line. It drew a box, although the guide for games in Noira said otherwise.
+
 ## v0.0.297
 
 - The license texts of exports and of `noir licenses` name NoirEngine and Noira too. Noira's runtime is part of every game with rules.

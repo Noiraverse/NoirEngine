@@ -81,8 +81,10 @@ pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
 pub fn measure(font_path: &Path, text: &str, size: f32, zoom: f32) -> Option<[f32; 2]> {
     let font = load(font_path).ok()?;
     let s = Setting::new(&font, size, zoom);
-    let width: f32 = text.chars().map(|c| s.advance(&font, c)).sum();
-    Some([width * s.unit, (s.ascent - s.descent) * s.unit])
+    let wide = |line: &str| line.chars().map(|c| s.advance(&font, c)).sum::<f32>();
+    let width = text.split('\n').map(wide).fold(0.0, f32::max);
+    let below = text.matches('\n').count() as f32 * s.line;
+    Some([width * s.unit, (s.ascent - s.descent + below) * s.unit])
 }
 
 /// What all letters of a line share.
@@ -93,6 +95,8 @@ struct Setting {
     unit: f32,
     ascent: f32,
     descent: f32,
+    /// From one line to the next.
+    line: f32,
     /// The size of the pixel font's letters, which stand in for missing ones.
     fallback: f32,
 }
@@ -102,14 +106,16 @@ impl Setting {
         let em = size * EM_PER_SIZE;
         let px = (em * zoom * PX_PER_UNIT).round().clamp(4.0, MAX_PX) as u32;
         let line = font.horizontal_line_metrics(px as f32);
-        let (ascent, descent) = line.map_or((px as f32 * 0.8, -(px as f32) * 0.2), |l| {
-            (l.ascent, l.descent)
-        });
+        let (ascent, descent, line) = line.map_or(
+            (px as f32 * 0.8, -(px as f32) * 0.2, px as f32 * 1.2),
+            |l| (l.ascent, l.descent, l.new_line_size),
+        );
         Setting {
             px,
             unit: em / px as f32,
             ascent,
             descent,
+            line,
             // Cap height 0.7 em.
             fallback: 0.7 * px as f32 / font::GLYPH_H as f32,
         }
@@ -144,8 +150,18 @@ pub fn text_sprites(
         unit,
         ascent,
         descent,
+        line,
         fallback,
     } = setting;
+    if text.contains('\n') {
+        let mut out = Vec::new();
+        for (line, at) in font::lines(text, center, line * unit) {
+            out.extend(text_sprites(
+                font_path, line, at, size, zoom, color, glyphs,
+            )?);
+        }
+        return Some(out);
+    }
     let advance = |c: char| setting.advance(&font, c);
     let width: f32 = text.chars().map(advance).sum();
     let left = center[0] - width * unit / 2.0;
