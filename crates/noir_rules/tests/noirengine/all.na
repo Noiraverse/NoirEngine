@@ -155,7 +155,7 @@ fn engine_names(t: Tests) or mistake
   try refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no short `.x`. Write `fire.Size.x`.")
   try refuses_rules(t, folder, false, rock, "")
   try refuses_rules(t, folder, true, rock, ":5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.")
-  try refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: there is no `boulder` here or in the scene")
+  try refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: `boulder` isn't in the main scene but in another one, such as a level, and rules know only the names in the main scene. Write `for boulder in all Rock`.")
 
 # Looks whether these rules can't be built and what is said then, or whether they can when `wrong` is empty.
 fn refuses_rules(t: Tests, folder: text, level: bool, rules: text, wrong: text) or mistake

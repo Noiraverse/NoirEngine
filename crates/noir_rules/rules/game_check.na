@@ -44,7 +44,7 @@ record Shape parts:[text] where=""
 # whether the expression checked last was one, and `unsettled` how often something has undone that. `conditions` are
 # those whose type wasn't known yet, such as a function's own parameter. `typed` is for a function that says its types, and
 # `ints` how many ints it uses. `caller` is its name, and `handed` what such functions give to others and get from them.
-record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[GameField] loops=0 near:[GameType] moves:[GameType] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[GameType] gives:GameType wrong:Finding mistakes:[Finding] making="" touching:[GameType] resizes:[GameType] typed=false ints=0 caller="" handed:[Handed]
+record GameChecker game:Game known:[Known] entities:[Entity] elsewhere:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[GameField] loops=0 near:[GameType] moves:[GameType] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[GameType] gives:GameType wrong:Finding mistakes:[Finding] making="" touching:[GameType] resizes:[GameType] typed=false ints=0 caller="" handed:[Handed]
 
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
@@ -111,7 +111,7 @@ fn find_game_builtin(name: text) -> Builtin?
 # afterwards. `engine` are NoirEngine's components. `others` are things from other scenes, such as levels. They tell which
 # components a thing can have, but rules can't use their ids.
 fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Entity]) -> [Finding]
-  let c = GameChecker(game=game, entities=entities, gives=plain_type("nothing"))
+  let c = GameChecker(game=game, entities=entities, elsewhere=others, gives=plain_type("nothing"))
   for list in [entities, others]
     for entity in list
       let where = "`" + entity.id + "` in the scene"
@@ -1125,6 +1125,16 @@ fn is_own_whole(c: GameChecker, meaning: text) -> bool
           return is_type(field.type, "whole")
   return false
 
+# How rules get a thing from another scene: with a loop over a component that it has.
+fn how_to_reach(c: GameChecker, there: Entity) -> text
+  let game = c.game
+  if game
+    for part in there.parts
+      for own in game.components
+        if own.name == part.name
+          return "Write `for " + there.id + " in all " + own.name + "`."
+  return "Give it a component of your own there, such as `Floor`, and write `for " + there.id + " in all Floor`."
+
 fn unchecked_game_type(c: GameChecker, e: Expr) -> GameType
   let kind = e.kind
   if kind == "number" and c.typed and is_int_literal(e)
@@ -1152,6 +1162,9 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> GameType
       return bad_expr(c, e, "there is no `" + e.name + "` in this library. A game has to hand over what is in its scene." + did_you_mean(e.name, names))
     if find_known(c, e.name)
       return bad_expr(c, e, "`" + e.name + "` is a component. For the things that have one, write `all " + e.name + "`.")
+    let there = find_entity(c.elsewhere, e.name)
+    if there
+      return bad_expr(c, e, "`" + e.name + "` isn't in the main scene but in another one, such as a level, and rules know only the names in the main scene. " + how_to_reach(c, there))
     for entity in c.entities
       push(names, entity.id)
     return bad_expr(c, e, "there is no `" + e.name + "` here or in the scene." + did_you_mean(e.name, names))

@@ -37,14 +37,20 @@ pub(crate) struct Parts {
 }
 
 /// The things as a scene with only their ids and components. The checker
-/// doesn't need the values, because the engine has them. Others can have the
-/// same ids, so they are numbered when `ids` is false.
+/// doesn't need the values, because the engine has them. Things in
+/// several other scenes can have the same id, so when `ids` is false, all but the first of them get a
+/// number.
 pub(crate) fn scene(things: &[Thing], ids: bool) -> String {
     let mut out = String::from("noir-scene 1\n");
+    let mut seen = std::collections::HashSet::new();
     for (i, thing) in things.iter().enumerate() {
-        match ids {
+        match ids || seen.insert(thing.id.clone()) {
             true => writeln!(out, "[{}]", thing.id),
-            false => writeln!(out, "[other{i}]"),
+            false => {
+                let id = format!("other{i}");
+                seen.insert(id.clone());
+                writeln!(out, "[{id}]")
+            }
         }
         .expect("a string");
         for component in &thing.components {

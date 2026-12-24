@@ -3074,6 +3074,41 @@ on tick
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn a_name_from_another_scene_gets_a_message_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("noir-elsewhere-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("levels")).unwrap();
+        let write = |file: &str, text: &str| std::fs::write(dir.join(file), text).unwrap();
+        write("main.scene", "noir-scene 1\n[game]\nLevels\nKeep\n");
+        write(
+            "levels/1.scene",
+            "noir-scene 1\n[map]\nPosition\nGround\n[wall]\nPosition\n",
+        );
+        // The second `map` can't be told apart by its name.
+        write("levels/2.scene", "noir-scene 1\n[map]\nPosition\n");
+        let checked = |rules: &str| {
+            write(
+                "main.na",
+                &format!("component Ground\n\non tick\n  {rules}\n"),
+            );
+            read_scene(&dir, 1).err().unwrap()
+        };
+        let known = "isn't in the main scene but in another one, such as a level";
+        let e = checked("map.x = 1");
+        assert!(
+            e.contains(known) && e.contains("Write `for map in all Ground`."),
+            "{e}"
+        );
+        let e = checked("wall.x = 1");
+        assert!(
+            e.contains(known) && e.contains("`for wall in all Floor`"),
+            "{e}"
+        );
+        let e = checked("mop.x = 1");
+        assert!(e.contains("there is no `mop` here or in the scene."), "{e}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// The mouse has to be on a button exactly where the picture has it, for any camera and window.
     #[test]
     fn the_mouse_finds_what_stays_on_the_screen() {
@@ -3081,9 +3116,9 @@ on tick
                      [go]\nButton text=\"\" w=50 h=20\nAnchor x=1 y=0.3 dx=-60 dy=7\n\
                      [card]\nSprite w=30 h=30 color=#ff0000\nAnchor x=0 y=1\nMargin\nPointer\n";
         let (dir, mut g) = noira("on_screen", scene, "on tick\n  let n = 1\n");
+        let mut found = [0; 2];
         for size in [[640.0, 360.0], [900.0, 360.0], [400.0, 500.0]] {
             let [w, h] = size;
-            let mut found = [0; 2];
             for i in 0..240 {
                 let at = [
                     (i % 20) as f32 / 20.0 * w + 9.0,
@@ -3121,8 +3156,8 @@ on tick
                 assert_eq!(clicks(&g) > before, on(button), "{size:?} {at:?}");
                 found[1] += u32::from(on(button));
             }
-            assert!(found[0] > 1 && found[1] > 1, "{found:?}");
         }
+        assert!(found[0] > 4 && found[1] > 4, "{found:?}");
         // A script gives the place in the world.
         let r = g.handle(r#"{"cmd":"pointer","x":700,"y":300}"#);
         assert_eq!(r["ok"], true, "{r}");

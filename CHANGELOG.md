@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.313
+
+- When rules name a thing that is only in a level, `noir check` says so and shows the loop that reaches it. It used to say that there's no such thing.
+
 ## v0.0.312
 
 - Buttons, sliders, lists and fields can have an `Anchor`. They then stay on the screen, over everything, and the mouse finds them there, so a level whose camera moves can have a pause menu. `Pointer.over` works for things with an `Anchor` too.
