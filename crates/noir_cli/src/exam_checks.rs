@@ -434,13 +434,19 @@ pub fn export(ctx: &Ctx, _: &str) -> Outcome {
         .arg("--out")
         .arg(&out)
         .output();
+    let said = run.as_ref().map_or(String::new(), |o| {
+        String::from_utf8_lossy(&o.stderr).trim().to_string()
+    });
     let report = run
         .ok()
         .filter(|o| o.status.success())
         .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
     let _ = std::fs::remove_dir_all(&out);
     let Some(r) = report else {
-        return fail("", format!("`noir export {}` failed", game.display()));
+        return fail(
+            "",
+            format!("`noir export {}` failed: {said}", game.display()),
+        );
     };
     let (secs, mb) = (
         r["secs"].as_f64().unwrap_or(f64::MAX),

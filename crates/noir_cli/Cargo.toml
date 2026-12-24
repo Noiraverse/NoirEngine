@@ -26,3 +26,7 @@ noir_render = { path = "../noir_render" }
 serde_json = "1.0"
 winit = "0.30"
 gilrs = { version = "0.11", optional = true }
+
+# winit has it anyway. It's named here to find out if its libraries are installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+xkbcommon-dl = { version = "0.4", features = ["x11"] }

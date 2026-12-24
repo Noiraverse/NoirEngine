@@ -1457,6 +1457,7 @@ dependencies = [
  "noir_rules",
  "serde_json",
  "winit",
+ "xkbcommon-dl",
 ]
 
 [[package]]

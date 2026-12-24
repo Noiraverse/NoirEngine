@@ -2434,8 +2434,12 @@ fn parse(args: &[String]) -> Result<RunArgs, String> {
             ("--saved", out.saved.is_some()),
         ] {
             if set {
+                let how = match flag {
+                    "--saved" => " in lines such as `saved best Counter value=40`",
+                    _ => "",
+                };
                 return Err(format!(
-                    "`{flag}` cannot be used with `--replay`; the replay file sets it. Remove `{flag}`."
+                    "`{flag}` cannot be used with `--replay`; the replay file sets it{how}. Remove `{flag}`."
                 ));
             }
         }

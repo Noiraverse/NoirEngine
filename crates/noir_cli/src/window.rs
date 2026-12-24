@@ -97,9 +97,34 @@ fn pad_label(b: gilrs::Button) -> Option<&'static str> {
     })
 }
 
+/// Whether the libraries that read the keyboard are here. Without one of them, winit ends the
+/// program with a message that says nothing about what to install.
+#[cfg(target_os = "linux")]
+fn has_keyboard() -> Result<(), String> {
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let wayland = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET");
+    let missing = |library, debian| {
+        Err(format!(
+            "cannot open a window: `{library}` isn't installed. On Debian and Ubuntu, `sudo apt install {debian}` gets it, and on Fedora and Arch the package is `{library}`."
+        ))
+    };
+    if !wayland && !set("DISPLAY") {
+        return Ok(()); // winit says that there is no screen.
+    }
+    if xkbcommon_dl::xkbcommon_option().is_none() {
+        return missing("libxkbcommon", "libxkbcommon0");
+    }
+    if !wayland && xkbcommon_dl::x11::xkbcommon_x11_option().is_none() {
+        return missing("libxkbcommon-x11", "libxkbcommon-x11-0");
+    }
+    Ok(())
+}
+
 /// Opens a window and plays until it is closed, an unbound Escape is
 /// pressed, the game quits or diverges, or its frame limit is reached.
 pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, String> {
+    #[cfg(target_os = "linux")]
+    has_keyboard()?;
     let event_loop = EventLoop::<Incoming>::with_user_event()
         .build()
         .map_err(|e| {

@@ -347,7 +347,8 @@ on tick
 - To start afresh, set the fields back in your rules.
 - The thing needs an id, such as `[best]`, because that's how it's found again.
 - In a window it's kept in `saved.txt` beside `main.scene`, in a browser in its storage, under the folder of the page and the title of the window. When you change either, players start fresh. Delete the file to forget everything. When the file is damaged, the game starts fresh and keeps it as `saved.damaged.txt`. An export doesn't include it.
-- `noir run --headless` starts afresh each time, so that it always gives the same results. To test saving, add `--saved test.txt` and run it twice. A recording has what was saved in it.
+- `noir run --headless` starts afresh each time, so that it always gives the same results. To test saving, add `--saved test.txt` and run it twice.
+- A recording has what was saved in it, so `--saved` doesn't go with `--replay`. To test how a game starts with a best score of 40, write the line `saved best Counter value=40` into the recording, below `checkpoint_every`.
 
 `examples/climb` keeps the best score.
 

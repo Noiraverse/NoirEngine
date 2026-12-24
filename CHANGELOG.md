@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.275
+
+- On Linux without `libxkbcommon-x11`, a game says in one line which package to install. It ended with a panic.
+- The guide shows how to test saved progress in a recording, and `--saved` with `--replay` says so too.
+- When the exam's export fails, it says why.
+
 ## v0.0.274
 
 - Rules that change `Transform`, `Velocity3d` or `Angle` are about seven times as fast. For 10,000 things that move in each frame, they took 4 to 6 ms, and now it's 0.6 to 1 ms.
