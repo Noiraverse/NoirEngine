@@ -119,3 +119,83 @@ fn shadows_need_only_the_objects_near_them() {
         "{copied} {whole} {shaded}"
     );
 }
+
+/// The same for lights: leaving out what they can't see changes no pixel.
+#[test]
+fn lamps_need_only_the_objects_near_them() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(mut gpu) = offscreen() else { return };
+    let mut rng = noir_core::Rng::new(11);
+    let (mut left_out, mut seen, mut shaded, mut hidden) = (0, 0, 0, 0);
+    for round in 0..10 {
+        let mut r = |low: f32, high: f32| rng.range_f32(low, high);
+        let mut text = format!(
+            "noir-scene 1\nview 320 180\n[camera]\nCamera3d x={} y={} z={} tx={} ty=0 tz={}\n[sun]\nSun ambient=0.1\n\
+             [floor]\nTransform y=-1 scale=80\nMesh shape=plane\n",
+            r(-9.0, 9.0),
+            r(2.0, 15.0),
+            r(5.0, 15.0),
+            r(-5.0, 5.0),
+            r(-5.0, 4.0),
+        );
+        for i in 0..5 {
+            text += &format!(
+                "[l{i}]\nTransform x={} y={} z={} yaw={} pitch={}\nMesh\nLight kind={} range={} angle={} shadows=true\n",
+                r(-12.0, 12.0),
+                r(1.0, 9.0),
+                r(-12.0, 12.0),
+                r(0.0, 360.0),
+                r(-90.0, 0.0),
+                ["spot", "point"][i % 2],
+                r(6.0, 25.0),
+                r(10.0, 80.0),
+            );
+        }
+        for i in 0..150 {
+            text += &format!(
+                "[m{i}]\nTransform x={} y={} z={} scale={} yaw={} pitch={}\nScale x={}\nMesh shape={}\n",
+                r(-20.0, 20.0),
+                r(0.0, 9.0),
+                r(-20.0, 20.0),
+                r(0.2, 2.0),
+                r(0.0, 360.0),
+                r(0.0, 360.0),
+                r(-2.0, 2.0),
+                ["cube", "sphere", "plane"][i % 3],
+            );
+        }
+        let scene = noir_core::scene::load(&text, &noir_core::scene::Registry::new(), 0).unwrap();
+        let mut frame = noir_render::scene_frame(&scene.world, scene.view, scene.clear);
+        let picture = gpu.render(&frame).unwrap();
+        let scene3d = frame.scene3d.as_mut().unwrap();
+        assert!(scene3d.lamps.len() <= 16);
+        let views = scene3d.lamps.len() as u32;
+        let own: Vec<_> = scene3d.instances.uses().iter().map(|m| m.lamps).collect();
+        for m in &own {
+            seen += m.count_ones();
+            left_out += views - m.count_ones();
+        }
+        hidden += scene3d
+            .instances
+            .uses()
+            .iter()
+            .filter(|m| m.shadow_only() && m.casts == 0)
+            .count();
+        let every = ((1u32 << views) - 1) as u16;
+        for m in scene3d.instances.uses_mut() {
+            m.lamps = every;
+        }
+        assert!(picture == gpu.render(&frame).unwrap(), "round {round}");
+        let scene3d = frame.scene3d.as_mut().unwrap();
+        scene3d
+            .instances
+            .uses_mut()
+            .iter_mut()
+            .for_each(|m| m.lamps = 0);
+        shaded += usize::from(picture != gpu.render(&frame).unwrap());
+    }
+    assert!(
+        left_out > 5000 && seen > 500 && shaded > 7 && hidden > 20,
+        "{left_out} {seen} {shaded} {hidden}"
+    );
+}

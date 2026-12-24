@@ -1,4 +1,4 @@
-// Depth-only pass that renders meshes from the sun into one shadow cascade.
+// Depth-only pass that renders meshes from the sun into one shadow cascade, or from a light.
 
 @group(0) @binding(0) var<uniform> cascade: mat4x4<f32>;
 

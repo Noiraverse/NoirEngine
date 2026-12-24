@@ -170,7 +170,7 @@ crate::scene_component! {
 /// nothing at `range`. A spot shines along the transform's forward
 /// direction (-Z turned by yaw and pitch), in a cone `angle` degrees
 /// from its center.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Light {
     /// True for a spot light, false for a point light.
     pub spot: bool,
@@ -182,6 +182,25 @@ pub struct Light {
     pub range: f32,
     /// A spot light's half-angle: degrees from the center of its cone to the edge.
     pub angle: f32,
+    /// Whether meshes in its way cast shadows. The mesh of the same entity doesn't, so a lamp can
+    /// have its light in the middle.
+    pub shadows: bool,
+}
+
+// As it was before `shadows`, for lights without them, so that older recordings still fit.
+impl std::fmt::Debug for Light {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut s = f.debug_struct("Light");
+        s.field("spot", &self.spot)
+            .field("color", &self.color)
+            .field("intensity", &self.intensity)
+            .field("range", &self.range)
+            .field("angle", &self.angle);
+        if self.shadows {
+            s.field("shadows", &true);
+        }
+        s.finish()
+    }
 }
 
 impl Component for Light {
@@ -201,6 +220,7 @@ impl SceneComponent for Light {
             intensity: f.f32("intensity", Some(1.0))?,
             range: f.f32("range", Some(10.0))?,
             angle: f.f32("angle", Some(30.0))?,
+            shadows: f.bool("shadows", false)?,
         })
     }
     fn to_fields(&self) -> Vec<(&'static str, String)> {
@@ -210,6 +230,7 @@ impl SceneComponent for Light {
             ("intensity", self.intensity.to_string()),
             ("range", self.range.to_string()),
             ("angle", self.angle.to_string()),
+            ("shadows", self.shadows.to_string()),
         ]
     }
 }

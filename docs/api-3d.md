@@ -67,8 +67,11 @@ A `color` with alpha below 255 (`#0000ff60`) makes the whole mesh see-through. S
 | `color`, `intensity` | color and brightness | white, 1 |
 | `range` | distance where the light fades to nothing | 10 |
 | `angle` | a spot's cone, in degrees from its center | 30 |
+| `shadows` | whether meshes in its way cast shadows. The mesh of the same entity doesn't, so a lamp can have its light in the middle | false |
 
-The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`). Point and spot lights don't cast shadows yet.
+The sun casts shadows out to 100 m from the camera (or the camera's `far`, if nearer), in three cascades: sharp up close, coarser farther out. Turn them off with `Sun shadows=false`. A frame uses the first 8 lights and ignores the rest. For a scene lit only by its lamps, point the sun up (`Sun y=1 ambient=0`).
+
+A point light with `shadows=true` looks six ways and a spot one way, and each way draws the meshes near it once more. Up to 16 ways fit in a frame, so two point lights and four spots, for example. The lights nearest to the camera get theirs first, and those that light nothing on the screen don't count.
 
 A window of any shape shows everything the scene's `view` shape would: a wider one shows more at the sides, a taller one more above and below.
 

@@ -40,20 +40,21 @@ pub struct MeshInstance {
     pub pose: u32,
 }
 
+const SHADOW_ONLY: u8 = 4;
+const SEE_THROUGH: u8 = 2;
+const MIRRORED: u8 = 1;
+
 /// How a [`MeshInstance`] is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeshUse {
     /// Index into [`Frame3d::meshes`].
     pub mesh: u32,
-    /// Off screen, but inside a shadow cascade, so it is drawn only into
-    /// the shadow map and its shadow can still fall on screen.
-    pub shadow_only: bool,
+    /// Which of [`Frame3d::lamps`] can see it, one bit each.
+    pub lamps: u16,
     /// The shadow cascades it can cast into, one bit each.
     pub casts: u8,
-    /// Whether it draws in the sorted, blended pass.
-    see_through: bool,
-    /// Whether an odd number of its scales is negative.
-    mirrored: bool,
+    /// Three answers in one byte, so that 100,000 of these stay small.
+    how: u8,
 }
 
 /// The instances of a frame, and how each is drawn. Two frames of a scene where nothing moved
@@ -141,14 +142,37 @@ impl NewInstances<'_> {
 }
 
 impl MeshUse {
+    /// Off screen, but where a shadow may come from, so it is drawn only into the shadow maps and
+    /// its shadow can still fall on screen.
+    pub fn shadow_only(&self) -> bool {
+        self.how & SHADOW_ONLY != 0
+    }
+
+    /// Whether it draws in the sorted, blended pass.
+    fn see_through(&self) -> bool {
+        self.how & SEE_THROUGH != 0
+    }
+
+    /// Whether an odd number of its scales is negative.
+    fn mirrored(&self) -> bool {
+        self.how & MIRRORED != 0
+    }
+
     #[inline]
-    pub(crate) fn new(i: &MeshInstance, mesh: u32, shadow_only: bool, casts: u8) -> MeshUse {
+    pub(crate) fn new(
+        i: &MeshInstance,
+        mesh: u32,
+        shadow_only: bool,
+        casts: u8,
+        lamps: u16,
+    ) -> MeshUse {
         MeshUse {
             mesh,
-            shadow_only,
+            lamps,
             casts,
-            see_through: i.color[3] < 255,
-            mirrored: i.scale[0] * i.scale[1] * i.scale[2] < 0.0,
+            how: (u8::from(shadow_only) * SHADOW_ONLY)
+                | (u8::from(i.color[3] < 255) * SEE_THROUGH)
+                | (u8::from(i.scale[0] * i.scale[1] * i.scale[2] < 0.0) * MIRRORED),
         }
     }
 }
@@ -213,6 +237,9 @@ pub struct Frame3d {
     pub instances: Instances,
     /// The sun's shadow cascades, or `None` with shadows off.
     pub shadows: Option<Shadows>,
+    /// Where the lights with shadows look: one view for a spot, six for a point light. At most
+    /// [`LAMP_VIEWS`].
+    pub lamps: Vec<LampView>,
     /// What shows behind the meshes and lights them; `None` keeps the
     /// frame's clear color and white ambient light.
     pub sky: Option<Sky>,
@@ -245,6 +272,21 @@ pub struct Shadows {
 
 /// Width and height of each cascade's shadow map.
 pub const SHADOW_SIZE: u32 = 2048;
+
+/// The most views that the lights with shadows have together, as mesh.wgsl has it.
+pub const LAMP_VIEWS: usize = 16;
+
+/// What a light with shadows sees in one direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LampView {
+    /// Projection times view, column-major.
+    pub view_proj: [[f32; 4]; 4],
+    /// The instance that belongs to the light, which casts no shadow in it. `u32::MAX` for none.
+    pub own: u32,
+}
+
+/// Width and height of the shadow map of each view of a light.
+pub const LAMP_SIZE: u32 = 1024;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -284,6 +326,9 @@ pub struct GpuLight {
     pub color: [f32; 4],
     /// Direction the spot shines in, then the cosine of its inner angle.
     pub dir: [f32; 4],
+    /// Its first place in [`Frame3d::lamps`], or below 0 without shadows, then how large a texel
+    /// of its shadow map is 1 meter away.
+    pub shadow: [f32; 4],
 }
 
 #[repr(C)]
@@ -307,6 +352,7 @@ struct Globals {
     sh: [[f32; 4]; 9],
     /// What each color byte is in linear light, 4 to a row, then as alpha.
     tones: [[[f32; 4]; 64]; 2],
+    lamps: [[[f32; 4]; 4]; LAMP_VIEWS],
 }
 
 struct GpuMesh {
@@ -356,6 +402,63 @@ fn saved(path: &std::path::Path) -> Saved {
 
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+/// A layer of a shadow map, and what the vertex shader needs to draw into it.
+type ShadowTarget = (wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup);
+
+/// A shadow map with this many layers: all of it, and each layer to draw into.
+fn shadow_map(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    size: u32,
+    layers: u32,
+) -> (wgpu::TextureView, Vec<ShadowTarget>) {
+    let map = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shadow map"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let targets = (0..layers)
+        .map(|layer| {
+            let view = map.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("shadow view"),
+                size: 64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow view"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            (view, buffer, group)
+        })
+        .collect();
+    let all = map.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    (all, targets)
+}
+
 pub(crate) struct MeshPass {
     /// Mesh pipelines, each made when a frame first needs it.
     pipelines: HashMap<Kind, wgpu::RenderPipeline>,
@@ -381,12 +484,17 @@ pub(crate) struct MeshPass {
     shadow_view: wgpu::TextureView,
     shadow_sampler: wgpu::Sampler,
     sky_sampler: wgpu::Sampler,
+    sky_view: wgpu::TextureView,
     /// The sky image now bound, by path and when it was saved: its pixels, or `None` if it failed to load.
     sky_image: Option<(PathBuf, Saved, Option<SkyImage>)>,
     /// The last sky's irradiance coefficients, kept while the sky is unchanged.
     sky_light: Option<(Sky, [[f32; 4]; 9])>,
     /// One layer view, uniform buffer and bind group per cascade.
-    cascades: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
+    cascades: Vec<ShadowTarget>,
+    /// The same for the views of lights, as many as a frame needed so far.
+    lamps: Vec<ShadowTarget>,
+    lamp_view: wgpu::TextureView,
+    shadow_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
     /// See [`Globals::tones`].
     tones: [[[f32; 4]; 64]; 2],
@@ -425,21 +533,6 @@ impl MeshPass {
             },
             count: None,
         };
-        let shadow_map = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow map"),
-            size: wgpu::Extent3d {
-                width: SHADOW_SIZE,
-                height: SHADOW_SIZE,
-                depth_or_array_layers: CASCADES as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
         let joint_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("joints"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -458,31 +551,10 @@ impl MeshPass {
             label: Some("shadow cascade"),
             entries: &[uniform(0)],
         });
-        let cascades = (0..CASCADES as u32)
-            .map(|layer| {
-                let view = shadow_map.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: layer,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                });
-                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("shadow cascade"),
-                    size: 64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("shadow cascade"),
-                    layout: &shadow_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
-                });
-                (view, buffer, group)
-            })
-            .collect();
+        let (shadow_view, cascades) =
+            shadow_map(device, &shadow_layout, SHADOW_SIZE, CASCADES as u32);
+        // Few scenes need it, so it grows with the first frame that does.
+        let (lamp_view, _) = shadow_map(device, &shadow_layout, 1, 1);
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow.wgsl"),
             source: wgpu::ShaderSource::Wgsl(
@@ -564,6 +636,16 @@ impl MeshPass {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -612,10 +694,6 @@ impl MeshPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let shadow_view = shadow_map.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -639,6 +717,7 @@ impl MeshPass {
             &shadow_sampler,
             &blank,
             &sky_sampler,
+            &lamp_view,
         );
         MeshPass {
             pipelines: HashMap::new(),
@@ -655,10 +734,14 @@ impl MeshPass {
             shader,
             pipeline_layout,
             cascades,
+            lamps: Vec::new(),
+            lamp_view,
+            shadow_layout,
             layout,
             shadow_view,
             shadow_sampler,
             sky_sampler,
+            sky_view: blank,
             sky_image: None,
             sky_light: None,
             globals,
@@ -754,6 +837,21 @@ impl MeshPass {
         }
 
         self.prepare_sky(device, queue, frame.sky.as_ref());
+        let lamps = &frame.lamps[..frame.lamps.len().min(LAMP_VIEWS)];
+        if lamps.len() > self.lamps.len() {
+            (self.lamp_view, self.lamps) =
+                shadow_map(device, &self.shadow_layout, LAMP_SIZE, lamps.len() as u32);
+            self.group = bind(
+                device,
+                &self.layout,
+                &self.globals,
+                &self.shadow_view,
+                &self.shadow_sampler,
+                &self.sky_view,
+                &self.sky_sampler,
+                &self.lamp_view,
+            );
+        }
         queue.write_buffer(
             &self.globals,
             0,
@@ -776,7 +874,11 @@ impl MeshPass {
                     sky_ground: [0.0; 4],
                     sh: [[0.0; 4]; 9],
                     tones: self.tones,
+                    lamps: [[[0.0; 4]; 4]; LAMP_VIEWS],
                 };
+                for (slot, l) in g.lamps.iter_mut().zip(lamps) {
+                    *slot = l.view_proj;
+                }
                 if let Some(sky) = &frame.sky {
                     let mode = if self.sky_image.as_ref().is_some_and(|(_, _, i)| i.is_some()) {
                         2.0
@@ -802,7 +904,7 @@ impl MeshPass {
                 if u.mesh as usize != sphere {
                     return u.mesh;
                 }
-                match coarser(radius(i, u.shadow_only)) {
+                match coarser(radius(i, u.shadow_only())) {
                     0 => sphere as u32,
                     n => (frame.meshes.len() + n - 1) as u32,
                 }
@@ -811,10 +913,7 @@ impl MeshPass {
         });
         let mesh = |i: usize| drawn.get(i).copied().unwrap_or(uses[i].mesh) as usize;
         // Group instances by mesh and by how they draw, so each group is one draw call per part.
-        let group = |i: usize| {
-            let how = [uses[i].shadow_only, uses[i].see_through, uses[i].mirrored];
-            how.iter().fold(mesh(i), |g, h| g << 1 | usize::from(*h))
-        };
+        let group = |i: usize| mesh(i) << 3 | usize::from(uses[i].how);
         // Usually they already are in order, and then nothing has to move.
         let mut order: Vec<u32> = Vec::new();
         let mut runs: Vec<Range<usize>> = Vec::new();
@@ -890,7 +989,7 @@ impl MeshPass {
         let how = |k: usize| &uses[at(k)];
         let kind = |i: &MeshUse, m: &GpuMesh, p: &GpuPart, blend| Kind {
             skinned: m.skin.is_some(),
-            mirrored: i.mirrored,
+            mirrored: i.mirrored(),
             double_sided: p.look.double_sided,
             blend,
             rare: p.look.rare(),
@@ -906,11 +1005,11 @@ impl MeshPass {
             let Some(m) = models.get(mesh(instances.start)).copied().flatten() else {
                 continue;
             };
-            if first.shadow_only {
+            if first.shadow_only() {
                 continue;
             }
             for (part, p) in m.parts.iter().enumerate() {
-                if first.see_through || p.look.blend {
+                if first.see_through() || p.look.blend {
                     glass.extend(
                         instances
                             .clone()
@@ -977,6 +1076,30 @@ impl MeshPass {
                     let fits = |k: usize| casts(k) && shape(nth(k)) == level;
                     let drawn = few(start..end, fits, before, &mut data, row);
                     draws.extend(drawn.map(|r| (*mesh, r)));
+                }
+            }
+        }
+        // And what each light with shadows sees.
+        let mut lit: Vec<Vec<(usize, Range<u32>)>> = vec![Vec::new(); lamps.len()];
+        for (view, (lamp, draws)) in lamps.iter().zip(&mut lit).enumerate() {
+            let own = lamp.own as usize;
+            let own = match order.is_empty() {
+                true => own,
+                false => order
+                    .iter()
+                    .position(|i| *i as usize == own)
+                    .unwrap_or(usize::MAX),
+            };
+            let casts = |k: usize| how(k).lamps >> view & 1 == 1;
+            for run in &runs {
+                // `few` may add some that aren't needed, but never the light's own.
+                let parts = match run.contains(&own) {
+                    true => [run.start..own, own + 1..run.end],
+                    false => [run.clone(), 0..0],
+                };
+                for part in parts {
+                    let drawn = few(part, casts, before, &mut data, row);
+                    draws.extend(drawn.map(|r| (mesh(run.start), r)));
                 }
             }
         }
@@ -1053,35 +1176,35 @@ impl MeshPass {
             queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&data));
         }
 
-        if let Some(s) = &frame.shadows {
-            for (((view, buffer, group), m), draws) in
-                self.cascades.iter().zip(&s.view_proj).zip(&shadows)
-            {
-                queue.write_buffer(buffer, 0, bytemuck::cast_slice(m));
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("shadow cascade"),
-                    color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
+        let suns = frame.shadows.iter().flat_map(|s| &s.view_proj);
+        let suns = self.cascades.iter().zip(suns).zip(&shadows);
+        let views = lamps.iter().map(|l| &l.view_proj);
+        let lit = self.lamps.iter().zip(views).zip(&lit);
+        for (((view, buffer, group), m), draws) in suns.chain(lit) {
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(m));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
                     }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_bind_group(0, group, &[]);
-                pass.set_bind_group(1, &self.joint_group, &[]);
-                pass.set_vertex_buffer(1, self.instances.slice(..));
-                for (mesh, instances) in draws {
-                    if let Some(m) = models.get(*mesh).copied().flatten() {
-                        pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
-                        m.bind(&mut pass);
-                        pass.draw_indexed(0..m.count, 0, instances.clone());
-                    }
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, group, &[]);
+            pass.set_bind_group(1, &self.joint_group, &[]);
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for (mesh, instances) in draws {
+                if let Some(m) = models.get(*mesh).copied().flatten() {
+                    pass.set_pipeline(&self.shadow_pipeline[usize::from(m.skin.is_some())]);
+                    m.bind(&mut pass);
+                    pass.draw_indexed(0..m.count, 0, instances.clone());
                 }
             }
         }
@@ -1176,7 +1299,9 @@ impl MeshPass {
                 &self.shadow_sampler,
                 &view,
                 &self.sky_sampler,
+                &self.lamp_view,
             );
+            self.sky_view = view;
             let image = loaded.map(|(w, h, px)| SkyImage {
                 width: w as usize,
                 height: h as usize,
@@ -1361,6 +1486,7 @@ fn vertex_layouts(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'static>
     v
 }
 
+#[allow(clippy::too_many_arguments)]
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -1369,6 +1495,7 @@ fn bind(
     shadow_sampler: &wgpu::Sampler,
     sky: &wgpu::TextureView,
     sky_sampler: &wgpu::Sampler,
+    lamps: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("mesh globals"),
@@ -1393,6 +1520,10 @@ fn bind(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sky_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(lamps),
             },
         ],
     })

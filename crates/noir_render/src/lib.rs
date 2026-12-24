@@ -713,7 +713,9 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         .unwrap_or_default();
     let toward = -Vec3::new(sun.x, sun.y, sun.z).normalize_or(Vec3::NEG_Y);
     let mut lights = Vec::new();
-    world.join::<Light, Transform>(|_, l, t| {
+    // Which of `lights` ask for shadows: the entity and the angle of a spot.
+    let mut shaded = Vec::new();
+    world.join::<Light, Transform>(|e, l, t| {
         let t = t.copied().unwrap_or_default();
         let c = linear(l.color);
         let (yaw, pitch) = (t.yaw.to_radians(), t.pitch.to_radians());
@@ -731,7 +733,11 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         } else {
             (-2.0, 0.0)
         };
+        if l.shadows && lights.len() < mesh::MAX_LIGHTS {
+            shaded.push((lights.len(), e, l.spot.then_some(l.angle)));
+        }
         lights.push(GpuLight {
+            shadow: [-1.0, 0.0, 0.0, 0.0],
             at: [t.x, t.y, t.z, l.range.max(1e-3)],
             color: [
                 c[0] * l.intensity,
@@ -742,34 +748,32 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
             dir: [dir[0], dir[1], dir[2], inner],
         });
     });
-    // Frustum planes (Gribb-Hartmann; depth 0..1, so near is row 2 alone),
-    // normalized so a plane test gives a distance.
     let view_proj = proj * look;
-    let r = |i| view_proj.row(i);
-    let planes = [
-        r(3) + r(0),
-        r(3) - r(0),
-        r(3) + r(1),
-        r(3) - r(1),
-        r(2),
-        r(3) - r(2),
-    ]
-    .map(|p| p / p.truncate().length());
+    let planes = planes_of(view_proj);
     let shadows = sun
         .shadows
         .then(|| shadow_cascades(cam, fov, aspect, look, -toward));
     let eye = Vec3::new(cam.x, cam.y, cam.z);
-    let (instances, meshes, poses) = LAST_MESHES.with_borrow_mut(|last| {
-        last.update(
-            world,
-            &Seen {
-                planes,
-                shadows,
-                toward,
-                eye,
-                dir: dir.into(),
-            },
-        )
+    let lamps = lamps(&mut lights, shaded, &planes, eye);
+    let seen = Seen {
+        planes,
+        shadows,
+        lamps,
+        toward,
+        eye,
+        dir: dir.into(),
+    };
+    let (instances, meshes, poses, lamps) = LAST_MESHES.with_borrow_mut(|last| {
+        let (instances, meshes, poses) = last.update(world, &seen);
+        let views = seen.lamps.iter().flat_map(|l| {
+            let own = last.index.get(l.entity.index() as usize);
+            let own = own.copied().unwrap_or(HIDDEN);
+            l.views.iter().map(move |v| mesh::LampView {
+                view_proj: v.to_cols_array_2d(),
+                own,
+            })
+        });
+        (instances, meshes, poses, views.collect())
     });
     let sky = world.query::<Sky>().into_iter().next().map(|(_, k)| {
         let rgb = |c| {
@@ -788,6 +792,7 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
         light: [toward.x, toward.y, toward.z, sun.ambient],
         lights,
         shadows,
+        lamps,
         eye: [cam.x, cam.y, cam.z],
         poses,
         sky,
@@ -805,11 +810,118 @@ fn scene3d(world: &World, view: [f32; 2], aspect: f32, dir: &Path) -> Option<Fra
     })
 }
 
+/// A light with shadows.
+#[derive(Debug, Clone, PartialEq)]
+struct Lamp {
+    /// Its own mesh isn't in its way.
+    entity: noir_core::Entity,
+    at: glam::Vec3,
+    range: f32,
+    /// Its first place in [`Frame3d::lamps`].
+    first: usize,
+    /// Projection times view, one for a spot and six for a point light.
+    views: Vec<glam::Mat4>,
+    /// The planes around each of `views`.
+    planes: Vec<[glam::Vec4; 6]>,
+}
+
+/// The planes around what `view_proj` sees (Gribb-Hartmann; depth 0..1, so near is row 2 alone),
+/// normalized so a plane test gives a distance.
+fn planes_of(view_proj: glam::Mat4) -> [glam::Vec4; 6] {
+    let r = |i| view_proj.row(i);
+    [
+        r(3) + r(0),
+        r(3) - r(0),
+        r(3) + r(1),
+        r(3) - r(1),
+        r(2),
+        r(3) - r(2),
+    ]
+    .map(|p| p / p.truncate().length())
+}
+
+/// Gives shadows to the lights that asked for them, the nearest to the camera first, until
+/// [`mesh::LAMP_VIEWS`] are used. Those that light nothing on the screen go without.
+fn lamps(
+    lights: &mut [GpuLight],
+    asked: Vec<(usize, noir_core::Entity, Option<f32>)>,
+    screen: &[glam::Vec4; 6],
+    eye: glam::Vec3,
+) -> Vec<Lamp> {
+    use glam::Vec3;
+    use glam::camera::rh::{proj::directx, view};
+    let mut near = Vec::new();
+    for (i, entity, spot) in asked {
+        let [x, y, z, range] = lights[i].at;
+        let at = Vec3::new(x, y, z);
+        if screen.iter().all(|p| p.dot(at.extend(1.0)) >= -range) {
+            near.push((at.distance_squared(eye), i, entity, spot, at, range));
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<Lamp> = Vec::new();
+    let mut first = 0;
+    for (_, i, entity, spot, at, range) in near {
+        let [x, y, z, _] = lights[i].dir;
+        // A bit wider than the light, because the edges of a shadow are blurred.
+        let (angle, ways) = match spot {
+            Some(a) => ((a * 2.0 + 1.0).clamp(1.0, 170.0), vec![Vec3::new(x, y, z)]),
+            None => (
+                90.5,
+                [Vec3::X, Vec3::Y, Vec3::Z]
+                    .into_iter()
+                    .flat_map(|a| [a, -a])
+                    .collect(),
+            ),
+        };
+        if first + ways.len() > mesh::LAMP_VIEWS {
+            continue;
+        }
+        let angle = f32::to_radians(angle);
+        let proj = directx::perspective(angle, 1.0, (range * 0.005).max(0.01), range.max(0.02));
+        let views: Vec<_> = ways
+            .into_iter()
+            .map(|way| {
+                let up = if way.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
+                proj * view::look_to_mat4(at, way, up)
+            })
+            .collect();
+        let texel = 2.0 * (angle / 2.0).tan() / mesh::LAMP_SIZE as f32;
+        lights[i].shadow = [first as f32, texel, 0.0, 0.0];
+        let count = views.len();
+        out.push(Lamp {
+            entity,
+            at,
+            range,
+            first,
+            planes: views.iter().map(|v| planes_of(*v)).collect(),
+            views,
+        });
+        first += count;
+    }
+    out
+}
+
+impl Lamp {
+    /// Which places in [`Frame3d::lamps`] see a sphere, one bit each.
+    fn sees(&self, c: glam::Vec3, r: f32) -> u16 {
+        let reach = self.range + r;
+        if self.at.distance_squared(c) > reach * reach {
+            return 0;
+        }
+        let c = c.extend(1.0);
+        let inside = |planes: &[glam::Vec4; 6]| planes.iter().all(|p| p.dot(c) >= -r);
+        let bits = self.planes.iter().enumerate();
+        bits.fold(0, |b, (i, p)| b | u16::from(inside(p)) << (self.first + i))
+    }
+}
+
 /// What decides which meshes a camera draws, besides the meshes.
 #[derive(Debug, Clone, PartialEq)]
 struct Seen {
     planes: [glam::Vec4; 6],
     shadows: Option<mesh::Shadows>,
+    lamps: Vec<Lamp>,
     /// The way to the sun.
     toward: glam::Vec3,
     eye: glam::Vec3,
@@ -950,6 +1062,7 @@ impl LastMeshes {
         let Seen {
             planes,
             shadows,
+            lamps,
             toward,
             eye,
             dir,
@@ -1024,10 +1137,19 @@ impl LastMeshes {
             let mut shadow_only = false;
             // Without a size, it may be anywhere.
             let mut casts = mesh::ALL_CASCADES;
+            let mut lit = 0;
+            if !lamps.is_empty() {
+                for l in lamps.iter().filter(|l| l.entity != e) {
+                    lit |= ((1 << l.views.len()) - 1) << l.first;
+                }
+            }
             if look.radius >= 0.0 {
                 let long = axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
                 let r = look.radius * t.scale.abs() * long;
                 casts = casts_into(at, r);
+                if lit != 0 {
+                    lit &= lamps.iter().fold(0, |b, l| b | l.sees(at, r));
+                }
                 if outside(at, r) {
                     // Off screen: still a caster if, swept along the sunlight,
                     // it can reach the view, and it lies in a cascade's box.
@@ -1035,7 +1157,10 @@ impl LastMeshes {
                     let reaches = casts != 0
                         && (planes.iter().zip(inward)).all(|(p, inward)| inward || p.dot(c) >= -r);
                     if !reaches {
-                        return None;
+                        if lit == 0 {
+                            return None;
+                        }
+                        casts = 0;
                     }
                     shadow_only = true;
                 }
@@ -1061,7 +1186,7 @@ impl LastMeshes {
             };
             Some((
                 instance,
-                mesh::MeshUse::new(&instance, look.mesh, shadow_only, casts),
+                mesh::MeshUse::new(&instance, look.mesh, shadow_only, casts, lit),
             ))
         };
         let meshes = world.view::<Mesh>();

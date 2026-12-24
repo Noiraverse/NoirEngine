@@ -8,6 +8,8 @@ struct Light {
     color: vec4<f32>,
     // xyz: direction the spot shines in; w: cos of its inner angle.
     dir: vec4<f32>,
+    // x: its first view in `lamps`, or below 0 without shadows; y: a texel's size at 1 m.
+    shadow: vec4<f32>,
 };
 
 struct Globals {
@@ -33,6 +35,8 @@ struct Globals {
     // What each color byte is in linear light, 4 to a row, then as alpha.
     // One array, because WebGL2 has no arrays of arrays.
     tones: array<vec4<f32>, 128>,
+    // What the lights with shadows see: one view for a spot, six for a point light.
+    lamps: array<mat4x4<f32>, 16>,
 };
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -40,6 +44,7 @@ struct Globals {
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 @group(0) @binding(3) var sky_image: texture_2d<f32>;
 @group(0) @binding(4) var sky_sampler: sampler;
+@group(0) @binding(5) var lamp_map: texture_depth_2d_array;
 // The mesh part's textures, each white where it has none: base color,
 // roughness (green) and metallic (blue), normals, emitted light, and how much
 // sky light gets in (red).
@@ -128,6 +133,31 @@ fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
     return textureSampleCompareLevel(shadow_map, shadow_sampler, uv, c, p.z - 0.001);
 }
 
+
+// The same for a point or spot light, `d` away in the direction `dir`.
+fn lamplight(l: Light, world: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, d: f32) -> f32 {
+    if (l.shadow.x < 0.0) {
+        return 1.0;
+    }
+    let texel = d * l.shadow.y;
+    let at = world + (n * 1.5 + dir) * texel;
+    var view = u32(l.shadow.x);
+    if (l.color.w < -1.0) {
+        // Faces go x, -x, y, -y, z, -z.
+        let v = at - l.at.xyz;
+        let a = abs(v);
+        if (a.x >= a.y && a.x >= a.z) {
+            view += select(0u, 1u, v.x < 0.0);
+        } else if (a.y >= a.z) {
+            view += select(2u, 3u, v.y < 0.0);
+        } else {
+            view += select(4u, 5u, v.z < 0.0);
+        }
+    }
+    let p = g.lamps[view] * vec4<f32>(at, 1.0);
+    let uv = vec2<f32>(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w);
+    return textureSampleCompareLevel(lamp_map, shadow_sampler, uv, view, p.z / p.w);
+}
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -291,7 +321,10 @@ fn fs_main(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32>
         if (l.color.w >= -1.0) {
             cone = smoothstep(l.color.w, l.dir.w, dot(-dir, l.dir.xyz));
         }
-        color += brdf(n, view, dir, f0, c_diff, a) * l.color.rgb * fade * fade * cone;
+        let lit = brdf(n, view, dir, f0, c_diff, a) * l.color.rgb * fade * fade * cone;
+        if (any(lit > vec3<f32>(0.0))) {
+            color += lit * lamplight(l, v.world, face * side, dir, d);
+        }
     }
     // Ambient: diffuse from the sky's irradiance; specular from the sky in
     // the mirror direction, blurred toward its irradiance as roughness rises.

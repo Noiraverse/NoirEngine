@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.281
+
+- Point and spot lights can cast shadows, with `Light shadows=true`. It is off without it, so games look as they did.
+
 ## v0.0.280
 
 - A `Margin` beside an `Anchor` keeps a text or picture whole on the screen. A score in a corner no longer runs off the edge when it grows, on screens of any shape.

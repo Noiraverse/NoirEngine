@@ -2114,10 +2114,10 @@ pub fn culling(_: &Ctx, _: &str) -> Outcome {
     let drawn: std::collections::HashSet<(i32, i32)> = f3
         .instances
         .iter()
-        .filter(|(_, u)| !u.shadow_only)
+        .filter(|(_, u)| !u.shadow_only())
         .map(|(i, _)| (i.at[0] as i32, i.at[2] as i32))
         .collect();
-    let casters = f3.instances.iter().filter(|i| i.1.shadow_only).count();
+    let casters = f3.instances.iter().filter(|i| i.1.shadow_only()).count();
     let m = f3.view_proj;
     let on_screen = |p: [f32; 3]| {
         let c: Vec<f32> = (0..4)

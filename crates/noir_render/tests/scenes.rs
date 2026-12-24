@@ -692,3 +692,104 @@ fn a_margin_keeps_the_whole_text_on_the_screen() {
     let [left, _, right, _] = at("Sprite w=400 h=20\nMargin\nAnchor x=0.9");
     assert_eq!((left, right), (0, 639));
 }
+
+/// A floor in the dark, with these lines.
+fn dark(more: &str) -> String {
+    format!(
+        "noir-scene 1\nview 320 180\nclear #000000\n[c]\nCamera3d x=0 y=9 z=0.01 ty=0\n\
+         [s]\nSun ambient=0 shadows=false x=0 y=1 z=0\n[floor]\nTransform scale=30\nMesh shape=plane\n{more}"
+    )
+}
+
+#[test]
+fn a_lamp_casts_shadows_all_around() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    // A room of six walls, with a lamp in the middle and a box between the lamp and each wall.
+    let ways = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    for (i, [x, y, z]) in ways.into_iter().enumerate() {
+        // The camera looks past the box from beside the lamp.
+        let (cx, cy, cz) = if y == 0 { (0, 2, 0) } else { (2, 0, 0) };
+        let mut at = |light: &str| {
+            let text = format!(
+                "noir-scene 1\nclear #000000\n[c]\nCamera3d x={cx} y={cy} z={cz} tx={} ty={} tz={} fov=70\n\
+                 [s]\nSun ambient=0 shadows=false x={} y={} z={}\n\
+                 [lamp]\nTransform\nMesh shape=sphere\nLight range=30 {light}\n\
+                 [wall]\nTransform x={} y={} z={} scale=8\nMesh\n\
+                 [box]\nTransform x={} y={} z={}\nMesh\n",
+                x * 6,
+                y * 6,
+                z * 6,
+                -x,
+                -y,
+                -z,
+                x * 10,
+                y * 10,
+                z * 10,
+                x * 3,
+                y * 3,
+                z * 3,
+            );
+            draw(&mut o, &text)
+        };
+        let (with, without) = (at("shadows=true"), at("shadows=false"));
+        let darker = |s: &Shot, t: &Shot| {
+            let sum = |s: &Shot| s.0.chunks(4).map(|c| u64::from(c[0])).sum::<u64>();
+            sum(t) as f64 / sum(s) as f64
+        };
+        let d = darker(&with, &without);
+        assert!(d > 1.02, "way {i}: {d}");
+        // What the box doesn't cover stays as bright, so nothing shadows itself.
+        let same = with.0.chunks(4).zip(without.0.chunks(4));
+        let same = same.filter(|(a, b)| a[0].abs_diff(b[0]) <= 2).count();
+        assert!(same > 640 * 360 * 6 / 10, "way {i}: {same}");
+    }
+}
+
+#[test]
+fn a_spot_casts_a_shadow_and_lights_the_rest_as_before() {
+    let Some(mut o) = offscreen(640, 360) else {
+        return;
+    };
+    let mut at = |light: &str, more: &str| {
+        draw(
+            &mut o,
+            &dark(&format!(
+                "[l]\nTransform x=-3 y=6 pitch=-90\nMesh\nLight kind=spot angle=50 range=20 {light}\n{more}"
+            )),
+        )
+    };
+    let block = "[b]\nTransform x=-1 y=3\nMesh shape=cube\n";
+    let (plain, shaded) = (at("", block), at("shadows=true", block));
+    let changed: Vec<_> = plain
+        .0
+        .chunks(4)
+        .zip(shaded.0.chunks(4))
+        .enumerate()
+        .filter(|(_, (a, b))| a[0] > b[0] + 20)
+        .map(|(i, _)| (i % 640, i / 640))
+        .collect();
+    // The shadow lies on the side away from the light, and not on the other.
+    assert!(changed.len() > 500, "{}", changed.len());
+    assert!(
+        changed.iter().all(|(x, _)| *x > 270),
+        "{:?}",
+        changed.iter().min()
+    );
+    // Nothing is in the way: the same picture.
+    let (a, b) = (at("", ""), at("shadows=true", ""));
+    let off =
+        a.0.iter()
+            .zip(&b.0)
+            .filter(|(a, b)| a.abs_diff(**b) > 1)
+            .count();
+    assert_eq!(off, 0);
+}
