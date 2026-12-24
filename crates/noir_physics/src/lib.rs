@@ -23,6 +23,7 @@ pub mod query;
 mod ride;
 pub mod saved;
 pub mod space3d;
+mod sweep;
 pub mod tiles;
 pub mod touches;
 pub mod tweens;
@@ -436,6 +437,13 @@ fn half_extents(c: &rapier2d::prelude::Collider) -> Option<Vector> {
     c.shape().as_cuboid().map(|b| b.half_extents)
 }
 
+/// How fast bodies that overlap are pushed apart, for a gravity of `g`. Stiff contacts need it
+/// low, or a pile of balls bursts apart when it lands. More gravity needs more of it, or a tall
+/// stack sinks faster than it is pushed up, and falls.
+fn push_out(g: f32) -> f32 {
+    1.5 * (g / DEFAULT_GRAVITY[1]).max(1.0)
+}
+
 /// The physics system. Add it to the schedule once, after game logic.
 pub fn step(world: &mut World) {
     let dt = noir_core::time::pace(world).dt;
@@ -465,6 +473,12 @@ pub fn step(world: &mut World) {
     let code = world.resource::<Gravity>().map(|g| g.0);
     let g = code.or(line.and_then(|g| g.0)).unwrap_or(DEFAULT_GRAVITY);
     let g = Vector::new(g[0], g[1]);
+    let settings = &mut p.world.integration_parameters;
+    // A third stiffer than Rapier's own, so stacks sink about half as much. Stiffer still, and
+    // pyramids lean. Set in each step, because a game saved by an older version brings its own.
+    settings.contact_softness = SpringCoefficients::new(40.0, 10.0);
+    settings.static_contact_softness = SpringCoefficients::new(80.0, 10.0);
+    settings.normalized_max_corrective_velocity = push_out(g.length());
     if p.world.gravity != g {
         p.world.gravity = g;
         p.world.wake_up_all(true);
@@ -578,6 +592,7 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    sweep::flat::look_ahead(&mut p.world, p.tracked.iter().map(|(_, t)| t.body), dt);
     let riders = ride::riders(&bodies, &p.tracked, |t| t.body);
     let rides = ride::flat::start(&mut p.world, riders, dt);
     let swings = joints::swings(&p.world);
@@ -1207,7 +1222,7 @@ mod tests {
     fn hash_is_the_same_on_every_platform() {
         let (mut w, _) = bench::ball_pit(100);
         bench::schedule().run_frames(&mut w, 600);
-        assert_eq!(format!("{:016x}", w.state_hash()), "a692986e57762d6b");
+        assert_eq!(format!("{:016x}", w.state_hash()), "594bafa2554bf331");
     }
 
     #[test]

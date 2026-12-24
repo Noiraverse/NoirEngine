@@ -460,6 +460,8 @@ pub fn step(world: &mut World) {
     }
     let events = Collect::default();
     p.world.integration_parameters.dt = dt;
+    let all = p.tracked.iter().map(|(_, t)| t.body);
+    crate::sweep::deep::look_ahead(&mut p.world, all, dt);
     let riders = crate::ride::riders(&bodies, &p.tracked, |t| t.body);
     let rides = crate::ride::deep::start(&mut p.world, riders, dt);
     let swings = crate::joints3d::swings(&p.world);

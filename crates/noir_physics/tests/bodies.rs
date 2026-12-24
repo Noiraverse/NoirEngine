@@ -719,3 +719,56 @@ fn the_higher_bounce_and_the_lower_friction_count() {
         assert!(y > 280.0, "{hero} {wall}: {y}");
     }
 }
+
+const FLOOR: &str = "[floor]\nPosition y=50\nBody kind=fixed\nCollider w=4000 h=100\n";
+
+#[test]
+fn tall_stacks_keep_their_height() {
+    for (gravity, most) in [(600, 0.025), (1000, 0.05)] {
+        let mut t = format!("gravity 0 {gravity}\n{FLOOR}");
+        for i in 0..30 {
+            let (x, y) = ((i % 3) as f32 * 0.4, -16.0 * i as f32 - 8.0);
+            t += &format!("[b{i}]\nPosition x={x} y={y}\nBody\nCollider w=16 h=16\n");
+        }
+        let mut w = sc(&t).world;
+        run(&mut w, 1200);
+        let sank = (p(&w, "b29").y + 16.0 * 29.5) / (16.0 * 30.0);
+        assert!(sank < most, "{gravity}: lost {:.1}%", sank * 100.0);
+    }
+}
+
+#[test]
+fn bodies_that_start_inside_each_other_part_gently() {
+    let mut t = FLOOR.to_string();
+    for i in 0..10 {
+        t += &format!("[b{i}]\nPosition x={i} y=-10\nBody\nCollider w=20 h=20\n");
+    }
+    let mut w = sc(&t).world;
+    let mut fastest = 0.0f32;
+    for _ in 0..600 {
+        run(&mut w, 1);
+        for (_, v) in w.query::<Velocity>() {
+            fastest = fastest.max(v.x.hypot(v.y));
+        }
+    }
+    assert!(fastest < 50.0, "{fastest}");
+    let mut xs: Vec<f32> = (0..10).map(|i| p(&w, &format!("b{i}")).x).collect();
+    xs.sort_by(f32::total_cmp);
+    assert!(xs.windows(2).all(|x| x[1] - x[0] > 19.0), "{xs:?}");
+}
+
+#[test]
+fn a_fast_kinematic_body_pushes_what_it_meets() {
+    for step in 0..10 {
+        // It moves 50 a frame and is 4 thick, so most frames end before or after the ball.
+        let x = -100 - 5 * step;
+        let mut w = sc(&format!("gravity 0 0\n[bat]\nPosition x={x}\nVelocity x=3000\nBody kind=kinematic\nCollider w=4 h=60\n[ball]\nPosition\nBody\nCollider shape=ball r=5\n")).world;
+        run(&mut w, 30);
+        assert!(p(&w, "ball").x > p(&w, "bat").x, "2D from {x}");
+        let x = -5.0 - 0.1 * step as f32;
+        let mut w = sc(&format!("[bat]\nTransform x={x}\nVelocity3d x=60\nBody kind=kinematic\nCollider3d w=0.2 h=4 d=4\n[floor]\nTransform y=-0.7\nBody kind=fixed\nCollider3d w=500 h=1 d=50\n[ball]\nTransform\nBody\nCollider3d shape=ball r=0.2\n")).world;
+        run(&mut w, 60);
+        let x = |n| w.get::<Transform>(id(&w, n)).unwrap().x;
+        assert!(x("ball") > x("bat"), "3D");
+    }
+}

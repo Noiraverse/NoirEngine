@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.284
+
+- **Existing 2D games change a little.** Things that rest on or bounce off each other end in slightly different places, so recordings of games with a 2D `Body` can play differently. Those of the sample games are recorded again.
+- 2D stacks sink about half as much: 10 boxes lose 1.1% of their height instead of 1.9%. Uneven stacks of 10 to 30 boxes fell in 10 of 72 tries and now in 3. The physics of a pyramid of 210 boxes takes up to a third longer, 0.04 ms.
+- Things that start inside each other part at about half the speed.
+- A fast kinematic body, such as a bat or a crusher, pushes what it meets in 2D and 3D, even when it moves further than its own thickness in one frame. It went through most things before.
+
 ## v0.0.283
 
 - **Fixes v0.0.282.** Moving 3D things could stand still on the screen, or the game could end with an error, when things of different shapes moved at the same time. The game itself went on correctly behind the old picture. v0.0.281 and older don't have this.

@@ -30,7 +30,7 @@ NoirEngine wins on memory, start time and export size. It loses on build times, 
 ## What isn't fair here
 
 - **Sprites.** NoirEngine was made faster with this very test. It held about 79,000 sprites before that, level with Bevy's 81,000, and 313,125 after. Nobody tuned the other engines for it, and four of them ran it once. Each also has a faster way than the one its users usually take, such as Entities in Unity, and those weren't tried. The test also looks at the 95th percentile of the frame times, so it says nothing about single slow frames.
-- **Physics.** Every engine ran with its default settings. A physics engine that takes fewer or looser steps is faster and lets stacks sink further, and Bevy's stacks sink less than half as far as NoirEngine's. Compare the speed and [how firm the stacks are](#physics-checks) together.
+- **Physics.** Every engine ran with its default settings. A physics engine that takes fewer or looser steps is faster and lets stacks sink further, and Bevy's stacks sank less than half as far as NoirEngine's. Since v0.0.284 the difference is smaller. Compare the speed and [how firm the stacks are](#physics-checks) together.
 - **Age.** NoirEngine's numbers are from v0.0.99 and v0.0.107. An export has grown since then: on Linux a small game has 23 MB in v0.0.265, or 19 MB when it's made with a `noir` from a release. On Windows the `noir` of a release has 20.3 MB, and an export is about as large.
 
 ## Charts
@@ -96,7 +96,7 @@ The same three scenes ran in every engine with physics: 10 boxes stacked, a 20-r
 | 500-ball pit | all inside, at rest | 5 balls bounced out | all inside, at rest | all inside | all inside |
 | Same hash twice | yes, and the same on Windows, Linux and WebAssembly | yes | yes | yes | no |
 
-Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Unreal's physics follows the real frame time by default, so two runs end in different places.
+Bevy's Avian holds stacks firmer than NoirEngine (sinking 0.76 against 1.93). Since v0.0.284 NoirEngine's stack sinks 1.09 and its pyramid 1.08, measured on Linux. Unreal's physics follows the real frame time by default, so two runs end in different places.
 
 ## Speed and accuracy together
 
@@ -105,11 +105,11 @@ These ran later, on 23 December 2026, on a Linux computer in the cloud with one 
 | | NoirEngine | Box2D 3.2 | Godot 4.8 | Box2D 2.4 |
 |---|---|---|---|---|
 | Step, 210-box pyramid | 0.14 ms (Rapier alone, with NoirEngine's settings) | **0.07 to 0.09 ms** | not timed | not timed |
-| The pyramid sinks by | 1.84 | 1.81 | not measured | not measured |
-| A block 100 times as heavy sinks into the box below by | **2.6** | not measured | about 20 | about 20 |
+| The pyramid sinks by | **1.08** since v0.0.284, 1.84 before | 1.81 | not measured | not measured |
+| A block 100 times as heavy sinks into the box below by | **1.5** since v0.0.284, 2.6 before | not measured | about 20 | about 20 |
 | A pendulum's height after a minute | **100%** since v0.0.252 | 99% | 68% | not measured |
 
-Box2D 3.2 is the fastest physics here, and as firm as NoirEngine's. NoirEngine is better with heavy things on light ones. A falling body is within 0.4% of the exact place, where the others are up to 1.7% off.
+Box2D 3.2 is the fastest physics here. It was as firm as NoirEngine's until v0.0.284 made stacks firmer, which takes up to a third longer for the pyramid. NoirEngine is better with heavy things on light ones. A falling body is within 0.4% of the exact place, where the others are up to 1.7% off.
 
 ## How each number was measured
 

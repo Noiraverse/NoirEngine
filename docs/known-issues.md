@@ -14,9 +14,8 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## Physics and replays
 
-- Bodies that start inside each other shoot apart, sometimes far enough to slide off the edge of a floor.
-- Tall 2D stacks settle into each other: 10 boxes lose about 2% of their height and 30 lose about 6%. Making contacts stiffer stops that, but then a pile of balls bursts apart when it lands.
-- A 2D kinematic body that moves further than its own thickness in one frame can pass through a dynamic one without pushing it.
+- Bodies that start inside each other push each other out, and a crowd of them can slide off the edge of a small floor.
+- Tall 2D stacks settle into each other: 10 boxes of 10 units lose about 1% of their height and 30 lose about 3.5%. With strong gravity (1,500), an uneven stack of 30 can fall. Stiffer contacts would stop that, but then a pyramid leans and a pile of balls bursts apart when it lands.
 
 ## Games and scripting
 
