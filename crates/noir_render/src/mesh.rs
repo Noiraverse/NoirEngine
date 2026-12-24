@@ -63,6 +63,8 @@ pub struct Instances {
     lists: std::sync::Arc<(Vec<MeshInstance>, Vec<MeshUse>)>,
     /// Another one for each new or changed list. 0 is only for an empty one.
     id: u64,
+    /// When only a few instances differ from the lists that had this `id`: which ones.
+    before: Option<(u64, std::sync::Arc<Vec<u32>>)>,
 }
 
 impl Instances {
@@ -70,6 +72,7 @@ impl Instances {
     fn change(&mut self) -> &mut (Vec<MeshInstance>, Vec<MeshUse>) {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.before = None;
         std::sync::Arc::make_mut(&mut self.lists)
     }
 
@@ -82,6 +85,21 @@ impl Instances {
         data.clear();
         uses.clear();
         NewInstances { data, uses }
+    }
+
+    /// Puts others in the place of these.
+    pub(crate) fn patch(&mut self, new: &[(u32, MeshInstance, MeshUse)]) {
+        if new.is_empty() {
+            return;
+        }
+        let id = self.id;
+        let (data, uses) = self.change();
+        for (i, instance, how) in new {
+            data[*i as usize] = *instance;
+            uses[*i as usize] = *how;
+        }
+        let which = new.iter().map(|(i, ..)| *i).collect();
+        self.before = Some((id, std::sync::Arc::new(which)));
     }
 
     /// Every instance with how it's drawn.
@@ -113,16 +131,54 @@ pub(crate) struct NewInstances<'a> {
 }
 
 impl NewInstances<'_> {
+    /// Adds one and says where it is.
     #[inline]
-    pub(crate) fn push(&mut self, i: MeshInstance, mesh: u32, shadow_only: bool, casts: u8) {
-        self.uses.push(MeshUse {
+    pub(crate) fn push(&mut self, i: MeshInstance, how: MeshUse) -> u32 {
+        self.uses.push(how);
+        self.data.push(i);
+        self.data.len() as u32 - 1
+    }
+}
+
+impl MeshUse {
+    #[inline]
+    pub(crate) fn new(i: &MeshInstance, mesh: u32, shadow_only: bool, casts: u8) -> MeshUse {
+        MeshUse {
             mesh,
             shadow_only,
             casts,
             see_through: i.color[3] < 255,
             mirrored: i.scale[0] * i.scale[1] * i.scale[2] < 0.0,
-        });
-        self.data.push(i);
+        }
+    }
+}
+
+/// How far each loaded model reaches from its middle, for those that no joints move. The renderer
+/// finds out when it loads one, and the next frame leaves out those that nobody sees.
+static SIZES: std::sync::RwLock<std::collections::BTreeMap<PathBuf, f32>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+static SIZES_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Another one whenever [`size_of_model`] may give something else.
+pub(crate) fn sizes_stamp() -> u64 {
+    SIZES_STAMP.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Below 0 when the model isn't loaded or has joints.
+pub(crate) fn size_of_model(path: &std::path::Path) -> f32 {
+    SIZES.read().unwrap().get(path).copied().unwrap_or(-1.0)
+}
+
+fn note_size(path: &std::path::Path, model: &crate::gltf_mesh::Model) {
+    let far = |v: &Vertex| Vec3::from(v.pos).length_squared();
+    let size = match model.skin {
+        Some(_) => -1.0,
+        // A little more, because the numbers are rounded.
+        None => model.vertices.iter().map(far).fold(0.0, f32::max).sqrt() * 1.0001,
+    };
+    if size_of_model(path) != size {
+        SIZES.write().unwrap().insert(path.into(), size);
+        SIZES_STAMP.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 }
 
@@ -687,6 +743,11 @@ impl MeshPass {
                 let mesh = load(source)
                     .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
                     .ok()
+                    .inspect(|m| {
+                        if let MeshSource::File(p) = source {
+                            note_size(p, m);
+                        }
+                    })
                     .map(|m| upload(device, queue, &self.material_layout, &self.white, m));
                 self.meshes.insert(source.clone(), (now, mesh));
             }
@@ -962,7 +1023,29 @@ impl MeshPass {
         }
         let sent = if as_is { frame.instances.id } else { 0 };
         if as_is && !all.is_empty() && (sent == 0 || sent != self.sent) {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(all));
+            let before = frame.instances.before.as_ref();
+            // Only what changed, if the rest is there already. Those near each other go together,
+            // since each write takes a while.
+            let mut parts: Vec<Range<usize>> = Vec::new();
+            for i in before
+                .filter(|(id, _)| *id == self.sent)
+                .iter()
+                .flat_map(|b| b.1.iter())
+            {
+                let i = *i as usize;
+                match parts.last_mut() {
+                    Some(last) if i < last.end + 64 => last.end = i + 1,
+                    _ => parts.push(i..i + 1),
+                }
+            }
+            if parts.is_empty() || parts.len() > 64 {
+                parts.clear();
+                parts.push(0..all.len());
+            }
+            for part in parts {
+                let from = (part.start * size_of::<MeshInstance>()) as u64;
+                queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&all[part]));
+            }
         }
         self.sent = sent;
         if !data.is_empty() {

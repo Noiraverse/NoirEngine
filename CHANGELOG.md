@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.273
+
+- glTF models that the camera can't see are left out, as the built-in shapes always were. Models with a skeleton are still always drawn.
+- When a few of many meshes move, only those are worked out and sent to the graphics card again. With one of 100,160 cubes moving, a frame takes 2.4 ms less of the processor on a cloud computer.
+
 ## v0.0.272
 
 - `bench/godot` plays 17 of Godot's own benchmarks in Godot and in NoirEngine, in turns, and says what isn't the same and which ones can't be compared.

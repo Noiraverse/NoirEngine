@@ -18,6 +18,7 @@ use bytemuck::{Pod, Zeroable};
 use noir_core::World;
 use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
+use noir_core::space::Transform;
 
 pub mod font;
 mod gltf_check;
@@ -776,8 +777,7 @@ struct Seen {
 struct MeshLook {
     /// Index into [`LastMeshes::keys`].
     mesh: u32,
-    /// Of the bounding sphere at scale 1, or below 0 for a model file.
-    // shortcut: model files are never culled, since their size is known only once loaded; cull them too when that matters.
+    /// Of the bounding sphere at scale 1, or below 0 when nobody knows it.
     radius: f32,
     color: [u8; 4],
     pbr: [i16; 2],
@@ -788,12 +788,19 @@ struct MeshLook {
 struct LastMeshes {
     /// The [`World::stamp`] of `Mesh` that `looks` and `keys` are from.
     stamp: u64,
+    /// The [`mesh::sizes_stamp`] that `looks` is from.
+    sizes: u64,
     /// By slot. Those without a `Mesh` hold nothing useful.
     looks: Vec<MeshLook>,
     /// Shape and file of each different mesh.
     keys: Vec<(String, String)>,
     /// The stamps and the view that `instances` and the rest are from.
     from: Option<([u64; 5], Seen)>,
+    /// Every `Transform` that `instances` is from, by slot, and which slots have one.
+    places: Vec<Transform>,
+    placed: Vec<u64>,
+    /// Where the mesh of each slot is in `instances`, or [`HIDDEN`].
+    index: Vec<u32>,
     instances: mesh::Instances,
     meshes: Vec<MeshSource>,
     poses: Vec<Pose>,
@@ -803,12 +810,26 @@ thread_local! {
     static LAST_MESHES: std::cell::RefCell<LastMeshes> = Default::default();
 }
 
-/// Radius of the bounding sphere of a built-in shape at scale 1, or below 0 for a model.
-fn radius_of(shape: &str, file: &str) -> f32 {
-    match (file.is_empty(), shape) {
-        (true, "cube") => 0.867,
-        (true, "sphere") => 0.5,
-        (true, "plane") => 0.708,
+/// The camera doesn't see this one.
+const HIDDEN: u32 = u32::MAX;
+
+/// Whether both are the same to the last bit.
+fn same_place(a: &Transform, b: &Transform) -> bool {
+    let bits = |t: &Transform| [t.x, t.y, t.z, t.yaw, t.pitch, t.roll, t.scale].map(f32::to_bits);
+    let (a, b) = (bits(a), bits(b));
+    (0..7).fold(0, |all, i| all | (a[i] ^ b[i])) == 0
+}
+
+/// Radius of the bounding sphere of a mesh at scale 1, or below 0 for a model that isn't loaded
+/// yet or that joints move.
+fn radius_of(shape: &str, file: &str, dir: &Path) -> f32 {
+    if !file.is_empty() {
+        return mesh::size_of_model(&dir.join(file));
+    }
+    match shape {
+        "cube" => 0.867,
+        "sphere" => 0.5,
+        "plane" => 0.708,
         _ => -1.0,
     }
 }
@@ -824,13 +845,15 @@ fn key_of(keys: &mut Vec<(String, String)>, shape: &str, file: &str) -> u32 {
 
 impl LastMeshes {
     /// Looks at every `Mesh` again if one may have changed.
-    fn look(&mut self, world: &World) {
+    fn look(&mut self, world: &World, dir: &Path) {
         use noir_core::space::Mesh;
-        let stamp = world.stamp::<Mesh>();
-        if stamp == self.stamp {
+        let (stamp, sizes) = (world.stamp::<Mesh>(), mesh::sizes_stamp());
+        if stamp == self.stamp && sizes == self.sizes {
             return;
         }
-        self.stamp = stamp;
+        (self.stamp, self.sizes) = (stamp, sizes);
+        // What was worked out before may leave out other ones.
+        self.from = None;
         self.keys.clear();
         self.looks.clear();
         // Neighbors often share a mesh, so the last one is kept.
@@ -842,7 +865,7 @@ impl LastMeshes {
                 _ => *last.insert((
                     m,
                     key_of(&mut self.keys, &m.shape, &m.file),
-                    radius_of(&m.shape, &m.file),
+                    radius_of(&m.shape, &m.file, dir),
                 )),
             };
             let look = MeshLook {
@@ -864,8 +887,8 @@ impl LastMeshes {
         seen: &Seen,
     ) -> (mesh::Instances, Vec<MeshSource>, Vec<Pose>) {
         use glam::{Mat4, Vec3, Vec4};
-        use noir_core::space::{Lod, Mesh, Scale, Skeleton, Transform};
-        self.look(world);
+        use noir_core::space::{Lod, Mesh, Scale, Skeleton};
+        self.look(world, &seen.dir);
         let stamps = [
             self.stamp,
             world.stamp::<Transform>(),
@@ -930,9 +953,6 @@ impl LastMeshes {
         // Whether sunlight carries a shadow inward through each plane.
         let inward = planes.map(|p| p.truncate().dot(-*toward) > 0.0);
         let mut keys = self.keys.clone();
-        // The last frame's memory is used again, unless someone still has it.
-        let mut kept = std::mem::take(&mut self.instances);
-        let mut instances = kept.start();
         let mut poses = Vec::new();
         let lods = !world.entities_with::<Lod>().is_empty();
         let skeletons = !world.entities_with::<Skeleton>().is_empty();
@@ -951,14 +971,14 @@ impl LastMeshes {
                 && eye.distance_squared(at) > l.distance * l.distance
             {
                 look.mesh = key_of(&mut keys, &l.shape, &l.file);
-                look.radius = radius_of(&l.shape, &l.file);
+                look.radius = radius_of(&l.shape, &l.file, dir);
             }
             let axes = match scales.then(|| world.get::<Scale>(e)).flatten() {
                 Some(s) => [s.x, s.y, s.z],
                 None => [1.0; 3],
             };
             let mut shadow_only = false;
-            // A model file's size isn't known here, so it may cast into any of them.
+            // Without a size, it may be anywhere.
             let mut casts = mesh::ALL_CASCADES;
             if look.radius >= 0.0 {
                 let long = axes.iter().fold(0.0f32, |m, a| m.max(a.abs()));
@@ -971,7 +991,7 @@ impl LastMeshes {
                     let reaches = casts != 0
                         && (planes.iter().zip(inward)).all(|(p, inward)| inward || p.dot(c) >= -r);
                     if !reaches {
-                        return;
+                        return None;
                     }
                     shadow_only = true;
                 }
@@ -995,15 +1015,77 @@ impl LastMeshes {
                 pbr: look.pbr,
                 pose,
             };
-            instances.push(instance, look.mesh, shadow_only, casts);
+            Some((
+                instance,
+                mesh::MeshUse::new(&instance, look.mesh, shadow_only, casts),
+            ))
         };
         let meshes = world.view::<Mesh>();
-        for slot in noir_core::storage::slots(meshes.has()) {
-            if let Some(e) = meshes.entity(slot) {
-                place(e);
+        // When only a few things moved, only those are looked at again.
+        let only_moved = !lods
+            && !skeletons
+            && (self.from.as_ref()).is_some_and(|(s, v)| {
+                let [_, _, rest @ ..] = s;
+                *rest == stamps[2..] && v == seen
+            })
+            && self.places.len() == rows.len()
+            && self.placed == has;
+        let mut moved = Vec::new();
+        let few = only_moved && {
+            let most = 64 + self.index.len() / 8;
+            let blocks = rows.chunks(64).zip(self.places.chunks(64)).enumerate();
+            for (block, (new, old)) in blocks {
+                if new
+                    .iter()
+                    .zip(old)
+                    .fold(true, |s, (a, b)| s & same_place(a, b))
+                {
+                    continue;
+                }
+                let differ = (0..new.len()).filter(|i| !same_place(&new[*i], &old[*i]));
+                moved.extend(differ.map(|i| block * 64 + i));
+                if moved.len() > most {
+                    break;
+                }
             }
+            moved.len() <= most
+        };
+        let mut patch = Vec::new();
+        let patched = few
+            && moved.iter().all(|&slot| {
+                let index = self.index.get(slot).copied().unwrap_or(HIDDEN);
+                let mesh = noir_core::storage::has(meshes.has(), slot);
+                match meshes.entity(slot).filter(|_| mesh).and_then(&mut place) {
+                    Some((instance, how)) if index != HIDDEN => {
+                        patch.push((index, instance, how));
+                        true
+                    }
+                    // One that comes into view or leaves it moves all that come after it.
+                    now => now.is_none() && index == HIDDEN,
+                }
+            });
+        if patched {
+            for slot in moved {
+                self.places[slot] = rows[slot];
+            }
+            self.instances.patch(&patch);
+        } else {
+            // The last frame's memory is used again, unless someone still has it.
+            let mut kept = std::mem::take(&mut self.instances);
+            let mut instances = kept.start();
+            self.index.clear();
+            for slot in noir_core::storage::slots(meshes.has()) {
+                if let Some((instance, how)) = meshes.entity(slot).and_then(&mut place) {
+                    self.index.resize(slot + 1, HIDDEN);
+                    self.index[slot] = instances.push(instance, how);
+                }
+            }
+            self.instances = kept;
+            self.places.clear();
+            self.places.extend_from_slice(rows);
+            self.placed.clear();
+            self.placed.extend_from_slice(has);
         }
-        self.instances = kept;
         self.meshes = keys
             .into_iter()
             .map(|(shape, file)| {

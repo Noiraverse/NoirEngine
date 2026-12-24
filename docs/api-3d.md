@@ -72,7 +72,7 @@ The sun casts shadows out to 100 m from the camera (or the camera's `far`, if ne
 
 A window of any shape shows everything the scene's `view` shape would: a wider one shows more at the sides, a taller one more above and below.
 
-The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Solid meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Built-in shapes outside the camera's view are skipped before they reach the GPU; glTF models are always drawn for now.
+The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Solid meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Meshes outside the camera's view are skipped before they reach the GPU, except models with a skeleton.
 
 `Lod distance=20 shape=cube` (or `file=models/rock_low.glb`) next to a `Mesh` draws that cheaper mesh instead once the camera is more than `distance` away.
 
