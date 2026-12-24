@@ -399,6 +399,7 @@ fn read_scene_tried(
     let mut doubts = Vec::new();
     doubts.extend(no_way_back(&s.world, &s.binds));
     doubts.extend(seeks_in_3d(&s.world));
+    doubts.extend(wrong_targets(&s.world));
     doubts.append(&mut s.doubts);
     if let Some(rules) = &rules {
         // A level with a mistake shows now, and not when someone gets to it.
@@ -729,6 +730,26 @@ fn seeks_in_3d(world: &World) -> Vec<String> {
     };
     let all = world.query::<Seek>().into_iter();
     all.filter_map(|(e, s)| doubt(e, s)).collect()
+}
+
+/// The targets that look like a slip: the scene has nothing with that id, but it has one that is
+/// written almost the same. Others may still come, from rules or another scene.
+fn wrong_targets(world: &World) -> Vec<String> {
+    use noir_core::{components::Name, scene};
+    let seeks = world.query::<noir_physics::arcade::Seek>().into_iter();
+    let eyes = world.query::<noir_physics::sight::Sight>().into_iter();
+    let ids: Vec<&str> = world.query::<Name>().iter().map(|n| &*n.1.0).collect();
+    (seeks.map(|(e, s)| (e, "Seek", &s.target)))
+        .chain(eyes.map(|(e, s)| (e, "Sight", &s.target)))
+        .filter(|(.., target)| !target.is_empty() && !ids.contains(&target.as_str()))
+        .filter_map(|(e, what, target)| {
+            let right = scene::nearest(target, ids.iter().copied())?;
+            let name = world.get::<Name>(e).map_or("", |n| &n.0);
+            Some(format!(
+                "`{name}` has a `{what} target={target}`, and the scene has no `[{target}]`. Did you mean `{right}`?"
+            ))
+        })
+        .collect()
 }
 
 /// The names in `rules` that nothing answers to: actions that no `bind` has, and sounds that aren't
@@ -2541,6 +2562,21 @@ mod tests {
         lines(
             &cat(&format!("{walker}\nSeek target=hero speed=3")),
             &["so `speed=3` of its `Seek` does nothing. Write `Walker speed=…`."],
+        );
+        // A target that nothing is called.
+        let eye = |target: &str| {
+            read(
+                &format!("{scene}[eye]\nPosition\nSight target={target}\n"),
+                &good,
+            )
+        };
+        lines(&eye("hero"), &[]);
+        lines(&eye("somebody"), &[]);
+        lines(
+            &eye("herro"),
+            &[
+                "`eye` has a `Sight target=herro`, and the scene has no `[herro]`. Did you mean `hero`?",
+            ],
         );
         // A child's own place does nothing, but one that is only at its parent is fine.
         let child = |rest: &str| format!("{scene}[hat]\nSprite w=2 h=2\n{rest}\n");

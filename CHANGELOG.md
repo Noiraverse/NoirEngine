@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.304
+
+- `Ray` is a straight line that ends at the first thing it meets, for lasers, shots and a look at what is ahead. It says which thing that is, how far away and where.
+- `Sight` says whether one thing sees another: near enough, in front of it, and with nothing in between. Both work in 2D and 3D, and rules only read them.
+- A new sample game, `examples/sneak`: get past a laser and a guard to the door.
+
 ## v0.0.303
 
 - Rules can ask with `touches_tile(hero, map, "^v")` whether a thing touches a tile with one of these letters.

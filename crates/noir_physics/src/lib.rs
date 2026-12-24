@@ -24,6 +24,7 @@ pub mod nav3d;
 pub mod query;
 mod ride;
 pub mod saved;
+pub mod sight;
 pub mod space3d;
 mod sweep;
 pub mod tiles;
@@ -696,6 +697,8 @@ pub fn register(r: &mut Registry) -> &mut Registry {
         .register_link::<joints3d::Joint3d>(|j| &mut j.to)
         .register::<walker::Walker>()
         .register::<touches::Touches>()
+        .register::<sight::Ray>()
+        .register::<sight::Sight>()
         .register::<groups::Group>()
         .register::<groups::OneWay>()
         .register_state("physics", save_state, load_state)
@@ -964,6 +967,11 @@ pub fn scene_schedule_starting(
         "touches",
         |w| w.knows::<touches::Touches>(),
         touches::touches,
+    );
+    s.add_system_if(
+        "sight",
+        |w| w.knows::<sight::Ray>() || w.knows::<sight::Sight>(),
+        sight::look,
     );
     s.add_system_if("hit_sounds", |w| w.knows::<HitSound>(), hit_sounds);
     s.add_system_if("bounce", |w| w.knows::<arcade::Bouncer>(), arcade::bounce);

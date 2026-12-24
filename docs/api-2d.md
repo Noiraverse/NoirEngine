@@ -209,6 +209,10 @@ Touches
 
 Put `Touches` on the many, such as each coin or enemy, rather than on the player. `thing` holds only one, so a player who stands on the ground and touches two coins would miss one. A `sensor` counts for everything but the four sides. Two bodies only touch when one of them is dynamic or a sensor.
 
+## What is in the way
+
+`Ray x=0 y=150` is a line that ends at the first collider, and `Sight target=hero range=90 angle=80` says in `sees` whether nothing solid is between two entities. The engine fills them in after each step, in 2D and 3D. [Their fields and an example](noira-touch.md#what-is-in-the-way).
+
 ## Finding a way
 
 `Seek` walks an entity to another one, around solid tiles, by setting its `Velocity`. It needs no code:

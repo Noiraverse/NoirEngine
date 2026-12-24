@@ -1,0 +1,42 @@
+on tick
+  if over()
+    if play_again()
+      start_over()
+    return
+
+  # The crate stands still when nobody pushes it.
+  crate.vx *= 0.8
+  crate.vy *= 0.8
+
+  # The guard walks up and down, and looks where it goes.
+  if guard.y > 155
+    guard.vy = -40
+  if guard.y < 45
+    guard.vy = 40
+  guard.Sight.facing = 90 * sign(guard.vy)
+  nose.x = guard.x
+  nose.y = guard.y + 6 * sign(guard.vy)
+
+  # The laser is drawn from where it starts to where it ends.
+  beam.x = laser.x
+  beam.y = (laser.y + laser.Ray.end_y) / 2
+  beam.h = laser.Ray.distance
+
+  if laser.Ray.thing == hero
+    play("explosion", 0.3)
+    stop(banner, "THE LASER GOT YOU")
+  else if guard.sees
+    play("hit", 0.3)
+    stop(banner, "THE GUARD SAW YOU")
+  else if overlap(hero, door)
+    play("coin", 0.4)
+    stop(banner, "YOU ARE OUT")
+
+fn start_over()
+  hero.x = 30
+  hero.y = 75
+  crate.x = 135
+  crate.y = 60
+  guard.y = 60
+  guard.vy = 40
+  show(banner, "GET TO THE DOOR")

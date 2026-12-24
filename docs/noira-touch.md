@@ -82,6 +82,51 @@ Compare the places and not the speed. The landing has already stopped the fall w
 
 `examples/coins` is a small game with all of this. For things without a `Body`, there are `overlap` and `distance`.
 
+## What is in the way
+
+A `Ray` is a straight line from its thing to the point `x`, `y` away, and it ends at the first thing with a `Body` and a `Collider`. `Sight` says whether a thing sees another one:
+
+```text
+[laser]
+Position x=20 y=20
+Ray x=0 y=150
+[beam]
+Position
+Sprite w=2 h=0 color=#ff4a5e
+[guard]
+Position x=150 y=60
+Sprite w=9 h=9 color=#e8705a
+Sight target=hero range=90 angle=80 facing=90
+[hero]
+Position x=60 y=60
+Body fixed_rotation=true
+Collider w=8 h=8
+Sprite w=8 h=8 color=#7fd1ae
+[banner]
+Position x=160 y=20
+Text text=""
+```
+
+```
+on tick
+  beam.x = laser.x
+  beam.y = (laser.y + laser.Ray.end_y) / 2
+  beam.h = laser.Ray.distance
+  if laser.Ray.thing == hero
+    stop(banner, "THE LASER GOT YOU")
+  if guard.sees
+    stop(banner, "THE GUARD SAW YOU")
+```
+
+- `Ray.thing` is what the line meets, and empty when that is nothing. `distance` is how far it gets, and `end_x`, `end_y` and `end_z` are where it ends.
+- `Sight` has the id of a thing in `target`. `sees` is true when that is at most `range` away, inside a cone of `angle` degrees, and nothing solid is in between. `distance` is how far away it is, seen or not.
+- The cone points along the thing plus `facing` degrees. At 0 that is to the right, at 90 down, at 180 left and at 270 up. Leave `angle` out for eyes on all sides.
+- Both turn with their thing. In 3D, `Ray z=-20` looks ahead, and so does a `Sight` with `facing=0`.
+- Sensors aren't in the way, nor is what the two `Group`s let through. A `Ray` stops at a tilemap with a `Body`, and `Sight` at any solid tile.
+- `on tick` sees what the frame before ended with, as with `Touches`.
+
+`examples/sneak` is a small game with both: a crate stops the laser, and a guard walks up and down.
+
 ## What touches what in 3D
 
 All of this works the same in 3D, with a `Collider3d` instead of a `Collider`. A pickup is then a sensor that the player walks through, with no distances to work out:

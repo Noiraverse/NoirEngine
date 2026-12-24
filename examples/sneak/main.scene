@@ -1,0 +1,67 @@
+noir-scene 1
+# Sneak: get to the green door. Don't touch the laser, and don't let the guard see you.
+# A crate stops the laser, so push it in the way.
+# WASD or the arrow keys walk, Space starts again.
+# Shows: `Ray`, which ends at the first thing it meets, and `Sight`, which says whether one thing sees another.
+window title=Sneak
+view 320 180
+clear #101018
+gravity 0 0
+bind left A Left
+bind right D Right
+bind up W Up
+bind down S Down
+bind fire Space Enter
+
+[map]
+Position y=20
+Tilemap file=map.txt tile=10 legend="##3b3f63" solid="#"
+Body kind=fixed
+
+[door]
+Position x=290 y=36
+Sprite w=16 h=12 color=#4fb06d
+
+[laser]
+Position x=155 y=35
+Sprite w=8 h=10 color=#8a8fb8
+Ray x=0 y=150
+
+[beam]
+Position
+Sprite w=2 h=0 color=#ff4a5e
+
+[crate]
+Position x=135 y=60
+Velocity
+Body fixed_rotation=true
+Collider w=16 h=16 friction=0
+Sprite w=16 h=16 color=#b98a4e
+
+[guard]
+Position x=232 y=60
+Velocity y=40
+Sprite w=9 h=9 color=#e8705a
+Sight target=hero range=90 angle=80 facing=90
+
+[nose]
+Position
+Sprite w=4 h=4 color=#ffe9a8
+Layer order=1
+
+[hero]
+Position x=30 y=75
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=8 friction=0
+Sprite w=8 h=8 color=#7fd1ae
+Move speed=60
+
+[banner]
+Position x=160 y=10
+Text text="GET TO THE DOOR"
+
+[again]
+Position x=265 y=10
+Text text=""
+Again text="PRESS SPACE"

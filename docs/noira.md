@@ -180,7 +180,7 @@ spawn
 
 | To do this | Read |
 |---|---|
-| Walls, tilemaps, moving platforms, what touches what, what passes through what | [Walls and touches](noira-touch.md) |
+| Walls, tilemaps, moving platforms, what touches what, what is in the way, who sees whom | [Walls and touches](noira-touch.md) |
 | Dig, build and ask for tiles, coins and enemies from letters in a map, boards, cards, lists that change | [Tiles and boards](noira-grids.md) |
 | Text with numbers, longer texts, typing, the mouse and sticks, menus | [Text, typing, mouse and menus](noira-screen.md) |
 | Timers, things that move by themselves, pause, slow motion, short breaks | [Time](noira-time.md) |
@@ -191,4 +191,4 @@ spawn
 | Touch screens, two players, keys that players can change | [Input](api-input.md) |
 | Every field of a basic component, balls and paddles, the `noir` commands | [The API guide](api.md) |
 
-A search for a component's name in `docs/` finds its fields. `examples/` has 37 small games and scenes.
+A search for a component's name in `docs/` finds its fields. `examples/` has 38 small games and scenes.

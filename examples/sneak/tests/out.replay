@@ -1,0 +1,41 @@
+noir-replay 1
+seed 0
+frames 949
+checkpoint_every 60
+goal banner.Text.text == "YOU ARE OUT"
+input 2 right
+input 51 right:up
+input 51 down
+input 55 down:up
+input 56 right
+input 94 right:up
+input 95 up
+input 113 up:up
+input 114 right
+input 156 right:up
+input 158 left
+input 174 left:up
+input 175 down
+input 201 down:up
+input 202 right
+input 270 right:up
+input 271 down
+input 333 down:up
+input 544 right
+input 649 right:up
+input 650 up
+checkpoint 60 a16e7e9caeee0c07
+checkpoint 120 45696b8810ae1e43
+checkpoint 180 2dd4d4684fe5d925
+checkpoint 240 d033318887e23501
+checkpoint 300 ba2cb8d13f2d4d8e
+checkpoint 360 5ecfc7318203ec12
+checkpoint 420 18eb809c912f9512
+checkpoint 480 cbec7693dfc3dea5
+checkpoint 540 caae60bba505cac6
+checkpoint 600 71feb78fca23f8b8
+checkpoint 660 a1055a2da5120edb
+checkpoint 720 bdd9549d053b4e4b
+checkpoint 780 72598760c86b2b19
+checkpoint 840 fb1e1f4628f68751
+checkpoint 900 2e2935afb5e30f3e
