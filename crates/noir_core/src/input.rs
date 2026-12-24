@@ -6,7 +6,8 @@
 //!
 //! - `jump`: the action started (key down).
 //! - `jump:up`: it stopped (key up).
-//! - `pointer:X,Y`: the mouse moved to world position X, Y.
+//! - `pointer:X,Y`: the mouse moved to world position X, Y. `pointer:X,Y@SX,SY,W,H` also says where
+//!   that is on a screen W x H units large, for menus with an [`Anchor`](crate::components::Anchor).
 //! - `stick:left:X,Y` and `stick:right:X,Y`: a gamepad stick moved, each
 //!   axis -1 to 1 with y down, as the world's y is.
 //! - `look:X,Y`: the mouse moved by that many dots while the game holds it, see [`Mouse`].
@@ -233,6 +234,9 @@ pub struct Input {
     released: Vec<String>,
     /// Last mouse position in world units, once the mouse has moved.
     pub pointer: Option<[f32; 2]>,
+    /// The same place on the screen, from its top left corner, and the size of the screen, both in
+    /// view units. It's there when something with an `Anchor` needs it.
+    pub on_screen: Option<OnScreen>,
     /// Gamepad sticks, each axis -1 to 1 with y down; zero until moved.
     pub left_stick: [f32; 2],
     /// The right stick, like `left_stick`.
@@ -260,9 +264,35 @@ impl Input {
     }
 }
 
-/// Parses `pointer:X,Y`.
+/// Where the mouse is on the screen, in view units.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct OnScreen {
+    /// From the top left corner.
+    pub at: [f32; 2],
+    /// How wide and high the screen is.
+    pub size: [f32; 2],
+}
+
+/// Parses what follows the `@` in `pointer:X,Y@SX,SY,W,H`.
+pub fn parse_on_screen(action: &str) -> Option<OnScreen> {
+    let (_, screen) = action.strip_prefix("pointer:")?.split_once('@')?;
+    let all: Vec<f32> = screen.split(',').map_while(|n| n.parse().ok()).collect();
+    let [x, y, w, h] = all[..] else { return None };
+    let fine = all.iter().all(|n| n.is_finite());
+    fine.then_some(OnScreen {
+        at: [x, y],
+        size: [w, h],
+    })
+}
+
+/// Parses `pointer:X,Y`, whatever it says about the screen.
 pub fn parse_pointer(action: &str) -> Option<[f32; 2]> {
-    let (x, y) = action.strip_prefix("pointer:")?.split_once(',')?;
+    let place = action.strip_prefix("pointer:")?;
+    let place = match place.split_once('@') {
+        Some((place, _)) => parse_on_screen(action).map(|_| place)?,
+        None => place,
+    };
+    let (x, y) = place.split_once(',')?;
     let p = [x.parse().ok()?, y.parse().ok()?];
     p.iter().all(|v: &f32| v.is_finite()).then_some(p)
 }
@@ -303,6 +333,7 @@ pub fn update(world: &mut World) {
         }
         if let Some(p) = parse_pointer(a) {
             input.pointer = Some(p);
+            input.on_screen = parse_on_screen(a);
         } else if let Some([x, y]) = parse_look(a) {
             input.look = [input.look[0] + x, input.look[1] + y];
         } else if let Some((left, v)) = parse_stick(a) {
@@ -470,6 +501,10 @@ mod tests {
         assert_eq!(key_name("F13"), None);
         assert!(valid_action("move_left2") && !valid_action("Left") && !valid_action(""));
         assert_eq!(parse_pointer("pointer:1,nan"), None);
+        assert_eq!(parse_pointer("pointer:1,2@3,4,320,180"), Some([1.0, 2.0]));
+        for wrong in ["", "3,4,320", "3,4,320,x", "3,4,320,180,1", "3,4,inf,180"] {
+            assert_eq!(parse_pointer(&format!("pointer:1,2@{wrong}")), None);
+        }
     }
 
     #[test]

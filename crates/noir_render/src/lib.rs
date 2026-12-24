@@ -389,6 +389,40 @@ pub fn screen_to_world(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 
     [0, 1].map(|i| c.center[i] + (at[i] / size[i] - 0.5) * c.view_size[i])
 }
 
+/// The action that says where the mouse is, at pixel `at` of a screen `size` pixels big.
+pub fn pointer_action(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 2]) -> String {
+    let [x, y] = screen_to_world(world, view, size, at);
+    format!("pointer:{x:.2},{y:.2}{}", on_screen(world, view, size, at))
+}
+
+/// The end of a `pointer:` action, which says where on the screen the mouse is. It's empty unless
+/// something with an `Anchor` can be under the mouse.
+pub fn on_screen(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 2]) -> String {
+    let anchors = world.view::<noir_core::components::Anchor>();
+    let widgets = noir_core::ui::widgets(world).into_iter();
+    let pointers = world.entities_with::<noir_core::aim::Pointer>();
+    if !widgets.chain(pointers).any(|e| anchors.get(e).is_some()) {
+        return String::new();
+    }
+    let view = world
+        .resource::<noir_core::scene::ViewSize>()
+        .map_or(view, |v| v.0);
+    let size = size.map(|s| s.max(1.0));
+    let [w, h] = fit(view, size[0] / size[1]);
+    let [x, y] = [at[0] / size[0] * w, at[1] / size[1] * h];
+    format!("@{x:.2},{y:.2},{w:.2},{h:.2}")
+}
+
+/// The inverse of [`screen_to_world`].
+pub fn world_to_screen(world: &World, view: [f32; 2], size: [f32; 2], at: [f32; 2]) -> [f32; 2] {
+    let view = world
+        .resource::<noir_core::scene::ViewSize>()
+        .map_or(view, |v| v.0);
+    let size = size.map(|s| s.max(1.0));
+    let c = camera2d(world, view, size[0] / size[1]);
+    [0, 1].map(|i| ((at[i] - c.center[i]) / c.view_size[i] + 0.5) * size[i])
+}
+
 /// [`scene_frame`] for a scene in `dir`, which `Image` files are relative to.
 pub fn scene_frame_in(world: &World, view: [f32; 2], clear: [u8; 4], dir: &Path) -> Frame {
     scene_frame_fit(world, view, clear, dir, view[0] / view[1])
@@ -607,7 +641,17 @@ pub fn scene_frame_fit(
                 .map(|p| Sprite::rect([p.x - h, p.y - h], [em.size; 2], linear(em.color(p)))),
         );
     }
-    sprites.extend(widget_sprites(world));
+    let widgets = noir_core::ui::widgets(world);
+    for e in widgets
+        .iter()
+        .copied()
+        .filter(|e| anchors.get(*e).is_none())
+    {
+        if let (Some(p), Some([w, h])) = (positions.get(e), noir_core::ui::size(world, e)) {
+            let r = [p.x - w / 2.0, p.y - h / 2.0, p.x + w / 2.0, p.y + h / 2.0];
+            sprites.extend(widget_sprites(world, e, r, 1.0));
+        }
+    }
     // Text draws over sprites.
     for (e, t) in world.query::<TextComponent>() {
         if anchors.get(e).is_some() {
@@ -636,6 +680,9 @@ pub fn scene_frame_fit(
             let mut size = world
                 .get::<SpriteComponent>(e)
                 .map_or([0.0; 2], |s| [s.w * scale, s.h * scale]);
+            if let Some(widget) = noir_core::ui::size(world, e) {
+                size = [0, 1].map(|i| size[i].max(widget[i] * scale));
+            }
             if let Some(r) = world.get::<Ring>(e) {
                 size = size.map(|s| s.max(2.0 * r.r * scale));
             }
@@ -686,6 +733,11 @@ pub fn scene_frame_fit(
         }
         if let Some(t) = world.get::<TextComponent>(e) {
             sprites.extend(text(e, t, at, scale, &mut glyphs));
+        }
+        if let Some(size) = noir_core::ui::size(world, e) {
+            let [w, h] = size.map(|s| s * scale / 2.0);
+            let r = [at[0] - w, at[1] - h, at[0] + w, at[1] + h];
+            sprites.extend(widget_sprites(world, e, r, scale));
         }
     }
     // A fade between two levels covers everything.
@@ -1552,8 +1604,8 @@ fn lights2d(world: &World, center: [f32; 2], view: [f32; 2]) -> Option<Lights2d>
 
 /// The view: the scene's `Camera2d` if it has one, else `view` from the origin.
 /// Menu widgets as plain boxes and text; the focused one has a white
-/// outline.
-fn widget_sprites(world: &World) -> Vec<Sprite> {
+/// outline. This is `e` in the box `r`, drawn `scale` times as large.
+fn widget_sprites(world: &World, e: noir_core::Entity, r: [f32; 4], scale: f32) -> Vec<Sprite> {
     use noir_core::ui;
     const FACE: [u8; 4] = [0x3a, 0x44, 0x66, 255];
     const LIT: [u8; 4] = [0x5a, 0x69, 0x88, 255];
@@ -1563,23 +1615,16 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
     let boxed =
         |r: [f32; 4], c: [u8; 4]| Sprite::rect([r[0], r[1]], [r[2] - r[0], r[3] - r[1]], linear(c));
     let mut out = Vec::new();
-    for e in ui::widgets(world) {
-        let (Some(r), Some(on)) = (ui::bounds(world, e), ui::switches(world, e)) else {
-            continue;
-        };
-        if on.hidden {
-            continue;
-        }
-        let first = out.len();
+    if let Some(on) = ui::switches(world, e).filter(|on| !on.hidden) {
         let center = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
         let focused = focus == Some(e);
         if let Some(b) = world.get::<ui::Button>(e) {
             out.push(boxed(r, if focused { LIT } else { FACE }));
             let text = noir_core::input::with_keys(world, &b.text);
-            out.extend(font::text_sprites(&text, center, b.size, WHITE));
+            out.extend(font::text_sprites(&text, center, b.size * scale, WHITE));
         } else if let Some(s) = world.get::<ui::Slider>(e) {
             let mid = center[1];
-            out.push(boxed([r[0], mid - 1.0, r[2], mid + 1.0], FACE));
+            out.push(boxed([r[0], mid - scale, r[2], mid + scale], FACE));
             let span = s.max - s.min;
             let t = if span == 0.0 {
                 0.0
@@ -1591,13 +1636,13 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
             out.push(boxed([x - k / 2.0, r[1], x + k / 2.0, r[3]], KNOB));
         } else if let Some(l) = world.get::<ui::List>(e) {
             for (i, row) in l.rows().iter().enumerate() {
-                let top = r[1] + i as f32 * l.h;
-                let rr = [r[0], top, r[2], top + l.h];
+                let top = r[1] + i as f32 * l.h * scale;
+                let rr = [r[0], top, r[2], top + l.h * scale];
                 out.push(boxed(rr, if i as u32 == l.selected { LIT } else { FACE }));
                 out.extend(font::text_sprites(
                     row,
-                    [center[0], top + l.h / 2.0],
-                    l.size,
+                    [center[0], top + l.h * scale / 2.0],
+                    l.size * scale,
                     WHITE,
                 ));
             }
@@ -1614,25 +1659,25 @@ fn widget_sprites(world: &World) -> Vec<Sprite> {
             } else {
                 f.visible(focused && (world.frame() / 30).is_multiple_of(2))
             };
-            let from = r[0] + 3.0 + font::measure(&text).0 as f32 * f.size / 2.0;
+            let from = r[0] + 3.0 * scale + font::measure(&text).0 as f32 * f.size * scale / 2.0;
             let color = WHITE.map(|c| if hint { c * 0.4 } else { c });
             out.extend(font::block_sprites(
                 &text,
                 &block,
                 [from, center[1]],
-                f.size,
+                f.size * scale,
                 color,
             ));
         }
         if on.off {
-            for s in &mut out[first..] {
+            for s in &mut out {
                 for c in &mut s.color[..3] {
                     *c *= 0.25;
                 }
             }
         }
         if focused {
-            let t = 1.0;
+            let t = scale;
             for side in [
                 [r[0] - t, r[1] - t, r[2] + t, r[1]],
                 [r[0] - t, r[3], r[2] + t, r[3] + t],

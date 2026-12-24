@@ -2,8 +2,8 @@
 //! fields and not the [`Input`] resource.
 
 use crate::World;
-use crate::components::{Angle, Position, Sprite};
-use crate::input::Input;
+use crate::components::{Anchor, Angle, Margin, Position, Sprite};
+use crate::input::{Input, OnScreen};
 use crate::math;
 
 crate::scene_component! {
@@ -30,14 +30,18 @@ pub fn aim(world: &mut World) {
     let Some(input) = world.resource::<Input>() else {
         return;
     };
-    let (mouse, [left_x, left_y], [right_x, right_y]) =
-        (input.pointer, input.left_stick, input.right_stick);
+    let (mouse, on_screen, [left_x, left_y], [right_x, right_y]) = (
+        input.pointer,
+        input.on_screen,
+        input.left_stick,
+        input.right_stick,
+    );
     for e in pointers {
         // After a load the mouse hasn't moved yet, and is where the save has it.
         let old = *world.get::<Pointer>(e).expect("listed");
         let seen = old.seen || mouse.is_some();
         let [x, y] = mouse.unwrap_or([old.x, old.y]);
-        let over = seen && on_sprite(world, e, [x, y]);
+        let over = seen && on_sprite(world, e, [x, y], on_screen);
         *world.get_mut::<Pointer>(e).expect("listed") = Pointer { x, y, seen, over };
     }
     for e in sticks {
@@ -51,11 +55,19 @@ pub fn aim(world: &mut World) {
 }
 
 /// Whether a point is on an entity's sprite, however it is turned.
-fn on_sprite(world: &World, e: crate::Entity, at: [f32; 2]) -> bool {
-    let (Some(p), Some(s)) = (world.get::<Position>(e), world.get::<Sprite>(e)) else {
+fn on_sprite(world: &World, e: crate::Entity, at: [f32; 2], screen: Option<OnScreen>) -> bool {
+    let Some(s) = world.get::<Sprite>(e) else {
         return false;
     };
-    let (dx, dy) = (at[0] - p.x, at[1] - p.y);
+    let (middle, at) = match (world.get::<Anchor>(e), world.get::<Position>(e), screen) {
+        (Some(a), _, Some(on)) => {
+            let size = [s.w.abs(), s.h.abs()];
+            (a.place(world.get::<Margin>(e), size, on.size), on.at)
+        }
+        (None, Some(p), _) => ([p.x, p.y], at),
+        _ => return false,
+    };
+    let (dx, dy) = (at[0] - middle[0], at[1] - middle[1]);
     let turned = world.get::<Angle>(e).map_or(0.0, |a| a.0);
     let (sin, cos) = (math::sin(turned), math::cos(turned));
     let (x, y) = (dx * cos + dy * sin, dy * cos - dx * sin);

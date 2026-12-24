@@ -25,7 +25,7 @@ A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4
 
 ## HUD and screen shape
 
-A window of any shape shows the whole `view`, never stretched: a wider window widens the view, a taller one makes it taller, both centered on the scene. `Anchor` pins an entity's sprite or text to the screen, so the camera doesn't move it and it draws over everything:
+A window of any shape shows the whole `view`, never stretched: a wider window widens the view, a taller one makes it taller, both centered on the scene. `Anchor` pins an entity's sprite, text or menu widget to the screen, so the camera doesn't move it and it draws over everything:
 
 ```
 [score]
@@ -70,7 +70,7 @@ A [`Field`](noira-screen.md#typing) is a box to type in. It has `text`, `hint`, 
 
 One widget has the focus, at first the earliest in the file, and it draws with a white outline. Up and Down (or the pad's d-pad) move the focus, stepping through a list's rows on the way. Left and Right move a slider by `step`. Enter, Space or PadA press a button. The mouse focuses whatever it is over: a click presses a button or picks a list row, and holding the button down on a slider drags it. These are the actions `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_ok` and `ui_click`. Every scene gets those keys unless it binds the actions itself, so a menu that game code adds works too, and players can rebind them like any action. Rebinding a game action to one of their keys leaves the menu its keys.
 
-A game reads the results from the components. `Button.pressed` is true for the one frame the button was pressed, and `clicks` counts every press. A slider has `value` and a list has `selected`. Every widget also has `focus`, `off` and `hidden`. `focus` is true on the one with the focus, and setting it to true moves the focus there, in the scene or while the game runs. A widget with `off=true` is drawn darker and does nothing, and one with `hidden=true` isn't there at all. Mouse hits use world positions, so keep a menu still: no moving camera, and no `Anchor`.
+A game reads the results from the components. `Button.pressed` is true for the one frame the button was pressed, and `clicks` counts every press. A slider has `value` and a list has `selected`. Every widget also has `focus`, `off` and `hidden`. `focus` is true on the one with the focus, and setting it to true moves the focus there, in the scene or while the game runs. A widget with `off=true` is drawn darker and does nothing, and one with `hidden=true` isn't there at all. In a level whose camera moves, give each widget an `Anchor` in place of a `Position`. The menu then stays on the screen, over everything, and the mouse finds it there: `Anchor x=0.5 y=0.5 dy=-20` is 20 units above the middle.
 
 ## Lights
 

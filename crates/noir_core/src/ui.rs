@@ -19,12 +19,11 @@
 //!
 //! Moving the mouse over a widget focuses it, and where widgets overlap the
 //! one on top gets the mouse. A slider that was pressed follows the pointer
-//! until the button is let go, wherever it moves. Mouse hits use the widget's
-//! `Position` and the pointer, both in world units, so keep menus where
-//! the camera has them (no moving camera, or an anchored one: not yet).
+//! until the button is let go, wherever it moves. A widget with an [`Anchor`] stays on the
+//! screen, over everything in the world, wherever the camera goes.
 
-use crate::components::Position;
-use crate::input::Input;
+use crate::components::{Anchor, Margin, Position};
+use crate::input::{Input, OnScreen};
 use crate::{Entity, World};
 
 crate::scene_component! {
@@ -141,6 +140,7 @@ pub struct Focus {
     /// The focused widget, if any.
     pub entity: Option<Entity>,
     pointer: Option<[f32; 2]>,
+    on_screen: Option<OnScreen>,
     /// The slider the mouse pressed and still holds.
     held: Option<Entity>,
 }
@@ -226,20 +226,36 @@ pub fn widgets(world: &World) -> Vec<Entity> {
     v
 }
 
-/// A widget's box as `[left, top, right, bottom]`.
-pub fn bounds(world: &World, e: Entity) -> Option<[f32; 4]> {
-    let p = world.get::<Position>(e)?;
-    let (w, h) = if let Some(b) = world.get::<Button>(e) {
-        (b.w, b.h)
+/// How wide and high a widget is.
+pub fn size(world: &World, e: Entity) -> Option<[f32; 2]> {
+    Some(if let Some(b) = world.get::<Button>(e) {
+        [b.w, b.h]
     } else if let Some(s) = world.get::<Slider>(e) {
-        (s.w, s.h)
+        [s.w, s.h]
     } else if let Some(l) = world.get::<List>(e) {
-        (l.w, l.h * l.rows().len() as f32)
+        [l.w, l.h * l.rows().len() as f32]
     } else {
         let f = world.get::<Field>(e)?;
-        (f.w, f.h)
+        [f.w, f.h]
+    })
+}
+
+/// A widget's box as `[left, top, right, bottom]`, and the mouse. Both are in the world, or on the
+/// screen for a widget with an [`Anchor`]. `None` if the mouse isn't known there.
+fn reach(world: &World, e: Entity, input: &Input) -> Option<([f32; 4], [f32; 2])> {
+    let [w, h] = size(world, e)?;
+    let ([x, y], mouse) = match world.get::<Anchor>(e) {
+        Some(a) => {
+            let on = input.on_screen?;
+            (a.place(world.get::<Margin>(e), [w, h], on.size), on.at)
+        }
+        None => {
+            let p = world.get::<Position>(e)?;
+            ([p.x, p.y], input.pointer?)
+        }
     };
-    Some([p.x - w / 2.0, p.y - h / 2.0, p.x + w / 2.0, p.y + h / 2.0])
+    let bounds = [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0];
+    Some((bounds, mouse))
 }
 
 fn inside(r: [f32; 4], p: [f32; 2]) -> bool {
@@ -288,7 +304,7 @@ pub fn update(world: &mut World) {
     }
     if all.is_empty() {
         focus.held = None;
-        focus.pointer = input.pointer;
+        (focus.pointer, focus.on_screen) = (input.pointer, input.on_screen);
         finish(world, focus);
         return;
     }
@@ -299,19 +315,26 @@ pub fn update(world: &mut World) {
 
     // The mouse: hovering focuses, clicking works the widget under it.
     let moved = input.pointer.is_some() && input.pointer != focus.pointer;
-    focus.pointer = input.pointer;
-    let hit = input.pointer.and_then(|p| {
-        // The last one is drawn on top. One that is off covers what is below it.
-        let top = shown
-            .iter()
-            .rfind(|e| bounds(world, **e).is_some_and(|r| inside(r, p)))?;
-        Some((all.iter().position(|e| e == top)?, p))
-    });
+    // A camera that moves takes the mouse along in the world, but not on the screen.
+    let moved_on_screen = input.on_screen.is_some() && input.on_screen != focus.on_screen;
+    (focus.pointer, focus.on_screen) = (input.pointer, input.on_screen);
+    // The last one is drawn on top, and those on the screen over the others. One that is off covers
+    // what is below it.
+    let under = |e: &&Entity| reach(world, **e, &input).is_some_and(|(r, p)| inside(r, p));
+    let anchored = |e: &&Entity| world.get::<Anchor>(**e).is_some();
+    let top = shown.iter().filter(anchored).rfind(under);
+    let top = top.or_else(|| shown.iter().rfind(under));
+    let hit = top.and_then(|top| all.iter().position(|e| e == top));
+    let moved = if top.as_ref().is_some_and(anchored) {
+        moved_on_screen
+    } else {
+        moved
+    };
     if !input.held("ui_click") || focus.held.is_some_and(|e| !all.contains(&e)) {
         focus.held = None;
     }
     if focus.held.is_none()
-        && let Some((i, p)) = hit
+        && let Some(i) = hit
     {
         if moved || input.pressed("ui_click") {
             at = i;
@@ -322,7 +345,7 @@ pub fn update(world: &mut World) {
                 b.pressed = true;
                 b.clicks += 1;
             }
-            if let Some(r) = bounds(world, e)
+            if let Some((r, p)) = reach(world, e, &input)
                 && let Some(l) = world.get_mut::<List>(e)
             {
                 let row = ((p[1] - r[1]) / l.h.max(1e-3)) as u32;
@@ -333,8 +356,8 @@ pub fn update(world: &mut World) {
             }
         }
     }
-    if let (Some(e), Some(p)) = (focus.held, input.pointer)
-        && let Some(r) = bounds(world, e)
+    if let Some(e) = focus.held
+        && let Some((r, p)) = reach(world, e, &input)
         && let Some(s) = world.get_mut::<Slider>(e)
     {
         let t = ((p[0] - r[0]) / (r[2] - r[0]).max(1e-3)).clamp(0.0, 1.0);
@@ -504,6 +527,42 @@ mod tests {
         let entity = w.resource::<Focus>().unwrap().entity;
         assert_eq!(all, Vec::from_iter(entity));
         all
+    }
+
+    #[test]
+    fn a_widget_with_an_anchor_is_where_the_screen_has_it() {
+        let mut w = World::new(0);
+        let below = put(&mut w, 50.0, Button::default());
+        let corner = w.spawn();
+        w.insert(corner, Button::default());
+        w.insert(
+            corner,
+            Anchor {
+                x: 1.0,
+                y: 0.0,
+                dx: 0.0,
+                dy: 0.0,
+            },
+        );
+        w.insert(corner, Margin { size: 10.0 });
+        let clicks = |w: &World, e| w.get::<Button>(e).unwrap().clicks;
+        // It is 60 x 14 and 10 from the edges of a screen 400 wide. The world is somewhere else.
+        frame(&mut w, &["pointer:900,900@331,11,400,180", "ui_click"]);
+        assert_eq!((clicks(&w, corner), clicks(&w, below)), (1, 0));
+        frame(&mut w, &["ui_click:up", "pointer:900,900@329,11,400,180"]);
+        frame(&mut w, &["ui_click"]);
+        assert_eq!(clicks(&w, corner), 1, "left of it");
+        // It is over those in the world.
+        frame(&mut w, &["ui_click:up", "pointer:100,50@360,17,400,180"]);
+        assert_eq!(focused(&w), [corner]);
+        // The camera takes the mouse along in the world, but that is no move on the screen.
+        frame(&mut w, &["ui_up"]);
+        assert_eq!(focused(&w), [below]);
+        frame(&mut w, &["ui_up:up", "pointer:300,50@360,17,400,180"]);
+        assert_eq!(focused(&w), [below]);
+        // Nothing says where the screen is.
+        frame(&mut w, &["pointer:360,17", "ui_click"]);
+        assert_eq!(clicks(&w, corner), 1);
     }
 
     #[test]

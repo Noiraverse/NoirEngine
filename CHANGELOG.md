@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.312
+
+- Buttons, sliders, lists and fields can have an `Anchor`. They then stay on the screen, over everything, and the mouse finds them there, so a level whose camera moves can have a pause menu. `Pointer.over` works for things with an `Anchor` too.
+
 ## v0.0.311
 
 - `Touches.hit` says how fast two things came together, in the frame in which they meet, so that a long fall can hurt. Games with `Touches` have other hashes in those frames.

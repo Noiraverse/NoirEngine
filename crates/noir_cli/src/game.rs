@@ -1412,8 +1412,7 @@ impl<'a> Game<'a> {
                 }
                 Act::Pointer(at) => {
                     let view = self.content.view();
-                    let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
-                    self.pointer(x, y);
+                    self.point(noir_render::pointer_action(&self.world, view, size, at));
                 }
                 Act::Click(down) => {
                     if let Some(KeyEffect::Action(a)) = self.button("MouseLeft", down) {
@@ -1738,12 +1737,19 @@ impl<'a> Game<'a> {
         Some(KeyEffect::Action(actions.join(",")))
     }
 
-    /// The mouse moved to world position `x`, `y`. Only the last move in a
-    /// frame is kept.
+    /// The mouse moved to world position `x`, `y`, on a screen with the shape of the view.
     pub fn pointer(&mut self, x: f32, y: f32) {
+        let view = self.content.view();
+        let at = noir_render::world_to_screen(&self.world, view, view, [x, y]);
+        let screen = noir_render::on_screen(&self.world, view, view, at);
+        self.point(format!("pointer:{x:.2},{y:.2}{screen}"));
+    }
+
+    /// The mouse moved, as `pointer:` says. Only the last move in a frame is kept.
+    pub fn point(&mut self, pointer: String) {
         if let Content::Scene { .. } = self.content {
             self.pending.retain(|a| !a.starts_with("pointer:"));
-            self.pending.push(format!("pointer:{x:.2},{y:.2}"));
+            self.pending.push(pointer);
         }
     }
 
@@ -3065,6 +3071,65 @@ on tick
         g.key(KeyCode::KeyQ, true);
         g.step();
         assert!(g.done());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The mouse has to be on a button exactly where the picture has it, for any camera and window.
+    #[test]
+    fn the_mouse_finds_what_stays_on_the_screen() {
+        let scene = "view 320 180\n[cam]\nCamera2d x=700 y=300 zoom=1.6 left=0 right=2000\n\
+                     [go]\nButton text=\"\" w=50 h=20\nAnchor x=1 y=0.3 dx=-60 dy=7\n\
+                     [card]\nSprite w=30 h=30 color=#ff0000\nAnchor x=0 y=1\nMargin\nPointer\n";
+        let (dir, mut g) = noira("on_screen", scene, "on tick\n  let n = 1\n");
+        for size in [[640.0, 360.0], [900.0, 360.0], [400.0, 500.0]] {
+            let [w, h] = size;
+            let mut found = [0; 2];
+            for i in 0..240 {
+                let at = [
+                    (i % 20) as f32 / 20.0 * w + 9.0,
+                    (i / 20) as f32 / 12.0 * h + 5.0,
+                ];
+                g.point(noir_render::pointer_action(
+                    &g.world,
+                    [320.0, 180.0],
+                    size,
+                    at,
+                ));
+                assert!(g.step());
+                let frame =
+                    noir_render::scene_frame_fit(&g.world, [320.0, 180.0], [0; 4], &dir, w / h);
+                let [x, y] = noir_render::screen_to_world(&g.world, [320.0, 180.0], size, at);
+                // The box of the button is the first of its sprites, and the card is red.
+                let on = |s: &noir_render::Sprite| {
+                    let [dx, dy] = [x - s.pos[0], y - s.pos[1]];
+                    dx >= 0.0 && dy >= 0.0 && dx <= s.size[0] && dy <= s.size[1]
+                };
+                let red = |s: &&noir_render::Sprite| s.color == [1.0, 0.0, 0.0, 1.0];
+                let card = frame.sprites.iter().find(red).unwrap();
+                let button = frame.sprites.iter().find(|s| !red(s)).unwrap();
+                let e = scene::find(&g.world, "card").unwrap();
+                let over = g.world.get::<noir_core::aim::Pointer>(e).unwrap().over;
+                assert_eq!(over, on(card), "{size:?} {at:?}");
+                found[0] += u32::from(over);
+                let e = scene::find(&g.world, "go").unwrap();
+                let clicks = |g: &Game| g.world.get::<noir_core::ui::Button>(e).unwrap().clicks;
+                let before = clicks(&g);
+                g.button("MouseLeft", true);
+                assert!(g.step());
+                g.button("MouseLeft", false);
+                assert!(g.step());
+                assert_eq!(clicks(&g) > before, on(button), "{size:?} {at:?}");
+                found[1] += u32::from(on(button));
+            }
+            assert!(found[0] > 1 && found[1] > 1, "{found:?}");
+        }
+        // A script gives the place in the world.
+        let r = g.handle(r#"{"cmd":"pointer","x":700,"y":300}"#);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(
+            g.pending,
+            ["pointer:700.00,300.00@160.00,90.00,320.00,180.00"]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -397,8 +397,7 @@ impl Game {
         let (Some((view, _)), Some((at, size))) = (self.scene, self.mouse) else {
             return;
         };
-        let [x, y] = noir_render::screen_to_world(&self.world, view, size, at);
-        let now = format!("pointer:{x:.2},{y:.2}");
+        let now = noir_render::pointer_action(&self.world, view, size, at);
         if now != self.pointed {
             self.pending.push(now.clone());
             self.pointed = now;

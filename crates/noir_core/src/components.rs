@@ -91,6 +91,25 @@ crate::scene_component! {
     pub struct Anchor { x: f32 = 0.5, y: f32 = 0.5, dx: f32 = 0.0, dy: f32 = 0.0 }
 }
 
+impl Anchor {
+    /// Where the middle of something `size` large is on a `screen`, from its top left corner.
+    pub fn place(&self, margin: Option<&Margin>, size: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
+        let at = [self.x * screen[0] + self.dx, self.y * screen[1] + self.dy];
+        let Some(margin) = margin else {
+            return at;
+        };
+        [0, 1].map(|i| {
+            let near = size[i] / 2.0 + margin.size;
+            let far = screen[i] - near;
+            if near < far {
+                at[i].clamp(near, far)
+            } else {
+                screen[i] / 2.0
+            }
+        })
+    }
+}
+
 crate::scene_component! {
     /// Beside an [`Anchor`], keeps the whole text and sprite on the screen, at least `size` view
     /// units from its edges. So `Anchor x=0 y=0` with a `Margin` starts in the top left corner,

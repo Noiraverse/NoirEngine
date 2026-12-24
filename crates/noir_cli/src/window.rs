@@ -55,7 +55,7 @@ struct App<'a> {
     pad_held: std::collections::HashMap<gilrs::GamepadId, Vec<&'static str>>,
     /// The mouse's last pixel position, and the world position last queued.
     cursor: Option<[f32; 2]>,
-    pointer: Option<[f32; 2]>,
+    pointer: Option<String>,
     /// Whether the window takes letters from an input method, for a field with the focus.
     ime: bool,
     /// Whether a person plays. A script or a test never gets the whole screen or the mouse.
@@ -291,15 +291,15 @@ impl App<'_> {
         let (Some(gfx), Some(px)) = (&self.gfx, self.cursor) else {
             return;
         };
-        let at = noir_render::screen_to_world(
+        let at = noir_render::pointer_action(
             &self.game.world,
             self.game.content.view(),
             [gfx.config.width as f32, gfx.config.height as f32],
             px,
         );
-        if self.pointer != Some(at) {
-            self.pointer = Some(at);
-            self.game.pointer(at[0], at[1]);
+        if self.pointer.as_ref() != Some(&at) {
+            self.pointer = Some(at.clone());
+            self.game.point(at);
         }
     }
 
