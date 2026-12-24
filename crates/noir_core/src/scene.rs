@@ -663,6 +663,8 @@ struct Access {
     schema: fn() -> Schema,
     has: fn(&World, Entity) -> bool,
     entities: fn(&World) -> Vec<Entity>,
+    stamp: fn(&World) -> u64,
+    changed: fn(&World, u64) -> Option<Vec<u32>>,
     get: fn(&World, Entity, &str) -> Option<FieldData>,
     set: fn(&mut World, Entity, &str, &FieldData) -> Result<(), String>,
     insert: Inserter,
@@ -675,6 +677,8 @@ impl Access {
             schema: T::schema,
             has: |w, e| w.get::<T>(e).is_some(),
             entities: World::entities_with::<T>,
+            stamp: World::stamp::<T>,
+            changed: World::changed_since::<T>,
             get: |w, e, name| w.get::<T>(e)?.field(name),
             set: |w, e, name, value| {
                 w.get_mut::<T>(e)
@@ -724,6 +728,20 @@ impl ByName {
             ByName::Declared(n) => w
                 .declared_place(n)
                 .map_or(Vec::new(), |d| w.declared_entities(d)),
+        }
+    }
+    /// The [`World::stamp`] of the component, or 0 if it has none.
+    pub fn stamp(&self, w: &World) -> u64 {
+        match self {
+            ByName::Rust(t) => (t.0.stamp)(w),
+            ByName::Declared(_) => 0,
+        }
+    }
+    /// See [`World::changed_since`].
+    pub fn changed_since(&self, w: &World, stamp: u64) -> Option<Vec<u32>> {
+        match self {
+            ByName::Rust(t) => (t.0.changed)(w, stamp),
+            ByName::Declared(_) => None,
         }
     }
     /// The value of a field on `e`.

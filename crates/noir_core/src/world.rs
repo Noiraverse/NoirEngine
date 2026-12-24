@@ -665,6 +665,13 @@ impl World {
         self.storage::<T>().map_or(0, Storage::stamp)
     }
 
+    /// The slots ([`Entity::index`]) of each `T` that may have changed since [`World::stamp`] gave
+    /// `stamp`, lowest first. `None` when nobody knows: some `T` was added or removed, very many
+    /// changed, or it's too long ago. Then every `T` has to be looked at.
+    pub fn changed_since<T: Component>(&self, stamp: u64) -> Option<Vec<u32>> {
+        self.storage::<T>()?.changed_since(stamp)
+    }
+
     /// Calls `f` for every entity with an `A`, with its `B` if it has one.
     /// Lowest slot first.
     pub fn join<'w, A: Component, B: Component>(

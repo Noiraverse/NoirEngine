@@ -167,6 +167,27 @@ pub(crate) struct Storage<T> {
     packed: Option<Packed>,
     /// See [`Storage::stamp`]. 0 since the last change.
     stamp: std::cell::Cell<u64>,
+    log: std::cell::RefCell<Log>,
+}
+
+/// Which slots had their value changed since the last few stamps. It's empty once something else
+/// happened, or too much.
+#[derive(Default)]
+struct Log {
+    /// Each stamp that was given, and how many of `slots` there were then.
+    stamps: Vec<(u64, usize)>,
+    slots: Vec<u32>,
+}
+
+impl Log {
+    /// How many slots it keeps. With more, looking at every value is about as fast.
+    const SLOTS: usize = 4096;
+    const STAMPS: usize = 64;
+
+    fn clear(&mut self) {
+        self.stamps.clear();
+        self.slots.clear();
+    }
 }
 
 impl<T: Component> Storage<T> {
@@ -176,6 +197,7 @@ impl<T: Component> Storage<T> {
             rows: Rows::default(),
             packed: (!by_slot).then(Packed::default),
             stamp: Default::default(),
+            log: Default::default(),
         }
     }
 
@@ -186,14 +208,54 @@ impl<T: Component> Storage<T> {
         if self.stamp.get() == 0 {
             let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.stamp.set(next);
+            let mut log = self.log.borrow_mut();
+            if log.stamps.len() == Log::STAMPS {
+                log.stamps.drain(..Log::STAMPS / 2);
+                let gone = log.stamps[0].1;
+                log.slots.drain(..gone);
+                log.stamps.iter_mut().for_each(|(_, at)| *at -= gone);
+            }
+            let at = log.slots.len();
+            log.stamps.push((next, at));
         }
         self.stamp.get()
     }
 
-    /// Says that a value may change. All but [`Storage::at_mut`] do it themselves.
+    /// The slots whose values may have changed since `stamp` was the [`Storage::stamp`], in order.
+    /// `None` when that isn't known anymore, or when some came or went.
+    pub(crate) fn changed_since(&self, stamp: u64) -> Option<Vec<u32>> {
+        let log = self.log.borrow();
+        let (_, at) = log.stamps.iter().find(|(s, _)| *s == stamp)?;
+        let mut slots = log.slots[*at..].to_vec();
+        slots.sort_unstable();
+        slots.dedup();
+        Some(slots)
+    }
+
+    /// Says that any value may change. All but [`Storage::at_mut`] do it themselves.
     #[inline]
     pub(crate) fn touch(&mut self) {
         *self.stamp.get_mut() = 0;
+        self.log.get_mut().clear();
+    }
+
+    /// Says that only the value of this slot may change.
+    #[inline]
+    fn touch_one(&mut self, slot: usize) {
+        *self.stamp.get_mut() = 0;
+        let log = self.log.get_mut();
+        // Without a stamp nobody can ask, so this costs nothing in a loop over everything.
+        let Some((_, at)) = log.stamps.last() else {
+            return;
+        };
+        // Each field that is set comes here, so the same slot often comes again.
+        if log.slots[*at..].last() == Some(&(slot as u32)) {
+            return;
+        }
+        match log.slots.len() < Log::SLOTS {
+            true => log.slots.push(slot as u32),
+            false => log.clear(),
+        }
     }
 
     /// The row of a slot whose bit is set.
@@ -234,7 +296,7 @@ impl<T: Component> Storage<T> {
 
     #[inline]
     pub(crate) fn get_mut(&mut self, slot: usize) -> Option<&mut T> {
-        self.touch();
+        self.touch_one(slot);
         has(&self.rows.has, slot).then(|| self.at_mut(slot))
     }
 
@@ -243,6 +305,7 @@ impl<T: Component> Storage<T> {
             *old = value;
             return;
         }
+        self.touch();
         let Rows { has, data } = &mut self.rows;
         if has.len() <= slot / 64 {
             has.resize(slot / 64 + 1, 0);
@@ -346,9 +409,14 @@ mod tests {
         let mut map = BTreeMap::new();
         let mut rng = Rng::new(3);
         let (mut stamp, mut before) = (s.stamp(), Vec::new());
+        // What everything was at earlier stamps.
+        let mut earlier: Vec<(u64, BTreeMap<usize, T>)> = vec![(stamp, map.clone())];
+        let mut known = 0;
         for i in 0..5_000 {
             let slot = rng.next_u32() as usize % 300;
-            match rng.next_u32() % 5 {
+            // In half of the time, nothing comes or goes.
+            let what = rng.next_u32() % 5;
+            match if i / 50 % 2 == 0 { 4 } else { what } {
                 0 | 1 => {
                     s.insert(slot, make(i));
                     map.insert(slot, make(i));
@@ -366,8 +434,25 @@ mod tests {
             assert!(s.stamp() != stamp || now == before, "change {i}");
             assert_eq!(s.stamp(), s.stamp());
             (stamp, before) = (s.stamp(), now);
+            // Often nobody asks for a while. Whoever does learns of all that is different.
+            let (old, then) = &earlier[rng.next_u32() as usize % earlier.len()];
+            if let Some(changed) = s.changed_since(*old) {
+                known += usize::from(!changed.is_empty());
+                assert!(then.keys().eq(map.keys()), "change {i}");
+                let differ = map.iter().filter(|(slot, v)| then[slot] != **v);
+                assert!(
+                    differ
+                        .map(|(slot, _)| *slot as u32)
+                        .all(|s| changed.contains(&s))
+                );
+            }
+            earlier.push((stamp, map.clone()));
+            if earlier.len() > 90 {
+                earlier.remove(0);
+            }
             assert_eq!(s.get(slot), map.get(&slot));
         }
+        assert!(known > 100, "{known}");
         let check = |s: &Storage<T>| {
             assert!(slots(s.has()).eq(map.keys().copied()));
             assert!(slots(s.has()).all(|i| s.get(i) == map.get(&i)));

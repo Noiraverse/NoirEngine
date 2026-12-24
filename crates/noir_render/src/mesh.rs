@@ -76,8 +76,26 @@ pub struct Instances {
     lists: std::sync::Arc<(Vec<MeshInstance>, Vec<MeshUse>)>,
     /// Another one for each new or changed list. 0 is only for an empty one.
     id: u64,
-    /// When only a few instances differ from the lists that had this `id`: which ones.
-    before: Option<(u64, std::sync::Arc<Vec<u32>>)>,
+    /// When only a part differs from the lists that had another `id`.
+    before: Option<Before>,
+    /// Whether [`Instances::group`] put them in order.
+    grouped: bool,
+}
+
+/// How [`Instances`] differ from earlier ones.
+#[derive(Debug, Clone)]
+struct Before {
+    id: u64,
+    /// Which ones are different, in order.
+    which: std::sync::Arc<Vec<u32>>,
+    /// All from this one on may be, too.
+    rest: usize,
+}
+
+/// A mesh that came into view or left it.
+pub(crate) struct Crossed {
+    pub(crate) slot: usize,
+    pub(crate) now: Option<(MeshInstance, MeshUse)>,
 }
 
 impl Instances {
@@ -86,6 +104,7 @@ impl Instances {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.before = None;
+        self.grouped = false;
         std::sync::Arc::make_mut(&mut self.lists)
     }
 
@@ -100,13 +119,22 @@ impl Instances {
         NewInstances { data, uses }
     }
 
-    /// Puts others in the place of these.
-    pub(crate) fn patch(&mut self, new: &[(u32, MeshInstance, MeshUse)]) {
-        if new.is_empty() {
+    /// Puts others in the place of these. Then it takes those out that left the view and puts those
+    /// in that came, where [`Instances::group`] would have them. `index` says where the mesh of each
+    /// slot is, or `hidden`.
+    pub(crate) fn patch(
+        &mut self,
+        new: &[(u32, MeshInstance, MeshUse)],
+        crossed: &[Crossed],
+        index: &mut Vec<u32>,
+        hidden: u32,
+    ) {
+        if new.is_empty() && crossed.is_empty() {
             return;
         }
-        let id = self.id;
+        let (id, grouped) = (self.id, self.grouped);
         let (data, uses) = self.change();
+        let mut rest = usize::MAX;
         for (i, instance, how) in new {
             data[*i as usize] = *instance;
             uses[*i as usize] = *how;
@@ -114,7 +142,37 @@ impl Instances {
         // The renderer joins neighbors, and those of one mesh lie elsewhere than in the scene.
         let mut which: Vec<u32> = new.iter().map(|(i, ..)| *i).collect();
         which.sort_unstable();
-        self.before = Some((id, std::sync::Arc::new(which)));
+        for Crossed { slot, now } in crossed {
+            index.resize(index.len().max(slot + 1), hidden);
+            let was = std::mem::replace(&mut index[*slot], hidden);
+            if was != hidden {
+                data.remove(was as usize);
+                uses.remove(was as usize);
+                for i in index.iter_mut() {
+                    *i -= u32::from(*i > was && *i != hidden);
+                }
+                rest = rest.min(was as usize);
+            }
+            let Some((instance, how)) = now else {
+                continue;
+            };
+            // Behind the one of the same group that comes before it in the scene, if there is one.
+            let group = how.group();
+            let from = uses.partition_point(|u| u.group() < group) as u32;
+            let to = uses.partition_point(|u| u.group() <= group) as u32;
+            let last = index[..*slot].iter().rfind(|i| (from..to).contains(i));
+            let at = last.map_or(from, |i| i + 1);
+            data.insert(at as usize, *instance);
+            uses.insert(at as usize, *how);
+            for i in index.iter_mut() {
+                *i += u32::from(*i >= at && *i != hidden);
+            }
+            index[*slot] = at;
+            rest = rest.min(at as usize);
+        }
+        let which = std::sync::Arc::new(which);
+        self.before = Some(Before { id, which, rest });
+        self.grouped = grouped;
     }
 
     /// Puts those that draw together next to each other, so that the renderer can take them as they
@@ -123,6 +181,7 @@ impl Instances {
         let uses = &self.lists.1;
         let (runs, sorted) = runs(uses.len(), |i| uses[i].group());
         if sorted {
+            self.grouped = true;
             return None;
         }
         let mut to = vec![0; uses.len()];
@@ -137,6 +196,7 @@ impl Instances {
             new.1.extend_from_slice(&uses[run]);
         }
         *self.change() = new;
+        self.grouped = true;
         Some(to)
     }
 
@@ -188,6 +248,17 @@ fn runs(count: usize, group: impl Fn(usize) -> usize) -> (Vec<Range<usize>>, boo
         runs.sort_by_key(|r| group(r.start));
     }
     (runs, sorted)
+}
+
+/// [`runs`] of what [`Instances::group`] put in order, without looking at each one.
+fn grouped_runs(uses: &[MeshUse]) -> Vec<Range<usize>> {
+    let (mut runs, mut from) = (Vec::new(), 0);
+    while let Some(first) = uses.get(from) {
+        let to = from + uses[from..].partition_point(|u| u.group() <= first.group());
+        runs.push(from..to);
+        from = to;
+    }
+    runs
 }
 
 /// The lists of an [`Instances`] that is being filled.
@@ -470,6 +541,20 @@ struct Batch {
     instances: Range<u32>,
 }
 
+/// A mesh, as an index into the sources, and a run of the instance buffer.
+type Run = (usize, Range<u32>);
+
+/// All draw calls of a frame. When the next one has the same in it, they and what they need on the
+/// graphics card are used again.
+struct Plan {
+    batches: Vec<Batch>,
+    /// What each cascade of the sun draws, and each light with shadows.
+    shadows: [Vec<Run>; CASCADES],
+    lit: Vec<Vec<Run>>,
+    /// What it is for: the [`Instances::id`], everything else in the frame, and the target.
+    of: (u64, Frame3d, [u32; 2], u32),
+}
+
 /// When a file was last saved; `None` for a built-in shape or a missing file.
 type Saved = Option<std::time::SystemTime>;
 
@@ -585,6 +670,8 @@ pub(crate) struct MeshPass {
     data: Vec<MeshInstance>,
     /// The [`Instances::id`] of what is in `instances`, or 0.
     sent: u64,
+    /// The last frame's draw calls.
+    plan: Option<Plan>,
     /// Every mesh read so far, and when its file was saved.
     meshes: HashMap<MeshSource, (Saved, Option<GpuMesh>)>,
     /// The depth buffer, with the size and sample count it was made for.
@@ -853,6 +940,7 @@ impl MeshPass {
             capacity: 256,
             data: Vec::new(),
             sent: 0,
+            plan: None,
             meshes: HashMap::new(),
             depth: None,
         }
@@ -928,6 +1016,7 @@ impl MeshPass {
                     })
                     .map(|m| upload(device, queue, &self.material_layout, &self.white, m));
                 self.meshes.insert(source.clone(), (now, mesh));
+                self.plan = None;
             }
         }
 
@@ -992,247 +1081,305 @@ impl MeshPass {
                 g
             }),
         );
-        // Which of `sources` each instance draws, if that isn't always its own mesh.
-        let (all, uses) = &*frame.instances.lists;
-        let drawn: Vec<u32> = sphere.map_or(Vec::new(), |sphere| {
-            let radius = radius_on_screen(frame, size[1] as f32);
-            let pick = |(i, u): (&MeshInstance, &MeshUse)| {
-                if u.mesh as usize != sphere {
-                    return u.mesh;
-                }
-                match coarser(radius(i, u.shadow_only())) {
-                    0 => sphere as u32,
-                    n => (frame.meshes.len() + n - 1) as u32,
-                }
-            };
-            all.iter().zip(uses).map(pick).collect()
-        });
-        let mesh = |i: usize| drawn.get(i).copied().unwrap_or(uses[i].mesh) as usize;
-        // Group instances by mesh and by how they draw, so each group is one draw call per part.
-        let group = |i: usize| mesh(i) << 3 | usize::from(uses[i].how);
-        // They came in order, but spheres of different detail may be mixed now.
-        let mut order: Vec<u32> = Vec::new();
-        let (mut runs, sorted) = runs(all.len(), group);
-        if !sorted {
-            order.reserve(all.len());
-            let mut joined: Vec<Range<usize>> = Vec::new();
-            for r in runs {
-                let (from, g) = (order.len(), group(r.start));
-                order.extend(r.start as u32..r.end as u32);
-                match joined.last_mut() {
-                    Some(run) if group(order[run.start] as usize) == g => run.end = order.len(),
-                    _ => joined.push(from..order.len()),
-                }
-            }
-            runs = joined;
-        }
-        let at = |k: usize| order.get(k).map_or(k, |i| *i as usize);
-        let nth = |k: usize| &all[at(k)];
-        let mesh = |k: usize| mesh(at(k));
         let models: Vec<Option<&GpuMesh>> = sources
             .iter()
             .map(|k| self.meshes.get(*k)?.1.as_ref())
             .collect();
-        let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
-        let mut data = std::mem::take(&mut self.data);
-        data.clear();
-        let skin_of = |run: &Range<usize>| {
-            let model = models.get(mesh(run.start)).copied().flatten()?;
-            Some(&model.skin.as_ref()?.0)
+        let rest = Frame3d {
+            instances: Default::default(),
+            ..frame.clone()
         };
-        // In order, they go to the GPU as they are, and stay there while nothing changes. Copies come
-        // after them, and so do those with joints, because their joints are elsewhere in every frame.
-        let as_is = order.is_empty();
-        // How many there are before the first in `data`.
-        let before = if as_is { all.len() } else { 0 };
-        // The runs that `data` has, and where they start in it.
-        let mut copied: Vec<(Range<usize>, usize)> = Vec::new();
-        for run in &runs {
-            let skin = skin_of(run);
-            if as_is && skin.is_none() {
-                continue;
-            }
-            let skin = skin.filter(|s| !s.still());
-            if as_is {
-                copied.push((run.clone(), data.len()));
-            }
-            // All that stand still share the same joints.
-            let mut rest = None;
-            data.extend(run.clone().map(|k| {
-                let i = nth(k);
-                // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
-                let pose = skin.map_or(u32::MAX, |skin| {
-                    let base = palette.len() as u32;
-                    match frame.poses.get(i.pose as usize) {
-                        Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
-                        None if rest.is_some() => return rest.unwrap_or(base),
-                        None => {
-                            skin.rest_pose(&mut palette);
-                            rest = Some(base);
-                        }
+        let of = (frame.instances.id, rest, size, samples);
+        let last = self.plan.take().filter(|p| p.of.0 != 0 && p.of == of);
+        let plan = last.unwrap_or_else(|| {
+            // Which of `sources` each instance draws, if that isn't always its own mesh.
+            let (all, uses) = &*frame.instances.lists;
+            let drawn: Vec<u32> = sphere.map_or(Vec::new(), |sphere| {
+                let radius = radius_on_screen(frame, size[1] as f32);
+                let pick = |(i, u): (&MeshInstance, &MeshUse)| {
+                    if u.mesh as usize != sphere {
+                        return u.mesh;
                     }
-                    base
-                });
-                MeshInstance { pose, ..*i }
-            }));
-        }
-        // Where the `k`th is in the buffer. Runs that go together there are together here, too.
-        let slot = |k: usize| match copied.iter().find(|(run, _)| run.contains(&k)) {
-            Some((run, at)) => before + at + k - run.start,
-            None => k,
-        };
-        let row = |data: &[MeshInstance], k: usize| match slot(k) {
-            k if k < before => all[k],
-            k => data[k - before],
-        };
-        let how = |k: usize| &uses[at(k)];
-        let kind = |i: &MeshUse, m: &GpuMesh, p: &GpuPart, blend| Kind {
-            skinned: m.skin.is_some(),
-            mirrored: i.mirrored(),
-            double_sided: p.look.double_sided,
-            blend,
-            rare: p.look.rare(),
-            hdr,
-        };
-        // Solid parts draw first, in any order, since depth sorts them out.
-        let mut batches: Vec<Batch> = Vec::new();
-        // Then see-through ones from the farthest to the nearest: distance, instance, part.
-        let mut glass: Vec<(f32, usize, usize)> = Vec::new();
-        let eye = Vec3::from(frame.eye);
-        for instances in runs.iter().cloned() {
-            let first = how(instances.start);
-            let Some(m) = models.get(mesh(instances.start)).copied().flatten() else {
-                continue;
+                    match coarser(radius(i, u.shadow_only())) {
+                        0 => sphere as u32,
+                        n => (frame.meshes.len() + n - 1) as u32,
+                    }
+                };
+                all.iter().zip(uses).map(pick).collect()
+            });
+            let mesh = |i: usize| drawn.get(i).copied().unwrap_or(uses[i].mesh) as usize;
+            // Group instances by mesh and by how they draw, so each group is one draw call per part.
+            let group = |i: usize| mesh(i) << 3 | usize::from(uses[i].how);
+            // They came in order, but spheres of different detail may be mixed now.
+            let mut order: Vec<u32> = Vec::new();
+            let (mut runs, sorted) = match frame.instances.grouped && drawn.is_empty() {
+                true => (grouped_runs(uses), true),
+                false => runs(all.len(), group),
             };
-            if first.shadow_only() {
-                continue;
+            if !sorted {
+                order.reserve(all.len());
+                let mut joined: Vec<Range<usize>> = Vec::new();
+                for r in runs {
+                    let (from, g) = (order.len(), group(r.start));
+                    order.extend(r.start as u32..r.end as u32);
+                    match joined.last_mut() {
+                        Some(run) if group(order[run.start] as usize) == g => run.end = order.len(),
+                        _ => joined.push(from..order.len()),
+                    }
+                }
+                runs = joined;
             }
-            for (part, p) in m.parts.iter().enumerate() {
-                if first.see_through() || p.look.blend {
-                    glass.extend(
-                        instances
-                            .clone()
-                            .map(|k| (nth(k).place(p.center).distance_squared(eye), k, part)),
-                    );
-                } else {
-                    batches.push(Batch {
-                        kind: kind(first, m, p, false),
-                        mesh: mesh(instances.start),
-                        part,
-                        instances: {
-                            let from = slot(instances.start) as u32;
-                            from..from + instances.len() as u32
-                        },
+            let at = |k: usize| order.get(k).map_or(k, |i| *i as usize);
+            let nth = |k: usize| &all[at(k)];
+            let mesh = |k: usize| mesh(at(k));
+            let mut palette: Vec<[[f32; 4]; 4]> = Vec::new();
+            let mut data = std::mem::take(&mut self.data);
+            data.clear();
+            let skin_of = |run: &Range<usize>| {
+                let model = models.get(mesh(run.start)).copied().flatten()?;
+                Some(&model.skin.as_ref()?.0)
+            };
+            // In order, they go to the GPU as they are, and stay there while nothing changes. Copies come
+            // after them, and so do those with joints, because their joints are elsewhere in every frame.
+            let as_is = order.is_empty();
+            // How many there are before the first in `data`.
+            let before = if as_is { all.len() } else { 0 };
+            // The runs that `data` has, and where they start in it.
+            let mut copied: Vec<(Range<usize>, usize)> = Vec::new();
+            for run in &runs {
+                let skin = skin_of(run);
+                if as_is && skin.is_none() {
+                    continue;
+                }
+                let skin = skin.filter(|s| !s.still());
+                if as_is {
+                    copied.push((run.clone(), data.len()));
+                }
+                // All that stand still share the same joints.
+                let mut rest = None;
+                data.extend(run.clone().map(|k| {
+                    let i = nth(k);
+                    // Without an animation a skinned model stands in its rest pose, not its raw bind-space vertices.
+                    let pose = skin.map_or(u32::MAX, |skin| {
+                        let base = palette.len() as u32;
+                        match frame.poses.get(i.pose as usize) {
+                            Some(p) => skin.pose(&p.clip, p.time, p.looping, &mut palette),
+                            None if rest.is_some() => return rest.unwrap_or(base),
+                            None => {
+                                skin.rest_pose(&mut palette);
+                                rest = Some(base);
+                            }
+                        }
+                        base
                     });
-                }
+                    MeshInstance { pose, ..*i }
+                }));
             }
-        }
-        // shortcut: sorted by each part's middle, so see-through parts that cross or surround each other can still blend in the wrong order.
-        glass.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let solid = batches.len();
-        for (_, k, part) in glass {
-            let (i, mesh, at) = (how(k), mesh(k), (before + data.len()) as u32);
-            let Some(m) = models[mesh] else {
-                continue;
+            // Where the `k`th is in the buffer. Runs that go together there are together here, too.
+            let slot = |k: usize| match copied.iter().find(|(run, _)| run.contains(&k)) {
+                Some((run, at)) => before + at + k - run.start,
+                None => k,
             };
-            data.push(row(&data, k));
-            let kind = kind(i, m, &m.parts[part], true);
-            match batches[solid..].last_mut() {
-                Some(b) if (b.kind, b.mesh, b.part) == (kind, mesh, part) => {
-                    b.instances.end = at + 1;
-                }
-                _ => batches.push(Batch {
-                    kind,
-                    mesh,
-                    part,
-                    instances: at..at + 1,
-                }),
-            }
-        }
-        // Every sphere there is, from fine to coarse, as indices into `sources`.
-        let spheres: Vec<usize> = sphere
-            .into_iter()
-            .chain(frame.meshes.len()..sources.len())
-            .collect();
-        let texel = frame.shadows.map_or([1.0; CASCADES], |s| s.texel);
-        // What each cascade draws: a mesh and a run of the instance buffer.
-        let mut shadows: [Vec<(usize, Range<u32>)>; CASCADES] = Default::default();
-        for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
-            let (start, end) = (runs[0].start, runs[runs.len() - 1].end);
-            let own = mesh(start);
-            let on_screen = spheres.iter().position(|s| *s == own);
-            let cascades = if frame.shadows.is_some() { CASCADES } else { 0 };
-            for (cascade, draws) in shadows.iter_mut().enumerate().take(cascades) {
-                let casts = |k: usize| how(k).casts >> cascade & 1 == 1;
-                let Some(on_screen) = on_screen else {
-                    let chosen = start..end;
-                    draws
-                        .extend(few(chosen, casts, before, slot, &mut data, row).map(|r| (own, r)));
+            let row = |data: &[MeshInstance], k: usize| match slot(k) {
+                k if k < before => all[k],
+                k => data[k - before],
+            };
+            let how = |k: usize| &uses[at(k)];
+            let kind = |i: &MeshUse, m: &GpuMesh, p: &GpuPart, blend| Kind {
+                skinned: m.skin.is_some(),
+                mirrored: i.mirrored(),
+                double_sided: p.look.double_sided,
+                blend,
+                rare: p.look.rare(),
+                hdr,
+            };
+            // Solid parts draw first, in any order, since depth sorts them out.
+            let mut batches: Vec<Batch> = Vec::new();
+            // Then see-through ones from the farthest to the nearest: distance, instance, part.
+            let mut glass: Vec<(f32, usize, usize)> = Vec::new();
+            let eye = Vec3::from(frame.eye);
+            for instances in runs.iter().cloned() {
+                let first = how(instances.start);
+                let Some(m) = models.get(mesh(instances.start)).copied().flatten() else {
                     continue;
                 };
-                // A sphere can be coarser here, by how many texels of the shadow map it covers.
-                let shape = |i: &MeshInstance| {
-                    let r = 0.5 * i.scale.iter().fold(0.0f32, |m, a| m.max(a.abs()));
-                    coarser(r / texel[cascade]).max(on_screen)
-                };
-                for (level, mesh) in spheres.iter().enumerate().skip(on_screen) {
-                    let fits = |k: usize| casts(k) && shape(nth(k)) == level;
-                    let drawn = few(start..end, fits, before, slot, &mut data, row);
-                    draws.extend(drawn.map(|r| (*mesh, r)));
+                if first.shadow_only() {
+                    continue;
+                }
+                for (part, p) in m.parts.iter().enumerate() {
+                    if first.see_through() || p.look.blend {
+                        glass.extend(
+                            instances
+                                .clone()
+                                .map(|k| (nth(k).place(p.center).distance_squared(eye), k, part)),
+                        );
+                    } else {
+                        batches.push(Batch {
+                            kind: kind(first, m, p, false),
+                            mesh: mesh(instances.start),
+                            part,
+                            instances: {
+                                let from = slot(instances.start) as u32;
+                                from..from + instances.len() as u32
+                            },
+                        });
+                    }
                 }
             }
-        }
-        // And what each light with shadows sees.
-        let mut lit: Vec<Vec<(usize, Range<u32>)>> = vec![Vec::new(); lamps.len()];
-        for (view, (lamp, draws)) in lamps.iter().zip(&mut lit).enumerate() {
-            let own = lamp.own as usize;
-            let own = match order.is_empty() {
-                true => own,
-                false => order
-                    .iter()
-                    .position(|i| *i as usize == own)
-                    .unwrap_or(usize::MAX),
-            };
-            let casts = |k: usize| how(k).lamps >> view & 1 == 1;
-            for run in &runs {
-                // `few` may add some that aren't needed, but never the light's own.
-                let parts = match run.contains(&own) {
-                    true => [run.start..own, own + 1..run.end],
-                    false => [run.clone(), 0..0],
+            // shortcut: sorted by each part's middle, so see-through parts that cross or surround each other can still blend in the wrong order.
+            glass.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let solid = batches.len();
+            for (_, k, part) in glass {
+                let (i, mesh, at) = (how(k), mesh(k), (before + data.len()) as u32);
+                let Some(m) = models[mesh] else {
+                    continue;
                 };
+                data.push(row(&data, k));
+                let kind = kind(i, m, &m.parts[part], true);
+                match batches[solid..].last_mut() {
+                    Some(b) if (b.kind, b.mesh, b.part) == (kind, mesh, part) => {
+                        b.instances.end = at + 1;
+                    }
+                    _ => batches.push(Batch {
+                        kind,
+                        mesh,
+                        part,
+                        instances: at..at + 1,
+                    }),
+                }
+            }
+            // Every sphere there is, from fine to coarse, as indices into `sources`.
+            let spheres: Vec<usize> = sphere
+                .into_iter()
+                .chain(frame.meshes.len()..sources.len())
+                .collect();
+            let texel = frame.shadows.map_or([1.0; CASCADES], |s| s.texel);
+            // What each cascade draws: a mesh and a run of the instance buffer.
+            let mut shadows: [Vec<Run>; CASCADES] = Default::default();
+            for runs in runs.chunk_by(|a, b| mesh(a.start) == mesh(b.start)) {
+                let (start, end) = (runs[0].start, runs[runs.len() - 1].end);
+                let own = mesh(start);
+                let on_screen = spheres.iter().position(|s| *s == own);
+                let cascades = if frame.shadows.is_some() { CASCADES } else { 0 };
+                for (cascade, draws) in shadows.iter_mut().enumerate().take(cascades) {
+                    let casts = |k: usize| how(k).casts >> cascade & 1 == 1;
+                    let Some(on_screen) = on_screen else {
+                        let chosen = start..end;
+                        draws.extend(
+                            few(chosen, casts, before, slot, &mut data, row).map(|r| (own, r)),
+                        );
+                        continue;
+                    };
+                    // A sphere can be coarser here, by how many texels of the shadow map it covers.
+                    let shape = |i: &MeshInstance| {
+                        let r = 0.5 * i.scale.iter().fold(0.0f32, |m, a| m.max(a.abs()));
+                        coarser(r / texel[cascade]).max(on_screen)
+                    };
+                    for (level, mesh) in spheres.iter().enumerate().skip(on_screen) {
+                        let fits = |k: usize| casts(k) && shape(nth(k)) == level;
+                        let drawn = few(start..end, fits, before, slot, &mut data, row);
+                        draws.extend(drawn.map(|r| (*mesh, r)));
+                    }
+                }
+            }
+            // And what each light with shadows sees.
+            let mut lit: Vec<Vec<Run>> = vec![Vec::new(); lamps.len()];
+            for (view, (lamp, draws)) in lamps.iter().zip(&mut lit).enumerate() {
+                let own = lamp.own as usize;
+                let own = match order.is_empty() {
+                    true => own,
+                    false => order
+                        .iter()
+                        .position(|i| *i as usize == own)
+                        .unwrap_or(usize::MAX),
+                };
+                let casts = |k: usize| how(k).lamps >> view & 1 == 1;
+                for run in &runs {
+                    // `few` may add some that aren't needed, but never the light's own.
+                    let parts = match run.contains(&own) {
+                        true => [run.start..own, own + 1..run.end],
+                        false => [run.clone(), 0..0],
+                    };
+                    for part in parts {
+                        let drawn = few(part, casts, before, slot, &mut data, row);
+                        draws.extend(drawn.map(|r| (mesh(run.start), r)));
+                    }
+                }
+            }
+            for b in &batches {
+                self.pipelines.entry(b.kind).or_insert_with(|| {
+                    mesh_pipeline(
+                        device,
+                        &self.shader,
+                        &self.pipeline_layout,
+                        format,
+                        samples,
+                        b.kind,
+                    )
+                });
+            }
+            let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
+            if rows > self.joint_rows {
+                self.joint_rows = rows.next_power_of_two();
+                self.joints =
+                    numbers_texture(device, "joints", JOINTS_PER_ROW * 4, self.joint_rows);
+                let joints = view(&self.joints);
+                self.joint_group = joint_group(device, &self.joint_layout, &joints, &self.no_moves);
+            }
+            if rows > 0 {
+                palette.resize((rows * JOINTS_PER_ROW) as usize, [[0.0; 4]; 4]);
+                write_numbers(
+                    queue,
+                    &self.joints,
+                    bytemuck::cast_slice(palette.as_flattened()),
+                );
+            }
+            let count = (before + data.len()) as u64;
+            if count > self.capacity {
+                self.capacity = count.next_power_of_two();
+                self.instances = instance_buffer(device, self.capacity);
+                self.sent = 0;
+            }
+            let sent = if as_is { frame.instances.id } else { 0 };
+            if as_is && !all.is_empty() && (sent == 0 || sent != self.sent) {
+                let before = frame.instances.before.as_ref();
+                let before = before.filter(|b| b.id == self.sent);
+                let rest = before.map_or(0, |b| b.rest.min(all.len()));
+                // Only what changed, if the rest is there already. Those near each other go together,
+                // since each write takes a while.
+                let mut parts: Vec<Range<usize>> = Vec::new();
+                let which = before.iter().flat_map(|b| b.which.iter());
+                for i in which.map(|i| *i as usize).take_while(|i| *i < rest) {
+                    match parts.last_mut() {
+                        Some(last) if i < last.end + 64 => last.end = i + 1,
+                        _ => parts.push(i..i + 1),
+                    }
+                }
+                if parts.len() > 64 {
+                    parts.clear();
+                    parts.push(0..rest);
+                }
+                if rest < all.len() {
+                    parts.push(rest..all.len());
+                }
                 for part in parts {
-                    let drawn = few(part, casts, before, slot, &mut data, row);
-                    draws.extend(drawn.map(|r| (mesh(run.start), r)));
+                    let from = (part.start * size_of::<MeshInstance>()) as u64;
+                    queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&all[part]));
                 }
             }
-        }
-        for b in &batches {
-            self.pipelines.entry(b.kind).or_insert_with(|| {
-                mesh_pipeline(
-                    device,
-                    &self.shader,
-                    &self.pipeline_layout,
-                    format,
-                    samples,
-                    b.kind,
-                )
-            });
-        }
-        let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
-        if rows > self.joint_rows {
-            self.joint_rows = rows.next_power_of_two();
-            self.joints = numbers_texture(device, "joints", JOINTS_PER_ROW * 4, self.joint_rows);
-            let joints = view(&self.joints);
-            self.joint_group = joint_group(device, &self.joint_layout, &joints, &self.no_moves);
-        }
-        if rows > 0 {
-            palette.resize((rows * JOINTS_PER_ROW) as usize, [[0.0; 4]; 4]);
-            write_numbers(
-                queue,
-                &self.joints,
-                bytemuck::cast_slice(palette.as_flattened()),
-            );
-        }
+            self.sent = sent;
+            if !data.is_empty() {
+                let from = (before * size_of::<MeshInstance>()) as u64;
+                queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&data));
+            }
+            self.data = data;
+            Plan {
+                batches,
+                shadows,
+                lit,
+                of,
+            }
+        });
         // Meshes with morph targets bring those along with the joints.
         let joints: Vec<Option<wgpu::BindGroup>> = models
             .iter()
@@ -1243,48 +1390,10 @@ impl MeshPass {
             })
             .collect();
         let joints = |mesh: usize| joints[mesh].as_ref().unwrap_or(&self.joint_group);
-        let count = (before + data.len()) as u64;
-        if count > self.capacity {
-            self.capacity = count.next_power_of_two();
-            self.instances = instance_buffer(device, self.capacity);
-            self.sent = 0;
-        }
-        let sent = if as_is { frame.instances.id } else { 0 };
-        if as_is && !all.is_empty() && (sent == 0 || sent != self.sent) {
-            let before = frame.instances.before.as_ref();
-            // Only what changed, if the rest is there already. Those near each other go together,
-            // since each write takes a while.
-            let mut parts: Vec<Range<usize>> = Vec::new();
-            for i in before
-                .filter(|(id, _)| *id == self.sent)
-                .iter()
-                .flat_map(|b| b.1.iter())
-            {
-                let i = *i as usize;
-                match parts.last_mut() {
-                    Some(last) if i < last.end + 64 => last.end = i + 1,
-                    _ => parts.push(i..i + 1),
-                }
-            }
-            if parts.is_empty() || parts.len() > 64 {
-                parts.clear();
-                parts.push(0..all.len());
-            }
-            for part in parts {
-                let from = (part.start * size_of::<MeshInstance>()) as u64;
-                queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&all[part]));
-            }
-        }
-        self.sent = sent;
-        if !data.is_empty() {
-            let from = (before * size_of::<MeshInstance>()) as u64;
-            queue.write_buffer(&self.instances, from, bytemuck::cast_slice(&data));
-        }
-
         let suns = frame.shadows.iter().flat_map(|s| &s.view_proj);
-        let suns = self.cascades.iter().zip(suns).zip(&shadows);
+        let suns = self.cascades.iter().zip(suns).zip(&plan.shadows);
         let views = lamps.iter().map(|l| &l.view_proj);
-        let lit = self.lamps.iter().zip(views).zip(&lit);
+        let lit = self.lamps.iter().zip(views).zip(&plan.lit);
         for (((view, buffer, group), m), draws) in suns.chain(lit) {
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(m));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1366,7 +1475,7 @@ impl MeshPass {
         }
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let (mut pipeline, mut mesh) = (None, None);
-        for b in &batches {
+        for b in &plan.batches {
             let Some(m) = models[b.mesh] else {
                 continue;
             };
@@ -1381,7 +1490,7 @@ impl MeshPass {
             pass.draw_indexed(p.indices.clone(), 0, b.instances.clone());
         }
         drop(pass);
-        self.data = data;
+        self.plan = Some(plan);
     }
 
     /// Loads a new or edited sky image and rebinds it, and recomputes the sky's light

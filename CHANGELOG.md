@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.296
+
+- Large 3D scenes in which a few things move are faster. With 100,000 cubes and one that moves, the rules take 0.3 ms a step instead of 1.3, and collecting what to draw takes 0.03 ms instead of 0.65. A frame in which nothing changed uses its draw calls again.
+- A thing that flies into view or out of it, or changes its color, no longer has the engine look at all others.
+- Rust code can ask `World::changed_since` which things have another value of a component.
+
 ## v0.0.295
 
 - Games with rules start fast with very many things in their scene. With 100,000, the start took minutes, and it takes about a second now. A step is faster in them, too.

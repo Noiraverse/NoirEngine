@@ -970,6 +970,8 @@ struct LastMeshes {
     skeletal: Vec<noir_core::Entity>,
     /// Where the mesh of each slot is in `instances`, or [`HIDDEN`].
     index: Vec<u32>,
+    /// The slots whose look [`LastMeshes::look`] changed without looking at the others.
+    relooked: Vec<u32>,
     /// `keys`, then those that only an `Lod` has.
     all_keys: Vec<Key>,
     instances: mesh::Instances,
@@ -1025,7 +1027,26 @@ impl LastMeshes {
         if stamp == self.stamp && sizes == self.sizes {
             return;
         }
+        let changed = world.changed_since::<Mesh>(self.stamp);
+        let known = sizes == self.sizes;
         (self.stamp, self.sizes) = (stamp, sizes);
+        // One that has the same mesh as before, such as in another color, is only drawn again.
+        if let Some(changed) = changed.filter(|c| known && c.len() <= self.looks.len() / 8 + 64) {
+            let meshes = world.view::<Mesh>();
+            let fits = changed.iter().all(|slot| {
+                let Some(m) = meshes.entity(*slot as usize).and_then(|e| meshes.get(e)) else {
+                    return true;
+                };
+                let look = &mut self.looks[*slot as usize];
+                (look.color, look.pbr) = (m.color, [m.metallic, m.roughness].map(mesh::pbr_bits));
+                let (shape, file, lit) = &self.keys[look.mesh as usize];
+                *lit == m.lit && same_text(shape, &m.shape) && same_text(file, &m.file)
+            });
+            if fits {
+                self.relooked = changed;
+                return;
+            }
+        }
         // What was worked out before may leave out other ones.
         self.from = None;
         self.keys.clear();
@@ -1064,7 +1085,9 @@ impl LastMeshes {
     ) -> (mesh::Instances, Vec<MeshSource>, Vec<Pose>) {
         use glam::{Mat4, Vec3, Vec4};
         use noir_core::space::{Lod, Mesh, Scale, Skeleton};
+        self.relooked.clear();
         self.look(world, &seen.dir);
+        let relooked = std::mem::take(&mut self.relooked);
         let stamps = [
             self.stamp,
             world.stamp::<Transform>(),
@@ -1147,9 +1170,15 @@ impl LastMeshes {
             if stamps[3] != self.from.as_ref().map_or(0, |(s, _)| s[3]) {
                 moved.extend(skeletal.iter().map(|e| e.index() as usize));
             }
+            moved.extend(relooked.iter().map(|slot| *slot as usize));
             let most = 64 + self.index.len() / 8;
-            let blocks = rows.chunks(64).zip(self.places.chunks(64)).enumerate();
-            for (block, (new, old)) in blocks {
+            // The world often knows which ones they are.
+            let since = self.from.as_ref().map_or(0, |(s, _)| s[1]);
+            let known = world.changed_since::<Transform>(since);
+            let all = if known.is_some() { 0 } else { rows.len() };
+            moved.extend(known.iter().flatten().map(|slot| *slot as usize));
+            let blocks = rows[..all].chunks(64).zip(self.places.chunks(64));
+            for (block, (new, old)) in blocks.enumerate() {
                 if new
                     .iter()
                     .zip(old)
@@ -1260,6 +1289,7 @@ impl LastMeshes {
             ))
         };
         let mut patch = Vec::new();
+        let mut crossed = Vec::new();
         let patched = few
             && moved.iter().all(|&slot| {
                 let index = self.index.get(slot).copied().unwrap_or(HIDDEN);
@@ -1273,15 +1303,24 @@ impl LastMeshes {
                         patch.push((index, instance, how));
                         true
                     }
-                    // One that comes into view or leaves it moves all that come after it.
-                    now => now.is_none() && index == HIDDEN,
+                    // One that comes into view or leaves it moves all that come after it, so with
+                    // many of them it's faster to start over. So it is with poses, which have a list
+                    // of their own.
+                    now => {
+                        let posed = now.as_ref().is_some_and(|(i, _)| i.pose != u32::MAX);
+                        if now.is_some() || index != HIDDEN {
+                            crossed.push(mesh::Crossed { slot, now });
+                        }
+                        crossed.len() <= 8 && had.is_none() && !posed
+                    }
                 }
             });
         if patched {
             for slot in moved.into_iter().filter(|s| *s < rows.len()) {
                 self.places[slot] = rows[slot];
             }
-            self.instances.patch(&patch);
+            let index = &mut self.index;
+            self.instances.patch(&patch, &crossed, index, HIDDEN);
         } else if few {
             // One of them belongs elsewhere now, so everything is looked at again.
             self.from = None;

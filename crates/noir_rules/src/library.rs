@@ -228,6 +228,8 @@ struct Shared {
     /// Those that have it, when it's one that goes by names.
     things: Vec<Entity>,
     plain: Option<&'static Plain>,
+    /// The engine's stamp of what `things`, `has` and the fields of a [`Plain`] one are from, or 0.
+    stamp: u64,
 }
 
 enum Items {
@@ -610,6 +612,7 @@ impl Library {
                         has: Lent::default(),
                         seen: vec![],
                         rows: 0,
+                        stamp: 0,
                         things: vec![],
                     });
                 }
@@ -742,11 +745,20 @@ impl Library {
         self.named.clear();
         self.named
             .extend(self.names.iter().map(|(_, e)| e.map_or(0, Entity::id)));
-        for part in &mut self.parts {
-            if let Home::Named(of, _) = &part.home {
-                part.things = of.entities(world);
-            }
-        }
+        // For each part, the slots that changed since the last event, if it's only a few.
+        let changed: Vec<Option<Vec<u32>>> = (self.parts.iter_mut())
+            .map(|part| {
+                let Home::Named(of, _) = &part.home else {
+                    return None;
+                };
+                let since = std::mem::replace(&mut part.stamp, of.stamp(world));
+                let changed = of.changed_since(world, since);
+                if changed.is_none() {
+                    part.things = of.entities(world);
+                }
+                changed
+            })
+            .collect();
         for field in &mut self.fields {
             let part = &self.parts[field.component];
             let Home::Named(of, schema) = &part.home else {
@@ -757,6 +769,26 @@ impl Library {
             if let Some(plain) = part.plain {
                 let i = plain.fields.iter().position(|f| *f == name).unwrap();
                 field.numbers.clear();
+                if let (Some(slots), Items::Numbers(to)) =
+                    (&changed[field.component], &mut field.items)
+                {
+                    // The library still has the others from the last event.
+                    for slot in slots.iter().filter(|_| field.reads) {
+                        let at = part.things.binary_search_by_key(slot, |e| e.index());
+                        if let Ok(at) = at {
+                            to.items[*slot as usize] = (plain.get)(world, part.things[at], i);
+                        }
+                    }
+                    debug_assert!(
+                        things.into_iter().all(|e| {
+                            let now = to.items[e.index() as usize].to_bits();
+                            now == (plain.get)(world, *e, i).to_bits()
+                        }),
+                        "{} {name} isn't what the engine has",
+                        part.name
+                    );
+                    continue;
+                }
                 field
                     .numbers
                     .extend(things.map(|e| (plain.get)(world, *e, i)));
@@ -784,9 +816,15 @@ impl Library {
             *list = List::new(of.len(), of.len(), of.as_mut_ptr() as usize);
         };
         lend(named, &mut self.named);
-        for part in &mut self.parts {
+        for (part, changed) in self.parts.iter_mut().zip(&changed) {
             let mut bits = vec![];
             let has: &[u64] = match &mut part.home {
+                Home::Named(..)
+                    if changed.is_some() && part.rows == count && !part.seen.is_empty() =>
+                {
+                    part.has.lend(part.list, count);
+                    continue;
+                }
                 Home::Named(..) => {
                     bits.resize(count.div_ceil(64), 0);
                     for row in part.things.iter().map(|e| e.index() as usize) {
@@ -1050,7 +1088,10 @@ impl Library {
             Ok(())
         } else {
             world.put_slots(slots, &[]);
-            self.parts.iter_mut().for_each(|p| p.seen.clear());
+            for part in &mut self.parts {
+                part.seen.clear();
+                part.stamp = 0;
+            }
             tried
         };
         // A sound that played before a mistake can't be taken back, also not with the live rules.

@@ -50,7 +50,7 @@ fn a_frame_after_small_changes_is_as_one_made_afresh() {
         for a in w.entities_with::<Skeleton>() {
             w.get_mut::<Skeleton>(a).unwrap().time += if round % 5 == 0 { 0.0 } else { 0.03 };
         }
-        match rng.next_u32() % 19 {
+        match rng.next_u32() % 23 {
             16 => {
                 w.remove::<Skeleton>(e);
             }
@@ -59,6 +59,14 @@ fn a_frame_after_small_changes_is_as_one_made_afresh() {
                 let l = w.entities_with::<Light>()[0];
                 w.get_mut::<Transform>(l).unwrap().x = far;
             }
+            // Out of view, or back.
+            19 | 20 => w.get_mut::<Transform>(e).unwrap().x = far * 9.0,
+            21 => {
+                for e in all.iter().skip(some % 7).step_by(17) {
+                    w.get_mut::<Transform>(*e).unwrap().x = far * (1.0 + (some >> 12 & 7) as f32);
+                }
+            }
+            22 => w.get_mut::<Mesh>(e).unwrap().color[0] ^= 0x7f,
             0 | 9..=13 => w.get_mut::<Transform>(e).unwrap().x = far,
             1 => w.get_mut::<Mesh>(e).unwrap().color[3] ^= 0x7f,
             2 => w.get_mut::<Mesh>(e).unwrap().shape = "sphere".into(),
@@ -174,7 +182,7 @@ fn in_a_row(name: &str, text: &str, mut change: impl FnMut(&mut noir_core::World
         assert!(row == alone.render(&one).unwrap(), "{name}: frame {n}");
         pictures.insert(row);
     }
-    assert!(pictures.len() > 30, "{name}: {} pictures", pictures.len());
+    assert!(pictures.len() > 25, "{name}: {} pictures", pictures.len());
 }
 
 /// A floor, a ball and `count` crates. The ball stands between the cubes, which are drawn together, so
@@ -232,6 +240,27 @@ fn frames_in_a_row_look_as_each_one_alone() {
                 );
             }
             _ => w.get_mut::<Mesh>(e).unwrap().shape = "sphere".into(),
+        }
+    });
+    in_a_row(
+        "things fly through the view and change color",
+        &yard(300),
+        |w, n| {
+            sway(w, "ball", n);
+            for i in 0..6 {
+                let e = noir_core::scene::find(w, &format!("crate{}", i * 47 + 3)).unwrap();
+                let t = w.get_mut::<Transform>(e).unwrap();
+                (t.x, t.y) = (((n * 5 + i * 13) % 80) as f32 - 40.0, 2.0);
+                w.get_mut::<Mesh>(e).unwrap().color[1] = (n * 6) as u8;
+            }
+            if n % 3 == 0 {
+                sway(w, "crate200", n);
+            }
+        },
+    );
+    in_a_row("nothing changes at times", &yard(30), |w, n| {
+        if n % 6 != 5 {
+            sway(w, "crate9", n);
         }
     });
     let rig = format!(
