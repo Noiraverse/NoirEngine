@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] touching:[int] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 lost:[int] lost_kind:[int] lost_line:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -1392,6 +1392,26 @@ fn again_ticks(ticks: number, delay: number, asked: bool) -> number
 
 fn is_over(w: World) -> bool
   return w.over[0] > 0
+
+# The engine gives every two things that touch, the one with the lower id first, in order.
+fn things_touch(w: World, line: int, col: int, a: int, b: int, body: int) -> bool
+  row_of(w, line, col, a, body)
+  row_of(w, line, col, b, body)
+  let first = a
+  let second = b
+  if b < a
+    first = b
+    second = a
+  let low = 0
+  let high = length(w.touching) // 2
+  while low < high
+    let middle = (low + high) // 2
+    let one = w.touching[middle * 2]
+    if one < first or one == first and w.touching[middle * 2 + 1] < second
+      low = middle + 1
+    else
+      high = middle
+  return low * 2 < length(w.touching) and w.touching[low * 2] == first and w.touching[low * 2 + 1] == second
 
 fn is_held(w: World, action: text) -> bool
   return in_texts(w.held, action)

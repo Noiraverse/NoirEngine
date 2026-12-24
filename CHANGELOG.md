@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.276
+
+- Rules can ask whether two things touch: `touches(hero, coin)`. It works in 2D and 3D and needs a `Body` and a `Collider` on both.
+
 ## v0.0.275
 
 - On Linux without `libxkbcommon-x11`, a game says in one line which package to install. It ended with a panic.

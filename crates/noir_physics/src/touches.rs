@@ -119,6 +119,38 @@ pub fn touches(world: &mut World) {
     }
 }
 
+/// Every two things that touch as [`Entity::id`]s, the lower one first, all in order. None while the
+/// game is over.
+pub fn pairs(world: &World) -> Vec<u64> {
+    let mut out: Vec<[u64; 2]> = Vec::new();
+    macro_rules! add {
+        ($physics:ty) => {
+            if let Some(p) = world.resource::<$physics>() {
+                let w = &p.world;
+                let who = |c| {
+                    let e = keyed(w.colliders.get(c)?.user_data)?;
+                    p.tracked.get(e).map(|_| e.id())
+                };
+                let contacts = w.contact_pairs().filter(|c| c.has_any_active_contact());
+                let contacts = contacts.map(|c| (c.collider1, c.collider2));
+                let sensors = w.intersection_pairs().filter(|p| p.4).map(|p| (p.0, p.2));
+                for (a, b) in contacts.chain(sensors) {
+                    if let (Some(a), Some(b)) = (who(a), who(b)) {
+                        out.push([a.min(b), a.max(b)]);
+                    }
+                }
+            }
+        };
+    }
+    if !noir_core::time::over(world) {
+        add!(Physics);
+        add!(Physics3d);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out.into_flattened()
+}
+
 /// What a thing with `Touches` lacks for it to work, if it lacks something. `has` says which
 /// components it has.
 pub fn missing(has: impl Fn(&str) -> bool) -> Option<&'static str> {

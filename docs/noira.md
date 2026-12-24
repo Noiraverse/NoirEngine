@@ -102,6 +102,7 @@ spawn
 | `sin(n)`, `cos(n)`, `atan2(y, x)` | Angles are in radians |
 | `distance(a, b)` | How far apart two things are |
 | `overlap(a, b)` | Whether the boxes of two things touch |
+| `touches(a, b)` | Whether two things with a `Body` touch, in 2D and 3D. [More about it](#what-touches-what) |
 | `random(low, high)` | A number from `low` up to but not including `high`. The same run always gets the same ones |
 | `pick(list)` | One item by chance, as in `pick(all Enemy)` |
 | `every(n)` | True once every `n` frames |
@@ -448,7 +449,7 @@ on tick
 - `below`, `above`, `left` and `right` say whether something solid is on that side.
 - `thing` is what it touches, and empty when that is nothing. To use its fields, ask first: `if coin.Touches.thing`.
 - `started` and `ended` are true in the one frame where a touch begins or ends, and `count` is how many things it touches.
-- Put `Touches` on each coin or enemy and not only on the hero, because `thing` holds just one.
+- `thing` holds just one, so put `Touches` on each coin or enemy and not only on the hero. Or ask about two things with `touches(hero, coin)`. That needs no `Touches`, only a `Body` and a `Collider` on both.
 - A coin has a `Body kind=fixed` and `sensor=true` in its `Collider`, so nothing bumps into it.
 - `on tick` sees what the frame before ended with, and `on late` sees this frame.
 

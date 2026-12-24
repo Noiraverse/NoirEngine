@@ -80,7 +80,7 @@ fn game_builtins() -> [Builtin]
   let out: [Builtin] = []
   for f in ["abs:n:n", "add:en:n", "clear:l:-", "cos:n:n", "count:l:w", "destroy:e:-", "every:n:b", "floor:n:n", "frame::w"]
     push(out, builtin(f))
-  for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "over::b", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b"]
+  for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "over::b", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b", "touches:ee:b"]
     push(out, builtin(f))
   for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))
@@ -1329,12 +1329,18 @@ fn check_game_call(c: GameChecker, e: Expr) -> GameType
     let got = check_game_arg(c, e, e.args[i], types[i], built_in, f, i)
     if c.wrong
       return gives
+    if built_in and e.name == "touches" and is_engines(c, "Body")
+      check_solid(c, e.args[i], got)
+      if c.wrong
+        return gives
     # An item of the list.
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
       gives = type_in(list)
   if c.typed and f and not f.ints
     push(c.handed, Handed(from=c.caller, to=f.name, at=-1, type=gives))
+  if built_in and e.name == "touches" and not is_engines(c, "Body")
+    return bad_expr(c, e, "`touches` needs an engine with a `Body`. `overlap` compares the boxes of two things.")
   if built_in and e.name == "distance"
     check_distance(c, e)
   if f
@@ -1659,6 +1665,26 @@ fn check_search(c: GameChecker, s: Stmt, item: GameType) -> GameType
 
 # Whether everything that this can be has a box. What nothing in sight makes is only known while the game runs.
 fn check_boxes(c: GameChecker, e: Expr, thing: GameType)
+  # Outside an engine, a `Collider` in the scene is left out.
+  let fix = "Add a `Sprite`."
+  if is_engines(c, "Collider")
+    fix = "Add a `Sprite` or a `Collider`."
+  for shape in shapes_of(c, thing)
+    if is_in(shape.parts, "Transform")
+      bad_expr(c, e, "`touching` works in 2D, and " + shape.where + " has a `Transform`. Use `near ... within` in 3D.")
+    else if not is_in(shape.parts, "Position")
+      bad_expr(c, e, "`touching` needs a `Position`, and " + shape.where + " has none.")
+    else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
+      bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
+
+# The same for `touches`, which asks the physics.
+fn check_solid(c: GameChecker, e: Expr, thing: GameType)
+  for shape in shapes_of(c, thing)
+    if not is_in(shape.parts, "Body")
+      bad_expr(c, e, "`touches` needs a `Body`, and " + shape.where + " has none. `overlap` only looks at boxes.")
+
+# What this can be, as far as the scene and the rules tell.
+fn shapes_of(c: GameChecker, thing: GameType) -> [Shape]
   let shapes: [Shape] = []
   if thing.what == "new"
     push(shapes, Shape(parts=words_in(thing.name), where="this thing"))
@@ -1668,17 +1694,7 @@ fn check_boxes(c: GameChecker, e: Expr, thing: GameType)
     for shape in c.shapes
       if is_in(shape.parts, thing.name)
         push(shapes, shape)
-  # Outside an engine, a `Collider` in the scene is left out.
-  let fix = "Add a `Sprite`."
-  if is_engines(c, "Collider")
-    fix = "Add a `Sprite` or a `Collider`."
-  for shape in shapes
-    if is_in(shape.parts, "Transform")
-      bad_expr(c, e, "`touching` works in 2D, and " + shape.where + " has a `Transform`. Use `near ... within` in 3D.")
-    else if not is_in(shape.parts, "Position")
-      bad_expr(c, e, "`touching` needs a `Position`, and " + shape.where + " has none.")
-    else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
-      bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
+  return shapes
 
 # A scene takes `kind=fixed`, and here a word without quotes is a name.
 fn hint_quotes(c: GameChecker, e: Expr, type: GameType)

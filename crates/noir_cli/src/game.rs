@@ -2395,6 +2395,39 @@ on tick
     }
 
     #[test]
+    fn rules_ask_whether_two_things_touch() {
+        let flat = "gravity 0 600\n[ground]\nPosition x=50 y=50\nBody kind=fixed\nCollider w=200 h=10\n\
+             [hero]\nPosition x=10 y=30\nVelocity\nBody fixed_rotation=true\nCollider w=8 h=8 friction=0\n\
+             [coin]\nPosition x=40 y=40\nBody kind=fixed\nCollider w=8 h=8 sensor=true\n[seen]\nSeen\n";
+        let deep = "[ground]\nTransform y=-0.5\nBody kind=fixed\nCollider3d w=20 h=1 d=20\n\
+             [hero]\nTransform y=2 x=-3\nVelocity3d\nBody\nCollider3d friction=0\n\
+             [coin]\nTransform y=0.5\nBody kind=fixed\nCollider3d shape=ball r=0.4 sensor=true\n[seen]\nSeen\n";
+        for (name, scene, push) in [
+            ("flat", flat, "hero.vx = 60"),
+            ("deep", deep, "hero.Velocity3d.x = 3"),
+        ] {
+            let rules = format!(
+                "component Seen ground=0 coin=0\non tick\n  {push}\n  if touches(hero, ground)\n    seen.ground += 1\n  if touches(coin, hero)\n    seen.coin += 1\n"
+            );
+            let (dir, mut g) = noira(&format!("touches_{name}"), scene, &rules);
+            for _ in 0..120 {
+                assert!(g.step());
+            }
+            assert_eq!(noir_rules::error(&g.world), None);
+            let seen = |field| {
+                let e = noir_core::scene::find(&g.world, "seen").unwrap();
+                let place = g.world.declared_place("Seen").unwrap();
+                let value = g.world.declared_value(place, e, usize::from(field == "coin"));
+                value.unwrap().text().parse::<f32>().unwrap()
+            };
+            let (ground, coin) = (seen("ground"), seen("coin"));
+            assert!((60.0..115.0).contains(&ground), "{name}: {ground}");
+            assert!((10.0..50.0).contains(&coin), "{name}: {coin}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn a_2d_body_stands_still_while_a_game_is_over() {
         let scene = "gravity 0 600\nbind fire Space\n[hero]\nPosition y=10\nBody\nCollider w=8 h=8\nTouches\n\
              [ball]\nPosition x=50\nVelocity x=40 y=-90\nBody\nCollider w=8 h=8\n\

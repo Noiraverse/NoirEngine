@@ -4,7 +4,7 @@ use noir_core::World;
 use noir_core::components::Velocity;
 use noir_core::scene::{self, Registry, Scene};
 use noir_physics::scene_schedule;
-use noir_physics::touches::{Touches, check};
+use noir_physics::touches::{Touches, check, pairs};
 
 fn registry() -> Registry {
     let mut r = Registry::new();
@@ -114,4 +114,27 @@ fn it_says_what_is_missing() {
     let text = "noir-scene 1\n[a]\nTouches thing=b\n";
     let e = scene::load(text, &registry(), 0).err().unwrap().to_string();
     assert!(e.contains("leave it out"), "{e}");
+}
+
+/// Rules ask at the start of a frame, which is before the physics had a turn after loading.
+#[test]
+fn pairs_are_the_same_after_a_saved_game() {
+    let mut s = load(ROOM);
+    let schedule = scene_schedule();
+    let hero = scene::find(&s.world, "hero").unwrap();
+    let mut most = 0;
+    for frame in 0..90 {
+        s.world.get_mut::<Velocity>(hero).unwrap().x = 30.0;
+        schedule.run_frame(&mut s.world);
+        let now = pairs(&s.world);
+        assert!(now.chunks(2).is_sorted() && now.chunks(2).all(|p| p[0] < p[1]));
+        assert_eq!(
+            now.contains(&hero.id()),
+            touches(&s.world, "hero").count > 0
+        );
+        most = most.max(now.len());
+        let loaded = scene::load(&scene::save_game(&s, &registry()), &registry(), 0).unwrap();
+        assert_eq!(pairs(&loaded.world), now, "frame {frame}");
+    }
+    assert!(most >= 4, "the floor and the coin at once");
 }

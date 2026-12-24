@@ -90,7 +90,9 @@ fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGam
   let used: [Component] = []
   let tree = game_tree(game)
   for i in 0..length(out.components)
-    if i < usual or has_word(tree, out.components[i].name)
+    let name = out.components[i].name
+    # `touches` asks whether both things have a `Body`.
+    if i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches")
       push(used, out.components[i])
   out.components = used
   let engines = length(used)

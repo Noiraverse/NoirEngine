@@ -343,6 +343,9 @@ pub(crate) struct Library {
     changes: *mut List,
     /// One number: 1 while the game is over.
     over: *mut List,
+    /// Every two things that touch, for rules that ask.
+    touching: *mut List,
+    asks_touching: bool,
     parts: Vec<Shared>,
     fields: Vec<Field>,
     /// The first of every two fields that are x and y of a `Position` or `Velocity`, used in the same way.
@@ -476,7 +479,7 @@ fn understood(about: &str) -> Result<(), String> {
                 "`{component}.{field}` is of the type `{kind}` there"
             )),
             ["component" | "name" | "event", _] | ["exact", _, _, _] => None,
-            ["action", ..] | ["any", "action"] | ["file", ..] => None,
+            ["action", ..] | ["any", "action"] | ["touching"] | ["file", ..] => None,
             _ => Some(format!("they say `{line}`")),
         };
         if let Some(unknown) = unknown {
@@ -574,6 +577,7 @@ impl Library {
         let (mut parts, mut fields, mut names) = (Vec::<Shared>::new(), vec![], vec![]);
         let mut actions: Vec<String> = vec![];
         let mut any_action = false;
+        let mut asks_touching = false;
         for line in about.lines() {
             let mut words: Vec<&str> = line.split(' ').collect();
             if words[0] == "exact" {
@@ -620,6 +624,7 @@ impl Library {
                 "action" => actions.push(line["action ".len()..].to_string()),
                 // A rule works out which action it asks for, so this could be anything.
                 "any" => any_action = true,
+                "touching" => asks_touching = true,
                 _ => {
                     let component = parts.iter().position(|p| p.name == words[1]).unwrap();
                     let (kind, column) = match &parts[component].home {
@@ -703,6 +708,8 @@ impl Library {
             fixed,
             changes: lists.next().unwrap(),
             over: lists.next().unwrap(),
+            touching: lists.next().unwrap(),
+            asks_touching,
             parts,
             pairs,
             fields,
@@ -1016,6 +1023,11 @@ impl Library {
         lend(pressed, &mut new);
         let mut over = vec![u64::from(arcade::over(world))];
         lend(self.over, &mut over);
+        let mut touching = match self.asks_touching {
+            true => noir_physics::touches::pairs(world),
+            false => vec![],
+        };
+        lend(self.touching, &mut touching);
         let [state, step] = world.rng.state();
         self.table.frame = world.frame() as i64;
         self.table.random = state;

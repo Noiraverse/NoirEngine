@@ -24,7 +24,7 @@ use game_touch
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:GameType later="" stops=false typed=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false notes:[LoopNote] gives:GameType later="" stops=false typed=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -1733,7 +1733,7 @@ fn kind_of_value(w: GameWriter, e: Expr) -> GameType
       return plain_type("text")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
       return plain_type("whole")
-    if is_in(["every", "held", "over", "overlap", "play_again", "pressed"], e.name)
+    if is_in(["every", "held", "over", "overlap", "play_again", "pressed", "touches"], e.name)
       return plain_type("bool")
     return plain_type("number")
   if is_in(["neg", "+", "-", "*", "//", "%"], kind) and is_whole_math(w, e.args)
@@ -2018,6 +2018,9 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "play_pitched(w" + rest
   if name == "play"
     return "play_sound(w" + rest
+  if name == "touches"
+    w.touching = true
+    return "things_touch" + place + values_code(w, e) + ", " + text(component_index(w, "Body")) + ")"
   if name == "over"
     return "is_over(w)"
   if name == "play_again"
