@@ -3,6 +3,7 @@ noir-scene 1
 # A crate stops the laser, so push it in the way.
 # WASD or the arrow keys walk, Space starts again.
 # Shows: `Ray`, which ends at the first thing it meets, and `Sight`, which says whether one thing sees another.
+# `Line` draws the laser and `Ring` how far the guard sees.
 window title=Sneak
 view 320 180
 clear #101018
@@ -26,10 +27,7 @@ Sprite w=16 h=12 color=#4fb06d
 Position x=155 y=35
 Sprite w=8 h=10 color=#8a8fb8
 Ray x=0 y=150
-
-[beam]
-Position
-Sprite w=2 h=0 color=#ff4a5e
+Line w=2 color=#ff4a5e
 
 [crate]
 Position x=135 y=60
@@ -44,10 +42,10 @@ Velocity y=40
 Sprite w=9 h=9 color=#e8705a
 Sight target=hero range=90 angle=80 facing=90
 
-[nose]
+[cone]
 Position
-Sprite w=4 h=4 color=#ffe9a8
-Layer order=1
+Angle
+Ring r=90 w=90 part=0.222 color=#ffe9a820
 
 [hero]
 Position x=30 y=75

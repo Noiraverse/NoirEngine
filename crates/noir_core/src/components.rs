@@ -101,6 +101,17 @@ crate::scene_component! {
 
 /// Finds a [`Margin`] that has no [`Anchor`].
 pub fn check(world: &World) -> Result<(), String> {
+    let lines = world.entities_with::<Line>().into_iter();
+    let shapes = lines.map(|e| (e, "Line"));
+    let rings = world.entities_with::<Ring>().into_iter();
+    for (e, what) in shapes.chain(rings.map(|e| (e, "Ring"))) {
+        if world.get::<crate::space::Transform>(e).is_some() {
+            let id = world.get::<Name>(e).map_or("", |n| n.0.as_str());
+            return Err(format!(
+                "[{id}]: `{what}` is drawn in 2D only, on a thing with a `Position` or an `Anchor`. In 3D, use a thin `Mesh`."
+            ));
+        }
+    }
     let alone = |(e, _): &(Entity, &Margin)| world.get::<Anchor>(*e).is_none();
     let Some((e, _)) = world.query::<Margin>().into_iter().find(alone) else {
         return Ok(());
@@ -313,6 +324,21 @@ impl Image {
         let (w, h) = (1.0 / cols as f32, 1.0 / rows as f32);
         [c * w, r * h, (c + 1.0) * w, (r + 1.0) * h]
     }
+}
+
+crate::scene_component! {
+    /// Draws a straight line from the thing to the point `x`, `y` away from it, `w` units wide. It
+    /// turns with the thing's [`Angle`].
+    #[derive(Copy)]
+    pub struct Line { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 1.0, color: [u8; 4] = [255; 4] }
+}
+
+crate::scene_component! {
+    /// Draws a circle around the thing: `r` is how far its outer edge is, and `w` how wide the line
+    /// is, inward from there. With `w` as large as `r` it's a full disc. `part` below 1 draws only
+    /// that part of it, from the top and clockwise, or from where the thing's [`Angle`] points.
+    #[derive(Copy)]
+    pub struct Ring { r: f32 = 10.0, w: f32 = 1.0, part: f32 = 1.0, color: [u8; 4] = [255; 4] }
 }
 
 crate::scene_component! {

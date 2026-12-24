@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.308
+
+- `Line` draws a line from a thing, and `Ring` a circle, a disc or a part of one, for ranges, beams and how long something still takes.
+
 ## v0.0.307
 
 - A saved file only brings back what the game saves. It could also change how large a `Board` or a `Field` is, which could end the game.

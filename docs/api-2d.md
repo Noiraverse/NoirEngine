@@ -117,6 +117,10 @@ Light2d radius=120 color=#ffe0b0
 - Each light with shadows takes about 0.1 to 0.3 ms of the processor in every frame.
 - To hide something in the dark, such as a ghost, it only has to be a sprite: what no light reaches is drawn with `ambient` alone.
 
+## Lines and rings
+
+`Line x=30 y=0 w=2 color=#ffd166` draws from a thing to the point `x`, `y` away, and `Ring r=20 w=2 part=1 color=#ffffff` a circle around it, or a part of one. [How they work](noira-screen.md#lines-and-rings).
+
 ## Animations by name
 
 `Clips list="idle=0-1/30 run=2-5/6 hit=8-10/5!" play=idle` beside an `Image` names the animations of a sheet, and changing `play` switches. It works for models too. [How it works](noira-time.md#animations-by-name).

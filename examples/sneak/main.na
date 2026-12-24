@@ -14,13 +14,13 @@ on tick
   if guard.y < 45
     guard.vy = 40
   guard.Sight.facing = 90 * sign(guard.vy)
-  nose.x = guard.x
-  nose.y = guard.y + 6 * sign(guard.vy)
+  cone.x = guard.x
+  cone.y = guard.y
+  # A ring begins at the top, and the guard sees 40 degrees to each side.
+  cone.Angle.deg = 90 + guard.Sight.facing - 40
 
   # The laser is drawn from where it starts to where it ends.
-  beam.x = laser.x
-  beam.y = (laser.y + laser.Ray.end_y) / 2
-  beam.h = laser.Ray.distance
+  laser.Line.y = laser.Ray.distance
 
   if laser.Ray.thing == hero
     play("explosion", 0.3)

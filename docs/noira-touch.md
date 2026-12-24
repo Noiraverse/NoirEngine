@@ -90,9 +90,7 @@ A `Ray` is a straight line from its thing to the point `x`, `y` away, and it end
 [laser]
 Position x=20 y=20
 Ray x=0 y=150
-[beam]
-Position
-Sprite w=2 h=0 color=#ff4a5e
+Line w=2 color=#ff4a5e
 [guard]
 Position x=150 y=60
 Sprite w=9 h=9 color=#e8705a
@@ -109,9 +107,7 @@ Text text=""
 
 ```
 on tick
-  beam.x = laser.x
-  beam.y = (laser.y + laser.Ray.end_y) / 2
-  beam.h = laser.Ray.distance
+  laser.Line.y = laser.Ray.distance
   if laser.Ray.thing == hero
     stop(banner, "THE LASER GOT YOU")
   if guard.sees

@@ -29,6 +29,7 @@ mod post;
 mod quads;
 mod shadow2d;
 mod sky;
+mod strokes;
 pub mod ttf;
 mod unpack;
 pub use mesh::{Frame3d, GpuLight, Instances, MAX_LIGHTS, MeshInstance, MeshSource, MeshUse, Pose};
@@ -403,7 +404,7 @@ pub fn scene_frame_fit(
     dir: &Path,
     aspect: f32,
 ) -> Frame {
-    use noir_core::components::{Anchor, Margin};
+    use noir_core::components::{Anchor, Line, Margin, Ring};
     use noir_core::scene::{ClearColor, ViewSize};
     // A game that switched scenes shows the new one's view and background.
     let view = world.resource::<ViewSize>().map_or(view, |v| v.0);
@@ -555,6 +556,42 @@ pub fn scene_frame_fit(
             }
         }
     }
+    // Lines and rings come after the sprites of their layer.
+    let dot = camera.view_size[1] / 720.0;
+    let shapes = |e, at: [f32; 2], scale: f32| {
+        let mut out = Vec::new();
+        let angle = angles.get(e).map_or(0.0, |a| a.0);
+        if let Some(r) = world.get::<Ring>(e) {
+            strokes::ring(r, at, angle, scale, dot, &mut out);
+        }
+        if let Some(l) = world.get::<Line>(e) {
+            out.extend(strokes::line(l, at, angle, scale));
+        }
+        out
+    };
+    let mut shaped: Vec<_> = Vec::new();
+    if world.knows::<Line>() || world.knows::<Ring>() {
+        shaped = world.entities_with::<Line>();
+        shaped.extend(world.entities_with::<Ring>());
+        shaped.sort_unstable();
+        shaped.dedup();
+    }
+    for e in shaped.iter().copied() {
+        let Some(p) = positions.get(e).filter(|_| anchors.get(e).is_none()) else {
+            continue;
+        };
+        for q in shapes(e, [p.x, p.y], 1.0) {
+            let middle = [0, 1].map(|i| q.pos[i] + q.size[i] / 2.0 - camera.center[i]);
+            let long = q.size[0].hypot(q.size[1]) / 2.0;
+            if (0..2).any(|i| middle[i].abs() > half[i] + long) {
+                continue;
+            }
+            if layered {
+                keys.push((sort_key(key(e, p.y)), list.len() as u32));
+            }
+            list.push(q);
+        }
+    }
     // Equal keys keep entity order, because the sort is stable.
     if !keys.is_sorted_by_key(|k| k.0) {
         keys.sort_by_key(|k| k.0);
@@ -599,6 +636,9 @@ pub fn scene_frame_fit(
             let mut size = world
                 .get::<SpriteComponent>(e)
                 .map_or([0.0; 2], |s| [s.w * scale, s.h * scale]);
+            if let Some(r) = world.get::<Ring>(e) {
+                size = size.map(|s| s.max(2.0 * r.r * scale));
+            }
             if let Some(t) = world.get::<TextComponent>(e) {
                 let shown = noir_core::input::with_keys(world, &t.text);
                 let text = text_size(t, &shown, &block_of(world, e, scale), scale, dir);
@@ -637,6 +677,12 @@ pub fn scene_frame_fit(
                 angle: angles.get(e).map_or(0.0, |a| a.0),
                 ..Sprite::rect([at[0] - w / 2.0, at[1] - h / 2.0], [w, h], linear(s.color))
             });
+        }
+        if !shaped.is_empty() {
+            sprites.extend(shapes(e, at, scale).into_iter().map(|q| Sprite {
+                angle: q.angle,
+                ..Sprite::rect(q.pos, q.size, linear(q.color))
+            }));
         }
         if let Some(t) = world.get::<TextComponent>(e) {
             sprites.extend(text(e, t, at, scale, &mut glyphs));

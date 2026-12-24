@@ -52,6 +52,45 @@ Paragraph width=200 speed=40
 - With a `speed`, that many letters appear in a second, each where it stays. Without one, all are there at once.
 - `done` is true once every letter is there. `tale.shown = 0` begins again, as for a new text, and `tale.shown = 9999` shows everything.
 
+## Lines and rings
+
+`Line` draws from its thing to the point `x`, `y` away, and `Ring` draws a circle around it:
+
+```text
+[tower]
+Position x=80 y=90
+Sprite w=12 h=12 color=#8f86c4
+Ring r=60 w=1 color=#ffffff60
+Line w=2 color=#ffd166
+Tower
+[wait]
+Ring r=8 w=8 color=#e8705a
+Anchor x=1 y=1
+Margin
+```
+
+```
+component Tower wait=0
+
+on tick
+  tower.wait = max(tower.wait - 1, 0)
+  wait.Ring.part = 1 - tower.wait / 60
+  let slime = nearest(all Slime, tower, 60)
+  if slime
+    tower.Line.x = slime.x - tower.x
+    tower.Line.y = slime.y - tower.y
+  else
+    tower.Line.x = 0
+    tower.Line.y = 0
+```
+
+- `r` is the outer edge of a ring and `w` how wide its line is. With `w` as large as `r` it's a full disc.
+- `part` draws only so much of a ring, from the top and clockwise, such as 0.25 for a quarter. That shows how long something still takes, or how much life is left. An `Angle` turns the start.
+- A line without a length isn't drawn. `w` is its width.
+- The last two digits of a color say how solid it is: `#ffffff60` lets a lot through.
+- They are drawn over the sprites, under texts, and follow a `Layer`. With an `Anchor` they stay on the screen. They are only pictures, so nothing bumps into them.
+- In 3D there are none on things in the world, but those with an `Anchor` work.
+
 ## Typing
 
 A `Field` is a box that the player types into, such as for a name or a password:
