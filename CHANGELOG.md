@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.334
+
+- The test that prints the slowest frames can measure a window's way of drawing by itself, with `NOIR_AHEAD=1`, or only drawing without preparing anything, with `NOIR_AHEAD=0`. It also says which frame was the slowest. The 35 ms that were left when 100 numbers change were the first frame reading the font file, which windows read before.
+
 ## v0.0.333
 
 - The checks on GitHub pass with Rust 1.101, which came out this week and wants tests at the end of a file.

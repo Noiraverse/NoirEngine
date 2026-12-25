@@ -2,7 +2,9 @@
 //!
 //! `cargo test --release -p noir_render --test hitches -- --ignored --nocapture`
 //!
-//! Set `NOIR_FONT` to a font file with many letters.
+//! Set `NOIR_FONT` to a font file with many letters. `NOIR_AHEAD=1` measures only what a game in a
+//! window does, and `NOIR_AHEAD=0` only what happens without that. Fonts stay in memory, and the
+//! graphics driver may keep shaders, so only one of the two in a program is like a first start.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -55,9 +57,13 @@ impl Game {
             self.frame(world)
         };
         let mut times: Vec<f64> = (0..count).map(play).collect();
+        let slow = |i: &usize| times[*i];
+        let at = (0..count)
+            .max_by(|a, b| slow(a).total_cmp(&slow(b)))
+            .unwrap();
         times.sort_by(f64::total_cmp);
         let (usual, slowest) = (times[count / 2], times[count - 1]);
-        println!("{name:36} usual {usual:6.2} ms, slowest {slowest:7.2} ms");
+        println!("{name:36} usual {usual:6.2} ms, slowest {slowest:7.2} ms (frame {at})");
     }
 }
 
@@ -81,7 +87,11 @@ fn first_times() {
         write_png(&dir.join(format!("{i}.png")), 512, 512, &px).unwrap();
     }
     std::fs::write(dir.join("later.scene"), "Camera3d\nPost\n").unwrap();
+    let only = std::env::var("NOIR_AHEAD").ok().map(|v| v == "1");
     for ahead in [false, true] {
+        if only.is_some_and(|o| o != ahead) {
+            continue;
+        }
         println!(
             "\n{}",
             ["everything when it's needed", "with Renderer::hurry"][usize::from(ahead)]
