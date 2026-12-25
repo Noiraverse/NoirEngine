@@ -1169,162 +1169,6 @@ pub mod bench {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rules_can_make_and_change_physics_components() {
-        let mut reg = Registry::new();
-        register(&mut reg);
-        let num = |n: f32| FieldData::Number(n);
-        let text = |t: &str| FieldData::Text(t.into());
-        let mut w = World::new(0);
-        let e = w.spawn();
-        // Rules hand over every field, those at their defaults too.
-        for (name, shape) in [
-            ("Collider", "box"),
-            ("Collider", "ball"),
-            ("Collider3d", "capsule"),
-        ] {
-            let schemas = reg.schemas();
-            let (_, fields) = schemas.iter().find(|(n, _)| *n == name).unwrap();
-            let values: Vec<_> = fields
-                .iter()
-                .map(|(n, d)| match *n {
-                    "shape" => (*n, text(shape)),
-                    "h" => (*n, num(4.0)),
-                    _ => (*n, d.clone()),
-                })
-                .collect();
-            let c = reg.by_name(name).unwrap();
-            c.insert(&mut w, e, &values).unwrap();
-            assert_eq!(c.get(&w, e, "shape"), Some(text(shape)));
-        }
-        let body = reg.by_name("Body").unwrap();
-        body.insert(&mut w, e, &[]).unwrap();
-        body.set(&mut w, e, "kind", &text("fixed")).unwrap();
-        assert_eq!(w.get::<Body>(e).unwrap().kind, BodyKind::Fixed);
-        let mistake = body.set(&mut w, e, "kind", &text("heavy")).unwrap_err();
-        assert!(mistake.contains("dynamic, fixed or kinematic"), "{mistake}");
-        let c = reg.by_name("Collider").unwrap();
-        c.insert(&mut w, e, &[("shape", text("ball")), ("r", num(2.0))])
-            .unwrap();
-        assert!(
-            c.set(&mut w, e, "r", &num(-1.0))
-                .unwrap_err()
-                .contains("above 0")
-        );
-        assert_eq!(c.get(&w, e, "r"), Some(num(2.0)));
-        // Every component the engine has can be described to a rules checker.
-        assert!(
-            reg.schemas()
-                .iter()
-                .all(|(n, s)| !s.is_empty() || ["Always", "Keep", "OneWay", "Saved"].contains(n)),
-            "{:?}",
-            reg.schemas()
-                .iter()
-                .filter(|(_, s)| s.is_empty())
-                .map(|(n, _)| *n)
-                .collect::<Vec<_>>()
-        );
-    }
-    use noir_core::scene;
-
-    fn pos(w: &World, e: Entity) -> Position {
-        *w.get::<Position>(e).unwrap()
-    }
-
-    #[test]
-    fn a_box_falls_and_lands_on_the_ground() {
-        let (mut w, boxes) = bench::box_stack(1);
-        bench::schedule().run_frames(&mut w, 120);
-        let p = pos(&w, boxes[0]);
-        assert!((p.y - (bench::GROUND_Y - 5.0)).abs() < 0.5, "{p:?}");
-    }
-
-    #[test]
-    fn same_setup_gives_the_same_hash() {
-        let run = || {
-            let (mut w, _) = bench::ball_pit(100);
-            bench::schedule().run_frames(&mut w, 120);
-            w.state_hash()
-        };
-        assert_eq!(run(), run());
-    }
-
-    /// Pinned hash: x86_64 (Windows, Linux), wasm32 and aarch64 Android
-    /// must all land on it, or replays stop being portable.
-    #[test]
-    fn hash_is_the_same_on_every_platform() {
-        let (mut w, _) = bench::ball_pit(100);
-        bench::schedule().run_frames(&mut w, 600);
-        assert_eq!(format!("{:016x}", w.state_hash()), "594bafa2554bf331");
-    }
-
-    #[test]
-    fn a_ball_landing_plays_its_hit_sound_once() {
-        let text = "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n\n[ball]\nPosition x=40 y=20\nBody\nCollider shape=ball r=4\nHitSound sound=hit volume=0.5\n";
-        let mut reg = Registry::new();
-        register(&mut reg);
-        let mut s = noir_core::scene::load(text, &reg, 0).unwrap();
-        scene_schedule().run_frames(&mut s.world, 120);
-        let log = noir_core::audio::log(&s.world);
-        assert_eq!(log.len(), 1, "{log:?}");
-        assert_eq!(
-            (log[0].sound.as_str(), log[0].volume, log[0].pan),
-            ("hit", 0.5, -0.75)
-        );
-        assert!(log[0].frame > 20 && log[0].frame < 60, "{}", log[0].frame);
-    }
-
-    #[test]
-    fn contacts_and_teleports_reach_the_ecs() {
-        let (mut w, boxes) = bench::box_stack(1);
-        let s = bench::schedule();
-        let mut touched = false;
-        for _ in 0..120 {
-            s.run_frame(&mut w);
-            touched |= !w
-                .resource::<Contacts>()
-                .unwrap()
-                .started_with(boxes[0])
-                .is_empty();
-        }
-        assert!(touched, "the box never reported touching the ground");
-        w.insert(boxes[0], Position { x: 50.0, y: 20.0 });
-        s.run_frame(&mut w);
-        assert!(
-            (pos(&w, boxes[0]).x - 50.0).abs() < 0.01,
-            "teleport was ignored"
-        );
-        w.despawn(boxes[0]);
-        s.run_frame(&mut w);
-    }
-
-    #[test]
-    fn scene_files_take_bodies_and_colliders() {
-        let mut reg = Registry::new();
-        register(&mut reg);
-        let text = "noir-scene 1\n[ball]\nPosition x=10 y=10\nBody\nCollider shape=ball r=2 restitution=0.8\n\n[floor]\nPosition x=10 y=100\nBody kind=fixed\nCollider w=100 h=4\n";
-        let s = scene::load(text, &reg, 0).unwrap();
-        let ball = scene::find(&s.world, "ball").unwrap();
-        assert_eq!(
-            s.world.get::<Collider>(ball).unwrap().shape,
-            Shape::Ball { r: 2.0 }
-        );
-        assert_eq!(
-            scene::save(&scene::load(&scene::save(&s, &reg), &reg, 0).unwrap(), &reg),
-            scene::save(&s, &reg)
-        );
-        let err = scene::load("noir-scene 1\n[a]\nBody kind=floaty\n", &reg, 0)
-            .err()
-            .unwrap()
-            .to_string();
-        assert!(err.contains("dynamic, fixed or kinematic"), "{err}");
-    }
-}
-
 /// The solver's state for a save game: Rapier's world (bodies, contacts
 /// and their warm-start impulses), plus which entity owns each body and
 /// joint, by entity index.
@@ -1482,4 +1326,160 @@ fn load_contacts(world: &mut World, data: &str) -> Result<(), String> {
         list.ok_or("a contact doesn't name two saved entities.")?,
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_can_make_and_change_physics_components() {
+        let mut reg = Registry::new();
+        register(&mut reg);
+        let num = |n: f32| FieldData::Number(n);
+        let text = |t: &str| FieldData::Text(t.into());
+        let mut w = World::new(0);
+        let e = w.spawn();
+        // Rules hand over every field, those at their defaults too.
+        for (name, shape) in [
+            ("Collider", "box"),
+            ("Collider", "ball"),
+            ("Collider3d", "capsule"),
+        ] {
+            let schemas = reg.schemas();
+            let (_, fields) = schemas.iter().find(|(n, _)| *n == name).unwrap();
+            let values: Vec<_> = fields
+                .iter()
+                .map(|(n, d)| match *n {
+                    "shape" => (*n, text(shape)),
+                    "h" => (*n, num(4.0)),
+                    _ => (*n, d.clone()),
+                })
+                .collect();
+            let c = reg.by_name(name).unwrap();
+            c.insert(&mut w, e, &values).unwrap();
+            assert_eq!(c.get(&w, e, "shape"), Some(text(shape)));
+        }
+        let body = reg.by_name("Body").unwrap();
+        body.insert(&mut w, e, &[]).unwrap();
+        body.set(&mut w, e, "kind", &text("fixed")).unwrap();
+        assert_eq!(w.get::<Body>(e).unwrap().kind, BodyKind::Fixed);
+        let mistake = body.set(&mut w, e, "kind", &text("heavy")).unwrap_err();
+        assert!(mistake.contains("dynamic, fixed or kinematic"), "{mistake}");
+        let c = reg.by_name("Collider").unwrap();
+        c.insert(&mut w, e, &[("shape", text("ball")), ("r", num(2.0))])
+            .unwrap();
+        assert!(
+            c.set(&mut w, e, "r", &num(-1.0))
+                .unwrap_err()
+                .contains("above 0")
+        );
+        assert_eq!(c.get(&w, e, "r"), Some(num(2.0)));
+        // Every component the engine has can be described to a rules checker.
+        assert!(
+            reg.schemas()
+                .iter()
+                .all(|(n, s)| !s.is_empty() || ["Always", "Keep", "OneWay", "Saved"].contains(n)),
+            "{:?}",
+            reg.schemas()
+                .iter()
+                .filter(|(_, s)| s.is_empty())
+                .map(|(n, _)| *n)
+                .collect::<Vec<_>>()
+        );
+    }
+    use noir_core::scene;
+
+    fn pos(w: &World, e: Entity) -> Position {
+        *w.get::<Position>(e).unwrap()
+    }
+
+    #[test]
+    fn a_box_falls_and_lands_on_the_ground() {
+        let (mut w, boxes) = bench::box_stack(1);
+        bench::schedule().run_frames(&mut w, 120);
+        let p = pos(&w, boxes[0]);
+        assert!((p.y - (bench::GROUND_Y - 5.0)).abs() < 0.5, "{p:?}");
+    }
+
+    #[test]
+    fn same_setup_gives_the_same_hash() {
+        let run = || {
+            let (mut w, _) = bench::ball_pit(100);
+            bench::schedule().run_frames(&mut w, 120);
+            w.state_hash()
+        };
+        assert_eq!(run(), run());
+    }
+
+    /// Pinned hash: x86_64 (Windows, Linux), wasm32 and aarch64 Android
+    /// must all land on it, or replays stop being portable.
+    #[test]
+    fn hash_is_the_same_on_every_platform() {
+        let (mut w, _) = bench::ball_pit(100);
+        bench::schedule().run_frames(&mut w, 600);
+        assert_eq!(format!("{:016x}", w.state_hash()), "594bafa2554bf331");
+    }
+
+    #[test]
+    fn a_ball_landing_plays_its_hit_sound_once() {
+        let text = "noir-scene 1\n[floor]\nPosition x=160 y=170\nBody kind=fixed\nCollider w=320 h=10\n\n[ball]\nPosition x=40 y=20\nBody\nCollider shape=ball r=4\nHitSound sound=hit volume=0.5\n";
+        let mut reg = Registry::new();
+        register(&mut reg);
+        let mut s = noir_core::scene::load(text, &reg, 0).unwrap();
+        scene_schedule().run_frames(&mut s.world, 120);
+        let log = noir_core::audio::log(&s.world);
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert_eq!(
+            (log[0].sound.as_str(), log[0].volume, log[0].pan),
+            ("hit", 0.5, -0.75)
+        );
+        assert!(log[0].frame > 20 && log[0].frame < 60, "{}", log[0].frame);
+    }
+
+    #[test]
+    fn contacts_and_teleports_reach_the_ecs() {
+        let (mut w, boxes) = bench::box_stack(1);
+        let s = bench::schedule();
+        let mut touched = false;
+        for _ in 0..120 {
+            s.run_frame(&mut w);
+            touched |= !w
+                .resource::<Contacts>()
+                .unwrap()
+                .started_with(boxes[0])
+                .is_empty();
+        }
+        assert!(touched, "the box never reported touching the ground");
+        w.insert(boxes[0], Position { x: 50.0, y: 20.0 });
+        s.run_frame(&mut w);
+        assert!(
+            (pos(&w, boxes[0]).x - 50.0).abs() < 0.01,
+            "teleport was ignored"
+        );
+        w.despawn(boxes[0]);
+        s.run_frame(&mut w);
+    }
+
+    #[test]
+    fn scene_files_take_bodies_and_colliders() {
+        let mut reg = Registry::new();
+        register(&mut reg);
+        let text = "noir-scene 1\n[ball]\nPosition x=10 y=10\nBody\nCollider shape=ball r=2 restitution=0.8\n\n[floor]\nPosition x=10 y=100\nBody kind=fixed\nCollider w=100 h=4\n";
+        let s = scene::load(text, &reg, 0).unwrap();
+        let ball = scene::find(&s.world, "ball").unwrap();
+        assert_eq!(
+            s.world.get::<Collider>(ball).unwrap().shape,
+            Shape::Ball { r: 2.0 }
+        );
+        assert_eq!(
+            scene::save(&scene::load(&scene::save(&s, &reg), &reg, 0).unwrap(), &reg),
+            scene::save(&s, &reg)
+        );
+        let err = scene::load("noir-scene 1\n[a]\nBody kind=floaty\n", &reg, 0)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("dynamic, fixed or kinematic"), "{err}");
+    }
 }

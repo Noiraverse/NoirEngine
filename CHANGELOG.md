@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.333
+
+- The checks on GitHub pass with Rust 1.101, which came out this week and wants tests at the end of a file.
+
 ## v0.0.332
 
 - A window doesn't wait anymore when something shows for the first time. While the game plays, two other threads read the fonts, images and models in its folder and compile the shaders that they need. On our test computer, which has no graphics card, a first image of 512 x 512 took 53 ms, a first model 27 and the first post effects 37. Now each takes about 1 ms or less. The first frame of the game is still complete.
