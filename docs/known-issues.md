@@ -16,6 +16,7 @@ Only open scenes, models and save files that you trust. The engine doesn't check
 
 ## 3D drawing
 
+- The first frame with post effects can stutter when no scene, rule or Rust file in the game's folder says `Post` at the start of a line. The same goes for the first 3D frame of a 2D game and `Camera3d`. Otherwise their shaders are compiled ahead.
 - An error from the graphics card ends the game with a panic.
 - See-through meshes that cross or surround each other can blend in the wrong order.
 

@@ -3,7 +3,7 @@
 
 /// The HDR format scenes with post effects render into.
 pub(crate) const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const SAMPLES: u32 = 4;
+pub(crate) const SAMPLES: u32 = 4;
 
 /// Post-effect settings for a frame.
 #[derive(Debug, Clone, Copy, PartialEq)]

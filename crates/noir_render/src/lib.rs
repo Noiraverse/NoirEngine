@@ -8,18 +8,22 @@
 //! own texture and reads the pixels back, with no window.
 
 #![deny(missing_docs)]
+// What is shared with other threads on the desktop stays on the only one there is in a browser.
+#![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::BuildHasherDefault;
 use std::path::{Path, PathBuf};
 
+use ahead::{Budget, Queue, Slot, Workers};
 use bytemuck::{Pod, Zeroable};
 use noir_core::World;
 use noir_core::components::{Sprite as SpriteComponent, Text as TextComponent};
 use noir_core::sample::{BOUNDS, Position};
 use noir_core::space::Transform;
 
+mod ahead;
 pub mod font;
 mod gltf_check;
 mod gltf_mesh;
@@ -1985,8 +1989,12 @@ pub struct Renderer {
     letters: letters::Letters,
     /// For letters that are drawn from a picture of another size.
     smooth: wgpu::Sampler,
-    /// Whether a frame may show something a little later or softer to be on time.
-    hurry: bool,
+    /// For a game in a window: what gets things ready while it plays.
+    ahead: Option<Ahead>,
+    /// Whether a frame has been drawn.
+    began: bool,
+    /// How many pixels of images the atlas has made room for.
+    expected: u64,
     batches_drawn: usize,
     /// Last frame's sprite binds and instance data, kept so each frame reuses the memory.
     scratch: (Vec<Bind>, Vec<Instance>),
@@ -1994,13 +2002,106 @@ pub struct Renderer {
     capacity: u64,
 }
 
+/// What a game in a window has besides.
+struct Ahead {
+    /// For jobs that need the graphics card. With OpenGL only one thread can use that at a time,
+    /// so there they are done at once.
+    gpu: Queue,
+    meshes: Option<Coming<mesh::MeshPass>>,
+    post: Option<Coming<post::PostPass>>,
+    /// How many pixels all the game's images have.
+    pixels: Slot<u64>,
+    workers: Workers,
+}
+
+/// Something large that is being made. Whoever needs it first may also make it.
+struct Coming<T> {
+    slot: Slot<std::sync::Mutex<Option<T>>>,
+    make: std::sync::Arc<Make<T>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type Make<T> = dyn Fn() -> T + Send + Sync;
+#[cfg(target_arch = "wasm32")]
+type Make<T> = dyn Fn() -> T;
+
+#[cfg(not(target_arch = "wasm32"))]
+trait Movable: Send + Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + Sync> Movable for T {}
+/// In a browser nothing goes to another thread.
+#[cfg(target_arch = "wasm32")]
+trait Movable {}
+#[cfg(target_arch = "wasm32")]
+impl<T> Movable for T {}
+
+impl<T: Movable + 'static> Coming<T> {
+    fn new(jobs: &Queue, make: impl Fn() -> T + Movable + 'static) -> Coming<T> {
+        let coming = Coming {
+            slot: Slot::default(),
+            make: std::sync::Arc::new(make),
+        };
+        let (slot, make) = (coming.slot.clone(), coming.make.clone());
+        jobs.later(Box::new(move || {
+            slot.get_or_init(|| std::sync::Mutex::new(Some(make())));
+        }));
+        coming
+    }
+
+    fn take(self) -> Option<T> {
+        let made = self
+            .slot
+            .get_or_init(|| std::sync::Mutex::new(Some((self.make)())));
+        made.lock().ok()?.take()
+    }
+}
+
+/// Width, height and RGBA pixels, or why the file could not be read.
+type Pixels = Result<(u32, u32, Vec<u8>), String>;
+
 struct LoadedImage {
     /// The file's modified time when it was read, so an edited file is read again.
     modified: Option<std::time::SystemTime>,
-    /// Width, height and RGBA pixels; `None` if the file could not be read.
-    pixels: Option<(u32, u32, Vec<u8>)>,
+    pixels: Slot<Pixels>,
+    /// Whether a frame has asked for it, and whether it is on the graphics card.
+    asked: bool,
+    placed: bool,
     /// Its own texture, for an image the atlas has no room for.
     own: Option<wgpu::BindGroup>,
+}
+
+impl LoadedImage {
+    fn new(modified: Option<std::time::SystemTime>) -> LoadedImage {
+        LoadedImage {
+            modified,
+            pixels: Slot::default(),
+            asked: false,
+            placed: false,
+            own: None,
+        }
+    }
+
+    /// Its pixels, once it is on the graphics card.
+    fn shown(&self) -> Option<&(u32, u32, Vec<u8>)> {
+        self.pixels.get().filter(|_| self.placed)?.as_ref().ok()
+    }
+}
+
+fn read_image(path: &Path) -> Pixels {
+    let bytes = noir_core::files::read(path).map_err(|e| e.to_string())?;
+    decode_png(&bytes).map_err(|e| e.0)
+}
+
+/// How wide and high a PNG file says it is.
+fn image_size(path: &Path) -> Option<[u32; 2]> {
+    use std::io::Read;
+    let mut head = [0; 24];
+    match noir_core::files::find(noir_core::files::built_in(), path) {
+        Some(bytes) => head.copy_from_slice(bytes.get(..24)?),
+        None => std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?,
+    }
+    let number = |at: usize| Some(u32::from_be_bytes(head[at..at + 4].try_into().ok()?));
+    Some([number(16)?, number(20)?])
 }
 
 struct Atlas {
@@ -2014,6 +2115,8 @@ struct Atlas {
     /// The white texel's center, as a zero-size rectangle; `None` if a
     /// full atlas had no room for it.
     white: Option<[f32; 4]>,
+    /// The same for a clear texel.
+    clear: Option<[f32; 4]>,
     /// The font sheet's rectangle; `None` if a full atlas had no room.
     font: Option<[f32; 4]>,
 }
@@ -2123,7 +2226,7 @@ impl Atlas {
         let (fw, fh, font_px) = font::sheet();
         let mut sizes: Vec<[u32; 2]> = images.iter().map(|(_, w, h, _)| [w + 2, h + 2]).collect();
         sizes.push([fw + 2, fh + 2]);
-        sizes.push([3, 3]);
+        sizes.extend([[3, 3]; 2]);
         let mut side = 64;
         let (mut spots, mut shelf) = pack(&sizes, side);
         while spots.iter().any(Option::is_none) && side < max_side {
@@ -2149,15 +2252,17 @@ impl Atlas {
                 None => left.push(*path),
             }
         }
-        let font = spots[spots.len() - 2].map(|at| {
+        let font = spots[images.len()].map(|at| {
             blit(at, fw, fh, &font_px);
             Atlas::rect(at, fw, fh)
         });
-        let white = spots.last().copied().flatten().map(|at| {
-            blit(at, 1, 1, &WHITE);
-            let (cx, cy) = (at[0] as f32 + 1.5, at[1] as f32 + 1.5);
-            [cx, cy, cx, cy]
-        });
+        let mut texel = |i: usize, color: [u8; 4]| {
+            let at = spots[images.len() + i]?;
+            blit(at, 1, 1, &color);
+            let [x, y] = at.map(|v| v as f32 + 1.5);
+            Some([x, y, x, y])
+        };
+        let (white, clear) = (texel(1, WHITE), texel(2, [0; 4]));
         let texture = sprite_texture(device, queue, side, side, &pixels);
         (
             Atlas {
@@ -2167,6 +2272,7 @@ impl Atlas {
                 room: vec![shelf],
                 rects,
                 white,
+                clear,
                 font,
             },
             left,
@@ -2190,13 +2296,8 @@ impl Atlas {
         let mut at = self.room.iter_mut().find_map(|r| r.add(size));
         let old = self.side;
         while at.is_none() && self.side * 2 <= max_side {
-            let s = self.side;
-            for from in [[s, 0], [0, s], [s, s]] {
-                self.room.push(Shelf::new(from, s));
-            }
-            self.side = s * 2;
-            let n = self.room.len();
-            at = self.room[n - 3..].iter_mut().find_map(|r| r.add(size));
+            let new = self.double();
+            at = self.room[new..].iter_mut().find_map(|r| r.add(size));
         }
         if self.side > old {
             self.grow(make, old);
@@ -2207,6 +2308,28 @@ impl Atlas {
         write_part(make.queue, &self.texture, at, size, &bordered(w, h, src));
         self.rects.insert(path.to_path_buf(), Atlas::rect(at, w, h));
         true
+    }
+
+    /// Makes room for this many more pixels, up to `max_side`.
+    fn expect(&mut self, make: letters::Maker, pixels: u64, max_side: u32) {
+        let old = self.side;
+        // Packing leaves some gaps.
+        let needed = u64::from(old).pow(2) + pixels / 4 * 5;
+        while u64::from(self.side).pow(2) < needed && self.side * 2 <= max_side {
+            self.double();
+        }
+        if self.side > old {
+            self.grow(make, old);
+        }
+    }
+
+    /// Twice as wide and high, with three new squares of room. Says where in `room` they begin.
+    fn double(&mut self) -> usize {
+        let (s, new) = (self.side, self.room.len());
+        let squares = [[s, 0], [0, s], [s, s]].map(|from| Shelf::new(from, s));
+        self.room.extend(squares);
+        self.side = s * 2;
+        new
     }
 
     /// Moves everything to a texture as large as `side` is now; it was `old` before.
@@ -2374,7 +2497,9 @@ impl Renderer {
             atlas,
             letters: Default::default(),
             smooth,
-            hurry: false,
+            ahead: None,
+            began: false,
+            expected: 0,
             batches_drawn: 0,
             scratch: Default::default(),
             pipeline,
@@ -2396,10 +2521,73 @@ impl Renderer {
         }
     }
 
-    /// For a game in a window. When letters change their size, a frame may draw them from a
-    /// picture of another size, a little softer, rather than come late.
-    pub fn hurry(&mut self) {
-        self.hurry = true;
+    /// For a game in a window: no frame waits for something new. Other threads read the fonts,
+    /// images and models in the game's folder `dir` and compile its shaders, before they are
+    /// needed. What still comes too late shows a few frames later. When letters change their
+    /// size, a frame may draw them from a picture of another size, a little softer.
+    ///
+    /// The first frame is complete. In a browser and with OpenGL, some or all of this happens
+    /// before this function returns.
+    pub fn hurry(&mut self, gpu: &Gpu, dir: Option<&Path>) {
+        let found = dir.map(ahead::Found::in_folder).unwrap_or_default();
+        let workers = Workers::start();
+        let one_thread = gpu.adapter.get_info().backend == wgpu::Backend::Gl;
+        let jobs = match one_thread {
+            true => Queue::at_once(),
+            false => workers.queue.clone(),
+        };
+        let (mut meshes, mut post) = (None, None);
+        if found.space {
+            let (device, queue, format) = (gpu.device.clone(), gpu.queue.clone(), self.format);
+            let (next, models, hdr) = (jobs.clone(), found.models, found.post);
+            meshes = Some(Coming::new(&jobs, move || {
+                let mut pass = mesh::MeshPass::new(&device, &queue, format);
+                pass.prepare(&next, &models, hdr);
+                pass
+            }));
+            if hdr {
+                let device = gpu.device.clone();
+                let make = move || post::PostPass::new(&device, format);
+                post = Some(Coming::new(&jobs, make));
+            }
+        }
+        for path in found.fonts {
+            workers
+                .queue
+                .later(Box::new(move || drop(ttf::load(&path))));
+        }
+        let (pixels, images) = (Slot::default(), found.images.clone());
+        let count = pixels.clone();
+        workers.queue.now(Box::new(move || {
+            let sizes = images.iter().filter_map(|p| image_size(p));
+            let all = sizes.map(|[w, h]| u64::from(w) * u64::from(h)).sum();
+            let _ = count.set(all);
+        }));
+        let budget = Budget::new();
+        for path in found.images {
+            let img = LoadedImage::new(noir_core::files::modified(&path));
+            let (pixels, budget) = (img.pixels.clone(), budget.clone());
+            self.images.insert(path.clone(), img);
+            workers.queue.later(Box::new(move || {
+                let large = image_size(&path);
+                if large.is_some_and(|[w, h]| budget.take(u64::from(w) * u64::from(h) * 4)) {
+                    pixels.get_or_init(|| read_image(&path));
+                }
+            }));
+        }
+        self.ahead = Some(Ahead {
+            gpu: jobs,
+            meshes,
+            post,
+            pixels,
+            workers,
+        });
+    }
+
+    /// Ends what [`Renderer::hurry`] started. A program that ends without dropping this has to
+    /// call it, because graphics drivers don't like to be used while they are unloaded.
+    pub fn rest(&mut self) {
+        self.ahead = None;
     }
 
     /// Uploads an sRGB RGBA8 image (`width * height * 4` bytes) for sprites.
@@ -2474,7 +2662,9 @@ impl Renderer {
             layout: &self.texture_layout,
             samplers: [&self.sampler, &self.smooth],
         };
-        let letters = self.letters.places(make, &frame.glyphs, self.hurry);
+        let letters = self
+            .letters
+            .places(make, &frame.glyphs, self.ahead.is_some());
         let (mut binds, mut data) = std::mem::take(&mut self.scratch);
         binds.clear();
         data.clear();
@@ -2526,15 +2716,24 @@ impl Renderer {
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
         if let Some(f3) = &frame.scene3d {
             let format = self.format;
-            let meshes = self
-                .meshes
-                .get_or_insert_with(|| mesh::MeshPass::new(device, queue, format));
+            // The first frame is complete, and so is each one when there are no threads.
+            let later = self.ahead.as_ref().map(|a| a.gpu.clone());
+            let later = later.filter(|q| self.began && !q.waits());
+            let later = later.as_ref();
+            let ahead = &mut self.ahead;
+            let meshes = self.meshes.get_or_insert_with(|| {
+                let coming = ahead.as_mut().and_then(|a| a.meshes.take());
+                let made = coming.and_then(Coming::take);
+                made.unwrap_or_else(|| mesh::MeshPass::new(device, queue, format))
+            });
             match &f3.post {
                 Some(settings) => {
                     let size = target.texture().size();
-                    let post = self
-                        .post
-                        .get_or_insert_with(|| post::PostPass::new(device, format));
+                    let post = self.post.get_or_insert_with(|| {
+                        let coming = ahead.as_mut().and_then(|a| a.post.take());
+                        let made = coming.and_then(Coming::take);
+                        made.unwrap_or_else(|| post::PostPass::new(device, format))
+                    });
                     let t = post.targets(device, [size.width, size.height]);
                     meshes.draw(
                         device,
@@ -2544,10 +2743,11 @@ impl Renderer {
                         Some(&t.hdr),
                         frame.clear,
                         f3,
+                        later,
                     );
                     post.finish(queue, encoder, target, settings);
                 }
-                None => meshes.draw(device, queue, encoder, target, None, frame.clear, f3),
+                None => meshes.draw(device, queue, encoder, target, None, frame.clear, f3, later),
             }
             // Sprites then draw over the 3D image as a HUD.
             load = wgpu::LoadOp::Load;
@@ -2613,6 +2813,7 @@ impl Renderer {
         }
         drop(pass);
         self.batches_drawn = drawn;
+        self.began = true;
         self.scratch = (binds, data);
     }
 
@@ -2624,44 +2825,71 @@ impl Renderer {
     /// Reads new or edited image files. New ones go into the room the atlas has left. Only an
     /// edited one makes a new atlas.
     fn load_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paths: &[PathBuf]) {
-        let first = self.images.is_empty();
-        let (mut new, mut edited) = (Vec::new(), false);
+        /// How many bytes of new images a frame sends to the graphics card, give or take one.
+        const PER_FRAME: usize = 16 << 20;
+        let later = self.ahead.as_ref().map(|a| &a.workers.queue);
+        let later = later.filter(|q| self.began && !q.waits());
+        let first = !self.images.values().any(|i| i.placed);
+        let max_side = device.limits().max_texture_dimension_2d.min(4096);
+        // Growing later could take the graphics card a while, so it happens early in the game.
+        let pixels = self.ahead.as_ref().and_then(|a| a.pixels.get().copied());
+        if let Some(pixels) = pixels.filter(|p| self.began && *p != self.expected) {
+            self.expected = pixels;
+            let make = letters::Maker {
+                device,
+                queue,
+                layout: &self.texture_layout,
+                samplers: [&self.sampler, &self.smooth],
+            };
+            self.atlas.expect(make, pixels, max_side);
+        }
+        let (mut new, mut edited, mut sent) = (Vec::new(), false, 0);
         for path in paths {
             // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
             let modified = noir_core::files::modified(path);
-            let had = self.images.get(path);
-            if had.is_some_and(|img| img.modified == modified) {
+            let had = self.images.get(path).map(|i| (i.modified, i.placed));
+            let changed = had.is_some_and(|(at, placed)| at != modified && placed);
+            if had.is_none_or(|(at, _)| at != modified) {
+                self.images.insert(path.clone(), LoadedImage::new(modified));
+            }
+            let img = self.images.get_mut(path).expect("just added");
+            if img.placed {
                 continue;
             }
-            edited |= had.is_some();
-            let pixels = noir_core::files::read(path)
-                .map_err(|e| RenderError(e.to_string()))
-                .and_then(|bytes| decode_png(&bytes))
-                .inspect_err(|e| {
-                    eprintln!(
-                        "cannot draw image `{}`: {e}. Drawing a plain sprite instead.",
-                        path.display()
-                    )
-                })
-                .ok();
-            let img = LoadedImage {
-                modified,
-                pixels,
-                own: None,
-            };
-            self.images.insert(path.clone(), img);
+            edited |= changed;
+            if let Some(jobs) = later.filter(|_| !changed) {
+                if img.pixels.get().is_none() {
+                    if !std::mem::replace(&mut img.asked, true) {
+                        let (pixels, path) = (img.pixels.clone(), path.clone());
+                        jobs.now(Box::new(move || {
+                            pixels.get_or_init(|| read_image(&path));
+                        }));
+                    }
+                    continue;
+                }
+                if sent > PER_FRAME {
+                    continue;
+                }
+            }
+            match img.pixels.get_or_init(|| read_image(path)) {
+                Ok((_, _, px)) => sent += px.len(),
+                Err(e) => eprintln!(
+                    "cannot draw image `{}`: {e}. Drawing a plain sprite instead.",
+                    path.display()
+                ),
+            }
+            img.placed = true;
             new.push(path.clone());
         }
         if new.is_empty() {
             return;
         }
-        let max_side = device.limits().max_texture_dimension_2d.min(4096);
-        let left = if first || edited {
+        let left = if first && self.expected == 0 || edited {
             // Sorted, they take less room than one by one.
             let packed: Vec<(&PathBuf, u32, u32, &[u8])> = self
                 .images
                 .iter()
-                .filter_map(|(p, img)| img.pixels.as_ref().map(|(w, h, px)| (p, *w, *h, &px[..])))
+                .filter_map(|(p, img)| img.shown().map(|(w, h, px)| (p, *w, *h, &px[..])))
                 .collect();
             let (layout, sampler) = (&self.texture_layout, &self.sampler);
             let (atlas, left) = Atlas::build(device, queue, layout, sampler, &packed, max_side);
@@ -2679,7 +2907,7 @@ impl Renderer {
                 samplers: [&self.sampler, &self.smooth],
             };
             let atlas = &mut self.atlas;
-            new.retain(|path| match &self.images[path].pixels {
+            new.retain(|path| match self.images[path].shown() {
                 Some((w, h, px)) => !atlas.add(make, path, (*w, *h, px), max_side),
                 None => false,
             });
@@ -2687,8 +2915,8 @@ impl Renderer {
         };
         for path in left {
             let img = self.images.get_mut(&path).expect("listed");
-            let (w, h, px) = img.pixels.as_ref().expect("packed only loaded images");
-            img.own = Some(texture_group(
+            let (w, h, px) = img.shown().expect("packed only loaded images");
+            let own = texture_group(
                 device,
                 queue,
                 &self.texture_layout,
@@ -2696,18 +2924,23 @@ impl Renderer {
                 *w,
                 *h,
                 px,
-            ));
+            );
+            img.own = Some(own);
         }
     }
 
     /// How `frame.images[i]` is drawn, and its rectangle if it's in the
-    /// atlas. `None` if the file couldn't be read.
+    /// atlas. `None` if the file couldn't be read. One that is on its way is clear.
     fn place(&self, frame: &Frame, i: usize) -> Option<Place> {
         let path = &frame.images[i];
         if let Some(rect) = self.atlas.rects.get(path) {
             return Some((Bind::Atlas, Some(*rect)));
         }
-        let own = self.images.get(path)?.own.is_some();
+        let img = self.images.get(path)?;
+        if !img.placed {
+            return Some((Bind::Atlas, Some(self.atlas.clear?)));
+        }
+        let own = img.own.is_some();
         own.then_some((Bind::Own(i), None))
     }
 
@@ -2801,7 +3034,8 @@ fn blank_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Text
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: Use::TEXTURE_BINDING | Use::COPY_DST | Use::COPY_SRC,
+        // wgpu clears one that can be drawn into much faster.
+        usage: Use::TEXTURE_BINDING | Use::COPY_DST | Use::COPY_SRC | Use::RENDER_ATTACHMENT,
         view_formats: &[],
         texture_binding_view_dimension: None,
     })
@@ -3041,6 +3275,11 @@ impl Offscreen {
         }
         self.readback.unmap();
         Ok(pixels)
+    }
+
+    /// What it draws into.
+    pub fn target(&self) -> &wgpu::Texture {
+        &self.target
     }
 
     /// Width and height in pixels.

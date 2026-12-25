@@ -624,7 +624,7 @@ async fn open(window: Arc<Window>) -> Result<Gfx, String> {
     }
     surface.configure(&gpu.device, &config);
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, srgb);
-    renderer.hurry();
+    renderer.hurry(&gpu, Some(std::path::Path::new(".")));
     Ok(Gfx {
         window,
         surface,

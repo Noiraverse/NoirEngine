@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.332
+
+- A window doesn't wait anymore when something shows for the first time. While the game plays, two other threads read the fonts, images and models in its folder and compile the shaders that they need. On our test computer, which has no graphics card, a first image of 512 x 512 took 53 ms, a first model 27 and the first post effects 37. Now each takes about 1 ms or less. The first frame of the game is still complete.
+- Something that isn't ready in time shows a few frames later. That can happen to a new level's sky, and to images or models past the first 256 MB of each.
+- In a browser, all of that happens before the first frame, with 64 MB of each. Browsers give the game no other threads.
+- `noir run` doesn't read a level's images and fonts again each time the game goes to that level, unless one was saved since.
+- `cargo test --release -p noir_render --test hitches -- --ignored --nocapture` prints how long the slowest frame takes when text, images and 3D things are new.
+
 ## v0.0.331
 
 - Text in a TrueType or OpenType font no longer holds up the game when it grows, shrinks or the camera zooms. Every new size made new pictures of all its letters, and when they ran out of room, everything went to the graphics card again. On our test computer, the slowest frame of a zoom took 133 ms and now takes 0.7. While letters change their size, a window draws them from a few larger pictures, a little softer. They are sharp again within half a second of keeping a size. Screenshots and runs without a window are as sharp as before in every frame.

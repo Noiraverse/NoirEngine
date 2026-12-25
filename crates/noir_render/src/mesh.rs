@@ -4,11 +4,14 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 
 use glam::{Mat3, Vec3};
 
+use crate::ahead::{Budget, Queue, Slot};
 use crate::gltf_mesh::{BASE_MAP, EMISSIVE_MAP, Look, NORMAL_MAP};
 use crate::sky::{Sky, SkyImage};
 
@@ -622,15 +625,158 @@ fn shadow_map(
     (all, targets)
 }
 
+/// What it takes to make meshes and pipelines, on any thread.
+struct Kit {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    format: wgpu::TextureFormat,
+    shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    /// Group 2: a mesh part's textures, their sampler and its [`Material`].
+    material_layout: wgpu::BindGroupLayout,
+    /// Stands in for a texture a part doesn't have.
+    white: wgpu::TextureView,
+    pipelines: Mutex<HashMap<Kind, Slot<wgpu::RenderPipeline>>>,
+    /// For the plain target, and for the HDR one.
+    skies: [OnceLock<wgpu::RenderPipeline>; 2],
+    /// Which of those two the game draws into.
+    targets: [AtomicBool; 2],
+}
+
+impl Kit {
+    /// The color format and sample count of a target.
+    fn target(&self, hdr: bool) -> (wgpu::TextureFormat, u32) {
+        match hdr {
+            true => (crate::post::HDR, crate::post::SAMPLES),
+            false => (self.format, 1),
+        }
+    }
+
+    /// Made now if it isn't there yet. If another thread is at it, this waits for that.
+    fn pipeline(&self, kind: Kind) -> wgpu::RenderPipeline {
+        let mut all = self.pipelines.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = all.entry(kind).or_default().clone();
+        drop(all);
+        let (format, samples) = self.target(kind.hdr);
+        let (shader, layout) = (&self.shader, &self.pipeline_layout);
+        let make = || mesh_pipeline(&self.device, shader, layout, format, samples, kind);
+        slot.get_or_init(make).clone()
+    }
+
+    fn sky(&self, hdr: bool) -> wgpu::RenderPipeline {
+        let (format, samples) = self.target(hdr);
+        let (shader, layout) = (&self.shader, &self.pipeline_layout);
+        let make = || sky_pipeline(&self.device, shader, layout, format, samples);
+        self.skies[usize::from(hdr)].get_or_init(make).clone()
+    }
+
+    /// The pipelines that things with such a surface may need, now or once they turn see-through
+    /// or are mirrored.
+    fn kinds(&self, skinned: bool, look: &Look) -> impl Iterator<Item = Kind> {
+        let look = *look;
+        let targets = [false, true].map(|hdr| {
+            self.targets[usize::from(hdr)]
+                .load(Ordering::Relaxed)
+                .then_some(hdr)
+        });
+        let ways = [(false, false), (true, false), (false, true), (true, true)];
+        targets.into_iter().flatten().flat_map(move |hdr| {
+            ways.map(|(blend, mirrored)| Kind {
+                skinned,
+                mirrored,
+                double_sided: look.double_sided,
+                blend: blend || look.blend,
+                rare: look.rare(),
+                hdr,
+            })
+        })
+    }
+
+    /// Reads a mesh and puts it on the graphics card.
+    fn load(&self, source: &MeshSource) -> Loaded {
+        let model = load(source)?;
+        if let Some(p) = source.file() {
+            note_size(p, &model);
+        }
+        let unread = model.unread.clone();
+        let (layout, white) = (&self.material_layout, &self.white);
+        let mesh = upload(&self.device, &self.queue, layout, white, model);
+        Ok((mesh, unread))
+    }
+
+    /// [`Kit::load`], and all that is needed to draw it.
+    fn load_ahead(&self, source: &MeshSource) -> Loaded {
+        let loaded = self.load(source);
+        if let Ok((mesh, _)) = &loaded {
+            for part in &mesh.parts {
+                for kind in self.kinds(mesh.skin.is_some(), &part.look) {
+                    self.pipeline(kind);
+                }
+            }
+        }
+        loaded
+    }
+}
+
+/// A mesh and which of its images can't be read, or why there is none.
+type Loaded = Result<(GpuMesh, Vec<String>), String>;
+
+/// A mesh that something wants to draw, or may later.
+struct Held {
+    saved: Saved,
+    mesh: Slot<Loaded>,
+    /// Whether a frame has asked for it, and whether it has been drawn.
+    asked: bool,
+    shown: bool,
+}
+
+impl Held {
+    fn new(saved: Saved) -> Held {
+        Held {
+            saved,
+            mesh: Slot::default(),
+            asked: false,
+            shown: false,
+        }
+    }
+
+    fn get(&self) -> Option<&GpuMesh> {
+        self.mesh.get()?.as_ref().ok().map(|(mesh, _)| mesh)
+    }
+}
+
+/// A sky's picture on the graphics card, and the light it gives.
+type LoadedSky = Result<(wgpu::TextureView, SkyLight), String>;
+
+/// See [`crate::sky::irradiance`].
+type SkyLight = [[f32; 4]; 9];
+
+fn load_sky(device: &wgpu::Device, queue: &wgpu::Queue, path: &std::path::Path) -> LoadedSky {
+    let png = noir_core::files::read(path).map_err(|e| e.to_string())?;
+    let (w, h, px) = crate::decode_png(&png).map_err(|e| e.0)?;
+    let light = |c: &[u8]| {
+        let l = crate::linear([c[0], c[1], c[2], 255]);
+        [l[0], l[1], l[2]]
+    };
+    let image = SkyImage {
+        width: w as usize,
+        height: h as usize,
+        pixels: px.chunks(4).map(light).collect(),
+    };
+    let sh = crate::sky::irradiance(|d| crate::sky::sample(&image, d));
+    Ok((sky_texture(device, queue, w, h, &px), sh))
+}
+
+/// A sky's picture that is on its way, by path and when it was saved.
+type ComingSky = (PathBuf, Saved, Slot<LoadedSky>);
+
 pub(crate) struct MeshPass {
-    /// Mesh pipelines, each made when a frame first needs it.
+    kit: Arc<Kit>,
+    /// The pipelines that frames have used.
     pipelines: HashMap<Kind, wgpu::RenderPipeline>,
     /// Plain and skinned.
     /// Plain and skinned, then the same for parts with holes.
     shadow_pipeline: [wgpu::RenderPipeline; 4],
-    /// For the plain target, and for the HDR one once a scene asks for post effects.
-    sky_pipeline: [Option<wgpu::RenderPipeline>; 2],
-    format: wgpu::TextureFormat,
     /// Joint matrices of this frame's skinned instances, bound as group 1.
     /// One matrix per 4 texels, [`JOINTS_PER_ROW`] to a row (WebGL2 has no storage buffers).
     joints: wgpu::Texture,
@@ -639,22 +785,17 @@ pub(crate) struct MeshPass {
     joint_group: wgpu::BindGroup,
     /// For meshes without morph targets.
     no_moves: wgpu::TextureView,
-    /// Group 2: a mesh part's textures, their sampler and its [`Material`].
-    material_layout: wgpu::BindGroupLayout,
-    /// Stands in for a texture a part doesn't have.
-    white: wgpu::TextureView,
     plain: wgpu::BindGroup,
-    shader: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     shadow_view: wgpu::TextureView,
     shadow_sampler: wgpu::Sampler,
     sky_sampler: wgpu::Sampler,
     sky_view: wgpu::TextureView,
-    /// The sky image now bound, by path and when it was saved: its pixels, or `None` if it failed to load.
-    sky_image: Option<(PathBuf, Saved, Option<SkyImage>)>,
+    /// The sky image now bound, by path and when it was saved: its light, or `None` if it failed to load.
+    sky_image: Option<(PathBuf, Saved, Option<SkyLight>)>,
+    sky_coming: Option<ComingSky>,
     /// The last sky's irradiance coefficients, kept while the sky is unchanged.
-    sky_light: Option<(Sky, [[f32; 4]; 9])>,
+    sky_light: Option<(Sky, SkyLight)>,
     /// One layer view, uniform buffer and bind group per cascade.
     cascades: Vec<ShadowTarget>,
     /// The same for the views of lights, as many as a frame needed so far.
@@ -673,8 +814,8 @@ pub(crate) struct MeshPass {
     sent: u64,
     /// The last frame's draw calls.
     plan: Option<Plan>,
-    /// Every mesh read so far, and when its file was saved.
-    meshes: HashMap<MeshSource, (Saved, Option<GpuMesh>)>,
+    /// Every mesh read so far or on its way.
+    meshes: HashMap<MeshSource, Held>,
     /// The depth buffer, with the size and sample count it was made for.
     depth: Option<(wgpu::TextureView, [u32; 2], u32)>,
 }
@@ -902,20 +1043,26 @@ impl MeshPass {
             &lamp_view,
         );
         MeshPass {
+            kit: Arc::new(Kit {
+                device: device.clone(),
+                queue: queue.clone(),
+                format,
+                shader,
+                pipeline_layout,
+                material_layout,
+                white,
+                pipelines: Default::default(),
+                skies: Default::default(),
+                targets: Default::default(),
+            }),
             pipelines: HashMap::new(),
             shadow_pipeline,
-            sky_pipeline: [None, None],
-            format,
             joints,
             joint_rows: 1,
             joint_layout,
             joint_group,
             no_moves,
-            material_layout,
-            white,
             plain,
-            shader,
-            pipeline_layout,
             cascades,
             lamps: Vec::new(),
             lamp_view,
@@ -926,6 +1073,7 @@ impl MeshPass {
             sky_sampler,
             sky_view: blank,
             sky_image: None,
+            sky_coming: None,
             sky_light: None,
             globals,
             tones: {
@@ -947,8 +1095,44 @@ impl MeshPass {
         }
     }
 
+    /// Has `queue` make what the game may draw later: `models`, the built-in shapes and the sky,
+    /// with post effects or without.
+    pub(crate) fn prepare(&mut self, queue: &Queue, models: &[PathBuf], post: bool) {
+        // A game with post effects may have levels without them.
+        for hdr in [false, post] {
+            self.kit.targets[usize::from(hdr)].store(true, Ordering::Relaxed);
+            let kit = self.kit.clone();
+            queue.later(Box::new(move || drop(kit.sky(hdr))));
+        }
+        for kind in self.kit.kinds(false, &Look::default()) {
+            let kit = self.kit.clone();
+            queue.later(Box::new(move || drop(kit.pipeline(kind))));
+        }
+        let budget = Budget::new();
+        for path in models {
+            let held = Held::new(saved(path));
+            let source = MeshSource::File(path.clone());
+            let (kit, mesh, budget) = (self.kit.clone(), held.mesh.clone(), budget.clone());
+            self.meshes.insert(source.clone(), held);
+            queue.later(Box::new(move || {
+                let MeshSource::File(path) = &source else {
+                    return;
+                };
+                let built_in = noir_core::files::find(noir_core::files::built_in(), path);
+                let bytes = match built_in {
+                    Some(b) => b.len() as u64,
+                    None => std::fs::metadata(path).map_or(0, |m| m.len()),
+                };
+                if budget.take(bytes) {
+                    mesh.get_or_init(|| kit.load_ahead(&source));
+                }
+            }));
+        }
+    }
+
     /// Records a pass that clears color and depth and draws `frame`. With
     /// `resolve`, `target` is a 4x multisampled HDR texture resolved into it.
+    /// With a `later`, that makes new meshes, and they show once they are there.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
@@ -959,17 +1143,14 @@ impl MeshPass {
         resolve: Option<&wgpu::TextureView>,
         clear: [f32; 4],
         frame: &Frame3d,
+        later: Option<&Queue>,
     ) {
         let size = target.texture().size();
         let size = [size.width, size.height];
         let samples = target.texture().sample_count();
         let hdr = resolve.is_some();
-        let format = if hdr { crate::post::HDR } else { self.format };
-        if frame.sky.is_some() {
-            self.sky_pipeline[usize::from(hdr)].get_or_insert_with(|| {
-                sky_pipeline(device, &self.shader, &self.pipeline_layout, format, samples)
-            });
-        }
+        self.kit.targets[usize::from(hdr)].store(true, Ordering::Relaxed);
+        let sky_pipeline = frame.sky.as_ref().map(|_| self.kit.sky(hdr));
         if self
             .depth
             .as_ref()
@@ -1003,25 +1184,42 @@ impl MeshPass {
         for &source in &sources {
             // shortcut: one file stat per model per frame, and only of the model itself; an edited texture or .bin beside it shows once the model is saved too.
             let now = source.file().and_then(|p| saved(p));
-            if self.meshes.get(source).is_none_or(|(at, _)| *at != now) {
-                let mesh = load(source)
-                    .inspect_err(|e| eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."))
-                    .ok()
-                    .inspect(|m| {
-                        if let Some(p) = source.file() {
-                            note_size(p, m);
-                            for why in &m.unread {
-                                eprintln!("mesh {source:?} is drawn without {why}.");
-                            }
-                        }
-                    })
-                    .map(|m| upload(device, queue, &self.material_layout, &self.white, m));
-                self.meshes.insert(source.clone(), (now, mesh));
-                self.plan = None;
+            let had = self.meshes.get(source).map(|h| (h.saved, h.shown));
+            let edited = had.is_some_and(|(at, shown)| at != now && shown);
+            if had.is_none_or(|(at, _)| at != now) {
+                self.meshes.insert(source.clone(), Held::new(now));
             }
+            let held = self.meshes.get_mut(source).expect("just added");
+            if held.shown {
+                continue;
+            }
+            // Built-in shapes take no time.
+            match later.filter(|_| !edited && source.file().is_some()) {
+                Some(queue) if held.mesh.get().is_none() => {
+                    if !std::mem::replace(&mut held.asked, true) {
+                        let (kit, mesh) = (self.kit.clone(), held.mesh.clone());
+                        let source = source.clone();
+                        queue.now(Box::new(move || {
+                            mesh.get_or_init(|| kit.load_ahead(&source));
+                        }));
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            match held.mesh.get_or_init(|| self.kit.load(source)) {
+                Ok((_, unread)) => {
+                    for why in unread {
+                        eprintln!("mesh {source:?} is drawn without {why}.");
+                    }
+                }
+                Err(e) => eprintln!("cannot draw mesh {source:?}: {e}. Skipping it."),
+            }
+            held.shown = true;
+            self.plan = None;
         }
 
-        self.prepare_sky(device, queue, frame.sky.as_ref());
+        self.prepare_sky(device, queue, frame.sky.as_ref(), later);
         let lamps = &frame.lamps[..frame.lamps.len().min(LAMP_VIEWS)];
         if lamps.len() > self.lamps.len() {
             (self.lamp_view, self.lamps) =
@@ -1082,10 +1280,8 @@ impl MeshPass {
                 g
             }),
         );
-        let models: Vec<Option<&GpuMesh>> = sources
-            .iter()
-            .map(|k| self.meshes.get(*k)?.1.as_ref())
-            .collect();
+        let models: Vec<Option<&GpuMesh>> =
+            sources.iter().map(|k| self.meshes.get(*k)?.get()).collect();
         let rest = Frame3d {
             instances: Default::default(),
             ..frame.clone()
@@ -1308,16 +1504,8 @@ impl MeshPass {
                 }
             }
             for b in &batches {
-                self.pipelines.entry(b.kind).or_insert_with(|| {
-                    mesh_pipeline(
-                        device,
-                        &self.shader,
-                        &self.pipeline_layout,
-                        format,
-                        samples,
-                        b.kind,
-                    )
-                });
+                let made = self.pipelines.entry(b.kind);
+                made.or_insert_with(|| self.kit.pipeline(b.kind));
             }
             let rows = (palette.len() as u32).div_ceil(JOINTS_PER_ROW);
             if rows > self.joint_rows {
@@ -1468,9 +1656,7 @@ impl MeshPass {
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &self.joint_group, &[]);
         pass.set_bind_group(2, &self.plain, &[]);
-        if frame.sky.is_some()
-            && let Some(sky) = &self.sky_pipeline[usize::from(hdr)]
-        {
+        if let Some(sky) = &sky_pipeline {
             pass.set_pipeline(sky);
             pass.draw(0..3, 0..1);
         }
@@ -1496,60 +1682,72 @@ impl MeshPass {
 
     /// Loads a new or edited sky image and rebinds it, and recomputes the sky's light
     /// when the sky changed.
-    fn prepare_sky(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sky: Option<&Sky>) {
+    fn prepare_sky(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sky: Option<&Sky>,
+        later: Option<&Queue>,
+    ) {
         let Some(sky) = sky else {
             return;
         };
         let path = sky.image.clone();
         let now = path.as_deref().and_then(saved);
         if self.sky_image.as_ref().map(|(p, at, _)| (p, *at)) != path.as_ref().map(|p| (p, now)) {
-            let loaded = path.as_ref().and_then(|p| {
-                let png = noir_core::files::read(p)
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| crate::decode_png(&b).map_err(|e| e.0));
-                png.inspect_err(|e| {
-                    eprintln!(
-                        "cannot load sky `{}`: {e}. Using the gradient.",
-                        p.display()
-                    )
-                })
-                .ok()
+            let coming = path.as_ref().map(|p| {
+                let same = |c: &ComingSky| c.0 == *p && c.1 == now;
+                if let Some(c) = self.sky_coming.as_ref().filter(|c| same(c)) {
+                    return c.2.clone();
+                }
+                let slot = Slot::<LoadedSky>::default();
+                self.sky_coming = Some((p.clone(), now, slot.clone()));
+                if let Some(jobs) = later {
+                    let (kit, path, slot) = (self.kit.clone(), p.clone(), slot.clone());
+                    jobs.now(Box::new(move || {
+                        slot.get_or_init(|| load_sky(&kit.device, &kit.queue, &path));
+                    }));
+                }
+                slot
             });
-            let view = match &loaded {
-                Some((w, h, px)) => sky_texture(device, queue, *w, *h, px),
-                None => sky_texture(device, queue, 1, 1, &[0; 4]),
-            };
-            self.group = bind(
-                device,
-                &self.layout,
-                &self.globals,
-                &self.shadow_view,
-                &self.shadow_sampler,
-                &view,
-                &self.sky_sampler,
-                &self.lamp_view,
-            );
-            self.sky_view = view;
-            let image = loaded.map(|(w, h, px)| SkyImage {
-                width: w as usize,
-                height: h as usize,
-                pixels: px
-                    .chunks(4)
-                    .map(|c| {
-                        let l = crate::linear([c[0], c[1], c[2], 255]);
-                        [l[0], l[1], l[2]]
-                    })
-                    .collect(),
-            });
-            self.sky_image = path.map(|p| (p, now, image));
-            self.sky_light = None;
+            // The last one stays until the new one is there.
+            let there = later.is_none() || coming.as_ref().is_none_or(|c| c.get().is_some());
+            if there {
+                let loaded = path.as_ref().zip(coming.as_ref()).and_then(|(p, slot)| {
+                    let load = || load_sky(device, queue, p);
+                    let loaded = slot.get_or_init(load).as_ref();
+                    let failed = |e: &&String| {
+                        eprintln!(
+                            "cannot load sky `{}`: {e}. Using the gradient.",
+                            p.display()
+                        )
+                    };
+                    loaded.inspect_err(failed).ok().cloned()
+                });
+                let (view, light) = match loaded {
+                    Some((view, sh)) => (view, Some(sh)),
+                    None => (sky_texture(device, queue, 1, 1, &[0; 4]), None),
+                };
+                self.group = bind(
+                    device,
+                    &self.layout,
+                    &self.globals,
+                    &self.shadow_view,
+                    &self.shadow_sampler,
+                    &view,
+                    &self.sky_sampler,
+                    &self.lamp_view,
+                );
+                self.sky_view = view;
+                self.sky_image = path.map(|p| (p, now, light));
+                self.sky_coming = None;
+                self.sky_light = None;
+            }
         }
         if self.sky_light.as_ref().is_none_or(|(s, _)| s != sky) {
-            let sh = match self.sky_image.as_ref().and_then(|(_, _, i)| i.as_ref()) {
-                Some(img) => crate::sky::irradiance(|d| crate::sky::sample(img, d)),
-                None => crate::sky::irradiance(|d| crate::sky::gradient(sky, d)),
-            };
-            self.sky_light = Some((sky.clone(), sh));
+            let light = self.sky_image.as_ref().and_then(|(_, _, light)| *light);
+            let gradient = || crate::sky::irradiance(|d| crate::sky::gradient(sky, d));
+            self.sky_light = Some((sky.clone(), light.unwrap_or_else(gradient)));
         }
     }
 }

@@ -3,6 +3,7 @@
 //! [`Game`], so a session can be recorded and replayed headless.
 
 use std::net::TcpListener;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -200,6 +201,9 @@ pub fn play(game: Game<'_>, control: Option<TcpListener>) -> Result<Session, Str
     event_loop
         .run_app(&mut app)
         .map_err(|e| format!("the window's event loop failed: {e}."))?;
+    if let Some(gfx) = &mut app.gfx {
+        gfx.renderer.rest();
+    }
     // Tearing down the GPU device takes about 0.1 s and the process is about to end, which frees it anyway.
     std::mem::forget(app.gfx.take());
     if let Some(mut gaps) = app.gaps.take() {
@@ -447,7 +451,7 @@ impl App<'_> {
         if let Some(gfx) = self.gfx.take_if(|g| g.gpu.is_lost()) {
             let frame = self.game.world.frame();
             println!("{{\"event\":\"gpu_lost\",\"frame\":{frame}}}");
-            match attach(gfx.window, self.vsync()) {
+            match attach(gfx.window, self.vsync(), self.game.content.folder()) {
                 Ok(new) => {
                     println!(
                         "{{\"event\":\"gpu_recovered\",\"frame\":{frame},\"adapter\":{}}}",
@@ -528,7 +532,7 @@ impl App<'_> {
                 .create_window(attrs)
                 .map_err(|e| format!("cannot create a window: {e}. Use `--headless` instead."))?,
         );
-        let gfx = attach(window, self.vsync())?;
+        let gfx = attach(window, self.vsync(), self.game.content.folder())?;
         if std::env::var_os("NOIR_WINDOW_INFO").is_some() {
             // Exam hook: what the window really opened with.
             let w = &gfx.window;
@@ -561,8 +565,9 @@ impl App<'_> {
 }
 
 /// A GPU, surface and renderer for `window`. Without `vsync` it presents
-/// as soon as a frame is drawn, where the GPU allows.
-fn attach(window: Arc<Window>, vsync: bool) -> Result<Gfx, String> {
+/// as soon as a frame is drawn, where the GPU allows. What is in the game's
+/// `folder` gets ready while it plays.
+fn attach(window: Arc<Window>, vsync: bool, folder: Option<&Path>) -> Result<Gfx, String> {
     {
         // The fast single backend first; every backend only if it has no GPU (as on CI, where WARP is DX12).
         let (surface, gpu) = gpu_for(&window, noir_render::fast_instance())
@@ -591,7 +596,7 @@ fn attach(window: Arc<Window>, vsync: bool) -> Result<Gfx, String> {
         });
         surface.configure(&gpu.device, &config);
         let mut renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
-        renderer.hurry();
+        renderer.hurry(&gpu, folder);
         Ok(Gfx {
             window,
             surface,

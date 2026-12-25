@@ -4,7 +4,9 @@
 //! action queued for the next frame, so it lands on a known frame and is
 //! recorded like any other input.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use crate::debug::Meter;
@@ -723,8 +725,16 @@ pub fn wrong_models(world: &World, path: &Path) -> Vec<String> {
 }
 
 fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
+    /// Files that were fine, and when they were saved then. A level or prefab is checked again
+    /// while the game plays, which shouldn't read all of its images.
+    static FINE: Mutex<BTreeMap<(String, PathBuf), SystemTime>> = Mutex::new(BTreeMap::new());
     scene::inside_folder(file).map_err(|e| format!("{component} {e}"))?;
     let path = dir.join(file);
+    let saved = modified(&path);
+    let mut fine = FINE.lock().unwrap_or_else(|e| e.into_inner());
+    if saved.is_some() && fine.get(&(component.into(), path.clone())).copied() == saved {
+        return Ok(());
+    }
     if component == "Tileset" && !path.is_file() {
         return Err(format!(
             "no file `{file}`, the picture of a tileset. Choose it again in Tiled, from the game's folder."
@@ -749,6 +759,7 @@ fn check_file(component: &str, file: &str, dir: &Path) -> Result<(), String> {
     if component == "Text" {
         noir_render::ttf::load(&path).map_err(|e| format!("font `{file}`: {e}."))?;
     }
+    fine.extend(saved.map(|at| ((component.into(), path), at)));
     Ok(())
 }
 
@@ -969,6 +980,14 @@ impl Content {
                 path.parent().unwrap_or(Path::new(".")),
                 aspect,
             ),
+        }
+    }
+
+    /// The folder with the game's files.
+    pub fn folder(&self) -> Option<&Path> {
+        match self {
+            Content::Sample => None,
+            Content::Scene { path, .. } => Some(path.parent().unwrap_or(Path::new("."))),
         }
     }
 
