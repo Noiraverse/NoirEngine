@@ -23,6 +23,7 @@ use noir_core::space::Transform;
 pub mod font;
 mod gltf_check;
 mod gltf_mesh;
+mod letters;
 mod mesh;
 mod morph;
 mod post;
@@ -1981,10 +1982,11 @@ pub struct Renderer {
     /// Every image that fits, plus a white texel for plain sprites, in one
     /// texture, so sprites draw in few batches whatever their order.
     atlas: Atlas,
-    /// Set when an image was read since the atlas was built.
-    atlas_stale: bool,
-    /// Frames drawn so far, to tell which glyphs are still in use.
-    frames: u64,
+    letters: letters::Letters,
+    /// For letters that are drawn from a picture of another size.
+    smooth: wgpu::Sampler,
+    /// Whether a frame may show something a little later or softer to be on time.
+    hurry: bool,
     batches_drawn: usize,
     /// Last frame's sprite binds and instance data, kept so each frame reuses the memory.
     scratch: (Vec<Bind>, Vec<Instance>),
@@ -1999,16 +2001,15 @@ struct LoadedImage {
     pixels: Option<(u32, u32, Vec<u8>)>,
     /// Its own texture, for an image the atlas has no room for.
     own: Option<wgpu::BindGroup>,
-    /// For a glyph, the last frame that drew it.
-    drawn: Option<u64>,
 }
 
 struct Atlas {
     group: wgpu::BindGroup,
     texture: wgpu::Texture,
     side: u32,
-    shelf: Shelf,
-    /// Each packed image's `[u0, v0, u1, v1]` in the atlas.
+    /// The room that is left.
+    room: Vec<Shelf>,
+    /// Each packed image's `[left, top, right, bottom]`, in pixels.
     rects: HashMap<PathBuf, [f32; 4]>,
     /// The white texel's center, as a zero-size rectangle; `None` if a
     /// full atlas had no room for it.
@@ -2029,6 +2030,8 @@ enum Bind {
     White,
     /// The font sheet's own texture, when the atlas is full.
     Font,
+    /// A page of letters, with sharp or smooth pixels.
+    Letters(usize, bool),
     /// An image too big for the atlas: `frame.images[i]`.
     Own(usize),
     /// A texture from [`Renderer::create_texture`].
@@ -2036,8 +2039,12 @@ enum Bind {
 }
 
 /// Fills a square with rows of boxes, left to right and top to bottom.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct Shelf {
+    /// The square's top-left corner, and how wide and high it is.
+    from: [u32; 2],
+    side: u32,
+    /// Where the next box goes, from that corner.
     x: u32,
     y: u32,
     /// Height of the row being filled.
@@ -2045,21 +2052,29 @@ struct Shelf {
 }
 
 impl Shelf {
+    fn new(from: [u32; 2], side: u32) -> Shelf {
+        let (x, y, row) = (0, 0, 0);
+        Shelf {
+            from,
+            side,
+            x,
+            y,
+            row,
+        }
+    }
+
     /// The top-left corner of a new `w` by `h` box, or `None` if it doesn't fit.
-    fn add(&mut self, [w, h]: [u32; 2], side: u32) -> Option<[u32; 2]> {
-        if w > side {
+    fn add(&mut self, [w, h]: [u32; 2]) -> Option<[u32; 2]> {
+        let (mut x, mut y, mut row) = (self.x, self.y, self.row);
+        if x + w > self.side {
+            (x, y, row) = (0, y + row, 0);
+        }
+        // Nothing changes for a box that doesn't fit, so that smaller ones still do.
+        if w > self.side || y + h > self.side {
             return None;
         }
-        if self.x + w > side {
-            (self.x, self.y, self.row) = (0, self.y + self.row, 0);
-        }
-        if self.y + h > side {
-            return None;
-        }
-        let at = [self.x, self.y];
-        self.x += w;
-        self.row = self.row.max(h);
-        Some(at)
+        (self.x, self.y, self.row) = (x + w, y, row.max(h));
+        Some([self.from[0] + x, self.from[1] + y])
     }
 }
 
@@ -2070,9 +2085,9 @@ fn pack(sizes: &[[u32; 2]], side: u32) -> (Vec<Option<[u32; 2]>>, Shelf) {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(sizes[i][1]));
     let mut out = vec![None; sizes.len()];
-    let mut shelf = Shelf::default();
+    let mut shelf = Shelf::new([0, 0], side);
     for i in order {
-        out[i] = shelf.add(sizes[i], side);
+        out[i] = shelf.add(sizes[i]);
     }
     (out, shelf)
 }
@@ -2093,8 +2108,7 @@ fn bordered(w: u32, h: u32, src: &[u8]) -> Vec<u8> {
 
 impl Atlas {
     /// Packs `images` (path, width, height, RGBA) and a white texel into the
-    /// smallest square that holds them all, up to `max_side`, or twice that
-    /// with `roomy`. Each image gets a one-pixel border copied from its edge,
+    /// smallest square that holds them all, up to `max_side`. Each image gets a one-pixel border copied from its edge,
     /// so nearest sampling at a sprite's edge never picks up a neighbour.
     /// Returns the atlas and the images that didn't fit.
     fn build<'a>(
@@ -2104,7 +2118,6 @@ impl Atlas {
         sampler: &wgpu::Sampler,
         images: &[(&'a PathBuf, u32, u32, &[u8])],
         max_side: u32,
-        roomy: bool,
     ) -> (Atlas, Vec<&'a PathBuf>) {
         const WHITE: [u8; 4] = [255; 4];
         let (fw, fh, font_px) = font::sheet();
@@ -2114,10 +2127,6 @@ impl Atlas {
         let mut side = 64;
         let (mut spots, mut shelf) = pack(&sizes, side);
         while spots.iter().any(Option::is_none) && side < max_side {
-            side = (side * 2).min(max_side);
-            (spots, shelf) = pack(&sizes, side);
-        }
-        if roomy && side < max_side {
             side = (side * 2).min(max_side);
             (spots, shelf) = pack(&sizes, side);
         }
@@ -2135,19 +2144,18 @@ impl Atlas {
             match spot {
                 Some(at) => {
                     blit(*at, *w, *h, src);
-                    rects.insert((*path).clone(), Atlas::rect(*at, *w, *h, side));
+                    rects.insert((*path).clone(), Atlas::rect(*at, *w, *h));
                 }
                 None => left.push(*path),
             }
         }
         let font = spots[spots.len() - 2].map(|at| {
             blit(at, fw, fh, &font_px);
-            Atlas::rect(at, fw, fh, side)
+            Atlas::rect(at, fw, fh)
         });
         let white = spots.last().copied().flatten().map(|at| {
             blit(at, 1, 1, &WHITE);
-            let f = side as f32;
-            let (cx, cy) = ((at[0] as f32 + 1.5) / f, (at[1] as f32 + 1.5) / f);
+            let (cx, cy) = (at[0] as f32 + 1.5, at[1] as f32 + 1.5);
             [cx, cy, cx, cy]
         });
         let texture = sprite_texture(device, queue, side, side, &pixels);
@@ -2156,7 +2164,7 @@ impl Atlas {
                 group: bind_texture(device, layout, sampler, &texture),
                 texture,
                 side,
-                shelf,
+                room: vec![shelf],
                 rects,
                 white,
                 font,
@@ -2165,46 +2173,67 @@ impl Atlas {
         )
     }
 
-    /// Adds one image to the room left over; `false` if there isn't enough.
-    fn add(&mut self, queue: &wgpu::Queue, path: &Path, w: u32, h: u32, src: &[u8]) -> bool {
-        let Some(at) = self.shelf.add([w + 2, h + 2], self.side) else {
+    /// Adds one image to the room left over; `false` if there isn't enough. The atlas doubles up
+    /// to `max_side` for it. The graphics card copies what is there already, so that takes no time
+    /// from the game.
+    fn add(
+        &mut self,
+        make: letters::Maker,
+        path: &Path,
+        (w, h, src): (u32, u32, &[u8]),
+        max_side: u32,
+    ) -> bool {
+        let size = [w + 2, h + 2];
+        if size.iter().any(|v| *v > max_side) {
+            return false;
+        }
+        let mut at = self.room.iter_mut().find_map(|r| r.add(size));
+        let old = self.side;
+        while at.is_none() && self.side * 2 <= max_side {
+            let s = self.side;
+            for from in [[s, 0], [0, s], [s, s]] {
+                self.room.push(Shelf::new(from, s));
+            }
+            self.side = s * 2;
+            let n = self.room.len();
+            at = self.room[n - 3..].iter_mut().find_map(|r| r.add(size));
+        }
+        if self.side > old {
+            self.grow(make, old);
+        }
+        let Some(at) = at else {
             return false;
         };
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                origin: wgpu::Origin3d {
-                    x: at[0],
-                    y: at[1],
-                    z: 0,
-                },
-                ..self.texture.as_image_copy()
-            },
-            &bordered(w, h, src),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some((w + 2) * 4),
-                rows_per_image: Some(h + 2),
-            },
-            wgpu::Extent3d {
-                width: w + 2,
-                height: h + 2,
-                depth_or_array_layers: 1,
-            },
-        );
-        let rect = Atlas::rect(at, w, h, self.side);
-        self.rects.insert(path.to_path_buf(), rect);
+        write_part(make.queue, &self.texture, at, size, &bordered(w, h, src));
+        self.rects.insert(path.to_path_buf(), Atlas::rect(at, w, h));
         true
     }
 
+    /// Moves everything to a texture as large as `side` is now; it was `old` before.
+    fn grow(&mut self, make: letters::Maker, old: u32) {
+        let new = blank_texture(make.device, [self.side; 2]);
+        let mut encoder = make.device.create_command_encoder(&Default::default());
+        let all = wgpu::Extent3d {
+            width: old,
+            height: old,
+            depth_or_array_layers: 1,
+        };
+        encoder.copy_texture_to_texture(self.texture.as_image_copy(), new.as_image_copy(), all);
+        // Now, because images that are written later in this frame go to the new one.
+        make.queue.submit([encoder.finish()]);
+        self.group = bind_texture(make.device, make.layout, make.samplers[0], &new);
+        self.texture = new;
+    }
+
     /// Where an image packed at `at` is, inside its border.
-    fn rect(at: [u32; 2], w: u32, h: u32, side: u32) -> [f32; 4] {
-        let f = side as f32;
-        let (x, y) = (at[0] as f32 + 1.0, at[1] as f32 + 1.0);
-        [x / f, y / f, (x + w as f32) / f, (y + h as f32) / f]
+    fn rect(at: [u32; 2], w: u32, h: u32) -> [f32; 4] {
+        let [x, y] = at.map(|v| v as f32 + 1.0);
+        [x, y, x + w as f32, y + h as f32]
     }
 
     /// `uv` within an image, moved to where that image sits in the atlas.
-    fn remap(rect: [f32; 4], uv: [f32; 4]) -> [f32; 4] {
+    fn remap(&self, rect: [f32; 4], uv: [f32; 4]) -> [f32; 4] {
+        let rect = rect.map(|v| v / self.side as f32);
         let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
         [
             rect[0] + uv[0] * w,
@@ -2331,14 +2360,21 @@ impl Renderer {
             label: Some("sprite"),
             ..Default::default()
         });
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("smooth letters"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let capacity = 256;
-        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 1024, false);
+        let (atlas, _) = Atlas::build(device, queue, &texture_layout, &sampler, &[], 1024);
         let (fw, fh, font_px) = font::sheet();
         let font = texture_group(device, queue, &texture_layout, &sampler, fw, fh, &font_px);
         Renderer {
             atlas,
-            atlas_stale: false,
-            frames: 0,
+            letters: Default::default(),
+            smooth,
+            hurry: false,
             batches_drawn: 0,
             scratch: Default::default(),
             pipeline,
@@ -2358,6 +2394,12 @@ impl Renderer {
             instances: instance_buffer(device, capacity * size_of::<Instance>() as u64),
             capacity,
         }
+    }
+
+    /// For a game in a window. When letters change their size, a frame may draw them from a
+    /// picture of another size, a little softer, rather than come late.
+    pub fn hurry(&mut self) {
+        self.hurry = true;
     }
 
     /// Uploads an sRGB RGBA8 image (`width * height * 4` bytes) for sprites.
@@ -2425,7 +2467,14 @@ impl Renderer {
             }
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&g));
-        self.load_images(device, queue, &frame.images, &frame.glyphs);
+        self.load_images(device, queue, &frame.images);
+        let make = letters::Maker {
+            device,
+            queue,
+            layout: &self.texture_layout,
+            samplers: [&self.sampler, &self.smooth],
+        };
+        let letters = self.letters.places(make, &frame.glyphs, self.hurry);
         let (mut binds, mut data) = std::mem::take(&mut self.scratch);
         binds.clear();
         data.clear();
@@ -2434,11 +2483,22 @@ impl Renderer {
             .map(|i| self.place(frame, i))
             .collect();
         for s in &frame.sprites {
-            let (bind, uv) = self.bind(frame, &places, s.texture, s.uv);
+            let glyph = s
+                .texture
+                .and_then(|t| letters.get(t.0.wrapping_sub(ttf::GLYPH_BASE)));
+            let (mut pos, mut size) = (s.pos, s.size);
+            let (bind, uv) = match glyph {
+                Some(Some(spot)) => {
+                    (pos, size) = spot.fit(pos, size);
+                    (Bind::Letters(spot.page, spot.smooth), spot.uv)
+                }
+                Some(None) => self.plain(),
+                None => self.bind(&places, s.texture, s.uv),
+            };
             binds.push(bind);
             data.push(Instance {
-                pos: s.pos,
-                size: s.size,
+                pos,
+                size,
                 color: s.color,
                 uv,
                 angle: s.angle,
@@ -2458,7 +2518,7 @@ impl Renderer {
             .quads
             .looks
             .iter()
-            .map(|(texture, uv)| self.bind(frame, &places, *texture, *uv))
+            .map(|(texture, uv)| self.bind(&places, *texture, *uv))
             .unzip();
         self.quads.upload(device, queue, &frame.quads.list, rects);
 
@@ -2513,6 +2573,7 @@ impl Renderer {
             Bind::Atlas => &self.atlas.group,
             Bind::White => &self.white,
             Bind::Font => &self.font,
+            Bind::Letters(page, smooth) => self.letters.group(page, smooth),
             Bind::Own(i) => self.images[&frame.images[i]]
                 .own
                 .as_ref()
@@ -2560,54 +2621,19 @@ impl Renderer {
         self.batches_drawn
     }
 
-    /// Reads new or edited image files, then rebuilds the atlas if any were.
-    /// A new glyph goes into the room the atlas has left, so text that grows
-    /// doesn't upload the whole atlas every frame.
-    fn load_images(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        paths: &[PathBuf],
-        glyphs: &[ttf::Glyph],
-    ) {
-        /// Glyphs not drawn for this many frames make way when the atlas fills up.
-        const KEPT: u64 = 120;
-        self.frames += 1;
-        let mut full = false;
-        for g in glyphs {
-            let key = g.key();
-            if let Some(img) = self.images.get_mut(&key) {
-                img.drawn = Some(self.frames);
-                continue;
-            }
-            let pixels = ttf::rasterize(g);
-            if let Some((w, h, px)) = &pixels {
-                full |= !self.atlas.add(queue, &key, *w, *h, px);
-            }
-            let img = LoadedImage {
-                modified: None,
-                pixels,
-                own: None,
-                drawn: Some(self.frames),
-            };
-            self.images.insert(key, img);
-        }
-        if full {
-            self.atlas_stale = true;
-            let now = self.frames;
-            self.images
-                .retain(|_, i| i.drawn.is_none_or(|d| now - d < KEPT));
-        }
+    /// Reads new or edited image files. New ones go into the room the atlas has left. Only an
+    /// edited one makes a new atlas.
+    fn load_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paths: &[PathBuf]) {
+        let first = self.images.is_empty();
+        let (mut new, mut edited) = (Vec::new(), false);
         for path in paths {
             // shortcut: one file stat per image per frame; fine for dozens of images, cache by folder if games use thousands.
             let modified = noir_core::files::modified(path);
-            if self
-                .images
-                .get(path)
-                .is_some_and(|img| img.modified == modified)
-            {
+            let had = self.images.get(path);
+            if had.is_some_and(|img| img.modified == modified) {
                 continue;
             }
+            edited |= had.is_some();
             let pixels = noir_core::files::read(path)
                 .map_err(|e| RenderError(e.to_string()))
                 .and_then(|bytes| decode_png(&bytes))
@@ -2622,36 +2648,43 @@ impl Renderer {
                 modified,
                 pixels,
                 own: None,
-                drawn: None,
             };
             self.images.insert(path.clone(), img);
-            self.atlas_stale = true;
+            new.push(path.clone());
         }
-        if !self.atlas_stale {
+        if new.is_empty() {
             return;
         }
-        self.atlas_stale = false;
         let max_side = device.limits().max_texture_dimension_2d.min(4096);
-        // shortcut: the atlas holds every image read so far and is rebuilt whole on any change; page it if games swap many large images.
-        let packed: Vec<(&PathBuf, u32, u32, &[u8])> = self
-            .images
-            .iter()
-            .filter_map(|(p, img)| img.pixels.as_ref().map(|(w, h, px)| (p, *w, *h, &px[..])))
-            .collect();
-        let (atlas, left) = Atlas::build(
-            device,
-            queue,
-            &self.texture_layout,
-            &self.sampler,
-            &packed,
-            max_side,
-            full,
-        );
-        let left: Vec<PathBuf> = left.into_iter().cloned().collect();
-        self.atlas = atlas;
-        for img in self.images.values_mut() {
-            img.own = None;
-        }
+        let left = if first || edited {
+            // Sorted, they take less room than one by one.
+            let packed: Vec<(&PathBuf, u32, u32, &[u8])> = self
+                .images
+                .iter()
+                .filter_map(|(p, img)| img.pixels.as_ref().map(|(w, h, px)| (p, *w, *h, &px[..])))
+                .collect();
+            let (layout, sampler) = (&self.texture_layout, &self.sampler);
+            let (atlas, left) = Atlas::build(device, queue, layout, sampler, &packed, max_side);
+            let left: Vec<PathBuf> = left.into_iter().cloned().collect();
+            self.atlas = atlas;
+            for img in self.images.values_mut() {
+                img.own = None;
+            }
+            left
+        } else {
+            let make = letters::Maker {
+                device,
+                queue,
+                layout: &self.texture_layout,
+                samplers: [&self.sampler, &self.smooth],
+            };
+            let atlas = &mut self.atlas;
+            new.retain(|path| match &self.images[path].pixels {
+                Some((w, h, px)) => !atlas.add(make, path, (*w, *h, px), max_side),
+                None => false,
+            });
+            new
+        };
         for path in left {
             let img = self.images.get_mut(&path).expect("listed");
             let (w, h, px) = img.pixels.as_ref().expect("packed only loaded images");
@@ -2678,38 +2711,33 @@ impl Renderer {
         own.then_some((Bind::Own(i), None))
     }
 
+    /// A sprite in one color.
+    fn plain(&self) -> (Bind, [f32; 4]) {
+        match self.atlas.white {
+            Some(w) => (Bind::Atlas, w.map(|v| v / self.atlas.side as f32)),
+            None => (Bind::White, [0.0, 0.0, 1.0, 1.0]),
+        }
+    }
+
     /// The texture a sprite draws with and its uv in that texture.
     fn bind(
         &self,
-        frame: &Frame,
         places: &[Option<Place>],
         texture: Option<TextureId>,
         uv: [f32; 4],
     ) -> (Bind, [f32; 4]) {
-        let white = match self.atlas.white {
-            Some(w) => (Bind::Atlas, w),
-            None => (Bind::White, [0.0, 0.0, 1.0, 1.0]),
-        };
         match texture {
-            None => white,
-            Some(t) if (ttf::GLYPH_BASE..font::FONT_TEXTURE.0).contains(&t.0) => {
-                let key = frame.glyphs[t.0 - ttf::GLYPH_BASE].key();
-                match self.atlas.rects.get(&key) {
-                    Some(rect) => (Bind::Atlas, Atlas::remap(*rect, uv)),
-                    // shortcut: a glyph that didn't fit the full atlas draws as a box; give glyphs their own page if that happens.
-                    None => white,
-                }
-            }
+            None => self.plain(),
             Some(font::FONT_TEXTURE) => match self.atlas.font {
-                Some(rect) => (Bind::Atlas, Atlas::remap(rect, uv)),
+                Some(rect) => (Bind::Atlas, self.atlas.remap(rect, uv)),
                 None => (Bind::Font, uv),
             },
             Some(t) if t.0 >= IMAGE_BASE => {
                 match places[t.0 - IMAGE_BASE] {
-                    Some((bind, Some(rect))) => (bind, Atlas::remap(rect, uv)),
+                    Some((bind, Some(rect))) => (bind, self.atlas.remap(rect, uv)),
                     Some((bind, None)) => (bind, uv),
                     // The file could not be read: a plain sprite.
-                    None => white,
+                    None => self.plain(),
                 }
             }
             Some(t) => (Bind::Texture(t.0), uv),
@@ -2754,33 +2782,56 @@ fn sprite_texture(
     rgba: &[u8],
 ) -> wgpu::Texture {
     assert_eq!(rgba.len(), (width * height * 4) as usize, "texture size");
-    let size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = blank_texture(device, [width, height]);
+    write_part(queue, &texture, [0, 0], [width, height], rgba);
+    texture
+}
+
+/// A texture that is clear so far.
+fn blank_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
+    use wgpu::TextureUsages as Use;
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sprite"),
-        size,
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: Use::TEXTURE_BINDING | Use::COPY_DST | Use::COPY_SRC,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
+    })
+}
+
+/// Writes a rectangle of a texture.
+fn write_part(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    [x, y]: [u32; 2],
+    [width, height]: [u32; 2],
+    rgba: &[u8],
+) {
     queue.write_texture(
-        texture.as_image_copy(),
+        wgpu::TexelCopyTextureInfo {
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            ..texture.as_image_copy()
+        },
         rgba,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(width * 4),
             rows_per_image: Some(height),
         },
-        size,
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
-    texture
 }
 
 fn bind_texture(

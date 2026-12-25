@@ -1,12 +1,11 @@
 //! TrueType and OpenType text. A `Text` with `font=fonts/title.ttf` lays
-//! its line out with that font; each glyph is rasterized once and kept in
-//! the sprite atlas. A character the font lacks falls back to the
+//! its line out with that font; each glyph is rasterized once and kept on
+//! the graphics card. A character the font lacks falls back to the
 //! built-in pixel font, so text never comes out with gaps.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 
 use crate::font::Block;
 use crate::{Sprite, TextureId, font};
@@ -28,54 +27,56 @@ pub(crate) const GLYPH_BASE: usize = 1 << 29;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Glyph {
     /// The font file.
-    pub font: PathBuf,
+    pub font: Arc<Path>,
     /// The character.
     pub ch: char,
     /// Size in pixels per em.
     pub px: u32,
 }
 
-impl Glyph {
-    /// The key the renderer keeps the glyph's pixels under.
-    pub(crate) fn key(&self) -> PathBuf {
-        PathBuf::from(format!(
-            "{}#{}@{}",
-            self.font.display(),
-            self.ch as u32,
-            self.px
-        ))
-    }
-}
+type Font = Arc<fontdue::Font>;
 
-thread_local! {
-    // shortcut: fonts are read once per run and not reloaded when the file changes; restart to see an edited font.
-    static FONTS: RefCell<HashMap<PathBuf, Result<Rc<fontdue::Font>, String>>> =
-        RefCell::new(HashMap::new());
-}
+/// A font that is being read, or what came out. Whoever needs it meanwhile waits for it.
+type Coming = Arc<OnceLock<Result<Font, String>>>;
+
+// shortcut: fonts are read once per run and not reloaded when the file changes; restart to see an edited font.
+static FONTS: LazyLock<RwLock<HashMap<PathBuf, Coming>>> = LazyLock::new(Default::default);
 
 /// Reads and parses a font file, once per path.
-pub fn load(path: &Path) -> Result<Rc<fontdue::Font>, String> {
-    FONTS.with(|fonts| {
-        fonts
-            .borrow_mut()
-            .entry(path.to_path_buf())
-            .or_insert_with(|| {
-                let bytes =
-                    noir_core::files::read(path).map_err(|e| format!("cannot read it: {e}"))?;
-                fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
-                    .map(Rc::new)
-                    .map_err(|e| format!("not a TrueType or OpenType font we can read ({e})"))
-            })
-            .clone()
-    })
+pub fn load(path: &Path) -> Result<Font, String> {
+    let known = FONTS.read().unwrap().get(path).cloned();
+    let coming = known.unwrap_or_else(|| {
+        let mut fonts = FONTS.write().unwrap();
+        fonts.entry(path.to_path_buf()).or_default().clone()
+    });
+    let read = || {
+        let bytes = noir_core::files::read(path).map_err(|e| format!("cannot read it: {e}"))?;
+        fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default())
+            .map(Arc::new)
+            .map_err(|e| format!("not a TrueType or OpenType font we can read ({e})"))
+    };
+    coming.get_or_init(read).clone()
 }
 
-/// The glyph's pixels as white RGBA with the font's coverage as alpha.
-pub(crate) fn rasterize(g: &Glyph) -> Option<(u32, u32, Vec<u8>)> {
-    let font = load(&g.font).ok()?;
-    let (m, cover) = font.rasterize(g.ch, g.px as f32);
-    let rgba = cover.iter().flat_map(|a| [255, 255, 255, *a]).collect();
-    (m.width > 0 && m.height > 0).then_some((m.width as u32, m.height as u32, rgba))
+/// A rasterized glyph.
+pub(crate) struct Bitmap {
+    pub w: u32,
+    pub h: u32,
+    /// White, with the font's coverage as alpha.
+    pub rgba: Vec<u8>,
+    /// Its left and bottom ends from where the glyph stands.
+    pub from: [i32; 2],
+}
+
+/// `None` for a glyph without pixels.
+pub(crate) fn rasterize(font: &fontdue::Font, ch: char, px: u32) -> Option<Bitmap> {
+    let (m, cover) = font.rasterize(ch, px as f32);
+    (m.width > 0 && m.height > 0).then(|| Bitmap {
+        w: m.width as u32,
+        h: m.height as u32,
+        rgba: cover.iter().flat_map(|a| [255, 255, 255, *a]).collect(),
+        from: [m.xmin, m.ymin],
+    })
 }
 
 /// How wide and high [`text_sprites`] draws `text`, in world units.
@@ -166,6 +167,7 @@ pub fn text_sprites(
     let most = block.wide(&rows);
     let middles = font::middles(rows.len(), center[1], line * unit);
     let mut out = Vec::new();
+    let path: Arc<Path> = font_path.into();
     for (row, y) in rows.iter().zip(middles) {
         let left = block.left(center[0], most, row.wide);
         // The line box, ascent above the baseline and descent below, centers on the middle.
@@ -189,13 +191,13 @@ pub fn text_sprites(
             }
             let m = font.metrics(c, px as f32);
             if m.width > 0 && m.height > 0 {
-                let g = Glyph {
-                    font: font_path.to_path_buf(),
-                    ch: c,
-                    px,
-                };
-                let i = glyphs.iter().position(|k| *k == g).unwrap_or_else(|| {
-                    glyphs.push(g);
+                let same = |k: &Glyph| k.ch == c && k.px == px && k.font == path;
+                let i = glyphs.iter().position(same).unwrap_or_else(|| {
+                    glyphs.push(Glyph {
+                        font: path.clone(),
+                        ch: c,
+                        px,
+                    });
                     glyphs.len() - 1
                 });
                 let x = left + (pen + m.xmin as f32) * unit;

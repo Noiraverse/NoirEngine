@@ -590,7 +590,8 @@ fn attach(window: Arc<Window>, vsync: bool) -> Result<Gfx, String> {
             (Duration::from_secs_f64(1.0 / hz), Instant::now())
         });
         surface.configure(&gpu.device, &config);
-        let renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
+        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, config.format);
+        renderer.hurry();
         Ok(Gfx {
             window,
             surface,

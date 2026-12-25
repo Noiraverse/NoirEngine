@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.331
+
+- Text in a TrueType or OpenType font no longer holds up the game when it grows, shrinks or the camera zooms. Every new size made new pictures of all its letters, and when they ran out of room, everything went to the graphics card again. On our test computer, the slowest frame of a zoom took 133 ms and now takes 0.7. While letters change their size, a window draws them from a few larger pictures, a little softer. They are sharp again within half a second of keeping a size. Screenshots and runs without a window are as sharp as before in every frame.
+- An image that shows for the first time goes into the room that is left, instead of sending all images to the graphics card again.
+
 ## v0.0.330
 
 - The tests on GitHub no longer crash on Linux. Debug builds give names to what they put on the graphics card, and Ubuntu's Vulkan loader 1.4.341 can crash while a name is given and another test closes its device. Release builds give no names.

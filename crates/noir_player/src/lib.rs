@@ -623,7 +623,8 @@ async fn open(window: Arc<Window>) -> Result<Gfx, String> {
         config.view_formats.push(srgb);
     }
     surface.configure(&gpu.device, &config);
-    let renderer = Renderer::new(&gpu.device, &gpu.queue, srgb);
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, srgb);
+    renderer.hurry();
     Ok(Gfx {
         window,
         surface,
