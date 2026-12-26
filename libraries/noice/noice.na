@@ -956,6 +956,17 @@ fn box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
   push(ui.boxes, h)
   push(ui.colors, color)
 
+# For thousands of boxes, a program can write into `ui.packed` itself. This makes room there for `most` of them and gives back where the
+# first one begins, or -1 when they have to go through `box`, one by one. Each takes 32 bytes: 0 as an int32, its color as one, then
+# left, top, width and height as numbers, and 8 bytes that nothing reads. `end_boxes` gets the place behind the last one.
+fn start_boxes(ui: Ui, most: int) -> int
+  if not ui.packs or length(ui.clip) > 0 or ui.mirror > 0.0
+    return -1
+  return room_for_records(ui, most, 0)
+
+fn end_boxes(ui: Ui, at: int)
+  ui.packed_end = at
+
 # Up to `end_clip`, everything outside of this is cut off, and the mouse doesn't find widgets there. One can be inside of
 # another. Pictures are not cut off.
 fn start_clip(ui: Ui, left: number, top: number, w: number, h: number)

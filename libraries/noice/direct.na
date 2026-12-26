@@ -427,8 +427,8 @@ fn start_card(d: Direct, handle: int) -> bool
 # rules as in onto.na.
 const long_frame = 3000
 # Shorter ones count too when there are so many that drawing takes a tenth of all the time. The card needs about 0.3 ms for a frame
-# with a lot in it, so below `some_frame` nothing would be won.
-const some_frame = 700
+# with a lot in it, so below `some_frame` little would be won.
+const some_frame = 450
 const busy_period = 250000
 # In the first second of a window it's shorter, so that a game is on the card before anybody plays. It still needs `first_frames` of onto.na.
 const first_period = 80000

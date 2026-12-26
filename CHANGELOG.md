@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.367
+
+- Drawing thousands of sprites that are plain boxes takes the processor about 30% less time.
+- `noir` contains Noice 0.1.29.
+
 ## v0.0.366
 
 - `noir` contains Noice 0.1.27, which draws the frames of widgets in one step on the graphics card. All sample pictures stay the same.

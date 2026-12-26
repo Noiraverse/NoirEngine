@@ -1014,6 +1014,8 @@ fn draw_only_boxes(w: World, looks: Looks, ui: noice.Ui, texts: [int])
   let scale = looks.scale
   let right = looks.screen_w
   let bottom = looks.screen_h
+  let to = noice.start_boxes(ui, length(ids))
+  let whole = to >= 0
   for row in 0..length(ids)
     if bit_and(ids[row], 4294967295) == 0
       continue
@@ -1032,7 +1034,19 @@ fn draw_only_boxes(w: World, looks: Looks, ui: noice.Ui, texts: [int])
     let color = colors[at]
     if bit_and(color, 255) == 0 or x + reach < 0.0 or y + reach < 0.0 or x - reach > right or y - reach > bottom
       continue
-    noice.box(ui, x - wide / 2.0, y - high / 2.0, wide, high, ink_of(color))
+    if whole
+      # `noice.start_boxes` says what comes where.
+      put_int32(ui.packed, to, 0)
+      put_int32(ui.packed, to + 4, ink_of(color))
+      put_number(ui.packed, to + 8, x - wide / 2.0)
+      put_number(ui.packed, to + 12, y - high / 2.0)
+      put_number(ui.packed, to + 16, wide)
+      put_number(ui.packed, to + 20, high)
+      to += 32
+    else
+      noice.box(ui, x - wide / 2.0, y - high / 2.0, wide, high, ink_of(color))
+  if whole
+    noice.end_boxes(ui, to)
 
 # Everything with a sprite, a line or a ring that has a place in the world. `places` gets the place of each thing on this page.
 fn draw_in_order(w: World, looks: Looks, ui: noice.Ui, menu: [Menu], places: [int], texts: [int])
