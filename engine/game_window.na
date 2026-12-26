@@ -232,6 +232,14 @@ fn opened_window(looks: Looks, setup: WindowSetup, flags: int) -> noice.Window
   window.smooth = false
   return window
 
+# Whether the processor would take longer to draw what is there in the first frame than the graphics card does.
+fn draws_a_lot(w: World) -> bool
+  let count = 0
+  for row in 0..count_slots(w)
+    if w.has[2][row]
+      count += 1
+  return count >= 150
+
 # Whether the window should cover the whole screen. Without a `Screen`, the main scene says it once.
 fn wants_full(w: World, looks: Looks, setup: WindowSetup) -> bool
   if looks.screen >= 0
@@ -326,6 +334,7 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
   let saves = 0
   let begin = clock()
   let played = 0
+  let drawn = false
   let ended = false
   if length(p.input) > 0 and p.input[0].frames == 0
     ended = true
@@ -414,6 +423,10 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
     draw_world(w, looks, ui, window, now.back, g.engine[0].menu, g.engine[0].emitters)
     draw_fades(w, looks, ui)
     noice.finish(ui)
+    # The rules have put their things in by now.
+    if not drawn and draws_a_lot(w)
+      noice.start_with_card(window)
+    drawn = true
     noice.clear(window, now.back)
     noice.draw_boxes(window, ui)
     for i in 0..length(p.shots)

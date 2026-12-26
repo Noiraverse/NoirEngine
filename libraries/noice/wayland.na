@@ -4,6 +4,8 @@
 # Each thing that both sides know has a number, and a message is that number, what to do and some more numbers. What happens becomes
 # the same events as on Windows, in direct.na, so nothing else has to know which system it is.
 # Each window has a connection of its own.
+use arrows
+use bar
 use direct
 use dots
 use fingers
@@ -68,6 +70,7 @@ record Wayland
   fractions=0
   decorations=0
   shapes=0
+  parts_of_window=0
   screens:[Screen]
   # The window: its surface, its roles, and how large it is before the scale counts, in 120ths.
   surface=0
@@ -89,12 +92,31 @@ record Wayland
   fixed=false
   large=false
   full=false
-  own_edges=true
+  active=false
+  # The program draws the title and the edges, in bar.na, because the desktop doesn't.
+  own_edges=false
+  bar:Bar
+  title=""
+  can_size=true
+  # The color behind everything in the window.
+  back=0
+  # The smallest and the largest size, or 0.
+  least_w=0
+  least_h=0
+  most_w=0
+  most_h=0
   sheets:[Surface]
   shown=false
+  shown_w=0
+  shown_h=0
   # The mouse, and the numbers of its last events, which the desktop wants back.
   pointer=0
   shape=0
+  shape_now=0
+  # The surface of the arrow, when the program has to draw it.
+  arrow=0
+  arrow_port=0
+  arrows:[Surface]
   pointer_serial=0
   x=0.0
   y=0.0
@@ -324,20 +346,32 @@ fn hear(window: Window, d: Direct, y: Wayland, id: int, what: int, at: int, size
         y.fixed = false
         y.large = false
         y.full = false
+        y.active = false
         for i in 0..half_at(y.heard, at + 8) // 4
           let state = get_int32(y.heard, at + 12 + i * 4)
           y.large = y.large or state == 1
           y.full = y.full or state == 2
+          y.active = y.active or state == 4
           # Beside another window, on one of the four sides.
           y.fixed = y.fixed or state == 1 or state == 2 or state >= 5 and state <= 8
       else if what == 1
         note(d, close_event)
     Thing.edges
-      y.own_edges = get_int32(y.heard, at) != 2
+      let own = get_int32(y.heard, at) != 2 and y.parts_of_window != 0
+      if own != y.own_edges
+        y.own_edges = own
+        limit_size(y)
     Thing.picture
       for i, image in y.sheets
         if image.id == id
           image.free = true
+      for image in y.arrows
+        if image.id == id
+          image.free = true
+      if y.bar
+        for image in y.bar.sheets
+          if image.id == id
+            image.free = true
     Thing.output
       for screen in y.screens
         if screen.id == id
@@ -373,13 +407,16 @@ fn know_part(y: Wayland, name: int, kind: text, version: int)
   else if kind == "wl_output"
     let id = take_part(y, name, kind, min(version, 2), Thing.output)
     push(y.screens, Screen(id=id, name=name))
+  else if kind == "wl_subcompositor"
+    y.parts_of_window = take_part(y, name, kind, 1, Thing.other)
   else if kind == "wp_viewporter"
     y.viewporter = take_part(y, name, kind, 1, Thing.other)
   else if kind == "wp_fractional_scale_manager_v1"
     y.fractions = take_part(y, name, kind, 1, Thing.other)
-  else if kind == "zxdg_decoration_manager_v1"
+  else if kind == "zxdg_decoration_manager_v1" and environment("NOICE_BAR") != "own"
+    # Tests want the title bar of Noice on a desktop that has one too.
     y.decorations = take_part(y, name, kind, 1, Thing.other)
-  else if kind == "wp_cursor_shape_manager_v1"
+  else if kind == "wp_cursor_shape_manager_v1" and environment("NOICE_BAR") != "own"
     y.shapes = take_part(y, name, kind, 1, Thing.other)
 
 fn take_part(y: Wayland, name: int, kind: text, version: int, what: Thing) -> int
@@ -442,6 +479,7 @@ fn open_wayland(title: text, w: int, h: int, flags: int, take d: Direct) -> Wind
   y.asked_w = w * size
   y.asked_h = h * size
   if not y.hidden
+    y.can_size = d.resizes
     if not d.resizes
       hold_size(y, y.asked_w, y.asked_h)
       hold_most(y, y.asked_w, y.asked_h)
@@ -492,6 +530,8 @@ fn is_surface_made(window: Window, d: Direct, y: Wayland, title: text) -> bool
     say(y, y.decorations, 1, [edges, y.toplevel])
     # 2 asks the desktop for the title and the edges.
     say(y, edges, 1, [2])
+  else
+    y.own_edges = y.parts_of_window != 0
   return true
 
 # The desktop finds the icon and the settings of a program by this name.
@@ -500,6 +540,8 @@ fn name_of_program() -> text
   return parts[length(parts) - 1]
 
 fn title_wayland(y: Wayland, title: text)
+  y.title = copy(title)
+  renew_bar(y)
   if y.toplevel != 0
     say_with(y, y.toplevel, 2, [], replace(title, from_bytes([0]), ""), [])
 
@@ -546,6 +588,8 @@ fn take_size(d: Direct, y: Wayland, serial: int)
   let was = [d.w, d.h]
   let w = y.next_w
   let h = y.next_h
+  if h > 0
+    h = max(h - bar_now(y), 1)
   if w <= 0
     w = pick_int(y.asked_w > 0, y.asked_w, y.w)
   if h <= 0
@@ -557,15 +601,28 @@ fn take_size(d: Direct, y: Wayland, serial: int)
   resize_wayland(d, y, w, h)
   if y.shown and d.w == was[0] and d.h == was[1]
     # Nothing new has to be drawn, and the desktop still waits for a word.
+    dress_window(y)
     say(y, y.surface, 6, [])
 
 fn hold_size(y: Wayland, w: int, h: int)
-  if y.toplevel != 0
-    say(y, y.toplevel, 8, [w, h])
+  y.least_w = w
+  y.least_h = h
+  limit_size(y)
 
 fn hold_most(y: Wayland, w: int, h: int)
-  if y.toplevel != 0
-    say(y, y.toplevel, 7, [w, h])
+  y.most_w = w
+  y.most_h = h
+  limit_size(y)
+
+# The desktop counts the title bar too.
+fn limit_size(y: Wayland)
+  if y.toplevel == 0
+    return
+  let bar = pick_int(y.own_edges, bar_height, 0)
+  if y.least_h > 0
+    say(y, y.toplevel, 8, [y.least_w, y.least_h + bar])
+  if y.most_h > 0
+    say(y, y.toplevel, 7, [y.most_w, y.most_h + bar])
 
 # As `fit_direct`: how many dots a point of the program gets, and how many points there are.
 fn fit_wayland(window: Window, d: Direct, w: int, h: int)
@@ -650,9 +707,13 @@ fn show_wayland(window: Window, d: Direct, glass: Glass)
     say(y, y.viewport, 2, [y.w, y.h])
   else if y.scale % 120 == 0
     say(y, y.surface, 8, [y.scale // 120])
+  y.back = max(glass.back, 0) % 16777216
+  dress_window(y)
   say(y, y.surface, 6, [])
   send_said(y, -1)
   y.shown = true
+  y.shown_w = y.w
+  y.shown_h = y.h
   d.parts = []
 
 # A picture that the desktop doesn't read now, or -1.
@@ -677,30 +738,50 @@ fn free_sheet(window: Window, d: Direct, y: Wayland, w: int, h: int) -> int
       if image.free and image.w == w and image.h == h
         return k
     return -1
+  # 1 is blue, green, red and a byte that means nothing.
+  let made = new_sheet(y, w, h, 1)
+  if made
+    push(y.sheets, made)
+    return length(y.sheets) - 1
+  return -1
+
+# Memory for a picture that the desktop reads too. With 0 as `kind`, its colors have an alpha.
+fn new_sheet(y: Wayland, w: int, h: int, kind: int) -> Surface?
   let size = w * h * 4
   let file = c_new_file("noice", 1)
   if file < 0
-    return -1
+    return none
   let place = -1
   if c_set_size(file, size) == 0
     # 3 is to read and write, and 1 to share it.
     place = c_map(0, size, 3, 1, file, 0)
   if place == -1
     c_close(file)
-    return -1
+    return none
   let pool = new_thing(y, Thing.other)
   say(y, y.shared, 0, [pool, size])
   send_said(y, file)
   c_close(file)
   let id = new_thing(y, Thing.picture)
-  # 1 is blue, green, red and a byte that means nothing.
-  say(y, pool, 0, [id, 0, w, h, w * 4, 1])
+  say(y, pool, 0, [id, 0, w, h, w * 4, kind])
   say(y, pool, 1, [])
-  push(y.sheets, Surface(id=id, w=w, h=h, place=place, size=size, stale=[0, 0, w, h]))
-  return length(y.sheets) - 1
+  return Surface(id=id, w=w, h=h, place=place, size=size, stale=[0, 0, w, h])
 
 fn drop_sheet(y: Wayland, i: int)
   let image = remove(y.sheets, i)
+  drop_picture(y, image)
+
+# Drops those that the desktop doesn't read any more.
+fn drop_free(y: Wayland, sheets: [Surface])
+  let i = 0
+  while i < length(sheets)
+    if sheets[i].free
+      let old = remove(sheets, i)
+      drop_picture(y, old)
+    else
+      i += 1
+
+fn drop_picture(y: Wayland, image: Surface)
   say(y, image.id, 0, [])
   y.things[image.id] = Thing.nothing
   c_unmap(image.place, image.size)
@@ -715,6 +796,10 @@ fn rate_wayland(window: Window) -> int
 fn close_wayland(y: Wayland)
   if y.socket < 0
     return
+  close_bar(y)
+  while length(y.arrows) > 0
+    let old = remove(y.arrows, 0)
+    drop_picture(y, old)
   while length(y.sheets) > 0
     drop_sheet(y, 0)
   # The desktop takes the window away when the connection ends.
@@ -825,13 +910,21 @@ fn hear_mouse(window: Window, d: Direct, y: Wayland, what: int, at: int)
     y.y = heard_place(y, at + from + 4)
     if what == 0
       y.pointer_serial = half_at(y.heard, at)
-      d.inside = true
-      point_wayland(y, d.pointer)
+      y.shape_now = 0
+      if not is_beside(y, half_at(y.heard, at + 4))
+        d.inside = true
+        point_wayland(y, d.pointer)
+    if is_on_bar(y)
+      move_on_bar(y)
+      return
     let e = add_event(d, mouse_moved)
     put_int32(e, 24, d.buttons)
     put_mouse(window, d, y, e, 28)
     later(d, e, "")
   else if what == 1
+    if is_on_bar(y)
+      leave_bar(y)
+      return
     d.inside = false
     d.buttons = 0
     note(d, mouse_left)
@@ -840,7 +933,14 @@ fn hear_mouse(window: Window, d: Direct, y: Wayland, what: int, at: int)
     let button = get_int32(y.heard, at + 8) - 272
     if button < 0 or button > 4
       return
-    click_wayland(window, d, y, [1, 3, 2, 4, 5][button], get_int32(y.heard, at + 12) == 1)
+    let which = [1, 3, 2, 4, 5][button]
+    let down = get_int32(y.heard, at + 12) == 1
+    if is_on_bar(y)
+      press_on_bar(d, y, which, half_at(y.heard, at), down)
+    else
+      click_wayland(window, d, y, which, down)
+  else if is_on_bar(y)
+    return
   else if what == 4
     let far = heard_place(y, at + 8) / 15.0
     if not y.steps
@@ -898,13 +998,23 @@ fn click_wayland(window: Window, d: Direct, y: Wayland, button: int, down: bool)
 
 # `pointer` has the numbers of Windows, from `set_direct_pointer`.
 fn point_wayland(y: Wayland, pointer: int)
-  if y.shape == 0 or y.pointer_serial == 0
+  if is_on_bar(y)
     return
   let which = 1
   for i, each in [32513, 32514, 32515, 32644, 32645, 32646, 32648, 32649]
     if each == pointer
       which = [9, 6, 8, 26, 27, 13, 15, 4][i]
-  say(y, y.shape, 1, [y.pointer_serial, which])
+  show_shape(y, which)
+
+# `which` has the numbers of the desktop. They count until the mouse comes in again.
+fn show_shape(y: Wayland, which: int)
+  if y.pointer == 0 or y.pointer_serial == 0 or y.shape_now == which
+    return
+  y.shape_now = which
+  if y.shape == 0
+    show_own_arrow(y, which)
+  else
+    say(y, y.shape, 1, [y.pointer_serial, which])
 
 # The keyboard.
 

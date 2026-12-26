@@ -1,0 +1,130 @@
+# The arrow of the mouse on Linux, for desktops that don't draw it by its name, such as GNOME before version 48. It comes from the
+# pointers that are installed, and Noice draws one of its own when there are none.
+use bar
+use font
+use noice
+use paths
+use tools
+use vulkan
+use wayland
+
+# One picture from a file of pointers: its size, the dot that points, and where its dots begin in the file.
+record Arrow w=0 h=0 left=0 top=0 at=0 size=0
+
+# The names of a pointer in those files, newer and older, by the numbers of the desktop.
+fn arrow_names(which: int) -> [text]
+  let names = {4: "pointer hand2", 6: "wait watch", 8: "crosshair cross", 9: "text xterm", 13: "move fleur", 15: "not-allowed crossed_circle", 18: "e-resize right_side", 19: "n-resize top_side", 20: "ne-resize top_right_corner", 21: "nw-resize top_left_corner", 22: "s-resize bottom_side", 23: "se-resize bottom_right_corner", 24: "sw-resize bottom_left_corner", 25: "w-resize left_side", 26: "ew-resize sb_h_double_arrow", 27: "ns-resize sb_v_double_arrow"}
+  return split(get(names, which, "default left_ptr") + " default left_ptr", " ")
+
+fn arrow_file(which: int) -> text
+  let folders = ["/usr/share/icons/"]
+  let home = environment("HOME")
+  if home != ""
+    push(folders, home + "/.local/share/icons/")
+    push(folders, home + "/.icons/")
+  for name in arrow_names(which)
+    for theme in [environment("XCURSOR_THEME"), "default", "Adwaita", "breeze_cursors", "DMZ-White", "Yaru"]
+      if theme == "" or find(theme, "/") >= 0
+        continue
+      for folder in folders
+        let file = folder + theme + "/cursors/" + name
+        if exists(file)
+          return file
+  return ""
+
+# The numbers in these files have their lowest byte first.
+fn low_long(data: text, at: int) -> int
+  if at < 0 or at + 4 > length(data)
+    return 0
+  return data[at] + data[at + 1] * 256 + data[at + 2] * 65536 + data[at + 3] * 16777216
+
+# The picture whose size is nearest to this one.
+fn arrow_in(data: text, wanted: int) -> Arrow
+  let out = Arrow()
+  if not starts_with(data, "Xcur")
+    return out
+  for i in 0..min(low_long(data, 12), 1000)
+    let entry = low_long(data, 4) + i * 12
+    let size = low_long(data, entry + 4)
+    let at = low_long(data, entry + 8)
+    # This number stands for a picture. Of one that moves, only the first is used.
+    if low_long(data, entry) != 4294770690 or out.size != 0 and abs(size - wanted) >= abs(out.size - wanted)
+      continue
+    let w = low_long(data, at + 16)
+    let h = low_long(data, at + 20)
+    if w < 1 or h < 1 or w > 512 or h > 512 or at + 36 + w * h * 4 > length(data)
+      continue
+    out.size = max(size, 1)
+    out.w = w
+    out.h = h
+    out.left = low_long(data, at + 24)
+    out.top = low_long(data, at + 28)
+    out.at = at + 36
+  return out
+
+# As `show_shape`, for a desktop that has no names for them.
+fn show_own_arrow(y: Wayland, which: int)
+  if y.arrow == 0
+    y.arrow = new_thing(y, Thing.other)
+    say(y, y.compositor, 0, [y.arrow])
+    if y.viewporter != 0
+      y.arrow_port = new_thing(y, Thing.other)
+      say(y, y.viewporter, 1, [y.arrow_port, y.arrow])
+  drop_free(y, y.arrows)
+  let units = int(environment("XCURSOR_SIZE")) else 24
+  units = clamp(units, 8, 256)
+  let wanted = units
+  if y.arrow_port != 0
+    wanted = scaled_dots(y, units)
+  let file = arrow_file(which)
+  let data = ""
+  if file != ""
+    data = read_file(file) else ""
+  let from = arrow_in(data, wanted)
+  let dots = bytes(max(from.w * from.h * 4, 4))
+  if from.size > 0
+    for i in 0..from.w * from.h
+      put_int32(dots, i * 4, low_long(data, from.at + i * 4))
+  else
+    from.w = wanted
+    from.h = wanted
+    from.size = wanted
+    dots = plain_arrow(wanted)
+  let made = new_sheet(y, from.w, from.h, 0)
+  if made
+    vk_copy_in(made.place, dots, from.w * from.h * 4)
+    let much = 1.0
+    if y.arrow_port != 0
+      much = number(units) / number(from.size)
+      say(y, y.arrow_port, 2, [max(int(number(from.w) * much + 0.5), 1), max(int(number(from.h) * much + 0.5), 1)])
+    say(y, y.pointer, 0, [y.pointer_serial, y.arrow, int(number(from.left) * much), int(number(from.top) * much)])
+    say(y, y.arrow, 1, [made.id, 0, 0])
+    say(y, y.arrow, 9, [0, 0, from.w, from.h])
+    say(y, y.arrow, 6, [])
+    made.free = false
+    push(y.arrows, made)
+
+# White with a dark edge. The tip is at the top left.
+fn plain_arrow(size: int) -> bytes
+  let out = bytes(size * size * 4)
+  let scale = number(size) / 24.0
+  let shape = bytes(size * size * 4)
+  let outer: [number] = []
+  let inner: [number] = []
+  add_ring_of(outer, [0.0, 0.0, 0.0, 18.0, 4.3, 14.2, 7.2, 20.4, 10.0, 19.1, 7.2, 13.0, 13.0, 13.0], scale)
+  add_ring_of(inner, [1.2, 2.9, 1.2, 15.3, 4.7, 12.2, 7.8, 18.8, 8.4, 18.5, 5.4, 11.8, 10.1, 11.8], scale)
+  fill_shape(shape, size, size, outer, 0, 0, 4278190080, true, false)
+  fill_shape(shape, size, size, inner, 0, 0, 4294967295, false, false)
+  for i in 0..size * size
+    # The color has the alpha in it, as the desktop wants it.
+    let a = get_byte(shape, i * 4 + 3)
+    for k in 0..3
+      put_byte(out, i * 4 + k, get_byte(shape, i * 4 + k) * a // 255)
+    put_byte(out, i * 4 + 3, a)
+  return out
+
+fn add_ring_of(lines: [number], at: [number], scale: number)
+  let count = length(at) // 2
+  for i in 0..count
+    let k = (i + 1) % count
+    push_all(lines, [at[i * 2] * scale, at[i * 2 + 1] * scale, at[k * 2] * scale, at[k * 2 + 1] * scale])

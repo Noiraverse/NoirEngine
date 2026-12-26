@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.365
+
+- A game that has 150 sprites or more in its first frame is drawn by the graphics card from that frame on. Before, the processor drew it for the first part of a second, with longer frames, and then the game stood still for a moment while the card started. The window of such a game opens about 0.2 seconds later. Smaller games start as before.
+- `noir` contains Noice 0.1.19.
+
 ## v0.0.364
 
 - `noir run --headless` and `noir test` start a game sooner after a change on Windows. Windows holds back every program that is new on the disk for about a third of a second. The game is a library now, and `noir` plays it itself.

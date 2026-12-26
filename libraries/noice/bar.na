@@ -1,0 +1,432 @@
+# The title bar of a window on Linux, and the edges to pull it by, for desktops that leave both to the program, as GNOME does. They
+# are surfaces of their own around the one of the program, so nothing in it moves, and the frames of the program don't draw them.
+use direct
+use font
+use noice
+use signs
+use tools
+use vulkan
+use wayland
+use window
+
+# In the units of the desktop. 36 is a whole number of dots with every usual scale.
+const bar_height = 36
+const button_wide = 44
+const grab_wide = 10
+
+# Which surface the mouse is on.
+enum Around inside bar edges
+
+# One surface beside that of the program, with its role and what stretches it.
+record Side surface=0 role=0 viewport=0
+
+record Bar
+  made=false
+  # What is above the window, and what is below it.
+  top:Side
+  # What can be pulled, which nobody sees, and a line around the window.
+  grab:Side
+  rim:Side
+  sheets:[Surface]
+  # What the bar shows now, so that it is only drawn when that changed. The same for what is around the window.
+  shows=""
+  around=""
+  font:Font
+  no_font=false
+  spot=Around.inside
+  # The button below the mouse and the one that is held, from the right: 1 closes, 2 makes the window large, 3 makes it small.
+  over=0
+  held=0
+  # Where the bar was pressed, until the mouse moves far enough to take the window along.
+  serial=0
+  from_x=0.0
+  from_y=0.0
+  clicked_at=0
+  clicked_x=0.0
+
+# How high the bar is now, for the sizes that the desktop counts.
+fn bar_now(y: Wayland) -> int
+  if not y.own_edges or y.full
+    return 0
+  return bar_height
+
+fn new_side(y: Wayland, under: bool) -> Side
+  let out = Side(surface=new_thing(y, Thing.surface), role=new_thing(y, Thing.other))
+  # A surface that says nothing, because only the one of the program has a scale to tell.
+  y.things[out.surface] = Thing.other
+  say(y, y.compositor, 0, [out.surface])
+  say(y, y.parts_of_window, 1, [out.role, out.surface, y.surface])
+  if under
+    say(y, out.role, 3, [y.surface])
+  if y.viewporter != 0
+    out.viewport = new_thing(y, Thing.other)
+    say(y, y.viewporter, 1, [out.viewport, out.surface])
+  return out
+
+# Puts all of it around a window of the size that it has now. The next commit of the window shows it.
+fn dress_window(y: Wayland)
+  if not y.own_edges
+    return
+  if not y.bar
+    y.bar = Bar()
+  let high = bar_now(y)
+  say(y, y.role, 3, [0, -high, y.w, y.h + high])
+  if y.bar
+    let bar = y.bar
+    if not bar.made
+      bar.made = true
+      bar.top = new_side(y, false)
+      if y.viewport != 0
+        # The later one is above the earlier one, and both are below the window.
+        bar.rim = new_side(y, true)
+        bar.grab = new_side(y, true)
+    draw_bar(y, bar)
+
+# When only the bar changed. While the window waits for a frame of another size, that frame brings the bar along.
+fn renew_bar(y: Wayland)
+  if y.own_edges and y.shown and y.shown_w == y.w and y.shown_h == y.h
+    dress_window(y)
+    say(y, y.surface, 6, [])
+
+fn draw_bar(y: Wayland, bar: Bar)
+  let shows = f"{y.w} {y.h} {y.scale} {y.back} {y.full} {y.large} {y.active} {bar.over} {bar.held} {y.title}"
+  if shows == bar.shows
+    return
+  bar.shows = shows
+  drop_free(y, bar.sheets)
+  let high = bar_now(y)
+  let dark = is_dark_color(y.back)
+  let ink = pick_int(dark, 16777215, 0)
+  let rim = -16777216 + mixed_plain(y.back, ink, 60)
+  let around = f"{y.w} {y.h} {y.full} {y.large} {rim}"
+  if around != bar.around
+    bar.around = around
+    # A surface without a picture isn't there.
+    stretch_side(y, bar, bar.rim, not y.large and not y.full, 1, high, rim)
+    stretch_side(y, bar, bar.grab, y.can_size and not y.large and not y.full, grab_wide, high, 0)
+  if bar.top
+    let top = bar.top
+    if high == 0
+      say(y, top.surface, 1, [0, 0, 0])
+      say(y, top.surface, 6, [])
+      return
+    let w = scaled_dots(y, y.w)
+    let h = scaled_dots(y, high)
+    let made = new_sheet(y, w, h, 1)
+    if made
+      let dots = bar_dots(y, bar, w, h, ink)
+      vk_copy_in(made.place, dots, w * h * 4)
+      say(y, top.role, 1, [0, -high])
+      say(y, top.surface, 1, [made.id, 0, 0])
+      say(y, top.surface, 9, [0, 0, w, h])
+      if top.viewport != 0
+        say(y, top.viewport, 2, [y.w, high])
+      else if y.scale % 120 == 0
+        say(y, top.surface, 8, [y.scale // 120])
+      say(y, top.surface, 6, [])
+      made.free = false
+      push(bar.sheets, made)
+
+# One dot of a color, made as large as the window with its bar and so much more on each side.
+fn stretch_side(y: Wayland, bar: Bar, side: Side?, seen: bool, more: int, high: int, color: int)
+  if not side
+    return
+  if not seen
+    say(y, side.surface, 1, [0, 0, 0])
+    say(y, side.surface, 6, [])
+    return
+  let made = new_sheet(y, 1, 1, 0)
+  if made
+    let dot = bytes(4)
+    put_int32(dot, 0, color)
+    vk_copy_in(made.place, dot, 4)
+    say(y, side.role, 1, [-more, -high - more])
+    say(y, side.surface, 1, [made.id, 0, 0])
+    say(y, side.surface, 9, [0, 0, 1, 1])
+    say(y, side.viewport, 2, [y.w + more * 2, y.h + high + more * 2])
+    say(y, side.surface, 6, [])
+    made.free = false
+    push(bar.sheets, made)
+
+fn is_dark_color(color: int) -> bool
+  return color // 65536 % 256 * 3 + color // 256 % 256 * 6 + color % 256 < 1280
+
+# So many hundredths of the way from one color to the other.
+fn mixed_plain(a: int, b: int, much: int) -> int
+  let out = 0
+  for place in [65536, 256, 1]
+    let from = a // place % 256
+    out += (from + (b // place % 256 - from) * much // 100) * place
+  return out
+
+# How many buttons there are, and which of them is at this place, or 0.
+fn count_buttons(y: Wayland) -> int
+  return pick_int(y.can_size, 3, 2)
+
+fn button_at(y: Wayland, x: number) -> int
+  let which = (y.w - 1 - int(floor(x))) // button_wide + 1
+  if x >= number(y.w) or which < 1 or which > count_buttons(y)
+    return 0
+  if which == 2 and not y.can_size
+    return 3
+  return which
+
+# The bar with its title and its buttons, blue first.
+fn bar_dots(y: Wayland, bar: Bar, w: int, h: int, ink: int) -> bytes
+  let out = bytes(w * h * 4)
+  for i in 0..w * h
+    put_int32(out, i * 4, y.back)
+  let scale = number(y.scale) / 120.0
+  let quiet = ink
+  if not y.active
+    quiet = mixed_plain(y.back, ink, 55)
+  for place in 0..count_buttons(y)
+    let which = place + 1
+    if which == 2 and not y.can_size
+      which = 3
+    let right = w - scaled_dots(y, place * button_wide)
+    let left = max(w - scaled_dots(y, (place + 1) * button_wide), 0)
+    let color = quiet
+    if bar.over == which
+      color = ink
+      let under = mixed_plain(y.back, ink, pick_int(bar.held == which, 20, 10))
+      if which == 1
+        under = pick_int(bar.held == 1, 9445398, 12856092)
+        color = 16777215
+      for row in 0..h
+        for dot in left..right
+          put_int32(out, (row * w + dot) * 4, under)
+    draw_button(out, w, h, which, number(left + right) / 2.0, scale, color, y.large)
+  draw_title(y, bar, out, w, h, w - scaled_dots(y, count_buttons(y) * button_wide), scale, quiet)
+  return out
+
+# The sign on a button, of lines that are one unit thick.
+fn draw_button(out: bytes, w: int, h: int, which: int, x: number, scale: number, color: int, large: bool)
+  let lines: [number] = []
+  let y = number(h) / 2.0
+  let half = 5.0 * scale
+  # Straight lines begin at a whole dot, so that they are sharp.
+  let thick = max(floor(scale + 0.5), 1.0)
+  let left = floor(x - half + 0.5)
+  let top = floor(y - half + 0.5)
+  let long = floor(half * 2.0 + 0.5)
+  if which == 1
+    let slim = 0.55 * scale
+    add_corners(lines, [left, top + slim, left + slim, top, left + long, top + long - slim, left + long - slim, top + long])
+    add_corners(lines, [left + long - slim, top, left + long, top + slim, left + slim, top + long, left, top + long - slim])
+  else if which == 3
+    add_frame(lines, left, floor(y), long, thick, thick)
+  else if large
+    let back = floor(2.0 * scale + 0.5)
+    add_frame(lines, left, top + back, long - back, long - back, thick)
+    # Of the window behind it, only two sides are seen.
+    add_frame(lines, left + back, top, long - back, thick, thick)
+    add_frame(lines, left + long - thick, top + thick, thick, long - back - thick, thick)
+  else
+    add_frame(lines, left, top, long, long, thick)
+  paint_lines(out, w, h, lines, color)
+
+# Four corners, one after the other.
+fn add_corners(lines: [number], at: [number])
+  for i in 0..4
+    let k = (i + 1) % 4
+    push_all(lines, [at[i * 2], at[i * 2 + 1], at[k * 2], at[k * 2 + 1]])
+
+# A box, with a hole in it when there is room for one.
+fn add_frame(lines: [number], x: number, y: number, w: number, h: number, thick: number)
+  add_corners(lines, [x, y, x + w, y, x + w, y + h, x, y + h])
+  if w > thick * 2.0 and h > thick * 2.0
+    let right = x + w - thick
+    let bottom = y + h - thick
+    # The other way around.
+    add_corners(lines, [x + thick, y + thick, x + thick, bottom, right, bottom, right, y + thick])
+
+# shortcut: the letters stand one after the other, without kerning, and a title in Arabic or Hebrew isn't turned around.
+fn draw_title(y: Wayland, bar: Bar, out: bytes, w: int, h: int, room: int, scale: number, color: int)
+  if not bar.font and not bar.no_font
+    bar.no_font = true
+    let file = system_font()
+    if file != ""
+      let made = font_in(file, 0) else problem
+        return
+      bar.font = made
+  if not bar.font
+    return
+  let font = bar.font
+  let codes = codes_of(y.title)
+  let size = 13.0 * scale
+  let wide = 0.0
+  let limit = number(room) - 24.0 * scale
+  let owners: [int] = []
+  let which: [int] = []
+  let steps: [number] = []
+  for code in codes
+    let owner = -1
+    let shape = outline_of(font, code)
+    if shape == 0 and code > 32
+      for file in fonts_for(font, code, false)
+        let k = other_font(font, file)
+        if k >= 0 and outline_of(font.others[k], code) != 0
+          owner = k
+          shape = outline_of(font.others[k], code)
+          break
+    let step = 0.0
+    if owner < 0
+      step = number(width_in(font, shape)) * size / number(font.em)
+    else
+      step = number(width_in(font.others[owner], shape)) * size / number(font.others[owner].em)
+    if wide + step > limit
+      break
+    wide += step
+    push(owners, owner)
+    push(which, shape)
+    push(steps, step)
+  # In the middle of the window, or as near to it as the buttons let it be.
+  let x = floor(max(min((number(w) - wide) / 2.0, number(room) - 12.0 * scale - wide), 12.0 * scale))
+  let base = floor(number(h) / 2.0 + size * 0.36 + 0.5)
+  let lines: [number] = []
+  for i, shape in which
+    if owners[i] < 0
+      add_title_letter(font, shape, x, base, size, lines)
+    else
+      add_title_letter(font.others[owners[i]], shape, x, base, size, lines)
+    x += steps[i]
+  paint_lines(out, w, h, lines, color)
+  close_fonts(font)
+
+fn add_title_letter(font: Font, shape: int, x: number, y: number, size: number, lines: [number])
+  let scale = size / number(font.em)
+  add_outline(font, shape, [scale, 0.0, 0.0, -scale, x, y], lines, 0)
+
+# One shape in one color over what is there.
+fn paint_lines(out: bytes, w: int, h: int, lines: [number], color: int)
+  if length(lines) == 0
+    return
+  # Drawn in white first, so that the last byte says how much of each dot is covered.
+  let shape = bytes(w * h * 4)
+  fill_shape(shape, w, h, lines, 0, 0, 4294967295, true, false)
+  for i in 0..w * h
+    let much = get_byte(shape, i * 4 + 3)
+    if much > 0
+      put_int32(out, i * 4, mixed_plain(get_int32(out, i * 4), color, (much * 100 + 127) // 255))
+
+# The mouse on the bar and the edges.
+
+# Which surface this is. True when it isn't the one of the program.
+fn is_beside(y: Wayland, surface: int) -> bool
+  if y.bar
+    let bar = y.bar
+    bar.spot = Around.inside
+    if bar.top
+      if bar.top.surface == surface
+        bar.spot = Around.bar
+    if bar.grab
+      if bar.grab.surface == surface
+        bar.spot = Around.edges
+    return bar.spot != Around.inside
+  return false
+
+fn is_on_bar(y: Wayland) -> bool
+  if y.bar
+    return y.bar.spot != Around.inside
+  return false
+
+fn leave_bar(y: Wayland)
+  if y.bar
+    y.bar.spot = Around.inside
+    y.bar.over = 0
+    y.bar.held = 0
+    y.bar.serial = 0
+  renew_bar(y)
+
+fn move_on_bar(y: Wayland)
+  if not y.bar
+    return
+  let bar = y.bar
+  if bar.spot == Around.edges
+    # From the numbers of `edge_at` to those of the arrows.
+    show_shape(y, [1, 19, 22, 1, 25, 21, 24, 1, 18, 20, 23][edge_at(y)])
+    return
+  show_shape(y, 1)
+  let over = button_at(y, y.x)
+  if bar.serial != 0 and abs(y.x - bar.from_x) + abs(y.y - bar.from_y) > 4.0
+    # The desktop takes the window along from here on, and it says that the mouse left.
+    say(y, y.toplevel, 5, [y.seat, bar.serial])
+    bar.serial = 0
+  if over != bar.over
+    bar.over = over
+    renew_bar(y)
+
+# 1 is the top, 2 the bottom, 4 the left and 8 the right, and a corner is the sum of two.
+fn edge_at(y: Wayland) -> int
+  let w = number(y.w + grab_wide * 2)
+  let h = number(y.h + bar_now(y) + grab_wide * 2)
+  let corner = number(grab_wide * 2)
+  let out = 0
+  if y.x < number(grab_wide) or y.x < corner and (y.y < number(grab_wide) or y.y >= h - number(grab_wide))
+    out = 4
+  else if y.x >= w - number(grab_wide) or y.x >= w - corner and (y.y < number(grab_wide) or y.y >= h - number(grab_wide))
+    out = 8
+  if y.y < number(grab_wide) or y.y < corner and out != 0
+    out += 1
+  else if y.y >= h - number(grab_wide) or y.y >= h - corner and out != 0
+    out += 2
+  return out
+
+# `button` has the numbers of the program: 1 is the left one, and 3 the right one.
+fn press_on_bar(d: Direct, y: Wayland, button: int, serial: int, down: bool)
+  if not y.bar
+    return
+  let bar = y.bar
+  if bar.spot == Around.edges
+    if down and button == 1 and edge_at(y) != 0
+      say(y, y.toplevel, 6, [y.seat, serial, edge_at(y)])
+    return
+  if button == 3 and down
+    # The menu of the desktop, with its place in the units of the window.
+    say(y, y.toplevel, 4, [y.seat, serial, int(y.x), int(y.y) - bar_now(y)])
+    return
+  if button != 1
+    return
+  let over = button_at(y, y.x)
+  if down
+    if over > 0
+      bar.held = over
+      renew_bar(y)
+      return
+    if y.can_size and clock() - bar.clicked_at < 400000 and abs(y.x - bar.clicked_x) < 5.0
+      bar.clicked_at = 0
+      turn_large(y)
+      return
+    bar.clicked_at = clock()
+    bar.clicked_x = y.x
+    bar.serial = serial
+    bar.from_x = y.x
+    bar.from_y = y.y
+    return
+  let held = bar.held
+  bar.held = 0
+  bar.serial = 0
+  if held == 0
+    return
+  renew_bar(y)
+  if held != over
+    return
+  if held == 1
+    note(d, close_event)
+  else if held == 2
+    turn_large(y)
+  else
+    say(y, y.toplevel, 13, [])
+
+fn turn_large(y: Wayland)
+  say(y, y.toplevel, pick_int(y.large, 10, 9), [])
+
+fn close_bar(y: Wayland)
+  if y.bar
+    let bar = y.bar
+    while length(bar.sheets) > 0
+      let old = remove(bar.sheets, 0)
+      drop_picture(y, old)
+    if bar.font
+      close_fonts(bar.font)

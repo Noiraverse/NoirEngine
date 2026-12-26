@@ -2609,6 +2609,11 @@ const unseen = 8
 fn follow_screen(window: Window, on: bool)
   set_pace(window, on)
 
+# The graphics card draws the window from the first frame on, if it can. A window finds out by itself that there is much to draw, but
+# a program that knows it from the start can say so before that frame. The card takes a part of a second to start.
+fn start_with_card(window: Window)
+  window.full_frames = many_frames
+
 # Makes the inside of the window exactly this large, in dots of the screen.
 fn resize_window(window: Window, w: int, h: int)
   if window.handle != 0
