@@ -1,0 +1,5 @@
+# Cameras that go around things and walk, among everything else that 3D has.
+on tick
+  ball.Transform.x += 0.02
+  if frame() == 30
+    camera.Orbit.distance = 9

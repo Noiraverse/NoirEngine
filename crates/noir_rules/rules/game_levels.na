@@ -164,6 +164,14 @@ fn begin_levels(w: World, g: Game)
       c.now[row] = scene_file(w.level)
   unpack_all(w, g)
 
+# Whether this frame ended with a new level.
+fn has_begun(w: World, g: Game) -> bool
+  let c = level_columns(g)
+  for row in 0..length(w.ids)
+    if w.has[c.levels][row] and c.began[row]
+      return true
+  return false
+
 # At the end of a frame: goes to the level that a rule asked for.
 fn end_levels(w: World, g: Game)
   let c = level_columns(g)

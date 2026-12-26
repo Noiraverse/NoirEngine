@@ -118,12 +118,17 @@ fn build(game: ReadGame, a: Asked)
     write_file(folder + "/game_window.na", embed("game_window.na"))
     write_file(folder + "/game_letters.na", embed("game_letters.na"))
     write_file(folder + "/game_lights.na", embed("game_lights.na"))
+    write_file(folder + "/game_space.na", embed("game_space.na"))
+    write_spaces(folder)
     write_file(folder + "/lights-vs.spv", embed("lights-vs.spv"))
     write_file(folder + "/lights-ps.spv", embed("lights-ps.spv"))
     write_file(folder + "/game_setup.na", setup_source(game))
     push(files, "game_window.na")
     push(files, "game_letters.na")
     push(files, "game_lights.na")
+    push(files, "game_space.na")
+    for name in ["shape", "lit", "far", "whole", "sky", "bright", "blur_x", "blur_y", "shown"]
+      push(files, "space-" + name + ".spv")
     push(files, "lights-vs.spv")
     push(files, "lights-ps.spv")
     push(files, "game_setup.na")
@@ -142,6 +147,18 @@ fn build(game: ReadGame, a: Asked)
   for name in files
     delete_file(folder + "/" + name)
   exit(code)
+
+# The shaders of `game_space.na`.
+fn write_spaces(folder: text)
+  write_file(folder + "/space-shape.spv", embed("space-shape.spv"))
+  write_file(folder + "/space-lit.spv", embed("space-lit.spv"))
+  write_file(folder + "/space-far.spv", embed("space-far.spv"))
+  write_file(folder + "/space-whole.spv", embed("space-whole.spv"))
+  write_file(folder + "/space-sky.spv", embed("space-sky.spv"))
+  write_file(folder + "/space-bright.spv", embed("space-bright.spv"))
+  write_file(folder + "/space-blur_x.spv", embed("space-blur_x.spv"))
+  write_file(folder + "/space-blur_y.spv", embed("space-blur_y.spv"))
+  write_file(folder + "/space-shown.spv", embed("space-shown.spv"))
 
 # Puts Noice where a program looks for its libraries, and gives back the names of the files.
 fn copied_library(from: text, folder: text) -> [text]

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.347
+
+- Games without the Rust engine can have 3D now: `Transform`, `Scale`, `Camera3d`, `Mesh` with cubes, planes and balls, `Lod`, `Sun`, `Light`, `Sky` and `Post`. The sun and the lamps cast shadows there too. `Orbit` and `FirstPerson` move the camera with keys, but not yet with the mouse.
+- The first picture of `examples/scene3d` differs from the Rust engine's by more than 3 of 255 in 4 of its 230,400 dots. The new test game `orbits` has the same states in both.
+- Such a game doesn't build yet when a `Mesh`, `Lod` or `Sky` has a `file`. It also doesn't have 3D physics or `Walker`.
+
 ## v0.0.346
 
 - In games without the Rust engine, bodies sleep once everything that they lean on has been slow for a second and lies on something fixed. They wake up when something new touches them, or when what they lie on moves, changes or goes away. 1,000 boxes that fall on a pile and stay there take about 1.3 s for 1,800 frames, instead of 4.1 s. The Rust engine takes 0.4 s.

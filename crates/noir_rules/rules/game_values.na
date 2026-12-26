@@ -31,6 +31,12 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "must be above 0, got `" + text(n) + "`."
   if part == "Collider" and (field == "restitution" or field == "friction") and not (n >= 0.0)
     return near + "must be 0 or more, got `" + text(n) + "`."
+  if part == "Sun" and field == "intensity" and n < 0.0
+    return near + "must be 0 or more, got `" + text(n) + "`."
+  if part == "Light" and field == "kind" and word != "point" and word != "spot"
+    return near + "must be point or spot, got `" + word + "`."
+  if (part == "Mesh" or part == "Lod" or part == "Sky") and field == "file" and word != ""
+    return "without the Rust engine, " + near + "doesn't work yet, got `" + word + "`."
   return ""
 
 fn has_limits(part: text, field: text) -> bool
@@ -40,8 +46,12 @@ fn has_limits(part: text, field: text) -> bool
     return field == "seconds"
   if part == "Tween"
     return field == "seconds" or field == "grow" or field == "fade" or field == "ease"
-  if part == "Body" or part == "Joint"
+  if part == "Body" or part == "Joint" or part == "Light"
     return field == "kind"
+  if part == "Mesh" or part == "Lod" or part == "Sky"
+    return field == "file"
+  if part == "Sun"
+    return field == "intensity"
   if part == "Collider"
     return field != "sensor"
   return part == "Paragraph" and field == "align"

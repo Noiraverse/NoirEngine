@@ -1,0 +1,724 @@
+# 3D scenes for the window of a game: shapes, the sun, lamps, shadows, the sky and glow. They are drawn into a picture on the
+# graphics card, and `game_window.na` puts sprites, texts and menus on top of it. Shaders are in space.hlsl.
+#
+# A matrix is a list of 16 numbers, column by column. The camera looks along -z of its own space, and depth goes from 0 to 1.
+use noice
+
+const most_space_lamps = 8
+const most_lamp_views = 16
+# How many dots wide the picture is that says what the sun sees, for each of its three views, and what a lamp sees.
+const sun_dots = 2048
+const lamp_dots = 1024
+const bytes_of_solid = 52
+const bytes_of_space = 2128
+
+# What can be seen. `shape` is 0 for a cube, 1 for a plane and 2 for a ball. The turns are in radians.
+record Solid shape=0 x=0.0 y=0.0 z=0.0 w=1.0 h=1.0 d=1.0 yaw=0.0 pitch=0.0 roll=0.0 color=0 metal=0.0 rough=1.0 lit=true thing=0
+
+# `angle` is that of a spot in degrees, or 0 for a lamp that shines everywhere. `first` is its first view, or -1 without shadows.
+record SpaceLamp x=0.0 y=0.0 z=0.0 color=0 strong=1.0 far=10.0 angle=0.0 yaw=0.0 pitch=0.0 shadows=false thing=0 first=-1 dot=0.0
+
+# Where something is seen from, and the six planes around what can be seen, with four numbers for each. `own` is the thing that has the
+# lamp, which throws no shadow there. `dots` says for the sun how many of them are in 1 meter.
+record SpaceView matrix:[number] planes:[number] own=0 dots=0.0
+
+# Copies of one shape, one after the other in the list of all. A mirrored one shows its sides the other way round.
+record SolidRun shape=0 mirrored=false first=0 count=0
+
+# Where a shape begins in the order of the corners, how many it has there, and how far it gets from its middle.
+record ShapePlace first=0 count=0 radius=0.0
+
+record Space
+  # The scene of this frame.
+  solids:[Solid]
+  lamps:[SpaceLamp]
+  eye:[number]
+  aim:[number]
+  # How much the camera sees from top to bottom in degrees, how near and how far, and how much more a window shows that is higher than the game.
+  angle=60.0
+  near=0.1
+  far=1000.0
+  taller=1.0
+  sun:[number]
+  sun_color=16777215
+  sun_strong=1.0
+  ambient=0.3
+  sun_shadows=true
+  # Three colors, or none without a sky.
+  sky:[int]
+  # How bright, how much glow, and from where on. Empty without any of that.
+  post:[number]
+  # What is on the graphics card.
+  samples=0
+  stages:{text: noice.Stage}
+  plates:{text: noice.Plate}
+  blocks:{text: noice.Block}
+  inputs:{text: noice.Inputs}
+  shapes:[ShapePlace]
+  dots:bytes
+  count=0
+  # The light of the sky, and for which colors it was worked out.
+  around:[number]
+  around_of:[int]
+  failed=false
+
+fn begin_space(s: Space)
+  s.solids = []
+  s.lamps = []
+  s.eye = [0.0, 5.0, 10.0]
+  s.aim = [0.0, 0.0, 0.0]
+  s.sun = [-0.4, -1.0, -0.6]
+  s.sun_color = 16777215
+  s.sun_strong = 1.0
+  s.ambient = 0.3
+  s.sun_shadows = true
+  s.sky = []
+  s.post = []
+
+# Numbers.
+
+fn dot_of(a: [number], b: [number]) -> number
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+fn cross_of(a: [number], b: [number]) -> [number]
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+fn less_by(a: [number], b: [number]) -> [number]
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+# The same way with a length of 1, or `otherwise` for one without a length.
+fn way_along(a: [number], otherwise: [number]) -> [number]
+  let long = sqrt(dot_of(a, a))
+  if not (long > 0.0)
+    return copy(otherwise)
+  return [a[0] / long, a[1] / long, a[2] / long]
+
+# First `b` and then `a`.
+fn both(a: [number], b: [number]) -> [number]
+  let out: [number] = []
+  for column in 0..4
+    for row in 0..4
+      let sum = 0.0
+      for k in 0..4
+        sum += a[k * 4 + row] * b[column * 4 + k]
+      push(out, sum)
+  return out
+
+fn looking(from: [number], way: [number], up: [number]) -> [number]
+  let side = way_along(cross_of(way, up), [1.0, 0.0, 0.0])
+  let top = cross_of(side, way)
+  return [side[0], top[0], -way[0], 0.0, side[1], top[1], -way[1], 0.0, side[2], top[2], -way[2], 0.0, -dot_of(from, side), -dot_of(from, top), dot_of(from, way), 1.0]
+
+# `half` is half of the angle from top to bottom in radians, and `wide` how much wider than high it is.
+fn seen_far(half: number, wide: number, near: number, far: number) -> [number]
+  let h = cos(half) / sin(half)
+  let r = far / (near - far)
+  return [h / wide, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, 0.0, 0.0, r, -1.0, 0.0, 0.0, r * near, 0.0]
+
+# What `seen_far` and `looking` did, the other way round.
+fn from_seen(lens: [number], look: [number]) -> [number]
+  let back = [1.0 / lens[0], 0.0, 0.0, 0.0, 0.0, 1.0 / lens[5], 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / lens[14], 0.0, 0.0, -1.0, lens[10] / lens[14]]
+  let home: [number] = []
+  for column in 0..3
+    for row in 0..3
+      push(home, look[row * 4 + column])
+    push(home, 0.0)
+  for row in 0..3
+    push(home, -(look[12] * look[row * 4] + look[13] * look[row * 4 + 1] + look[14] * look[row * 4 + 2]))
+  push(home, 1.0)
+  return both(home, back)
+
+# The planes around what a matrix shows. A place is on the inner side where its distance is above 0.
+fn planes_around(m: [number]) -> [number]
+  let out: [number] = []
+  for plane in [[3, 0, 1], [3, 0, -1], [3, 1, 1], [3, 1, -1], [2, 0, 0], [3, 2, -1]]
+    let four: [number] = []
+    for k in 0..4
+      push(four, m[k * 4 + plane[0]] + m[k * 4 + plane[1]] * number(plane[2]))
+    let long = sqrt(dot_of(four, four))
+    for n in four
+      push(out, n / long)
+  return out
+
+fn is_around(planes: [number], solid: Solid, radius: number) -> bool
+  for i in 0..6
+    if planes[i * 4] * solid.x + planes[i * 4 + 1] * solid.y + planes[i * 4 + 2] * solid.z + planes[i * 4 + 3] < -radius
+      return false
+  return true
+
+# A color byte as light. That is ((c + 0.055) / 1.055) to the power of 2.4, for all but the darkest.
+fn light_of_byte(byte: int) -> number
+  let c = number(byte) / 255.0
+  if c <= 0.04045
+    return c / 12.92
+  let x = (c + 0.055) / 1.055
+  # The power of 0.4 is the fifth root of the square.
+  let root = 1.0
+  for i in 0..30
+    let four = root * root * root * root
+    root = (4.0 * root + x * x / four) / 5.0
+  return x * x * root
+
+# `color` has red, green and blue in 24 bits.
+fn light_of(color: int) -> [number]
+  return [light_of_byte(bit_and(shift_right(color, 16), 255)), light_of_byte(bit_and(shift_right(color, 8), 255)), light_of_byte(bit_and(color, 255))]
+
+# What the light of the sky gives something white, for each way that it can look: nine numbers of a spherical harmonic for each color, as
+# Ramamoorthi and Hanrahan wrote in 2001.
+fn light_around(sky: [int]) -> [number]
+  let top = light_of(sky[0])
+  let horizon = light_of(sky[1])
+  let ground = light_of(sky[2])
+  let out = filled(36, 0.0)
+  for r in 0..32
+    let theta = (number(r) + 0.5) / 32.0 * 3.1415927
+    let y = cos(theta)
+    let flat = sin(theta)
+    let weight = flat * (3.1415927 / 32.0) * (2.0 * 3.1415927 / 64.0)
+    let part = sqrt(abs(y))
+    let light: [number] = []
+    for k in 0..3
+      let to = ground[k]
+      if y >= 0.0
+        to = top[k]
+      push(light, (horizon[k] + (to - horizon[k]) * part) * weight)
+    for c in 0..64
+      let phi = (number(c) + 0.5) / 64.0 * 2.0 * 3.1415927
+      let x = flat * sin(phi)
+      let z = -flat * cos(phi)
+      let shares = [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3.0 * z * z - 1.0), 1.092548 * x * z, 0.546274 * (x * x - y * y)]
+      for i, share in shares
+        for k in 0..3
+          out[i * 4 + k] += light[k] * share
+  for i in 0..9
+    let less = 0.25
+    if i == 0
+      less = 1.0
+    else if i < 4
+      less = 2.0 / 3.0
+    for k in 0..3
+      out[i * 4 + k] *= less
+  return out
+
+# Shapes.
+
+# Gives the corners of all shapes, with six numbers for each, and their order. Each is 1 from side to side.
+fn make_shapes(s: Space, order: [int]) -> [number]
+  let out: [number] = []
+  s.shapes = []
+  # For each side of the cube: where it looks, and the two ways along it.
+  let sides = [[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0], [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]]
+  push(sides, [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0], [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+  push(sides, [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0.0, 0.0, -1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+  for i, side in sides
+    add_side(out, order, side, 0.5)
+  push(s.shapes, ShapePlace(first=0, count=36, radius=0.8660254))
+  add_side(out, order, sides[2], 0.0)
+  push(s.shapes, ShapePlace(first=36, count=6, radius=0.70710677))
+  # Balls that are small on the screen need fewer sides.
+  for rings in [32, 16, 8, 4]
+    let around = rings * 2
+    let base = length(out) // 6
+    let first = length(order)
+    # Seen from the side, the last one is nearly an octagon, which is smaller than its circle.
+    let radius = 0.5
+    if rings == 4
+      radius = 0.527
+    for r in 0..rings + 1
+      let phi = 3.1415927 * number(r) / number(rings)
+      for c in 0..around + 1
+        let theta = 2.0 * 3.1415927 * number(c) / number(around)
+        let n = [sin(phi) * cos(theta), cos(phi), -sin(phi) * sin(theta)]
+        push(out, n[0] * radius, n[1] * radius, n[2] * radius, n[0], n[1], n[2])
+    for r in 0..rings
+      for c in 0..around
+        let a = base + r * (around + 1) + c
+        let b = a + around + 1
+        if r > 0
+          push(order, a, b, a + 1)
+        if r + 1 < rings
+          push(order, a + 1, b, b + 1)
+    push(s.shapes, ShapePlace(first=first, count=length(order) - first, radius=0.5))
+  return out
+
+fn add_side(out: [number], order: [int], side: [number], away: number)
+  let base = length(out) // 6
+  for corner in 0..4
+    let a = -0.5
+    let b = -0.5
+    if corner == 1 or corner == 2
+      a = 0.5
+    if corner > 1
+      b = 0.5
+    for k in 0..3
+      push(out, side[k] * away + side[3 + k] * a + side[6 + k] * b)
+    push(out, side[0], side[1], side[2])
+  for k in [0, 1, 2, 0, 2, 3]
+    push(order, base + k)
+
+fn longest(solid: Solid) -> number
+  return max(max(abs(solid.w), abs(solid.h)), abs(solid.d))
+
+# Which ball stands in for one with a radius of so many dots.
+fn ball_for(dots: number) -> int
+  if dots < 1.5
+    return 5
+  if dots < 3.0
+    return 4
+  if dots < 12.0
+    return 3
+  return 2
+
+# The things of a frame.
+
+fn add_solid_bytes(s: Space, solid: Solid)
+  let at = s.count * bytes_of_solid
+  if length(s.dots) < at + bytes_of_solid
+    let more = bytes(max(at * 2, 256 * bytes_of_solid))
+    put_bytes(more, 0, s.dots)
+    s.dots = more
+  for i, n in [solid.x, solid.y, solid.z, solid.w, solid.h, solid.d, solid.yaw, solid.pitch, solid.roll]
+    put_number(s.dots, at + i * 4, n)
+  for i in 0..4
+    put_byte(s.dots, at + 36 + i, bit_and(shift_right(solid.color, 24 - i * 8), 255))
+  put_number(s.dots, at + 40, solid.metal)
+  put_number(s.dots, at + 44, solid.rough)
+  if solid.lit
+    put_number(s.dots, at + 48, 1.0)
+  else
+    put_number(s.dots, at + 48, 0.0)
+  s.count += 1
+
+fn is_mirrored(solid: Solid) -> bool
+  return solid.w * solid.h * solid.d < 0.0
+
+# Puts these into the list, those with the same shape after each other. `shapes` says for each which one it has here.
+fn add_runs(s: Space, which: [int], shapes: [int]) -> [SolidRun]
+  let out: [SolidRun] = []
+  for shape in 0..length(s.shapes)
+    for side in 0..2
+      let run = SolidRun(shape=shape, mirrored=side == 1, first=s.count)
+      for k, i in which
+        if shapes[k] == shape and is_mirrored(s.solids[i]) == run.mirrored
+          add_solid_bytes(s, s.solids[i])
+          run.count += 1
+      if run.count > 0
+        push(out, run)
+  return out
+
+# Draws all of it and gives back its number for `noice.picture`. 0 is a card that can't. `wide` and `high` are in dots.
+fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -> int
+  let samples = 1
+  if length(s.post) > 0
+    samples = 4
+  if s.failed or not has_all(s, window, samples, wide, high)
+    return 0
+  let half = s.angle * 0.0087266463
+  half = atan2(sin(half) * s.taller, cos(half))
+  let ahead = way_along(less_by(s.aim, s.eye), [0.0, 0.0, -1.0])
+  let up = [0.0, 1.0, 0.0]
+  # Straight down or up, the top of the picture is where a camera has it that was tilted there.
+  if hypot(ahead[0], ahead[2]) < 0.00001
+    up = [0.0, 0.0, side_sign(ahead[1])]
+  let look = looking(s.eye, ahead, up)
+  let wider = number(wide) / number(high)
+  let lens = seen_far(half, wider, s.near, s.far)
+  let camera = both(lens, look)
+  let planes = planes_around(camera)
+  let values = bytes(bytes_of_space)
+  put_all(values, 0, camera)
+  put_all(values, 64, from_seen(lens, look))
+  let shine = way_along(s.sun, [0.0, -1.0, 0.0])
+  put_all(values, 128, [-shine[0], -shine[1], -shine[2], s.ambient])
+  let light = light_of(s.sun_color)
+  put_all(values, 144, [light[0] * s.sun_strong, light[1] * s.sun_strong, light[2] * s.sun_strong, 0.0])
+  let lamps = min(length(s.lamps), most_space_lamps)
+  put_all(values, 160, [s.eye[0], s.eye[1], s.eye[2], number(lamps)])
+  if length(s.sky) > 0
+    for i in 0..3
+      put_all(values, 208 + i * 16, light_of(s.sky[i]))
+    put_number(values, 220, 1.0)
+    if not is_same_sky(s.sky, s.around_of)
+      s.around = light_around(s.sky)
+      s.around_of = copy(s.sky)
+    put_all(values, 256, s.around)
+  s.count = 0
+  # From where the shadows of the sun and the lamps are seen.
+  let views: [SpaceView] = []
+  let suns = 0
+  if s.sun_shadows and s.sun_strong > 0.0
+    suns = 3
+    add_sun_views(s, views, values, shine, look, half, wider)
+  add_lamp_views(s, views, planes)
+  for i in 0..suns
+    put_all(values, 400 + i * 64, views[i].matrix)
+  for i in suns..length(views)
+    put_all(values, 1104 + (i - suns) * 64, views[i].matrix)
+  for i in 0..lamps
+    put_lamp(values, 592 + i * 64, s.lamps[i])
+  # What the camera sees: the solid things in any order, and then those that one can look through, from the back to the front.
+  let near_zoom = cos(half) / sin(half) * number(high) / 2.0
+  let all: [int] = []
+  let shapes: [int] = []
+  let glass: [int] = []
+  let glass_far: [number] = []
+  for i, solid in s.solids
+    let radius = s.shapes[solid.shape].radius * longest(solid)
+    if not is_around(planes, solid, radius)
+      continue
+    if bit_and(solid.color, 255) < 255
+      let off = less_by([solid.x, solid.y, solid.z], s.eye)
+      let far = dot_of(off, off)
+      let at = length(glass)
+      while at > 0 and glass_far[at - 1] < far
+        at -= 1
+      insert(glass, at, i)
+      insert(glass_far, at, far)
+      continue
+    push(all, i)
+    push(shapes, shape_seen(solid, less_by([solid.x, solid.y, solid.z], s.eye), ahead, near_zoom))
+  let solid_runs = add_runs(s, all, shapes)
+  let glass_runs: [SolidRun] = []
+  for i in glass
+    let solid = s.solids[i]
+    push(glass_runs, SolidRun(shape=solid.shape, mirrored=is_mirrored(solid), first=s.count, count=1))
+    add_solid_bytes(s, solid)
+  let shadow_runs: [[SolidRun]] = []
+  for v, view in views
+    let which: [int] = []
+    let kinds: [int] = []
+    for i, solid in s.solids
+      let radius = s.shapes[solid.shape].radius * longest(solid)
+      if view.own != 0 and solid.thing == view.own or not is_around(view.planes, solid, radius)
+        continue
+      push(which, i)
+      if solid.shape == 2 and v < suns
+        push(kinds, ball_for(radius * view.dots))
+      else
+        push(kinds, solid.shape)
+    push(shadow_runs, add_runs(s, which, kinds))
+  if s.blocks["things"].size < length(s.dots)
+    noice.free_block(window, s.blocks["things"])
+    s.blocks["things"] = noice.new_block(window, length(s.dots))
+  if s.count > 0
+    noice.fill_block(window, s.blocks["things"], s.dots)
+  noice.fill_block(window, s.blocks["values"], values)
+  let none_there = noice.Plate()
+  for v, view in views
+    let name = f"view {v}"
+    let matrix = bytes(64)
+    put_all(matrix, 0, view.matrix)
+    noice.fill_block(window, s.blocks[name], matrix)
+    if v < suns
+      noice.start_plates(window, none_there, none_there, s.plates["sun"], v, [0.0, 0.0, 0.0, 0.0])
+    else
+      noice.start_plates(window, none_there, none_there, s.plates["lamps"], v - suns, [0.0, 0.0, 0.0, 0.0])
+    noice.use_inputs(window, 0, s.inputs[name])
+    use_shapes(s, window)
+    draw_runs(s, window, "far", "far", shadow_runs[v])
+    noice.finish_plates(window)
+  let color = light_of(back)
+  push(color, 1.0)
+  let first = "scene"
+  let even = none_there
+  if samples > 1
+    first = "fine"
+    even = s.plates["scene"]
+  noice.start_plates(window, s.plates[first], even, s.plates["depth"], 0, color)
+  noice.use_inputs(window, 0, s.inputs["scene"])
+  if length(s.sky) > 0
+    noice.draw_stage(window, s.stages["sky"], 3, 0, 1, 0)
+  use_shapes(s, window)
+  draw_runs(s, window, "solid", "solid mirrored", solid_runs)
+  draw_runs(s, window, "glass", "glass mirrored", glass_runs)
+  noice.finish_plates(window)
+  let after = bytes(16)
+  if length(s.post) > 0
+    put_all(after, 0, [s.post[0], s.post[1], s.post[2], 1.0])
+  noice.fill_block(window, s.blocks["after"], after)
+  if length(s.post) > 0
+    draw_whole(s, window, "bright", "scene alone", "glow")
+    for round in 0..2
+      draw_whole(s, window, "blur_x", "glow", "half")
+      draw_whole(s, window, "blur_y", "half", "glow")
+  draw_whole(s, window, "shown", "scene", "screen")
+  return s.plates["screen"].picture
+
+fn side_sign(n: number) -> number
+  if n < 0.0
+    return -1.0
+  return 1.0
+
+fn put_all(out: bytes, at: int, all: [number])
+  for i, n in all
+    put_number(out, at + i * 4, n)
+
+fn is_same_sky(a: [int], b: [int]) -> bool
+  if length(a) != length(b)
+    return false
+  for i, color in a
+    if color != b[i]
+      return false
+  return true
+
+# Which shape stands in for this one, by how large it is on the screen. A stretched ball counts as its longest side.
+fn shape_seen(solid: Solid, off: [number], ahead: [number], zoom: number) -> int
+  if solid.shape != 2
+    return solid.shape
+  let radius = 0.5 * longest(solid)
+  let far = dot_of(off, ahead)
+  if far <= radius
+    return 2
+  return ball_for(radius * zoom / (far - radius))
+
+# Three views of the sun: a sharp one for what is near, and larger ones for what is farther away. Each has all places in it that are so
+# far from the camera.
+fn add_sun_views(s: Space, views: [SpaceView], values: bytes, shine: [number], look: [number], half: number, wider: number)
+  let reach = min(s.far, 100.0)
+  let ends = [reach * 0.1, reach * 0.3, reach]
+  let high = sin(half) / cos(half)
+  let up = [0.0, 1.0, 0.0]
+  if abs(shine[1]) > 0.99
+    up = [0.0, 0.0, 1.0]
+  for i, end in ends
+    put_number(values, 176 + i * 4, end)
+    # The middle of the eight corners is straight ahead of the camera, and the farthest of them says how much there is to see.
+    let middle = (s.near + end) / 2.0
+    let side = end * high * sqrt(1.0 + wider * wider)
+    let near_side = s.near * high * sqrt(1.0 + wider * wider)
+    let radius = max(hypot(side, end - middle), hypot(near_side, middle - s.near))
+    # Rounded up, so that its dots hold still while the camera turns.
+    radius = -floor(-radius * 16.0) / 16.0
+    let dot = 2.0 * radius / number(sun_dots)
+    put_number(values, 192 + i * 4, dot)
+    # What is between the sun and these places throws shadows too.
+    let away = radius + 100.0
+    let from: [number] = []
+    for k in 0..3
+      push(from, s.eye[k] - look[k * 4 + 2] * middle - shine[k] * away)
+    let sun_look = looking(from, shine, up)
+    let deep = away + radius
+    let box = [1.0 / radius, 0.0, 0.0, 0.0, 0.0, 1.0 / radius, 0.0, 0.0, 0.0, 0.0, -1.0 / deep, 0.0, 0.0, 0.0, 0.0, 1.0]
+    let matrix = both(box, sun_look)
+    # In whole dots, so that the edges of shadows don't flicker when the camera moves.
+    let dots = number(sun_dots) / 2.0
+    for k in 12..14
+      matrix[k] = round(matrix[k] * dots) / dots
+    let around = planes_around(matrix)
+    push(views, SpaceView(matrix=matrix, planes=around, dots=1.0 / dot))
+  put_number(values, 188, 1.0)
+
+fn way_of_lamp(lamp: SpaceLamp) -> [number]
+  return [-sin(lamp.yaw) * cos(lamp.pitch), sin(lamp.pitch), -cos(lamp.yaw) * cos(lamp.pitch)]
+
+# Shadows for the lamps that want some, those near the camera first, until there are no more views. One that lights nothing on the screen
+# needs none.
+fn add_lamp_views(s: Space, views: [SpaceView], planes: [number])
+  let list: [int] = []
+  let ways: [number] = []
+  for i in 0..min(length(s.lamps), most_space_lamps)
+    let lamp = s.lamps[i]
+    if not lamp.shadows or not is_around(planes, Solid(x=lamp.x, y=lamp.y, z=lamp.z), lamp.far)
+      continue
+    let off = less_by([lamp.x, lamp.y, lamp.z], s.eye)
+    let far = dot_of(off, off)
+    let at = length(list)
+    while at > 0 and ways[at - 1] > far
+      at -= 1
+    insert(list, at, i)
+    insert(ways, at, far)
+  let used = 0
+  for i in list
+    let lamp = s.lamps[i]
+    let sides = [way_of_lamp(lamp)]
+    # A little wider than the light, because the edge of a shadow is soft.
+    let angle = clamp(lamp.angle * 2.0 + 1.0, 1.0, 170.0)
+    if lamp.angle == 0.0
+      sides = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]]
+      angle = 90.5
+    if used + length(sides) > most_lamp_views
+      continue
+    let half = angle * 0.0087266463
+    let lens = seen_far(half, 1.0, max(lamp.far * 0.005, 0.01), max(lamp.far, 0.02))
+    lamp.first = used
+    lamp.dot = 2.0 * sin(half) / cos(half) / number(lamp_dots)
+    used += length(sides)
+    for side in sides
+      let up = [0.0, 1.0, 0.0]
+      if abs(side[1]) > 0.99
+        up = [0.0, 0.0, 1.0]
+      let matrix = both(lens, looking([lamp.x, lamp.y, lamp.z], side, up))
+      let around = planes_around(matrix)
+      push(views, SpaceView(matrix=matrix, planes=around, own=lamp.thing))
+
+fn put_lamp(out: bytes, at: int, lamp: SpaceLamp)
+  let light = light_of(lamp.color)
+  let outer = -2.0
+  let inner = 0.0
+  if lamp.angle != 0.0
+    # It gets weaker over the last fifth of the angle.
+    outer = cos(lamp.angle * 0.017453293)
+    inner = cos(lamp.angle * 0.8 * 0.017453293)
+  let way = way_of_lamp(lamp)
+  put_all(out, at, [lamp.x, lamp.y, lamp.z, lamp.far, light[0] * lamp.strong, light[1] * lamp.strong, light[2] * lamp.strong, outer])
+  put_all(out, at + 32, [way[0], way[1], way[2], inner, number(lamp.first), lamp.dot, 0.0, 0.0])
+
+fn use_shapes(s: Space, window: noice.Window)
+  noice.use_corners(window, 0, s.blocks["corners"])
+  noice.use_corners(window, 1, s.blocks["things"])
+  noice.use_order(window, s.blocks["order"])
+
+fn draw_runs(s: Space, window: noice.Window, stage: text, mirrored: text, runs: [SolidRun])
+  for run in runs
+    let name = stage
+    if run.mirrored
+      name = mirrored
+    let shape = s.shapes[run.shape]
+    noice.draw_ordered(window, s.stages[name], shape.count, shape.first, run.count, run.first)
+
+# Makes the picture `to` out of the picture `from`.
+fn draw_whole(s: Space, window: noice.Window, stage: text, from: text, to: text)
+  noice.start_plates(window, s.plates[to], noice.Plate(), noice.Plate(), 0, [0.0, 0.0, 0.0, 1.0])
+  noice.use_inputs(window, 0, s.inputs["from " + from])
+  noice.draw_stage(window, s.stages[stage], 3, 0, 1, 0)
+  noice.finish_plates(window)
+
+# What is on the graphics card.
+
+fn plan_of_solids(samples: int, cull: int, mixes: bool) -> noice.StagePlan
+  let plan = noice.StagePlan(corners=embed("space-shape.spv"), corners_begin="shape", dots=embed("space-lit.spv"), dots_begin="lit", reads=["values picture picture reader"], onto="bright", samples=samples, deep=true, hides=not mixes, mixes=mixes, cull=cull)
+  add_lists(plan)
+  return plan
+
+fn add_lists(plan: noice.StagePlan)
+  push(plan.lists, noice.CornerList(size=24, fields=[noice.Field(form="3 numbers"), noice.Field(place=1, at=12, form="3 numbers")]))
+  let fields = [noice.Field(place=2, form="3 numbers"), noice.Field(place=3, at=12, form="3 numbers"), noice.Field(place=4, at=24, form="3 numbers")]
+  push(fields, noice.Field(place=5, at=36, form="color"), noice.Field(place=6, at=40, form="2 numbers"), noice.Field(place=7, at=48, form="number"))
+  push(plan.lists, noice.CornerList(size=bytes_of_solid, by_copy=true, fields=fields))
+
+fn plan_of_whole(dots: text, begin: text, onto: text) -> noice.StagePlan
+  return noice.StagePlan(corners=embed("space-whole.spv"), corners_begin="whole", dots=dots, dots_begin=begin, reads=["values picture picture reader"], onto=onto)
+
+fn add_stage(s: Space, window: noice.Window, name: text, plan: noice.StagePlan)
+  let stage = noice.new_stage(window, plan)
+  if stage.mistakes != ""
+    print_error("can't draw in 3D: " + stage.mistakes)
+    s.failed = true
+  s.stages[name] = stage
+
+# Makes what isn't there yet, and again what has another size now.
+fn has_all(s: Space, window: noice.Window, samples: int, wide: int, high: int) -> bool
+  if not contains(s.blocks, "values")
+    make_blocks(s, window)
+  if s.samples != samples
+    for name in ["solid", "solid mirrored", "glass", "glass mirrored", "sky"]
+      if contains(s.stages, name)
+        noice.free_stage(window, s.stages[name])
+    add_stage(s, window, "solid", plan_of_solids(samples, 2, false))
+    add_stage(s, window, "solid mirrored", plan_of_solids(samples, 1, false))
+    add_stage(s, window, "glass", plan_of_solids(samples, 2, true))
+    add_stage(s, window, "glass mirrored", plan_of_solids(samples, 1, true))
+    let sky = plan_of_whole(embed("space-sky.spv"), "sky", "bright")
+    sky.samples = samples
+    sky.deep = true
+    sky.hides = false
+    sky.always = true
+    add_stage(s, window, "sky", sky)
+  let views = 0
+  for lamp in s.lamps
+    if lamp.shadows
+      views += 6
+  views = min(views, most_lamp_views)
+  let same = s.samples == samples
+  if same
+    same = s.plates["screen"].w == wide and s.plates["screen"].h == high
+  if not same or s.plates["lamps"].layers < views
+    make_plates(s, window, samples, wide, high, views)
+  s.samples = samples
+  return not s.failed
+
+fn make_blocks(s: Space, window: noice.Window)
+  let order: [int] = []
+  let corners = make_shapes(s, order)
+  let corner_bytes = bytes(length(corners) * 4)
+  put_all(corner_bytes, 0, corners)
+  let order_bytes = bytes(length(order) * 4)
+  for i, corner in order
+    put_int32(order_bytes, i * 4, corner)
+  s.blocks["corners"] = noice.new_block(window, length(corner_bytes))
+  noice.fill_block(window, s.blocks["corners"], corner_bytes)
+  s.blocks["order"] = noice.new_block(window, length(order_bytes))
+  noice.fill_block(window, s.blocks["order"], order_bytes)
+  s.blocks["values"] = noice.new_block(window, bytes_of_space)
+  s.blocks["after"] = noice.new_block(window, 16)
+  s.blocks["things"] = noice.new_block(window, 256 * bytes_of_solid)
+  # Three for the sun, and the rest for lamps.
+  for v in 0..3 + most_lamp_views
+    let name = f"view {v}"
+    s.blocks[name] = noice.new_block(window, 64)
+    let inputs = noice.Inputs()
+    noice.add_values_of(inputs, s.blocks[name])
+    s.inputs[name] = inputs
+  let far = noice.StagePlan(corners=embed("space-far.spv"), corners_begin="far", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
+  add_lists(far)
+  add_stage(s, window, "far", far)
+  add_stage(s, window, "bright", plan_of_whole(embed("space-bright.spv"), "bright", "bright"))
+  add_stage(s, window, "blur_x", plan_of_whole(embed("space-blur_x.spv"), "blur_x", "bright"))
+  add_stage(s, window, "blur_y", plan_of_whole(embed("space-blur_y.spv"), "blur_y", "bright"))
+  add_stage(s, window, "shown", plan_of_whole(embed("space-shown.spv"), "shown", "color"))
+  s.plates["sun"] = noice.new_plate(window, "depth", sun_dots, sun_dots, 3, 1)
+
+fn make_plates(s: Space, window: noice.Window, samples: int, wide: int, high: int, views: int)
+  for name in ["scene", "from scene", "from scene alone", "from glow", "from half"]
+    if contains(s.inputs, name)
+      noice.free_inputs(window, s.inputs[name])
+  let layers = max(views, 1)
+  if contains(s.plates, "lamps")
+    layers = max(layers, s.plates["lamps"].layers)
+  for name in ["lamps", "scene", "fine", "depth", "glow", "half", "screen"]
+    if contains(s.plates, name)
+      noice.free_plate(window, s.plates[name])
+  s.plates["lamps"] = noice.new_plate(window, "depth", lamp_dots, lamp_dots, layers, 1)
+  s.plates["scene"] = noice.new_plate(window, "bright", wide, high, 1, 1)
+  s.plates["depth"] = noice.new_plate(window, "depth", wide, high, 1, samples)
+  s.plates["screen"] = noice.new_plate(window, "color", wide, high, 1, 1)
+  if samples > 1
+    s.plates["fine"] = noice.new_plate(window, "bright", wide, high, 1, samples)
+  for name in ["glow", "half"]
+    s.plates[name] = noice.new_plate(window, "bright", max(wide // 4, 1), max(high // 4, 1), 1, 1)
+  let scene = noice.Inputs()
+  noice.add_values_of(scene, s.blocks["values"])
+  noice.add_plate(scene, s.plates["sun"])
+  noice.add_plate(scene, s.plates["lamps"])
+  noice.add_reader(scene, "shadow")
+  s.inputs["scene"] = scene
+  for name in ["scene", "scene alone", "glow", "half"]
+    let inputs = noice.Inputs()
+    noice.add_values_of(inputs, s.blocks["after"])
+    if name == "scene alone"
+      noice.add_plate(inputs, s.plates["scene"])
+    else
+      noice.add_plate(inputs, s.plates[name])
+    # Only the last step reads this one, and a picture can't be read while it is drawn into.
+    if name == "scene"
+      noice.add_plate(inputs, s.plates["glow"])
+    else
+      noice.add_plate(inputs, s.plates["scene"])
+    noice.add_reader(inputs, "smooth")
+    s.inputs["from " + name] = inputs
+
+# Before the card starts again, or the window closes.
+fn free_space(s: Space, window: noice.Window)
+  for name, inputs in s.inputs
+    noice.free_inputs(window, inputs)
+  for name, block in s.blocks
+    noice.free_block(window, block)
+  for name, plate in s.plates
+    noice.free_plate(window, plate)
+  for name, stage in s.stages
+    noice.free_stage(window, stage)
+  s.inputs = {}
+  s.blocks = {}
+  s.plates = {}
+  s.stages = {}
+  s.samples = 0

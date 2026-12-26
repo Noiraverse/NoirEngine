@@ -9,6 +9,7 @@ use noice
 use game_setup
 use game_letters
 use game_lights
+use game_space
 
 # The first lines of a scene file, and which keys the main one binds: `keys` has those of the action at the same place.
 record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=0 full=false actions:[text] keys:[[text]]
@@ -123,6 +124,64 @@ record Looks
   # What the 2D lights fall on, in a game that has some. While `lit`, sprites, tiles, lines and rings go there.
   lights:[Lights]
   lit=false
+  # 3D: the camera, and everything that it can see.
+  space:[Space]
+  place3=-1
+  x3:[number]
+  y3:[number]
+  z3:[number]
+  yaw:[number]
+  pitch:[number]
+  roll:[number]
+  size3:[number]
+  stretch=-1
+  stretch_x:[number]
+  stretch_y:[number]
+  stretch_z:[number]
+  eye=-1
+  eye_x:[number]
+  eye_y:[number]
+  eye_z:[number]
+  aim_x:[number]
+  aim_y:[number]
+  aim_z:[number]
+  fov:[number]
+  near:[number]
+  far:[number]
+  mesh=-1
+  mesh_shape:[text]
+  mesh_file:[text]
+  mesh_color:[int]
+  metallic:[number]
+  roughness:[number]
+  mesh_lit:[bool]
+  lod=-1
+  lod_far:[number]
+  lod_shape:[text]
+  lod_file:[text]
+  sun=-1
+  sun_x:[number]
+  sun_y:[number]
+  sun_z:[number]
+  sun_ambient:[number]
+  sun_shadows:[bool]
+  sun_color:[int]
+  sun_power:[number]
+  bulb=-1
+  bulb_kind:[text]
+  bulb_color:[int]
+  bulb_power:[number]
+  bulb_far:[number]
+  bulb_angle:[number]
+  bulb_shadows:[bool]
+  sky=-1
+  sky_top:[int]
+  sky_horizon:[int]
+  sky_ground:[int]
+  post=-1
+  exposure:[number]
+  bloom:[number]
+  threshold:[number]
 
 # The sounds that were played so far. The speaker opens with the first one, so a silent game never needs any.
 record Voice speaker:noice.Speaker sounds:{text: noice.Sound} tracks:[Track]
@@ -130,9 +189,11 @@ record Voice speaker:noice.Speaker sounds:{text: noice.Sound} tracks:[Track]
 # Music that plays. `level` goes from 0 to 1 and back while it fades, by `speed` in a second.
 record Track name="" playing=0 level=0.0 speed=1.0 volume=-1.0
 
-# Only the 2D lights need shaders.
+# Only the 2D lights and 3D need shaders.
 fn opened_window(looks: Looks, setup: WindowSetup) -> noice.Window
-  if looks.light < 0
+  if looks.eye >= 0
+    push(looks.space, Space())
+  if looks.light < 0 and looks.eye < 0
     return noice.open_window(setup.title, int(setup.view_w), int(setup.view_h), noice.resizable)
   push(looks.lights, Lights())
   let window = noice.open_shader_window(setup.title, int(setup.view_w), int(setup.view_h), noice.resizable)
@@ -234,15 +295,25 @@ fn play_window(w: World, g: Game, looks: Looks)
     if wants_full(w, looks, setup) != full
       full = not full
       noice.set_full(window, full)
-    if window.lost and looks.light >= 0
-      free_lights(looks.lights[0], window)
+    if window.lost and (looks.light >= 0 or looks.eye >= 0)
+      for l in looks.lights
+        free_lights(l, window)
+      for s in looks.space
+        free_space(s, window)
       looks.pictures = {}
       noice.restart_card(window)
     load_pictures(w, looks, window)
     noice.begin(ui, input)
     now = window_setup(w.level)
     look_at(w, looks, number(window.w), number(window.h), now)
-    if has_lamp(w, looks)
+    let scene3 = 0
+    if looks.eye >= 0
+      if place_space(w, looks, now)
+        let more = noice.scale_of(window)
+        scene3 = draw_space(looks.space[0], window, now.back, max(int(number(window.w) * more + 0.5), 1), max(int(number(window.h) * more + 0.5), 1))
+      if scene3 != 0
+        noice.picture(ui, scene3, 0.0, 0.0, looks.screen_w, looks.screen_h)
+    if has_lamp(w, looks) and scene3 == 0
       looks.lit = true
       place_lights(w, looks)
     draw_world(w, looks, ui, window, now.back, g.engine[0].menu)
@@ -260,6 +331,8 @@ fn play_window(w: World, g: Game, looks: Looks)
     noice.close_speaker(speaker)
   for l in looks.lights
     free_lights(l, window)
+  for s in looks.space
+    free_space(s, window)
   noice.close_window(window)
 
 # Plays what this frame asked for, and forgets it. Each sound has a volume and a pitch.
@@ -1057,6 +1130,88 @@ fn draw_maps(w: World, looks: Looks, ui: noice.Ui)
               noice.box(ui, x + number(c) * size, y + number(r) * size, wide, size, ink_of(color))
           c = end
     m += 8
+
+# 3D.
+
+# Tells `game_space.na` what is in the scene. False without a camera.
+fn place_space(w: World, looks: Looks, setup: WindowSetup) -> bool
+  let eye = first_row(w, looks.eye)
+  if eye < 0
+    return false
+  let s = looks.space[0]
+  begin_space(s)
+  s.eye = [looks.eye_x[eye], looks.eye_y[eye], looks.eye_z[eye]]
+  s.aim = [looks.aim_x[eye], looks.aim_y[eye], looks.aim_z[eye]]
+  s.angle = looks.fov[eye]
+  s.near = looks.near[eye]
+  s.far = looks.far[eye]
+  # A window that is narrower than the game shows more above and below, so that nothing is cut off.
+  s.taller = max(setup.view_w * looks.screen_h / (setup.view_h * looks.screen_w), 1.0)
+  if looks.sun >= 0
+    let at = first_row(w, looks.sun)
+    if at >= 0
+      s.sun = [looks.sun_x[at], looks.sun_y[at], looks.sun_z[at]]
+      s.ambient = looks.sun_ambient[at]
+      s.sun_color = shift_right(looks.sun_color[at], 8)
+      s.sun_strong = looks.sun_power[at]
+      s.sun_shadows = looks.sun_shadows[at]
+  if looks.sky >= 0
+    let at = first_row(w, looks.sky)
+    if at >= 0
+      s.sky = [shift_right(looks.sky_top[at], 8), shift_right(looks.sky_horizon[at], 8), shift_right(looks.sky_ground[at], 8)]
+  if looks.post >= 0
+    let at = first_row(w, looks.post)
+    if at >= 0
+      s.post = [looks.exposure[at], looks.bloom[at], looks.threshold[at]]
+  for row in 0..length(w.ids)
+    let at = place_of(w, row)
+    if at < 0 or bit_and(w.ids[row], 4294967295) == 0 or not has_part(w, looks.place3, at)
+      continue
+    let yaw = looks.yaw[at] * 0.017453293
+    let pitch = looks.pitch[at] * 0.017453293
+    if has_part(w, looks.bulb, at)
+      let angle = 0.0
+      if looks.bulb_kind[at] == "spot"
+        angle = looks.bulb_angle[at]
+      push(s.lamps, SpaceLamp(x=looks.x3[at], y=looks.y3[at], z=looks.z3[at], color=shift_right(looks.bulb_color[at], 8), strong=looks.bulb_power[at], far=max(looks.bulb_far[at], 0.001), angle=angle, yaw=yaw, pitch=pitch, shadows=looks.bulb_shadows[at], thing=w.ids[row]))
+    if has_part(w, looks.mesh, at)
+      let shape = looks.mesh_shape[at]
+      let file = looks.mesh_file[at]
+      if has_part(w, looks.lod, at)
+        let x = looks.x3[at] - s.eye[0]
+        let y = looks.y3[at] - s.eye[1]
+        let z = looks.z3[at] - s.eye[2]
+        if x * x + y * y + z * z > looks.lod_far[at] * looks.lod_far[at]
+          shape = looks.lod_shape[at]
+          file = looks.lod_file[at]
+      let kind = shape_named(shape)
+      if file != "" or kind < 0
+        # shortcut: models from files aren't drawn yet.
+        continue
+      let solid = Solid(shape=kind, x=looks.x3[at], y=looks.y3[at], z=looks.z3[at], yaw=yaw, pitch=pitch, roll=looks.roll[at] * 0.017453293, color=looks.mesh_color[at], lit=looks.mesh_lit[at], thing=w.ids[row])
+      let size = looks.size3[at]
+      solid.w = size
+      solid.h = size
+      solid.d = size
+      if has_part(w, looks.stretch, at)
+        solid.w = size * looks.stretch_x[at]
+        solid.h = size * looks.stretch_y[at]
+        solid.d = size * looks.stretch_z[at]
+      if looks.metallic[at] >= 0.0
+        solid.metal = min(looks.metallic[at], 1.0)
+      if looks.roughness[at] >= 0.0
+        solid.rough = min(looks.roughness[at], 1.0)
+      push(s.solids, solid)
+  return true
+
+fn shape_named(name: text) -> int
+  if name == "cube"
+    return 0
+  if name == "plane"
+    return 1
+  if name == "sphere"
+    return 2
+  return -1
 
 # 2D lights.
 

@@ -1,0 +1,55 @@
+noir-scene 1
+bind left A
+bind right D
+bind up W
+bind down S
+bind turn_left Q
+bind turn_right E
+[camera]
+Camera3d
+Orbit follow=ball distance=6 yaw=20
+[ball]
+Transform x=1 y=2 z=3
+Mesh shape=sphere
+[second]
+Camera3d x=1 y=1
+FirstPerson yaw=10
+[still]
+Camera3d x=5 y=5 z=8 tx=0 ty=0.5 tz=0 fov=50
+[sun]
+Sun x=-0.5 y=-1 z=-0.3 ambient=0.1 intensity=0.2 color=#8090ff
+[ground]
+Transform scale=16
+Mesh shape=plane color=#909090
+[wall]
+Transform y=1 z=-3
+Scale x=8 y=2 z=0.3
+Mesh color=#c0a080
+[box]
+Transform x=-1.5 y=0.5 yaw=30
+Mesh color=#d06040
+[tilted]
+Transform x=1.2 y=0.9 z=0.5 yaw=20 pitch=35 roll=50
+Scale x=-1 y=0.5 z=1.4
+Mesh color=#40c070 metallic=0.6 roughness=0.4
+[glass]
+Transform x=0.2 y=0.8 z=2.2 scale=1.4
+Mesh shape=sphere color=#60a0ff80 roughness=0.2
+[pane]
+Transform x=-1 y=0.8 z=3
+Scale x=1.2 y=1.4 z=0.05
+Mesh color=#ff808060
+[bulb]
+Transform x=0 y=2 z=0 scale=0.2
+Mesh shape=sphere color=#ffe080 lit=false
+Light color=#ffd090 intensity=2.5 range=9 shadows=true
+[spot]
+Transform x=4 y=3 z=2 yaw=60 pitch=-40
+Light kind=spot color=#ff4040 intensity=4 range=12 angle=25 shadows=true
+[far_off]
+Transform x=30 roll=-20
+Mesh shape=sphere
+Lod distance=20 shape=cube
+[above]
+Sky top=#203050
+Post exposure=1.2 bloom=0.4

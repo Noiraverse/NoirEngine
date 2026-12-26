@@ -205,6 +205,12 @@ fn touch_shown(thing: int) -> text
     return "None"
   return "Some(Entity { index: " + text(row_in(thing)) + ", generation: " + text(shift_right(thing, 32)) + " })"
 
+# How much of a metal something is, or how rough, or nothing when only its file says it.
+fn part_shown(n: number) -> text
+  if n == -1.0
+    return "None"
+  return "Some(" + number_shown(n) + ")"
+
 # The point of a joint that a scene can leave out.
 fn point_shown(x: number, y: number) -> text
   let unset = -90000000000000000.0

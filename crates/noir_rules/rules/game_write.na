@@ -609,6 +609,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     write_window(w)
   if w.alone
     write_saved(w)
+  if has_steered_cameras(w)
+    write_steered_cameras(w)
   if has_menu(w)
     write_menu(w)
   if has_physics(w)
@@ -638,6 +640,15 @@ fn write_window(w: GameWriter)
   push(kinds, "Tilemap map legend=map_legend solid=map_solid")
   push(kinds, "Light2d light radius=light_far intensity=light_power color=light_color shadows=light_shadows")
   push(kinds, "Lighting2d lighting ambient=ambient")
+  push(kinds, "Transform place3 x=x3 y=y3 z=z3 yaw=yaw pitch=pitch roll=roll scale=size3")
+  push(kinds, "Scale stretch x=stretch_x y=stretch_y z=stretch_z")
+  push(kinds, "Camera3d eye x=eye_x y=eye_y z=eye_z tx=aim_x ty=aim_y tz=aim_z fov=fov near=near far=far")
+  push(kinds, "Mesh mesh shape=mesh_shape file=mesh_file color=mesh_color metallic=metallic roughness=roughness lit=mesh_lit")
+  push(kinds, "Lod lod distance=lod_far shape=lod_shape file=lod_file")
+  push(kinds, "Sun sun x=sun_x y=sun_y z=sun_z ambient=sun_ambient shadows=sun_shadows color=sun_color intensity=sun_power")
+  push(kinds, "Light bulb kind=bulb_kind color=bulb_color intensity=bulb_power range=bulb_far angle=bulb_angle shadows=bulb_shadows")
+  push(kinds, "Sky sky top=sky_top horizon=sky_horizon ground=sky_ground")
+  push(kinds, "Post post exposure=exposure bloom=bloom threshold=threshold")
   push(kinds, "Shadow shadow round=shadow_round depth=shadow_depth")
   push(kinds, "Screen screen full=full")
   push(kinds, "Fade fade dark=dark color=fade_color")
@@ -1275,6 +1286,7 @@ fn write_views(w: GameWriter, starts: [Start])
     w.indent -= 1
     line(w, at + "done[row] = " + at + "speed[row] <= 0.0 or " + at + "shown[row] >= letters")
     w.indent -= 2
+  write_cameras(w, "1.0 / 60.0")
   i = component_index(w, "Camera2d")
   if makes(w, starts, i)
     let at = "g." + column_code(w, i, "")
@@ -1293,6 +1305,68 @@ fn write_views(w: GameWriter, starts: [Start])
     line(w, at + "oy[row] = " + at + "shake[row] * shake_of(tick, 2)")
     line(w, at + "shake[row] = larger_of(" + at + "shake[row] - " + at + "fade[row] * g.engine[0].pace, 0.0)")
     w.indent -= 2
+
+fn has_steered_cameras(w: GameWriter) -> bool
+  return w.alone and component_index(w, "Camera3d") >= 0 and (component_index(w, "Orbit") >= 0 or component_index(w, "FirstPerson") >= 0)
+
+fn write_cameras(w: GameWriter, step: text)
+  if has_steered_cameras(w)
+    line(w, "aim_cameras(w, g, " + step + ")")
+
+# Goes to the next level, when there is one, and lets its cameras look at the right place at once.
+fn write_end_levels(w: GameWriter)
+  line(w, "end_levels(w, g)")
+  if has_steered_cameras(w)
+    open_block(w, "if has_begun(w, g)")
+    write_cameras(w, "0.0")
+    w.indent -= 1
+
+# Moves the cameras that go around something, and those that look out of someone's eyes.
+fn write_steered_cameras(w: GameWriter)
+  open_function(w, "aim_cameras(w: World, g: Game, step: number)")
+  line(w, "let radian = 0.017453293")
+  let eye = component_index(w, "Camera3d")
+  let cam = "g." + column_code(w, eye, "")
+  let i = component_index(w, "Orbit")
+  if i >= 0
+    let at = "g." + column_code(w, i, "")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    line(w, at + "yaw[row] += push_of(w, " + at + "right[row], " + at + "left[row]) * " + at + "turn[row] * step")
+    line(w, at + "pitch[row] = smaller_of(larger_of(" + at + "pitch[row] + push_of(w, " + at + "up[row], " + at + "down[row]) * " + at + "turn[row] * step, -89.0), 89.0)")
+    open_block(w, "if w.has[" + text(eye) + "][row]")
+    let place = component_index(w, "Transform")
+    if place >= 0
+      line(w, "let goal = part_named(w, " + at + "follow[row], " + text(place) + ")")
+      open_block(w, "if goal >= 0")
+      for axis in ["x", "y", "z"]
+        line(w, cam + "t" + axis + "[row] = g." + column_code(w, place, axis) + "[goal]")
+      w.indent -= 1
+    line(w, "let yaw = " + at + "yaw[row] * radian")
+    line(w, "let pitch = " + at + "pitch[row] * radian")
+    line(w, "let away = " + at + "distance[row]")
+    line(w, cam + "x[row] = " + cam + "tx[row] + away * cosine(w, pitch) * sine(w, yaw)")
+    line(w, cam + "y[row] = " + cam + "ty[row] + away * sine(w, pitch)")
+    line(w, cam + "z[row] = " + cam + "tz[row] + away * cosine(w, pitch) * cosine(w, yaw)")
+    w.indent -= 3
+  i = component_index(w, "FirstPerson")
+  if i >= 0
+    let at = "g." + column_code(w, i, "")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    line(w, at + "yaw[row] += push_of(w, " + at + "turn_left[row], " + at + "turn_right[row]) * " + at + "turn[row] * step")
+    open_block(w, "if w.has[" + text(eye) + "][row]")
+    line(w, "let yaw = " + at + "yaw[row] * radian")
+    line(w, "let pitch = " + at + "pitch[row] * radian")
+    line(w, "let ahead = push_of(w, " + at + "forward[row], " + at + "back[row])")
+    line(w, "let side = push_of(w, " + at + "right[row], " + at + "left[row])")
+    line(w, cam + "x[row] += (-sine(w, yaw) * ahead + cosine(w, yaw) * side) * " + at + "speed[row] * step")
+    line(w, cam + "z[row] += (-cosine(w, yaw) * ahead - sine(w, yaw) * side) * " + at + "speed[row] * step")
+    line(w, cam + "tx[row] = " + cam + "x[row] - sine(w, yaw) * cosine(w, pitch)")
+    line(w, cam + "ty[row] = " + cam + "y[row] + sine(w, pitch)")
+    line(w, cam + "tz[row] = " + cam + "z[row] - cosine(w, yaw) * cosine(w, pitch)")
+    w.indent -= 3
+  line(w, "return")
 
 fn write_tweens(w: GameWriter, i: int, always: text)
   let at = "g." + column_code(w, i, "")
@@ -1391,7 +1465,7 @@ fn check_limits(w: GameWriter, index: int, field: text, value: text, place: text
   if not w.alone or not has_limits(part, field)
     return
   let given = value + ", \"\""
-  if is_in(["ease", "align", "kind", "shape"], field)
+  if is_in(["ease", "align", "kind", "shape", "file"], field)
     given = "0.0, " + value
   line(w, "check_value(w, " + place + ", " + quoted(part) + ", " + quoted(field) + ", " + given + ")")
 
@@ -1401,7 +1475,7 @@ fn write_frame(w: GameWriter, starts: [Start])
   let leveled = length(w.scenes) > 0
   if leveled and component_index(w, "Fade") >= 0
     open_block(w, "if is_leaving(w, g)")
-    line(w, "end_levels(w, g)")
+    write_end_levels(w)
     line(w, "end_frame(w)")
     line(w, "return")
     w.indent -= 1
@@ -1411,6 +1485,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     line(w, "give_kept(w, g)")
   write_place_maps(w)
   open_block(w, "if w.frame == 0")
+  # Now too, so that the first picture isn't one from the middle of the world.
+  write_cameras(w, "0.0")
   write_show_boards(w)
   line(w, "on_start(w, g)")
   write_show_boards(w)
@@ -1496,7 +1572,7 @@ fn write_frame(w: GameWriter, starts: [Start])
     else
       line(w, "keep_all(w, g, false)")
   if leveled
-    line(w, "end_levels(w, g)")
+    write_end_levels(w)
   line(w, "end_frame(w)")
 
 # Whether anything can have this component.
@@ -1604,13 +1680,20 @@ fn write_things(w: GameWriter)
           write_tween_start(w, i)
           continue
         let value = shown_code(w, i, field)
+        if name == "Light" and field.name == "kind"
+          line(w, "shown += \"spot: \" + bool_text(g." + column_code(w, i, "kind") + "[row] == \"spot\")")
+          between = ", "
+          continue
         # Recordings from before texts had a font, touches a speed, or lights shadows, still have to play.
         let old = name == "Text" and field.name == "font"
         let unusual = name == "Light2d" and field.name == "shadows"
-        if old or unusual or name == "Touches" and field.name == "hit"
+        let new = without_of(name, field.name)
+        if old or unusual or new != "" or name == "Touches" and field.name == "hit"
           let without = "0.0"
           if unusual
             without = "true"
+          if new != ""
+            without = new
           if old
             without = "\"\""
           open_block(w, "if g." + column_code(w, i, field.name) + "[row] != " + without)
@@ -1660,6 +1743,18 @@ fn write_tween_start(w: GameWriter, i: int)
   line(w, "shown += \", from: None\"")
   w.indent -= 1
 
+# What the fields of 3D are when a game doesn't show them, because they are newer than some recordings.
+fn without_of(part: text, field: text) -> text
+  if part == "Sun" and field == "color"
+    return "4294967295"
+  if part == "Sun" and field == "intensity"
+    return "1.0"
+  if part == "Mesh" and field == "lit"
+    return "true"
+  if part == "Light" and field == "shadows"
+    return "false"
+  return ""
+
 fn row_name(w: GameWriter) -> text
   if w.sorted >= 0
     return "at"
@@ -1668,6 +1763,8 @@ fn row_name(w: GameWriter) -> text
 fn shown_code(w: GameWriter, index: int, field: GameField) -> text
   if is_turned(w, index)
     return "number_shown(number_at(g.exact_deg[row]))"
+  if w.alone and w.components[index].name == "Mesh" and (field.name == "metallic" or field.name == "roughness")
+    return "part_shown(g." + column_code(w, index, field.name) + "[row])"
   if w.alone and w.components[index].name == "Paragraph" and field.name == "align"
     return "align_shown(g." + column_code(w, index, "align") + "[row])"
   if w.alone and w.components[index].name == "Body" and field.name == "kind"

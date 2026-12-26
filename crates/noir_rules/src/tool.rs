@@ -18,7 +18,7 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &[u8]); 34] = files![
+const FILES: [(&str, &[u8]); 45] = files![
     "game_alone.na",
     "game_check.na",
     "game_commands.na",
@@ -39,6 +39,7 @@ const FILES: [(&str, &[u8]); 34] = files![
     "game_runtime.na",
     "game_scene.na",
     "game_slots.na",
+    "game_space.na",
     "game_speed.na",
     "game_touch.na",
     "game_tree.na",
@@ -53,6 +54,16 @@ const FILES: [(&str, &[u8]); 34] = files![
     "lights-vs.spv",
     "lights.hlsl",
     "main.na",
+    "space-blur_x.spv",
+    "space-blur_y.spv",
+    "space-bright.spv",
+    "space-far.spv",
+    "space-lit.spv",
+    "space-shape.spv",
+    "space-shown.spv",
+    "space-sky.spv",
+    "space-whole.spv",
+    "space.hlsl",
 ];
 
 /// A program for `compiler` that reads games. It is built if it isn't there
