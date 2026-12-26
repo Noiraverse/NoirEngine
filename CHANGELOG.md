@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.370
+
+- `noir` contains Noira 0.3.21. After a change in the rules, a game starts sooner because building it takes 15 to 20% less time and a third less memory.
+
 ## v0.0.369
 
 - `noir` contains Noice 0.1.31. Each corner of a sprite hands less to the graphics card's next step, which should help games with thousands of sprites on slow graphics cards. All sample pictures stay the same.
