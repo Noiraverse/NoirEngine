@@ -1,0 +1,15 @@
+noir-scene 1
+[clock]
+Time
+[fountain]
+Position x=110 y=150
+Emitter rate=80 life=1.2 speed=90 jitter=0.3 angle=-90 spread=30 gravity=120
+[steady]
+Position x=10 y=10
+Emitter rate=12.5 burst=7 life=2 seed=9
+Always
+[runner]
+Position x=100 y=100
+Sprite w=16 h=16
+Image file=sheet.png cols=8 rows=2
+Clips list="walk=0-5/4 jump=6-9/7! idle=12" play=idle

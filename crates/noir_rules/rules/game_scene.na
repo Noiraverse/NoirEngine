@@ -244,7 +244,7 @@ fn lost_parents(entities: [Entity], more: [Entity]) -> Finding?
     let at = entity
     for i in 0..length(entities)
       let next = find_entity(entities, parent_of(at))
-      if next
+      if next and parent_of(at) != ""
         at = next
         if part and at.id == entity.id
           return Finding(line=part.line, col=1, message="Parent: these parents form a loop, so none of them has a place.")
@@ -267,6 +267,8 @@ fn place_children(entities: [Entity], more: [Entity])
     changed = false
     for entity in entities
       let of = parent_of(entity)
+      if of == ""
+        continue
       let base = find_entity(entities, of)
       if not base
         base = find_entity(more, of)

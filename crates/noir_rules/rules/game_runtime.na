@@ -121,6 +121,9 @@ fn start_random(seed: int) -> int
 fn next_random(w: World) -> int
   let old = w.random
   w.random = wrapping_add(wrapping_mul(old, random_factor()), random_step())
+  return mixed_random(old)
+
+fn mixed_random(old: int) -> int
   let mixed = bit_and(shift_down(bit_xor(shift_down(old, 18), old), 27), 4294967295)
   let turn = shift_down(old, 59)
   if turn == 0

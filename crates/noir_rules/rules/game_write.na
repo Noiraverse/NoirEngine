@@ -96,6 +96,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_walker")
     line(w, "use game_ground")
     line(w, "use game_attach")
+    line(w, "use game_sparks")
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
@@ -549,7 +550,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     line(w, "let added = bring_scene(w, g, 0)")
     line(w, "let names = scene_names(0)")
     open_block(w, "for i in 0..length(names)")
-    line(w, "name_thing(w, names[i], added[i])")
+    line(w, "name_first(w, names[i], added[i])")
     w.indent -= 1
   else
     for i in 0..length(starts)
@@ -557,6 +558,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   if has_parents(w)
     line(w, "push(g.engine[0].parents, parents_of(g))")
     line(w, "attach_things(w, g)")
+  if has_sparks(w)
+    line(w, "push(g.engine[0].emitters, emitters_of(g))")
   if w.window
     open_block(w, "if length(args()) == 0")
     line(w, "play_window(w, g, looks_of(g))")
@@ -584,6 +587,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
         line(w, "push(w.named, w.things[row])")
       else
         line(w, "push(w.named, row + 1)")
+    check_clips(w, start)
     for part in start.parts
       line(w, "w.has[" + text(part.index) + "][row] = true")
       let fields = w.components[part.index].fields
@@ -604,7 +608,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
           let size = "g." + column_code(w, board, "cols") + "[row], g." + column_code(w, board, "rows") + "[row]"
           push(later, "start_board_map(w, g.engine[0], " + thing_code(w, "row") + ", " + size + ")")
         else
-          line(w, "start_map(w, g.engine[0], " + thing_code(w, "row") + ", " + quoted(map_source(file, part.values[0].name)) + ")")
+          line(w, "start_map(w, g.engine[0], " + thing_code(w, "row") + ", " + quoted(map_source(file, part.values[0].name, part.values[length(part.values) - 1].name)) + ")")
       if w.alone and w.components[part.index].name == "Board"
         let values: [text] = []
         for word in scene_words(part.values[3].name).words
@@ -632,6 +636,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     write_steered_cameras(w)
   if has_parents(w) or length(w.scenes) > 0
     write_parents(w)
+  if has_sparks(w)
+    write_emitters(w)
   if has_menu(w)
     write_menu(w)
   if has_physics(w)
@@ -640,12 +646,29 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       write_bounce(w)
 
 # The file `game_setup.na`, with the first lines of each scene for `game_window.na`.
-fn write_setup(scenes: [SceneFile], file: text) -> text
+fn write_setup(scenes: [SceneFile], starts: [Start], file: text) -> text
   let out = ["fn window_setup(n: int) -> WindowSetup"]
   for n in 1..length(scenes)
     push(out, "  if n == " + text(n))
     push(out, "    return " + setup_code(read_file(folder_of(file) + scenes[n].file)))
   push(out, "  return " + setup_code(read_file(folder_of(file) + "main.scene")))
+  # The pictures of maps from Tiled, by the file, a space and the layer.
+  push(out, "fn sheet_map(name: text) -> SheetMap")
+  let known: [text] = []
+  for n in 0..length(scenes) + 1
+    let list = starts
+    if n > 0
+      list = scenes[n - 1].starts
+    for start in list
+      if start.entity
+        let part = find_part(start.entity, "Tilemap")
+        if part
+          let name = setting_of(part, "file") + " " + setting_of(part, "layer")
+          if is_tiled(setting_of(part, "file")) and not is_in(known, name)
+            push(known, name)
+            push(out, "  if name == " + quoted(name))
+            push(out, "    return " + sheet_map_code(folder_of(file), setting_of(part, "file"), setting_of(part, "layer")))
+  push(out, "  return SheetMap()")
   return join(out, "\n") + "\n"
 
 # Gives `game_window.na` the columns of what can be seen.
@@ -658,7 +681,7 @@ fn write_window(w: GameWriter)
   push(kinds, "Line line x=line_x y=line_y w=line_w color=line_color")
   push(kinds, "Ring ring r=ring_r w=ring_w part=ring_part color=ring_color")
   push(kinds, "Image image file=image_file cols=cols rows=rows cell=cell")
-  push(kinds, "Tilemap map legend=map_legend solid=map_solid")
+  push(kinds, "Tilemap map file=map_file layer=map_layer legend=map_legend solid=map_solid image=map_image cols=map_cols rows=map_rows")
   push(kinds, "Light2d light radius=light_far intensity=light_power color=light_color shadows=light_shadows")
   push(kinds, "Lighting2d lighting ambient=ambient")
   push(kinds, "Transform place3 x=x3 y=y3 z=z3 yaw=yaw pitch=pitch roll=roll scale=size3")
@@ -1178,10 +1201,11 @@ fn whole_in_scene(start: Start, part: text, field: text) -> text
   return ""
 
 # The text of the file of a map, next to the game `file`.
-fn map_source(file: text, name: text) -> text
+fn map_source(file: text, name: text, layer: text) -> text
   let path = folder_of(file) + name
-  if name == "" or not exists(path) or ends_with(name, ".tmx")
-    # One from Tiled isn't a map of letters.
+  if is_tiled(name)
+    return tiled_letters(folder_of(file), name, layer)
+  if name == "" or not exists(path)
     print_error("can't read the map `" + name + "` without the Rust engine.")
     exit(1)
   return read_file(path)
@@ -1329,7 +1353,20 @@ fn write_views(w: GameWriter, starts: [Start])
   if not w.alone
     return
   let always = always_code(w)
-  let i = component_index(w, "Animation")
+  let i = component_index(w, "Clips")
+  if makes(w, starts, i) and component_index(w, "Image") >= 0
+    let at = "g." + column_code(w, i, "")
+    let image = component_index(w, "Image")
+    let sheet = "g." + column_code(w, image, "")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row] and w.has[" + text(image) + "][row]")
+    let given = "row, ticks_for(g.engine[0], " + always + "), cells_of(" + sheet + "cols[row], " + sheet + "rows[row]), "
+    given += at + "list[row], " + at + "play[row], " + at + "done, " + at + "now, " + at + "tick"
+    line(w, "let cell = play_clip(w, g.engine[0], " + given + ")")
+    open_block(w, "if cell >= 0.0")
+    line(w, sheet + "cell[row] = cell")
+    w.indent -= 3
+  i = component_index(w, "Animation")
   if makes(w, starts, i)
     let at = "g." + column_code(w, i, "")
     open_rows(w)
@@ -1357,6 +1394,8 @@ fn write_views(w: GameWriter, starts: [Start])
     w.indent -= 1
     line(w, at + "done[row] = " + at + "speed[row] <= 0.0 or " + at + "shown[row] >= letters")
     w.indent -= 2
+  if has_sparks(w)
+    line(w, "move_sparks(w, g.engine[0], g.engine[0].emitters[0], " + text(component_index(w, "Always")) + ")")
   write_cameras(w, "1.0 / 60.0")
   i = component_index(w, "Camera2d")
   if makes(w, starts, i)
@@ -1376,6 +1415,19 @@ fn write_views(w: GameWriter, starts: [Start])
     line(w, at + "oy[row] = " + at + "shake[row] * shake_of(tick, 2)")
     line(w, at + "shake[row] = larger_of(" + at + "shake[row] - " + at + "fade[row] * g.engine[0].pace, 0.0)")
     w.indent -= 2
+
+fn has_sparks(w: GameWriter) -> bool
+  return w.alone and component_index(w, "Emitter") >= 0
+
+# Gives `game_sparks.na` the columns of the emitters.
+fn write_emitters(w: GameWriter)
+  open_function(w, "emitters_of(g: Game) -> Emitters")
+  line(w, "let k = Emitters()")
+  let what = "Emitter part start=first end=last on=works"
+  for name in ["rate", "burst", "life", "speed", "jitter", "angle", "spread", "gravity", "size", "seed"]
+    what += " " + name + "=" + name
+  write_given_columns(w, "k", [what])
+  line(w, "return k")
 
 fn has_parents(w: GameWriter) -> bool
   return w.alone and component_index(w, "Parent") >= 0
@@ -1616,6 +1668,36 @@ fn write_tweens(w: GameWriter, i: int, always: text)
   line(w, at + "steers[row] = false")
   w.indent -= 2
 
+# Stops when the `Clips` of a thing in a scene name cells that its picture doesn't have.
+fn check_clips(w: GameWriter, start: Start)
+  let cells = 0
+  let drawn = false
+  for part in start.parts
+    let name = w.components[part.index].name
+    drawn = drawn or name == "Image" or name == "Mesh" or name == "Skeleton"
+    if name == "Image"
+      let sizes: [int] = []
+      for field in ["cols", "rows"]
+        for j in 0..length(part.values)
+          if w.components[part.index].fields[j].name == field
+            let n = int(number_of_bits(part.values[j].value))
+            if n < 1
+              n = 1
+            push(sizes, n)
+      cells = sizes[0] * sizes[1]
+  for part in start.parts
+    if w.components[part.index].name != "Clips"
+      continue
+    let wrong = clips_wrong(part.values[0].name, part.values[1].name, cells)
+    if wrong == "" and not drawn
+      wrong = "`Clips` needs an `Image` or a `Mesh` on the same thing."
+    if wrong != ""
+      let id = ""
+      if start.entity
+        id = start.entity.id
+      print_error("[" + id + "]: " + wrong)
+      exit(1)
+
 # Stops when a scene gives a field of the engine something that it doesn't take.
 fn check_values(name: text, fields: [GameField], values: [Expr])
   for j in 0..length(fields)
@@ -1837,9 +1919,12 @@ fn write_things(w: GameWriter)
     let fields = w.components[i].fields
     if name == "Tilemap"
       let given = "w, thing"
-      for field in ["file", "tile", "legend", "solid", "image", "cols", "rows", "things"]
+      for field in ["file", "tile", "legend", "solid", "image", "cols", "rows", "things", "layer"]
         given += ", g." + column_code(w, i, field) + "[row]"
       line(w, "add_line(s, \"  Tilemap \" + map_shown(" + given + "))")
+    else if name == "Emitter"
+      let alive = "text(sparks_alive(g.engine[0].emitters[0], thing))"
+      line(w, "add_line(s, \"  Emitter Emitter { on: \" + bool_text(g." + column_code(w, i, "on") + "[row]) + \", particles: \" + " + alive + " + \" }\")")
     else if name == "Angle"
       line(w, "add_line(s, \"  Angle Angle(\" + " + shown_code(w, i, fields[0]) + " + \")\")")
     else if name == "Board"

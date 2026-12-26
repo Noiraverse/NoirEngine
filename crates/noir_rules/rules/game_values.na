@@ -27,6 +27,10 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "goes from 0 to 1, got " + text(n) + "."
   if part == "Music" and field == "fade" and n < 0.0
     return near + "is how many seconds it takes, got " + text(n) + "."
+  if part == "Emitter" and field == "rate" and not (n >= 0.0 and n <= 1000000.0)
+    return "rate=" + text(n) + " is out of range; use 0 to 1000000 particles a second."
+  if part == "Emitter" and field == "burst" and not (n >= 0.0 and n <= 250000.0)
+    return "burst=" + text(n) + " is out of range; use 0 to 250000."
   if part == "Collider" and field == "shape" and word != "box" and word != "ball"
     return near + "must be box or ball, got `" + word + "`."
   if part == "Collider" and (field == "w" or field == "h" or field == "r" or field == "density") and not (n > 0.0)
@@ -48,6 +52,8 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
 fn has_limits(part: text, field: text) -> bool
   if part == "Time"
     return field == "speed"
+  if part == "Emitter"
+    return field == "rate" or field == "burst"
   if part == "Timer"
     return field == "seconds"
   if part == "Tween"
@@ -107,3 +113,115 @@ fn align_shown(name: text) -> text
   if name == "left"
     return "Left"
   return ""
+
+# One animation in the `list` of a `Clips`: which cells it shows, how many frames each, and whether it plays only once. For
+# a model, `begin` is its length in seconds.
+record Clip begin=0.0 last=0 every=6 once=false
+
+# Finds the animation with this name. False when the list doesn't have it, or when it can't be read. This runs in each
+# frame, so it makes no texts.
+fn find_clip(c: Clip, list: text, name: text) -> bool
+  let at = 0
+  while at < length(list)
+    let end = word_end(list, at)
+    if end - at > length(name)
+      let same = list[at + length(name)] == 61
+      for i in 0..length(name)
+        same = same and list[at + i] == name[i]
+      if same
+        return read_clip(c, list, at, end)
+    at = end + 1
+  return false
+
+# The place of the space after the word that begins here.
+fn word_end(list: text, at: int) -> int
+  while at < length(list) and list[at] > 32
+    at += 1
+  return at
+
+# Reads a word such as `run=4-9/5!`.
+fn read_clip(c: Clip, list: text, at: int, end: int) -> bool
+  let from = at
+  while from < end and list[from] != 61
+    from += 1
+  if from == at or from >= end
+    return false
+  from += 1
+  c.once = list[end - 1] == 33
+  if c.once
+    end -= 1
+  c.every = 6
+  for i in from..end
+    if list[i] == 47
+      c.every = digits_in(list, i + 1, end)
+      if c.every < 1
+        return false
+      end = i
+      break
+  for i in from..end
+    if list[i] == 45
+      let first = digits_in(list, from, i)
+      c.begin = number(first)
+      c.last = digits_in(list, i + 1, end)
+      return first >= 0 and c.last >= first
+  # One cell, or seconds, which can have a point.
+  let whole = 0
+  let part = 0
+  let size = 1
+  let after = false
+  if end == from
+    return false
+  for i in from..end
+    if list[i] == 46 and not after and end - from > 1
+      after = true
+    else if list[i] >= 48 and list[i] <= 57 and whole < 100000000 and size < 100000000
+      if after
+        part = part * 10 + list[i] - 48
+        size *= 10
+      else
+        whole = whole * 10 + list[i] - 48
+    else
+      return false
+  c.begin = number(whole * size + part) / number(size)
+  c.last = whole
+  return true
+
+# The whole number in a part of a text, or -1.
+fn digits_in(list: text, from: int, end: int) -> int
+  if from >= end or end - from > 9
+    return -1
+  let out = 0
+  for i in from..end
+    if list[i] < 48 or list[i] > 57
+      return -1
+    out = out * 10 + list[i] - 48
+  return out
+
+# What is wrong with a `Clips` on a thing with a sheet of so many cells, or with a model when `cells` is 0.
+fn clips_wrong(list: text, play: text, cells: int) -> text
+  let c = Clip()
+  let names = ""
+  let known = play == ""
+  let at = 0
+  while at < length(list)
+    let end = word_end(list, at)
+    if end > at
+      let word = slice(list, at, end)
+      if not read_clip(c, list, at, end)
+        return "`" + word + "` in the `list` of `Clips` can't be read. Write a name with its cells, how many frames each shows, and `!` if it plays only once, as in `run=4-9/5` or `die=11-14/6!`. For a model, it is a name with its seconds, as in `attack=0.8!`."
+      let size = 0
+      while word[size] != 61
+        size += 1
+      let name = slice(word, 0, size)
+      if cells > 0 and (c.last >= cells or c.begin != floor(c.begin))
+        return "`" + name + "` in the `list` of `Clips` goes to cell " + text(c.last) + ", and the `Image` has " + text(cells) + ", counted from 0. Its `cols` and `rows` say how many."
+      if names != ""
+        names += ", "
+      names += name
+      known = known or name == play
+    at = end + 1
+  if known or cells == 0
+    return ""
+  if names == ""
+    names = "nothing in it"
+  return "`Clips` should play `" + play + "`, and its `list` has " + names + "."

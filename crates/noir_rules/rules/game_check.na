@@ -78,13 +78,19 @@ fn mark_engine(components: [Component])
 fn alone_components() -> text
   let lines = ["component Layer order=0 ysort=false", "component Pointer x=0 y=0 seen=false over=false"]
   push(lines, "component Seek target=\"\" speed=40 stop=0 every:whole=15 x=0 y=0 tick:whole=0 stuck=false")
-  push(lines, "component Tilemap file=\"\" tile=8 legend=\"\" solid=\"\" image=\"\" cols:whole=1 rows:whole=1 things=\"\"")
+  push(lines, "component Tilemap file=\"\" tile=8 legend=\"\" solid=\"\" image=\"\" cols:whole=1 rows:whole=1 things=\"\" layer=\"\"")
   push(lines, "component Board cols:whole=10 rows:whole=10 outside=0 cells=\"\"")
   push(lines, "component Saved")
   push(lines, "component Angle deg=0")
   push(lines, "component Sticks left_x=0 left_y=0 right_x=0 right_y=0")
   push(lines, "component Time speed=1 part=0")
   push(lines, "component Always")
+  let emitter = "component Emitter rate=30 burst:whole=0 life=1 speed=40 jitter=0 angle=-90 spread=360 gravity=0 size=2"
+  push(lines, emitter + " start=#ffffff end=#ffffff00 on=true seed=1")
+  # Nothing on Windows touches the screen yet, so these only have their place.
+  push(lines, "component TouchButton action=\"\" x=0.85 y=0.8 r=0.1 label=\"\"")
+  push(lines, "component TouchPad x=0.18 y=0.75 r=0.18 left=\"left\" right=\"right\" up=\"\" down=\"\"")
+  push(lines, "component Clips list=\"\" play=\"\" done=false now=\"\" tick:whole=0")
   push(lines, "component Parent of=\"\" x=0 y=0 z=0 deg=0 yaw=0 pitch=0 roll=0 turn=true")
   push(lines, "component Keep")
   push(lines, "component Levels next=\"\" now=\"\" began=true")

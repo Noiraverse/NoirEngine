@@ -13,6 +13,7 @@ use game_check
 use game_write
 use game_library
 use game_files
+use game_tiled
 
 # A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
 # lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
@@ -82,6 +83,11 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
       add_mistakes(out, place, [scene.mistake])
       return out
     entities = scene.entities
+    if alone
+      let wrong = add_tiled(entities, folder_of(path), "")
+      if wrong
+        add_mistakes(out, place, [wrong])
+        return out
   else
     out.note = "note: no " + place + " here, so no scene ids are known."
   let others: [Entity] = []
@@ -95,6 +101,10 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
         add_mistakes(out, folder_of(path) + name, [mistake])
         return out
       put_in_folder(scene.entities, folder_of(name))
+      let wrong = add_tiled(scene.entities, folder_of(path), folder_of(name))
+      if wrong
+        add_mistakes(out, folder_of(path) + name, [wrong])
+        return out
       push(files, SceneFile(file=name))
       push(inside, scene.entities)
     # A prefab gets its place from whatever brings it.
@@ -140,7 +150,7 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   if not game or length(out.mistakes) > 0
     return out
   out.game = game
-  for m in check_game(game, out.components, entities, others)
+  for m in check_game(game, out.components, with_prefabs(entities, files, inside), others)
     push(out.mistakes, said_in(out.paths, m))
   if length(out.mistakes) > 0
     return out
@@ -173,6 +183,26 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   let skipped = skipped_parts(out.components, entities)
   if length(out.mistakes) == 0 and length(skipped) > 0
     out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
+  return out
+
+# What rules know about the things of the main scene. One with a `Prefab` also has everything that the first thing in that file has.
+fn with_prefabs(entities: [Entity], files: [SceneFile], inside: [[Entity]]) -> [Entity]
+  let out: [Entity] = []
+  for entity in entities
+    let brings = find_part(entity, "Prefab")
+    if not brings
+      push(out, entity)
+      continue
+    let parts: [Part] = []
+    for part in entity.parts
+      push(parts, part)
+    let more = Entity(id=entity.id, line=entity.line, parts=parts)
+    for i in 0..length(files)
+      if files[i].file == setting_of(brings, "file") and length(inside[i]) > 0
+        for part in inside[i][0].parts
+          if not find_part(more, part.name)
+            push(parts, part)
+    push(out, more)
   return out
 
 fn with_part(parts: [Part], name: text) -> [Part]
@@ -296,7 +326,7 @@ fn alone_source(game: ReadGame, window: bool) -> text
   return ""
 
 fn setup_source(game: ReadGame) -> text
-  return write_setup(game.scenes, game.file)
+  return write_setup(game.scenes, game.starts, game.file)
 
 fn has_line(source: text, line: text) -> bool
   let end = 10

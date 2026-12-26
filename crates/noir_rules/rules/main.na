@@ -104,6 +104,7 @@ fn build(game: ReadGame, a: Asked)
       push(files, "game_walker.na")
       push(files, "game_ground.na")
       push(files, "game_attach.na")
+      push(files, "game_sparks.na")
       push(files, "game_values.na")
       if has_line(source, "use game_levels")
         push(files, "game_levels.na")
@@ -188,6 +189,8 @@ fn text_of(name: text, source: text) -> text
     return embed("game_alone.na")
   if name == "game_engine.na"
     return embed("game_engine.na")
+  if name == "game_sparks.na"
+    return embed("game_sparks.na")
   if name == "game_attach.na"
     return embed("game_attach.na")
   if name == "game_ground.na"

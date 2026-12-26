@@ -2,6 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.354
+
+- `examples/crypt` can be won without the Rust engine, and so can any game with a map from the editor Tiled: layers, objects that become prefabs, turned tiles, and pictures of the tiles.
+- A `Tilemap` with an `image` shows the pictures of its tiles there.
+- `Clips` and `Emitter` work there. Animations change at the same frame as in the Rust engine, and it throws the same number of particles.
+- Where no scene sets a color with `clear`, the window has the same dark background as with the Rust engine. It was black.
+- A program with things that have a `Parent` can be built for Windows again. v0.0.353 stopped with a mistake about two functions with the same name.
+- The new test game `sparks` has particles and animations by name. `crypt` is in the test too.
+
 ## v0.0.353
 
 - `Parent` works in games without the Rust engine, in 2D and in 3D. Everything ends up exactly where the Rust engine puts it, also with chains of parents, tweens on them, and prefabs with parts of their own.

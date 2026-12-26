@@ -18,7 +18,7 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &[u8]); 50] = files![
+const FILES: [(&str, &[u8]); 52] = files![
     "game_alone.na",
     "game_attach.na",
     "game_check.na",
@@ -44,7 +44,9 @@ const FILES: [(&str, &[u8]); 50] = files![
     "game_slots.na",
     "game_solids.na",
     "game_space.na",
+    "game_sparks.na",
     "game_speed.na",
+    "game_tiled.na",
     "game_touch.na",
     "game_tree.na",
     "game_types.na",

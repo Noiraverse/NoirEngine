@@ -1,0 +1,31 @@
+# Particles and animations by name: emitters that start, stop, move and go, and clips that a rule changes.
+component Rocket
+
+on tick
+  if every(40)
+    spawn
+      Position x=random(20, 300) y=180
+      Velocity y=-90
+      Emitter rate=50 life=0.4 speed=20 jitter=0.5 angle=90 spread=40
+      Timer seconds=1.2
+      Rocket
+  for r in all Rocket
+    if r.Timer.done
+      spawn
+        Position x=r.x y=r.y
+        Emitter rate=0 burst=60 life=0.7 speed=70 jitter=0.3 gravity=90 start=#80c0ff end=#2040ff00
+        Timer seconds=0.9
+        Rocket
+      destroy(r)
+  fountain.Emitter.on = frame() % 200 < 120
+  fountain.x += 0.3
+  if frame() == 150
+    clock.speed = 0.5
+  if frame() == 300
+    clock.speed = 2
+  if frame() % 170 == 60
+    runner.Clips.play = "jump"
+  if runner.Clips.done
+    runner.Clips.play = "walk"
+  if frame() == 400
+    runner.Clips.now = ""

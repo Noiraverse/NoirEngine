@@ -131,7 +131,7 @@ fn put_on_solid(w: World, p: Parents, at: int, base: int)
   while length(p.m) < 27
     push(p.m, 0.0)
   let m = p.m
-  turn_of(w, m, 0, p.at_yaw[base], p.at_pitch[base], p.at_roll[base])
+  yaw_first(w, m, 0, p.at_yaw[base], p.at_pitch[base], p.at_roll[base])
   let size = p.size[base]
   let x = p.x[at] * size
   let y = p.y[at] * size
@@ -147,7 +147,7 @@ fn put_on_solid(w: World, p: Parents, at: int, base: int)
   p.at_roll[at] = p.roll[at]
   if not p.turn[at]
     return
-  turn_of(w, m, 9, p.yaw[at], p.pitch[at], p.roll[at])
+  yaw_first(w, m, 9, p.yaw[at], p.pitch[at], p.roll[at])
   for r in 0..3
     for c in 0..3
       m[18 + r * 3 + c] = m[r * 3] * m[9 + c] + m[r * 3 + 1] * m[12 + c] + m[r * 3 + 2] * m[15 + c]
@@ -162,7 +162,7 @@ fn put_on_solid(w: World, p: Parents, at: int, base: int)
     p.at_roll[at] = atan2_of(m[21], m[22]) * 57.29578
 
 # Yaw about Y, then pitch about X, then roll about Z, into 9 numbers from `to` on.
-fn turn_of(w: World, m: [number], to: int, yaw: number, pitch: number, roll: number)
+fn yaw_first(w: World, m: [number], to: int, yaw: number, pitch: number, roll: number)
   let sy = sine(w, yaw * 0.017453292)
   let cy = cosine(w, yaw * 0.017453292)
   let sp = sine(w, pitch * 0.017453292)

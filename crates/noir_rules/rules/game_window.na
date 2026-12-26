@@ -12,7 +12,14 @@ use game_lights
 use game_space
 
 # The first lines of a scene file, and which keys the main one binds: `keys` has those of the action at the same place.
-record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=0 full=false actions:[text] keys:[[text]]
+# The pictures of a layer of a map from Tiled. `numbers` and `first` have the number and the letter that each tile has in the file, and
+# `letters` and `pictures` which picture a letter gets that a rule puts there.
+record SheetMap tile=0.0 tint=0 cols=0 sheets:[MapSheet] numbers="" first="" letters:[text] pictures:[int] tiles:[int] signs:[text]
+
+# A picture with tiles: the number of the first one, how many it has, and how many next to each other.
+record MapSheet image="" first=0 count=0 cols=1 image_w=1.0 image_h=1.0 tile_w=0.0 tile_h=0.0 margin=0.0 spacing=0.0
+
+record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=1052696 full=false actions:[text] keys:[[text]]
 
 # The columns of what can be seen. A number of a component is -1 when the game has none of it, and its lists are empty then.
 record Looks
@@ -88,6 +95,15 @@ record Looks
   keys:[[text]]
   map=-1
   map_legend:[text]
+  map_file:[text]
+  map_layer:[text]
+  map_image:[text]
+  map_cols:[number]
+  map_rows:[number]
+  # The maps from Tiled, by their file and layer, and the numbers of the pictures in them. `cells` has which cell of its sheet each letter shows,
+  # by the legend.
+  drawn:{text: SheetMap}
+  cells:{text: [int]}
   map_solid:[text]
   light=-1
   light_far:[number]
@@ -361,7 +377,7 @@ fn play_window(w: World, g: Game, looks: Looks)
     if has_lamp(w, looks) and scene3 == 0
       looks.lit = true
       place_lights(w, looks)
-    draw_world(w, looks, ui, window, now.back, g.engine[0].menu)
+    draw_world(w, looks, ui, window, now.back, g.engine[0].menu, g.engine[0].emitters)
     draw_fades(w, looks, ui)
     noice.finish(ui)
     noice.clear(window, now.back)
@@ -505,11 +521,37 @@ fn own_folder() -> text
 
 # A picture has its place from the folder of the program. Its dots stay sharp when it is drawn larger.
 fn load_pictures(w: World, looks: Looks, window: noice.Window)
+  if looks.map >= 0
+    for at in 0..length(looks.map_file)
+      if w.has[looks.map][at]
+        load_map_pictures(looks, window, at)
   if looks.image < 0
     return
   for at in 0..length(looks.image_file)
     if w.has[looks.image][at] and looks.image_file[at] != "" and not contains(looks.pictures, looks.image_file[at])
       looks.pictures[looks.image_file[at]] = picture_in(window, own_folder() + looks.image_file[at])
+
+fn load_map_pictures(looks: Looks, window: noice.Window, at: int)
+  let sheet = looks.map_image[at]
+  if sheet != "" and not contains(looks.pictures, sheet)
+    looks.pictures[sheet] = picture_in(window, own_folder() + sheet)
+  let name = map_name(looks, at)
+  if not ends_with(looks.map_file[at], ".tmx") or contains(looks.drawn, name)
+    return
+  let map = sheet_map(name)
+  for word in split(map.numbers)
+    let which = 0
+    for i in 0..length(word)
+      which = which * 10 + word[i] - 48
+    push(map.tiles, which)
+  map.signs = split(map.first)
+  for one in map.sheets
+    if not contains(looks.pictures, one.image)
+      looks.pictures[one.image] = picture_in(window, own_folder() + one.image)
+  looks.drawn[name] = map
+
+fn map_name(looks: Looks, at: int) -> text
+  return looks.map_file[at] + " " + looks.map_layer[at]
 
 fn picture_in(window: noice.Window, file: text) -> int
   let size = noice.picture_size(file) else []
@@ -765,7 +807,7 @@ fn in_bounds(at: number, low: number, high: number, long: number) -> number
     return (low + high) / 2.0
   return min(max(at, low + long / 2.0), high - long / 2.0)
 
-fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: int, menu: [Menu])
+fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: int, menu: [Menu], sparks: [Emitters])
   if looks.map >= 0
     draw_maps(w, looks, ui)
   let places: [int] = []
@@ -796,6 +838,7 @@ fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: 
     let picture = draw_lights(looks.lights[0], window, back)
     if picture != 0
       noice.picture(ui, picture, 0.0, 0.0, looks.screen_w, looks.screen_h)
+  draw_sparks(w, looks, ui, sparks)
   if length(menu) > 0
     for at in places
       if w.has[0][at] and not has_part(w, looks.anchor, at)
@@ -1147,6 +1190,145 @@ fn legend_of(w: World, looks: Looks, legend: text) -> [int]
       push(colors, color)
   return colors
 
+# The cell of the sheet that each letter of a map shows, by the number of the letter. -1 is a plain color.
+fn cells_of_legend(w: World, looks: Looks, legend: text) -> [int]
+  if not contains(looks.cells, legend)
+    looks.cells[legend] = []
+  let cells = looks.cells[legend]
+  let known = length(cells)
+  if known < length(w.letters)
+    for i in known..length(w.letters)
+      let cell = -1
+      for word in split(legend)
+        if i > 0 and cell < 0 and starts_with(word, w.letters[i] + "@")
+          let at = length(w.letters[i]) + 1
+          cell = 0
+          while at < length(word) and word[at] >= 48 and word[at] <= 57
+            cell = cell * 10 + word[at] - 48
+            at += 1
+      push(cells, cell)
+  return cells
+
+# A map whose tiles have pictures: cells of its own sheet, or what Tiled says.
+fn draw_map_pictures(w: World, looks: Looks, ui: noice.Ui, m: int, at: int, x: number, y: number, size: number)
+  let name = map_name(looks, at)
+  let sheets = max(int(looks.map_cols[at]), 1)
+  let deep = max(int(looks.map_rows[at]), 1)
+  let sheet = looks.map_image[at]
+  let reach = 0.0
+  let tiled = contains(looks.drawn, name)
+  if tiled
+    let map = looks.drawn[name]
+    # Pictures can be larger than their tile. Then they reach up and to the right.
+    for one in map.sheets
+      reach = max(reach, max(one.tile_w, one.tile_h) / map.tile - 1.0)
+  let across = w.maps[m + 2]
+  let first = max(int(floor(-x / size - reach)), 0)
+  let last = min(int(floor((looks.screen_w - x) / size)) + 1, across)
+  for r in max(int(floor(-y / size)), 0)..min(int(floor((looks.screen_h - y) / size + reach)) + 1, w.maps[m + 3])
+    if first >= last
+      break
+    for c in first..last
+      let letter = w.tiles[w.maps[m + 1] + r * across + c]
+      if letter == 0
+        continue
+      if tiled and draw_tile(w, looks, ui, name, w.letters[letter], [r, c], x + number(c) * size, y + number(r + 1) * size, size)
+        continue
+      let color = legend_of(w, looks, looks.map_legend[at])[letter]
+      let cell = cells_of_legend(w, looks, looks.map_legend[at])[letter]
+      # A cell without a color keeps its own.
+      if color < 0 and cell >= 0
+        color = 16777215
+      if color < 0
+        continue
+      let left = x + number(c) * size
+      let top = y + number(r) * size
+      if cell < 0 or sheet == ""
+        if looks.lit
+          add_quad(looks.lights[0], "", all_of_it(), left + size / 2.0, top + size / 2.0, size, size, 1.0, 0.0, color)
+        else
+          noice.box(ui, left, top, size, size, ink_of(color))
+        continue
+      let area = [number(cell % sheets) / number(sheets), number(cell // sheets) / number(deep), number(cell % sheets + 1) / number(sheets), number(cell // sheets + 1) / number(deep)]
+      draw_part(looks, ui, sheet, area, left, top, size, size, 0.0, color)
+
+fn draw_part(looks: Looks, ui: noice.Ui, sheet: text, area: [number], left: number, top: number, wide: number, high: number, quarters: number, color: int)
+  if looks.lit
+    add_quad(looks.lights[0], own_folder() + sheet, area, left + wide / 2.0, top + high / 2.0, wide, high, 1.0 - quarters, quarters, color)
+  else if looks.pictures[sheet] >= 0
+    noice.picture_part(ui, looks.pictures[sheet], area, left, top, wide, high, quarters * 90.0, ink_of(color))
+
+# Draws a tile of a map from Tiled from the bottom left corner of its place. False when it has no picture.
+fn draw_tile(w: World, looks: Looks, ui: noice.Ui, name: text, letter: text, spot: [int], left: number, bottom: number, size: number) -> bool
+  let map = looks.drawn[name]
+  let place = spot[0] * map.cols + spot[1]
+  let which = 0
+  if place < length(map.tiles) and map.signs[place] == letter
+    which = map.tiles[place]
+  else
+    for i in 0..length(map.letters)
+      if map.letters[i] == letter
+        which = map.pictures[i]
+  if which == 0
+    return false
+  let cell = bit_and(which, 268435455)
+  for sheet in map.sheets
+    if cell < sheet.first or cell - sheet.first >= sheet.count
+      continue
+    cell -= sheet.first
+    let from_x = sheet.margin + number(cell % sheet.cols) * (sheet.tile_w + sheet.spacing)
+    let from_y = sheet.margin + number(cell // sheet.cols) * (sheet.tile_h + sheet.spacing)
+    let area = [from_x / sheet.image_w, from_y / sheet.image_h, (from_x + sheet.tile_w) / sheet.image_w, (from_y + sheet.tile_h) / sheet.image_h]
+    # The highest bits say how it is turned. Over the diagonal is a quarter to the right after a flip from top to bottom.
+    let turned = bit_and(which, 536870912) != 0
+    let flip_x = bit_and(which, 2147483648) != 0
+    let flip_y = bit_and(which, 1073741824) != 0
+    if turned
+      let before = flip_x
+      flip_x = flip_y
+      flip_y = not before
+    if flip_x
+      area = [area[2], area[1], area[0], area[3]]
+    if flip_y
+      area = [area[0], area[3], area[2], area[1]]
+    let wide = sheet.tile_w / map.tile * size
+    let high = sheet.tile_h / map.tile * size
+    let quarters = 0.0
+    let x = left
+    let y = bottom - high
+    if turned
+      quarters = 1.0
+      # The room that it takes when it's turned.
+      x = left + (high - wide) / 2.0
+      y = bottom - wide / 2.0 - high / 2.0
+    draw_part(looks, ui, sheet.image, area, x, y, wide, high, quarters, map.tint)
+    return true
+  return false
+
+# Particles are over everything but texts and menus, and lights don't change them.
+fn draw_sparks(w: World, looks: Looks, ui: noice.Ui, all_of: [Emitters])
+  for k in all_of
+    for s in k.sprays
+      if s.thing == 0 or s.count == 0 or not is_here(w, s.thing)
+        continue
+      let at = slot_in(w, s.thing)
+      let size = k.size[at] * looks.scale
+      for i in 0..s.count
+        let x = (s.x[i] - looks.left) * looks.scale - size / 2.0
+        let y = (s.y[i] - looks.top) * looks.scale - size / 2.0
+        if x < looks.screen_w and y < looks.screen_h and x + size > 0.0 and y + size > 0.0
+          let ink = ink_of(between_colors(k.first[at], k.last[at], s.age[i] / k.life[at]))
+          noice.box(ui, x, y, size, size, ink)
+
+fn between_colors(from: int, to: int, part: number) -> int
+  let t = clamp(part, 0.0, 1.0)
+  let out = 0
+  for i in 0..4
+    let a = number(bit_and(shift_right(from, 24 - i * 8), 255))
+    let b = number(bit_and(shift_right(to, 24 - i * 8), 255))
+    out = out * 256 + int(floor(a + (b - a) * t + 0.5))
+  return out
+
 fn draw_maps(w: World, looks: Looks, ui: noice.Ui)
   let m = 0
   while m < length(w.maps)
@@ -1161,6 +1343,10 @@ fn draw_maps(w: World, looks: Looks, ui: noice.Ui)
       m -= 8
       let x = (as_number(w.maps[m + 4]) - looks.left) * looks.scale
       let y = (as_number(w.maps[m + 5]) - looks.top) * looks.scale
+      if looks.map_image[at] != "" or contains(looks.drawn, map_name(looks, at))
+        draw_map_pictures(w, looks, ui, m, at, x, y, size)
+        m += 8
+        continue
       let first = max(int(floor(-x / size)), 0)
       let last = min(int(floor((looks.screen_w - x) / size)) + 1, w.maps[m + 2])
       for r in max(int(floor(-y / size)), 0)..min(int(floor((looks.screen_h - y) / size)) + 1, w.maps[m + 3])

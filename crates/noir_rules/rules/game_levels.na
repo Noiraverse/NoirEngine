@@ -34,6 +34,15 @@ fn name_thing(w: World, name: text, thing: int)
   push(w.scene, name)
   push(w.named, thing)
 
+# The same for the main scene at the start of the game. What a map puts there can be without an id, and still has its place in
+# the list.
+fn name_first(w: World, name: text, thing: int)
+  if name != ""
+    name_thing(w, name, thing)
+    return
+  push(w.scene, "")
+  push(w.named, 0)
+
 fn scene_count(names: [text]) -> int
   return length(names)
 
@@ -253,6 +262,8 @@ fn go_to_level(w: World, g: Game, c: LevelColumns, n: int)
   # What was kept stays, and the one with the same id in the new level goes.
   let twice: [int] = []
   for i in 0..length(names)
+    if names[i] == ""
+      continue
     if thing_named(w, names[i]) != 0
       push(twice, added[i])
     else

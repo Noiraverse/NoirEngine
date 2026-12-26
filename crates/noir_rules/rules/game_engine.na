@@ -6,7 +6,7 @@ noira 1
 
 # `pace` is how long the frame is in seconds, `ticks` the same in whole ticks, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] solids3:[Solids] joints3:[Holds] walkers:[Walkers] ground:[Ground] parents:[Parents] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] solids3:[Solids] joints3:[Holds] walkers:[Walkers] ground:[Ground] parents:[Parents] clip:[Clip] emitters:[Emitters] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
 
 # The mouse and the sticks of a gamepad.
 
@@ -220,7 +220,7 @@ fn row_size(w: World, m: int, r: int) -> int
   return size
 
 # The state of a map, as `Tilemap` has it in the Rust engine.
-fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid: text, image: text, across: number, down: number, things: text) -> text
+fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid: text, image: text, across: number, down: number, things: text, layer: text) -> text
   let hash = -3750763034362895 * 1000 - 579
   let wide = 0
   let m = 0
@@ -240,6 +240,8 @@ fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid
     out += " cells [" + legend_shown(legend, true) + "]"
   if things != ""
     out += " things [" + things_shown(things) + "]"
+  if layer != ""
+    out += " layer " + quoted_shown(layer)
   return out
 
 # The number that a letter has in Unicode.
@@ -1086,3 +1088,37 @@ fn put_kept_together(e: Engine)
       at -= 1
     lines[at] = line
   e.saved = "noir-saved 1\n" + join(lines, "\n") + "\n"
+
+# Animations by name.
+
+# The number of cells that a sheet has.
+fn cells_of(cols: number, rows: number) -> int
+  return larger_int(int(cols), 1) * larger_int(int(rows), 1)
+
+# Plays the `Clips` of one thing for a frame, and gives the cell of its sheet, or -1 when it plays nothing.
+fn play_clip(w: World, e: Engine, row: int, ticks: int, cells: int, list: text, play: text, ons: [bool], now: [text], tick: [number]) -> number
+  if play == ""
+    return -1.0
+  if length(e.clip) == 0
+    push(e.clip, Clip())
+  let c = e.clip[0]
+  if now[row] != play
+    now[row] = play
+    tick[row] = 0.0
+  else
+    tick[row] += number(ticks)
+  if not find_clip(c, list, play) or c.last >= cells
+    let id = "a thing"
+    for i in 0..length(w.named)
+      if w.named[i] == thing_at(w, row)
+        id = w.scene[i]
+    print_error("frame " + text(w.frame) + ": `" + id + "`: " + clips_wrong(list, play, cells))
+    exit(1)
+  let count = c.last - int(c.begin) + 1
+  let step = int(tick[row]) // c.every
+  ons[row] = c.once and step >= count
+  if c.once
+    step = smaller_int(step, count - 1)
+  else
+    step = step % count
+  return c.begin + number(step)

@@ -26,7 +26,7 @@ fn main()
   # Most of the ones before have what no sample game has: odd values, a map with uneven rows that many things look for a way
   # through, timers and tweens at all speeds, tweens among things that a rule looks for all the time,
   # cameras and animations, levels and prefabs, what stays from one run to the next, every kind of button on two pages, and something that keeps its limits in slow time, which the Rust engine gets wrong.
-  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "blocks", "aim", "dig", "odd", "ways", "clocks", "drift", "views", "rooms", "fades", "menus", "story", "keeps", "held", "orbits", "range", "heaps", "strolls", "seekers", "crews", "hinges", "shards", "bodies", "sleeps", "climb", "sneak", "pong", "breakout"]
+  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "blocks", "aim", "dig", "odd", "ways", "clocks", "drift", "views", "rooms", "fades", "menus", "story", "keeps", "held", "orbits", "range", "heaps", "strolls", "seekers", "crews", "sparks", "hinges", "shards", "bodies", "sleeps", "climb", "sneak", "pong", "crypt", "breakout"]
     let rules_of = "examples/" + name
     let recording = "games/" + name + "/exam.replay"
     if name == "towers"
@@ -39,9 +39,9 @@ fn main()
       recording = rules_of + "/tests/hits.replay"
     if name == "story"
       recording = rules_of + "/tests/end.replay"
-    if name == "aim" or name == "climb" or name == "shards" or name == "sneak" or name == "pong" or name == "breakout"
+    if name == "aim" or name == "climb" or name == "shards" or name == "sneak" or name == "pong" or name == "crypt" or name == "breakout"
       recording = "crates/noir_rules/tests/alone/" + name + ".replay"
-    if name == "odd" or name == "ways" or name == "clocks" or name == "drift" or name == "views" or name == "rooms" or name == "fades" or name == "menus" or name == "keeps" or name == "held" or name == "bodies" or name == "sleeps" or name == "orbits" or name == "heaps" or name == "strolls" or name == "seekers" or name == "crews" or name == "hinges"
+    if name == "odd" or name == "ways" or name == "clocks" or name == "drift" or name == "views" or name == "rooms" or name == "fades" or name == "menus" or name == "keeps" or name == "held" or name == "bodies" or name == "sleeps" or name == "orbits" or name == "heaps" or name == "strolls" or name == "seekers" or name == "crews" or name == "sparks" or name == "hinges"
       rules_of = "crates/noir_rules/tests/alone/" + name
       recording = rules_of + "/" + name + ".replay"
     let game = words[1] + "/" + name + ".exe"

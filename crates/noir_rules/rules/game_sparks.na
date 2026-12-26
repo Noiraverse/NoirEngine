@@ -1,0 +1,132 @@
+# Particles, in a game that runs without the Rust engine. An `Emitter` sprays small squares from the place of its thing. They
+# aren't things themselves, so that 100,000 of them stay cheap.
+use game_runtime
+use game_engine
+
+# The most that one emitter keeps alive.
+fn most_sparks() -> int
+  return 250000
+
+# The columns of all emitters. `part` is the kind, or -1. `alive` has how many particles each has, for the state.
+record Emitters
+  part=-1
+  rate:[number]
+  burst:[number]
+  life:[number]
+  speed:[number]
+  jitter:[number]
+  angle:[number]
+  spread:[number]
+  gravity:[number]
+  size:[number]
+  first:[int]
+  last:[int]
+  works:[bool]
+  seed:[number]
+  sprays:[Spray]
+
+# What one emitter has in the air, the oldest first. `thing` is 0 when nobody uses this one.
+record Spray thing=0 count=0 random=0 carry=0.0 burst=false x:[number] y:[number] vx:[number] vy:[number] age:[number]
+
+# The particles of a thing, or -1.
+fn spray_of(k: Emitters, thing: int) -> int
+  for i in 0..length(k.sprays)
+    if k.sprays[i].thing == thing
+      return i
+  return -1
+
+fn sparks_alive(k: Emitters, thing: int) -> int
+  let at = spray_of(k, thing)
+  if at < 0
+    return 0
+  return k.sprays[at].count
+
+# Moves the particles of all emitters for a frame, and makes new ones. `always` is the kind of an `Always`, or -1.
+fn move_sparks(w: World, e: Engine, k: Emitters, always: int)
+  if k.part < 0
+    return
+  for spray in k.sprays
+    if spray.thing != 0
+      if not is_here(w, spray.thing)
+        spray.thing = 0
+      else if not w.has[k.part][slot_in(w, spray.thing)]
+        spray.thing = 0
+  for row in 0..length(w.ids)
+    let thing = w.ids[row]
+    if bit_and(thing, 4294967295) == 0
+      continue
+    let at = slot_in(w, thing)
+    if not w.has[k.part][at]
+      continue
+    let own = false
+    if always >= 0
+      own = w.has[always][at]
+    let which = spray_of(k, thing)
+    if which < 0
+      which = spray_of(k, 0)
+      if which < 0
+        which = length(k.sprays)
+        push(k.sprays, Spray())
+      let new = k.sprays[which]
+      new.thing = thing
+      new.count = 0
+      new.carry = 0.0
+      new.burst = false
+      new.random = start_random(int(k.seed[at]))
+    let x = 0.0
+    let y = 0.0
+    if w.has[0][at]
+      x = w.x[at]
+      y = w.y[at]
+    move_spray(w, k, k.sprays[which], at, x, y, pace_for(w, e, own, false))
+
+fn move_spray(w: World, k: Emitters, s: Spray, at: int, x: number, y: number, long: number)
+  let left = 0
+  let fall = k.gravity[at] * long
+  let life = k.life[at]
+  for i in 0..s.count
+    let age = s.age[i] + long
+    let vy = s.vy[i] + fall
+    let to_x = s.x[i] + s.vx[i] * long
+    let to_y = s.y[i] + vy * long
+    if age < life
+      s.age[left] = age
+      s.vx[left] = s.vx[i]
+      s.vy[left] = vy
+      s.x[left] = to_x
+      s.y[left] = to_y
+      left += 1
+  s.count = left
+  if not k.works[at]
+    return
+  if long > 0.0 and not s.burst
+    s.burst = true
+    add_sparks(w, k, s, at, x, y, int(k.burst[at]))
+  s.carry += k.rate[at] * long
+  if s.carry >= 1.0
+    let whole = floor(s.carry)
+    s.carry -= whole
+    add_sparks(w, k, s, at, x, y, int(smaller_of(whole, 1000000.0)))
+
+fn add_sparks(w: World, k: Emitters, s: Spray, at: int, x: number, y: number, count: int)
+  for i in 0..smaller_int(count, most_sparks() - s.count)
+    let way = (k.angle[at] + (spark_random(s) - 0.5) * k.spread[at]) * 0.017453292
+    let fast = k.speed[at] * (1.0 + (spark_random(s) * 2.0 - 1.0) * k.jitter[at])
+    if s.count == length(s.x)
+      push(s.x, 0.0)
+      push(s.y, 0.0)
+      push(s.vx, 0.0)
+      push(s.vy, 0.0)
+      push(s.age, 0.0)
+    s.x[s.count] = x
+    s.y[s.count] = y
+    s.vx[s.count] = cosine(w, way) * fast
+    s.vy[s.count] = sine(w, way) * fast
+    s.age[s.count] = 0.0
+    s.count += 1
+
+# The same numbers as those of the emitter in the Rust engine, from 0 up to but not including 1.
+fn spark_random(s: Spray) -> number
+  let old = s.random
+  s.random = wrapping_add(wrapping_mul(old, random_factor()), random_step())
+  return number(shift_right(mixed_random(old), 8)) / 16777216.0
