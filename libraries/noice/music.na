@@ -3,6 +3,7 @@
 # A window calls `next_input` all the time, but it knows no speaker, and the speaker knows no window. So what both need stands at a
 # place in memory that a note of the program names, the tape: the file, the last seconds that were unpacked, and where they are. Whoever
 # comes by unpacks more. Each of the two has a `Music` for that, which finds its place again when the other one went on.
+use mixer
 use lines
 use files
 use font
@@ -621,6 +622,8 @@ fn feed_alone(speaker: Speaker)
   for playing, voice in speaker.voices
     if voice.tape != 0 and clock() - tape_get(voice.tape, tape_seen) > 1000000
       feed_tape(speaker.musics, voice.tape, number(seconds_ahead), 20000)
+  if platform() != "windows" and speaker.device != 0
+    mix_alone(speaker.device)
 
 fn forget_music(speaker: Speaker, voice: Voice)
   let id = tape_get(voice.tape, tape_id)

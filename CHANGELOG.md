@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.369
+
+- `noir` contains Noice 0.1.31. Each corner of a sprite hands less to the graphics card's next step, which should help games with thousands of sprites on slow graphics cards. All sample pictures stay the same.
+
 ## v0.0.368
 
 - Games with many solid 3D bodies need less time for each step. A pile of boxes takes about a quarter less time here, and every body still ends up in exactly the same place.

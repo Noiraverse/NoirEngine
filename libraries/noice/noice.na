@@ -3654,8 +3654,7 @@ record Sound data=0 size=0 how:bytes seconds=0.0 loud=0.0
 
 fn open_speaker() -> Speaker
   let out = Speaker()
-  if platform() == "windows"
-    out.device = open_own_device()
+  out.device = open_own_device()
   return out
 
 fn close_speaker(speaker: Speaker)

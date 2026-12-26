@@ -1,4 +1,5 @@
 # Windows: opening one, waiting for what a person does, showing a frame, and their size, icon and pointer.
+use mixer
 use direct
 use dots
 use strips
@@ -78,6 +79,8 @@ fn do_next_input(window: Window, input: Input, longest: int) -> bool
   # Programs without music don't need the decoders. The others with `uses` leave something out in the same way.
   if uses(do_play_music)
     most = feed_music(window, longest)
+  if platform() != "windows" and uses(open_speaker)
+    most = mix_for_window(most)
   if window.told_at > 0 and (most < 0 or most > 1000)
     most = 1000
   forget_input(input)

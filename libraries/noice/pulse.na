@@ -1,0 +1,286 @@
+# The way to the sound server of Linux, which mixes all programs: PulseAudio, or PipeWire, which speaks the same language. Noice uses
+# its socket without a library. mixer.na makes the sound.
+#
+# A message is 20 bytes about it and then its content. Orders have a letter before each value, and their numbers begin with the
+# highest byte. Sound comes with the place where it belongs, so what waits there can still be written over.
+use direct
+use lines
+use mixer
+use noice
+use paths
+use files
+use scenes
+use system
+use vulkan
+use wayland
+
+library "libc.so.6"
+  fn c_give(socket: int32, what: bytes, size: int, how: int32) -> int = "send"
+  fn c_take(socket: int32, to: int, size: int, how: int32) -> int = "recv"
+  fn c_set_socket(socket: int32, level: int32, what: int32, value: bytes, size: int32) -> int32 = "setsockopt"
+
+# The orders, by their numbers.
+const pulse_failed = 0
+const pulse_answer = 2
+const pulse_new_stream = 3
+const pulse_who = 8
+const pulse_name = 9
+const pulse_place = 14
+const pulse_killed = 64
+
+# The version of the language that Noice speaks. PulseAudio 1.0 from 2011 knows it.
+const pulse_version = 20
+
+# How many bytes can wait at the server, which takes no more than this, and how many come from it at once.
+const pulse_most = 4194304
+const pulse_room = 65536
+
+# The first server that is on this computer, or "".
+fn pulse_socket() -> text
+  for word in split(environment("PULSE_SERVER"), " ")
+    let path = copy(word)
+    if starts_with(path, "{")
+      # The computer that it is for comes first.
+      path = slice(path, find(path, "}") + 1, length(path))
+    if starts_with(path, "unix:")
+      path = slice(path, 5, length(path))
+    if starts_with(path, "/")
+      return path
+  if environment("PULSE_SERVER") != ""
+    return ""
+  if environment("PULSE_RUNTIME_PATH") != ""
+    return environment("PULSE_RUNTIME_PATH") + "/native"
+  if environment("XDG_RUNTIME_DIR") == ""
+    return ""
+  return environment("XDG_RUNTIME_DIR") + "/pulse/native"
+
+# What shows the server that this is the same person. Mostly it sees that by itself.
+fn pulse_cookie() -> text
+  let path = environment("PULSE_COOKIE")
+  if path == ""
+    path = environment("HOME") + "/.config/pulse/cookie"
+  let out = read_file(path) else ""
+  if length(out) != 256
+    return from_bytes(filled(256, 0))
+  return out
+
+fn put_high(to: bytes, at: int, value: int)
+  for i in 0..4
+    put_byte(to, at + i, bit_and(shift_right(value, 24 - i * 8), 255))
+
+fn high_in(from: bytes, at: int) -> int
+  let out = 0
+  for i in 0..4
+    out = out * 256 + get_byte(from, at + i)
+  return out
+
+fn add_high(to: [int], value: int)
+  for i in 0..4
+    push(to, bit_and(shift_right(value, 24 - i * 8), 255))
+
+# A whole number. 76 is the letter L.
+fn tell_whole(to: [int], value: int)
+  push(to, 76)
+  add_high(to, value)
+
+# Yes is 1 as a letter, and no is 0.
+fn add_yes(to: [int], yes: bool)
+  push(to, pick_int(yes, 49, 48))
+
+fn add_bytes(to: [int], what: text)
+  push(to, 120)
+  add_high(to, length(what))
+  for i in 0..length(what)
+    push(to, what[i])
+
+# A list of names and values, which ends with an N.
+fn add_facts(to: [int], facts: [[text]])
+  push(to, 80)
+  for fact in facts
+    push(to, 116)
+    for i in 0..length(fact[0])
+      push(to, fact[0][i])
+    push(to, 0)
+    tell_whole(to, length(fact[1]) + 1)
+    add_bytes(to, fact[1] + from_bytes([0]))
+  push(to, 78)
+
+# An order, and the number with which its answer comes back.
+fn new_order(device: int, what: int) -> [int]
+  let out: [int] = []
+  tell_whole(out, what)
+  line_set(device, dev_asks, line_get(device, dev_asks) + 1)
+  tell_whole(out, line_get(device, dev_asks))
+  return out
+
+fn send_order(device: int, order: [int])
+  let out = bytes(20 + length(order))
+  put_high(out, 0, length(order))
+  put_high(out, 4, 4294967295)
+  for i, each in order
+    put_byte(out, 20 + i, each)
+  give_server(device, out)
+
+# Sound for the frame `at` on, counted as the server counts. `out` has 20 free bytes before it.
+fn send_sound(device: int, out: bytes, at: int)
+  put_high(out, 0, length(out) - 20)
+  put_high(out, 4, line_get(device, dev_stream))
+  put_high(out, 8, shift_right(at * out_frame, 32))
+  put_high(out, 12, bit_and(at * out_frame, 4294967295))
+  # The place is counted from the start of the stream.
+  put_high(out, 16, 1)
+  give_server(device, out)
+
+fn give_server(device: int, what: bytes)
+  let socket = line_get(device, dev_socket)
+  let left = copy(what)
+  while socket >= 0 and length(left) > 0
+    # Without a signal that would end the program when the server is gone.
+    let done = c_give(socket, left, length(left), 16384)
+    if done == length(left)
+      return
+    if done > 0
+      left = slice_bytes(left, done, length(left) - done)
+    else if done == 0 or error_number() != 4
+      # It took nothing for half a second.
+      leave_server(device)
+      return
+
+fn leave_server(device: int)
+  if line_get(device, dev_socket) >= 0
+    c_close(line_get(device, dev_socket))
+  line_set(device, dev_socket, -1)
+  line_set(device, dev_left_at, clock())
+
+# The next order from the server, or nothing when none comes within so many milliseconds.
+fn next_order(device: int, time: int) -> bytes
+  let heard = line_get(device, dev_heard)
+  let head = bytes(20)
+  while line_get(device, dev_socket) >= 0
+    let count = line_get(device, dev_heard_to)
+    if count >= 20
+      copy_out(head, heard, 20)
+      let size = high_in(head, 0)
+      if size > pulse_room - 20
+        leave_server(device)
+        return bytes(0)
+      if count >= 20 + size
+        let out = bytes(size)
+        copy_out(out, heard + 20, size)
+        copy_across(heard, heard + 20 + size, count - 20 - size)
+        line_set(device, dev_heard_to, count - 20 - size)
+        if size >= 10 and high_in(head, 4) == 4294967295
+          return out
+        continue
+    if time > 0 and not is_ready(line_get(device, dev_socket), 1, time)
+      return bytes(0)
+    let more = c_take(line_get(device, dev_socket), heard + count, pulse_room - count, 64)
+    if more <= 0
+      if more == 0 or not contains([4, 11], error_number())
+        leave_server(device)
+      return bytes(0)
+    line_set(device, dev_heard_to, count + more)
+  return bytes(0)
+
+# Sends an order and waits for its answer, which is empty when the server refused.
+fn answer_to(device: int, order: [int]) -> bytes
+  let which = line_get(device, dev_asks)
+  send_order(device, order)
+  while true
+    let out = next_order(device, 2000)
+    if length(out) == 0
+      return out
+    if high_in(out, 6) == which
+      if high_in(out, 1) == pulse_answer
+        return out
+      return bytes(0)
+  return bytes(0)
+
+# Asks where the server is in the sound.
+fn ask_server(device: int)
+  let order = new_order(device, pulse_place)
+  line_set(device, dev_place_ask, line_get(device, dev_asks))
+  line_set(device, dev_asked_at, clock())
+  tell_whole(order, line_get(device, dev_stream))
+  # 84 is a time, and the server only sends it back.
+  push(order, 84)
+  add_high(order, 0)
+  add_high(order, 0)
+  send_order(device, order)
+
+# Reads what the server said meanwhile.
+fn hear_server(device: int, time: int)
+  while true
+    let order = next_order(device, time)
+    if length(order) == 0
+      return
+    let what = high_in(order, 1)
+    if what == pulse_killed
+      leave_server(device)
+    else if what == pulse_answer and high_in(order, 6) == line_get(device, dev_place_ask)
+      line_set(device, dev_place_ask, 0)
+      if length(order) >= 65
+        note_server(device, (high_in(order, 57) * 4294967296 + high_in(order, 61)) // out_frame, line_get(device, dev_asked_at))
+      if time > 0
+        return
+
+# False when there is no server.
+fn reach_server(device: int) -> bool
+  let socket = connected(pulse_socket())
+  if socket < 0
+    return false
+  line_set(device, dev_socket, socket)
+  line_set(device, dev_heard_to, 0)
+  # Sending waits half a second at most. 1 and 21 are that, and the time is seconds and millionths.
+  let time = bytes(16)
+  put_address(time, 8, 500000)
+  c_set_socket(socket, 1, 21, time, 16)
+  let who = new_order(device, pulse_who)
+  tell_whole(who, pulse_version)
+  add_bytes(who, pulse_cookie())
+  if length(answer_to(device, who)) == 0
+    leave_server(device)
+    return false
+  let program = read_file("/proc/self/comm") else "Noice"
+  program = trim(program)
+  let name = new_order(device, pulse_name)
+  add_facts(name, [["application.name", program]])
+  answer_to(device, name)
+  let order = new_order(device, pulse_new_stream)
+  # The form: 5 is floats with 32 bits, then 2 channels, left and right.
+  push(order, 97)
+  push(order, 5)
+  push(order, 2)
+  add_high(order, out_rate)
+  for each in [109, 2, 1, 2]
+    push(order, each)
+  # Any speaker, without its name.
+  tell_whole(order, 4294967295)
+  push(order, 78)
+  tell_whole(order, pulse_most)
+  add_yes(order, false)
+  # It wants to have 40 milliseconds ahead, starts without waiting for sound, and asks for 10 milliseconds at a time.
+  tell_whole(order, out_rate // 25 * out_frame)
+  tell_whole(order, 0)
+  tell_whole(order, out_rate // 100 * out_frame)
+  tell_whole(order, 0)
+  # The loudness, which counts only when the server doesn't remember another one.
+  push(order, 118)
+  push(order, 2)
+  add_high(order, 65536)
+  add_high(order, 65536)
+  # Seven wishes about the form and the speaker, silence, and that the speaker follows the times above.
+  for i in 0..7
+    add_yes(order, false)
+  add_yes(order, false)
+  add_yes(order, true)
+  add_facts(order, [["media.name", program]])
+  # Whether the loudness and the silence have to be as said here, and four things that Noice doesn't need.
+  for i in 0..7
+    add_yes(order, false)
+  let stream = answer_to(device, order)
+  if length(stream) < 15
+    leave_server(device)
+    return false
+  line_set(device, dev_stream, high_in(stream, 11))
+  return true

@@ -100,9 +100,9 @@ fn shader_name(source: text, start: text, form: text) -> text
 #   glslc -x hlsl -w -fshader-stage=vert -fentry-point=vs -fauto-combined-image-sampler -o records-vs.spv -
 # It gets the text that `compiled` has as `source`, and the names here become those that `shader_name` gives then.
 fn own_code(name: text) -> text
-  if name == "vs-87175230094866-217922384425090.spv"
+  if name == "vs-27244110016312-259693581585066.spv"
     return embed("records-vs.spv")
-  if name == "ps-79737865153096-122666610216140.spv"
+  if name == "ps-209653742846062-97773859580916.spv"
     return embed("records-ps.spv")
   if name == "vs-69061389239664-20171059399509.spv"
     return embed("model-vs.spv")

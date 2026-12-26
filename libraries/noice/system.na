@@ -1,5 +1,5 @@
 # The small things that Noice needs from the system: memory, files, folders and the time. Windows does them itself, and on Linux the
-# C library does. Noice opens no windows on Linux for now, so there is only what works without one.
+# C library does.
 use direct
 use files
 use folders

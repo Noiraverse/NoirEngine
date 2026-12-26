@@ -1,11 +1,13 @@
-# Sound through XAudio2, which belongs to Windows and mixes on a thread of its own. Each sound that plays is a
+# Sound through XAudio2, which belongs to Windows and mixes on a thread of its own. On Linux, mixer.na does the same. Each sound that plays is a
 # line: a voice of XAudio2 with the pieces of its sound that wait there.
 # A step in the loudness or a jump would crack. So the old line ends there, a short one that fades out takes its place, and a new line
 # fades in from the same moment. XAudio2 does all of that between two of its turns, which last 10 milliseconds.
 use direct
+use mixer
 use music
 use noice
 use sound
+use system
 use vulkan
 
 library "kernel32.dll"
@@ -78,7 +80,7 @@ fn how_of_line(line: int) -> bytes
 # A place for sound, or 0: the memory with XAudio2 and the voice that all others go through.
 fn open_own_device() -> int
   if platform() != "windows"
-    return 0
+    return open_mixer()
   let library = vk_load_library("xaudio2_9.dll")
   if library == 0
     library = vk_load_library("xaudio2_8.dll")
@@ -101,6 +103,7 @@ fn open_own_device() -> int
 
 fn close_own_device(device: int)
   if platform() != "windows"
+    close_mixer(device)
     return
   call_object(line_get(device, 8), 18, [], {})
   call_object(line_get(device, 0), 2, [], {})
@@ -109,7 +112,7 @@ fn close_own_device(device: int)
 # A line that doesn't play yet, or 0. `head` frames at its start fade in.
 fn new_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
   if platform() != "windows"
-    return 0
+    return mixed_line(device, how, pitch, base, head)
   let form = get_int32(how, 0)
   let channels = get_int32(how, 4)
   let rate = get_int32(how, 8)
@@ -139,17 +142,21 @@ fn new_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
 
 # Ends it at once. XAudio2 doesn't read its sound any more after that.
 fn finish_line(line: int)
-  if platform() != "windows"
-    return
   if line == 0
+    return
+  if platform() != "windows"
+    finish_mixed(line)
     return
   call_object(line_get(line, line_voice), 18, [], {})
   if line_get(line, line_own) != 0
-    w_end_room(line_get(line, line_own))
+    end_room(line_get(line, line_own))
   w_end_room(line)
 
 # False when the line can't play so fast.
 fn pitch_line(line: int, pitch: number) -> bool
+  if platform() != "windows"
+    pitch_mixed(line, pitch)
+    return true
   let numbers = bytes(8)
   vk_copy_out(numbers, line + line_most, 8)
   let much = pitch * get_number(numbers, 4)
@@ -159,10 +166,17 @@ fn pitch_line(line: int, pitch: number) -> bool
   return true
 
 fn gain_line(line: int, gain: number)
+  if platform() != "windows"
+    let loud = bytes(4)
+    put_number(loud, 0, gain)
+    vk_copy_in(line + line_loud, loud, 4)
+    return
   call_object(line_get(line, line_voice), 12, [0, 0], {0: gain})
 
 # How many pieces wait in it, and how many frames it has played.
 fn state_of_line(line: int) -> [int]
+  if platform() != "windows"
+    return state_of_mixed(line)
   let out = bytes(24)
   call_object(line_get(line, line_voice), 25, [vk_address(out, out, 0), 0], {})
   return [get_int32(out, 8), address_in(out, 12)]
@@ -187,19 +201,19 @@ fn queue_piece(line: int, data: int, count: int, first: int) -> bool
     put_int32(about, 16, first)
     put_int32(about, 32, 255)
     line_set(line, line_loops, 1)
-  if call_object(line_get(line, line_voice), 21, [vk_address(about, about, 0), 0], {}) != 0
+  if platform() != "windows"
+    queue_mixed(line, data, count, first)
+  else if call_object(line_get(line, line_voice), 21, [vk_address(about, about, 0), 0], {}) != 0
     return false
   line_set(line, line_put, line_get(line, line_put) + count)
   return true
 
 # The same with a copy that belongs to the line. Each line has one.
 fn put_own_piece(line: int, what: bytes, count: int)
-  if platform() != "windows"
-    return
   let size = count * bytes_in_frame(how_of_line(line))
   if count <= 0 or line_get(line, line_own) != 0
     return
-  let room = w_room(0, size)
+  let room = new_room(size)
   if room == 0
     return
   vk_copy_in(room, what, size)
@@ -289,6 +303,9 @@ fn line_of_voice(speaker: Speaker, voice: Voice, from: int, fades: bool) -> int
   return line
 
 fn begin_line(line: int, together: int)
+  if platform() != "windows"
+    begin_mixed(line, together)
+    return
   call_object(line_get(line, line_voice), 19, [0, together], {})
 
 # Goes on at frame `to` with the loudness `gain`, or at the same frame below 0, or not at all without `plays`. What is heard now fades
@@ -332,8 +349,12 @@ fn change_line(speaker: Speaker, voice: Voice, to: int, gain: number, plays: boo
       push(speaker.fading, tail)
     if next != 0
       begin_line(next, 1)
-    call_object(line_get(speaker.device, 0), 10, [1], {})
-    finish_line(old)
+    if platform() == "windows"
+      call_object(line_get(speaker.device, 0), 10, [1], {})
+      finish_line(old)
+    else
+      drop_mixed(old)
+      mix_change(speaker.device)
     voice.stream = next
     if voice.tape != 0
       tape_put(voice.tape, tape_stream, next)
@@ -344,6 +365,8 @@ fn push_tape(tape: int)
   let line = tape_get(tape, tape_stream)
   if line == 0
     return
+  if platform() != "windows"
+    line_set(line, line_tape, tape)
   let room = tape_get(tape, tape_room)
   let each = tape_get(tape, tape_each)
   let ring = tape_get(tape, tape_ring)

@@ -1,4 +1,4 @@
-# Sounds: loading them, how loud each one gets, and those that play now. lines.na plays them through Windows.
+# Sounds: loading them, how loud each one gets, and those that play now. lines.na plays them.
 use lines
 use noice
 use system

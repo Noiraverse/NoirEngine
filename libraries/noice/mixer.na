@@ -1,0 +1,516 @@
+# Sound on Linux: this mixes all lines of a speaker into one stream for the sound server, which pulse.na talks to.
+#
+# A program has no thread for it, so it mixes ahead, and next_input goes on with that. When something starts, stops or changes, what
+# waits at the server is written over from a few milliseconds later on. So a sound is heard at once, and it goes on while
+# the program is busy.
+#
+# Time is counted in frames of the stream. A turn is 10 milliseconds, as in XAudio2, and all changes begin with one.
+use direct
+use gpu
+use lines
+use music
+use noice
+use pulse
+use sound
+use system
+use tools
+use wave
+
+const out_rate = 48000
+# Two floats, for left and right.
+const out_frame = 8
+const mix_turn = 480
+
+# What the memory of a speaker has.
+#   dev_socket     the server, or -1 without one, and dev_left_at when it went away
+#   dev_heard      what came from the server and isn't read yet, and dev_heard_to how much
+#   dev_asks       the number of the last order, dev_place_ask that of the question about the place, and dev_asked_at when that was
+#   dev_shift      which frame was the first of the stream
+#   dev_ahead      how many frames the server is before the clock. dev_samples has the last eight answers about that
+#   dev_turn       the frame at which changes begin now
+#   dev_mixed      up to here everything is right, dev_loud up to here there is sound, and dev_sent up to here something was sent
+#   dev_line       the first line
+#   dev_seen       when a window went on with it, and dev_spent how long changes took since then, in microseconds
+#   dev_part       how far between two frames the last line was that was asked. A line that takes its place goes on there
+#   dev_kept       what was mixed without a window, from frame dev_kept_from to dev_kept_to, so that one more sound is only added
+const dev_socket = 0
+const dev_left_at = 8
+const dev_heard = 16
+const dev_heard_to = 24
+const dev_asks = 32
+const dev_place_ask = 40
+const dev_asked_at = 48
+const dev_stream = 56
+const dev_shift = 64
+const dev_ahead = 72
+const dev_turn = 80
+const dev_mixed = 88
+const dev_loud = 96
+const dev_sent = 104
+const dev_line = 112
+const dev_seen = 120
+const dev_sample = 128
+const dev_samples = 136
+const dev_kept = 200
+const dev_kept_from = 208
+const dev_kept_to = 216
+const dev_part = 224
+const dev_spent = 232
+const dev_long = 240
+
+# What the memory of a line has here, besides what lines.na says.
+#   line_device    its speaker, and line_next the next line
+#   line_begun     the frame of the stream at which it was at line_spot, or -1 while it doesn't play yet
+#   line_spot        a place in its sound, in parts of a frame, and line_pace how far it goes with each frame of the stream
+#   line_loud      its loudness
+#   line_tape      the tape that still brings more, or 0
+#   line_got     how many pieces it got. The last ones follow, each with its address, its first frame, how many it has, and
+#                  where it repeats from, or -1
+const line_device = 0
+const line_next = 72
+const line_begun = 80
+const line_spot = 88
+const line_pace = 96
+const line_loud = 104
+const line_tape = 112
+const line_got = 120
+const line_pieces = 128
+const line_whole = 2176
+
+# One frame in parts, and how many pieces are kept.
+const frame_parts = 16777216
+const kept_pieces = 64
+
+# How far ahead it mixes, in frames: at least, after a change, while a window goes on with it, and without a window. Changes may
+# take a few milliseconds of each frame of a window.
+const least_ahead = 2880
+const change_ahead = 48000
+const most_spent = 4000
+const window_ahead = 144000
+const alone_ahead = 480000
+const kept_frames = 491520
+
+fn open_mixer() -> int
+  let device = new_room(dev_long)
+  must(device != 0)
+  for i in 0..dev_long // 8
+    line_set(device, i * 8, 0)
+  line_set(device, dev_socket, -1)
+  line_set(device, dev_heard, new_room(pulse_room))
+  line_set(device, dev_shift, mix_turn)
+  if not start_server(device)
+    end_room(line_get(device, dev_heard))
+    end_room(device)
+    return 0
+  set_note("noice.speakers", trim(text_of_note("noice.speakers") + f" {device}"))
+  return device
+
+# The time goes on from dev_shift.
+fn start_server(device: int) -> bool
+  if not reach_server(device)
+    return false
+  line_set(device, dev_sample, 0)
+  ask_server(device)
+  hear_server(device, 1000)
+  if line_get(device, dev_sample) == 0
+    leave_server(device)
+    return false
+  return true
+
+fn close_mixer(device: int)
+  let left: [text] = []
+  for each in split(text_of_note("noice.speakers"), " ")
+    if each != f"{device}"
+      push(left, each)
+  set_note("noice.speakers", join(left, " "))
+  leave_server(device)
+  end_room(line_get(device, dev_kept))
+  end_room(line_get(device, dev_heard))
+  end_room(device)
+
+# The server was at frame `at` of the stream when the clock was at `then`. It goes on in steps, and each step was sent on already, so
+# the largest of the last answers counts.
+fn note_server(device: int, at: int, then: int)
+  let ahead = at + line_get(device, dev_shift) - frames_of_clock(then)
+  let count = line_get(device, dev_sample)
+  if count == 0
+    for i in 0..8
+      line_set(device, dev_samples + i * 8, ahead)
+  line_set(device, dev_samples + count % 8 * 8, ahead)
+  line_set(device, dev_sample, count + 1)
+  let most = ahead
+  for i in 0..8
+    most = max(most, line_get(device, dev_samples + i * 8))
+  line_set(device, dev_ahead, most)
+
+fn frames_of_clock(time: int) -> int
+  return time * 48 // 1000
+
+# Where the server is now, about.
+fn frame_now(device: int) -> int
+  return frames_of_clock(clock()) + line_get(device, dev_ahead)
+
+# The first turn that a change still reaches. It never goes back.
+fn next_turn(device: int) -> int
+  let turn = (frame_now(device) + 2 * mix_turn - 1) // mix_turn * mix_turn
+  turn = max(turn, line_get(device, dev_turn))
+  line_set(device, dev_turn, turn)
+  return turn
+
+fn mixed_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
+  let out = new_room(line_whole)
+  if out == 0
+    return 0
+  for i in 0..line_whole // 8
+    line_set(out, i * 8, 0)
+  line_set(out, line_device, device)
+  line_set(out, line_base, base)
+  line_set(out, line_head, head)
+  vk_copy_in(out + line_how, how, 12)
+  line_set(out, line_begun, -1)
+  line_set(out, line_spot, line_get(device, dev_part))
+  set_pace_of(out, pitch)
+  line_set(out, line_next, line_get(device, dev_line))
+  line_set(device, dev_line, out)
+  next_turn(device)
+  return out
+
+fn set_pace_of(line: int, pitch: number)
+  let rate = get_int32(how_of_line(line), 8)
+  line_set(line, line_pace, max(int(pitch * 65536.0) * rate * (frame_parts // 65536) // out_rate, 1))
+
+fn is_endless(line: int) -> bool
+  return line_get(line, line_loops) != 0
+
+# The place in its sound at a frame of the stream, in parts of a frame. It can be behind the end.
+fn heard_at(line: int, frame: int) -> int
+  let begun = line_get(line, line_begun)
+  if begun < 0
+    return line_get(line, line_spot)
+  return line_get(line, line_spot) + max(frame - begun, 0) * line_get(line, line_pace)
+
+# At which frame of the stream it has nothing more to play. One that repeats never gets there.
+fn end_of_line(line: int) -> int
+  if is_endless(line)
+    return shift_left(1, 62)
+  let left = max(line_get(line, line_put) * frame_parts - line_get(line, line_spot), 0)
+  return line_get(line, line_begun) + (left + line_get(line, line_pace) - 1) // line_get(line, line_pace)
+
+# From here on the line counts from this frame.
+fn count_line_from(line: int, frame: int)
+  let place = heard_at(line, frame)
+  if not is_endless(line)
+    place = min(place, line_get(line, line_put) * frame_parts)
+  line_set(line, line_spot, place)
+  line_set(line, line_begun, frame)
+
+fn state_of_mixed(line: int) -> [int]
+  let place = heard_at(line, next_turn(line_get(line, line_device)))
+  line_set(line_get(line, line_device), dev_part, place % frame_parts)
+  place = place // frame_parts
+  if is_endless(line)
+    return [1, place]
+  let waits = 0
+  let count = line_get(line, line_got)
+  for i in max(count - kept_pieces, 0)..count
+    let piece = line + line_pieces + i % kept_pieces * 32
+    if line_get(piece, 8) + line_get(piece, 16) > place
+      waits += 1
+  return [waits, min(place, line_get(line, line_put))]
+
+fn queue_mixed(line: int, data: int, count: int, first: int)
+  let put = line_get(line, line_put)
+  let piece = line + line_pieces + line_get(line, line_got) % kept_pieces * 32
+  if line_get(line, line_begun) >= 0
+    let device = line_get(line, line_device)
+    let turn = next_turn(device)
+    if end_of_line(line) < turn
+      # It had nothing to play, so it goes on now.
+      count_line_from(line, turn)
+    mix_again(device, max(end_of_line(line) - 2, turn))
+  line_set(piece, 0, data)
+  line_set(piece, 8, put)
+  line_set(piece, 16, count)
+  line_set(piece, 24, first)
+  line_set(line, line_got, line_get(line, line_got) + 1)
+
+fn mix_again(device: int, from: int)
+  line_set(device, dev_mixed, min(line_get(device, dev_mixed), from))
+
+fn begin_mixed(line: int, together: int)
+  let device = line_get(line, line_device)
+  if together == 0
+    next_turn(device)
+    line_set(line, line_spot, 0)
+  let turn = line_get(device, dev_turn)
+  line_set(line, line_begun, turn)
+  if together == 0 and turn >= line_get(device, dev_kept_from) and turn < line_get(device, dev_kept_to) and line_get(device, dev_mixed) == line_get(device, dev_kept_to)
+    add_to_kept(device, line)
+  else
+    mix_again(device, turn)
+  if together == 0
+    mix_change(device)
+
+# Without a window, many seconds are mixed at once. This adds a new line to them, because mixing all of that again for each of many
+# sounds that start together takes too long.
+fn add_to_kept(device: int, line: int)
+  let at = line_get(device, dev_turn)
+  let end = min(end_of_line(line), line_get(device, dev_kept_to))
+  while at < end
+    let inside = at % kept_frames
+    let count = min(min(end - at, 4 * mix_turn), kept_frames - inside)
+    let all = bytes(count * out_frame)
+    vk_copy_out(all, line_get(device, dev_kept) + inside * out_frame, count * out_frame)
+    let out = bytes(20 + count * out_frame)
+    put_bytes(out, 20, all)
+    mix_line(line, at, count, out, 20)
+    keep_mixed(device, at, count, out)
+    send_sound(device, out, at - line_get(device, dev_shift))
+    at += count
+  line_set(device, dev_loud, max(line_get(device, dev_loud), end))
+
+fn keep_mixed(device: int, at: int, count: int, out: bytes)
+  if line_get(device, dev_kept) == 0
+    line_set(device, dev_kept, new_room(kept_frames * out_frame))
+    if line_get(device, dev_kept) == 0
+      return
+  let all = slice_bytes(out, 20, count * out_frame)
+  vk_copy_in(line_get(device, dev_kept) + at % kept_frames * out_frame, all, count * out_frame)
+
+fn pitch_mixed(line: int, pitch: number)
+  if line_get(line, line_begun) < 0
+    set_pace_of(line, pitch)
+    return
+  let device = line_get(line, line_device)
+  let turn = next_turn(device)
+  count_line_from(line, turn)
+  set_pace_of(line, pitch)
+  mix_again(device, turn)
+  mix_change(device)
+
+fn finish_mixed(line: int)
+  let device = line_get(line, line_device)
+  let heard = line_get(line, line_begun) >= 0 and end_of_line(line) > next_turn(device)
+  drop_mixed(line)
+  if heard
+    mix_change(device)
+
+# Takes a line away from the turn on.
+fn drop_mixed(line: int)
+  if line == 0
+    return
+  let device = line_get(line, line_device)
+  if line_get(line, line_begun) >= 0
+    mix_again(device, line_get(device, dev_turn))
+  let before = device + dev_line - line_next
+  while line_get(before, line_next) != line
+    before = line_get(before, line_next)
+  line_set(before, line_next, line_get(line, line_next))
+  if line_get(line, line_own) != 0
+    end_room(line_get(line, line_own))
+  end_room(line)
+
+# After a change: the next second at once, in case the program is busy after it, and the rest from the window. Without one, all of it.
+fn mix_change(device: int)
+  let begun = clock()
+  if begun - line_get(device, dev_seen) < 1000000
+    mix_on(device, change_ahead, most_spent - line_get(device, dev_spent))
+    line_set(device, dev_spent, line_get(device, dev_spent) + clock() - begun)
+  else
+    mix_on(device, alone_ahead, 50000)
+
+# For `next_input`. Gives back for how many milliseconds the window may wait.
+fn mix_for_window(longest: int) -> int
+  let out = longest
+  for each in split(text_of_note("noice.speakers"), " ")
+    let device = int(each) else 0
+    if device == 0
+      continue
+    line_set(device, dev_seen, clock())
+    line_set(device, dev_spent, 0)
+    end_room(line_get(device, dev_kept))
+    line_set(device, dev_kept, 0)
+    line_set(device, dev_kept_to, 0)
+    if mix_on(device, window_ahead, 2000)
+      if line_get(device, dev_line) != 0 and (out < 0 or out > 1000)
+        out = 1000
+    else if out < 0 or out > 5
+      out = 5
+  return out
+
+# For a program without a window, or one whose window has closed.
+fn mix_alone(device: int)
+  if clock() - line_get(device, dev_seen) > 1000000
+    mix_on(device, alone_ahead, 20000)
+
+# Mixes until `ahead` frames wait or `longest` microseconds are over, but never less than what is heard first. False when time was
+# over.
+fn mix_on(device: int, ahead: int, longest: int) -> bool
+  let begun = clock()
+  if line_get(device, dev_socket) < 0
+    # The server went away. Maybe it started again.
+    if begun - line_get(device, dev_left_at) < 2000000
+      return true
+    line_set(device, dev_shift, next_turn(device))
+    if not start_server(device)
+      line_set(device, dev_left_at, clock())
+      return true
+    line_set(device, dev_mixed, 0)
+    line_set(device, dev_sent, line_get(device, dev_shift))
+  hear_server(device, 0)
+  if line_get(device, dev_place_ask) == 0 and begun - line_get(device, dev_asked_at) > 50000
+    ask_server(device)
+  let now = frame_now(device)
+  if line_get(device, dev_mixed) < now
+    line_set(device, dev_mixed, max(line_get(device, dev_turn), now))
+  let from = line_get(device, dev_mixed)
+  let first = max(from, now) + least_ahead
+  let goal = now + ahead
+  let line = line_get(device, dev_line)
+  while line != 0
+    # Not further than a song is unpacked.
+    if line_get(line, line_tape) != 0 and line_get(line, line_begun) >= 0 and not tape_is(line_get(line, line_tape), tape_done)
+      goal = min(goal, max(end_of_line(line), now + least_ahead))
+    line = line_get(line, line_next)
+  while line_get(device, dev_socket) >= 0
+    let at = line_get(device, dev_mixed)
+    if at >= goal
+      return true
+    if at >= first and clock() - begun > longest
+      return false
+    let count = min(min(goal - at, 4 * mix_turn), kept_frames - at % kept_frames)
+    let out = bytes(20 + count * out_frame)
+    if mix_lines(device, at, count, out)
+      line_set(device, dev_loud, max(line_get(device, dev_loud), at + count))
+    else if at >= line_get(device, dev_loud)
+      return true
+    let sent = line_get(device, dev_sent)
+    if sent < at
+      # The server may play what lay there before, so there has to be silence.
+      let gap = min(at - sent, 10 * mix_turn)
+      send_sound(device, bytes(20 + gap * out_frame), at - gap - line_get(device, dev_shift))
+    send_sound(device, out, at - line_get(device, dev_shift))
+    if ahead == alone_ahead
+      keep_mixed(device, at, count, out)
+      if at > line_get(device, dev_kept_to) or at < line_get(device, dev_kept_from)
+        line_set(device, dev_kept_from, at)
+      line_set(device, dev_kept_to, at + count)
+    else
+      line_set(device, dev_kept_to, 0)
+    line_set(device, dev_sent, max(sent, at + count))
+    line_set(device, dev_mixed, at + count)
+  return true
+
+# Adds all lines for `count` frames from `at` on. False when there is nothing to hear.
+fn mix_lines(device: int, at: int, count: int, out: bytes) -> bool
+  let any = false
+  let line = line_get(device, dev_line)
+  while line != 0
+    let begun = line_get(line, line_begun)
+    if begun >= 0 and begun < at + count and end_of_line(line) > at
+      let from = max(at, begun)
+      mix_line(line, from, at + count - from, out, 20 + (from - at) * out_frame)
+      any = true
+    line = line_get(line, line_next)
+  return any
+
+# Adds one line. Between two of its frames, a curve through four of them says how loud it is, so high tones stay clear.
+fn mix_line(line: int, from: int, count: int, out: bytes, to: int)
+  let numbers = bytes(4)
+  vk_copy_out(numbers, line + line_loud, 4)
+  let gain = get_number(numbers, 0)
+  let step = line_get(line, line_pace)
+  let place = heard_at(line, from)
+  let start = place // frame_parts - 1
+  let long = (place + (count - 1) * step) // frame_parts + 3 - start
+  let waves = bytes(long * out_frame)
+  waves_of_line(line, start, long, waves)
+  place -= start * frame_parts
+  if step == frame_parts and place % frame_parts == 0
+    let shift = place // frame_parts * out_frame
+    for i in 0..count * 2
+      put_number(out, to + i * 4, get_number(out, to + i * 4) + get_number(waves, shift + i * 4) * gain)
+    return
+  for i in 0..count
+    let k = (shift_right(place, 24) - 1) * out_frame
+    let t = number(bit_and(place, frame_parts - 1)) / 16777216.0
+    # How much each of the four counts.
+    let a = t * (t * (1.0 - t * 0.5) - 0.5) * gain
+    let b = (1.0 + t * t * (1.5 * t - 2.5)) * gain
+    let c = t * (0.5 + t * (2.0 - 1.5 * t)) * gain
+    let d = t * t * (t - 1.0) * 0.5 * gain
+    let o = to + i * out_frame
+    put_number(out, o, get_number(out, o) + get_number(waves, k) * a + get_number(waves, k + 8) * b + get_number(waves, k + 16) * c + get_number(waves, k + 24) * d)
+    put_number(out, o + 4, get_number(out, o + 4) + get_number(waves, k + 4) * a + get_number(waves, k + 12) * b + get_number(waves, k + 20) * c + get_number(waves, k + 28) * d)
+    place += step
+
+# `count` frames of a line from frame `from` on, as floats for left and right. Outside of its sound there is silence.
+fn waves_of_line(line: int, from: int, count: int, out: bytes)
+  let how = how_of_line(line)
+  let each = bytes_in_frame(how)
+  let pieces = line_get(line, line_got)
+  for i in max(pieces - kept_pieces, 0)..pieces
+    let piece = line + line_pieces + i % kept_pieces * 32
+    let data = line_get(piece, 0)
+    let first = line_get(piece, 8)
+    let long = line_get(piece, 16)
+    let again = line_get(piece, 24)
+    let at = max(from, first)
+    let end = from + count
+    if again < 0
+      end = min(end, first + long)
+    while at < end
+      let inside = at - first
+      if again >= 0
+        inside = (inside + again) % long
+      let part = min(end - at, long - inside)
+      # Four more bytes, because `to_floats` always reads four at once.
+      let raw = bytes(part * each + 4)
+      vk_copy_out(raw, data + inside * each, part * each)
+      to_floats(how, raw, part, out, (at - from) * out_frame)
+      at += part
+
+fn to_floats(how: bytes, raw: bytes, count: int, out: bytes, to: int)
+  let form = get_int32(how, 0)
+  let channels = get_int32(how, 4)
+  if form == short_waves and channels <= 2
+    let right = (channels - 1) * 2
+    for i in 0..count
+      let at = i * channels * 2
+      let o = to + i * out_frame
+      put_number(out, o, number(signed_half(get_byte(raw, at) + get_byte(raw, at + 1) * 256)) / 32768.0)
+      put_number(out, o + 4, number(signed_half(get_byte(raw, at + right) + get_byte(raw, at + right + 1) * 256)) / 32768.0)
+    return
+  for i in 0..count
+    let left = 0.0
+    let right = 0.0
+    for k in 0..channels
+      let one = one_wave(form, raw, i * channels + k)
+      if channels == 1
+        left = one
+        right = one
+      else if k == 0
+        left += one
+      else if k == 1
+        right += one
+      else if channels == 4 or k >= 4
+        # Those behind and beside.
+        if k % 2 == 0
+          left += one * 0.7
+        else
+          right += one * 0.7
+      else if k == 2
+        # The middle. The fourth one is only for deep tones.
+        left += one * 0.7
+        right += one * 0.7
+    put_number(out, to + i * out_frame, left)
+    put_number(out, to + i * out_frame + 4, right)
+
+fn one_wave(form: int, raw: bytes, n: int) -> number
+  if form == float_waves
+    return get_number(raw, n * 4)
+  if form % 256 == 8
+    return number(get_byte(raw, n) - 128) / 128.0
+  if form % 256 == 16
+    return number(signed_half(get_byte(raw, n * 2) + get_byte(raw, n * 2 + 1) * 256)) / 32768.0
+  return number(get_int32(raw, n * 4)) / 2147483648.0

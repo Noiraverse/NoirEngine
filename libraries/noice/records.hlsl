@@ -20,18 +20,25 @@ SamplerState smooth : register(s0, space2);
 Texture2D whole0 : register(t0, space3);
 SamplerState whole_smooth : register(s0, space3);
 
+// What a dot is part of. `read` is how the picture is read, times 8, or of a frame, 8 when its edges may cover a part of a dot.
+static const uint a_picture = 0;
+static const uint no_picture = 1;
+static const uint a_round_box = 2;
+// All of `whole0`.
+static const uint a_whole = 3;
+static const uint a_frame = 4;
+
+// Few numbers, because cards take as long for these as for the rest of a small box.
 struct Dot
 {
   float4 position : SV_Position;
-  float2 at : TEXCOORD0;
+  // The place on the picture. Or how far a dot is from the corner of a round box, and the size of that. Or the edges of what is inside of a
+  // frame, in dots.
+  float4 at : TEXCOORD0;
   float4 color : TEXCOORD1;
-  // 1 for what has no picture, 2 for a round box, 3 for all of `whole0`, 4 for a frame. The second one is how the picture is read, or of a frame, 1 when
-  // its edges may cover a part of a dot.
-  nointerpolation float2 how : TEXCOORD2;
-  // Of a round box: its size, that of a corner, and how far a corner reaches on the picture. Then where the corner begins there.
-  // Of a frame: the edges of what is inside, in dots, and the color of that in `at` and here.
-  nointerpolation float4 round : TEXCOORD3;
-  nointerpolation float2 edge : TEXCOORD4;
+  // What it is and `read`. Then where the corner of a round box begins on the picture, with 16 bits each, its size, and how far it reaches
+  // there. Or the color of what is inside of a frame.
+  nointerpolation uint4 what : TEXCOORD2;
 };
 
 float4 four(uint place)
@@ -74,7 +81,7 @@ Dot ready(uint i, uint n)
     Dot t = (Dot)0;
     t.position = float4(at * area.xy + area.zw, 0, 1);
     t.color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, much / 4095.0);
-    t.how = float2(1, 0);
+    t.what.x = no_picture;
     return t;
   }
   if (kind >= 8)
@@ -98,38 +105,31 @@ Dot ready(uint i, uint n)
   float2 b = asfloat(rest.xy);
   float2 spot = float2(corner & 1 ? b.x : a.x, corner >> 1 ? b.y : a.y);
   Dot d;
-  d.how = float2(kind == 0, 0);
-  d.round = 0;
-  d.edge = 0;
+  d.what = uint4(kind == 0 ? no_picture : a_picture, 0, 0, 0);
   d.color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, 1 - (what.y >> 24) / 255.0);
-  d.at = way;
+  d.at = float4(way, 0, 0);
   if (kind == 0)
   {
     spot = float2(corner & 1 ? a.x + b.x : a.x, corner >> 1 ? a.y + b.y : a.y);
     if (what.x & 1)
     {
       // A frame, 2 wide and with open corners.
-      d.how.x = 4;
-      d.round = float4(in_dots(a + 2), in_dots(a + b - 2));
-      d.at = (rest.z >> uint2(16, 8) & 255) / 255.0;
-      d.edge = float2((rest.z & 255) / 255.0, 1 - (rest.z >> 24) / 255.0);
-      d.how.y = dots.z;
+      d.what = uint4(a_frame + 8 * uint(dots.z), rest.z, 0, 0);
+      d.at = float4(in_dots(a + 2), in_dots(a + b - 2));
     }
   }
   else if (kind == 1 && what.x & 1)
-    d.how = float2(3, from.z);
+    d.what.x = a_whole + 8 * from.z;
   else if (kind == 1)
   {
     float2 first = place_on(rest.z);
     float2 end = place_on(rest.w);
-    d.at = float2(corner & 1 ? end.x : first.x, corner >> 1 ? end.y : first.y);
+    d.at.xy = float2(corner & 1 ? end.x : first.x, corner >> 1 ? end.y : first.y);
   }
   else if (kind == 2)
   {
-    d.how.x = 2;
-    d.round = float4(b - a, asfloat(rest.w), (what.x & 0xfffff) / 65536.0);
-    d.edge = place_on(rest.z);
-    d.at = way * d.round.xy;
+    d.what = uint4(a_round_box, rest.z, rest.w, asuint((what.x & 0xfffff) / 65536.0));
+    d.at = float4(way * (b - a), b - a);
   }
   else
   {
@@ -147,7 +147,7 @@ Dot ready(uint i, uint n)
     }
     side *= asfloat(rest.w);
     spot = (end ? b : a) + (corner >> 1 ? side : -side);
-    d.at = place_on(rest.z) + float2(corner >> 1 ? (what.x & 0xfffff) / 65536.0 : 0, 0);
+    d.at.xy = place_on(rest.z) + float2(corner >> 1 ? (what.x & 0xfffff) / 65536.0 : 0, 0);
   }
   d.position = float4(spot * area.xy + area.zw, 0, 1);
   return d;
@@ -166,25 +166,22 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
   // The first byte says how much of the color is missing.
   float4 color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, 1 - (what.y >> 24) / 255.0);
   float2 spot;
-  float2 at = way;
+  float4 at = float4(way, 0, 0);
   Dot d;
-  d.how = float2(kind == 0, from.z);
-  d.round = 0;
-  d.edge = 0;
+  d.what = uint4((kind == 0 ? no_picture : a_picture) + 8 * from.z, 0, 0, 0);
   if (kind == 1)
   {
     // A letter: left, top, right and bottom, and the same on its picture.
     float4 box = four(place);
     float4 part = four(place + 1);
     spot = float2(corner & 1 ? box.z : box.x, corner >> 1 ? box.w : box.y);
-    at = float2(corner & 1 ? part.z : part.x, corner >> 1 ? part.w : part.y);
+    at.xy = float2(corner & 1 ? part.z : part.x, corner >> 1 ? part.w : part.y);
     if (part.w < 0)
     {
       // A round box. The picture has a quarter of a circle, from its outer edge to its middle.
-      d.how.x = 2;
-      d.round = float4(box.zw - box.xy, -part.w, part.z);
-      d.edge = part.xy;
-      at = way * d.round.xy;
+      uint2 first = uint2(part.xy * 65536 + 0.5);
+      d.what = uint4(a_round_box + 8 * from.z, first.x + (first.y << 16), asuint(-part.w), asuint(part.z));
+      at = float4(way * (box.zw - box.xy), box.zw - box.xy);
     }
   }
   else if (kind == 2 || kind == 4)
@@ -195,8 +192,9 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
     float4 b = four(k + 1);
     spot = a.xy;
     color = float4(a.zw, b.xy);
-    at = b.zw;
-    d.how.x = kind == 4;
+    at.xy = b.zw;
+    if (kind == 4)
+      d.what.x = no_picture;
   }
   else if (kind == 3)
   {
@@ -205,7 +203,7 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
     spot = corner & 1 ? two.zw : two.xy;
     float side = what.w & 0xffff;
     float x = (what.z >> 16) + 0.5;
-    at = float2(corner >> 1 ? x + (what.w >> 16) : x, (what.z & 0xffff) + 0.5) / side;
+    at.xy = float2(corner >> 1 ? x + (what.w >> 16) : x, (what.z & 0xffff) + 0.5) / side;
   }
   else
   {
@@ -221,31 +219,34 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
 
 float4 ps(Dot d) : SV_Target
 {
+  uint kind = d.what.x & 7;
+  uint read = d.what.x >> 3;
   // Most of a window is boxes without a picture.
-  if (d.how.x == 1)
+  if (kind == no_picture)
     return d.color;
-  if (d.how.x == 4)
+  if (kind == a_frame)
   {
     // How much of this dot is between the upper and lower edge of what is inside, and between the left and right one.
-    float4 far = float4(d.position.xy - d.round.xy, d.round.zw - d.position.xy);
-    float2 between = d.how.y ? min(saturate(far.xy + 0.5), saturate(far.zw + 0.5)) : (far.xy >= 0 && far.zw > 0);
+    float4 far = float4(d.position.xy - d.at.xy, d.at.zw - d.position.xy);
+    float2 between = read ? min(saturate(far.xy + 0.5), saturate(far.zw + 0.5)) : (far.xy >= 0 && far.zw > 0);
     float inside = between.x * between.y;
     float edge = (max(between.x, between.y) - inside) * d.color.a;
-    inside *= d.edge.y;
-    return float4((d.color.rgb * edge + float3(d.at, d.edge.x) * inside) / max(edge + inside, 0.0001), edge + inside);
+    inside *= 1 - (d.what.y >> 24) / 255.0;
+    float3 color = (d.what.y >> uint3(16, 8, 0) & 255) / 255.0;
+    return float4((d.color.rgb * edge + color * inside) / max(edge + inside, 0.0001), edge + inside);
   }
-  float2 at = d.at;
-  if (d.how.x == 2)
+  float2 at = d.at.xy;
+  if (kind == a_round_box)
     // The four corners are the same, and between them it stays as at their end.
-    at = d.edge + min(min(at, d.round.xy - at) / d.round.z, 1) * d.round.w;
+    at = place_on(d.what.y) + min(min(at, d.at.zw - at) / asfloat(d.what.z), 1) * asfloat(d.what.w);
   float4 color;
-  if (d.how.x == 3)
+  if (kind == a_whole)
     color = whole0.SampleLevel(whole_smooth, at, 0);
   else
     color = picture0.SampleLevel(smooth, at, 0);
-  if (d.how.y > 1.5)
+  if (read == 2)
     color.a = 1;
-  else if (d.how.y == 1)
+  else if (read == 1)
     color.rgb /= max(color.a, 0.001);
   return d.color * color;
 }
