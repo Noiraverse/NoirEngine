@@ -197,7 +197,7 @@ fn row_size(w: World, m: int, r: int) -> int
   return size
 
 # The state of a map, as `Tilemap` has it in the Rust engine.
-fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid: text, image: text, across: number, down: number) -> text
+fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid: text, image: text, across: number, down: number, things: text) -> text
   let hash = -3750763034362895 * 1000 - 579
   let wide = 0
   let m = 0
@@ -215,6 +215,8 @@ fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid
   if image != ""
     out += " image " + quoted_shown(image) + " " + text(int(across)) + "x" + text(int(down))
     out += " cells [" + legend_shown(legend, true) + "]"
+  if things != ""
+    out += " things [" + things_shown(things) + "]"
   return out
 
 # The number that a letter has in Unicode.
@@ -255,6 +257,16 @@ fn legend_shown(legend: text, cells: bool) -> text
     else
       out += shown + color_shown(color_in(word, end)) + ")"
   return out
+
+# The letters of a map that stand for a scene file.
+fn things_shown(things: text) -> text
+  let shown: [text] = []
+  for word in split_words(things)
+    let end = 1
+    while end < length(word) and word[end] >= 128 and word[end] < 192
+      end += 1
+    push(shown, "('" + letter_shown(slice(word, 0, end)) + "', " + quoted_shown(slice(word, end + 1, length(word))) + ")")
+  return join(shown, ", ")
 
 fn letter_shown(letter: text) -> text
   if letter[0] == 39 or letter[0] == 92

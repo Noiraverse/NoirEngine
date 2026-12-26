@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.343
+
+- `Levels`, `Keep`, `Prefab` and maps with `things` work in games without the Rust engine. The sample game `dig` plays there, and a new test game goes through three levels with prefabs inside prefabs. Every state is the same as in the Rust engine. `Fade` isn't there yet.
+
 ## v0.0.342
 
 - In games without the Rust engine, a thing with both `Clamp` and `Always` stays within its limits while `Time` is slow. In the Rust engine it flies off and its position ends as NaN. That stays so, and a recording of such a game has other states in the two. No sample game is one.

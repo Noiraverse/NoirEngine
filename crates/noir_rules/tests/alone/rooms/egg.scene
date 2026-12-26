@@ -1,0 +1,6 @@
+noir-scene 1
+[egg]
+Text text="egg"
+Counter value=16777217
+Timer seconds=0.7
+Egg

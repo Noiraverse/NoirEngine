@@ -25,7 +25,7 @@ use game_values
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile]
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -49,8 +49,17 @@ fn write_game(game: Game, components: [Component], starts: [Start], file: text) 
   return join(written_game(game, components, starts, file, false).lines, "\n") + "\n"
 
 # The same for a game that plays without the Rust engine and gives what that one gives.
-fn write_alone(game: Game, components: [Component], starts: [Start], file: text) -> text
-  return join(written_game(game, components, starts, file, true).lines, "\n") + "\n"
+fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text) -> text
+  if length(scenes) == 0
+    return join(written_game(game, components, starts, file, true).lines, "\n") + "\n"
+  # Levels can bring anything, so these games keep no things in squares.
+  let w = GameWriter(game=game, components=components, sized=has_touching(game), alone=true, exact=true, scenes=scenes)
+  let all_starts: [Start] = []
+  for scene in scenes
+    for start in scene.starts
+      push(all_starts, start)
+  write_kept(w, game, all_starts, file)
+  return join(w.lines, "\n") + "\n"
 
 fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool) -> GameWriter
   let sized = has_touching(game)
@@ -66,7 +75,10 @@ fn written_game(game: Game, components: [Component], starts: [Start], file: text
   return w
 
 fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
-  for start in starts
+  let named = starts
+  if length(w.scenes) > 0
+    named = w.scenes[0].starts
+  for start in named
     if start.entity
       push(w.entities, start.entity)
   line(w, "noira 1")
@@ -77,6 +89,8 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_alone")
     line(w, "use game_engine")
     line(w, "use game_values")
+  if length(w.scenes) > 0
+    line(w, "use game_levels")
   if w.sorted >= 0
     line(w, "use game_slots")
     find_pools(w, starts)
@@ -506,22 +520,32 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "w.files = " + quoted_list(more))
   if w.alone
     line(w, "push(g.engine, Engine(scratch=[Scratch()], pace=1.0 / 60.0))")
-  for i in 0..length(starts)
-    line(w, "start_" + text(i) + "(w, g)")
+  if length(w.scenes) > 0
+    line(w, "let added = bring_scene(w, g, 0)")
+    line(w, "let names = scene_names(0)")
+    open_block(w, "for i in 0..length(names)")
+    line(w, "name_thing(w, names[i], added[i])")
+    w.indent -= 1
+  else
+    for i in 0..length(starts)
+      line(w, "start_" + text(i) + "(w, g)")
   if w.alone
     line(w, "play_alone(w, g)")
   else
     line(w, "run_game(w, g)")
   for i in 0..length(starts)
     let start = starts[i]
-    open_function(w, "start_" + text(i) + "(w: World, g: Game)")
+    if length(w.scenes) > 0
+      open_function(w, "start_" + text(i) + "(w: World, g: Game) -> int")
+    else
+      open_function(w, "start_" + text(i) + "(w: World, g: Game)")
     let kinds: [int] = []
     for part in start.parts
       push(kinds, part.index)
     line(w, "let row = " + new_code(w, kinds))
     # What needs all components of the thing.
     let later: [text] = []
-    if start.entity
+    if start.entity and length(w.scenes) == 0
       line(w, "push(w.scene, " + quoted(start.entity.id) + ")")
       if w.sorted >= 0
         line(w, "push(w.named, w.things[row])")
@@ -563,6 +587,89 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
         line(w, "start_board(w, " + thing_code(w, "row") + size + ", cells)")
     for l in later
       line(w, l)
+    if length(w.scenes) > 0
+      line(w, "return " + thing_code(w, "row"))
+  if length(w.scenes) > 0
+    write_scenes(w)
+
+# What `game_levels.na` needs to know of the game: its scene files, and the columns of some components.
+fn write_scenes(w: GameWriter)
+  open_function(w, "scene_files() -> int")
+  line(w, "return " + text(length(w.scenes)))
+  open_function(w, "scene_file(n: int) -> text")
+  let files: [text] = []
+  for scene in w.scenes
+    push(files, scene.file)
+  line(w, "let files = " + quoted_list(files))
+  line(w, "return files[n]")
+  open_function(w, "scene_names(n: int) -> [text]")
+  for n in 0..length(w.scenes)
+    let names: [text] = []
+    for start in w.scenes[n].starts
+      if start.entity
+        push(names, start.entity.id)
+    open_block(w, "if n == " + text(n))
+    if length(names) > 0
+      line(w, "return " + quoted_list(names))
+    w.indent -= 1
+    if length(names) == 0
+      pop(w.lines)
+  line(w, "let none_here: [text] = []")
+  line(w, "return none_here")
+  open_function(w, "load_scene(w: World, g: Game, n: int) -> [int]")
+  line(w, "let added: [int] = []")
+  let next = 0
+  for n in 0..length(w.scenes)
+    let starts = w.scenes[n].starts
+    if length(starts) == 0
+      continue
+    open_block(w, "if n == " + text(n))
+    for i in 0..length(starts)
+      line(w, "push(added, start_" + text(next + i) + "(w, g))")
+    # A target has the place of its thing in the file until all of them are there.
+    for i in 0..length(starts)
+      for part in starts[i].parts
+        let fields = w.components[part.index].fields
+        for j in 0..length(fields)
+          if part.values[j].kind == "thing" and part.values[j].value > 0
+            let place = "g." + column_code(w, part.index, fields[j].name) + "[slot_in(w, added[" + text(i) + "])]"
+            line(w, place + " = added[" + text(part.values[j].value - 1) + "]")
+    w.indent -= 1
+    next += length(starts)
+  line(w, "return added")
+  open_function(w, "level_columns(g: Game) -> LevelColumns")
+  let given: [text] = []
+  for name in ["Position", "Tilemap", "Prefab", "Levels", "Keep"]
+    push(given, lower_name(name) + "=" + text(component_index(w, name)))
+  for name in ["next", "now", "began"]
+    push(given, name + "=g." + column_code(w, component_index(w, "Levels"), name))
+  push(given, "file=g." + column_code(w, component_index(w, "Prefab"), "file"))
+  push(given, "things=g." + column_code(w, component_index(w, "Tilemap"), "things"))
+  push(given, "tile=g." + column_code(w, component_index(w, "Tilemap"), "tile"))
+  line(w, "return LevelColumns(" + join(given, ", ") + ")")
+  # What the first thing of a prefab has and `to` doesn't.
+  open_function(w, "copy_missing(w: World, g: Game, from: int, to: int)")
+  for i in 0..length(w.components)
+    open_block(w, "if w.has[" + text(i) + "][from] and not w.has[" + text(i) + "][to]")
+    line(w, "w.has[" + text(i) + "][to] = true")
+    for field in w.components[i].fields
+      let list = "g." + column_code(w, i, field.name)
+      line(w, list + "[to] = " + list + "[from]")
+      if is_exact(w, i, field.name)
+        line(w, "g.exact_" + field.name + "[to] = g.exact_" + field.name + "[from]")
+    w.indent -= 1
+  open_function(w, "link_thing(w: World, g: Game, row: int, old: text, new: text)")
+  for name in ["Seek", "Camera2d"]
+    let i = component_index(w, name)
+    if i >= 0
+      let list = "g." + column_code(w, i, "target") + "[row]"
+      open_block(w, "if w.has[" + text(i) + "][row] and " + list + " == old")
+      line(w, list + " = new")
+      w.indent -= 1
+  line(w, "return")
+
+fn lower_name(name: text) -> text
+  return from_bytes([name[0] + 32]) + slice(name, 1, length(name))
 
 # The digits of a whole number that a scene gives to a field, or nothing. `StartPart` has it with only 32 bits.
 fn whole_in_scene(start: Start, part: text, field: text) -> text
@@ -840,6 +947,9 @@ fn check_values(name: text, fields: [GameField], values: [Expr])
 # The same for what a rule gives to it.
 fn check_limits(w: GameWriter, index: int, field: text, value: text, place: text)
   let part = w.components[index].name
+  if w.alone and (part == "Levels" and field == "next" or part == "Prefab" and field == "file") and length(w.scenes) > 0
+    line(w, "check_level(w, " + place + ", " + value + ")")
+    return
   if not w.alone or not has_limits(part, field)
     return
   let given = value + ", \"\""
@@ -850,11 +960,16 @@ fn check_limits(w: GameWriter, index: int, field: text, value: text, place: text
 fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
   write_aim(w)
+  let leveled = length(w.scenes) > 0
+  if leveled
+    line(w, "begin_levels(w, g)")
   write_place_maps(w)
   open_block(w, "if w.frame == 0")
   write_show_boards(w)
   line(w, "on_start(w, g)")
   write_show_boards(w)
+  if leveled
+    line(w, "unpack_all(w, g)")
   w.indent -= 1
   # Steers what has a `Move`, by the actions that are held.
   if makes(w, starts, 6)
@@ -869,6 +984,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     w.indent -= 2
   line(w, "on_tick(w, g)")
   write_show_boards(w)
+  if leveled
+    line(w, "unpack_all(w, g)")
   write_clocks(w, starts)
   write_seek(w)
   let paced = w.alone and makes(w, starts, component_index(w, "Time"))
@@ -904,6 +1021,9 @@ fn write_frame(w: GameWriter, starts: [Start])
   write_place_maps(w)
   line(w, "on_late(w, g)")
   write_show_boards(w)
+  if leveled
+    line(w, "unpack_all(w, g)")
+    line(w, "end_levels(w, g)")
   line(w, "end_frame(w)")
 
 # Whether anything can have this component.
@@ -988,7 +1108,7 @@ fn write_things(w: GameWriter)
     let fields = w.components[i].fields
     if name == "Tilemap"
       let given = "w, thing"
-      for field in ["file", "tile", "legend", "solid", "image", "cols", "rows"]
+      for field in ["file", "tile", "legend", "solid", "image", "cols", "rows", "things"]
         given += ", g." + column_code(w, i, field) + "[row]"
       line(w, "add_line(s, \"  Tilemap \" + map_shown(" + given + "))")
     else if name == "Angle"

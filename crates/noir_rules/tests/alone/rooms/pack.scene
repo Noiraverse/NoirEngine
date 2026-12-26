@@ -1,0 +1,13 @@
+noir-scene 1
+[wolf]
+Sprite w=5 h=4 color=#808080
+Angle deg=45
+Seek target=wolf_tail speed=9 every=3
+Wolf
+[wolf_tail]
+Position x=70 y=60
+Velocity x=-2 y=1
+Wolf
+[nest]
+Position x=30 y=80
+Prefab file=egg.scene

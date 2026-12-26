@@ -1,0 +1,266 @@
+noira 1
+# Levels and prefabs in a game that is built with `--alone`. This goes into the game only if it uses them.
+#
+# Such a game has a function for each scene file in its folder, which `load_scene` calls by the number of the file. Number
+# 0 is `main.scene`. Everything happens in the same order as in the Rust engine, because the numbers of things have to be
+# the same too.
+
+# The columns of the components that this needs, and their numbers.
+record LevelColumns position=0 tilemap=0 prefab=0 levels=0 keep=0 file:[text] next:[text] now:[text] began:[bool] things:[text] tile:[number]
+
+# How many prefabs may be inside one another.
+fn deepest() -> int
+  return 16
+
+fn level_problem(w: World, what: text)
+  print_error("frame " + text(w.frame) + ": " + what)
+  exit(1)
+
+# Gives a thing an id. The first ids are those of the main scene, which rules know by their place in the list. The others
+# go where nothing is left of an old one.
+fn name_thing(w: World, name: text, thing: int)
+  let fixed = scene_count(scene_names(0))
+  let free = -1
+  for i in 0..length(w.scene)
+    if w.scene[i] == name
+      w.named[i] = thing
+      return
+    if i >= fixed and free < 0 and not is_here(w, w.named[i])
+      free = i
+  if free >= 0
+    w.scene[free] = name
+    w.named[free] = thing
+    return
+  push(w.scene, name)
+  push(w.named, thing)
+
+fn scene_count(names: [text]) -> int
+  return length(names)
+
+# The thing with this id, or 0.
+fn thing_named(w: World, name: text) -> int
+  for i in 0..length(w.scene)
+    if w.scene[i] == name and is_here(w, w.named[i])
+      return w.named[i]
+  return 0
+
+fn id_of(w: World, thing: int) -> text
+  for i in 0..length(w.named)
+    if w.named[i] == thing
+      return w.scene[i]
+  return ""
+
+# Makes everything in a scene file, without ids, and then what the letters of its maps stand for.
+fn bring_scene(w: World, g: Game, n: int) -> [int]
+  let c = level_columns(g)
+  let added = load_scene(w, g, n)
+  let own = length(added)
+  let folder = folder_in(scene_file(n))
+  for i in 0..own
+    if w.has[c.tilemap][slot_in(w, added[i])]
+      place_letters(w, g, c, added, added[i], folder)
+  # A level in a folder can use the prefabs beside it, and those beside the main scene.
+  for thing in added
+    let row = slot_in(w, thing)
+    if folder != "" and w.has[c.prefab][row] and scene_number(c.file[row]) < 0 and begins(c.file[row], folder)
+      c.file[row] = slice(c.file[row], length(folder), length(c.file[row]))
+  return added
+
+fn folder_in(file: text) -> text
+  let end = 0
+  for i in 0..length(file)
+    if file[i] == 47
+      end = i + 1
+  return slice(file, 0, end)
+
+fn place_letters(w: World, g: Game, c: LevelColumns, added: [int], thing: int, folder: text)
+  let row = slot_in(w, thing)
+  let entries = split_words(c.things[row])
+  if length(entries) == 0
+    return
+  let x = 0.0
+  let y = 0.0
+  if w.has[c.position][row]
+    x = w.x[row]
+    y = w.y[row]
+  let size = c.tile[row]
+  let m = 0
+  while w.maps[m] != thing
+    m += 8
+  for r in 0..w.maps[m + 3]
+    for at in 0..w.maps[m + 2]
+      let letter = w.letters[w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + at]]
+      if letter == ""
+        continue
+      for entry in entries
+        if length(entry) > length(letter) and begins(entry, letter) and entry[length(letter)] == 61
+          let new = add_row(w, g)
+          w.has[c.position][new] = true
+          w.x[new] = x + (number(at) + 0.5) * size
+          w.y[new] = y + (number(r) + 0.5) * size
+          w.has[c.prefab][new] = true
+          c.file[new] = folder + slice(entry, length(letter) + 1, length(entry))
+          push(added, w.ids[new])
+          break
+
+# Fills in everything that has a `Prefab`.
+fn unpack_all(w: World, g: Game)
+  let c = level_columns(g)
+  for round in 0..deepest()
+    let waiting: [int] = []
+    for row in 0..length(w.ids)
+      if w.has[c.prefab][row]
+        push(waiting, w.ids[row])
+    if length(waiting) == 0
+      if round > 0
+        all_moved(w)
+      return
+    for thing in waiting
+      if is_here(w, thing)
+        unpack(w, g, c, thing)
+  level_problem(w, "Prefab: a file has itself inside, so it would never end.")
+
+fn unpack(w: World, g: Game, c: LevelColumns, thing: int)
+  let row = slot_in(w, thing)
+  let n = scene_number(c.file[row])
+  if n < 0
+    level_problem(w, "Prefab: there is no `" + c.file[row] + "` in the folder of the game.")
+  w.has[c.prefab][row] = false
+  let added = bring_scene(w, g, n)
+  if length(added) == 0
+    level_problem(w, "Prefab: `" + scene_file(n) + "` has no entity to spawn.")
+  let root = added[0]
+  # Each gets the number of the first one behind its id, so that many copies can be there.
+  let mark = "_" + text(row_in(root)) + "_" + text(shift_right(root, 32))
+  let old = scene_names(n)
+  let first = id_of(w, thing)
+  let unnamed = first == ""
+  if unnamed
+    first = old[0] + mark
+  for i in 0..length(old)
+    if i > 0
+      name_thing(w, old[i] + mark, added[i])
+    for other in added
+      if i == 0
+        link_thing(w, g, slot_in(w, other), old[0], first)
+      else
+        link_thing(w, g, slot_in(w, other), old[i], old[i] + mark)
+  row = slot_in(w, thing)
+  let from = slot_in(w, root)
+  let keeps_map = w.has[c.tilemap][row]
+  copy_missing(w, g, from, row)
+  if not keeps_map
+    hand_over(w.maps, 8, root, thing)
+    hand_over(w.boards, 6, root, thing)
+  destroy_thing(w, 0, root)
+  if unnamed
+    name_thing(w, first, thing)
+
+fn hand_over(list: [int], size: int, from: int, to: int)
+  let at = 0
+  while at < length(list)
+    if list[at] == from
+      list[at] = to
+    at += size
+
+# Before the rules: tells each `Levels` in its first frame which level this is.
+fn begin_levels(w: World, g: Game)
+  let c = level_columns(g)
+  for row in 0..length(w.ids)
+    if w.has[c.levels][row] and c.now[row] == ""
+      c.now[row] = scene_file(w.level)
+  unpack_all(w, g)
+
+# At the end of a frame: goes to the level that a rule asked for.
+fn end_levels(w: World, g: Game)
+  let c = level_columns(g)
+  let asked = ""
+  for row in 0..length(w.ids)
+    if w.has[c.levels][row] and asked == ""
+      asked = c.next[row]
+  let now = asked
+  if asked == ""
+    now = scene_file(w.level)
+  for row in 0..length(w.ids)
+    if w.has[c.levels][row]
+      c.next[row] = ""
+      c.now[row] = now
+      c.began[row] = asked != ""
+  if asked == ""
+    return
+  let n = scene_number(asked)
+  if n < 0
+    level_problem(w, "Levels: there is no `" + asked + "` in the folder of the game.")
+  go_to_level(w, g, c, n)
+
+fn go_to_level(w: World, g: Game, c: LevelColumns, n: int)
+  for row in 0..length(w.ids)
+    if bit_and(w.ids[row], 4294967295) != 0 and not w.has[c.keep][row]
+      destroy_thing(w, 0, w.ids[row])
+  # The lowest free row comes first again, so that the new things have the order of the file.
+  sort_rows(w.free)
+  let last = length(w.free) - 1
+  for i in 0..length(w.free) // 2
+    let row = w.free[i]
+    w.free[i] = w.free[last - i]
+    w.free[last - i] = row
+  w.over[0] = 0
+  drop_old_maps(w, g)
+  let added = bring_scene(w, g, n)
+  let names = scene_names(n)
+  # What was kept stays, and the one with the same id in the new level goes.
+  let twice: [int] = []
+  for i in 0..length(names)
+    if thing_named(w, names[i]) != 0
+      push(twice, added[i])
+    else
+      name_thing(w, names[i], added[i])
+  for thing in twice
+    destroy_thing(w, 0, thing)
+  w.level = n
+  all_moved(w)
+
+# The tiles of things that are gone would stay in memory otherwise.
+fn drop_old_maps(w: World, g: Game)
+  let maps: [int] = []
+  let tiles: [int] = []
+  let solids: [text] = []
+  let m = 0
+  while m < length(w.maps)
+    if is_here(w, w.maps[m])
+      let first = w.maps[m + 1]
+      push(solids, g.engine[0].solids[m // 8])
+      for i in 0..8
+        push(maps, w.maps[m + i])
+      maps[length(maps) - 7] = length(tiles)
+      for i in 0..w.maps[m + 2] * w.maps[m + 3]
+        push(tiles, w.tiles[first + i])
+    m += 8
+  w.maps = maps
+  w.tiles = tiles
+  g.engine[0].solids = solids
+  let boards: [int] = []
+  let cells: [number] = []
+  let b = 0
+  while b < length(w.boards)
+    if is_here(w, w.boards[b])
+      let first = w.boards[b + 1]
+      for i in 0..6
+        push(boards, w.boards[b + i])
+      boards[length(boards) - 5] = length(cells)
+      for i in 0..w.boards[b + 2] * w.boards[b + 3]
+        push(cells, w.cells[first + i])
+    b += 6
+  w.boards = boards
+  w.cells = cells
+
+# Stops the game at the line of a rule that asks for a level that isn't there.
+fn check_level(w: World, line: int, col: int, file: text)
+  if file != "" and scene_number(file) < 0
+    stop_game(w, line, col, "there is no scene `" + file + "` in the folder of the game.")
+
+fn scene_number(file: text) -> int
+  for i in 0..scene_files()
+    if scene_file(i) == file
+      return i
+  return -1

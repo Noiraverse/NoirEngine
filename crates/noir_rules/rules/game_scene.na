@@ -144,6 +144,9 @@ record StartPart index=0 values:[Expr]
 
 record Starts starts:[Start] mistakes:[Finding]
 
+# A scene file of a game with levels or prefabs, named from the folder of its main scene.
+record SceneFile file="" starts:[Start]
+
 # What a field has when nothing else is said. A target is the number of a thing, and 0 when it is empty.
 fn default_of(field: GameField) -> Expr
   let value = field.default

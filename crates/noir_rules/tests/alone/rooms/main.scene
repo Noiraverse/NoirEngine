@@ -1,0 +1,29 @@
+noir-scene 1
+bind fire Space
+[game]
+Levels
+Keep
+[score]
+Position x=9 y=9
+Text text="0"
+Counter
+Keep
+[hero]
+Position x=20 y=20
+Sprite w=6 h=6
+Hero
+Keep
+[door]
+Position x=100 y=20
+[again]
+Text text=""
+Again text="AGAIN" wait=5
+[first]
+Position x=50 y=50
+Velocity x=3
+Prefab file=pack.scene
+Friend of=second
+[second]
+Position x=70 y=20
+Prefab file=pack.scene
+Friend of=first

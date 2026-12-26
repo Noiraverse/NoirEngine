@@ -22,19 +22,21 @@ fn main()
   if try run(noira, ["build", files + "/main.na", "--out", reader]) != 0
     exit(1)
   let failed = 0
-  # The last six have what no sample game has: odd values, a map with uneven rows that many things look for a way
+  # The last seven have what no sample game has: odd values, a map with uneven rows that many things look for a way
   # through, timers and tweens at all speeds, tweens among things that a rule looks for all the time,
-  # cameras and animations, and something that keeps its limits in slow time, which the Rust engine gets wrong.
-  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "blocks", "aim", "odd", "ways", "clocks", "drift", "views", "held"]
+  # cameras and animations, levels and prefabs, and something that keeps its limits in slow time, which the Rust engine gets wrong.
+  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "blocks", "aim", "dig", "odd", "ways", "clocks", "drift", "views", "rooms", "held"]
     let rules_of = "examples/" + name
     let recording = "games/" + name + "/exam.replay"
     if name == "towers"
       recording = rules_of + "/tests/safe.replay"
     if name == "blocks"
       recording = rules_of + "/tests/six-rows.replay"
+    if name == "dig"
+      recording = rules_of + "/tests/win.replay"
     if name == "aim"
       recording = "crates/noir_rules/tests/alone/aim.replay"
-    if name == "odd" or name == "ways" or name == "clocks" or name == "drift" or name == "views" or name == "held"
+    if name == "odd" or name == "ways" or name == "clocks" or name == "drift" or name == "views" or name == "rooms" or name == "held"
       rules_of = "crates/noir_rules/tests/alone/" + name
       recording = rules_of + "/" + name + ".replay"
     let game = words[1] + "/" + name + ".exe"

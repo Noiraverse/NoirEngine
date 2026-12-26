@@ -16,7 +16,7 @@ use game_files
 
 # A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
 # lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
-record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
+record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped="" scenes:[SceneFile]
 
 fn is_game(path: text) -> bool
   if not exists(path)
@@ -85,6 +85,33 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   else
     out.note = "note: no " + place + " here, so no scene ids are known."
   let others: [Entity] = []
+  let files: [SceneFile] = []
+  let inside: [[Entity]] = []
+  if alone and find_levels(path, entities)
+    for name in scene_paths(path, entities)
+      let scene = read_scene(read_file(folder_of(path) + name))
+      let mistake = scene.mistake
+      if mistake
+        add_mistakes(out, folder_of(path) + name, [mistake])
+        return out
+      put_in_folder(scene.entities, folder_of(name))
+      push(files, SceneFile(file=name))
+      push(inside, scene.entities)
+    # A prefab gets its place from whatever brings it.
+    let placed = map_scenes(entities)
+    for i in 0..length(files)
+      for name in map_scenes(inside[i])
+        push(placed, name)
+        push(placed, folder_of(files[i].file) + name)
+    if has_word(read_file(path), "Prefab")
+      for name in scene_words_in(read_file(path))
+        push(placed, name)
+    for i in 0..length(files)
+      for entity in inside[i]
+        push(others, entity)
+      if is_in(placed, files[i].file) and length(inside[i]) > 0 and not find_part(inside[i][0], "Position")
+        let first = inside[i][0]
+        others[length(others) - length(inside[i])] = Entity(id=first.id, line=first.line, parts=with_part(first.parts, "Position"))
   if scenes != ""
     let more = read_scene(read_file(scenes))
     if more.mistake
@@ -110,7 +137,8 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
     let name = out.components[i].name
     # `touches` asks whether both things have a `Body`.
     let turned = alone and name == "Angle" and (has_word(tree, "Tween") or is_in_scene(entities, "Tween"))
-    if turned or i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
+    let leveled = length(files) > 0 and is_in(["Keep", "Levels", "Prefab", "Tilemap"], name)
+    if turned or leveled or i < usual or alone and is_in_scene(others, name) or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
       push(used, out.components[i])
   out.components = used
   let engines = length(used)
@@ -119,10 +147,90 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   let starts = read_starts(out.components, engines, entities)
   add_mistakes(out, place, starts.mistakes)
   out.starts = starts.starts
+  if length(files) > 0
+    push(out.scenes, SceneFile(file="main.scene", starts=out.starts))
+  for i in 0..length(files)
+    let more = read_starts(out.components, engines, inside[i])
+    add_mistakes(out, folder_of(path) + files[i].file, more.mistakes)
+    files[i].starts = more.starts
+    push(out.scenes, files[i])
+    for name in skipped_parts(out.components, inside[i])
+      push(out.mistakes, folder_of(path) + files[i].file + ": `" + name + "` doesn't work without the Rust engine yet.")
   let skipped = skipped_parts(out.components, entities)
   if length(out.mistakes) == 0 and length(skipped) > 0
     out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
   return out
+
+fn with_part(parts: [Part], name: text) -> [Part]
+  let out = [Part(name=name)]
+  for part in parts
+    push(out, part)
+  return out
+
+# Whether the game goes from one scene file to another, or takes things from one.
+fn find_levels(path: text, entities: [Entity]) -> bool
+  if is_in_scene(entities, "Levels") or is_in_scene(entities, "Prefab")
+    return true
+  return length(scene_words_in(read_file(path))) > 0 or length(map_scenes(entities)) > 0
+
+# The scene files that maps in these name in `things`.
+fn map_scenes(entities: [Entity]) -> [text]
+  let out: [text] = []
+  for entity in entities
+    for part in entity.parts
+      for setting in part.fields
+        if part.name == "Prefab" and setting.name == "file"
+          push(out, setting.value)
+        if part.name == "Tilemap" and setting.name == "things"
+          for word in scene_words(setting.value).words
+            let at = 0
+            while at < length(word) and word[at] != 61
+              at += 1
+            push(out, slice(word, smaller(at + 1, length(word)), length(word)))
+  return out
+
+# Everything in quotes in a file of rules that ends like the name of a scene.
+fn scene_words_in(source: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  let open = false
+  for i in 0..length(source)
+    if source[i] == 10
+      open = false
+    else if source[i] == 34
+      if open and ends_with(slice(source, from, i), ".scene")
+        push(out, slice(source, from, i))
+      open = not open
+      from = i + 1
+  return out
+
+# All scene files but the main one in the folders that the game names some from, in order.
+fn scene_paths(path: text, entities: [Entity]) -> [text]
+  let folders = [""]
+  for name in scene_words_in(read_file(path))
+    if not is_in(folders, folder_of(name)) and exists(folder_of(path) + folder_of(name))
+      push(folders, folder_of(name))
+  for name in map_scenes(entities)
+    if not is_in(folders, folder_of(name)) and exists(folder_of(path) + folder_of(name))
+      push(folders, folder_of(name))
+  let out: [text] = []
+  for folder in folders
+    let place = folder_of(path) + folder
+    if place == ""
+      place = "."
+    for name in list_folder(place)
+      if ends_with(name, ".scene") and folder + name != "main.scene"
+        put_in_order(out, folder + name)
+  return out
+
+# Files that a scene in a folder names are in that folder too.
+fn put_in_folder(entities: [Entity], folder: text)
+  for entity in entities
+    for part in entity.parts
+      if is_in(["Tilemap", "Image", "Prefab"], part.name)
+        for setting in part.fields
+          if (setting.name == "file" or setting.name == "image") and setting.value != ""
+            setting.value = folder + setting.value
 
 fn is_in_scene(entities: [Entity], part: text) -> bool
   for e in entities
@@ -170,7 +278,7 @@ fn source_of(game: ReadGame) -> text
 
 fn alone_source(game: ReadGame) -> text
   if game.game
-    return write_alone(game.game, game.components, game.starts, game.file)
+    return write_alone(game.game, game.components, game.starts, game.scenes, game.file)
   return ""
 
 fn has_line(source: text, line: text) -> bool

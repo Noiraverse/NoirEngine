@@ -1,0 +1,11 @@
+noir-scene 1
+[door]
+Position x=60 y=60
+[grid]
+Position x=20 y=20
+Board cols=4 rows=3 cells="1 2 3"
+Tilemap tile=6 legend="1#ff0000 2#00ff00"
+[solo]
+Position x=2 y=3
+Prefab file=chest.scene
+Counter value=5 label="S"

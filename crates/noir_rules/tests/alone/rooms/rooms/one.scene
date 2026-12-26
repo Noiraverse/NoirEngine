@@ -1,0 +1,10 @@
+noir-scene 1
+[map]
+Position x=5 y=8
+Tilemap file=one.txt tile=10 legend="##ffffff" solid="#" things="o=egg.scene w=pack.scene c=chest.scene"
+[hero]
+Position x=80 y=70
+Sprite w=60 h=60
+Hero
+[door]
+Position x=30 y=30

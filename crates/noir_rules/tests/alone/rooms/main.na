@@ -1,0 +1,46 @@
+# Levels in a folder, prefabs inside prefabs, and what stays from one level to the next.
+component Hero room=0
+component Wolf
+component Egg
+component Chest
+component Friend of:Friend
+
+on start
+  spawn
+    Position x=1 y=2
+    Prefab file="egg.scene"
+
+on tick
+  if game.began
+    add(score, 1)
+  if every(17)
+    spawn
+      Position x=random(0, 100) y=random(0, 80)
+      Prefab file="egg.scene"
+  for e in all Egg
+    if e.done
+      destroy(e)
+  if every(43)
+    spawn
+      Position x=random(0, 100) y=random(0, 80)
+      Velocity x=5
+      Prefab file="pack.scene"
+  for f in all Friend
+    if f.of
+      f.of.x += 0.25
+  if door
+    door.x += 0.5
+  if every(100)
+    hero.room = (hero.room + 1) % 4
+    if hero.room == 1
+      game.next = "rooms/one.scene"
+    else if hero.room == 2
+      game.next = "rooms/two.scene"
+    else if hero.room == 3
+      game.next = game.now
+    else
+      game.next = "main.scene"
+  if frame() % 100 == 90 and again
+    stop(again, "OVER")
+  if again and play_again()
+    hero.x += 1

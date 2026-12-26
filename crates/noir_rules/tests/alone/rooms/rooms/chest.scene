@@ -1,0 +1,6 @@
+noir-scene 1
+[chest]
+Sprite w=3 h=3
+Position
+Tween turn=90 seconds=0.4 back=true repeat=true
+Chest
