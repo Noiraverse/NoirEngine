@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.361
+
+- On Windows, two `noir` that built different games at the same moment could mix them up, so that a game got the program of another one, or none at all. Each has a folder for itself now. The tests build many games at once, and this is why some of them failed now and then on Windows.
+
 ## v0.0.360
 
 - A game needs no more memory the longer it runs. Since v0.0.356, lists and texts that rules made, boards, and scenes with levels took a bit more in every frame: about 6 KB in `blocks` and 1 KB in `coins`. In 100,000 frames without a window, no sample goes above 14 MB now, where `blocks` took 600 MB.

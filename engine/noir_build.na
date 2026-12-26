@@ -201,42 +201,70 @@ fn free_slot(kept: text) -> text or mistake
         let part = f"{root}/part-{clock()}"
         try unpack(part)
         rename_file(part, slot) else problem
+          # What was unpacked for nothing is good for one of the other numbers.
+          for other in i + 1..9
+            if not exists(part + "/whole")
+              break
+            rename_file(part, f"{root}/{other}") else taken
+              continue
           continue
       if took(slot)
         return slot
     sleep(5000)
   fail "other programs have used all folders in `" + root + "` for a minute. Delete it if none of them runs any more."
 
-# Only one of several gets to give a file a new name.
+# Several programs can want a folder at the same moment, and only one may get it. Renaming a file doesn't tell which one, because Windows
+# lets two programs rename the same file and says to both that it worked. So everybody first puts a file with a number of its own there,
+# `.wants`, and looks for others. The lowest number gets it and adds `.has`. A program that was stopped never deletes its files.
 fn took(slot: text) -> bool
-  rename_file(slot + "/free", slot + "/taken") else problem
-    # One that was stopped never gives it back.
-    let probe = slot + f"/probe-{clock()}"
-    write_file(probe, "") else other
-      return false
-    let now = changed_at(probe)
-    delete_file(probe) else other
-      return false
-    let second = 1000000000
-    if platform() == "windows"
-      second = 10000000
-    let since = changed_at(slot + "/taken")
-    if since < 0 or now - since < 120 * second
-      return false
-    # Someone may have taken it a moment ago and not written into it yet.
-    sleep(100000)
-    if changed_at(slot + "/taken") != since
-      return false
-    rename_file(slot + "/taken", slot + "/free") else other
-      return false
+  let id = clock()
+  let mine = f"{slot}/{id}.wants"
+  write_file(mine, "") else problem
     return false
-  write_file(slot + "/taken", "") else problem
-    return false
-  return true
+  let second = 1000000000
+  if platform() == "windows"
+    second = 10000000
+  while true
+    let now = changed_at(mine)
+    let waits = false
+    let names = list_folder(slot) else []
+    for name in names
+      let has_it = ends_with(name, ".has")
+      if not has_it and not ends_with(name, ".wants") or name == f"{id}.wants"
+        continue
+      let changed = changed_at(slot + "/" + name)
+      let other = int(until_dot(name)) else 0
+      if changed < 0
+        continue
+      if now - changed > 120 * second
+        forget_file(slot + "/" + name)
+      else if has_it or other < id
+        forget_file(mine)
+        return false
+      else
+        waits = true
+    if not waits
+      write_file(f"{slot}/{id}.has", "") else problem
+        forget_file(mine)
+        return false
+      return true
+    sleep(1000)
+  return false
+
+fn until_dot(name: text) -> text
+  return slice(name, 0, max(find(name, "."), 0))
+
+fn forget_file(path: text)
+  delete_file(path) else problem
+    return
 
 fn leave_slot(slot: text)
-  rename_file(slot + "/taken", slot + "/free") else problem
-    return
+  let names = list_folder(slot) else []
+  for name in names
+    if ends_with(name, ".has")
+      # The other one goes last, so that nobody finds the folder without both while it is in use.
+      forget_file(slot + "/" + name)
+      forget_file(slot + "/" + until_dot(name) + ".wants")
 
 # Each file in the pack has a line with its name and size in front.
 fn unpack(folder: text) or mistake
@@ -254,7 +282,6 @@ fn unpack(folder: text) or mistake
   if platform() != "windows"
     if try run("chmod", ["+x", folder + "/noira.exe"]) != 0
       fail "can't make the compiler in `" + folder + "` a program."
-  try write_file(folder + "/free", "")
   try write_file(folder + "/whole", "")
 
 fn own_compiler(slot: text) -> text
