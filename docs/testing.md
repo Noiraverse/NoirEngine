@@ -34,7 +34,7 @@ For games, NoirEngine only has the compiler build programs. What reads a game's 
 
 `cargo test -p noir_rules` tests `noirengine` by itself, in about a minute. The tests are in `crates/noir_rules/tests/noirengine` and compare what games print, and the mistakes that are found in broken ones, with the files in `tests/all`. The comment on top of `all.na` says what is in those. A changed message or hash fails them. After a change that you want, look at what the test printed and correct the file.
 
-`crates/noir_rules/tests/alone` builds sample games without the Rust engine and plays their recordings, in a few seconds. Every state has to have the hash that the Rust engine wrote down. `odd` in there is a game with very small and large numbers, quotes, and things that come and go. `ways` has many things that look for a way through a map with uneven rows. With the path of the compiler in `NOIRA`, and an empty folder:
+`crates/noir_rules/tests/alone` builds sample games without the Rust engine and plays their recordings, in a few seconds. Every state has to have the hash that the Rust engine wrote down. `odd` in there is a game with very small and large numbers, quotes, and things that come and go. `ways` has many things that look for a way through a map with uneven rows. `clocks` and `drift` have timers and tweens. With the path of the compiler in `NOIRA`, and an empty folder:
 
 ```sh
 "$NOIRA" run crates/noir_rules/tests/alone/alone.na "$NOIRA" target/alone

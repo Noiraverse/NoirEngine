@@ -1,0 +1,54 @@
+noir-scene 1
+bind fire Space
+[clock]
+Time
+[score]
+Position x=20 y=10
+Text text="0" color=#ffffffc8
+Counter end_at=40 end_text="DONE"
+Again text="AGAIN?" wait=20
+Tween x=30 y=5 grow=1.7 fade=0.3 turn=40 seconds=0.7 ease=out reverse=true
+Always
+[once]
+Timer seconds=0.5
+[often]
+Timer seconds=0.13 repeat=true
+[steady]
+Timer seconds=0.4 repeat=true
+Always
+[off]
+Timer on=false seconds=0.3
+[tiny]
+Timer seconds=0.001 repeat=true
+[a]
+Position x=10 y=20
+Sprite w=8 h=5 color=#10203040
+Tween x=50 seconds=1 ease=linear back=true repeat=true
+[b]
+Position x=10 y=30
+Velocity
+Sprite w=8 h=5 color=#ff8000ff
+Tween x=50 y=-20 seconds=0.8 ease=in_out back=true repeat=true
+[c]
+Position x=10 y=40
+Angle deg=33.3
+Sprite w=8 h=5
+Tween turn=-270 fade=0 grow=2.5 seconds=0.9 ease=overshoot repeat=true
+[d]
+Position x=10 y=50
+Velocity x=3 y=2
+Tween y=30 seconds=0.7 ease=bounce
+Always
+[e]
+Position x=10 y=60
+Velocity x=40 y=15
+Clamp min_x=0 max_x=60 min_y=0 max_y=90
+[f]
+Position x=10 y=70
+Sprite w=6 h=6 color=#ffffff80
+Tween y=9 fade=0.5 seconds=0.31 ease=in on=false
+[goal]
+Position x=100 y=60
+[h]
+Position x=0 y=0
+Seek target="goal" speed=25 every=7

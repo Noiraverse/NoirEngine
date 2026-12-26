@@ -83,6 +83,13 @@ fn alone_components() -> text
   push(lines, "component Saved")
   push(lines, "component Angle deg=0")
   push(lines, "component Sticks left_x=0 left_y=0 right_x=0 right_y=0")
+  push(lines, "component Time speed=1 part=0")
+  push(lines, "component Always")
+  push(lines, "component Timer seconds=1 repeat=false on=true passed=0 done=false")
+  # A game leaves out everything after `done`: how the thing was at the start, and whether the tween plays and steers.
+  let tween = "component Tween x=0 y=0 z=0 turn=0 grow=1 fade=1 seconds=1 ease=\"in_out\" reverse=false back=false repeat=false on=true"
+  tween += " passed=0 done=false from_x=0 from_y=0 from_z=0 from_turn=0 from_w=0 from_h=0 from_size=0 from_scale=1 from_alpha=0"
+  push(lines, tween + " from_text_alpha=0 plays=false steers=false")
   return join(lines, "\n")
 
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value,

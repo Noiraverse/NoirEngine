@@ -1,0 +1,34 @@
+# Timers, tweens and `Time` at all speeds, also after the game is over.
+component Piece
+
+on tick
+  if often.done
+    add(score, 1)
+    if count(all Piece) < 30
+      spawn
+        Position x=random(0, 100) y=random(0, 80)
+        Sprite w=4 h=random(1, 9) color=#00ff7f
+        Tween x=random(-20, 20) turn=random(-90, 90) grow=random(0, 2) fade=random(0, 1) seconds=random(0.05, 1) ease="bounce"
+        Timer seconds=random(0.2, 2)
+        Piece
+  for p in all Piece
+    if p.Timer.done
+      destroy(p)
+  if once.done
+    f.Tween.on = true
+    off.on = true
+  if every(75)
+    f.Tween.on = true
+    d.Tween.on = not d.Tween.on
+  if every(110)
+    b.Tween.on = not b.Tween.on
+  if every(90)
+    let n = floor(random(0, 7))
+    clock.speed = clamp(n * n / 9, 0, 4)
+  if every(40)
+    e.vx = random(-60, 60)
+    goal.x = random(0, 100)
+  if every(333)
+    c.Tween.passed = 0
+  if play_again()
+    set(score, 0)

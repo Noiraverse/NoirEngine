@@ -1,0 +1,8 @@
+noir-scene 1
+[goal]
+Position x=80 y=50
+Sprite w=6 h=6
+[board]
+Position x=5 y=5
+Text text="0"
+Counter

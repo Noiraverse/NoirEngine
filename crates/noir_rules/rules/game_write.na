@@ -326,16 +326,22 @@ fn is_part(what: text, part: text) -> bool
       return true
   return false
 
-# A `Move` adds a Velocity to what it steers, and a `Seek` does without the Rust engine.
-fn gets_velocity(w: GameWriter, pool: text) -> bool
-  let seek = component_index(w, "Seek")
-  return is_part(pool, ".6.") or w.alone and seek >= 0 and is_part(pool, "." + text(seek) + ".")
+# Whether the engine can add this component to what has those of a pool. A `Move` adds a Velocity to what it steers.
+# Without the Rust engine a `Seek` does too, and a `Tween` that turns something adds an Angle.
+fn gets_part(w: GameWriter, pool: text, index: int) -> bool
+  if index == 1
+    return is_part(pool, ".6.") or w.alone and has_in_pool(w, pool, "Seek")
+  return is_turned(w, index) and has_in_pool(w, pool, "Tween")
+
+fn has_in_pool(w: GameWriter, pool: text, name: text) -> bool
+  let index = component_index(w, name)
+  return index >= 0 and is_part(pool, "." + text(index) + ".")
 
 # The components that something in the squares can have.
 fn sorted_ways(w: GameWriter) -> [int]
   let out: [int] = []
   for i in 0..length(w.components)
-    if is_part(w.pools[0], "." + text(i) + ".") or i == 1 and gets_velocity(w, w.pools[0])
+    if is_part(w.pools[0], "." + text(i) + ".") or gets_part(w, w.pools[0], i)
       push(out, i)
   return out
 
@@ -345,7 +351,7 @@ fn pool_masks(w: GameWriter) -> [text]
   for p in 3..length(w.pools)
     let mask = 0
     for i in 0..length(w.components)
-      if is_part(w.pools[p], "." + text(i) + ".") or i == 1 and gets_velocity(w, w.pools[p])
+      if is_part(w.pools[p], "." + text(i) + ".") or gets_part(w, w.pools[p], i)
         mask += shift_left(1, i)
     push(out, text(mask))
   return out
@@ -497,7 +503,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     if length(more) > 0
       line(w, "w.files = " + quoted_list(more))
   if w.alone
-    line(w, "push(g.engine, Engine(scratch=[Scratch()]))")
+    line(w, "push(g.engine, Engine(scratch=[Scratch()], pace=1.0 / 60.0))")
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
   if w.alone
@@ -522,6 +528,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     for part in start.parts
       line(w, "w.has[" + text(part.index) + "][row] = true")
       let fields = w.components[part.index].fields
+      if w.alone and is_in(["Time", "Timer", "Tween"], w.components[part.index].name)
+        check_clock(w.components[part.index].name, fields, part.values)
       for j in 0..length(fields)
         let list = "g." + column_code(w, part.index, fields[j].name)
         line(w, store_code(list, "row", constant_code(part.values[j]), type_in_field(fields[j])))
@@ -652,6 +660,140 @@ fn write_seek(w: GameWriter)
   line(w, "seek_one(w, g.engine[0], " + given + ", g.c1_x, g.c1_y, wide, high)")
   w.indent -= 2
 
+# What `Time`, `Timer` and `Tween` do in a frame, for each that a thing can have.
+fn write_clocks(w: GameWriter, starts: [Start])
+  if not w.alone
+    return
+  let i = component_index(w, "Time")
+  if makes(w, starts, i)
+    line(w, "g.engine[0].pace = 1.0 / 60.0")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    let part = "g." + column_code(w, i, "part") + "[row]"
+    line(w, part + " = set_pace(g.engine[0], g." + column_code(w, i, "speed") + "[row], " + part + ")")
+    line(w, "break")
+    w.indent -= 2
+  let always = "false"
+  if component_index(w, "Always") >= 0
+    always = "w.has[" + text(component_index(w, "Always")) + "][row]"
+  i = component_index(w, "Timer")
+  if makes(w, starts, i)
+    let at = "g." + column_code(w, i, "")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    line(w, "let long = pace_for(w, g.engine[0], " + always + ", true)")
+    let count = "count_time(row, long, " + at + "seconds[row], " + at + "repeat[row], " + at + "on, " + at + "passed)"
+    line(w, at + "done[row] = " + at + "on[row] and long > 0.0 and " + count)
+    w.indent -= 2
+  i = component_index(w, "Tween")
+  if makes(w, starts, i)
+    write_tweens(w, i, always)
+
+fn write_tweens(w: GameWriter, i: int, always: text)
+  let at = "g." + column_code(w, i, "")
+  let angle = component_index(w, "Angle")
+  let degrees = "g." + column_code(w, angle, "deg") + "[row]"
+  open_rows(w)
+  open_block(w, "if not w.has[" + text(i) + "][row]")
+  line(w, "continue")
+  w.indent -= 1
+  line(w, at + "done[row] = false")
+  line(w, "let moves = " + at + "x[row] != 0.0 or " + at + "y[row] != 0.0")
+  line(w, "let long = pace_for(w, g.engine[0], " + always + ", moves and w.has[1][row])")
+  open_block(w, "if " + at + "on[row] and long != 0.0")
+  open_block(w, "if not " + at + "plays[row]")
+  line(w, at + "plays[row] = true")
+  # The kind of component, where the tween keeps how something was, and what that is now.
+  let kept = ["0 x 0.0 g.c0_x[row]", "0 y 0.0 g.c0_y[row]", "2 w 0.0 g.c2_w[row]", "2 h 0.0 g.c2_h[row]", "3 size 0.0 g.c3_size[row]"]
+  push(kept, text(angle) + " turn 0.0 " + degrees)
+  push(kept, "2 alpha 0.0 alpha_of(g.c2_color[row])")
+  push(kept, "3 text_alpha 0.0 alpha_of(g.c3_color[row])")
+  for what in kept
+    let words = scene_words(what).words
+    let place = at + "from_" + words[1] + "[row]"
+    line(w, place + " = " + words[2])
+    open_block(w, "if w.has[" + words[0] + "][row]")
+    line(w, place + " = " + words[3])
+    w.indent -= 1
+  w.indent -= 1
+  let given = "g.engine[0], row, long"
+  for name in ["seconds", "ease", "back", "repeat", "reverse"]
+    given += ", " + at + name + "[row]"
+  line(w, at + "done[row] = play_tween(" + given + ", " + at + "on, " + at + "passed)")
+  line(w, "let part = g.engine[0].part")
+  line(w, at + "steers[row] = false")
+  # What has a `Velocity` gets there with it, so that a platform carries others.
+  open_block(w, "if w.has[0][row] and w.has[1][row]")
+  line(w, at + "steers[row] = moves")
+  for axis in ["x", "y"]
+    open_block(w, "if " + at + axis + "[row] != 0.0")
+    let to = at + "from_" + axis + "[row] + " + at + axis + "[row] * part"
+    line(w, "g.c1_" + axis + "[row] = (" + to + " - g.c0_" + axis + "[row]) / long")
+    w.indent -= 1
+  w.indent -= 1
+  open_block(w, "else if w.has[0][row]")
+  for axis in ["x", "y"]
+    open_block(w, "if " + at + axis + "[row] != 0.0")
+    line(w, "g.c0_" + axis + "[row] = " + at + "from_" + axis + "[row] + " + at + axis + "[row] * part")
+    w.indent -= 1
+  w.indent -= 1
+  open_block(w, "if " + at + "turn[row] != 0.0")
+  line(w, "w.has[" + text(angle) + "][row] = true")
+  line(w, "let turned = " + at + "from_turn[row] + " + at + "turn[row] * part")
+  exact_set(w, "deg", "row", "turned")
+  w.indent -= 1
+  line(w, "let size = 1.0 + (" + at + "grow[row] - 1.0) * part")
+  for what in ["2 w h alpha", "3 size size text_alpha"]
+    let words = scene_words(what).words
+    let list = "g.c" + words[0] + "_"
+    open_block(w, "if w.has[" + words[0] + "][row]")
+    open_block(w, "if " + at + "grow[row] != 1.0")
+    line(w, list + words[1] + "[row] = " + at + "from_" + words[1] + "[row] * size")
+    if words[2] != words[1]
+      line(w, list + words[2] + "[row] = " + at + "from_" + words[2] + "[row] * size")
+      if w.sized
+        line(w, "resized(w, g, row)")
+    w.indent -= 1
+    open_block(w, "if " + at + "fade[row] != 1.0")
+    line(w, list + "color[row] = faded(" + list + "color[row], " + at + "from_" + words[3] + "[row], " + at + "fade[row], part)")
+    w.indent -= 2
+  open_block(w, "if not " + at + "on[row]")
+  line(w, at + "plays[row] = false")
+  w.indent -= 2
+  open_block(w, "else if not " + at + "on[row] and " + at + "steers[row]")
+  for axis in ["x", "y"]
+    open_block(w, "if " + at + axis + "[row] != 0.0")
+    line(w, "g.c1_" + axis + "[row] = 0.0")
+    w.indent -= 1
+  line(w, at + "steers[row] = false")
+  w.indent -= 2
+
+# Stops when a scene gives `Time`, `Timer` or `Tween` a number or a word that the engine doesn't take.
+fn check_clock(name: text, fields: [GameField], values: [Expr])
+  for j in 0..length(fields)
+    let field = fields[j].name
+    let wrong = ""
+    if name == "Tween" and field == "ease"
+      if not is_in(["linear", "in", "out", "in_out", "overshoot", "bounce"], values[j].name)
+        wrong = "must be one of linear, in, out, in_out, overshoot, bounce."
+    else if field == "seconds"
+      if not (number_of_bits(values[j].value) > 0.0)
+        wrong = "must be above 0."
+    else if name == "Time" and field == "speed"
+      let n = number_of_bits(values[j].value)
+      if not (n >= 0.0 and n <= 4.0)
+        wrong = "goes from 0, a pause, to 4, and 1 is normal."
+    else if field == "fade"
+      let n = number_of_bits(values[j].value)
+      if not (n >= 0.0 and n <= 1.0)
+        wrong = "goes from 0 to 1."
+    else if field == "grow"
+      if not (number_of_bits(values[j].value) >= 0.0)
+        wrong = "is how many times as large it gets, from 0 up."
+    if wrong != ""
+      print_error("`" + field + "` of a `" + name + "` " + wrong)
+      exit(1)
+
 fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
   write_aim(w)
@@ -674,19 +816,33 @@ fn write_frame(w: GameWriter, starts: [Start])
     w.indent -= 2
   line(w, "on_tick(w, g)")
   write_show_boards(w)
+  write_clocks(w, starts)
   write_seek(w)
+  let paced = w.alone and makes(w, starts, component_index(w, "Time"))
   # Slows down what would leave its `Clamp`, then moves everything.
   line(w, "let second = 60.0")
-  line(w, "let long = 1.0 / second")
+  if paced
+    line(w, "let long = g.engine[0].pace")
+  else
+    line(w, "let long = 1.0 / second")
   if makes(w, starts, 7)
     open_block(w, "for row in 0.." + count_code(w))
     open_block(w, "if w.has[0][row] and w.has[1][row]")
-    open_block(w, "if w.has[7][row]")
+    if paced
+      open_block(w, "if w.has[7][row] and g.engine[0].pace != 0.0")
+    else
+      open_block(w, "if w.has[7][row]")
     for axis in ["x", "y"]
       let values = "g.c0_" + axis + "[row], g.c1_" + axis + "[row], g.c7_min_" + axis + "[row], g.c7_max_" + axis + "[row]"
-      line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
+      if paced
+        line(w, "g.c1_" + axis + "[row] = clamped_in(" + values + ", g.engine[0].pace)")
+      else
+        line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
     w.indent -= 3
   for axis in ["x", "y"]
+    if paced and component_index(w, "Always") >= 0
+      line(w, "move_paced(w, g.engine[0], g.c0_" + axis + ", g.c1_" + axis + ", w.has[" + text(component_index(w, "Always")) + "], " + count_code(w) + ")")
+      continue
     line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], " + count_code(w) + ", long)")
   line(w, "all_moved(w)")
   write_place_maps(w)
@@ -696,6 +852,8 @@ fn write_frame(w: GameWriter, starts: [Start])
 
 # Whether anything can have this component.
 fn makes(w: GameWriter, starts: [Start], index: int) -> bool
+  if index < 0
+    return false
   for start in starts
     for part in start.parts
       if part.index == index
@@ -787,6 +945,11 @@ fn write_things(w: GameWriter)
       line(w, "let shown = " + quoted("  " + name + " " + name + " { "))
       let between = ""
       for field in fields
+        if name == "Tween" and starts_with(field.name, "from_")
+          continue
+        if name == "Tween" and field.name == "plays"
+          write_tween_start(w, i)
+          continue
         let value = shown_code(w, i, field)
         # Recordings from before texts had a font still have to play.
         if name == "Text" and field.name == "font"
@@ -800,6 +963,19 @@ fn write_things(w: GameWriter)
     w.indent -= 1
   line(w, "drop_scratch(s)")
 
+# How the thing was when its tween started, or that it doesn't play.
+fn write_tween_start(w: GameWriter, i: int)
+  open_block(w, "if g." + column_code(w, i, "plays") + "[row]")
+  let between = "shown += \", from: Some([\" + "
+  for name in ["x", "y", "z", "turn", "w", "h", "size", "scale", "alpha", "text_alpha"]
+    line(w, between + "number_shown(g." + column_code(w, i, "from_" + name) + "[row])")
+    between = "shown += \", \" + "
+  line(w, "shown += \"])\"")
+  w.indent -= 1
+  open_block(w, "else")
+  line(w, "shown += \", from: None\"")
+  w.indent -= 1
+
 fn row_name(w: GameWriter) -> text
   if w.sorted >= 0
     return "at"
@@ -808,6 +984,8 @@ fn row_name(w: GameWriter) -> text
 fn shown_code(w: GameWriter, index: int, field: GameField) -> text
   if is_turned(w, index)
     return "number_shown(number_at(g.exact_deg[row]))"
+  if w.alone and w.components[index].name == "Tween" and field.name == "ease"
+    return "ease_shown(g." + column_code(w, index, "ease") + "[row])"
   if is_exact(w, index, field.name)
     return "amount_shown(g.exact_" + field.name + "[row])"
   let type = type_in_field(field)

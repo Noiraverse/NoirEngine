@@ -109,7 +109,8 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   for i in 0..length(out.components)
     let name = out.components[i].name
     # `touches` asks whether both things have a `Body`.
-    if i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
+    let turned = alone and name == "Angle" and (has_word(tree, "Tween") or is_in_scene(entities, "Tween"))
+    if turned or i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
       push(used, out.components[i])
   out.components = used
   let engines = length(used)

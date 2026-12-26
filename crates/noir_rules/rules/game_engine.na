@@ -1,10 +1,11 @@
 noira 1
-# What NoirEngine itself does with its components in a game that is built with `--alone`: the mouse, maps of tiles, and
-# things that walk to another. `game_write.na` puts the calls into a frame, where the Rust engine has its systems. Every
+# What NoirEngine itself does with its components in a game that is built with `--alone`: the mouse, maps of tiles,
+# things that walk to another, timers and tweens. `game_write.na` puts the calls into a frame, where the Rust engine has its systems. Every
 # number has to be the same to the last bit as there, so some of this uses 64 bits, which are kept in ints.
 
+# `pace` is how long the frame is in seconds, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number]
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 part=0.0
 
 # The mouse and the sticks of a gamepad.
 
@@ -580,7 +581,9 @@ fn named_slot(w: World, name: text) -> int
 
 # One thing with a `Seek`, in `row` and at `slot`. The lists are the fields of all things.
 fn seek_one(w: World, e: Engine, row: int, slot: int, target: text, speed: number, stop: number, every: number, xs: [number], ys: [number], ticks: [number], stuck: [bool], vx: [number], vy: [number], wide: number, high: number)
-  let long = 1.0 / 60.0
+  let long = e.pace
+  if long == 0.0
+    return
   let x = w.x[slot]
   let y = w.y[slot]
   let goal = named_slot(w, target)
@@ -610,3 +613,132 @@ fn seek_one(w: World, e: Engine, row: int, slot: int, target: text, speed: numbe
   ticks[slot] = number((int(ticks[slot]) + 1) % turns)
   vx[slot] = (xs[slot] - x) * k
   vy[slot] = (ys[slot] - y) * k
+
+# Pauses, timers and tweens.
+
+# What a `Time` does to the length of a frame. It gives the part of a tick that is left over.
+fn set_pace(e: Engine, speed: number, part: number) -> number
+  let fast = 1.0
+  if positive(speed) < 1.0 / 0.0
+    fast = larger_of(smaller_of(speed, 4.0), 0.0)
+  e.pace = 1.0 / 60.0 * fast
+  let sum = part + fast
+  return sum - floor(sum)
+
+# How long this frame is for one thing. `always` is whether it has an `Always`, and `waits` whether it stands still when
+# the game is over.
+fn pace_for(w: World, e: Engine, always: bool, waits: bool) -> number
+  if always
+    return 1.0 / 60.0
+  if waits and w.over[0] > 0
+    return 0.0
+  return e.pace
+
+# Counts one frame of a `Timer` or a `Tween`. True at its end.
+fn count_time(row: int, long: number, total: number, repeat: bool, ons: [bool], passed: [number]) -> bool
+  passed[row] += long
+  # Sums of 1/60 are a bit off, so the frame that is closest counts.
+  if passed[row] < total - long / 2.0
+    return false
+  let rest = passed[row] - total
+  passed[row] = 0.0
+  if repeat and rest < total
+    passed[row] = rest
+  ons[row] = repeat
+  return true
+
+# Plays a tween for one frame. `e.part` gets how much of the change the thing has now.
+fn play_tween(e: Engine, row: int, long: number, seconds: number, ease: text, back: bool, repeat: bool, reverse: bool, ons: [bool], passed: [number]) -> bool
+  let total = seconds
+  if back
+    total = seconds * 2.0
+  let at = passed[row] + long
+  let done = count_time(row, long, total, repeat, ons, passed)
+  if done
+    at = total
+  let way = at / seconds
+  if back and way > 1.0
+    way = 2.0 - way
+  e.part = eased(ease, way)
+  if reverse
+    e.part = 1.0 - e.part
+  return done
+
+fn ease_shown(name: text) -> text
+  if name == "linear"
+    return "Linear"
+  if name == "in"
+    return "In"
+  if name == "out"
+    return "Out"
+  if name == "in_out"
+    return "InOut"
+  if name == "overshoot"
+    return "Overshoot"
+  if name == "bounce"
+    return "Bounce"
+  return ""
+
+# How far along a move is, from 0 to 1, when `t` of its time has passed.
+fn eased(name: text, t: number) -> number
+  # The ends are exact, so a thing arrives where it should.
+  if t <= 0.0
+    return 0.0
+  if t >= 1.0
+    return 1.0
+  let left = 1.0 - t
+  if name == "in"
+    return t * t
+  if name == "out"
+    return 1.0 - left * left
+  if name == "in_out"
+    if t < 0.5
+      return 2.0 * t * t
+    return 1.0 - 2.0 * left * left
+  if name == "overshoot"
+    return 1.0 - left * left * (2.7 * left - 1.7)
+  if name == "bounce"
+    let x = t * 2.75
+    if x < 1.0
+      return bounced(t, 0.0, 0.0)
+    if x < 2.0
+      return bounced(t, 1.5, 0.75)
+    if x < 2.5
+      return bounced(t, 2.25, 0.9375)
+    return bounced(t, 2.625, 0.984375)
+  return t
+
+# One of the arcs of a bounce. Each is a quarter as high as the one before.
+fn bounced(t: number, middle: number, low: number) -> number
+  let d = t - middle / 2.75
+  return 7.5625 * d * d + low
+
+# How see-through a color is, from 0 to 255.
+fn alpha_of(color: int) -> number
+  return number(bit_and(color, 255))
+
+# `color` with a part of the alpha it had at the start.
+fn faded(color: int, start: number, fade: number, part: number) -> int
+  let alpha = start * (1.0 + (fade - 1.0) * part)
+  let n = floor(alpha)
+  if alpha - n >= 0.5
+    n += 1.0
+  return color - bit_and(color, 255) + int(larger_of(smaller_of(n, 255.0), 0.0))
+
+# `clamped` for a frame that isn't as long as the others.
+fn clamped_in(at: number, velocity: number, low: number, high: number, long: number) -> number
+  let to = at + velocity * long
+  if to < low or to != to
+    to = low
+  if to > high or to != to
+    to = high
+  return (to - at) / long
+
+# Moves everything when frames aren't as long as usual. What has an `Always` goes on as before.
+fn move_paced(w: World, e: Engine, places: [number], speeds: [number], always: [bool], count: int)
+  for row in 0..count
+    if w.has[0][row] and w.has[1][row]
+      let long = e.pace
+      if always[row]
+        long = 1.0 / 60.0
+      places[row] += speeds[row] * long

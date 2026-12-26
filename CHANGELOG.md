@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.340
+
+- `Time`, `Timer`, `Tween` and `Always` work in games without the Rust engine. Two new test games end in the same states as in the Rust engine. One changes the speed of time while many timers and tweens play, and the other searches among things that tweens turn.
+
 ## v0.0.339
 
 - Two more sample games play without the Rust engine and reach the states of their recordings: `blocks`, which has a board of cells, and `aim`, which turns to the mouse or a gamepad stick.
