@@ -1,0 +1,8 @@
+# Something with an `Always` stays within its `Clamp` while time is slow. In the Rust engine it flies off, so the recording
+# of this game is the only one here with states from the new engine.
+on tick
+  if every(20)
+    a.vx = random(-300, 300)
+    a.vy = random(-300, 300)
+  if frame() == 400
+    clock.speed = 0

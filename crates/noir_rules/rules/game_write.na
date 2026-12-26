@@ -882,13 +882,15 @@ fn write_frame(w: GameWriter, starts: [Start])
     open_block(w, "for row in 0.." + count_code(w))
     open_block(w, "if w.has[0][row] and w.has[1][row]")
     if paced
-      open_block(w, "if w.has[7][row] and g.engine[0].pace != 0.0")
+      # The Rust engine takes the pace of the game here even for what has an `Always`, so its things flew off.
+      line(w, "let own = pace_for(w, g.engine[0], " + always_code(w) + ", false)")
+      open_block(w, "if w.has[7][row] and own != 0.0")
     else
       open_block(w, "if w.has[7][row]")
     for axis in ["x", "y"]
       let values = "g.c0_" + axis + "[row], g.c1_" + axis + "[row], g.c7_min_" + axis + "[row], g.c7_max_" + axis + "[row]"
       if paced
-        line(w, "g.c1_" + axis + "[row] = clamped_in(" + values + ", g.engine[0].pace)")
+        line(w, "g.c1_" + axis + "[row] = clamped_in(" + values + ", own)")
       else
         line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
     w.indent -= 3

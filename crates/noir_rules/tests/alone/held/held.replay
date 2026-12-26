@@ -1,0 +1,7 @@
+noir-replay 1
+seed 1
+frames 420
+checkpoint_every 60
+checkpoint 60 0a716a7bcf1a0e77
+checkpoint 240 d013cb0a9f5af668
+checkpoint 420 686a58a0bb970c1c

@@ -1,0 +1,12 @@
+noir-scene 1
+[clock]
+Time speed=0.1
+[a]
+Position x=10 y=20
+Velocity x=70 y=-40
+Clamp min_x=0 max_x=60 min_y=0 max_y=90
+Always
+[b]
+Position x=10 y=20
+Velocity x=70 y=-40
+Clamp min_x=0 max_x=60 min_y=0 max_y=90

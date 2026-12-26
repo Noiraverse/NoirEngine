@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.342
+
+- In games without the Rust engine, a thing with both `Clamp` and `Always` stays within its limits while `Time` is slow. In the Rust engine it flies off and its position ends as NaN. That stays so, and a recording of such a game has other states in the two. No sample game is one.
+
 ## v0.0.341
 
 - `Camera2d`, `Image`, `Animation`, `Paragraph`, `Anchor`, `Margin`, `Line` and `Ring` work in games without the Rust engine, with the same states. Nothing is drawn there yet.
