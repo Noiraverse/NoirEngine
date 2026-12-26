@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.368
+
+- Games with many solid 3D bodies need less time for each step. A pile of boxes takes about a quarter less time here, and every body still ends up in exactly the same place.
+- Games with thousands of things need a little less memory. The horde with 12,500 things went from 18.3 to 16.3 MB without a window.
+- `noir` contains Noira 0.3.20.
+
 ## v0.0.367
 
 - Drawing thousands of sprites that are plain boxes takes the processor about 30% less time.

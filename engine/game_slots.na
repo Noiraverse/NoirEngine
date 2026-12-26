@@ -66,6 +66,8 @@ fn slot_for(w: World, thing: int, pool: int) -> int
   let spare = s.spare[pool]
   if length(spare) == 0
     let start = length(w.things)
+    if start == 512
+      room_for_slots(w, s)
     if length(s.blocks) > 0
       start = pop(s.blocks)
       s.pools[start // 64] = pool
@@ -86,6 +88,15 @@ fn slot_for(w: World, thing: int, pool: int) -> int
   if pool == 0
     push(s.fresh, slot)
   return slot
+
+# The lists that grow with the things of a game, as `numbers_room` in `game_runtime.na` says.
+fn room_for_slots(w: World, s: Slots)
+  for list in [w.ids, w.things, s.fresh, s.gone, s.adds, s.put_at, s.cuts, s.temps, s.spare[0]]
+    ints_room(list)
+  for list in [w.slots, s.now, s.was, s.starts, s.temp, s.rows, s.fresh_x, s.fresh_y, s.fresh_squares]
+    numbers_room(list)
+  for has in w.has
+    bools_room(has)
 
 fn empty_slot(w: World, slot: int)
   let s = w.store[0]

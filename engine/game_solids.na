@@ -103,7 +103,7 @@ record Solids
   low_z:[number]
   high_z:[number]
   order:[int]
-  in_line:[number]
+  in_line:[[number]]
   # Pairs that are close. The normal points from the first body to the second, and `side` has two ways along the surface.
   pairs=0
   busy:[int]
@@ -731,52 +731,89 @@ fn find_meetings(w: World, p: Solids, long: number)
     high = p.high_z
   let order = p.order
   sort_by(order, low, p.count)
-  # Their boxes in this order one after the other, because most of the time goes into looking through these.
-  let boxes = p.in_line
-  while length(boxes) < p.count * 6
-    push(boxes, 0.0)
+  # Their boxes in this order, because most of the time goes into looking through these. 8 more that are too far away end them.
+  let far = p.in_line
+  while length(far) < 5
+    push(far, [])
+  for list in far
+    while length(list) < p.count + 8
+      push(list, 0.0)
+  let begins = far[0]
+  let low_as = far[1]
+  let high_as = far[2]
+  let low_bs = far[3]
+  let high_bs = far[4]
+  let from_a = p.low_x
+  let to_a = p.high_x
+  let from_b = p.low_z
+  let to_b = p.high_z
+  if axis == 0
+    from_a = p.low_y
+    to_a = p.high_y
+  if axis == 2
+    from_b = p.low_y
+    to_b = p.high_y
   for n in 0..p.count
     let i = order[n]
-    let to = n * 6
-    boxes[to] = low[i]
-    boxes[to + 1] = high[i]
-    if axis == 0
-      boxes[to + 2] = p.low_y[i]
-      boxes[to + 3] = p.high_y[i]
-    else
-      boxes[to + 2] = p.low_x[i]
-      boxes[to + 3] = p.high_x[i]
-    if axis == 2
-      boxes[to + 4] = p.low_y[i]
-      boxes[to + 5] = p.high_y[i]
-    else
-      boxes[to + 4] = p.low_z[i]
-      boxes[to + 5] = p.high_z[i]
-  let last = p.count * 6
+    begins[n] = low[i]
+    low_as[n] = from_a[i]
+    high_as[n] = to_a[i]
+    low_bs[n] = from_b[i]
+    high_bs[n] = to_b[i]
+  for n in p.count..p.count + 8
+    begins[n] = 1.0 / 0.0
+  let wide = wide_ready()
   for n in 0..p.count
     let i = order[n]
-    let end = boxes[n * 6 + 1]
-    let low_a = boxes[n * 6 + 2]
-    let high_a = boxes[n * 6 + 3]
-    let low_b = boxes[n * 6 + 4]
-    let high_b = boxes[n * 6 + 5]
-    let at = n * 6 + 6
-    while at < last
-      if boxes[at] > end
-        break
-      let k = at
-      at += 6
-      if boxes[k + 2] > high_a or boxes[k + 3] < low_a or boxes[k + 4] > high_b or boxes[k + 5] < low_b
-        continue
-      let j = order[k // 6]
-      if p.kind[i] + p.kind[j] == 0
-        continue
-      if is_resting(p, i) and is_resting(p, j)
-        continue
-      if j < i
-        add_meeting(p, j, i, long)
+    let end = high[i]
+    let at = n + 1
+    let some = 0
+    while some < 256 and at < p.count
+      if wide
+        some = boxes_near(begins, low_as, high_as, low_bs, high_bs, at, end, n)
       else
-        add_meeting(p, i, j, long)
+        some = slowly_near(begins, low_as, high_as, low_bs, high_bs, at, end, n)
+      let bits = bit_and(some, 255)
+      while bits != 0
+        let k = at + lowest_bit(bits)
+        bits = bit_and(bits, bits - 1)
+        if k >= p.count
+          break
+        let j = order[k]
+        if p.kind[i] + p.kind[j] == 0
+          continue
+        if is_resting(p, i) and is_resting(p, j)
+          continue
+        if j < i
+          add_meeting(p, j, i, long)
+        else
+          add_meeting(p, i, j, long)
+      at += 8
+
+# Which of 8 boxes from `m` on meet box `n`, which ends at `end`, with a bit for each, and 256 more when the ones after them begin
+# too far away.
+fn boxes_near(begins: [number], low_as: [number], high_as: [number], low_bs: [number], high_bs: [number], m: int, end: number, n: int) -> int
+  let low_a = low_as[n]
+  let high_a = high_as[n]
+  let low_b = low_bs[n]
+  let high_b = high_bs[n]
+  let far = wide_bits(wide_less(wide_all(end), wide_load(begins, m)))
+  let in_a = wide_and(wide_less_equal(wide_load(low_as, m), wide_all(high_a)), wide_less_equal(wide_all(low_a), wide_load(high_as, m)))
+  let in_b = wide_and(wide_less_equal(wide_load(low_bs, m), wide_all(high_b)), wide_less_equal(wide_all(low_b), wide_load(high_bs, m)))
+  let met = wide_bits(wide_and(in_a, in_b))
+  wide_end()
+  if far == 0
+    return met
+  return bit_and(met, bit_and(far, -far) - 1) + 256
+
+fn slowly_near(begins: [number], low_as: [number], high_as: [number], low_bs: [number], high_bs: [number], m: int, end: number, n: int) -> int
+  let out = 0
+  for k in m..m + 8
+    if begins[k] > end
+      return out + 256
+    if low_as[k] <= high_as[n] and high_as[k] >= low_as[n] and low_bs[k] <= high_bs[n] and high_bs[k] >= low_bs[n]
+      out += shift_left(1, k - m)
+  return out
 
 # 0 for x, 1 for y and 2 for z.
 fn widest_axis(p: Solids) -> int
@@ -1581,125 +1618,125 @@ fn push_again(p: Solids)
     let i = p.first[n]
     let j = p.second[n]
     let s = n * 6
-    let x = p.normal[n * 3]
-    let y = p.normal[n * 3 + 1]
-    let z = p.normal[n * 3 + 2]
-    let ux = p.side[s]
-    let uy = p.side[s + 1]
-    let uz = p.side[s + 2]
-    let vx = p.side[s + 3]
-    let vy = p.side[s + 4]
-    let vz = p.side[s + 5]
-    let light_i = p.light[i]
-    let light_j = p.light[j]
-    let vx_i = p.vx[i]
-    let vy_i = p.vy[i]
-    let vz_i = p.vz[i]
-    let wx_i = p.wx[i]
-    let wy_i = p.wy[i]
-    let wz_i = p.wz[i]
-    let vx_j = p.vx[j]
-    let vy_j = p.vy[j]
-    let vz_j = p.vz[j]
-    let wx_j = p.wx[j]
-    let wy_j = p.wy[j]
-    let wz_j = p.wz[j]
+    let x = p.normal[trusted(n * 3)]
+    let y = p.normal[trusted(n * 3 + 1)]
+    let z = p.normal[trusted(n * 3 + 2)]
+    let ux = p.side[trusted(s)]
+    let uy = p.side[trusted(s + 1)]
+    let uz = p.side[trusted(s + 2)]
+    let vx = p.side[trusted(s + 3)]
+    let vy = p.side[trusted(s + 4)]
+    let vz = p.side[trusted(s + 5)]
+    let light_i = p.light[trusted(i)]
+    let light_j = p.light[trusted(j)]
+    let vx_i = p.vx[trusted(i)]
+    let vy_i = p.vy[trusted(i)]
+    let vz_i = p.vz[trusted(i)]
+    let wx_i = p.wx[trusted(i)]
+    let wy_i = p.wy[trusted(i)]
+    let wz_i = p.wz[trusted(i)]
+    let vx_j = p.vx[trusted(j)]
+    let vy_j = p.vy[trusted(j)]
+    let vz_j = p.vz[trusted(j)]
+    let wx_j = p.wx[trusted(j)]
+    let wy_j = p.wy[trusted(j)]
+    let wz_j = p.wz[trusted(j)]
     for q in n * 4..n * 4 + p.points[n]
       let r = q * 39
-      let by = p.push[q * 3]
+      let by = p.push[trusted(q * 3)]
       if by == 0.0
-        p.push[q * 3 + 1] = 0.0
-        p.push[q * 3 + 2] = 0.0
+        p.push[trusted(q * 3 + 1)] = 0.0
+        p.push[trusted(q * 3 + 2)] = 0.0
         continue
       let to_i = by * light_i
       vx_i -= x * to_i
       vy_i -= y * to_i
       vz_i -= z * to_i
-      wx_i -= rows[r + 6] * by
-      wy_i -= rows[r + 7] * by
-      wz_i -= rows[r + 8] * by
+      wx_i -= rows[trusted(r + 6)] * by
+      wy_i -= rows[trusted(r + 7)] * by
+      wz_i -= rows[trusted(r + 8)] * by
       let to_j = by * light_j
       vx_j += x * to_j
       vy_j += y * to_j
       vz_j += z * to_j
-      wx_j += rows[r + 9] * by
-      wy_j += rows[r + 10] * by
-      wz_j += rows[r + 11] * by
-      by = p.push[q * 3 + 1]
+      wx_j += rows[trusted(r + 9)] * by
+      wy_j += rows[trusted(r + 10)] * by
+      wz_j += rows[trusted(r + 11)] * by
+      by = p.push[trusted(q * 3 + 1)]
       to_i = by * light_i
       vx_i -= ux * to_i
       vy_i -= uy * to_i
       vz_i -= uz * to_i
-      wx_i -= rows[r + 19] * by
-      wy_i -= rows[r + 20] * by
-      wz_i -= rows[r + 21] * by
+      wx_i -= rows[trusted(r + 19)] * by
+      wy_i -= rows[trusted(r + 20)] * by
+      wz_i -= rows[trusted(r + 21)] * by
       to_j = by * light_j
       vx_j += ux * to_j
       vy_j += uy * to_j
       vz_j += uz * to_j
-      wx_j += rows[r + 22] * by
-      wy_j += rows[r + 23] * by
-      wz_j += rows[r + 24] * by
-      by = p.push[q * 3 + 2]
+      wx_j += rows[trusted(r + 22)] * by
+      wy_j += rows[trusted(r + 23)] * by
+      wz_j += rows[trusted(r + 24)] * by
+      by = p.push[trusted(q * 3 + 2)]
       to_i = by * light_i
       vx_i -= vx * to_i
       vy_i -= vy * to_i
       vz_i -= vz * to_i
-      wx_i -= rows[r + 32] * by
-      wy_i -= rows[r + 33] * by
-      wz_i -= rows[r + 34] * by
+      wx_i -= rows[trusted(r + 32)] * by
+      wy_i -= rows[trusted(r + 33)] * by
+      wz_i -= rows[trusted(r + 34)] * by
       to_j = by * light_j
       vx_j += vx * to_j
       vy_j += vy * to_j
       vz_j += vz * to_j
-      wx_j += rows[r + 35] * by
-      wy_j += rows[r + 36] * by
-      wz_j += rows[r + 37] * by
-    p.vx[i] = vx_i
-    p.vy[i] = vy_i
-    p.vz[i] = vz_i
-    p.wx[i] = wx_i
-    p.wy[i] = wy_i
-    p.wz[i] = wz_i
-    p.vx[j] = vx_j
-    p.vy[j] = vy_j
-    p.vz[j] = vz_j
-    p.wx[j] = wx_j
-    p.wy[j] = wy_j
-    p.wz[j] = wz_j
+      wx_j += rows[trusted(r + 35)] * by
+      wy_j += rows[trusted(r + 36)] * by
+      wz_j += rows[trusted(r + 37)] * by
+    p.vx[trusted(i)] = vx_i
+    p.vy[trusted(i)] = vy_i
+    p.vz[trusted(i)] = vz_i
+    p.wx[trusted(i)] = wx_i
+    p.wy[trusted(i)] = wy_i
+    p.wz[trusted(i)] = wz_i
+    p.vx[trusted(j)] = vx_j
+    p.vy[trusted(j)] = vy_j
+    p.vz[trusted(j)] = vz_j
+    p.wx[trusted(j)] = wx_j
+    p.wy[trusted(j)] = wy_j
+    p.wz[trusted(j)] = wz_j
 
 fn push_meetings(p: Solids, soft: [number], h: number, out: bool)
   let rows = p.rows
   for n in p.busy
     let i = p.first[n]
     let j = p.second[n]
-    let x = p.normal[n * 3]
-    let y = p.normal[n * 3 + 1]
-    let z = p.normal[n * 3 + 2]
-    let light_i = p.light[i]
-    let light_j = p.light[j]
+    let x = p.normal[trusted(n * 3)]
+    let y = p.normal[trusted(n * 3 + 1)]
+    let z = p.normal[trusted(n * 3 + 2)]
+    let light_i = p.light[trusted(i)]
+    let light_j = p.light[trusted(j)]
     let hard = 0
     if light_i == 0.0 or light_j == 0.0
       hard = 3
-    let went = (p.dx[j] - p.dx[i]) * x + (p.dy[j] - p.dy[i]) * y + (p.dz[j] - p.dz[i]) * z
+    let went = (p.dx[trusted(j)] - p.dx[trusted(i)]) * x + (p.dy[trusted(j)] - p.dy[trusted(i)]) * y + (p.dz[trusted(j)] - p.dz[trusted(i)]) * z
     # The speeds of both stay here until all points are done, as `row_speed` and `push_row` would use them.
-    let vx_i = p.vx[i]
-    let vy_i = p.vy[i]
-    let vz_i = p.vz[i]
-    let wx_i = p.wx[i]
-    let wy_i = p.wy[i]
-    let wz_i = p.wz[i]
-    let vx_j = p.vx[j]
-    let vy_j = p.vy[j]
-    let vz_j = p.vz[j]
-    let wx_j = p.wx[j]
-    let wy_j = p.wy[j]
-    let wz_j = p.wz[j]
+    let vx_i = p.vx[trusted(i)]
+    let vy_i = p.vy[trusted(i)]
+    let vz_i = p.vz[trusted(i)]
+    let wx_i = p.wx[trusted(i)]
+    let wy_i = p.wy[trusted(i)]
+    let wz_i = p.wz[trusted(i)]
+    let vx_j = p.vx[trusted(j)]
+    let vy_j = p.vy[trusted(j)]
+    let vz_j = p.vz[trusted(j)]
+    let wx_j = p.wx[trusted(j)]
+    let wy_j = p.wy[trusted(j)]
+    let wz_j = p.wz[trusted(j)]
     let end = n * 4 + p.points[n]
     for q in n * 4..end
       let r = q * 39
-      let turned = rows[r + 3] * p.ax[j] + rows[r + 4] * p.ay[j] + rows[r + 5] * p.az[j] - rows[r] * p.ax[i] - rows[r + 1] * p.ay[i] - rows[r + 2] * p.az[i]
-      let gap = p.gap[q] + went + turned
+      let turned = rows[trusted(r + 3)] * p.ax[trusted(j)] + rows[trusted(r + 4)] * p.ay[trusted(j)] + rows[trusted(r + 5)] * p.az[trusted(j)] - rows[trusted(r)] * p.ax[trusted(i)] - rows[trusted(r + 1)] * p.ay[trusted(i)] - rows[trusted(r + 2)] * p.az[trusted(i)]
+      let gap = p.gap[trusted(q)] + went + turned
       let bias = 0.0
       let mass = 1.0
       let less = 0.0
@@ -1709,95 +1746,95 @@ fn push_meetings(p: Solids, soft: [number], h: number, out: bool)
         bias = larger_of(soft[hard] * gap, -3.0)
         mass = soft[hard + 1]
         less = soft[hard + 2]
-      let was = p.push[q * 3]
-      let speed = (vx_j - vx_i) * x + (vy_j - vy_i) * y + (vz_j - vz_i) * z + rows[r + 3] * wx_j + rows[r + 4] * wy_j + rows[r + 5] * wz_j - rows[r] * wx_i - rows[r + 1] * wy_i - rows[r + 2] * wz_i
-      let now = larger_of(was - rows[r + 12] * mass * (speed + bias) - less * was, 0.0)
-      p.push[q * 3] = now
-      p.most[q] = larger_of(p.most[q], now)
+      let was = p.push[trusted(q * 3)]
+      let speed = (vx_j - vx_i) * x + (vy_j - vy_i) * y + (vz_j - vz_i) * z + rows[trusted(r + 3)] * wx_j + rows[trusted(r + 4)] * wy_j + rows[trusted(r + 5)] * wz_j - rows[trusted(r)] * wx_i - rows[trusted(r + 1)] * wy_i - rows[trusted(r + 2)] * wz_i
+      let now = larger_of(was - rows[trusted(r + 12)] * mass * (speed + bias) - less * was, 0.0)
+      p.push[trusted(q * 3)] = now
+      p.most[trusted(q)] = larger_of(p.most[trusted(q)], now)
       if now != was
         let by = now - was
         let to_i = by * light_i
         vx_i -= x * to_i
         vy_i -= y * to_i
         vz_i -= z * to_i
-        wx_i -= rows[r + 6] * by
-        wy_i -= rows[r + 7] * by
-        wz_i -= rows[r + 8] * by
+        wx_i -= rows[trusted(r + 6)] * by
+        wy_i -= rows[trusted(r + 7)] * by
+        wz_i -= rows[trusted(r + 8)] * by
         let to_j = by * light_j
         vx_j += x * to_j
         vy_j += y * to_j
         vz_j += z * to_j
-        wx_j += rows[r + 9] * by
-        wy_j += rows[r + 10] * by
-        wz_j += rows[r + 11] * by
+        wx_j += rows[trusted(r + 9)] * by
+        wy_j += rows[trusted(r + 10)] * by
+        wz_j += rows[trusted(r + 11)] * by
     let rough = p.rough[n]
     if rough != 0.0
       let s = n * 6
-      let ux = p.side[s]
-      let uy = p.side[s + 1]
-      let uz = p.side[s + 2]
-      let vx = p.side[s + 3]
-      let vy = p.side[s + 4]
-      let vz = p.side[s + 5]
+      let ux = p.side[trusted(s)]
+      let uy = p.side[trusted(s + 1)]
+      let uz = p.side[trusted(s + 2)]
+      let vx = p.side[trusted(s + 3)]
+      let vy = p.side[trusted(s + 4)]
+      let vz = p.side[trusted(s + 5)]
       for q in n * 4..end
         let r = q * 39
-        let was_u = p.push[q * 3 + 1]
-        let was_v = p.push[q * 3 + 2]
-        let limit = rough * p.push[q * 3]
+        let was_u = p.push[trusted(q * 3 + 1)]
+        let was_v = p.push[trusted(q * 3 + 2)]
+        let limit = rough * p.push[trusted(q * 3)]
         if limit == 0.0 and was_u == 0.0 and was_v == 0.0
           continue
-        let speed_u = (vx_j - vx_i) * ux + (vy_j - vy_i) * uy + (vz_j - vz_i) * uz + rows[r + 16] * wx_j + rows[r + 17] * wy_j + rows[r + 18] * wz_j - rows[r + 13] * wx_i - rows[r + 14] * wy_i - rows[r + 15] * wz_i
-        let speed_v = (vx_j - vx_i) * vx + (vy_j - vy_i) * vy + (vz_j - vz_i) * vz + rows[r + 29] * wx_j + rows[r + 30] * wy_j + rows[r + 31] * wz_j - rows[r + 26] * wx_i - rows[r + 27] * wy_i - rows[r + 28] * wz_i
-        let u = was_u - rows[r + 25] * speed_u
-        let v = was_v - rows[r + 38] * speed_v
+        let speed_u = (vx_j - vx_i) * ux + (vy_j - vy_i) * uy + (vz_j - vz_i) * uz + rows[trusted(r + 16)] * wx_j + rows[trusted(r + 17)] * wy_j + rows[trusted(r + 18)] * wz_j - rows[trusted(r + 13)] * wx_i - rows[trusted(r + 14)] * wy_i - rows[trusted(r + 15)] * wz_i
+        let speed_v = (vx_j - vx_i) * vx + (vy_j - vy_i) * vy + (vz_j - vz_i) * vz + rows[trusted(r + 29)] * wx_j + rows[trusted(r + 30)] * wy_j + rows[trusted(r + 31)] * wz_j - rows[trusted(r + 26)] * wx_i - rows[trusted(r + 27)] * wy_i - rows[trusted(r + 28)] * wz_i
+        let u = was_u - rows[trusted(r + 25)] * speed_u
+        let v = was_v - rows[trusted(r + 38)] * speed_v
         let long = sqrt(u * u + v * v)
         if long > limit
           u = u * limit / long
           v = v * limit / long
-        p.push[q * 3 + 1] = u
-        p.push[q * 3 + 2] = v
+        p.push[trusted(q * 3 + 1)] = u
+        p.push[trusted(q * 3 + 2)] = v
         let by = u - was_u
         let to_i = by * light_i
         vx_i -= ux * to_i
         vy_i -= uy * to_i
         vz_i -= uz * to_i
-        wx_i -= rows[r + 19] * by
-        wy_i -= rows[r + 20] * by
-        wz_i -= rows[r + 21] * by
+        wx_i -= rows[trusted(r + 19)] * by
+        wy_i -= rows[trusted(r + 20)] * by
+        wz_i -= rows[trusted(r + 21)] * by
         let to_j = by * light_j
         vx_j += ux * to_j
         vy_j += uy * to_j
         vz_j += uz * to_j
-        wx_j += rows[r + 22] * by
-        wy_j += rows[r + 23] * by
-        wz_j += rows[r + 24] * by
+        wx_j += rows[trusted(r + 22)] * by
+        wy_j += rows[trusted(r + 23)] * by
+        wz_j += rows[trusted(r + 24)] * by
         by = v - was_v
         to_i = by * light_i
         vx_i -= vx * to_i
         vy_i -= vy * to_i
         vz_i -= vz * to_i
-        wx_i -= rows[r + 32] * by
-        wy_i -= rows[r + 33] * by
-        wz_i -= rows[r + 34] * by
+        wx_i -= rows[trusted(r + 32)] * by
+        wy_i -= rows[trusted(r + 33)] * by
+        wz_i -= rows[trusted(r + 34)] * by
         to_j = by * light_j
         vx_j += vx * to_j
         vy_j += vy * to_j
         vz_j += vz * to_j
-        wx_j += rows[r + 35] * by
-        wy_j += rows[r + 36] * by
-        wz_j += rows[r + 37] * by
-    p.vx[i] = vx_i
-    p.vy[i] = vy_i
-    p.vz[i] = vz_i
-    p.wx[i] = wx_i
-    p.wy[i] = wy_i
-    p.wz[i] = wz_i
-    p.vx[j] = vx_j
-    p.vy[j] = vy_j
-    p.vz[j] = vz_j
-    p.wx[j] = wx_j
-    p.wy[j] = wy_j
-    p.wz[j] = wz_j
+        wx_j += rows[trusted(r + 35)] * by
+        wy_j += rows[trusted(r + 36)] * by
+        wz_j += rows[trusted(r + 37)] * by
+    p.vx[trusted(i)] = vx_i
+    p.vy[trusted(i)] = vy_i
+    p.vz[trusted(i)] = vz_i
+    p.wx[trusted(i)] = wx_i
+    p.wy[trusted(i)] = wy_i
+    p.wz[trusted(i)] = wz_i
+    p.vx[trusted(j)] = vx_j
+    p.vy[trusted(j)] = vy_j
+    p.vz[trusted(j)] = vz_j
+    p.wx[trusted(j)] = wx_j
+    p.wy[trusted(j)] = wy_j
+    p.wz[trusted(j)] = wz_j
 
 # What came fast enough bounces off, after everything else.
 fn bounce_meetings(p: Solids)
