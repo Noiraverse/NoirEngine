@@ -2,6 +2,14 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.360
+
+- A game needs no more memory the longer it runs. Since v0.0.356, lists and texts that rules made, boards, and scenes with levels took a bit more in every frame: about 6 KB in `blocks` and 1 KB in `coins`. In 100,000 frames without a window, no sample goes above 14 MB now, where `blocks` took 600 MB.
+- `blocks` plays about twice as fast, because its board no longer makes a text for each cell in each frame.
+- Drawing thousands of sprites that are plain boxes takes about 40% less time on the processor.
+- Sorting many things with `Layer` takes a number of steps that grows with n log n, where it grew with n squared.
+- `noir` contains Noira 0.3.13, which makes it 15% smaller. A change in the rules shows about a quarter sooner.
+
 ## v0.0.359
 
 - Frames in 3D take about a quarter less time, and are faster than in the last version with Rust. Without `Post`, the scene is drawn straight into the window, where it went through two more full-screen steps before. On the Intel graphics of a PC at 1920 by 1080, `kart` went from 3.39 to 2.72 ms, `shards` from 1.73 to 1.17 ms and `range` from 2.40 to 1.81 ms.

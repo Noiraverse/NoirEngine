@@ -1,0 +1,51 @@
+# Texts and lists that rules make in each frame. Those that a field keeps stay as they are, however many come after them.
+component Note made=0 said=""
+
+fn label(n)
+  return "FRAME " + text(n) + " OF MANY"
+
+fn pair(n)
+  return [n, n + 1]
+
+fn names(n)
+  return ["A" + text(n), "B" + text(n), "C"]
+
+fn grid(n)
+  return [[1, 2], pair(n), [n * 2, 6]]
+
+on tick
+  let fine = true
+  # What was kept some frames ago, after many other texts.
+  for note in all Note
+    if note.said != "" and note.said != label(note.made)
+      fine = false
+  if other.text != "" and other.text != "NOTE " + name.said
+    fine = false
+  if frame() % 7 == 0
+    name.said = label(frame())
+    name.made = frame()
+    other.text = "NOTE " + name.said
+    show(name, "KEPT " + name.said)
+    spawn
+      Note made=frame() said=label(frame())
+  for i in 0..20
+    if label(i) == label(i + 1)
+      fine = false
+  # A list is still the same after others were made.
+  let first = pair(frame())
+  let all_names = names(frame())
+  let table = grid(frame())
+  let notes = all Note
+  for i in 0..5
+    let more = pair(i)
+    let words = names(i)
+    if more[1] != i + 1 or words[0] != "A" + text(i)
+      fine = false
+  if first[0] != frame() or first[1] != frame() + 1 or all_names[1] != "B" + text(frame()) or all_names[2] != "C"
+    fine = false
+  if table[0][1] != 2 or table[1][0] != frame() or table[2][0] != frame() * 2 or table[2][1] != 6
+    fine = false
+  if length(notes) != count(all Note) or first != pair(frame())
+    fine = false
+  if fine
+    add(right, 1)

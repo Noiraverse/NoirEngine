@@ -141,7 +141,7 @@ fn show_boards(w: World, e: Engine, file: [text])
       m += 8
     if m < length(w.maps) and is_here(w, w.boards[b]) and file[slot_in(w, w.boards[b])] == ""
       for i in 0..w.boards[b + 2] * w.boards[b + 3]
-        let tile = letter_number(w, board_letter(w.cells[w.boards[b + 1] + i]))
+        let tile = board_tile(w, w.cells[w.boards[b + 1] + i])
         if w.tiles[w.maps[m + 1] + i] != tile
           w.tiles[w.maps[m + 1] + i] = tile
           e.tiles_seen += 1
@@ -153,6 +153,19 @@ fn board_letter(n: number) -> text
   if not (n >= 0.0 and n < 36.0)
     return "?"
   return slice("0123456789abcdefghijklmnopqrstuvwxyz", int(n), int(n) + 1)
+
+# The number of that letter in `w.letters`. This runs for each cell in each frame, so it doesn't make a text.
+fn board_tile(w: World, n: number) -> int
+  let code = 63
+  if n >= 0.0 and n < 10.0
+    code = 48 + int(n)
+  else if n >= 10.0 and n < 36.0
+    code = 87 + int(n)
+  for i in 1..length(w.letters)
+    if length(w.letters[i]) == 1 and w.letters[i][0] == code
+      return i
+  push(w.letters, board_letter(n))
+  return length(w.letters) - 1
 
 # The state of a board, as the hash takes it. Zeros at the end say nothing.
 fn board_shown(w: World, thing: int) -> text
@@ -172,7 +185,7 @@ fn letter_number(w: World, letter: text) -> int
   for i in 1..length(w.letters)
     if w.letters[i] == letter
       return i
-  push(w.letters, letter)
+  push(w.letters, kept_text(w, "", letter))
   return length(w.letters) - 1
 
 # Before rules or the engine look at the maps: where they are now. `tile` and `solid` are the fields of all Tilemaps.

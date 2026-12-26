@@ -109,11 +109,12 @@ fn place_letters(w: World, g: Game, c: LevelColumns, added: [int], thing: int, f
 fn unpack_all(w: World, g: Game)
   let c = level_columns(g)
   for round in 0..deepest()
-    let waiting: [int] = []
+    let waiting = take_list(w)
     for row in 0..length(w.ids)
       if w.has[c.prefab][row]
         push(waiting, w.ids[row])
     if length(waiting) == 0
+      done(w, waiting)
       if round > 0
         attach_things(w, g)
         all_moved(w)
@@ -121,6 +122,7 @@ fn unpack_all(w: World, g: Game)
     for thing in waiting
       if is_here(w, thing)
         unpack(w, g, c, thing)
+    done(w, waiting)
   level_problem(w, "Prefab: a file has itself inside, so it would never end.")
 
 fn unpack(w: World, g: Game, c: LevelColumns, thing: int)

@@ -153,12 +153,6 @@ fn number_of_game(folder: text, kind: Kind, system: text) -> text or mistake
     out += slice("0123456789abcdef", digit, digit + 1)
   return out
 
-fn add_to_hash(number: int, what: text) -> int
-  let out = number
-  for i in 0..length(what)
-    out = wrapping_mul(bit_xor(out, what[i]), 1099511628211)
-  return out
-
 # Everything that can have rules, scenes or maps in it. The game reads pictures, models and sounds itself.
 fn find_sources(folder: text, inside: text, out: [text]) or mistake
   let place = folder + inside

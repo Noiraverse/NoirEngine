@@ -25,7 +25,7 @@ use game_values
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false part=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false part=false fixed:[text] filled:[text] spares:[text]
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -129,6 +129,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   if w.sorted >= 0
     write_tidy(w)
   write_helpers(w)
+  write_lists(w)
 
 fn line(w: GameWriter, what: text)
   let before = ""
@@ -193,6 +194,12 @@ fn store_code(list: text, row: text, value: text, type: GameType?) -> text
   if is_type(type, "whole")
     return "set_small(" + list + ", " + row + ", " + value + ")"
   return list + "[" + row + "] = " + value
+
+# What a field gets for this value when it has `old` now. Texts that rules make are gone in the next frame.
+fn stored(value: text, type: GameType?, old: text) -> text
+  if is_type(type, "text") and not starts_with(value, "\"")
+    return "kept_text(w, " + old + ", " + value + ")"
+  return value
 
 fn column_code(w: GameWriter, index: int, name: text) -> text
   return "c" + text(index) + "_" + name
@@ -271,6 +278,8 @@ fn write_columns(w: GameWriter)
   line(w, "")
   if w.alone
     push(fields, "engine:[Engine]")
+  push(fields, "kept:[RuleLists]")
+  push(fields, "kept_by=0")
   line(w, "record Game " + join(fields, " "))
   open_function(w, "grow_game(g: Game, row: int)")
   open_block(w, "if row == length(g.c0_x)")
@@ -520,6 +529,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   else
     open_function(w, "main()")
   line(w, "let g = Game()")
+  line(w, "g.kept = [RuleLists()]")
   let names: [text] = []
   for c in w.components
     push(names, c.name)
@@ -1138,11 +1148,11 @@ fn write_scenes(w: GameWriter)
   open_function(w, "scene_files() -> int")
   line(w, "return " + text(length(w.scenes)))
   open_function(w, "scene_file(n: int) -> text")
-  let files: [text] = []
-  for scene in w.scenes
-    push(files, scene.file)
-  line(w, "let files = " + quoted_list(files))
-  line(w, "return files[n]")
+  for n in 0..length(w.scenes)
+    open_block(w, "if n == " + text(n))
+    line(w, "return " + quoted(w.scenes[n].file))
+    w.indent -= 1
+  line(w, "return \"\"")
   open_function(w, "scene_names(n: int) -> [text]")
   for n in 0..length(w.scenes)
     let names: [text] = []
@@ -1191,7 +1201,11 @@ fn write_scenes(w: GameWriter)
     push(given, "fade=" + text(component_index(w, "Fade")))
     push(given, "seconds=g." + column_code(w, component_index(w, "Fade"), "seconds"))
     push(given, "dark=g." + column_code(w, component_index(w, "Fade"), "dark"))
-  line(w, "return LevelColumns(" + join(given, ", ") + ")")
+  # Rules ask for these several times in a frame, and a record for each time would stay in memory.
+  open_block(w, "if length(g.kept[0].level_lists) == 0")
+  line(w, "push(g.kept[0].level_lists, LevelColumns(" + join(given, ", ") + "))")
+  w.indent -= 1
+  line(w, "return g.kept[0].level_lists[0]")
   # What the first thing of a prefab has and `to` doesn't.
   open_function(w, "copy_missing(w: World, g: Game, from: int, to: int)")
   for i in 0..length(w.components)
@@ -1784,6 +1798,7 @@ fn check_limits(w: GameWriter, index: int, field: text, value: text, place: text
 
 fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
+  line(w, "begin_lists(w, g)")
   write_aim(w)
   let leveled = length(w.scenes) > 0
   if leveled and component_index(w, "Fade") >= 0
@@ -2172,7 +2187,8 @@ fn has_wholes(w: GameWriter) -> bool
 # The built-in functions that change or read fields. `l` and `c` are the line and column that calls them.
 fn write_known(w: GameWriter)
   open_function(w, "show_text(w: World, g: Game, l: int, c: int, thing: int, what: text)")
-  line(w, "g.c3_text[row_of(w, l, c, thing, 3)] = what")
+  line(w, "let row = row_of(w, l, c, thing, 3)")
+  line(w, "g.c3_text[row] = kept_text(w, g.c3_text[row], what)")
   open_function(w, "stop_all(w: World, g: Game, l: int, c: int, thing: int, what: text)")
   line(w, "show_text(w, g, l, c, thing, what)")
   line(w, "w.over[0] = 2")
@@ -2480,7 +2496,7 @@ fn write_set(w: GameWriter, s: Stmt)
     row = keep(w, "row", row)
   if not found
     remember(w, thing, row, at.index)
-  line(w, store_code(list, "trusted(" + row + ")", value, at.type))
+  line(w, store_code(list, "trusted(" + row + ")", stored(value, at.type, list + "[trusted(" + row + ")]"), at.type))
   if is_type(at.type, "thing")
     line(w, "w.aims += 1")
   if is_noted(w, at.index)
@@ -3123,7 +3139,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
       for i in 0..length(part.given)
         if part.given[i].name == field.name
           value = values[next + i]
-      line(w, store_code("g." + column_code(w, index, field.name), "trusted(" + row + ")", value, type_in_field(field)))
+      line(w, store_code("g." + column_code(w, index, field.name), "trusted(" + row + ")", stored(value, type_in_field(field), "\"\""), type_in_field(field)))
       if is_exact(w, index, field.name)
         exact_set(w, field.name, row, value)
     if is_noted(w, index)
@@ -3448,11 +3464,13 @@ fn piece(w: GameWriter, e: Expr) -> Piece
         return Piece(code="w.named[" + text(i) + "]")
   if kind == "list"
     let items: [text] = []
+    let steady = length(e.args) > 0
     for arg in e.args
       push(items, code_as(w, arg, type_from(e.type)))
-    return Piece(code="[" + join(items, ", ") + "]")
+      steady = steady and (is_in(["number", "bool", "text", "color"], arg.kind) or arg.kind == "neg" and arg.args[0].kind == "number")
+    return Piece(code=rule_list(w, game_kind(w, e), items, steady))
   if kind == "all"
-    return Piece(code="own_list(w, all_things(w, " + text(component_index(w, e.name)) + "))")
+    return Piece(code="own_list(w, all_things(w, " + text(component_index(w, e.name)) + "), " + spare_list(w, "int") + "(g))")
   if kind == "field"
     let at = field_at(w, e)
     let thing = code(w, thing_of(w, e))
@@ -3762,6 +3780,98 @@ fn helper(w: GameWriter, what: text, list: GameType) -> text
   push(w.helpers, Helper(name=name, what=what, gives=gives, item=item_type(list)))
   return name
 
+# Lists that rules make are only there until the frame is over, because no field can keep one and none ever changes. But nobody
+# gives memory back in rules. So those with the same type of items are used again in the next frame, and one that always has the
+# same items is made once. `write_lists` writes the functions for that.
+
+fn rule_list(w: GameWriter, type: GameType, items: [text], steady: bool) -> text
+  let item = code_type(item_type(type))
+  if steady
+    let same = "[" + item + "] [" + join(items, ", ") + "]"
+    let at = 0
+    while at < length(w.fixed) and w.fixed[at] != same
+      at += 1
+    if at == length(w.fixed)
+      push(w.fixed, same)
+    return "fixed_list_" + text(at) + "(g)"
+  let name = spare_list(w, item) + "_" + text(length(items))
+  let known = false
+  for other in w.filled
+    known = known or other == item + " " + text(length(items))
+  if not known
+    push(w.filled, item + " " + text(length(items)))
+  let out = name + "(g"
+  for value in items
+    out += ", " + value
+  return out + ")"
+
+# The function that gives an empty list for such items.
+fn spare_list(w: GameWriter, item: text) -> text
+  let at = 0
+  while at < length(w.spares) and w.spares[at] != item
+    at += 1
+  if at == length(w.spares)
+    push(w.spares, item)
+  return "spare_list_" + text(at)
+
+fn write_lists(w: GameWriter)
+  let fields = ""
+  if length(w.scenes) > 0
+    fields = " level_lists:[LevelColumns]"
+  for i in 0..length(w.fixed)
+    let same = w.fixed[i]
+    let at = find(same, " ")
+    fields += " fixed_" + text(i) + ":" + slice(same, 0, at)
+    open_function(w, "fixed_list_" + text(i) + "(g: Game) -> " + slice(same, 0, at))
+    line(w, "let k = g.kept[0]")
+    open_block(w, "if length(k.fixed_" + text(i) + ") == 0")
+    line(w, "k.fixed_" + text(i) + " = " + slice(same, at + 1, length(same)))
+    w.indent -= 1
+    line(w, "return k.fixed_" + text(i))
+  for words in w.filled
+    let at = find(words, " ")
+    let item = slice(words, 0, at)
+    let count = slice(words, at + 1, length(words))
+    let given = "g: Game"
+    let size = int_of_digits(count)
+    for i in 0..size
+      given += ", a" + text(i) + ": " + item
+    let from = spare_list(w, item)
+    open_function(w, from + "_" + count + "(" + given + ") -> [" + item + "]")
+    line(w, "let out = " + from + "(g)")
+    for i in 0..size
+      line(w, "push(out, a" + text(i) + ")")
+    line(w, "return out")
+  for i in 0..length(w.spares)
+    let type = "[" + w.spares[i] + "]"
+    let pool = "k.spare_" + text(i)
+    let used = "k.used_" + text(i)
+    fields += " spare_" + text(i) + ":[" + type + "] used_" + text(i) + "=0"
+    open_function(w, "spare_list_" + text(i) + "(g: Game) -> " + type)
+    line(w, "let k = g.kept[0]")
+    open_block(w, "if " + used + " == length(" + pool + ")")
+    line(w, "push(" + pool + ", [])")
+    w.indent -= 1
+    line(w, "let out = " + pool + "[" + used + "]")
+    line(w, used + " += 1")
+    open_block(w, "while length(out) > 0")
+    line(w, "pop(out)")
+    w.indent -= 1
+    line(w, "return out")
+  open_function(w, "begin_lists(w: World, g: Game)")
+  line(w, "w.desk_at = 0")
+  # Rules that changed while the game runs have other lists, and get the `Game` that the ones before made.
+  let own = text(add_to_hash(7, fields + join(w.fixed, " ")))
+  open_block(w, "if g.kept_by != " + own)
+  line(w, "g.kept_by = " + own)
+  line(w, "g.kept = [RuleLists()]")
+  w.indent -= 1
+  for i in 0..length(w.spares)
+    line(w, "g.kept[0].used_" + text(i) + " = 0")
+  w.indent = 0
+  line(w, "")
+  line(w, "record RuleLists none_left=0" + fields)
+
 fn write_helpers(w: GameWriter)
   let next = 0
   # A list in a list needs one more, which then comes at the end.
@@ -3793,3 +3903,9 @@ fn write_helpers(w: GameWriter)
       open_function(w, h.name + params + ") -> " + h.gives)
       line(w, "check_some(w, l, c, length(items))")
       line(w, "return items[below(w, length(items))]")
+
+fn add_to_hash(number: int, what: text) -> int
+  let out = number
+  for i in 0..length(what)
+    out = wrapping_mul(bit_xor(out, what[i]), 1099511628211)
+  return out

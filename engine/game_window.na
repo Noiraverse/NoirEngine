@@ -926,28 +926,11 @@ fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: 
   if looks.map >= 0
     draw_maps(w, looks, ui)
   let places: [int] = []
-  for row in 0..length(w.ids)
-    let at = place_of(w, row)
-    if at >= 0 and bit_and(w.ids[row], 4294967295) != 0 and (length(menu) == 0 or is_on_page(w, menu[0], at))
-      push(places, at)
-  # A thing without a sprite can have a line or a ring. Those come after the sprites of their layer.
-  let list: [int] = []
-  for at in places
-    if w.has[2][at] and w.has[0][at] and not has_part(w, looks.anchor, at)
-      push(list, at * 2)
-  for at in places
-    if (has_part(w, looks.line, at) or has_part(w, looks.ring, at)) and w.has[0][at] and not has_part(w, looks.anchor, at)
-      push(list, at * 2 + 1)
-  if looks.layer >= 0
-    sort_layers(w, looks, list)
-  for item in list
-    let at = item // 2
-    let x = (w.x[at] - looks.left) * looks.scale
-    let y = (w.y[at] - looks.top) * looks.scale
-    if item % 2 == 0
-      draw_sprite(w, looks, ui, at, x, y, looks.scale)
-    else
-      draw_shapes(w, looks, ui, at, x, y, looks.scale)
+  let texts: [int] = []
+  if length(menu) == 0 and looks.layer < 0 and looks.anchor < 0 and looks.line < 0 and looks.ring < 0 and looks.image < 0 and looks.angle < 0 and not looks.lit
+    draw_only_boxes(w, looks, ui, texts)
+  else
+    draw_in_order(w, looks, ui, menu, places, texts)
   if looks.lit
     looks.lit = false
     let picture = draw_lights(looks.lights[0], window, back)
@@ -958,9 +941,8 @@ fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: 
     for at in places
       if w.has[0][at] and not has_part(w, looks.anchor, at)
         draw_widget(w, looks, ui, menu[0], at, (w.x[at] - looks.left) * looks.scale, (w.y[at] - looks.top) * looks.scale, looks.scale)
-  for at in places
-    if w.has[3][at] and w.has[0][at] and not has_part(w, looks.anchor, at)
-      draw_words(w, looks, ui, at, (w.x[at] - looks.left) * looks.scale, (w.y[at] - looks.top) * looks.scale, looks.scale)
+  for at in texts
+    draw_words(w, looks, ui, at, (w.x[at] - looks.left) * looks.scale, (w.y[at] - looks.top) * looks.scale, looks.scale)
   if looks.anchor < 0
     return
   # These stay at their place on the screen, over everything, and a camera doesn't make them larger.
@@ -1001,6 +983,75 @@ fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: 
       draw_words(w, looks, ui, at, x, y, 1.0)
     if length(menu) > 0
       draw_widget(w, looks, ui, menu[0], at, x, y, 1.0)
+
+# Sprites that are boxes and nothing else, in the order of the rows. A game can have tens of thousands of them, so this goes through the
+# rows once and keeps no list. `texts` gets the places of what has a text, for later.
+fn draw_only_boxes(w: World, looks: Looks, ui: noice.Ui, texts: [int])
+  let ids = w.ids
+  let placed = w.has[0]
+  let seen = w.has[2]
+  let written = w.has[3]
+  let all_x = w.x
+  let all_y = w.y
+  let all_w = looks.w
+  let all_h = looks.h
+  let colors = looks.color
+  let left = looks.left
+  let top = looks.top
+  let scale = looks.scale
+  let right = looks.screen_w
+  let bottom = looks.screen_h
+  for row in 0..length(ids)
+    if bit_and(ids[row], 4294967295) == 0
+      continue
+    let at = place_of(w, row)
+    if at < 0 or not placed[at]
+      continue
+    if written[at]
+      push(texts, at)
+    if not seen[at]
+      continue
+    let x = (all_x[at] - left) * scale
+    let y = (all_y[at] - top) * scale
+    let wide = abs(all_w[at] * scale)
+    let high = abs(all_h[at] * scale)
+    let reach = wide + high
+    let color = colors[at]
+    if bit_and(color, 255) == 0 or x + reach < 0.0 or y + reach < 0.0 or x - reach > right or y - reach > bottom
+      continue
+    noice.box(ui, x - wide / 2.0, y - high / 2.0, wide, high, ink_of(color))
+
+# Everything with a sprite, a line or a ring that has a place in the world. `places` gets the place of each thing on this page.
+fn draw_in_order(w: World, looks: Looks, ui: noice.Ui, menu: [Menu], places: [int], texts: [int])
+  for row in 0..length(w.ids)
+    let at = place_of(w, row)
+    if at >= 0 and bit_and(w.ids[row], 4294967295) != 0 and (length(menu) == 0 or is_on_page(w, menu[0], at))
+      push(places, at)
+  # A thing without a sprite can have a line or a ring. Those come after the sprites of their layer.
+  let list: [int] = []
+  let placed = w.has[0]
+  let seen = w.has[2]
+  let written = w.has[3]
+  for at in places
+    if placed[at] and not has_part(w, looks.anchor, at)
+      if seen[at]
+        push(list, at * 2)
+      if written[at]
+        push(texts, at)
+  if looks.line >= 0 or looks.ring >= 0
+    for at in places
+      if (has_part(w, looks.line, at) or has_part(w, looks.ring, at)) and placed[at] and not has_part(w, looks.anchor, at)
+        push(list, at * 2 + 1)
+  if looks.layer >= 0
+    sort_layers(w, looks, list)
+  for item in list
+    let at = item // 2
+    let x = (w.x[at] - looks.left) * looks.scale
+    let y = (w.y[at] - looks.top) * looks.scale
+    if item % 2 == 0
+      draw_sprite(w, looks, ui, at, x, y, looks.scale)
+    else
+      draw_shapes(w, looks, ui, at, x, y, looks.scale)
 
 # A button, slider, list or field around a place on the screen. The one with the focus has a white line around it, and what
 # is off is a quarter as bright.
@@ -1123,13 +1174,34 @@ fn kept_on(at: number, near: number, long: number) -> number
 
 # Lower layers first. Things of the same one stay in their order, unless both go by their lower edge.
 fn sort_layers(w: World, looks: Looks, list: [int])
-  for i in 1..length(list)
-    let item = list[i]
-    let at = i
-    while at > 0 and is_under(w, looks, item, list[at - 1])
-      list[at] = list[at - 1]
-      at -= 1
-    list[at] = item
+  let count = length(list)
+  # Most of a list is in order already, and stays where it is.
+  let at = 1
+  while at < count and not is_under(w, looks, list[at], list[at - 1])
+    at += 1
+  if at >= count
+    return
+  let from = copy(list)
+  let size = 1
+  while size < count
+    let start = 0
+    while start < count
+      let middle = min(start + size, count)
+      let end = min(middle + size, count)
+      let a = start
+      let b = middle
+      for to in start..end
+        # The one that came first stays first when neither is under the other.
+        if a < middle and (b >= end or not is_under(w, looks, from[b], from[a]))
+          list[to] = from[a]
+          a += 1
+        else
+          list[to] = from[b]
+          b += 1
+      start = end
+    for i in 0..count
+      from[i] = list[i]
+    size *= 2
 
 fn is_under(w: World, looks: Looks, a: int, b: int) -> bool
   let first = layer_of(w, looks, a // 2)
@@ -1169,8 +1241,11 @@ fn draw_turned(w: World, looks: Looks, ui: noice.Ui, at: int, x: number, y: numb
   let reach = wide + high
   if bit_and(color, 255) == 0 or x + reach < 0.0 or y + reach < 0.0 or x - reach > looks.screen_w or y - reach > looks.screen_h
     return
-  let along = cosine(w, turned)
-  let up = sine(w, turned)
+  let along = 1.0
+  let up = 0.0
+  if turned != 0.0
+    along = cosine(w, turned)
+    up = sine(w, turned)
   if has_part(w, looks.image, at) and looks.image_file[at] != ""
     let which = looks.pictures[looks.image_file[at]]
     if which >= 0

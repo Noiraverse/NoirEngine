@@ -1,0 +1,16 @@
+noir-scene 1
+view 160 120
+
+[right]
+Position x=80 y=20
+Text text="0"
+Counter
+
+[name]
+Position x=80 y=40
+Text text=""
+Note made=0
+
+[other]
+Position x=80 y=60
+Text text=""

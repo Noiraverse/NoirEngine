@@ -1,0 +1,15 @@
+noir-replay 1
+seed 0
+frames 600
+checkpoint_every 60
+goal right.value == 600
+checkpoint 60 9bb3dde29d5cd8fd
+checkpoint 120 aa2f263437e9902c
+checkpoint 180 a05aad7f8dae4602
+checkpoint 240 071df44e4651e5ee
+checkpoint 300 6d1fc5efbf7135e5
+checkpoint 360 efbdcd248509eaee
+checkpoint 420 bf9adedb68e39310
+checkpoint 480 f2823add4d72d701
+checkpoint 540 5ba74d8d6f8b8dc6
+checkpoint 600 01447ccd7abd4253
