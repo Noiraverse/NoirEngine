@@ -154,9 +154,17 @@ fn sort_slots(w: World, slots: [int])
     for slot in slots
       marks[slot] = true
     clear_list(slots)
-    for row in 0..length(w.ids)
-      let slot = place_of(w, row)
-      if slot >= 0 and marks[slot]
+    let ids = w.ids
+    let things = w.things
+    let places = w.slots
+    for row in 0..length(ids)
+      let thing = ids[trusted(row)]
+      if bit_and(thing, 4294967295) == 0
+        continue
+      let slot = small(places, row)
+      if things[slot] != thing
+        slot = slot_in(w, thing)
+      if marks[slot]
         marks[slot] = false
         push(slots, slot)
     return
@@ -243,8 +251,8 @@ fn use_storage(w: World)
   clear_list(squares.gone)
   w.searched = true
 
-# Goes back to lists of its own, because something gets another place. `copy` is for going on with the same squares.
-fn leave_storage(w: World, squares: Squares, copy: bool)
+# Goes back to lists of its own, because something gets another place. `goes_on` is for going on with the same squares.
+fn leave_storage(w: World, squares: Squares, goes_on: bool)
   let s = w.store[0]
   squares.xs = s.own_xs
   squares.ys = s.own_ys
@@ -252,25 +260,28 @@ fn leave_storage(w: World, squares: Squares, copy: bool)
   squares.starts = s.own_starts
   squares.sizes = s.own_sizes
   squares.direct = false
-  if copy
+  if goes_on
     squares_room(squares, s.kept)
     while length(squares.places) < length(w.things)
       push(squares.places, 0)
-    for i in 0..s.kept
-      set_small(squares.rows, i, i)
-      squares.xs[i] = w.x[i]
-      squares.ys[i] = w.y[i]
+    # `s.rows` has the numbers from 0 on.
+    copy_numbers(s.rows, squares.rows, s.kept)
+    copy_numbers(w.x, squares.xs, s.kept)
+    copy_numbers(w.y, squares.ys, s.kept)
     let count = s.wide * s.wide + 2
     while length(squares.starts) < count
       push(squares.starts, 0.0)
-    for i in 0..count
-      squares.starts[i] = s.starts[i]
+    copy_numbers(s.starts, squares.starts, count)
     for i in 0..3
       squares.sizes[i] = s.sizes[i]
     # What is gone has no place any more.
     for slot in s.gone
       if slot < s.kept
         squares.xs[slot] = 0.0 / 0.0
+
+# Both have to be at least this long.
+fn copy_numbers(from: [number], to: [number], count: int)
+  copy(load(address(from) + 16), load(address(to) + 16), count * 4)
 
 fn seen_in_storage(w: World, squares: Squares, of: int, far: number, counts: [number])
   let s = w.store[0]

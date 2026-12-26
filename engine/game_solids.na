@@ -5,6 +5,9 @@ noira 1
 # Usual things are about 1 unit large, and y goes up.
 
 record Solids
+  # For `game_joints.na`.
+  ways:[[number]]
+  way_at=0
   # The columns of the bodies, and the numbers of their components, which are -1 when the game has none.
   body=-1
   place=-1

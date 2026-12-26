@@ -3449,6 +3449,18 @@ fn keep_action(w: GameWriter, e: Expr)
   if not is_in(w.actions, action)
     push(w.actions, action)
 
+# How tightly an operator holds on to what is next to it, as in the parser.
+fn operator_level(sign: text) -> int
+  if sign == "or"
+    return 0
+  if sign == "and"
+    return 1
+  if is_in(["==", "!=", "<=", ">=", "<", ">"], sign)
+    return 2
+  if sign == "+" or sign == "-"
+    return 3
+  return 4
+
 fn piece(w: GameWriter, e: Expr) -> Piece
   let kind = e.kind
   if w.typed and is_int_literal(e)
@@ -3494,9 +3506,7 @@ fn piece(w: GameWriter, e: Expr) -> Piece
     return Piece(code="not " + inside(truth(w, e.args[0]), 2), level=2)
   if kind == "call"
     return Piece(code=call_code(w, e))
-  let level = 0
-  while not is_in(operators(level), kind)
-    level += 1
+  let level = operator_level(kind)
   if level < 2
     return Piece(code=inside(truth(w, e.args[0]), level) + " " + kind + " " + inside(truth(w, e.args[1]), level + 1), level=level)
   let left = level

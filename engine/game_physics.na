@@ -78,10 +78,24 @@ record Physics
   asleep:[bool]
   slow:[number]
   seen:[number]
+  # What `stays_the_same` compares, with 6 numbers and one int for each place, and how long the last frame was.
+  given:[number]
+  marks:[int]
+  seen_long=0.0
   seen_gravity_x=0.0
   seen_gravity_y=0.0
-  # The pairs that push.
+  # The pairs that push, and what `pack_pairs` says about them: where each one is in `work`, how many are in each group of 8,
+  # and the first group that a body can be in again.
   busy:[int]
+  work:[number]
+  spots:[int]
+  filled:[int]
+  free_from:[int]
+  # The boxes from left to right.
+  lefts:[number]
+  tops:[number]
+  bottoms:[number]
+  moved:[number]
   last_count=-1
   half_w:[number]
   half_h:[number]
@@ -351,21 +365,136 @@ fn take_bodies(w: World, p: Physics, long: number)
     push(p.entry, -1)
     push(p.asleep, false)
     push(p.slow, 0.0)
+    push(p.marks, -1)
     for k in 0..14
       push(p.seen, 0.0)
+    for k in 0..6
+      push(p.given, 0.0)
   let all_new = p.gravity_x != p.seen_gravity_x or p.gravity_y != p.seen_gravity_y
+  let may_stay = not all_new and long == p.seen_long
+  p.seen_long = long
   p.seen_gravity_x = p.gravity_x
   p.seen_gravity_y = p.gravity_y
-  for at in 0..length(w.x)
+  let at = 0
+  while at < length(w.x)
+    if may_stay and p.collider >= 0
+      at = keep_bodies(w, p, at)
+      if at >= length(w.x)
+        return
     p.entry[at] = -1
-    if not (w.has[p.body][at] and w.has[0][at]) or bit_and(w.ids[at], 4294967295) == 0
+    p.marks[at] = -1
+    if w.has[p.body][at] and w.has[0][at] and bit_and(w.ids[at], 4294967295) != 0
+      if p.collider >= 0 and w.has[p.collider][at]
+        take_shape(w, p, at, long)
+        note_given(w, p, at)
+      else if p.tilemap >= 0 and w.has[p.tilemap][at]
+        take_map(w, p, at, long)
+      if p.entry[at] >= 0
+        look_at_body(w, p, at, all_new)
+    at += 1
+
+# What isn't a number about a body, as one int, or -1 for what always has to be looked at.
+fn marks_of(w: World, p: Physics, at: int) -> int
+  if p.joint >= 0 and w.has[p.joint][at] or p.group >= 0 and w.has[p.group][at]
+    return -1
+  let marks = 2
+  if p.kinds[at] == "fixed"
+    marks = 0
+  else if p.kinds[at] == "kinematic"
+    return -1
+  else if not p.asleep[at]
+    return -1
+  if p.shapes[at] == "ball"
+    marks += 4
+  if p.sensor[at]
+    marks += 8
+  if p.locks[at]
+    marks += 16
+  if p.one_way >= 0 and w.has[p.one_way][at]
+    marks += 32
+  return marks
+
+fn note_given(w: World, p: Physics, at: int)
+  p.marks[at] = marks_of(w, p, at)
+  let given = p.given
+  let k = at * 6
+  given[k] = p.wide[at]
+  given[k + 1] = p.high[at]
+  given[k + 2] = p.radius[at]
+  given[k + 3] = p.density[at]
+  given[k + 4] = p.grip[at]
+  given[k + 5] = p.bounce[at]
+
+# Most bodies are fixed or sleep. When nothing about such a body is new, all that the last frame worked out for it still counts.
+# Takes those from `from` on, and gives back the first place where something is new.
+fn keep_bodies(w: World, p: Physics, from: int) -> int
+  let bodies = w.has[p.body]
+  let places = w.has[0]
+  let shaped = w.has[p.collider]
+  let fast = w.has[1]
+  let ids = w.ids
+  let entry = p.entry
+  let old_marks = p.marks
+  let given = p.given
+  let seen = p.seen
+  let xs = w.x
+  let ys = w.y
+  let speeds_x = p.speed_x
+  let speeds_y = p.speed_y
+  let wide = p.wide
+  let high = p.high
+  let radius = p.radius
+  let density = p.density
+  let grip = p.grip
+  let bounce = p.bounce
+  let i = p.count
+  let end = length(xs)
+  let known = length(p.at)
+  let at = from
+  while at < end
+    if not (bodies[trusted(at)] and places[trusted(at)]) or bit_and(ids[trusted(at)], 4294967295) == 0
+      entry[trusted(at)] = -1
+      at += 1
       continue
-    if p.collider >= 0 and w.has[p.collider][at]
-      take_shape(w, p, at, long)
-    else if p.tilemap >= 0 and w.has[p.tilemap][at]
-      take_map(w, p, at, long)
-    if p.entry[at] >= 0
-      look_at_body(w, p, at, all_new)
+    let marks = old_marks[trusted(at)]
+    if marks < 0 or entry[trusted(at)] != i or i >= known or not shaped[trusted(at)]
+      p.count = i
+      return at
+    let k = at * 6
+    let same = given[trusted(k)] == wide[trusted(at)] and given[trusted(k + 1)] == high[trusted(at)] and given[trusted(k + 2)] == radius[trusted(at)]
+    same = same and given[trusted(k + 3)] == density[trusted(at)] and given[trusted(k + 4)] == grip[trusted(at)] and given[trusted(k + 5)] == bounce[trusted(at)]
+    let vx = 0.0
+    let vy = 0.0
+    if marks % 4 == 2 and fast[trusted(at)]
+      vx = speeds_x[trusted(at)]
+      vy = speeds_y[trusted(at)]
+    k = at * 14
+    same = same and seen[trusted(k + 1)] == xs[trusted(at)] and seen[trusted(k + 2)] == ys[trusted(at)] and seen[trusted(k + 3)] == vx and seen[trusted(k + 4)] == vy
+    if not same or p.at[i] != at or p.thing[i] != ids[trusted(at)] or marks_of(w, p, at) != marks or p.turn[i] != angle_given(w, p, at) or p.turn[i] != seen[trusted(k + 5)]
+      p.count = i
+      return at
+    p.x[i] = xs[trusted(at)]
+    p.y[i] = ys[trusted(at)]
+    p.vx[i] = vx
+    p.vy[i] = vy
+    p.w[i] = 0.0
+    if bit_and(marks, 18) == 2
+      p.w[i] = p.spin[at]
+    p.dx[i] = 0.0
+    p.dy[i] = 0.0
+    p.da[i] = 0.0
+    p.carried[i] = false
+    p.sleeps[i] = p.asleep[at]
+    p.stirred[i] = false
+    i += 1
+    at += 1
+  p.count = i
+  return at
+
+fn angle_given(w: World, p: Physics, at: int) -> number
+  if p.angle >= 0 and w.has[p.angle][at]
+    return number_at(p.turned[at])
+  return 0.0
 
 # What a body of any kind has.
 fn take_body(w: World, p: Physics, at: int) -> int
@@ -807,22 +936,64 @@ fn find_pairs(w: World, p: Physics, long: number)
   keep_sleeping_pairs(w, p)
   sort_bodies(p)
   let order = p.order
+  let lefts = p.lefts
+  let tops = p.tops
+  let bottoms = p.bottoms
+  while length(lefts) < p.count + 8
+    push(lefts, 0.0)
+    push(tops, 0.0)
+    push(bottoms, 0.0)
   for n in 0..p.count
     let i = order[n]
-    let end = p.high_x[i]
+    lefts[n] = p.low_x[i]
+    tops[n] = p.low_y[i]
+    bottoms[n] = p.high_y[i]
+  # Whatever comes after the last one is too far to the right.
+  for n in p.count..p.count + 8
+    lefts[n] = 1.0 / 0.0
+  let wide = wide_ready()
+  for n in 0..p.count
+    let i = order[n]
     let m = n + 1
     while m < p.count
-      let j = order[m]
-      m += 1
-      if p.low_x[j] > end
-        break
-      if p.low_y[j] <= p.high_y[i] and p.high_y[j] >= p.low_y[i] and p.kind[i] + p.kind[j] > 0
-        if is_at_rest(p, i) and is_at_rest(p, j)
+      let bits = 0
+      if wide
+        bits = boxes_that_meet(lefts, tops, bottoms, m, p.high_x[i], p.low_y[i], p.high_y[i])
+      else
+        bits = slowly_met(lefts, tops, bottoms, m, p.high_x[i], p.low_y[i], p.high_y[i])
+      let last = bits >= 256
+      bits = bit_and(bits, 255)
+      while bits != 0
+        let j = order[m + lowest_bit(bits)]
+        bits = bit_and(bits, bits - 1)
+        if p.kind[i] + p.kind[j] == 0 or is_at_rest(p, i) and is_at_rest(p, j)
           continue
         if j < i
           add_pair(w, p, j, i, long)
         else
           add_pair(w, p, i, j, long)
+      if last
+        break
+      m += 8
+
+# Which of 8 boxes from `m` on meet one that goes to `right`, with a bit for each, and 256 more when the ones after them are too far
+# to the right.
+fn boxes_that_meet(lefts: [number], tops: [number], bottoms: [number], m: int, right: number, top: number, bottom: number) -> int
+  let far = wide_bits(wide_less(wide_all(right), wide_load(lefts, m)))
+  let met = wide_bits(wide_and(wide_less_equal(wide_load(tops, m), wide_all(bottom)), wide_less_equal(wide_all(top), wide_load(bottoms, m))))
+  wide_end()
+  if far == 0
+    return met
+  return bit_and(met, bit_and(far, -far) - 1) + 256
+
+fn slowly_met(lefts: [number], tops: [number], bottoms: [number], m: int, right: number, top: number, bottom: number) -> int
+  let out = 0
+  for k in 0..8
+    if lefts[m + k] > right
+      return out + 256
+    if tops[m + k] <= bottom and bottoms[m + k] >= top
+      out += shift_left(1, k)
+  return out
 
 # By their left sides. From one frame to the next few change places, so a simple way is fast. After many new bodies at once,
 # steps over many places come first.
@@ -1340,6 +1511,7 @@ fn solve(w: World, p: Physics, long: number)
   let free = p.free
   let g = sqrt(p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y)
   let push_out = 30.0 * larger_of(g / 600.0, 1.0)
+  pack_pairs(p, soft)
   for step in 0..steps
     for i in 0..p.count
       if p.kind[i] == 2 and not p.sleeps[i]
@@ -1347,14 +1519,15 @@ fn solve(w: World, p: Physics, long: number)
         p.vy[i] += p.gravity_y * h
     pull_ties(w, p, tight, h, true)
     start_warm(p)
-    push_pairs(p, soft, h, push_out, true)
+    push_pairs(p, h, push_out, true)
     for i in 0..p.count
       if p.kind[i] > 0 and not p.sleeps[i]
         p.dx[i] += p.vx[i] * h
         p.dy[i] += p.vy[i] * h
         p.da[i] += p.w[i] * h
     pull_ties(w, p, free, h, false)
-    push_pairs(p, soft, h, push_out, false)
+    push_pairs(p, h, push_out, false)
+  unpack_pairs(p)
   bounce_pairs(p)
 
 fn soften(soft: [number], at: int, often: number, h: number)
@@ -1415,96 +1588,374 @@ fn give_push(p: Physics, i: int, j: int, q: int, x: number, y: number)
   p.vy[j] += y * p.light[j]
   p.w[j] += (p.bx[q] * y - p.by[q] * x) * p.easy[j]
 
-fn start_warm(p: Physics)
+# Most of the time of a pile goes into pushing pairs apart, so 8 pairs are done at once. That gives exactly what one after the other
+# gives, as long as no body is in two pairs of a group, and of two pairs with the same body the first one is in an earlier group.
+# What nothing moves can be in any number of them.
+fn group_pairs(p: Physics)
+  clear_ints(p.spots)
+  clear_ints(p.filled)
+  while length(p.free_from) < p.count
+    push(p.free_from, 0)
+  let free_from = p.free_from
+  for i in 0..p.count
+    free_from[i] = 0
+  # Each group before this one is full.
+  let open = 0
   for n in p.busy
-    let nx = p.normal_x[n]
-    let ny = p.normal_y[n]
-    for q in n * 2..n * 2 + p.points[n]
-      if p.push[q] != 0.0 or p.rub[q] != 0.0
-        give_push(p, p.first[n], p.second[n], q, nx * p.push[q] - ny * p.rub[q], ny * p.push[q] + nx * p.rub[q])
+    let i = p.first[n]
+    let j = p.second[n]
+    let group = open
+    if p.light[i] != 0.0
+      group = larger_int(group, free_from[i])
+    if p.light[j] != 0.0
+      group = larger_int(group, free_from[j])
+    while group < length(p.filled) and p.filled[group] == 8
+      group += 1
+    if group == length(p.filled)
+      push(p.filled, 0)
+    push(p.spots, group * 320 + p.filled[group])
+    p.filled[group] += 1
+    free_from[i] = group + 1
+    free_from[j] = group + 1
+    while open < length(p.filled) and p.filled[open] == 8
+      open += 1
 
-# With `out`, what is inside of something else is pushed out too. Without, only what that added to the speeds goes away again.
-fn push_pairs(p: Physics, soft: [number], h: number, push_out: number, out: bool)
-  for n in p.busy
+# What the next functions need about each busy pair. A group has 40 rows of 8 numbers, one for each of its pairs: the normal, how
+# light both bodies are, how easy they are to turn, how rough they are, three numbers of `soft`, and the bodies. Then 14 rows for
+# each of two points: where it is from both bodies, how far that is along the normal and the side, the gap, the masses, and what
+# pushes and rubs. A place without a pair or a point has only zeros, which change nothing.
+fn pack_pairs(p: Physics, soft: [number])
+  group_pairs(p)
+  let work = p.work
+  while length(work) < length(p.filled) * 320
+    push(work, 0.0)
+  while length(p.moved) < 48
+    push(p.moved, 0.0)
+  # With -0.0, adding nothing would make a difference.
+  for i in 0..p.count
+    p.vx[i] += 0.0
+    p.vy[i] += 0.0
+    p.w[i] += 0.0
+  for one in 0..length(p.busy)
+    let n = p.busy[one]
+    let at = p.spots[one]
     let i = p.first[n]
     let j = p.second[n]
     let nx = p.normal_x[n]
     let ny = p.normal_y[n]
-    let light_i = p.light[i]
-    let light_j = p.light[j]
     let hard = 0
-    if light_i == 0.0 or light_j == 0.0
+    if p.light[i] == 0.0 or p.light[j] == 0.0
       hard = 3
-    # The speeds stay in registers until both points are done.
-    let easy_i = p.easy[i]
-    let easy_j = p.easy[j]
-    let vx_i = p.vx[i]
-    let vy_i = p.vy[i]
-    let w_i = p.w[i]
-    let vx_j = p.vx[j]
-    let vy_j = p.vy[j]
-    let w_j = p.w[j]
-    let gone_x = p.dx[j] - p.dx[i]
-    let gone_y = p.dy[j] - p.dy[i]
-    let end = n * 2 + p.points[n]
-    for q in n * 2..end
+    work[at] = nx
+    work[at + 8] = ny
+    work[at + 16] = p.light[i]
+    work[at + 24] = p.light[j]
+    work[at + 32] = p.easy[i]
+    work[at + 40] = p.easy[j]
+    work[at + 48] = p.rough[n]
+    work[at + 56] = soft[hard]
+    work[at + 64] = soft[hard + 1]
+    work[at + 72] = soft[hard + 2]
+    work[at + 80] = number_at(i)
+    work[at + 88] = number_at(j)
+    for k in 0..p.points[n]
+      let q = n * 2 + k
+      let to = at + 96 + k * 112
       let ax = p.ax[q]
       let ay = p.ay[q]
       let bx = p.bx[q]
       let by = p.by[q]
-      let ra = ax * ny - ay * nx
-      let rb = bx * ny - by * nx
-      let gap = p.gap[q] + gone_x * nx + gone_y * ny + p.da[j] * rb - p.da[i] * ra
-      let bias = 0.0
-      let mass = 1.0
-      let less = 0.0
-      if gap > 0.0
-        bias = gap / h
-      else if out
-        bias = larger_of(soft[hard] * gap, -push_out)
-        mass = soft[hard + 1]
-        less = soft[hard + 2]
-      let speed = (vx_j - vx_i) * nx + (vy_j - vy_i) * ny + w_j * rb - w_i * ra
-      let was = p.push[q]
-      let now = larger_of(was - p.mass[q] * mass * (speed + bias) - less * was, 0.0)
-      p.push[q] = now
-      p.most[q] = larger_of(p.most[q], now)
-      let x = nx * (now - was)
-      let y = ny * (now - was)
+      work[to] = ax
+      work[to + 8] = ay
+      work[to + 16] = bx
+      work[to + 24] = by
+      work[to + 32] = ax * ny - ay * nx
+      work[to + 40] = bx * ny - by * nx
+      work[to + 48] = ax * nx + ay * ny
+      work[to + 56] = bx * nx + by * ny
+      work[to + 64] = p.gap[q]
+      work[to + 72] = p.mass[q]
+      work[to + 80] = p.mass_rub[q]
+      work[to + 88] = p.push[q]
+      work[to + 96] = p.rub[q]
+      work[to + 104] = p.most[q]
+    if p.points[n] < 2
+      clear_rows(work, at + 208, 14)
+  for group in 0..length(p.filled)
+    for lane in p.filled[group]..8
+      clear_rows(work, group * 320 + lane, 40)
+
+fn clear_rows(work: [number], from: int, rows: int)
+  for row in 0..rows
+    work[from + row * 8] = 0.0
+
+fn unpack_pairs(p: Physics)
+  let work = p.work
+  for one in 0..length(p.busy)
+    let n = p.busy[one]
+    for k in 0..p.points[n]
+      let from = p.spots[one] + 96 + k * 112
+      p.push[n * 2 + k] = work[from + 88]
+      p.rub[n * 2 + k] = work[from + 96]
+      p.most[n * 2 + k] = work[from + 104]
+
+# Starts with what pushed in the last frame.
+fn start_warm(p: Physics)
+  let wide = wide_ready()
+  for group in 0..length(p.filled)
+    if wide and p.filled[group] > 2
+      warm_group(p, group * 320, p.filled[group])
+    else
+      warm_pairs(p, group * 320, p.filled[group])
+
+fn warm_group(p: Physics, at: int, count: int)
+  let work = p.work
+  let zero = wide_all(0.0)
+  let each = wide_equal(zero, zero)
+  let i = wide_load(work, at + 80)
+  let j = wide_load(work, at + 88)
+  let nx = wide_load(work, at)
+  let ny = wide_load(work, at + 8)
+  let vx_i = wide_gather(p.vx, i, each)
+  let vy_i = wide_gather(p.vy, i, each)
+  let w_i = wide_gather(p.w, i, each)
+  let vx_j = wide_gather(p.vx, j, each)
+  let vy_j = wide_gather(p.vy, j, each)
+  let w_j = wide_gather(p.w, j, each)
+  let end = at + 320
+  if wide_bits(wide_less(zero, wide_load(work, at + 280))) == 0
+    end = at + 208
+  let q = at + 96
+  while q < end
+    let pushes = wide_load(work, q + 88)
+    let rubs = wide_load(work, q + 96)
+    let x = wide_sub(wide_mul(nx, pushes), wide_mul(ny, rubs))
+    let y = wide_add(wide_mul(ny, pushes), wide_mul(nx, rubs))
+    vx_i = wide_sub(vx_i, wide_mul(x, wide_load(work, at + 16)))
+    vy_i = wide_sub(vy_i, wide_mul(y, wide_load(work, at + 16)))
+    w_i = wide_sub(w_i, wide_mul(wide_sub(wide_mul(wide_load(work, q), y), wide_mul(wide_load(work, q + 8), x)), wide_load(work, at + 32)))
+    vx_j = wide_add(vx_j, wide_mul(x, wide_load(work, at + 24)))
+    vy_j = wide_add(vy_j, wide_mul(y, wide_load(work, at + 24)))
+    w_j = wide_add(w_j, wide_mul(wide_sub(wide_mul(wide_load(work, q + 16), y), wide_mul(wide_load(work, q + 24), x)), wide_load(work, at + 40)))
+    q += 112
+  let moved = p.moved
+  wide_store(moved, 0, vx_i)
+  wide_store(moved, 8, vy_i)
+  wide_store(moved, 16, w_i)
+  wide_store(moved, 24, vx_j)
+  wide_store(moved, 32, vy_j)
+  wide_store(moved, 40, w_j)
+  wide_end()
+  give_moved(p, at, count)
+
+fn give_moved(p: Physics, at: int, count: int)
+  let work = p.work
+  let moved = p.moved
+  let vx = p.vx
+  let vy = p.vy
+  let w = p.w
+  for lane in 0..count
+    let a = bits(work[trusted(at + 80 + lane)])
+    let b = bits(work[trusted(at + 88 + lane)])
+    vx[trusted(a)] = moved[trusted(lane)]
+    vy[trusted(a)] = moved[trusted(lane + 8)]
+    w[trusted(a)] = moved[trusted(lane + 16)]
+    vx[trusted(b)] = moved[trusted(lane + 24)]
+    vy[trusted(b)] = moved[trusted(lane + 32)]
+    w[trusted(b)] = moved[trusted(lane + 40)]
+
+# The same for `count` pairs, one after the other.
+fn warm_pairs(p: Physics, start: int, count: int)
+  let work = p.work
+  let vx = p.vx
+  let vy = p.vy
+  let w = p.w
+  for at in start..start + count
+    let i = bits(work[trusted(at + 80)])
+    let j = bits(work[trusted(at + 88)])
+    let nx = work[trusted(at)]
+    let ny = work[trusted(at + 8)]
+    for k in 0..2
+      let from = at + 96 + k * 112
+      let pushes = work[trusted(from + 88)]
+      let rubs = work[trusted(from + 96)]
+      if pushes != 0.0 or rubs != 0.0
+        let x = nx * pushes - ny * rubs
+        let y = ny * pushes + nx * rubs
+        vx[trusted(i)] -= x * work[trusted(at + 16)]
+        vy[trusted(i)] -= y * work[trusted(at + 16)]
+        w[trusted(i)] -= (work[trusted(from)] * y - work[trusted(from + 8)] * x) * work[trusted(at + 32)]
+        vx[trusted(j)] += x * work[trusted(at + 24)]
+        vy[trusted(j)] += y * work[trusted(at + 24)]
+        w[trusted(j)] += (work[trusted(from + 16)] * y - work[trusted(from + 24)] * x) * work[trusted(at + 40)]
+
+# With `out`, what is inside of something else is pushed out too. Without, only what that added to the speeds goes away again.
+fn push_pairs(p: Physics, h: number, push_out: number, out: bool)
+  let wide = wide_ready()
+  for group in 0..length(p.filled)
+    if wide and p.filled[group] > 2
+      push_group(p, group * 320, p.filled[group], h, push_out, out)
+    else
+      for at in group * 320..group * 320 + p.filled[group]
+        push_pair(p, at, h, push_out, out)
+
+fn push_group(p: Physics, at: int, count: int, h: number, push_out: number, out: bool)
+  let work = p.work
+  let zero = wide_all(0.0)
+  let each = wide_equal(zero, zero)
+  let i = wide_load(work, at + 80)
+  let j = wide_load(work, at + 88)
+  let nx = wide_load(work, at)
+  let ny = wide_load(work, at + 8)
+  let vx_i = wide_gather(p.vx, i, each)
+  let vy_i = wide_gather(p.vy, i, each)
+  let w_i = wide_gather(p.w, i, each)
+  let vx_j = wide_gather(p.vx, j, each)
+  let vy_j = wide_gather(p.vy, j, each)
+  let w_j = wide_gather(p.w, j, each)
+  let gone_x = wide_mul(wide_sub(wide_gather(p.dx, j, each), wide_gather(p.dx, i, each)), nx)
+  let gone_y = wide_mul(wide_sub(wide_gather(p.dy, j, each), wide_gather(p.dy, i, each)), ny)
+  let da_i = wide_gather(p.da, i, each)
+  let da_j = wide_gather(p.da, j, each)
+  # Balls have one point each.
+  let end = at + 320
+  if wide_bits(wide_less(zero, wide_load(work, at + 280))) == 0
+    end = at + 208
+  let q = at + 96
+  while q < end
+    let ra = wide_load(work, q + 32)
+    let rb = wide_load(work, q + 40)
+    let gap = wide_add(wide_add(wide_load(work, q + 64), gone_x), gone_y)
+    gap = wide_sub(wide_add(gap, wide_mul(da_j, rb)), wide_mul(da_i, ra))
+    let apart = wide_less(zero, gap)
+    let bias = wide_and(apart, wide_div(gap, wide_all(h)))
+    let mass = wide_load(work, q + 72)
+    let was = wide_load(work, q + 88)
+    let less = zero
+    if out
+      bias = wide_pick(apart, bias, wide_max(wide_mul(wide_load(work, at + 56), gap), wide_sub(zero, wide_all(push_out))))
+      mass = wide_pick(apart, mass, wide_mul(mass, wide_load(work, at + 64)))
+      less = wide_not_but(apart, wide_mul(wide_load(work, at + 72), was))
+    let speed = wide_add(wide_mul(wide_sub(vx_j, vx_i), nx), wide_mul(wide_sub(vy_j, vy_i), ny))
+    speed = wide_sub(wide_add(speed, wide_mul(w_j, rb)), wide_mul(w_i, ra))
+    let now = wide_max(wide_sub(wide_sub(was, wide_mul(mass, wide_add(speed, bias))), less), zero)
+    wide_store(work, q + 88, now)
+    wide_store(work, q + 104, wide_max(wide_load(work, q + 104), now))
+    let more = wide_sub(now, was)
+    let x = wide_mul(nx, more)
+    let y = wide_mul(ny, more)
+    vx_i = wide_sub(vx_i, wide_mul(x, wide_load(work, at + 16)))
+    vy_i = wide_sub(vy_i, wide_mul(y, wide_load(work, at + 16)))
+    w_i = wide_sub(w_i, wide_mul(wide_sub(wide_mul(wide_load(work, q), y), wide_mul(wide_load(work, q + 8), x)), wide_load(work, at + 32)))
+    vx_j = wide_add(vx_j, wide_mul(x, wide_load(work, at + 24)))
+    vy_j = wide_add(vy_j, wide_mul(y, wide_load(work, at + 24)))
+    w_j = wide_add(w_j, wide_mul(wide_sub(wide_mul(wide_load(work, q + 16), y), wide_mul(wide_load(work, q + 24), x)), wide_load(work, at + 40)))
+    q += 112
+  let rough = wide_load(work, at + 48)
+  let smooth = wide_equal(rough, zero)
+  q = at + 96
+  while q < end
+    let speed = wide_sub(wide_mul(wide_sub(vy_j, vy_i), nx), wide_mul(wide_sub(vx_j, vx_i), ny))
+    speed = wide_sub(wide_add(speed, wide_mul(w_j, wide_load(work, q + 56))), wide_mul(w_i, wide_load(work, q + 48)))
+    let was = wide_load(work, q + 96)
+    let limit = wide_mul(rough, wide_load(work, q + 88))
+    let now = wide_max(wide_sub(was, wide_mul(wide_load(work, q + 80), speed)), wide_sub(zero, limit))
+    now = wide_pick(smooth, was, wide_min(now, limit))
+    wide_store(work, q + 96, now)
+    let more = wide_sub(now, was)
+    let x = wide_mul(wide_sub(zero, ny), more)
+    let y = wide_mul(nx, more)
+    vx_i = wide_sub(vx_i, wide_mul(x, wide_load(work, at + 16)))
+    vy_i = wide_sub(vy_i, wide_mul(y, wide_load(work, at + 16)))
+    w_i = wide_sub(w_i, wide_mul(wide_sub(wide_mul(wide_load(work, q), y), wide_mul(wide_load(work, q + 8), x)), wide_load(work, at + 32)))
+    vx_j = wide_add(vx_j, wide_mul(x, wide_load(work, at + 24)))
+    vy_j = wide_add(vy_j, wide_mul(y, wide_load(work, at + 24)))
+    w_j = wide_add(w_j, wide_mul(wide_sub(wide_mul(wide_load(work, q + 16), y), wide_mul(wide_load(work, q + 24), x)), wide_load(work, at + 40)))
+    q += 112
+  let moved = p.moved
+  wide_store(moved, 0, vx_i)
+  wide_store(moved, 8, vy_i)
+  wide_store(moved, 16, w_i)
+  wide_store(moved, 24, vx_j)
+  wide_store(moved, 32, vy_j)
+  wide_store(moved, 40, w_j)
+  wide_end()
+  give_moved(p, at, count)
+
+# The same for one pair.
+fn push_pair(p: Physics, at: int, h: number, push_out: number, out: bool)
+  let work = p.work
+  let i = bits(work[trusted(at + 80)])
+  let j = bits(work[trusted(at + 88)])
+  let nx = work[trusted(at)]
+  let ny = work[trusted(at + 8)]
+  let light_i = work[trusted(at + 16)]
+  let light_j = work[trusted(at + 24)]
+  let easy_i = work[trusted(at + 32)]
+  let easy_j = work[trusted(at + 40)]
+  let vx_i = p.vx[trusted(i)]
+  let vy_i = p.vy[trusted(i)]
+  let w_i = p.w[trusted(i)]
+  let vx_j = p.vx[trusted(j)]
+  let vy_j = p.vy[trusted(j)]
+  let w_j = p.w[trusted(j)]
+  let gone_x = (p.dx[trusted(j)] - p.dx[trusted(i)]) * nx
+  let gone_y = (p.dy[trusted(j)] - p.dy[trusted(i)]) * ny
+  let end = at + 320
+  if work[trusted(at + 280)] == 0.0
+    end = at + 208
+  let q = at + 96
+  while q < end
+    let ra = work[trusted(q + 32)]
+    let rb = work[trusted(q + 40)]
+    let gap = work[trusted(q + 64)] + gone_x + gone_y + p.da[trusted(j)] * rb - p.da[trusted(i)] * ra
+    let bias = 0.0
+    let mass = work[trusted(q + 72)]
+    let was = work[trusted(q + 88)]
+    let less = 0.0
+    if gap > 0.0
+      bias = gap / h
+    else if out
+      bias = larger_of(work[trusted(at + 56)] * gap, -push_out)
+      mass = mass * work[trusted(at + 64)]
+      less = work[trusted(at + 72)] * was
+    let speed = (vx_j - vx_i) * nx + (vy_j - vy_i) * ny + w_j * rb - w_i * ra
+    let now = larger_of(was - mass * (speed + bias) - less, 0.0)
+    work[trusted(q + 88)] = now
+    work[trusted(q + 104)] = larger_of(work[trusted(q + 104)], now)
+    let x = nx * (now - was)
+    let y = ny * (now - was)
+    vx_i -= x * light_i
+    vy_i -= y * light_i
+    w_i -= (work[trusted(q)] * y - work[trusted(q + 8)] * x) * easy_i
+    vx_j += x * light_j
+    vy_j += y * light_j
+    w_j += (work[trusted(q + 16)] * y - work[trusted(q + 24)] * x) * easy_j
+    q += 112
+  let rough = work[trusted(at + 48)]
+  if rough != 0.0
+    q = at + 96
+    while q < end
+      let speed = (vy_j - vy_i) * nx - (vx_j - vx_i) * ny + w_j * work[trusted(q + 56)] - w_i * work[trusted(q + 48)]
+      let was = work[trusted(q + 96)]
+      let limit = rough * work[trusted(q + 88)]
+      let now = smaller_of(larger_of(was - work[trusted(q + 80)] * speed, -limit), limit)
+      work[trusted(q + 96)] = now
+      let x = -ny * (now - was)
+      let y = nx * (now - was)
       vx_i -= x * light_i
       vy_i -= y * light_i
-      w_i -= (ax * y - ay * x) * easy_i
+      w_i -= (work[trusted(q)] * y - work[trusted(q + 8)] * x) * easy_i
       vx_j += x * light_j
       vy_j += y * light_j
-      w_j += (bx * y - by * x) * easy_j
-    let rough = p.rough[n]
-    if rough != 0.0
-      for q in n * 2..end
-        let ax = p.ax[q]
-        let ay = p.ay[q]
-        let bx = p.bx[q]
-        let by = p.by[q]
-        let sa = ax * nx + ay * ny
-        let sb = bx * nx + by * ny
-        let speed = (vy_j - vy_i) * nx - (vx_j - vx_i) * ny + w_j * sb - w_i * sa
-        let was = p.rub[q]
-        let limit = rough * p.push[q]
-        let now = smaller_of(larger_of(was - p.mass_rub[q] * speed, -limit), limit)
-        p.rub[q] = now
-        let x = -ny * (now - was)
-        let y = nx * (now - was)
-        vx_i -= x * light_i
-        vy_i -= y * light_i
-        w_i -= (ax * y - ay * x) * easy_i
-        vx_j += x * light_j
-        vy_j += y * light_j
-        w_j += (bx * y - by * x) * easy_j
-    p.vx[i] = vx_i
-    p.vy[i] = vy_i
-    p.w[i] = w_i
-    p.vx[j] = vx_j
-    p.vy[j] = vy_j
-    p.w[j] = w_j
+      w_j += (work[trusted(q + 16)] * y - work[trusted(q + 24)] * x) * easy_j
+      q += 112
+  p.vx[trusted(i)] = vx_i
+  p.vy[trusted(i)] = vy_i
+  p.w[trusted(i)] = w_i
+  p.vx[trusted(j)] = vx_j
+  p.vy[trusted(j)] = vy_j
+  p.w[trusted(j)] = w_j
 
 # What came fast enough bounces off, after everything else.
 fn bounce_pairs(p: Physics)

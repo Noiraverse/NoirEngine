@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.362
+
+- Physics in 2D takes about 40% less time per frame for a pyramid of 210 boxes, and 35% less for 500 balls between two walls. Touching bodies are pushed apart 8 pairs at a time, and a body that is fixed or asleep is only looked at when something about it changed. Every game plays exactly as before, so replays still fit.
+- Joints in 3D take about 35% less time.
+- With 10,000 moving things, a frame takes about 10% less.
+- `noir` contains Noira 0.3.17. After a change in the rules, the game is built again in about half the time.
+
 ## v0.0.361
 
 - On Windows, two `noir` that built different games at the same moment could mix them up, so that a game got the program of another one, or none at all. Each has a folder for itself now. The tests build many games at once, and this is why some of them failed now and then on Windows.

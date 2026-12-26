@@ -21,7 +21,6 @@ record Holds
   min:[number]
   max:[number]
   held:[int]
-  scratch:[Scratch]
   holds:[Hold]
 
 # `kind` is 0 for a hinge, 1 for a ball joint, 2 for a slide and 3 for a weld. `first` is the body that it goes to. `thing` is 0 when
@@ -122,12 +121,13 @@ fn add_hold(p: Solids, k: Holds, me: int, other: int)
   t.b = [k.x[at], k.y[at], k.z[at]]
   let back = [-p.q[other * 4], -p.q[other * 4 + 1], -p.q[other * 4 + 2], p.q[other * 4 + 3]]
   let own = [p.q[me * 4], p.q[me * 4 + 1], p.q[me * 4 + 2], p.q[me * 4 + 3]]
-  t.rel = turn_after(back, own)
+  begin_ways(p)
+  t.rel = stays_as(turn_after(p, back, own), 4)
   # The point on the other body is where this one's is now, unless the scene says it.
   let unset = -90000000000000000.0
   if k.tx[at] < unset and k.ty[at] < unset and k.tz[at] < unset
-    let there = turned_way(own, t.b)
-    t.a = turned_way(back, [p.x[me] + there[0] - p.x[other], p.y[me] + there[1] - p.y[other], p.z[me] + there[2] - p.z[other]])
+    let there = turned_way(p, own, t.b)
+    t.a = stays_as(turned_way(p, back, [p.x[me] + there[0] - p.x[other], p.y[me] + there[1] - p.y[other], p.z[me] + there[2] - p.z[other]]), 3)
   else
     t.a = [k.tx[at], k.ty[at], k.tz[at]]
     for i in 0..3
@@ -140,36 +140,64 @@ fn add_hold(p: Solids, k: Holds, me: int, other: int)
   t.push = [0.0, 0.0, 0.0]
   t.twist = [0.0, 0.0, 0.0]
 
-# Quaternions and ways, as lists of four and three numbers.
+# Quaternions and ways, as lists of four and three numbers. Making a list takes longer than what they are for, so these come from
+# 256 lists that are used again for each joint, which needs fewer. What has to stay longer is copied by `stays_as`.
+fn begin_ways(p: Solids)
+  while length(p.ways) < 256
+    push(p.ways, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+  p.way_at = 0
+
+fn new_way(p: Solids) -> [number]
+  let at = bit_and(p.way_at, 255)
+  p.way_at = at + 1
+  return p.ways[trusted(at)]
+
+fn three(p: Solids, x: number, y: number, z: number) -> [number]
+  let way = new_way(p)
+  way[trusted(0)] = x
+  way[trusted(1)] = y
+  way[trusted(2)] = z
+  return way
+
+fn four(p: Solids, x: number, y: number, z: number, w: number) -> [number]
+  let way = three(p, x, y, z)
+  way[trusted(3)] = w
+  return way
+
+fn stays_as(way: [number], count: int) -> [number]
+  let out: [number] = []
+  for i in 0..count
+    push(out, way[i])
+  return out
 
 # The turn `b`, and `a` after it.
-fn turn_after(a: [number], b: [number]) -> [number]
-  let x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1]
-  let y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0]
-  let z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3]
-  return [x, y, z, a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]
+fn turn_after(p: Solids, a: [number], b: [number]) -> [number]
+  let x = a[trusted(3)] * b[trusted(0)] + a[trusted(0)] * b[trusted(3)] + a[trusted(1)] * b[trusted(2)] - a[trusted(2)] * b[trusted(1)]
+  let y = a[trusted(3)] * b[trusted(1)] - a[trusted(0)] * b[trusted(2)] + a[trusted(1)] * b[trusted(3)] + a[trusted(2)] * b[trusted(0)]
+  let z = a[trusted(3)] * b[trusted(2)] + a[trusted(0)] * b[trusted(1)] - a[trusted(1)] * b[trusted(0)] + a[trusted(2)] * b[trusted(3)]
+  return four(p, x, y, z, a[trusted(3)] * b[trusted(3)] - a[trusted(0)] * b[trusted(0)] - a[trusted(1)] * b[trusted(1)] - a[trusted(2)] * b[trusted(2)])
 
-fn turned_way(q: [number], v: [number]) -> [number]
-  let x = 2.0 * (q[1] * v[2] - q[2] * v[1])
-  let y = 2.0 * (q[2] * v[0] - q[0] * v[2])
-  let z = 2.0 * (q[0] * v[1] - q[1] * v[0])
-  return [v[0] + q[3] * x + q[1] * z - q[2] * y, v[1] + q[3] * y + q[2] * x - q[0] * z, v[2] + q[3] * z + q[0] * y - q[1] * x]
+fn turned_way(p: Solids, q: [number], v: [number]) -> [number]
+  let x = 2.0 * (q[trusted(1)] * v[trusted(2)] - q[trusted(2)] * v[trusted(1)])
+  let y = 2.0 * (q[trusted(2)] * v[trusted(0)] - q[trusted(0)] * v[trusted(2)])
+  let z = 2.0 * (q[trusted(0)] * v[trusted(1)] - q[trusted(1)] * v[trusted(0)])
+  return three(p, v[trusted(0)] + q[trusted(3)] * x + q[trusted(1)] * z - q[trusted(2)] * y, v[trusted(1)] + q[trusted(3)] * y + q[trusted(2)] * x - q[trusted(0)] * z, v[trusted(2)] + q[trusted(3)] * z + q[trusted(0)] * y - q[trusted(1)] * x)
 
-fn crossed(a: [number], b: [number]) -> [number]
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+fn crossed(p: Solids, a: [number], b: [number]) -> [number]
+  return three(p, a[trusted(1)] * b[trusted(2)] - a[trusted(2)] * b[trusted(1)], a[trusted(2)] * b[trusted(0)] - a[trusted(0)] * b[trusted(2)], a[trusted(0)] * b[trusted(1)] - a[trusted(1)] * b[trusted(0)])
 
 fn along(a: [number], b: [number]) -> number
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  return a[trusted(0)] * b[trusted(0)] + a[trusted(1)] * b[trusted(1)] + a[trusted(2)] * b[trusted(2)]
 
 # How far a push that turns by `v` turns a body.
 fn turn_easy(p: Solids, i: int, v: [number]) -> [number]
   let e = p.easy
   let k = i * 9
-  return [e[k] * v[0] + e[k + 1] * v[1] + e[k + 2] * v[2], e[k + 3] * v[0] + e[k + 4] * v[1] + e[k + 5] * v[2], e[k + 6] * v[0] + e[k + 7] * v[1] + e[k + 8] * v[2]]
+  return three(p, e[trusted(k)] * v[trusted(0)] + e[trusted(k + 1)] * v[trusted(1)] + e[trusted(k + 2)] * v[trusted(2)], e[trusted(k + 3)] * v[trusted(0)] + e[trusted(k + 4)] * v[trusted(1)] + e[trusted(k + 5)] * v[trusted(2)], e[trusted(k + 6)] * v[trusted(0)] + e[trusted(k + 7)] * v[trusted(1)] + e[trusted(k + 8)] * v[trusted(2)])
 
 # How a body is turned now, within the step.
 fn turn_now(w: World, p: Solids, i: int) -> [number]
-  let q = [p.q[i * 4], p.q[i * 4 + 1], p.q[i * 4 + 2], p.q[i * 4 + 3]]
+  let q = four(p, p.q[i * 4], p.q[i * 4 + 1], p.q[i * 4 + 2], p.q[i * 4 + 3])
   let x = p.ax[i]
   let y = p.ay[i]
   let z = p.az[i]
@@ -177,20 +205,18 @@ fn turn_now(w: World, p: Solids, i: int) -> [number]
   if angle == 0.0
     return q
   let s = sine(w, angle / 2.0) / angle
-  return turn_after([x * s, y * s, z * s, cosine(w, angle / 2.0)], q)
+  return turn_after(p, four(p, x * s, y * s, z * s, cosine(w, angle / 2.0)), q)
 
 # One round for all joints, with the forces of the last round first when `start` is set.
 fn pull_holds(w: World, p: Solids, joints: [Holds], soft: [number], h: number, start: bool)
   for k in joints
-    if length(k.scratch) == 0
-      push(k.scratch, Scratch())
-    # Places and ways are lists here, and only `push` and `twist` stay.
-    start_scratch(k.scratch[0])
+    begin_ways(p)
     for t in k.holds
       if t.thing == 0
         continue
       if p.light[t.first] + p.light[t.second] == 0.0
         continue
+      p.way_at = 0
       place_hold(w, p, t)
       if start
         push_point(p, t, t.push)
@@ -209,7 +235,6 @@ fn pull_holds(w: World, p: Solids, joints: [Holds], soft: [number], h: number, s
         pull_aside(p, t, soft)
       else
         pull_together(p, t, soft)
-    drop_scratch(k.scratch[0])
 
 # Where everything of a joint is now.
 fn place_hold(w: World, p: Solids, t: Hold)
@@ -217,41 +242,41 @@ fn place_hold(w: World, p: Solids, t: Hold)
   let j = t.second
   let qa = turn_now(w, p, i)
   let qb = turn_now(w, p, j)
-  t.ra = turned_way(qa, t.a)
-  t.rb = turned_way(qb, t.b)
+  t.ra = turned_way(p, qa, t.a)
+  t.rb = turned_way(p, qb, t.b)
   let x = p.x[j] - p.x[i] + p.dx[j] - p.dx[i] + t.rb[0] - t.ra[0]
   let y = p.y[j] - p.y[i] + p.dy[j] - p.dy[i] + t.rb[1] - t.ra[1]
   let z = p.z[j] - p.z[i] + p.dz[j] - p.dz[i] + t.rb[2] - t.ra[2]
-  t.far = [x, y, z]
-  t.way_a = turned_way(qa, t.way)
+  t.far = three(p, x, y, z)
+  t.way_a = turned_way(p, qa, t.way)
   if t.kind == 1
     return
   # The turn that is left between where the second body should be and where it is.
-  let wanted = turn_after(qa, t.rel)
-  let left = turn_after(qb, [-wanted[0], -wanted[1], -wanted[2], wanted[3]])
+  let wanted = turn_after(p, qa, t.rel)
+  let left = turn_after(p, qb, four(p, -wanted[0], -wanted[1], -wanted[2], wanted[3]))
   if t.kind == 0
-    let back = [-t.rel[0], -t.rel[1], -t.rel[2], t.rel[3]]
-    t.way_b = turned_way(qb, turned_way(back, t.way))
-    t.off = crossed(t.way_a, t.way_b)
+    let back = four(p, -t.rel[0], -t.rel[1], -t.rel[2], t.rel[3])
+    t.way_b = turned_way(p, qb, turned_way(p, back, t.way))
+    t.off = crossed(p, t.way_a, t.way_b)
     t.angle = 2.0 * atan2_of(along(left, t.way_a), left[3])
     return
   let double = 2.0
   if left[3] < 0.0
     double = -2.0
-  t.off = [left[0] * double, left[1] * double, left[2] * double]
+  t.off = three(p, left[0] * double, left[1] * double, left[2] * double)
 
 # Pushes the point of the second body, and that of the first the other way. A slide pushes the first where the second's point is.
 fn push_point(p: Solids, t: Hold, by: [number])
-  push_hold(p, t, by, crossed(first_arm(t), by), crossed(t.rb, by), 1.0)
+  push_hold(p, t, by, crossed(p, first_arm(p, t), by), crossed(p, t.rb, by), 1.0)
 
-fn first_arm(t: Hold) -> [number]
+fn first_arm(p: Solids, t: Hold) -> [number]
   if t.kind == 2
-    return [t.ra[0] + t.far[0], t.ra[1] + t.far[1], t.ra[2] + t.far[2]]
-  return [t.ra[0], t.ra[1], t.ra[2]]
+    return three(p, t.ra[0] + t.far[0], t.ra[1] + t.far[1], t.ra[2] + t.far[2])
+  return three(p, t.ra[0], t.ra[1], t.ra[2])
 
 fn turn_both(p: Solids, t: Hold, by: [number])
   if by[0] != 0.0 or by[1] != 0.0 or by[2] != 0.0
-    push_hold(p, t, [0.0, 0.0, 0.0], by, by, 1.0)
+    push_hold(p, t, three(p, 0.0, 0.0, 0.0), by, by, 1.0)
 
 # A push `by` along a line, which turns the bodies by `u` and `v`.
 fn push_hold(p: Solids, t: Hold, line: [number], u: [number], v: [number], by: number)
@@ -260,27 +285,27 @@ fn push_hold(p: Solids, t: Hold, line: [number], u: [number], v: [number], by: n
   let i = t.first
   let j = t.second
   let a = by * p.light[i]
-  p.vx[i] -= line[0] * a
-  p.vy[i] -= line[1] * a
-  p.vz[i] -= line[2] * a
+  p.vx[i] -= line[trusted(0)] * a
+  p.vy[i] -= line[trusted(1)] * a
+  p.vz[i] -= line[trusted(2)] * a
   let b = by * p.light[j]
-  p.vx[j] += line[0] * b
-  p.vy[j] += line[1] * b
-  p.vz[j] += line[2] * b
+  p.vx[j] += line[trusted(0)] * b
+  p.vy[j] += line[trusted(1)] * b
+  p.vz[j] += line[trusted(2)] * b
   let turn = turn_easy(p, i, u)
-  p.wx[i] -= turn[0] * by
-  p.wy[i] -= turn[1] * by
-  p.wz[i] -= turn[2] * by
+  p.wx[i] -= turn[trusted(0)] * by
+  p.wy[i] -= turn[trusted(1)] * by
+  p.wz[i] -= turn[trusted(2)] * by
   turn = turn_easy(p, j, v)
-  p.wx[j] += turn[0] * by
-  p.wy[j] += turn[1] * by
-  p.wz[j] += turn[2] * by
+  p.wx[j] += turn[trusted(0)] * by
+  p.wy[j] += turn[trusted(1)] * by
+  p.wz[j] += turn[trusted(2)] * by
 
 fn hold_speed(p: Solids, t: Hold, line: [number], u: [number], v: [number]) -> number
   let i = t.first
   let j = t.second
-  let straight = (p.vx[j] - p.vx[i]) * line[0] + (p.vy[j] - p.vy[i]) * line[1] + (p.vz[j] - p.vz[i]) * line[2]
-  return straight + v[0] * p.wx[j] + v[1] * p.wy[j] + v[2] * p.wz[j] - u[0] * p.wx[i] - u[1] * p.wy[i] - u[2] * p.wz[i]
+  let straight = (p.vx[j] - p.vx[i]) * line[trusted(0)] + (p.vy[j] - p.vy[i]) * line[trusted(1)] + (p.vz[j] - p.vz[i]) * line[trusted(2)]
+  return straight + v[trusted(0)] * p.wx[j] + v[trusted(1)] * p.wy[j] + v[trusted(2)] * p.wz[j] - u[trusted(0)] * p.wx[i] - u[trusted(1)] * p.wy[i] - u[trusted(2)] * p.wz[i]
 
 # How easy it is to move them along a line.
 fn hold_ease(p: Solids, t: Hold, line: [number], u: [number], v: [number]) -> number
@@ -296,22 +321,22 @@ fn pull_line(p: Solids, t: Hold, line: [number], u: [number], v: [number], off: 
   return was + more
 
 # Two ways that stand upright on this one and on each other.
-fn across(way: [number], second: bool) -> [number]
-  let other = [0.0, way[2], -way[1]]
+fn across(p: Solids, way: [number], second: bool) -> [number]
+  let other = three(p, 0.0, way[2], -way[1])
   if positive(way[0]) >= 0.6
-    other = [-way[2], 0.0, way[0]]
+    other = three(p, -way[2], 0.0, way[0])
   let long = sqrt(along(other, other))
-  let out = [other[0] / long, other[1] / long, other[2] / long]
+  let out = three(p, other[0] / long, other[1] / long, other[2] / long)
   if second
-    return crossed(way, out)
+    return crossed(p, way, out)
   return out
 
 # Keeps the lines of both parts of a hinge the same.
 fn pull_hinge(p: Solids, t: Hold, soft: [number])
-  let none_of = [0.0, 0.0, 0.0]
-  let now = [0.0, 0.0, 0.0]
+  let none_of = three(p, 0.0, 0.0, 0.0)
+  let now = three(p, 0.0, 0.0, 0.0)
   for n in 0..2
-    let way = across(t.way_a, n == 1)
+    let way = across(p, t.way_a, n == 1)
     let push = pull_line(p, t, none_of, way, way, along(t.off, way), along(t.twist, way), soft)
     for k in 0..3
       now[k] += way[k] * push
@@ -322,66 +347,91 @@ fn pull_hinge(p: Solids, t: Hold, soft: [number])
 fn pull_turns(p: Solids, t: Hold, soft: [number])
   let i = t.first
   let j = t.second
-  let speed = [p.wx[j] - p.wx[i], p.wy[j] - p.wy[i], p.wz[j] - p.wz[i]]
-  let more = solved(both_ease(p, t), speed, t.off, t.twist, soft)
+  let speed = three(p, p.wx[j] - p.wx[i], p.wy[j] - p.wy[i], p.wz[j] - p.wz[i])
+  let more = solved(p, both_ease(p, t), speed, t.off, t.twist, soft)
   turn_both(p, t, more)
   for k in 0..3
     t.twist[k] += more[k]
 
 # How easy it is to turn both against each other, and to pull the two points apart, as matrices.
 fn both_ease(p: Solids, t: Hold) -> [number]
-  let m: [number] = []
+  let m = new_way(p)
   for k in 0..9
-    push(m, p.easy[t.first * 9 + k] + p.easy[t.second * 9 + k])
+    m[k] = p.easy[t.first * 9 + k] + p.easy[t.second * 9 + k]
   return m
 
 fn point_ease(p: Solids, t: Hold) -> [number]
-  let i = t.first
-  let j = t.second
-  let m = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-  let light = p.light[i] + p.light[j]
-  for c in 0..3
-    let way = [0.0, 0.0, 0.0]
-    way[c] = 1.0
-    let a = crossed(turn_easy(p, i, crossed(t.ra, way)), t.ra)
-    let b = crossed(turn_easy(p, j, crossed(t.rb, way)), t.rb)
-    for r in 0..3
-      m[r * 3 + c] = way[r] * light + a[r] + b[r]
+  let m = new_way(p)
+  let light = p.light[t.first] + p.light[t.second]
+  for k in 0..9
+    m[trusted(k)] = 0.0
+  m[0] = light
+  m[4] = light
+  m[8] = light
+  add_ease(p, t.first, t.ra, m)
+  add_ease(p, t.second, t.rb, m)
   return m
+
+# How far the point at `r` from the middle of a body moves when a push there turns the body, for a push along each axis.
+fn add_ease(p: Solids, i: int, r: [number], m: [number])
+  let e = p.easy
+  let x = r[0]
+  let y = r[1]
+  let z = r[2]
+  let k = i * 9
+  # For a push along each axis, the turns around x, y and z.
+  for c in 0..3
+    let u = 0.0
+    let v = z
+    let w = -y
+    if c == 1
+      u = -z
+      v = 0.0
+      w = x
+    else if c == 2
+      u = y
+      v = -x
+      w = 0.0
+    let turn_x = e[k] * u + e[k + 1] * v + e[k + 2] * w
+    let turn_y = e[k + 3] * u + e[k + 4] * v + e[k + 5] * w
+    let turn_z = e[k + 6] * u + e[k + 7] * v + e[k + 8] * w
+    m[c] += turn_y * z - turn_z * y
+    m[c + 3] += turn_z * x - turn_x * z
+    m[c + 6] += turn_x * y - turn_y * x
 
 # Holds both points together.
 fn pull_together(p: Solids, t: Hold, soft: [number])
   let i = t.first
   let j = t.second
-  let first = crossed([p.wx[i], p.wy[i], p.wz[i]], t.ra)
-  let second = crossed([p.wx[j], p.wy[j], p.wz[j]], t.rb)
-  let speed = [p.vx[j] - p.vx[i] + second[0] - first[0], p.vy[j] - p.vy[i] + second[1] - first[1], p.vz[j] - p.vz[i] + second[2] - first[2]]
-  let more = solved(point_ease(p, t), speed, t.far, t.push, soft)
+  let first = crossed(p, three(p, p.wx[i], p.wy[i], p.wz[i]), t.ra)
+  let second = crossed(p, three(p, p.wx[j], p.wy[j], p.wz[j]), t.rb)
+  let speed = three(p, p.vx[j] - p.vx[i] + second[0] - first[0], p.vy[j] - p.vy[i] + second[1] - first[1], p.vz[j] - p.vz[i] + second[2] - first[2])
+  let more = solved(p, point_ease(p, t), speed, t.far, t.push, soft)
   push_point(p, t, more)
   for k in 0..3
     t.push[k] += more[k]
 
 # The push in all three directions at once that stops `speed` and brings `off` to 0. `m` is how easy it is to move there.
-fn solved(m: [number], speed: [number], off: [number], was: [number], soft: [number]) -> [number]
-  let x = [m[0], m[3], m[6]]
-  let y = [m[1], m[4], m[7]]
-  let z = [m[2], m[5], m[8]]
-  let whole = along(x, crossed(y, z))
+fn solved(p: Solids, m: [number], speed: [number], off: [number], was: [number], soft: [number]) -> [number]
+  let x = three(p, m[trusted(0)], m[trusted(3)], m[trusted(6)])
+  let y = three(p, m[trusted(1)], m[trusted(4)], m[trusted(7)])
+  let z = three(p, m[trusted(2)], m[trusted(5)], m[trusted(8)])
+  let whole = along(x, crossed(p, y, z))
   if whole == 0.0
-    return [0.0, 0.0, 0.0]
-  let s = [speed[0] + soft[0] * off[0], speed[1] + soft[0] * off[1], speed[2] + soft[0] * off[2]]
-  let out = [along(s, crossed(y, z)) / whole, along(x, crossed(s, z)) / whole, along(x, crossed(y, s)) / whole]
+    return three(p, 0.0, 0.0, 0.0)
+  let s = three(p, speed[trusted(0)] + soft[trusted(0)] * off[trusted(0)], speed[trusted(1)] + soft[trusted(0)] * off[trusted(1)], speed[trusted(2)] + soft[trusted(0)] * off[trusted(2)])
+  let out = three(p, along(s, crossed(p, y, z)) / whole, along(x, crossed(p, s, z)) / whole, along(x, crossed(p, y, s)) / whole)
   for k in 0..3
-    out[k] = -soft[1] * out[k] - soft[2] * was[k]
+    out[trusted(k)] = -soft[trusted(1)] * out[trusted(k)] - soft[trusted(2)] * was[trusted(k)]
   return out
 
 # Holds the point of a slide on its line.
 fn pull_aside(p: Solids, t: Hold, soft: [number])
-  let now = [0.0, 0.0, 0.0]
-  let arm = first_arm(t)
+  let now = three(p, 0.0, 0.0, 0.0)
+  let arm = first_arm(p, t)
   for n in 0..2
-    let way = across(t.way_a, n == 1)
-    let push = pull_line(p, t, way, crossed(arm, way), crossed(t.rb, way), along(t.far, way), along(t.push, way), soft)
+    let way = across(p, t.way_a, n == 1)
+    let push = pull_line(p, t, way, crossed(p, arm, way), crossed(p, t.rb, way), along(t.far, way), along(t.push, way), soft)
     for k in 0..3
       now[k] += way[k] * push
   for k in 0..3
@@ -391,25 +441,25 @@ fn pull_aside(p: Solids, t: Hold, soft: [number])
 # stay together. A slide is pushed along its line, and turned so that neither body turns against the other. Otherwise, one of them
 # would undo in the next round what the other did.
 fn aim_limit(p: Solids, t: Hold)
-  let hard = [0.0, 1.0, 0.0]
-  let zero = [0.0, 0.0, 0.0]
+  let hard = three(p, 0.0, 1.0, 0.0)
+  let zero = three(p, 0.0, 0.0, 0.0)
   let way = t.way_a
   if t.kind == 0
-    let a = crossed(turn_easy(p, t.first, way), t.ra)
-    let b = crossed(turn_easy(p, t.second, way), t.rb)
-    t.line = solved(point_ease(p, t), [a[0] + b[0], a[1] + b[1], a[2] + b[2]], zero, zero, hard)
-    t.turn_a = crossed(t.ra, t.line)
-    t.turn_b = crossed(t.rb, t.line)
+    let a = crossed(p, turn_easy(p, t.first, way), t.ra)
+    let b = crossed(p, turn_easy(p, t.second, way), t.rb)
+    t.line = solved(p, point_ease(p, t), three(p, a[0] + b[0], a[1] + b[1], a[2] + b[2]), zero, zero, hard)
+    t.turn_a = crossed(p, t.ra, t.line)
+    t.turn_b = crossed(p, t.rb, t.line)
     for k in 0..3
       t.turn_a[k] += way[k]
       t.turn_b[k] += way[k]
   else if t.kind == 2
-    t.line = [way[0], way[1], way[2]]
-    t.turn_a = crossed(first_arm(t), way)
-    t.turn_b = crossed(t.rb, way)
+    t.line = three(p, way[0], way[1], way[2])
+    t.turn_a = crossed(p, first_arm(p, t), way)
+    t.turn_b = crossed(p, t.rb, way)
     let a = turn_easy(p, t.first, t.turn_a)
     let b = turn_easy(p, t.second, t.turn_b)
-    let back = solved(both_ease(p, t), [a[0] + b[0], a[1] + b[1], a[2] + b[2]], zero, zero, hard)
+    let back = solved(p, both_ease(p, t), three(p, a[0] + b[0], a[1] + b[1], a[2] + b[2]), zero, zero, hard)
     for k in 0..3
       t.turn_a[k] += back[k]
       t.turn_b[k] += back[k]
@@ -448,12 +498,11 @@ fn one_end(speed: number, room: number, was: number, ease: number, soft: [number
 # it lost.
 fn swing_on(w: World, p: Solids, joints: [Holds], start: bool, long: number)
   for k in joints
-    if length(k.scratch) == 0
-      push(k.scratch, Scratch())
-    start_scratch(k.scratch[0])
+    begin_ways(p)
     for t in k.holds
       if t.thing == 0
         continue
+      p.way_at = 0
       let i = t.second
       if p.kind[i] != 2
         i = t.first
@@ -475,7 +524,6 @@ fn swing_on(w: World, p: Solids, joints: [Holds], start: bool, long: number)
         continue
       for list in [p.vx, p.vy, p.vz, p.wx, p.wy, p.wz]
         list[i] *= sqrt(more)
-    drop_scratch(k.scratch[0])
 
 fn count_holds(p: Solids, i: int) -> int
   let count = 0
@@ -496,14 +544,14 @@ fn energy_in(w: World, p: Solids, i: int) -> number
   if not p.turns[i]
     return out
   let q = turn_now(w, p, i)
-  let speed = [p.wx[i], p.wy[i], p.wz[i]]
+  let speed = three(p, p.wx[i], p.wy[i], p.wz[i])
   let m = i * 9
   for c in 0..3
     # How easy it turns around its own axis, which `easy` has for the axes of the world at the start of the step.
-    let was = [p.m[m + c], p.m[m + 3 + c], p.m[m + 6 + c]]
-    let own = [0.0, 0.0, 0.0]
+    let was = three(p, p.m[m + c], p.m[m + 3 + c], p.m[m + 6 + c])
+    let own = three(p, 0.0, 0.0, 0.0)
     own[c] = 1.0
-    let turn = along(speed, turned_way(q, own))
+    let turn = along(speed, turned_way(p, q, own))
     out += turn * turn / along(was, turn_easy(p, i, was)) / 2.0
   return out
 
