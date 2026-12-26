@@ -1,0 +1,17 @@
+noir-replay 1
+seed 1
+frames 300
+checkpoint_every 60
+checkpoint 60 b4444d9e95fe485c
+checkpoint 120 92273ac85332fd88
+checkpoint 180 797e6c566b590f3a
+checkpoint 240 958c90c536220930
+checkpoint 300 8f7d2fcab7dd07fa
+input 20 up
+input 60 jump
+input 90 jump:up
+input 110 jump
+input 112 jump:up
+input 160 up:up
+input 170 right
+input 200 jump

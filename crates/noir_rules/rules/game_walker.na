@@ -1,0 +1,423 @@
+noira 1
+# Characters that walk in 3D: a `Walker` on a kinematic body. It goes along the ground, slides along walls, climbs steps and
+# slopes, jumps, rides on platforms and shoves loose bodies. It moves before the step of `game_solids.na`, among the bodies as
+# the last step left them.
+
+record Walkers
+  walker=-1
+  speed:[number]
+  jump:[number]
+  gravity:[number]
+  step:[number]
+  slope:[number]
+  turn:[number]
+  eyes:[number]
+  go_x:[number]
+  go_z:[number]
+  forward:[text]
+  back:[text]
+  left:[text]
+  right:[text]
+  leap:[text]
+  # What the engine keeps: how fast it goes up, for how many frames it has been in the air, and how long a jump still counts.
+  vy:[number]
+  air:[number]
+  wish:[number]
+  seek=-1
+  # The first camera says where ahead is, and one with `FirstPerson` goes along with a walker that has `eyes`.
+  camera=-1
+  person=-1
+  cam_x:[number]
+  cam_y:[number]
+  cam_z:[number]
+  aim_x:[number]
+  aim_z:[number]
+  ahead_x=0.0
+  ahead_z=-1.0
+  # The bodies that could be in the way of the walker that moves now.
+  near:[int]
+  # What `sweep` found: which part of the way is free, what is there, and which way is out of it.
+  part=1.0
+  hit=-1
+  out_x=0.0
+  out_y=0.0
+  out_z=0.0
+
+# How far a walker keeps from everything.
+fn walker_gap() -> number
+  return 0.01
+
+fn walk_all(w: World, k: Walkers, p: Solids, f: Physics, sticks: [number], long: number)
+  # Before the first step there is nothing that says what is in the way.
+  if not (long > 0.0 and w.over[0] == 0) or p.count == 0
+    return
+  k.ahead_x = 0.0
+  k.ahead_z = -1.0
+  let eye = -1
+  let person = -1
+  for at in 0..length(w.ids)
+    if bit_and(w.ids[at], 4294967295) != 0
+      if k.camera >= 0 and eye < 0
+        if w.has[k.camera][at]
+          eye = at
+      if k.person >= 0 and person < 0
+        if w.has[k.person][at] and w.has[k.camera][at]
+          person = at
+  if eye >= 0
+    let x = k.aim_x[eye] - k.cam_x[eye]
+    let z = k.aim_z[eye] - k.cam_z[eye]
+    let far = sqrt(x * x + z * z)
+    if far > 0.001
+      k.ahead_x = x / far
+      k.ahead_z = z / far
+  for at in 0..length(p.entry)
+    if at < length(w.ids) and bit_and(w.ids[at], 4294967295) != 0 and w.has[k.walker][at] and w.has[p.body][at] and w.has[p.collider][at]
+      let me = solid_of(w, p, w.ids[at])
+      if me >= 0 and p.kinds[at] == "kinematic"
+        walk_one(w, k, p, f, sticks, long, at, me)
+        if k.eyes[at] > 0.0 and person >= 0
+          k.cam_x[person] = p.at_x[at]
+          k.cam_y[person] = p.at_y[at] + k.eyes[at]
+          k.cam_z[person] = p.at_z[at]
+
+# Which way two actions and a stick push, or nothing for one that seeks: that isn't the player.
+fn walks(w: World, led: bool, stick: number, more: text, less: text) -> number
+  if led
+    return 0.0
+  return steered(w, stick, more, less)
+
+fn walk_one(w: World, k: Walkers, p: Solids, f: Physics, sticks: [number], long: number, at: int, me: int)
+  let led = false
+  if k.seek >= 0
+    led = w.has[k.seek][at]
+  let ahead = walks(w, led, -sticks[1], k.forward[at], k.back[at])
+  let side = walks(w, led, sticks[0], k.right[at], k.left[at])
+  let x = k.ahead_x * ahead - k.ahead_z * side + k.go_x[at]
+  let z = k.ahead_z * ahead + k.ahead_x * side + k.go_z[at]
+  # A diagonal is no faster than a straight line.
+  let most = larger_of(sqrt(x * x + z * z), 1.0)
+  x = x / most
+  z = z / most
+  let leaps = not led and k.leap[at] != ""
+  if leaps and in_texts(w.pressed, k.leap[at])
+    k.wish[at] = 6.0
+  else
+    k.wish[at] = larger_of(k.wish[at] - 1.0, 0.0)
+  if k.air[at] > 0.0
+    k.vy[at] = larger_of(k.vy[at] - k.gravity[at] * long, -40.0)
+  let rising = k.vy[at] > 0.0
+  # A jump still works a moment after walking off an edge, and a moment before landing.
+  if k.wish[at] > 0.0 and k.air[at] <= 6.0 and not rising
+    k.vy[at] = k.jump[at]
+    k.wish[at] = 0.0
+    k.air[at] = 7.0
+    rising = true
+  else if rising and k.leap[at] != "" and (led or not in_texts(w.held, k.leap[at]))
+    k.vy[at] = smaller_of(k.vy[at], k.jump[at] * 0.4)
+  p.x[me] = p.at_x[at]
+  p.y[me] = p.at_y[at]
+  p.z[me] = p.at_z[at]
+  turn_from(w, p.q, me * 4, p.yaw[at], p.pitch[at], p.roll[at])
+  fill_turn(p, me)
+  let step = larger_of(k.step[at], 0.0)
+  find_near(w, k, p, f, me, larger_of(step, 0.05) + (k.speed[at] + positive(k.vy[at])) * long + 0.5)
+  let free = go_out(k, p, me)
+  let carry_x = 0.0
+  let carry_y = 0.0
+  let carry_z = 0.0
+  let spin = 0.0
+  let stood = k.air[at] == 0.0
+  if stood and not rising
+    sweep(k, p, me, 0.0, -0.05 - walker_gap(), 0.0)
+    if k.hit >= 0
+      let under = k.hit
+      let turn = sqrt(p.wx[under] * p.wx[under] + p.wy[under] * p.wy[under] + p.wz[under] * p.wz[under]) * long
+      # One that turns by a quarter or more at once starts over, and takes nobody along.
+      if p.kind[under] == 1 and turn < 1.5
+        # How fast it goes at the place of the walker. Going down, the walker follows on its own.
+        let rx = p.x[me] - p.x[under]
+        let ry = p.y[me] - p.y[under]
+        let rz = p.z[me] - p.z[under]
+        carry_x = (p.vx[under] + p.wy[under] * rz - p.wz[under] * ry) * long
+        carry_y = larger_of((p.vy[under] + p.wz[under] * rx - p.wx[under] * rz) * long, 0.0)
+        carry_z = (p.vz[under] + p.wx[under] * ry - p.wy[under] * rx) * long
+        spin = p.wy[under] * long * 57.29578
+  let steep = cosine(w, smaller_of(larger_of(k.slope[at], 0.0), 89.0) * 0.017453292)
+  let from_x = p.x[me]
+  let from_y = p.y[me]
+  let from_z = p.z[me]
+  let up = k.vy[at] * long + carry_y
+  let climbs = 0.0
+  if not rising
+    climbs = step
+  slip(k, p, me, x * k.speed[at] * long + carry_x, up, z * k.speed[at] * long + carry_z, steep, climbs, long)
+  let went_up = p.y[me] - from_y
+  let lands = false
+  if not rising
+    # Keeps its feet down on the way down steps and slopes, but not when it walks off an edge.
+    let reach = 2.0 * walker_gap()
+    if stood
+      reach += larger_of(step, 0.05)
+    sweep(k, p, me, 0.0, -reach, 0.0)
+    if k.hit >= 0 and k.out_y > 0.1
+      lands = true
+      p.y[me] -= reach * k.part
+  if not free
+    if goes_through(p, k, me, from_x, from_y, from_z, p.x[me] - from_x, p.y[me] - from_y, p.z[me] - from_z)
+      p.x[me] = from_x
+      p.y[me] = from_y
+      p.z[me] = from_z
+  if lands
+    k.vy[at] = 0.0
+    k.air[at] = 0.0
+  else
+    k.air[at] = smaller_of(k.air[at] + 1.0, 99.0)
+    # A bumped head stops the jump.
+    if rising and went_up < up * 0.5
+      k.vy[at] = 0.0
+  let yaw = p.yaw[at] + spin
+  if k.turn[at] > 0.0 and (x != 0.0 or z != 0.0)
+    # Models look along +z.
+    let off = half_circle(atan2_of(x, z) * 57.29578 - yaw)
+    let far = k.turn[at] * long
+    yaw = half_circle(yaw + smaller_of(larger_of(off, -far), far))
+  p.at_x[at] = p.x[me]
+  p.at_y[at] = p.y[me]
+  p.at_z[at] = p.z[me]
+  p.yaw[at] = yaw
+
+# The same angle in degrees, from -180 to 180.
+fn half_circle(degrees: number) -> number
+  let turns = floor((degrees + 180.0) / 360.0)
+  return degrees - turns * 360.0
+
+# The bodies that are at most this far away.
+fn find_near(w: World, k: Walkers, p: Solids, f: Physics, me: int, far: number)
+  clear_ints(k.near)
+  for j in 0..p.count
+    if j == me or p.senses[j] or not is_here(w, p.thing[j])
+      continue
+    if positive(p.x[j] - p.x[me]) > reach_along(p, j, 0) + reach_along(p, me, 0) + far
+      continue
+    if positive(p.y[j] - p.y[me]) > reach_along(p, j, 1) + reach_along(p, me, 1) + far
+      continue
+    if positive(p.z[j] - p.z[me]) > reach_along(p, j, 2) + reach_along(p, me, 2) + far
+      continue
+    if f.group >= 0
+      if ignore_each_other(w, f, p.at[me], p.at[j])
+        continue
+    push(k.near, j)
+
+# Finds which part of this way is free, up to the gap that a walker keeps.
+fn sweep(k: Walkers, p: Solids, me: int, x: number, y: number, z: number)
+  k.part = 1.0
+  k.hit = -1
+  let from_x = p.x[me]
+  let from_y = p.y[me]
+  let from_z = p.z[me]
+  for j in k.near
+    let part = 0.0
+    p.x[me] = from_x
+    p.y[me] = from_y
+    p.z[me] = from_z
+    for round in 0..24
+      meet_solids(p, me, j, 1000.0)
+      let toward = x * p.nx + y * p.ny + z * p.nz
+      # Along it or away from it, there is nothing in the way.
+      if toward <= 0.00001
+        break
+      let left = p.apart - walker_gap()
+      if left <= 0.0005
+        if part < k.part or k.hit < 0
+          k.part = part
+          k.hit = j
+          k.out_x = -p.nx
+          k.out_y = -p.ny
+          k.out_z = -p.nz
+        break
+      part += left / toward
+      if part >= k.part
+        break
+      p.x[me] = from_x + x * part
+      p.y[me] = from_y + y * part
+      p.z[me] = from_z + z * part
+  p.x[me] = from_x
+  p.y[me] = from_y
+  p.z[me] = from_z
+
+fn go_on(p: Solids, me: int, x: number, y: number, z: number, part: number)
+  p.x[me] += x * part
+  p.y[me] += y * part
+  p.z[me] += z * part
+
+# Goes this way as far as it is free, and along what is in the way.
+fn slip(k: Walkers, p: Solids, me: int, to_x: number, to_y: number, to_z: number, steep: number, climbs: number, long: number)
+  let x = to_x
+  let y = to_y
+  let z = to_z
+  let last_x = 0.0
+  let last_y = 0.0
+  let last_z = 0.0
+  for round in 0..5
+    if x * x + y * y + z * z < 0.0000000001
+      return
+    sweep(k, p, me, x, y, z)
+    go_on(p, me, x, y, z, k.part)
+    if k.hit < 0
+      return
+    x *= 1.0 - k.part
+    y *= 1.0 - k.part
+    z *= 1.0 - k.part
+    let nx = k.out_x
+    let ny = k.out_y
+    let nz = k.out_z
+    if ny < steep and ny > -0.1
+      let wall = k.hit
+      if climbs > 0.0
+        if step_up(k, p, me, x, z, steep, climbs)
+          y = larger_of(y, 0.0)
+          continue
+      if p.kind[wall] == 2
+        shove(p, wall, me, x / long, z / long, nx, ny, nz)
+      if ny > 0.0
+        # Too steep to go up, so it is like a wall.
+        let flat = sqrt(nx * nx + nz * nz)
+        if flat > 0.001 and y <= 0.0 and x * nx + z * nz < 0.0
+          nx = nx / flat
+          ny = 0.0
+          nz = nz / flat
+    let into = x * nx + y * ny + z * nz
+    if into < 0.0
+      x -= nx * into
+      y -= ny * into
+      z -= nz * into
+    # In a corner it can only go along the edge between both sides.
+    if round > 0 and x * last_x + y * last_y + z * last_z < -0.00001
+      let ex = ny * last_z - nz * last_y
+      let ey = nz * last_x - nx * last_z
+      let ez = nx * last_y - ny * last_x
+      let square = ex * ex + ey * ey + ez * ez
+      if square < 0.0001
+        return
+      let along = (x * ex + y * ey + z * ez) / square
+      x = ex * along
+      y = ey * along
+      z = ez * along
+    last_x = nx
+    last_y = ny
+    last_z = nz
+
+# Gets on a step that is in the way, when there is room above it and something to stand on.
+fn step_up(k: Walkers, p: Solids, me: int, x: number, z: number, steep: number, climbs: number) -> bool
+  let far = sqrt(x * x + z * z)
+  if far < 0.00001
+    return false
+  let from_x = p.x[me]
+  let from_y = p.y[me]
+  let from_z = p.z[me]
+  # A round foot stands on the edge of a step at first, and needs some of it below.
+  let wide = larger_of(0.1, p.round[me] * 0.35)
+  let on_x = x / far * wide
+  let on_z = z / far * wide
+  sweep(k, p, me, 0.0, climbs, 0.0)
+  let up = climbs * k.part
+  p.y[me] = from_y + up
+  sweep(k, p, me, on_x, 0.0, on_z)
+  let fits = k.hit < 0
+  if fits
+    p.x[me] = from_x + on_x
+    p.z[me] = from_z + on_z
+    sweep(k, p, me, 0.0, -up, 0.0)
+    fits = k.hit >= 0 and k.out_y >= steep * 0.98
+    up -= up * k.part
+  p.x[me] = from_x
+  p.y[me] = from_y
+  p.z[me] = from_z
+  if not fits or up < 0.001
+    return false
+  p.y[me] = from_y + up
+  return true
+
+# Pushes a loose body with the part of the way that it blocks, as hard as something of the walker's size would.
+fn shove(p: Solids, j: int, me: int, x: number, z: number, nx: number, ny: number, nz: number)
+  let at = p.at[j]
+  let v = at * 3
+  let into = -((x - p.kept_v[v]) * nx - p.kept_v[v + 1] * ny + (z - p.kept_v[v + 2]) * nz)
+  if into <= 0.0
+    return
+  meet_solids(p, me, j, 0.1)
+  if p.found == 0
+    return
+  let mine = walker_mass(p, me)
+  let mass = 1.0 / p.light[j]
+  let push = into * mine / (mine + mass)
+  let px = -nx * push
+  let py = -ny * push
+  let pz = -nz * push
+  p.kept_v[v] += px
+  p.kept_v[v + 1] += py
+  p.kept_v[v + 2] += pz
+  if not p.turns[j]
+    return
+  let rx = p.px[0] - p.x[j]
+  let ry = p.py[0] - p.y[j]
+  let rz = p.pz[0] - p.z[j]
+  let tx = (ry * pz - rz * py) * mass
+  let ty = (rz * px - rx * pz) * mass
+  let tz = (rx * py - ry * px) * mass
+  let e = j * 9
+  for axis in 0..3
+    p.kept_w[v + axis] += p.easy[e + axis * 3] * tx + p.easy[e + axis * 3 + 1] * ty + p.easy[e + axis * 3 + 2] * tz
+
+fn walker_mass(p: Solids, me: int) -> number
+  let density = p.density[p.at[me]]
+  if p.shape[me] == 0
+    return 8.0 * p.half_x[me] * p.half_y[me] * p.half_z[me] * density
+  let r = p.round[me]
+  return (6.2831855 * p.half_y[me] + 4.1887902 * r) * r * r * density
+
+# Brings a walker out of what it is in, such as a wall that it started in, to the nearest free place. Its middle never goes
+# through another body: with a lift on its head and the floor under its feet, the way down would end below the floor. False
+# when there is no way out.
+fn go_out(k: Walkers, p: Solids, me: int) -> bool
+  let from_x = p.x[me]
+  let from_y = p.y[me]
+  let from_z = p.z[me]
+  for round in 0..8
+    let deepest = -walker_gap()
+    let x = 0.0
+    let y = 0.0
+    let z = 0.0
+    let found = false
+    for j in k.near
+      if p.kind[j] == 2
+        continue
+      meet_solids(p, me, j, 1000.0)
+      if p.apart < deepest
+        deepest = p.apart
+        found = true
+        x = -p.nx
+        y = -p.ny
+        z = -p.nz
+    if not found
+      return true
+    let far = walker_gap() - deepest
+    if goes_through(p, k, me, p.x[me], p.y[me], p.z[me], x * far, y * far, z * far)
+      break
+    go_on(p, me, x, y, z, far)
+  p.x[me] = from_x
+  p.y[me] = from_y
+  p.z[me] = from_z
+  return false
+
+# Whether something solid is on this way of a walker's middle. What it starts in is what it leaves.
+fn goes_through(p: Solids, k: Walkers, me: int, from_x: number, from_y: number, from_z: number, x: number, y: number, z: number) -> bool
+  let far = sqrt(x * x + y * y + z * z)
+  if far == 0.0
+    return false
+  for j in k.near
+    if p.kind[j] < 2
+      let hit = ray_meets_solid(p, j, from_x - p.x[j], from_y - p.y[j], from_z - p.z[j], x / far, y / far, z / far)
+      if hit > 0.0 and hit <= far
+        return true
+  return false

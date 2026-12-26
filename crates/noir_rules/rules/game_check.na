@@ -127,6 +127,7 @@ fn alone_components() -> text
   push(lines, "component Sky top=#3a6fb0 horizon=#b8cce0 ground=#4a4038 file=\"\"")
   push(lines, "component Post exposure=1 bloom=0.05 threshold=1")
   push(lines, "component Collider3d shape=\"box\" w=1 h=1 d=1 r=0.5 restitution=0 friction=0.5 density=1 sensor=false")
+  push(lines, "component Walker speed=4 jump=6 gravity=18 step=0.3 slope=45 turn=720 eyes=0 go_x=0 go_z=0 forward=\"up\" back=\"down\" left=\"left\" right=\"right\" leap=\"jump\" vy=0 air:whole=99 wish:whole=0")
   push(lines, "component Velocity3d x=0 y=0 z=0")
   push(lines, "component Mouse hold=true turn=0.1 dx=0 dy=0")
   push(lines, "component HitSound sound=\"\" volume=1")

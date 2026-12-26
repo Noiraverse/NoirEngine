@@ -1,0 +1,117 @@
+noir-scene 1
+bind up W
+bind down S
+bind left A
+bind right D
+bind jump Space
+[camera]
+Camera3d x=0 y=8 z=20 ty=1
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=60 h=1 d=60
+[stair1]
+Transform x=4 y=0.1
+Body kind=fixed
+Collider3d w=1 h=0.2 d=3
+[stair2]
+Transform x=5 y=0.2
+Body kind=fixed
+Collider3d w=1 h=0.4 d=3
+[stair3]
+Transform x=6 y=0.3
+Body kind=fixed
+Collider3d w=1 h=0.6 d=3
+[high]
+Transform x=7 y=0.6
+Body kind=fixed
+Collider3d w=1 h=1.2 d=3
+[ramp]
+Transform x=4 y=0 z=-6 roll=30
+Body kind=fixed
+Collider3d w=6 h=1 d=3
+[steep]
+Transform x=4 y=0 z=-12 roll=60
+Body kind=fixed
+Collider3d w=6 h=1 d=3
+[wall1]
+Transform x=4 y=1 z=6
+Body kind=fixed
+Collider3d w=1 h=2 d=3
+[wall2]
+Transform x=3 y=1 z=8 yaw=30
+Body kind=fixed
+Collider3d w=6 h=2 d=0.5
+[roof]
+Transform x=-8 y=2.3 z=0
+Body kind=fixed
+Collider3d w=4 h=0.2 d=4
+[lift]
+Transform x=-12 y=0.1 z=0
+Body kind=kinematic
+Collider3d w=3 h=0.2 d=3
+Tween x=0 y=2 z=3 seconds=2 back=true repeat=true
+[wheel]
+Transform x=-12 y=0.1 z=8
+Body kind=kinematic
+Collider3d w=5 h=0.2 d=5
+Tween turn=180 seconds=4 ease=linear repeat=true
+[crate]
+Transform x=4 y=0.5 z=12
+Body
+Collider3d density=0.2
+[crate2]
+Transform x=5 y=0.4 z=13 yaw=20
+Body
+Collider3d shape=ball r=0.4 density=0.5
+[climber]
+Transform y=0.9
+Body kind=kinematic
+Collider3d shape=capsule
+Walker go_x=1 speed=2 leap= forward= back= left= right=
+Touches
+[upramp]
+Transform y=0.9 z=-6
+Body kind=kinematic
+Collider3d shape=capsule
+Walker go_x=1 speed=2 leap= forward= back= left= right=
+[upsteep]
+Transform y=0.9 z=-12
+Body kind=kinematic
+Collider3d shape=capsule
+Walker go_x=1 speed=2 leap= forward= back= left= right=
+[corner]
+Transform y=0.9 z=6
+Body kind=kinematic
+Collider3d shape=capsule
+Walker go_x=1 go_z=0.4 speed=2 leap= forward= back= left= right=
+[pusher]
+Transform y=0.9 z=12
+Body kind=kinematic
+Collider3d shape=capsule
+Walker go_x=1 speed=2 leap= forward= back= left= right=
+[rider]
+Transform x=-12 y=1.1
+Body kind=kinematic
+Collider3d shape=capsule
+Walker leap= forward= back= left= right=
+[dancer]
+Transform x=-10.5 y=1.1 z=8
+Body kind=kinematic
+Collider3d shape=capsule
+Walker leap= forward= back= left= right=
+[stuck]
+Transform x=4 y=0.9 z=7.3
+Body kind=kinematic
+Collider3d shape=capsule
+Walker leap= forward= back= left= right=
+[boxy]
+Transform x=0 y=0.5 z=3
+Body kind=kinematic
+Collider3d w=0.6 h=1 d=0.6
+Walker go_z=-1 go_x=0.2 speed=3 leap= forward= back= left= right=
+[hero]
+Transform x=-8 y=0.9 z=5
+Body kind=kinematic
+Collider3d shape=capsule
+Walker

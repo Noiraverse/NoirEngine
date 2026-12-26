@@ -1,0 +1,4 @@
+# Characters on stairs, slopes and lifts, in corners and under a roof.
+on tick
+  if frame() == 150
+    climber.Walker.go_x = -1

@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.349
+
+- `Walker` works in games without the Rust engine. Its characters climb steps and slopes, slide along walls, jump, stay under roofs, ride on lifts and turntables, and push loose bodies. `Tween` moves, turns and scales things in 3D there too.
+- `examples/shards` can be won there. The recorded keys that win it with the Rust engine also win it there, and the player ends up about 0.001 away.
+- On stairs, a character keeps more of its speed than with the Rust engine. After three steps it is 0.23 ahead.
+- The new test game `strolls` has characters on stairs, slopes and lifts, in corners and under a roof.
+
 ## v0.0.348
 
 - Games without the Rust engine have 3D physics, written in Noira: boxes, balls and capsules that fall, stack, bounce and sleep, kinematic bodies that push them, sensors, `Velocity3d`, and `Touches`, `Ray` and `Sight` in 3D. As in 2D, bodies end up in slightly different places than with the Rust engine, so a recording of a game with falling bodies only fits the engine that made it.

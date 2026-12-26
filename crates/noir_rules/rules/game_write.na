@@ -92,6 +92,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_ui")
     line(w, "use game_physics")
     line(w, "use game_solids")
+    line(w, "use game_walker")
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
@@ -532,6 +533,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "push(g.engine[0].physics, physics_of(g))")
       if component_index(w, "Transform") >= 0
         line(w, "push(g.engine[0].solids3, solids_of(g))")
+        if component_index(w, "Walker") >= 0
+          line(w, "push(g.engine[0].walkers, walkers_of(g))")
   if length(w.scenes) > 0
     line(w, "let added = bring_scene(w, g, 0)")
     line(w, "let names = scene_names(0)")
@@ -892,6 +895,14 @@ fn write_physics(w: GameWriter, file: text)
     push(kinds, "Velocity3d speed x=speed_x y=speed_y z=speed_z")
     write_given_columns(w, "p", kinds)
     line(w, "return p")
+    if component_index(w, "Walker") >= 0
+      open_function(w, "walkers_of(g: Game) -> Walkers")
+      line(w, "let k = Walkers()")
+      let walker = "Walker walker"
+      for field in ["speed", "jump", "gravity", "step", "slope", "turn", "eyes", "go_x", "go_z", "forward", "back", "left", "right", "leap", "vy", "air", "wish"]
+        walker += " " + field + "=" + field
+      write_given_columns(w, "k", [walker, "Seek seek", "FirstPerson person", "Camera3d camera x=cam_x y=cam_y z=cam_z tx=aim_x tz=aim_z"])
+      line(w, "return k")
   open_function(w, "set_gravity(w: World, p: Physics)")
   for n in 0..length(w.scenes)
     if n > 0
@@ -1436,6 +1447,15 @@ fn write_tweens(w: GameWriter, i: int, always: text)
     open_block(w, "if w.has[" + words[0] + "][row]")
     line(w, place + " = " + words[3])
     w.indent -= 1
+  let deep = component_index(w, "Transform")
+  if deep >= 0
+    line(w, at + "from_z[row] = 0.0")
+    line(w, at + "from_scale[row] = 1.0")
+    open_block(w, "if w.has[" + text(deep) + "][row]")
+    for what in ["x x", "y y", "z z", "turn yaw", "scale scale"]
+      let words = scene_words(what).words
+      line(w, at + "from_" + words[0] + "[row] = g." + column_code(w, deep, words[1]) + "[row]")
+    w.indent -= 1
   w.indent -= 1
   let given = "g.engine[0], row, long"
   for name in ["seconds", "ease", "back", "repeat", "reverse"]
@@ -1443,8 +1463,20 @@ fn write_tweens(w: GameWriter, i: int, always: text)
   line(w, at + "done[row] = play_tween(" + given + ", " + at + "on, " + at + "passed)")
   line(w, "let part = g.engine[0].part")
   line(w, at + "steers[row] = false")
+  let start = "if"
+  if deep >= 0
+    start = "else if"
+    open_block(w, "if w.has[" + text(deep) + "][row]")
+    for what in ["x x", "y y", "z z", "turn yaw"]
+      let words = scene_words(what).words
+      open_block(w, "if " + at + words[0] + "[row] != 0.0")
+      line(w, "g." + column_code(w, deep, words[1]) + "[row] = " + at + "from_" + words[0] + "[row] + " + at + words[0] + "[row] * part")
+      w.indent -= 1
+    open_block(w, "if " + at + "grow[row] != 1.0")
+    line(w, "g." + column_code(w, deep, "scale") + "[row] = " + at + "from_scale[row] * (1.0 + (" + at + "grow[row] - 1.0) * part)")
+    w.indent -= 2
   # What has a `Velocity` gets there with it, so that a platform carries others.
-  open_block(w, "if w.has[0][row] and w.has[1][row]")
+  open_block(w, start + " w.has[0][row] and w.has[1][row]")
   line(w, at + "steers[row] = moves")
   for axis in ["x", "y"]
     open_block(w, "if " + at + axis + "[row] != 0.0")
@@ -1458,7 +1490,10 @@ fn write_tweens(w: GameWriter, i: int, always: text)
     line(w, "g.c0_" + axis + "[row] = " + at + "from_" + axis + "[row] + " + at + axis + "[row] * part")
     w.indent -= 1
   w.indent -= 1
-  open_block(w, "if " + at + "turn[row] != 0.0")
+  let flat = ""
+  if deep >= 0
+    flat = " and not w.has[" + text(deep) + "][row]"
+  open_block(w, "if " + at + "turn[row] != 0.0" + flat)
   line(w, "w.has[" + text(angle) + "][row] = true")
   line(w, "let turned = " + at + "from_turn[row] + " + at + "turn[row] * part")
   exact_set(w, "deg", "row", "turned")
@@ -1583,6 +1618,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     line(w, "move_free(w, physics, " + text(component_index(w, "Always")) + ", long)")
     line(w, "step_physics(w, physics, g.engine[0], long)")
     if component_index(w, "Collider3d") >= 0 and component_index(w, "Transform") >= 0
+      if component_index(w, "Walker") >= 0
+        line(w, "walk_all(w, g.engine[0].walkers[0], g.engine[0].solids3[0], physics, g.engine[0].sticks, long)")
       line(w, "step_solids(w, g.engine[0].solids3[0], physics, long)")
     line(w, "give_touching(w, physics)")
     if component_index(w, "Touches") >= 0
