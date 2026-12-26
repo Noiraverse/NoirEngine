@@ -116,11 +116,11 @@ fn random_step() -> int
   return -5441347156697761 * 1000 - 865
 
 fn start_random(seed: int) -> int
-  return (random_step() + seed) * random_factor() + random_step()
+  return wrapping_add(wrapping_mul(wrapping_add(random_step(), seed), random_factor()), random_step())
 
 fn next_random(w: World) -> int
   let old = w.random
-  w.random = old * random_factor() + random_step()
+  w.random = wrapping_add(wrapping_mul(old, random_factor()), random_step())
   let mixed = bit_and(shift_down(bit_xor(shift_down(old, 18), old), 27), 4294967295)
   let turn = shift_down(old, 59)
   if turn == 0
@@ -153,7 +153,7 @@ fn next_down(n: number) -> number
 # The state as one number: FNV-1a with 64 bits.
 
 fn hash_byte(hash: int, byte: int) -> int
-  return bit_xor(hash, byte) * 1099511628211
+  return wrapping_mul(bit_xor(hash, byte), 1099511628211)
 
 fn hash_int4(hash: int, n: int) -> int
   let out = hash_byte(hash, bit_and(n, 255))

@@ -1,0 +1,123 @@
+# Which list a `start_list` is. A program with several pages has another first list on each of them, and each keeps how far it is
+# scrolled. A list has no name, so what is in it tells: its widgets and texts.
+use noice
+use layout
+use who
+
+# So many things of a list are looked at, and so many lists that aren't shown are kept for each place in the window.
+const most_things = 64
+const most_lists = 16
+
+# `things` are numbers for the texts of its first widgets and texts, and `softs` the same without digits. `area` is its place among
+# the lists of the window, and `ends` whether it was at its end.
+record Listed
+  area=0
+  things:[int]
+  softs:[int]
+  offset=0.0
+  ends=true
+
+# A text in a list, which has no number of its own as a widget has.
+fn note_text(ui: Ui, what: text)
+  if ui.notes
+    push(ui.near, key_of_text(-1, what))
+    push(ui.near_softs, soft_key(-1, what))
+    push(ui.near_at, ui.count)
+  if ui.in_lists == 0 or length(ui.texts) >= most_things
+    return
+  push(ui.texts, key_of_text(-1, what))
+  push(ui.soft_texts, soft_key(-1, what))
+  if length(what) > 100
+    # Nobody has the same long text on two pages, so it says as much as three short ones.
+    for i in 2..4
+      push(ui.texts, key_of_text(-i, what))
+      push(ui.soft_texts, soft_key(-i, what))
+
+fn enter_list(ui: Ui, level: Level)
+  if ui.in_lists == 0
+    ui.texts = []
+    ui.soft_texts = []
+  ui.in_lists += 1
+  level.first_in = ui.count
+  level.first_text = length(ui.texts)
+
+fn leave_list(ui: Ui, level: Level) -> Listed
+  let out = Listed(area=level.list)
+  for i in level.first_in..min(ui.count, level.first_in + most_things)
+    push(out.things, ui.keys[i])
+    push(out.softs, ui.softs[i])
+  for i in level.first_text..length(ui.texts)
+    push(out.things, ui.texts[i])
+    push(out.softs, ui.soft_texts[i])
+  ui.in_lists -= 1
+  return out
+
+# Whether nothing of the one list is in the other. A text that comes several times in a list, such as "Delete" in each row, says
+# nothing. Of a few texts, all can change in a list that stays the same, so then it isn't another one.
+fn is_other_list(a: Listed, b: Listed) -> bool
+  if a.things == b.things
+    return false
+  let rare = [rare_in(a.things), rare_in(b.things)]
+  if length(rare[0]) < 3 or length(rare[1]) < 3
+    return false
+  for i in rare[0]
+    for k in rare[1]
+      if a.things[i] == b.things[k] or a.softs[i] == b.softs[k]
+        return false
+  return true
+
+# The places of those that come only once.
+fn rare_in(things: [int]) -> [int]
+  let out: [int] = []
+  for i, thing in things
+    if find(things, thing) == i
+      let twice = false
+      for k in i + 1..length(things)
+        twice = twice or things[k] == thing
+      if not twice
+        push(out, i)
+  return out
+
+# At the end of a list: where it has to be when it's another one than in the last frame, or -1.
+fn list_changed(ui: Ui, take now: Listed) -> number
+  let at = -1
+  for i, each in ui.listed
+    if each.area == now.area
+      at = i
+      break
+  if at < 0
+    push(ui.listed, now)
+    return -1.0
+  # The one that was shown in the last frame is always the first one of its place.
+  if not is_other_list(ui.listed[at], now)
+    ui.listed[at].things = copy(now.things)
+    ui.listed[at].softs = copy(now.softs)
+    return -1.0
+  let out = 0.0
+  let ends = true
+  let count = 0
+  let i = 0
+  while i < length(ui.listed)
+    if i != at and ui.listed[i].area == now.area
+      count += 1
+      if not is_other_list(ui.listed[i], now) and length(rare_in(ui.listed[i].things)) >= 3
+        out = ui.listed[i].offset
+        ends = ui.listed[i].ends
+        remove(ui.listed, i)
+        count -= 1
+        continue
+      if count > most_lists
+        remove(ui.listed, i)
+        continue
+    i += 1
+  now.offset = out
+  now.ends = ends
+  insert(ui.listed, 0, now)
+  return out
+
+fn keep_place(ui: Ui, area: int, offset: number, ends: bool)
+  for i in 0..length(ui.listed)
+    if ui.listed[i].area == area
+      ui.listed[i].offset = offset
+      ui.listed[i].ends = ends
+      return

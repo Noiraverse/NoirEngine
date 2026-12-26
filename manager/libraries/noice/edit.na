@@ -1,0 +1,1037 @@
+# What happens to the text in a text box: typing, selecting, copying and going back.
+use noice
+use order
+use laid
+use signs
+use tools
+use code
+use accents
+use layout
+use turned
+use write
+
+# One change of a text, for Ctrl+Z and Ctrl+Y: at byte `at`, `old` became `new`. The cursor and the mark are those from before
+# the change, and `cursor_to` and `mark_to` those after it. Only what changed is kept, so a step in a long text is small.
+record Step at=0 old="" new="" cursor=0 mark=0 cursor_to=0 mark_to=0
+
+# What a step counts against the limit of its history: its two texts, and what the record itself needs.
+const step_room = 64
+
+# The text with what the person did to it. `many` is for a text with several lines, which has Home, End, up and down of its
+# own, because those depend on where the lines break.
+fn edit_text(ui: Ui, me: int, value: text, many: bool) -> text
+  if ui.focus != me
+    if ui.typing == me
+      ui.typing = -1
+    return value
+  ui.types = true
+  let history = history_of(ui, me, value)
+  ui.cursor = letter_start(value, ui.cursor)
+  ui.mark = letter_start(value, ui.mark)
+  let out = value
+  let typed = ui.typed
+  let picked = ""
+  if not ui.secret
+    picked = slice(value, min(ui.cursor, ui.mark), max(ui.cursor, ui.mark))
+  # The keys from before Ctrl+C and Ctrl+X, which many people still use. Shift+Delete takes it away like Delete.
+  if picked != "" and (ui.ctrl and ui.key == "Insert" or ui.shift and ui.key == "Delete")
+    ui.copied = picked
+  if ui.ctrl
+    if ui.key == "A"
+      ui.mark = 0
+      ui.cursor = length(value)
+    else if (ui.key == "C" or ui.key == "X") and picked != ""
+      ui.copied = picked
+      if ui.key == "X"
+        typed += from_bytes([8])
+    else if ui.key == "Y" or ui.key == "Z" and ui.shift
+      out = go_to_step(ui, history, value, false)
+    else if ui.key == "Z"
+      out = go_to_step(ui, history, value, true)
+  if many and ui.ok and not ui.ctrl
+    # `with_typed` makes it the kind of line end that the text has.
+    typed += "\n"
+    ui.ok = false
+  if typed != ""
+    out = with_typed(ui, history, out, typed, many)
+  move_cursor(ui, out, many)
+  ui.wrote = out
+  history.cursor = ui.cursor
+  history.mark = ui.mark
+  history.size = length(out)
+  history.mix = mix_of(out)
+  return out
+
+# The history of the text box `me`, which has the keys. One that `noice.history_next` named stays until `forget_history`,
+# also while another text box or another text has the keys. Without a name, the text box has the one with the name "",
+# which begins again each time the keys come to it.
+fn history_of(ui: Ui, me: int, value: text) -> History
+  let key = ui.given
+  let mine = ui.given_for == me and key != ""
+  ui.given_for = -1
+  ui.given = ""
+  if not mine
+    key = ""
+  if not contains(ui.kept, key)
+    ui.kept[key] = History()
+  let history = ui.kept[key]
+  if ui.typing != me or ui.history != key
+    # The keys come to this text, or another text is in the same text box now, as with the tabs of an editor.
+    if ui.typing != me
+      ui.aside = -1.0
+    ui.typing = me
+    ui.history = key
+    if key == "" or history.size != length(value) or history.mix != mix_of(value)
+      # It begins again: it is the one that every text box has, or the program changed the text since.
+      forget_steps(history)
+      history.cursor = length(value)
+      history.mark = history.cursor
+    ui.cursor = min(history.cursor, length(value))
+    ui.mark = min(history.mark, length(value))
+    ui.wrote = value
+  else if ui.wrote != value
+    # The program changed the text, so the old steps don't fit any more.
+    forget_steps(history)
+  if ui.found_for == me
+    ui.mark = clamp(ui.found[0], 0, length(value))
+    ui.cursor = clamp(ui.found[1], 0, length(value))
+    history.run = -1
+  return history
+
+# What `mark_next` marked in the text area `me` while something else had the keys is what the keys work on when they come.
+fn find_marks(ui: Ui, me: int)
+  if ui.focus != me or ui.typing == me or ui.found_for == me
+    return
+  for each in ui.broken
+    if each.id == ui.ids[me] and length(each.marks) == 2
+      ui.found = copy(each.marks)
+      ui.found_for = me
+
+fn note_change(ui: Ui, name: text, before: text, after: text)
+  if not contains(ui.kept, name)
+    ui.kept[name] = History()
+  let history = ui.kept[name]
+  let works = ui.typing >= 0 and ui.history == name
+  if history.size != length(before) or history.mix != mix_of(before)
+    # It is a history for another text, or for none yet.
+    if name == ""
+      return
+    forget_steps(history)
+    history.cursor = length(before)
+    history.mark = history.cursor
+  let first = whole_letter(before, same_start(before, after))
+  let tail = same_end(before, after, first)
+  while tail > 0 and before[length(before) - tail] >= 128 and before[length(before) - tail] < 192
+    tail -= 1
+  let end = length(after) - tail
+  let cursor = history.cursor
+  let mark = history.mark
+  if works
+    cursor = ui.cursor
+    mark = ui.mark
+  add_step(history, Step(at=first, old=slice(before, first, length(before) - tail), new=slice(after, first, end), cursor=cursor, mark=mark, cursor_to=end, mark_to=end))
+  history.run = -1
+  history.cursor = min(cursor, length(after))
+  history.mark = history.cursor
+  history.size = length(after)
+  history.mix = mix_of(after)
+  if works
+    ui.cursor = history.cursor
+    ui.mark = ui.cursor
+    ui.wrote = after
+
+# A number that is another one for most other texts, from the length and from up to 1,500 of the bytes: the first and the
+# last 256, and 1,024 in between. It says whether a text is still the one that a history is for, without keeping the text.
+fn mix_of(value: text) -> int
+  let count = length(value)
+  let out = count
+  let ends = min(count, 256)
+  for i in 0..ends
+    out = bit_and(out * 31 + value[i], 281474976710655)
+    out = bit_and(out * 31 + value[count - 1 - i], 281474976710655)
+  if count > 512
+    let each = max((count - 512) // 1024, 1)
+    let i = 256
+    while i < count - 256
+      out = bit_and(out * 31 + value[i], 281474976710655)
+      i += each
+  return out
+
+# The text as it is shown while an input method works on some letters at the cursor. `end_composing` puts the cursor back.
+fn with_composing(ui: Ui, me: int, value: text) -> text
+  ui.parked = []
+  if ui.focus != me or ui.composing == ""
+    return value
+  ui.parked = [ui.cursor, ui.mark]
+  let low = min(ui.cursor, ui.mark)
+  let high = max(ui.cursor, ui.mark)
+  ui.composing_from = low
+  ui.cursor = low + min(ui.composed, length(ui.composing))
+  ui.mark = ui.cursor
+  return slice(value, 0, low) + ui.composing + slice(value, high, length(value))
+
+fn end_composing(ui: Ui)
+  if length(ui.parked) > 0
+    ui.cursor = ui.parked[0]
+    ui.mark = ui.parked[1]
+    ui.parked = []
+
+fn forget_steps(history: History)
+  history.steps = []
+  history.undone = []
+  history.run = -1
+  history.bytes = 0
+
+# Takes back the last step with `back`, or does the last one that was taken back again. A step that doesn't fit the text any
+# more ends the history, and the text stays as it is.
+fn go_to_step(ui: Ui, history: History, value: text, back: bool) -> text
+  let from = history.undone
+  let to = history.steps
+  if back
+    from = history.steps
+    to = history.undone
+  if length(from) == 0
+    return value
+  let step = pop(from)
+  let there = step.old
+  let wanted = step.new
+  if back
+    there = step.new
+    wanted = step.old
+  let end = step.at + length(there)
+  if end > length(value) or slice(value, step.at, end) != there
+    forget_steps(history)
+    return value
+  # Going the other way comes back to the cursor of now.
+  let cursor = step.cursor_to
+  let mark = step.mark_to
+  if back
+    cursor = step.cursor
+    mark = step.mark
+    step.cursor_to = ui.cursor
+    step.mark_to = ui.mark
+  else
+    step.cursor = ui.cursor
+    step.mark = ui.mark
+  let out = slice(value, 0, step.at) + wanted + slice(value, end, length(value))
+  push(to, step)
+  ui.cursor = cursor
+  ui.mark = mark
+  history.run = -1
+  return out
+
+# Adds a step, and lets the oldest ones go when the history has more bytes than its limit. The newest one always stays.
+fn add_step(history: History, take step: Step)
+  for gone in history.undone
+    history.bytes -= length(gone.old) + length(gone.new) + step_room
+  history.undone = []
+  history.bytes += length(step.old) + length(step.new) + step_room
+  push(history.steps, step)
+  trim_steps(history)
+
+fn trim_steps(history: History)
+  let gone = 0
+  let bytes = history.bytes
+  while bytes > history.limit and gone < length(history.steps) - 1
+    let step = history.steps[gone]
+    bytes -= length(step.old) + length(step.new) + step_room
+    gone += 1
+  if gone > 0
+    history.steps = slice(history.steps, gone, length(history.steps))
+    history.bytes = bytes
+
+fn with_typed(ui: Ui, history: History, value: text, typed: text, many: bool) -> text
+  let low = min(ui.cursor, ui.mark)
+  let high = max(ui.cursor, ui.mark)
+  let picked = low < high
+  let before = slice(value, 0, low)
+  let after = slice(value, high, length(value))
+  let changed = false
+  let line_end = ""
+  # Up to here the text stays as it is.
+  let same = low
+  let i = 0
+  while i < length(typed)
+    let next = i + bytes_at(typed, i)
+    let c = typed[i]
+    if next == i + 2 and c == 13
+      c = 10
+    if c == 8 or c == 127
+      # The first one takes away what is selected.
+      if picked
+        changed = true
+      else if c == 8 and before != ""
+        if ui.ctrl and ui.key == "Backspace"
+          before = slice(before, 0, word_from(before))
+        else
+          # An accent goes alone, and an emoji of several signs as a whole.
+          before = slice(before, 0, joined_start(before, last_letter(before)))
+        same = min(same, length(before))
+        changed = true
+      else if c == 127 and after != ""
+        if ui.ctrl and ui.key == "Delete"
+          after = slice(after, word_to(after), length(after))
+        else
+          after = slice(after, bytes_at(after, 0), length(after))
+        changed = true
+      picked = false
+    else if many and c == 10
+      if line_end == ""
+        line_end = line_end_of(value, low)
+      before += line_end
+      picked = false
+      changed = true
+    else if c >= 32
+      before += slice(typed, i, next)
+      picked = false
+      changed = true
+    else if many and c == 9
+      before += "\t"
+      picked = false
+      changed = true
+    else if c == 9 or c == 10
+      # One line only, so what was pasted from several gets a space between them, and none after the last.
+      while c == 10 and next < length(typed) and (typed[next] == 10 or typed[next] == 13)
+        next += 1
+      if c == 9 or i > 0 and next < length(typed)
+        before += " "
+        picked = false
+        changed = true
+    i = next
+  if not changed
+    return value
+  # Letters typed one after the other are one step, up to the next space.
+  let one = bytes_at(typed, 0) == length(typed) and typed[0] > 32 and typed[0] != 127 and low == high
+  let old = slice(value, same, length(value) - length(after))
+  let new = slice(before, same, length(before))
+  let cursor = length(before)
+  if one and history.run == ui.cursor and length(history.steps) > 0 and length(history.undone) == 0
+    let last = history.steps[length(history.steps) - 1]
+    last.new += new
+    last.cursor_to = cursor
+    last.mark_to = cursor
+    history.bytes += length(new)
+    trim_steps(history)
+  else
+    add_step(history, Step(at=same, old=old, new=new, cursor=ui.cursor, mark=ui.mark, cursor_to=cursor, mark_to=cursor))
+  ui.cursor = cursor
+  ui.mark = ui.cursor
+  history.run = -1
+  if one
+    history.run = ui.cursor
+  return before + after
+
+# How the lines of a text end: like the one before `at`, or else the first one after it.
+fn line_end_of(value: text, at: int) -> text
+  let i = at - 1
+  while i >= 0 and value[i] != 10
+    i -= 1
+  if i < 0
+    i = at
+    while i < length(value) and value[i] != 10
+      i += 1
+  if i > 0 and i < length(value) and value[i - 1] == 13
+    return "\r\n"
+  return "\n"
+
+# Where the word begins that Ctrl+Backspace takes away. It stops at the start of a line, and there takes what ended the last one.
+fn word_from(before: text) -> int
+  let to = length(before)
+  if before[to - 1] == 10
+    return whole_letter(before, to - 1)
+  let i = word_before(before, to)
+  for k in i..to
+    if before[k] == 10
+      i = k + 1
+  return i
+
+# The same for Ctrl+Delete and the end of a line.
+fn word_to(after: text) -> int
+  if after[0] == 10 or after[0] == 13
+    return bytes_at(after, 0)
+  let to = word_after(after, 0)
+  for k in 0..to
+    if after[k] == 10 or after[k] == 13
+      return k
+  return to
+
+# The arrows, Home and End. With Shift, they select, and with Ctrl, they go over a word or the whole text.
+fn move_cursor(ui: Ui, value: text, many: bool)
+  let to = -1
+  let low = min(ui.cursor, ui.mark)
+  let high = max(ui.cursor, ui.mark)
+  # In a line from right to left, the left arrow goes on.
+  # In a window that is turned around, both keys changed places already.
+  if (ui.left or ui.right) and goes_back(value, paragraph_from(value, ui.cursor)) != (ui.mirror > 0.0)
+    let left = ui.left
+    ui.left = ui.right
+    ui.right = left
+  if ui.left
+    to = whole_letter(value, max(ui.cursor - 1, 0))
+    if ui.ctrl
+      to = word_before(value, ui.cursor)
+    else if low < high and not ui.shift
+      to = low
+  if ui.right
+    to = ui.cursor
+    if to < length(value)
+      to += bytes_at(value, to)
+    if ui.ctrl
+      to = word_after(value, ui.cursor)
+    else if low < high and not ui.shift
+      to = high
+  if ui.jump != 0 and (ui.ctrl or not many)
+    to = 0
+    if ui.jump > 0
+      to = length(value)
+  if to >= 0
+    cursor_to(ui, to)
+
+fn paragraph_from(value: text, at: int) -> int
+  let from = at
+  while from > 0 and value[from - 1] != 10
+    from -= 1
+  return from
+
+# Whether the paragraph that begins at `from` goes from right to left, which its first letter says.
+fn goes_back(value: text, from: int) -> bool
+  let i = from
+  let open = 0
+  while i < length(value) and value[i] != 10
+    let c = value[i]
+    if open == 0 and (c >= 65 and c <= 90 or c >= 97 and c <= 122)
+      return false
+    if c >= 128
+      let next = i + 1
+      while next < length(value) and value[next] >= 128 and value[next] < 192
+        next += 1
+      let code = codes_of(slice(value, i, next))[0]
+      let kind = about(code, about_order)
+      if keeps_part(code)
+        # The letters of a part that is kept to itself say nothing about the rest.
+        open += pick_int(code == ends_part, -1, 1)
+        open = max(open, 0)
+      else if kind <= of_arabic and open == 0
+        return kind != of_left
+      i = next
+    else
+      i += 1
+  return false
+
+fn cursor_to(ui: Ui, to: int)
+  ui.cursor = to
+  if not ui.shift
+    ui.mark = to
+
+# What the mouse does to a text. `at` is the place in it that is nearest to the mouse.
+fn point_at(ui: Ui, me: int, value: text, at: int)
+  if length(ui.parked) > 0
+    return
+  if ui.click and ui.over == me
+    if ui.clicks == 2
+      ui.mark = at
+      while ui.mark > 0 and in_word(value[ui.mark - 1])
+        ui.mark -= 1
+      ui.cursor = at
+      while ui.cursor < length(value) and in_word(value[ui.cursor])
+        ui.cursor += 1
+    else if ui.clicks > 2
+      ui.mark = at
+      while ui.mark > 0 and value[ui.mark - 1] != 10
+        ui.mark -= 1
+      ui.cursor = at
+      while ui.cursor < length(value) and value[ui.cursor] != 10 and not (value[ui.cursor] == 13 and bytes_at(value, ui.cursor) == 2)
+        ui.cursor += 1
+    else
+      cursor_to(ui, at)
+      ui.held = me
+  else if ui.held == me and ui.down
+    ui.cursor = at
+
+# Letters that aren't in ASCII count as parts of words.
+fn in_word(c: int) -> bool
+  return c >= 128 or c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 95
+
+fn word_before(value: text, from: int) -> int
+  let i = from
+  while i > 0 and not in_word(value[i - 1])
+    i -= 1
+  while i > 0 and in_word(value[i - 1])
+    i -= 1
+  return i
+
+fn word_after(value: text, from: int) -> int
+  let i = from
+  while i < length(value) and in_word(value[i])
+    i += 1
+  while i < length(value) and not in_word(value[i])
+    i += 1
+  return i
+
+# The start of the letter that `at` is in, because the program may have changed the text.
+fn letter_start(value: text, at: int) -> int
+  return whole_letter(value, min(at, length(value)))
+
+# Which place between two letters is the nearest to `x`, counted in bytes.
+fn nearest(font: Shapes, what: text, x: number) -> int
+  let smooth = font.smooth
+  if smooth and is_laid(smooth, what)
+    return nearest_laid(font, laid(smooth, what), x)
+  let at = 0.0
+  let before = -1
+  let i = 0
+  while i < length(what)
+    let c = sign_at(font, what, i)
+    at += between_letters(font, before, c)
+    before = c
+    let wide = letter_width(font, c)
+    if at + wide / 2.0 > x
+      return i
+    at += wide
+    i += bytes_at(what, i)
+  return i
+
+# In a text area, a tab goes on to the next of these places, which are 4 digits apart. These do what those without `_on` do, for
+# a line that can have tabs. Everywhere else, a tab is as wide as a space. In a line from right to left, all of this counts from
+# the right edge of `room`.
+fn after_tab(font: Shapes, x: number) -> number
+  let each = 4.0 * letter_width(font, 48)
+  return (floor((x + 0.5) / each) + 1.0) * each
+
+fn cursor_on(font: Shapes, line: text, i: int, room: number) -> number
+  let x = 0.0
+  let from = 0
+  while true
+    let end = part_end(line, from)
+    let part = slice(line, from, end)
+    if i <= end
+      return part_left(font, part, x, room) + cursor_in(font, part, i - from)
+    x = after_tab(font, x + width_of(font, part))
+    from = end + 1
+
+# Where the next tab is, or the end.
+fn part_end(line: text, from: int) -> int
+  let i = from
+  while i < length(line) and line[i] != 9
+    i += 1
+  return i
+
+# Whether a line goes from right to left now, which `font.way` says while it's written.
+fn from_right(font: Shapes) -> bool
+  let smooth = font.smooth
+  if smooth
+    return smooth.way == 1
+  return false
+
+# The left edge of a part of a line, which begins `x` from where the line does.
+fn part_left(font: Shapes, part: text, x: number, room: number) -> number
+  if from_right(font)
+    return room - x - width_of(font, part)
+  return x
+
+fn nearest_on(font: Shapes, line: text, x: number, room: number) -> int
+  let back = from_right(font)
+  let left = 0.0
+  let from = 0
+  let there = x
+  if back
+    there = room - x
+  while true
+    let end = part_end(line, from)
+    let part = slice(line, from, end)
+    let right = left + width_of(font, part)
+    if end == length(line) or there < right
+      return from + nearest(font, part, x - part_left(font, part, left, room))
+    left = after_tab(font, right)
+    if there < (right + left) / 2.0
+      return end
+    from = end + 1
+
+fn marked_on(font: Shapes, line: text, from: int, to: int, room: number) -> [number]
+  let out: [number] = []
+  let left = 0.0
+  let i = 0
+  while i <= length(line)
+    let end = part_end(line, i)
+    let part = slice(line, i, end)
+    let low = clamp(from - i, 0, length(part))
+    let high = clamp(to - i, 0, length(part))
+    if low < high
+      let start = part_left(font, part, left, room)
+      let marked = marked_in(font, part, low, high)
+      for k in 0..length(marked) // 2
+        push(out, start + marked[k * 2])
+        push(out, marked[k * 2 + 1])
+    let right = left + width_of(font, part)
+    left = after_tab(font, right)
+    if end < length(line) and end >= from and end < to
+      if from_right(font)
+        push(out, room - left)
+      else
+        push(out, right)
+      push(out, left - right)
+    i = end + 1
+  if length(out) == 0
+    return [cursor_on(font, line, from, room), 0.0]
+  return out
+
+fn mark_line(ui: Ui, font: Shapes, line: text, start: int, from: int, to: int, x: number, y: number, room: number, color: int)
+  let low = max(from, start)
+  let high = min(to, start + length(line))
+  if low >= high
+    return
+  let marked = marked_on(font, line, low - start, high - start, room)
+  for i in 0..length(marked) // 2
+    box(ui, x + marked[i * 2] - 1.0, y - 1.0, marked[i * 2 + 1] + 1.0, line_high(font), color)
+
+fn put_tabbed(ui: Ui, font: Shapes, line: text, x: number, y: number, room: number, color: int)
+  if not contains(line, "\t")
+    put_text(ui, font, line, x + part_left(font, line, 0.0, room), y, 1.0, color)
+    return
+  let left = 0.0
+  let i = 0
+  while i <= length(line)
+    let end = part_end(line, i)
+    let part = slice(line, i, end)
+    if part != ""
+      put_text(ui, font, part, x + part_left(font, part, left, room), y, 1.0, color)
+    left = after_tab(font, left + width_of(font, part))
+    i = end + 1
+
+# Says which way a line goes for everything that writes or measures it from now on, until `any_way`. The first letter of its
+# paragraph, which begins at `at`, says that, so all lines of a paragraph go the same way.
+fn go_as(font: Shapes, what: text, at: int)
+  let smooth = font.smooth
+  if smooth
+    smooth.way = 0
+    if goes_back(what, at)
+      smooth.way = 1
+
+fn any_way(font: Shapes)
+  let smooth = font.smooth
+  if smooth
+    smooth.way = -1
+
+# Where the paragraph begins that line `row` is in.
+fn paragraph_at(what: text, starts: [int], row: int) -> int
+  let i = row
+  while i > 0 and what[starts[i] - 1] != 10
+    i -= 1
+  return starts[i]
+
+# Writes the first `most` of the lines that `wrapped` made of a text. Those from right to left begin at the right.
+fn write_wrapped(ui: Ui, font: Shapes, what: text, rows: [text], most: int, x: number, y: number, room: number, color: int)
+  let at = 0
+  let new = true
+  for i in 0..min(length(rows), most)
+    if new
+      go_as(font, what, at)
+    let row = rows[i]
+    if i == most - 1 and i < length(rows) - 1
+      row = start_of(font, row + " " + rows[i + 1], room)
+    let left = x
+    if ui.mirror <= 0.0
+      left += part_left(font, row, 0.0, room)
+    put_text(ui, font, row, left, y + number(i) * line_high(font), 1.0, color)
+    at += length(rows[i])
+    if at + 1 < length(what) and what[at] == 13 and what[at + 1] == 10
+      at += 1
+    new = at < length(what) and what[at] == 10
+    if new or at < length(what) and (what[at] == 32 or what[at] == 9)
+      at += 1
+  any_way(font)
+
+fn line_and_column(ui: Ui) -> [int]
+  if ui.typing >= 0 and ui.typing == ui.lines_for
+    for each in ui.broken
+      if each.id == ui.lines_id and each.frame >= ui.frame - 1 and length(each.value) == length(ui.wrote)
+        # Its lines are known, so nobody has to go through all of a long text.
+        return line_place(each.value, min(ui.cursor, length(ui.wrote)), each.starts)
+    return line_place(ui.wrote, min(ui.cursor, length(ui.wrote)), [])
+  for each in ui.broken
+    if each.id == ui.area_id and each.frame >= ui.frame - 1
+      return line_place(each.value, letter_start(each.value, each.cursor), each.starts)
+  return [1, 1]
+
+# The line and the column of byte `cursor`. `starts` is where the lines on the screen begin, or empty.
+fn line_place(what: text, cursor: int, starts: [int]) -> [int]
+  let from = cursor
+  while from > 0 and what[from - 1] != 10
+    from -= 1
+  let column = 1
+  let i = from
+  while i < cursor
+    i += bytes_at(what, i)
+    column += 1
+  let line = 1
+  if length(starts) > 0
+    for start in starts
+      if start > from
+        break
+      if start > 0 and what[start - 1] == 10
+        line += 1
+    return [line, column]
+  for k in 0..from
+    if what[k] == 10
+      line += 1
+  return [line, column]
+
+# Whether a text that can only be read goes on showing its end. It does when the person was there and has marked nothing, and
+# when something was added to it, or the text area got another height. In a log, the first lines may be gone too.
+fn stays_low(ui: Ui, id: int, what: text, language: text, high: number) -> bool
+  if ui.typing >= 0 and ui.typing == ui.focus and ui.cursor != ui.mark and ui.lines_id == id
+    return false
+  for each in ui.broken
+    if each.id == id and each.low and each.frame >= ui.frame - 2 and each.value != ""
+      let count = length(each.value)
+      if each.value == what
+        return each.offset > 0.0 and each.high != high
+      # Something was added. Its two ends are enough to see that, and comparing all of a long log would take a while.
+      let part = min(count, 4096)
+      if length(what) > count and slice(what, 0, part) == slice(each.value, 0, part) and slice(what, count - part, count) == slice(each.value, count - part, count)
+        return true
+      if language != "log"
+        return false
+      # The last lines that were there are still in it.
+      let most = min(count, 200)
+      return contains(slice(what, max(0, length(what) - count), length(what)), slice(each.value, count - most, count))
+  return false
+
+# Where each line begins when none may be wider than `room`. Lines break at spaces, or inside of a word that is too long.
+fn line_starts(font: Shapes, what: text, room: number) -> [int]
+  let out = [0]
+  break_lines(font, what, room, out, 0, length(what) + 1)
+  return out
+
+# Adds the starts of lines from `from`, where one begins, up to the first line that begins after a new line at `to` or later.
+# Gives back where that is, or -1 when there is none.
+fn break_lines(font: Shapes, what: text, room: number, out: [int], from: int, to: int) -> int
+  let start = from
+  let space = -1
+  let before = -1
+  let wide = 0.0
+  let i = from
+  let smooth = font.smooth
+  while i < length(what)
+    let c = what[i]
+    let next = i + 1
+    if c == 13 and next < length(what) and what[next] == 10
+      c = 10
+      next += 1
+    if c == 10
+      if next >= to
+        return next
+      start = next
+      push(out, start)
+      space = -1
+      wide = 0.0
+      before = -1
+    else if c == 9
+      # As a space, it doesn't need room at the end of a line.
+      wide = after_tab(font, wide)
+      space = next
+      before = -1
+    else
+      if c >= 128 or next < length(what) and what[next] >= 128
+        if smooth and c >= 214 and (c < 225 or c >= 239)
+          # Hebrew, Arabic and the like. How wide a letter is depends on those next to it there.
+          let end = i
+          while end < length(what) and what[end] != 10
+            end += 1
+          if needs_order(slice(what, i, end))
+            break_ordered(font, what, room, out, start, end)
+            i = end
+            continue
+        c = sign_at(font, what, i)
+        next = i + bytes_at(what, i)
+      if smooth
+        wide += between_letters(font, before, c)
+      wide += letter_width(font, c)
+      before = c
+      if c == 32
+        # A space at the end of a line doesn't need room.
+        space = next
+      else if wide > room and i > start
+        start = i
+        if space > 0
+          start = space
+        push(out, start)
+        space = -1
+        wide = width_of(font, slice(what, start, next))
+    i = next
+  return -1
+
+# The same for one line of such a text, which is measured word by word.
+fn break_ordered(font: Shapes, what: text, room: number, out: [int], from: int, to: int)
+  let start = from
+  let i = from
+  let wide = 0.0
+  while i < to
+    let end = i
+    while end < to and what[end] != 32
+      end += 1
+    if end < to
+      end += 1
+    let word = slice(what, i, end)
+    # A space at the end of a line doesn't need room.
+    let bare = trim_end(word)
+    let long = width_of_word(font, bare)
+    if wide + long > room and i > start
+      start = i
+      push(out, start)
+      wide = 0.0
+    while long > room
+      # A word that is too long.
+      let much = letter_that_fits(font, slice(what, i, end), room, true)
+      if much == 0
+        much = bytes_at(what, i)
+      i += much
+      if i >= end
+        break
+      start = i
+      push(out, start)
+      wide = 0.0
+      long = width_of(font, trim_end(slice(what, i, end)))
+    if i < end
+      wide += long
+      if length(bare) < length(word)
+        wide += letter_width(font, 32)
+    i = end
+
+# Laying a word out takes a while, so its width is kept for when the window gets another size.
+fn width_of_word(font: Shapes, word: text) -> number
+  if contains(font.wides, word)
+    return font.wides[word]
+  let out = width_of(font, word)
+  if length(font.wides) > 100000
+    font.wides = {}
+  font.wides[word] = out
+  return out
+
+# The lines of a text that were made for this room.
+record Rows room=0.0 rows:[text]
+
+# Most texts are the same in each frame, so their lines are kept.
+fn do_wrapped(font: Shapes, what: text, room: number) -> [text]
+  let keeps = length(what) >= shortest_kept and length(what) <= longest_kept
+  if keeps and contains(font.rows, what)
+    let kept = font.rows[what]
+    if kept.room == room
+      return copy(kept.rows)
+  let starts = line_starts(font, what, room)
+  let out: [text] = []
+  for i in 0..length(starts)
+    push(out, line_at(what, starts, i))
+  if keeps
+    if length(font.rows) >= most_kept_rows
+      font.rows = {}
+    font.rows[what] = Rows(room=room, rows=copy(out))
+  return out
+
+# In bytes. Breaking shorter ones is as fast as finding them, and longer ones would take much memory.
+const shortest_kept = 8
+const longest_kept = 4000
+const most_kept_rows = 5000
+
+fn trim_end(what: text) -> text
+  let end = length(what)
+  while end > 0 and (what[end - 1] == 32 or what[end - 1] == 13)
+    end -= 1
+  return slice(what, 0, end)
+
+# The lines of a text area from the last frame, how far it is scrolled, and what `mark_next` marked in it.
+# For code.na: how each line begins, from which one on that isn't known yet, and from which one on it's as before the last change.
+# How many lines end, or -1, and the number of the line that `row` is in.
+# Then where the cursor is, how high the text area was, and whether its end could be seen.
+record Broken
+  id=0
+  value=""
+  room=0.0
+  size=0.0
+  font=0
+  frame=0
+  offset=0.0
+  starts:[int]
+  marks:[int]
+  language=""
+  states:[int]
+  fresh=0
+  settled=0
+  ends=-1
+  row=0
+  line=1
+  cursor=0
+  high=0.0
+  low=false
+
+# The lines of a text area. Breaking a long text takes a while, so only the part that changed is broken again.
+fn lines_of(ui: Ui, font: Shapes, id: int, what: text, room: number) -> Broken
+  let at = -1
+  let oldest = 0
+  for i, each in ui.broken
+    if each.id == id
+      at = i
+    if each.frame < ui.broken[oldest].frame
+      oldest = i
+  # The program shows another text, for example on another page. When it was there before, it's where it was then.
+  let first = 0
+  let tail = 0
+  if at >= 0 and ui.broken[at].value != what
+    let before = ui.broken[at].value
+    first = same_start(before, what)
+    tail = same_end(before, what, first)
+    # They have less than a quarter at their start and end in common.
+    if (first + tail) * 4 < min(length(before), length(what))
+      ui.broken[at].id = -1
+      at = -1
+  if at < 0 and what != ""
+    for i, each in ui.broken
+      # Not that of an area that is still there and shows the same text.
+      if (each.id < 0 or each.frame < ui.frame - 1) and each.value == what
+        at = i
+  if at < 0 and length(ui.broken) >= 30 and ui.broken[oldest].frame < ui.frame - 1
+    remove(ui.broken, oldest)
+  if at < 0
+    push(ui.broken, Broken(size=-1.0))
+    at = length(ui.broken) - 1
+  let out = ui.broken[at]
+  out.id = id
+  out.frame = ui.frame
+  let same = out.room == room and out.size == font.size and out.font == font.made
+  if same and out.value == what
+    return out
+  if out.ends >= 0 and out.value != what
+    let most = length(out.value) - tail
+    out.ends += ends_in(what, first, length(what) - tail) - ends_in(out.value, first, most)
+  if same
+    break_again(font, out, what, first, tail)
+  else
+    out.starts = line_starts(font, what, room)
+    out.states = []
+    out.row = 0
+    out.line = 1
+  if out.value != what and length(out.marks) == 2 and out.marks[1] > same_start(out.value, what)
+    out.marks = []
+  out.value = what
+  out.room = room
+  out.size = font.size
+  out.font = font.made
+  return out
+
+# How many bytes two texts have in common at their start. Whole parts are compared at once, which is much faster in a long text.
+fn same_start(a: text, b: text) -> int
+  let most = min(length(a), length(b))
+  let same = 0
+  while same + 4096 <= most and slice(a, same, same + 4096) == slice(b, same, same + 4096)
+    same += 4096
+  while same < most and a[same] == b[same]
+    same += 1
+  return same
+
+# The same at their end, without the first `start` bytes.
+fn same_end(a: text, b: text, start: int) -> int
+  let most = min(length(a), length(b)) - start
+  let from = length(a)
+  let to = length(b)
+  let same = 0
+  while same + 4096 <= most and slice(a, from - same - 4096, from - same) == slice(b, to - same - 4096, to - same)
+    same += 4096
+  while same < most and a[from - 1 - same] == b[to - 1 - same]
+    same += 1
+  return same
+
+# Keeps the lines before and after what changed. The first `first` and the last `tail` bytes are the same as before.
+fn break_again(font: Shapes, old: Broken, what: text, first: int, tail: int)
+  let before = old.value
+  # From the start of the paragraph on, because a shorter word can go back to the line before.
+  let keep = line_of(old.starts, first)
+  while keep > 0 and (old.starts[keep] > first or before[old.starts[keep] - 1] != 10)
+    keep -= 1
+  if old.row > keep
+    line_number(old, keep)
+  # Where the states before the change weren't all known, none after it can say that the rest is right.
+  let all = old.fresh >= length(old.states) - 1
+  let states = slice(old.states, 0, min(keep + 1, length(old.states)))
+  let out = slice(old.starts, 0, keep + 1)
+  # One more, so that the new line before the first kept line is there in both.
+  let to = length(what) - tail + 1
+  let end = break_lines(font, what, old.room, out, old.starts[keep], to)
+  if end >= 0
+    let less = length(what) - length(before)
+    let next = line_of(old.starts, end - less)
+    old.settled = length(out)
+    for i in next..length(old.starts)
+      push(out, old.starts[i] + less)
+    if length(old.states) > 0
+      while length(states) < old.settled
+        push(states, -1)
+      for i in next..length(old.states)
+        push(states, old.states[i])
+  else if length(old.states) > 0
+    old.settled = length(out)
+    while length(states) < length(out)
+      push(states, -1)
+  if not all
+    old.settled = 1000000000
+  old.states = states
+  old.fresh = min(old.fresh, keep)
+  old.starts = out
+
+# A line without what ended it.
+fn line_at(what: text, starts: [int], i: int) -> text
+  let end = length(what)
+  if i + 1 < length(starts)
+    end = starts[i + 1] - 1
+    if what[end] != 10 and what[end] != 32 and what[end] != 9
+      end += 1
+    else if what[end] == 10 and end > starts[i] and what[end - 1] == 13
+      end -= 1
+  return slice(what, starts[i], end)
+
+fn line_of(starts: [int], at: int) -> int
+  let low = 0
+  let high = length(starts) - 1
+  while low < high
+    let middle = (low + high + 1) // 2
+    if starts[middle] <= at
+      low = middle
+    else
+      high = middle - 1
+  return low
+
+# How far from the left a text begins that has more room than it needs, which is at the right when it goes from right to left.
+fn aside_of(font: Shapes, what: text, wide: number, room: number) -> number
+  if wide < room and font.smooth and goes_back(what, 0)
+    return room - wide
+  return 0.0
+
+# The same for a text box, which begins at the right in a window that is turned around, whatever is in it.
+fn box_aside(ui: Ui, font: Shapes, what: text, wide: number, room: number) -> number
+  if ui.mirrored <= 0.0
+    return aside_of(font, what, wide, room)
+  if ui.lefts > 0
+    return max(room - wide, 0.0)
+  return 0.0
+
+# The cursor in this line, when it's there, and a line under what an input method works on.
+fn write_cursor(ui: Ui, font: Shapes, line: text, start: int, x: number, y: number, left: number, w: number, room: number)
+  let end = start + length(line)
+  if ui.cursor < start or ui.cursor > end
+    return
+  let at = x + cursor_on(font, line, ui.cursor - start, room)
+  # Spaces at the end of a line from right to left can be outside at the left.
+  at = max(at, left + 9.0)
+  ui.line = [left, y - 1.0, w, 2.0 + line_high(font), at]
+  if length(ui.parked) > 0
+    # A line under the letters that aren't done yet. An input method shows its own window below them.
+    let from = clamp(ui.composing_from - start, 0, length(line))
+    let to = clamp(ui.composing_from - start + length(ui.composing), 0, length(line))
+    let under = marked_on(font, line, from, to, room)
+    for i in 0..length(under) // 2
+      box(ui, x + under[i * 2], y + line_high(font) - 1.0, under[i * 2 + 1], 1.0, ui.front)
+      ui.line[4] = x + under[0]
+  if ui.cursor == end
+    box(ui, at + 1.0, y, 1.0, line_high(font) - 2.0, ui.main)
+  else
+    # Letters are one dot apart. A darker cursor there doesn't look like a part of them.
+    box(ui, at - 1.0, y, 1.0, line_high(font) - 2.0, ui.quiet)

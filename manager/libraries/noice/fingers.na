@@ -1,0 +1,411 @@
+# Fingers on a screen. With a mouse made of the first finger, nobody could scroll: whatever is under the finger is
+# pressed. Here, a finger that comes down only waits. What it does next, and what the frame says about the widget under it, decide
+# between a click, scrolling, and a mouse whose button is down. The clicks go through events like those of a mouse, so text
+# boxes and cells end in the same way.
+use gpu
+use noice
+use tools
+use turned
+use who
+use window
+
+const finger_down = 1792
+const finger_up = 1793
+const finger_moved = 1794
+const finger_lost = 1795
+
+# What a mouse event has as its mouse when a finger made it. A pen has another number, and works like a mouse.
+const by_finger = -1
+
+# In dots of `ui`: how far a finger may move and still tap. In microseconds: after what time it holds, and how long the first of
+# two fingers waits for the second.
+const tap_room = 10.0
+const hold_time = 500000
+const pair_time = 60000
+
+# What a widget wants of a finger that is on it.
+#   by_tap       nothing but a tap, such as a button
+#   by_side      to be dragged sideways, such as a slider
+#   by_drag      to be dragged in all directions, such as a drawing
+#   by_hold      to be dragged, but a tap comes first, such as a text box or a row that can be moved
+#   by_press     to be held, such as the + of a number
+#   by_touch     everything, right away, such as a scroll bar
+const by_tap = 0
+const by_side = 1
+const by_drag = 2
+const by_hold = 3
+const by_press = 4
+const by_touch = 5
+
+enum Hand rest waits works slides zooms done
+
+record Finger id=0 from_x=0.0 from_y=0.0 x=0.0 y=0.0 since=0 held=false up=false
+
+# `asked` is the turn of the window in which it came to the widget, and the rest up to `box` is what the frame after that said.
+record Fingers
+  hand=Hand.rest
+  all:[Finger]
+  asked=0
+  heard=0
+  wants=0
+  scrolls=false
+  pairs=false
+  menu=false
+  tip=false
+  box:[number]
+  # How many dots of `ui` one of the window has.
+  scale=1.0
+  # How fast it goes, in dots for each microsecond, its last places, and when it moved last.
+  fast_x=0.0
+  fast_y=0.0
+  path:[number]
+  times:[int]
+  rolled_at=0
+  # For two fingers: how far they were apart.
+  apart=0.0
+  # The last tap, for a second one.
+  tapped_at=0
+  tapped_x=0.0
+  tapped_y=0.0
+  taps=0
+
+fn is_finger(kind: int) -> bool
+  return kind >= finger_down and kind <= finger_lost
+
+fn fingers_of(window: Window) -> Fingers
+  if window.fingers
+    return window.fingers
+  let out = Fingers()
+  window.fingers = out
+  return out
+
+# What a widget of this kind wants, as long as the widget doesn't say more.
+fn wish_of(kind: int) -> int
+  if kind == a_slider
+    return by_side
+  if kind == a_place or kind == a_chart or kind == a_color
+    return by_drag
+  if kind == an_edit or kind == an_area or kind == a_reader or kind == a_password or kind == a_date or kind == a_time
+    return by_hold
+  if kind == a_divider
+    return by_touch
+  return by_tap
+
+# How many rows of this height a finger moved a list that only stops at whole rows.
+fn slid_rows(ui: Ui, high: number) -> int
+  ui.slid += ui.slide_y
+  let out = int(ui.slid / high)
+  ui.slid -= number(out) * high
+  return out
+
+# What the frame knows about the widget under the finger.
+fn tell_fingers(window: Window, ui: Ui)
+  let f = fingers_of(window)
+  f.heard = window.turn
+  if f.hand != Hand.waits
+    return
+  f.wants = ui.wants
+  f.scrolls = ui.scrolls
+  if ui.zooms
+    # What is around a board doesn't scroll by a finger on it.
+    f.scrolls = ui.scrolls_inside
+    if f.wants == by_tap and not f.scrolls and ui.over < 0
+      f.wants = by_drag
+  f.pairs = ui.zooms
+  f.menu = ui.has_menu
+  f.tip = ui.tip >= 0 and ui.tip == ui.over
+  f.box = []
+  if ui.over >= 0 and ui.over * 4 + 3 < length(ui.places)
+    f.box = slice(ui.places, ui.over * 4, ui.over * 4 + 4)
+    if ui.mirrored > 0.0
+      turn_place(ui, f.box)
+
+# A place in the window in dots of `ui`.
+fn in_dots(window: Window, x: number, y: number) -> [number]
+  return [x, y]
+
+fn as_mouse(window: Window, kind: int, x: number, y: number, button: int, clicks: int)
+  let e = bytes(128)
+  put_int32(e, 0, kind)
+  put_int32(e, 16, event_number(window))
+  put_int32(e, 20, by_finger)
+  # The button, whether it is down, and how many clicks. For a move, the buttons that are down.
+  put_int32(e, 24, button + pick_int(kind == mouse_down, 256, 0) + clicks * 65536)
+  put_number(e, 28, x)
+  put_number(e, 32, y)
+  send_event(window, e, "")
+
+# Without a finger, nothing is under the mouse.
+fn take_away(window: Window)
+  let e = bytes(128)
+  put_int32(e, 0, mouse_left)
+  put_int32(e, 16, event_number(window))
+  send_event(window, e, "")
+
+fn hover(window: Window, f: Fingers, x: number, y: number)
+  f.asked = 0
+  as_mouse(window, mouse_moved, x, y, 0, 0)
+
+fn click(window: Window, f: Fingers, x: number, y: number, button: int)
+  let now = clock()
+  if button == 1 and now - f.tapped_at < 500000 and abs(x - f.tapped_x) + abs(y - f.tapped_y) < 2.0 * tap_room / f.scale
+    f.taps += 1
+  else
+    f.taps = 1
+  f.tapped_at = now
+  f.tapped_x = x
+  f.tapped_y = y
+  as_mouse(window, mouse_moved, x, y, 1, 0)
+  as_mouse(window, mouse_down, x, y, button, f.taps)
+  as_mouse(window, mouse_up, x, y, button, f.taps)
+
+# From here on, the finger is a mouse with its button down.
+fn press(window: Window, f: Fingers, one: Finger)
+  f.hand = Hand.works
+  as_mouse(window, mouse_down, one.from_x, one.from_y, 1, 1)
+  if one.x != one.from_x or one.y != one.from_y
+    as_mouse(window, mouse_moved, one.x, one.y, 1, 0)
+
+fn moved_far(f: Fingers, one: Finger) -> bool
+  let x = (one.x - one.from_x) * f.scale
+  let y = (one.y - one.from_y) * f.scale
+  return x * x + y * y > tap_room * tap_room
+
+# Whether the frame has told what is under the finger. A frame without a `Ui` tells nothing, and then the finger is a mouse.
+fn is_told(window: Window, f: Fingers) -> bool
+  if f.asked == 0
+    return false
+  if f.heard >= f.asked
+    return true
+  if window.turn == f.asked
+    return false
+  f.wants = by_touch
+  f.scrolls = false
+  f.pairs = false
+  f.menu = false
+  f.tip = false
+  return true
+
+# While the first finger waits: whether it is clear by now what it wants.
+fn decide(window: Window, input: Input, f: Fingers)
+  if f.hand != Hand.waits or length(f.all) == 0 or not is_told(window, f)
+    return
+  let one = f.all[0]
+  let age = clock() - one.since
+  let far = moved_far(f, one)
+  if f.pairs and length(f.all) > 1
+    begin_pair(window, f)
+    return
+  if not far and age >= hold_time
+    one.held = true
+  let wide = abs(one.x - one.from_x) > abs(one.y - one.from_y)
+  let now = f.wants == by_touch or not f.scrolls and (f.wants == by_side or f.wants == by_drag or f.wants == by_press)
+  if now and (not f.pairs or far or age >= pair_time or one.up)
+    press(window, f, one)
+  else if one.held and f.scrolls and (f.wants == by_drag or f.wants == by_press) and not f.menu
+    press(window, f, one)
+  else if one.held and not far and f.menu and f.wants != by_hold and not one.up
+    click(window, f, one.from_x, one.from_y, 3)
+    f.hand = Hand.done
+  else if far and (f.wants == by_hold and (one.held or not f.scrolls) or f.wants == by_drag and one.held or f.wants == by_side and wide)
+    press(window, f, one)
+  else if far and f.scrolls
+    f.hand = Hand.slides
+    slide(window, input, f, one.x - one.from_x, one.y - one.from_y)
+
+fn slide(window: Window, input: Input, f: Fingers, x: number, y: number)
+  input.slide_x += x * f.scale
+  input.slide_y += y * f.scale
+
+fn begin_pair(window: Window, f: Fingers)
+  if f.hand == Hand.works
+    as_mouse(window, mouse_up, f.all[0].x, f.all[0].y, 1, 1)
+  f.hand = Hand.zooms
+  f.apart = apart(f)
+  # They come closer to what is between them.
+  as_mouse(window, mouse_moved, (f.all[0].x + f.all[1].x) / 2.0, (f.all[0].y + f.all[1].y) / 2.0, 1, 0)
+
+fn apart(f: Fingers) -> number
+  let x = f.all[0].x - f.all[1].x
+  let y = f.all[0].y - f.all[1].y
+  return max(sqrt(x * x + y * y), 1.0)
+
+# Keeps the last places, for how fast it goes.
+fn note_path(f: Fingers, one: Finger)
+  let now = clock()
+  push(f.path, one.x)
+  push(f.path, one.y)
+  push(f.times, now)
+  while length(f.times) > 2 and now - f.times[0] > 100000
+    remove(f.times, 0)
+    remove(f.path, 0)
+    remove(f.path, 0)
+
+fn do_finger(window: Window, input: Input, kind: int)
+  let e = window.event
+  let f = fingers_of(window)
+  let id = address_in(e, 24)
+  let x = get_number(e, 32)
+  let y = get_number(e, 36)
+  if kind == finger_down
+    for i, one in f.all
+      if one.id == id
+        # Its end never came.
+        if i == 0
+          come_up(window, input, f, true)
+        else
+          remove(f.all, i)
+        break
+    come_down(window, f, Finger(id=id, from_x=x, from_y=y, x=x, y=y, since=clock()))
+    return
+  let which = -1
+  for i, one in f.all
+    if one.id == id and not one.up
+      which = i
+  if which < 0
+    return
+  let one = f.all[which]
+  if kind == finger_moved
+    let by_x = x - one.x
+    let by_y = y - one.y
+    let mid_x = by_x / 2.0
+    let mid_y = by_y / 2.0
+    one.x = x
+    one.y = y
+    if which == 0
+      note_path(f, one)
+    if f.hand == Hand.zooms and which < 2
+      let now = apart(f)
+      input.pinch *= now / f.apart
+      f.apart = now
+      slide(window, input, f, mid_x, mid_y)
+      as_mouse(window, mouse_moved, (f.all[0].x + f.all[1].x) / 2.0, (f.all[0].y + f.all[1].y) / 2.0, 1, 0)
+    else if which == 0 and f.hand == Hand.works
+      as_mouse(window, mouse_moved, x, y, 1, 0)
+    else if which == 0 and f.hand == Hand.slides
+      slide(window, input, f, by_x, by_y)
+    else if which == 0
+      decide(window, input, f)
+    else if f.hand == Hand.waits and f.all[0].held and moved_far(f, one)
+      # The first one only rests there, such as the side of a hand, so this one takes its place.
+      let next = remove(f.all, which)
+      insert(f.all, 0, next)
+      begin_wait(window, f)
+    return
+  one.up = true
+  if which == 0
+    come_up(window, input, f, kind == finger_lost)
+    return
+  let second = remove(f.all, which)
+  if f.hand == Hand.zooms and which == 1
+    f.hand = Hand.done
+  else if f.hand == Hand.waits and kind == finger_up and not second.held and not moved_far(f, second)
+    # Two thumbs that type.
+    click(window, f, second.from_x, second.from_y, 1)
+    hover(window, f, f.all[0].from_x, f.all[0].from_y)
+
+fn come_down(window: Window, f: Fingers, take one: Finger)
+  let rolled = f.fast_x != 0.0 or f.fast_y != 0.0
+  f.fast_x = 0.0
+  f.fast_y = 0.0
+  if length(f.all) > 0 and f.all[0].up
+    # It came up before a frame said what was there.
+    f.all = []
+    f.hand = Hand.rest
+  push(f.all, one)
+  if length(f.all) == 1
+    let at = [in_dots(window, 0.0, 0.0), in_dots(window, 100.0, 0.0)]
+    f.scale = max((at[1][0] - at[0][0]) / 100.0, 0.001)
+    begin_wait(window, f)
+    if f.heard < window.turn - 1
+      # The last frame told nothing, so this is a game or the like, which has to hear of it right away.
+      press(window, f, f.all[0])
+    else if rolled
+      # It stops what still rolls, and presses nothing.
+      f.hand = Hand.slides
+  else if length(f.all) == 2 and f.pairs and (f.hand == Hand.works or f.hand == Hand.slides or f.hand == Hand.waits and f.asked > 0 and f.heard >= f.asked)
+    begin_pair(window, f)
+
+fn begin_wait(window: Window, f: Fingers)
+  f.hand = Hand.waits
+  f.path = []
+  f.times = []
+  note_path(f, f.all[0])
+  hover(window, f, f.all[0].from_x, f.all[0].from_y)
+
+# The first finger is up.
+fn come_up(window: Window, input: Input, f: Fingers, gone: bool)
+  let one = f.all[0]
+  if f.hand == Hand.waits
+    let far = moved_far(f, one)
+    if not gone and far and not is_told(window, f)
+      # A quick one. The next frame says what it was.
+      return
+    if not gone
+      decide(window, input, f)
+  if f.hand == Hand.works
+    as_mouse(window, mouse_up, one.x, one.y, 1, 1)
+  else if f.hand == Hand.slides
+    let last = length(f.times) - 1
+    let took = f.times[last] - f.times[0]
+    if took > 0 and clock() - f.times[last] < 60000
+      f.fast_x = (f.path[last * 2] - f.path[0]) * f.scale / number(took)
+      f.fast_y = (f.path[last * 2 + 1] - f.path[1]) * f.scale / number(took)
+      f.rolled_at = clock()
+      if is_slow(f)
+        f.fast_x = 0.0
+        f.fast_y = 0.0
+  else if f.hand == Hand.waits and not gone
+    let far = moved_far(f, one)
+    let at = in_dots(window, one.x, one.y)
+    let still_on = length(f.box) == 4 and at[0] >= f.box[0] and at[0] <= f.box[0] + f.box[2] and at[1] >= f.box[1] and at[1] <= f.box[1] + f.box[3]
+    if one.held and f.menu and not far
+      click(window, f, one.from_x, one.from_y, 3)
+    else if not far and not (one.held and f.tip) or far and not f.scrolls and still_on
+      click(window, f, one.from_x, one.from_y, 1)
+  let zoomed = f.hand == Hand.zooms or f.hand == Hand.done
+  remove(f.all, 0)
+  f.hand = Hand.rest
+  if length(f.all) > 0
+    # The next one may still tap.
+    begin_wait(window, f)
+    if zoomed
+      f.hand = Hand.done
+  else if f.fast_x == 0.0 and f.fast_y == 0.0
+    take_away(window)
+
+fn is_slow(f: Fingers) -> bool
+  return abs(f.fast_x) + abs(f.fast_y) < 0.00005
+
+# Before a window waits for something to happen: what time alone changes.
+fn watch_fingers(window: Window, input: Input)
+  if window.fingers
+    let f = window.fingers
+    if f.hand == Hand.waits and length(f.all) > 0
+      if f.all[0].up
+        if is_told(window, f)
+          come_up(window, input, f, false)
+        else
+          window.soon = 1
+      else
+        decide(window, input, f)
+        if f.hand == Hand.waits and f.asked > 0
+          let age = clock() - f.all[0].since
+          if f.pairs and age < pair_time
+            window.soon = (pair_time - age) // 1000 + 1
+          else if age < hold_time
+            window.soon = (hold_time - age) // 1000 + 1
+    else if f.fast_x != 0.0 or f.fast_y != 0.0
+      let now = clock()
+      let passed = min(number(now - f.rolled_at), 50000.0)
+      f.rolled_at = now
+      input.slide_x += f.fast_x * passed
+      input.slide_y += f.fast_y * passed
+      let rest = 1.0 - passed / 325000.0
+      f.fast_x *= rest
+      f.fast_y *= rest
+      window.soon = 1
+      if is_slow(f)
+        f.fast_x = 0.0
+        f.fast_y = 0.0
+        take_away(window)

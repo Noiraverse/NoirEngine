@@ -1,0 +1,282 @@
+# Rows, columns, forms, lists and groups, and the widgets that find their own place in them.
+use act
+use edit
+use layout
+use moves
+use noice
+use pages
+use scroll
+use small
+use turned
+use who
+use widgets
+use windows
+use write
+use rich
+
+fn do_start_form(ui: Ui, title: text, wide: number, high: number)
+  let need = 0.0
+  let foot = 0.0
+  if ui.room < length(ui.rooms)
+    let room = ui.rooms[ui.room]
+    need = needs(room)
+    if room.foot >= 0
+      foot = room.foot_high + ui.gap
+  let w = pick(wide > 0.0, wide, 320.0)
+  let all = max(high, need + 48.0 + taller(font_of(ui)))
+  let at = start_dialog(ui, font_of(ui), title, w, all)
+  let scrolls = need > at[3] + 0.5
+  ui.form_foot = 0.0
+  if scrolls and foot > 0.0 and foot < at[3] / 2.0
+    ui.form_foot = at[1] + at[3] - foot + ui.gap
+    ui.form_offset = scroll_area(ui, -3, ui.form_offset, at[0] - 14.0, at[1] - 2.0, at[2] + 28.0, at[3] - foot + 4.0, need - foot + 4.0)
+    at = [at[0], at[1] - ui.form_offset, at[2], need]
+  else if scrolls
+    ui.form_offset = scroll_area(ui, -3, ui.form_offset, at[0] - 14.0, at[1] - 2.0, at[2] + 28.0, at[3] + 10.0, need + 12.0)
+    at = [at[0], at[1] - ui.form_offset, at[2], need]
+  else
+    ui.form_offset = 0.0
+  start_layout(ui, at, [])
+  ui.levels[length(ui.levels) - 1].scrolls = true
+
+fn do_start_list(ui: Ui)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  let me = ui.areas
+  let tall = get(ui.tall, me, 0.0)
+  let known = contains(ui.lists, me)
+  let offset = get(ui.lists, me, 0.0)
+  if ui.stays and get(ui.at_ends, me, true)
+    offset = max(tall - at[3], 0.0)
+  offset += scroll_for_move(ui, at[0], at[1], at[2], at[3])
+  offset += scroll_for_mark(ui, me, at[1], at[3])
+  offset = start_scroll(ui, offset, at[0], at[1], at[2], at[3], tall)
+  ui.lists[me] = offset
+  if ui.stays
+    ui.at_ends[me] = offset >= tall - at[3] - 2.0
+  keep_place(ui, me, offset, get(ui.at_ends, me, true))
+  open_level(ui, false, [at[0], at[1] - offset, at[2] - 10.0, 0.0], [])
+  ui.levels[length(ui.levels) - 1].list = me
+  ui.levels[length(ui.levels) - 1].stays = ui.stays
+  ui.levels[length(ui.levels) - 1].begins = ui.opens
+  enter_list(ui, ui.levels[length(ui.levels) - 1])
+  if not known
+    ui.levels[length(ui.levels) - 1].opens = ui.opens
+  ui.opens = -1.0
+  ui.levels[length(ui.levels) - 1].around = copy(at)
+  ui.stays = false
+
+fn do_end_list(ui: Ui)
+  let count = length(ui.levels)
+  if count < 2 or ui.levels[count - 1].list < 0
+    stop("noice.end_list has no noice.start_list that belongs to it, or something in it wasn't ended")
+  let level = pop(ui.levels)
+  measure(ui, level)
+  let me = level.list
+  let tall = max(level.at - level.gap, 0.0)
+  if level.stays and get(ui.tall, me, 0.0) != tall
+    # The next frame goes to the new end.
+    ui.unsettled = true
+  if level.opens > 0.0
+    # How far it can go is only known now.
+    ui.lists[me] = clamp(level.opens, 0.0, max(tall - level.around[3], 0.0))
+    ui.unsettled = true
+  ui.tall[me] = tall
+  let place = list_changed(ui, leave_list(ui, level))
+  if place >= 0.0
+    # Another page with another list. This frame drew it where the last one was, so it comes again.
+    if place == 0.0 and level.begins > 0.0
+      place = level.begins
+    ui.lists[me] = clamp(place, 0.0, max(tall - level.around[3], 0.0))
+    ui.at_ends[me] = ui.listed[0].ends
+    ui.unsettled = true
+  end_scroll(ui)
+  # `context` is for the whole list then, and not for the last row.
+  ui.placed = copy(level.around)
+  box_was(ui, level, copy(level.around))
+
+fn laid_button(ui: Ui, label: text, look: Look) -> bool
+  let font = font_of(ui)
+  let wide = 0.0
+  let rows = 1
+  if contains(label, "\n")
+    let all = split(label, "\n")
+    rows = length(all)
+    for row in all
+      wide = max(wide, width_of(font, row))
+  else
+    wide = width_of(font, label)
+  if ui.high_for == ui.count
+    ui.high_for = -1
+    let shaped = copy(look)
+    shaped.high = ui.high
+    return placed_button(ui, font, label, shaped, wide, rows)
+  return placed_button(ui, font, label, look, wide, rows)
+
+fn placed_button(ui: Ui, font: Shapes, label: text, look: Look, wide: number, rows: int) -> bool
+  needs_layout(ui)
+  give_spot(ui, wide + 24.0, max(name_high(font, rows), look.high), ui.gap, false, false, least_wide, least_high)
+  return measured_button(ui, font, label, look, placed_left(ui), ui.placed[1], ui.placed[2], wide, rows)
+
+fn do_words(ui: Ui, what: text, color: int)
+  note_text(ui, what)
+  let font = font_of(ui)
+  let level = ui.levels[length(ui.levels) - 1]
+  let room = level.w
+  if level.row
+    # It isn't known before how wide the next part is.
+    let long = width_of(font, what)
+    let at = spot_for(ui, long, line_high(font), ui.gap, long > least_wide or length(level.parts) > 0, false, least_wide, 0.0)
+    let lines = wrapped(font, what, at[2])
+    if length(level.parts) == 0 and level.line_h <= 0.0
+      # The row grows with it.
+      at[3] = number(length(lines)) * line_high(font)
+      level.cross = max(level.cross, at[3])
+      level.line_need = max(level.line_need, at[3])
+    write_rows(ui, font, what, lines, at, color)
+    return
+  let rows = wrapped(font, what, room)
+  let at = find_place(ui, 0.0, number(length(rows)) * line_high(font), ui.gap)
+  write_rows(ui, font, what, rows, at, color)
+
+fn do_reader_of(ui: Ui, font: Shapes, what: text, language: text, left: number, top: number, w: number, h: number)
+  # Only what copies and moves gets through.
+  let typed = ui.typed
+  let key = ui.key
+  let ok = ui.ok
+  ui.typed = ""
+  ui.ok = false
+  if ui.ctrl and (key == "Z" or key == "Y")
+    ui.key = ""
+  else if ui.ctrl and key == "X"
+    ui.key = "C"
+  ui.fixed = true
+  text_area(ui, font, what, language, left, top, w, h)
+  ui.fixed = false
+  if ui.tells
+    say_kind(ui, a_reader)
+  ui.typed = typed
+  ui.key = key
+  ui.ok = ok
+
+fn do_divider(ui: Ui, size: number, low: number, high: number) -> number
+  if length(ui.levels) == 0
+    stop("noice.divider needs noice.start_layout before it")
+  let level = ui.levels[length(ui.levels) - 1]
+  let sideways = level.row
+  let after = level.next > 0 and level.next <= length(level.parts) and level.parts[level.next - 1] <= 0.0
+  return move_divider(ui, find_place(ui, 6.0, 6.0, ui.gap), sideways, after, size, low, high)
+
+# A line at a place of its own. `sideways` is one that moves left and right, and `after` says that `size` is of what comes after it.
+fn move_divider(ui: Ui, at: [number], sideways: bool, after: bool, size: number, low: number, high: number) -> number
+  let me = put_widget(ui, a_divider, "", at[0], at[1], at[2], at[3])
+  let mouse = ui.mouse_y
+  if sideways
+    mouse = ui.mouse_x
+  if ui.click and ui.over == me
+    ui.held = me
+    ui.grip = mouse - size
+    if after
+      ui.grip = mouse + size
+  let out = size
+  if ui.held == me
+    out = mouse - ui.grip
+    if after
+      out = ui.grip - mouse
+  if ui.focus == me
+    let way = 0.0
+    if sideways and ui.left != ui.right
+      way = pick(ui.right, 10.0, -10.0)
+    if not sideways and ui.step != 0
+      way = number(ui.step) * 10.0
+      ui.step = 0
+    if after
+      way = -way
+    out += way
+  out = floor(clamp(out, low, high))
+  let color = ui.edge
+  if ui.held == me or ui.over == me
+    color = ui.quiet
+    ui.pointer = Pointer.high
+    if sideways
+      ui.pointer = Pointer.wide
+  if ui.focus == me
+    color = ui.quiet
+  if ui.tells
+    say_value(ui, text(out))
+  if sideways
+    box(ui, at[0] + 2.0, at[1], 2.0, at[3], color)
+  else
+    box(ui, at[0], at[1] + 2.0, at[2], 2.0, color)
+  return out
+
+fn do_start_group(ui: Ui, name: text, parts: [number])
+  if length(ui.levels) == 0
+    stop("noice.start_group needs noice.start_layout before it")
+  let head = pick(name != "", 10.0 + line_high(font_of(ui)), 10.0)
+  let colors = length(ui.colors)
+  let runs = length(ui.runs) // 8
+  let place = place_for_level(ui, head + 10.0)
+  let font = font_of(ui)
+  if name != ""
+    put_text(ui, font, start_of(font, name, place[2] - 20.0), place[0] + 10.0, place[1] + 6.0, 1.0, ui.quiet)
+  let high = 0.0
+  if place[3] > 0.0
+    high = max(place[3] - head - 10.0, 1.0)
+  open_level(ui, false, [place[0] + 10.0, place[1] + head, place[2] - 20.0, high], parts)
+  opened(ui)
+  ui.levels[length(ui.levels) - 1].head = head
+  ui.levels[length(ui.levels) - 1].drawn_colors = colors
+  ui.levels[length(ui.levels) - 1].drawn_runs = runs
+
+# How far down a line of text begins, to be on one line with the text of a button or a text box beside it. Next to something
+# high, it stays at the top.
+fn down_in(high: number, line: number) -> number
+  if high > line * 2.5
+    return 0.0
+  return max(floor((high - line) / 2.0), 0.0)
+
+# A line of text in its place in a layout. When the row grows with what is in it, nobody knows yet how high it gets, so the
+# line comes at the end of the row then.
+fn put_line(ui: Ui, what: text, left: number, at: [number], size: number, color: int)
+  let level = ui.levels[length(ui.levels) - 1]
+  if not level.row or level.line_h > 0.0
+    put_text(ui, font_of(ui), what, left, at[1] + 1.0 + down_in(at[3], line_high(font_of(ui)) * size), size, color)
+    return
+  let told = -1
+  if ui.tells
+    # Before the widget that it may be the name of.
+    told = length(ui.said)
+    note_missing(ui, font_of(ui), what)
+    say_text(ui, what, seen_left(ui, left, width_of(font_of(ui), what) * size), at[1] + 1.0, width_of(font_of(ui), what) * size, line_high(font_of(ui)) * size)
+    if length(ui.said) == told
+      told = -1
+  push(level.late, Late(what=copy(what), left=left, top=at[1], size=size, color=color, told=told))
+
+fn write_rows(ui: Ui, font: Shapes, what: text, rows: [text], at: [number], color: int)
+  if length(rows) == 1
+    let left = at[0]
+    if font.smooth and ui.mirror <= 0.0 and goes_back(what, 0)
+      left += max(at[2] - width_of(font, rows[0]), 0.0)
+    put_line(ui, rows[0], left, at, 1.0, color)
+    return
+  let most = max(int((at[3] + 2.0) / line_high(font)), 1)
+  write_wrapped(ui, font, what, rows, most, at[0], at[1] + 1.0, at[2], color)
+
+fn do_edit(ui: Ui, value: text, hint: text) -> text
+  let font = font_of(ui)
+  let at = place_for_text(ui)
+  let out = pixel_edit(ui, font, value, at[0], at[1], at[2])
+  draw_hint(ui, out, hint, at)
+  return out
+
+# Whether an input method works on a word in the last widget. Its text doesn't have that word yet.
+fn is_composing(ui: Ui) -> bool
+  return ui.composing != "" and ui.focus == ui.count - 1
+
+# What an empty text box says about itself.
+fn draw_hint(ui: Ui, out: text, hint: text, at: [number])
+  let font = font_of(ui)
+  name_last(ui, an_edit, hint)
+  if out == "" and not is_composing(ui)
+    let there = start_of(font, hint, at[2] - 24.0)
+    put_text(ui, font, there, at[0] + 12.0 + box_aside(ui, font, hint, width_of(font, there), at[2] - 24.0), at[1] + 6.0, 1.0, ui.quiet)

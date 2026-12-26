@@ -1,0 +1,261 @@
+# Circles and round boxes from pieces of the picture that holds the letters. As triangles, a circle with a radius of 10 has 228
+# corners, and as pieces it has 16. They also go to the card together with the letters and boxes around them.
+use font
+use layout
+use letters
+use noice
+use shapes
+use signs
+
+# The radius of the smallest and the largest one, in dots of the screen. Large ones would fill the picture, and there are few.
+const smallest_round = 0.05
+const largest_round = 48.0
+
+# In dots of the picture. The place of a round box on the largest picture is known to 1/32 of a dot.
+# With 1/16, shapes at places such as 0.11 came just between two dots again.
+const inwards = 0.03125
+
+# A program that moves the radius and the line all the time. The rest is drawn as triangles.
+const most_rounds = 300
+
+# A box with round corners, or only its line when `thick` is above 0. The outer edge of the line is at the same place then. A
+# circle is a box without straight sides. False when it has to be drawn as triangles.
+fn is_round_drawn(ui: Ui, left: number, top: number, w: number, h: number, radius: number, thick: number, color: int) -> bool
+  if ui.marks
+    return false
+  if ui.by_corners
+    return false
+  if ui.font
+    # Without the call, because there can be thousands of shapes.
+    if ui.font.smooth
+      return are_pieces_drawn(ui, ui.font.smooth, left, top, w, h, radius, thick, color)
+  return are_pieces_drawn(ui, shape_font(ui), left, top, w, h, radius, thick, color)
+
+# The font whose picture holds the round shapes and the rows of lines. Without smooth letters in `ui.font`, they get a picture of
+# their own. Its number is below 0, as for pixel letters, so every window that draws the `Ui` makes one from `ui.sheets`.
+fn shape_font(ui: Ui) -> Font
+  if ui.font
+    if ui.font.smooth
+      return ui.font.smooth
+  if not ui.round_font
+    # Not smaller, because `line_head` has no room for more than 128 there.
+    ui.round_font = Font(apart=true, side=512)
+  return must_have(ui.round_font)
+
+fn must_have(font: Font) -> Font
+  return font
+
+# Puts something new into the picture of a font. Nothing in it ever changes its place, so what a window drew before stays right. Each
+# window takes what is new since its last frame, see `make_sheets`.
+fn into_font(ui: Ui, font: Font, take dots: Dots)
+  if not font.apart
+    push(ui.fresh, dots)
+    return
+  if dots.x == 0 and dots.y == 0
+    # The first dot of a new picture, which gets a new number. Those of pixel letters are far smaller.
+    let room = Sheet(frame=ui.frame, w=font.side, h=font.side, before=-font.texture, dots=bytes(font.side * font.side * 4))
+    for i in 0..font.side * font.side
+      put_int32(room.dots, i * 4, 16777215)
+    let number_of = 4503599627370496 + clock()
+    font.texture = -number_of
+    ui.sheets[number_of] = room
+  let to = ui.sheets[-font.texture]
+  for y in 0..dots.h
+    for x in 0..dots.w
+      put_int32(to.dots, ((dots.y + y) * to.w + dots.x + x) * 4, get_int32(dots.dots, (y * dots.w + x) * 4))
+  push(to.parts, [dots.x, dots.y, dots.w, dots.h])
+
+fn are_pieces_drawn(ui: Ui, font: Font, left: number, top: number, w: number, h: number, radius: number, thick: number, color: int) -> bool
+  let scale = 1.0 / one_dot(ui)
+  let r = radius * scale
+  if r < smallest_round or r > largest_round or w < radius * 2.0 - 0.001 or h < radius * 2.0 - 0.001
+    return false
+  let paint = color
+  let t = thick * scale
+  if thick > 0.0 and t < 1.0
+    # What is thinner than a dot gets paler instead.
+    paint = faded(color, t)
+    t = 1.0
+  if t > r
+    return false
+  let half = 0.5 / scale
+  let at = length(ui.clip) - 4
+  if at >= 0 and (left + w + half <= ui.clip[at] or left - half >= ui.clip[at + 2] or top + h + half <= ui.clip[at + 1] or top - half >= ui.clip[at + 3])
+    return true
+  # Most have the same corners as the one before.
+  if r != ui.round_r or t != ui.round_t or font.texture != ui.round_picture
+    if not is_round_known(ui, font, r, t)
+      return false
+  let edge_u = ui.round_u
+  let edge_v = ui.round_v
+  let deep = ui.round_deep
+  let from = length(ui.runs)
+  let right = left + w
+  let bottom = top + h
+  # Only a quarter that is empty at its end can be the middle of a frame.
+  let ends_empty = thick <= 0.0 or r - t >= 1.0
+  if ui.whole_rounds and r >= 0.5 and ends_empty and (at < 0 or left - half >= ui.clip[at] and right + half <= ui.clip[at + 2] and top - half >= ui.clip[at + 1] and bottom + half <= ui.clip[at + 3])
+    # The shader finds the pieces. It takes the middle from the quarter too, which isn't full there in one smaller than a dot.
+    let begin = left - half
+    if ui.mirror > 0.0
+      begin = ui.mirror - right - half
+    if ui.packs
+      pack_round(ui, font.texture, begin, top - half, begin + w + half * 2.0, bottom + half, edge_u, edge_v, deep, radius + half, paint)
+      return true
+    add_letter(ui, begin, top - half, begin + w + half * 2.0, bottom + half, edge_u, edge_v, deep, -radius - half)
+    ui.wholes += 1
+    note_letters(ui, from, font.texture, paint)
+    return true
+  add_pieces(ui, left, top, right, bottom, radius, half, edge_u, edge_v, deep, thick > 0.0, scale)
+  if ui.mirror > 0.0
+    if length(ui.clip) > 0
+      cut_letters(ui, from)
+    mirror_runs(ui, from)
+    note_letters(ui, from, font.texture, paint)
+    return true
+  end_letters(ui, from, font.texture, paint)
+  return true
+
+# Finds the quarter for this radius and line in dots of the screen, and notes where it is on the picture.
+fn is_round_known(ui: Ui, font: Font, r: number, t: number) -> bool
+  let key = round_key(ui, font, r, t)
+  if key < 0
+    return false
+  let piece = font.rounds[key]
+  let part = 1.0 / number(font.side)
+  # A little towards the middle from every side. A dot of the screen can lie just between two dots of the picture, and without this,
+  # one card takes the outer one and another card the inner one, or the same card one on each side.
+  ui.round_u = (number(piece.x) + 0.5 + inwards) * part
+  ui.round_v = (number(piece.y) + 0.5 + inwards) * part
+  ui.round_deep = (piece.much + 0.5) * number(piece.finer) * part
+  ui.round_r = r
+  ui.round_t = t
+  ui.round_picture = font.texture
+  return true
+
+# Up to nine pieces: the corners, the sides and the middle. `half` is half a dot, and `deep` how far the quarter reaches from its
+# edge on the picture. A line has no middle.
+fn add_pieces(ui: Ui, left: number, top: number, right: number, bottom: number, radius: number, half: number, edge_u: number, edge_v: number, deep: number, is_line: bool, scale: number)
+  let x = left + radius
+  let y = top + radius
+  let x_end = max(right - radius, x)
+  let y_end = max(bottom - radius, y)
+  add_letter(ui, left - half, top - half, x, y, edge_u, edge_v, edge_u + deep, edge_v + deep)
+  add_letter(ui, x_end, top - half, right + half, y, edge_u + deep, edge_v, edge_u, edge_v + deep)
+  add_letter(ui, left - half, y_end, x, bottom + half, edge_u, edge_v + deep, edge_u + deep, edge_v)
+  add_letter(ui, x_end, y_end, right + half, bottom + half, edge_u + deep, edge_v + deep, edge_u, edge_v)
+  let u = edge_u + deep
+  let v = edge_v + deep
+  if not is_line and on_dots(left * scale) and on_dots(top * scale) and on_dots(right * scale) and on_dots(bottom * scale)
+    # Sharp sides need no soft edge, and the first dot of the picture is white.
+    if x_end > x
+      add_letter(ui, x, top, x_end, y, 0.0, 0.0, 0.0, 0.0)
+      add_letter(ui, x, y_end, x_end, bottom, 0.0, 0.0, 0.0, 0.0)
+    if y_end > y
+      add_letter(ui, left, y, right, y_end, 0.0, 0.0, 0.0, 0.0)
+  else
+    if x_end > x
+      add_letter(ui, x, top - half, x_end, y, u, edge_v, u, v)
+      add_letter(ui, x, y_end, x_end, bottom + half, u, v, u, edge_v)
+    if y_end > y
+      add_letter(ui, left - half, y, x, y_end, edge_u, v, u, v)
+      add_letter(ui, x_end, y, right + half, y_end, u, v, edge_u, v)
+    if not is_line and x_end > x and y_end > y
+      add_letter(ui, x, y, x_end, y_end, 0.0, 0.0, 0.0, 0.0)
+
+# Only the shader in records.hlsl draws a round box from one entry of `ui.runs`, which has the size of a corner below 0 as its last
+# number. For everything else, those entries go to the end of the list as pieces. A line gets a middle here too, where its
+# quarter has faded out.
+fn cut_wholes(ui: Ui)
+  if ui.wholes == 0
+    return
+  ui.wholes = 0
+  for i in 0..length(ui.colors)
+    if ui.colors[i] != lettered
+      continue
+    let first = int(ui.boxes[i * 4])
+    let end = first + int(ui.boxes[i * 4 + 1])
+    let any = false
+    for n in first..end
+      if ui.runs[n * 8 + 7] < 0.0
+        any = true
+        break
+    if not any
+      continue
+    let from = length(ui.runs) // 8
+    for n in first..end
+      let k = n * 8
+      let corner = -ui.runs[k + 7]
+      if corner <= 0.0
+        add_letter(ui, ui.runs[k], ui.runs[k + 1], ui.runs[k + 2], ui.runs[k + 3], ui.runs[k + 4], ui.runs[k + 5], ui.runs[k + 6], ui.runs[k + 7])
+      else
+        add_whole(ui, copy(slice(ui.runs, k, k + 7)), corner)
+    ui.boxes[i * 4] = number(from)
+    ui.boxes[i * 4 + 1] = number(length(ui.runs) // 8 - from)
+
+fn add_whole(ui: Ui, run: [number], corner: number)
+  let x = run[0] + corner
+  let y = run[1] + corner
+  let x_end = max(run[2] - corner, x)
+  let y_end = max(run[3] - corner, y)
+  let u = run[4] + run[6]
+  let v = run[5] + run[6]
+  for row in 0..3
+    for column in 0..3
+      let a = [run[0], x, x_end, run[2]]
+      let b = [run[1], y, y_end, run[3]]
+      if a[column + 1] > a[column] and b[row + 1] > b[row]
+        let us = [run[4], u, u, run[4]]
+        let vs = [run[5], v, v, run[5]]
+        add_letter(ui, a[column], b[row], a[column + 1], b[row + 1], us[column], vs[row], us[column + 1], vs[row + 1])
+
+fn mirror_runs(ui: Ui, from: int)
+  for i in from // 8..length(ui.runs) // 8
+    let n = i * 8
+    let left = ui.runs[n]
+    ui.runs[n] = ui.mirror - ui.runs[n + 2]
+    ui.runs[n + 2] = ui.mirror - left
+    let u = ui.runs[n + 4]
+    ui.runs[n + 4] = ui.runs[n + 6]
+    ui.runs[n + 6] = u
+
+fn on_dots(at: number) -> bool
+  return abs(at - round(at)) < 0.01
+
+# A quarter of a circle, from its outer edge to its middle, with several dots for each dot of the screen. The first ones are half
+# a dot outside, where it has faded out. A dot of the screen takes the nearest, so a circle can also stand between two dots.
+# `much` is the radius that it was made for.
+record Quarter x=0 y=0 finer=0 much=0.0
+
+# Its number in `font.rounds`, or -1 when there is no room for it.
+fn round_key(ui: Ui, font: Font, r: number, thick: number) -> int
+  renew_font(ui, font)
+  let finer = 4
+  let steps = 4.0
+  if r > 16.0
+    finer = 3
+    steps = 2.0
+  # The rest of the difference comes from drawing it a little larger or smaller.
+  let much = max(round(r * steps), 1.0) / steps
+  let line = round(thick * 4.0) / 4.0
+  let key = int(much * 4.0) * 4096 + int(line * 4.0)
+  if contains(font.rounds, key)
+    return key
+  if length(font.rounds) >= most_rounds
+    return -1
+  let n = int((much + 0.5) * number(finer)) + 2
+  let place = Sign()
+  if not has_room(ui, font, place, n, n)
+    return -1
+  let dots = bytes(n * n * 4)
+  for y in 0..n
+    let down = much + 0.5 - number(y) / number(finer)
+    for x in 0..n
+      let far = hypot(much + 0.5 - number(x) / number(finer), down)
+      let alpha = clamp(much + 0.5 - far, 0.0, 1.0)
+      if thick > 0.0
+        alpha = min(alpha, clamp(far - much + line + 0.5, 0.0, 1.0))
+      put_int32(dots, (y * n + x) * 4, 16777215 + int(alpha * 255.0 + 0.5) * 16777216)
+  into_font(ui, font, Dots(texture=font.texture, x=place.x, y=place.y, w=n, h=n, dots=dots))
+  font.rounds[key] = Quarter(x=place.x, y=place.y, finer=finer, much=much)
+  return key

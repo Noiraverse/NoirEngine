@@ -1,0 +1,665 @@
+# Reads .webp pictures: the ones without loss are here, the others in vp8.na. Those that move go the same way as .gif files.
+# shortcut: how the camera was held isn't read, so such a photo isn't turned.
+use noice
+use files
+use vp8
+use gif
+use reset
+
+# Reads bits, the lowest first. `held` has `bits` of them. Beyond the end, they are 0, and `spare` counts those.
+record Bits
+  at=0
+  end=0
+  held=0
+  bits=0
+  spare=0
+
+# A change that was made to the dots to pack them better, which is undone at the end. `kind` is 0 for dots that were predicted
+# from their neighbors, 1 for colors that follow each other, 2 for less green, and 3 for a list of colors. `size` is how often
+# the squares that `data` is about are doubled, and `w` how wide the picture is after undoing.
+record Change
+  kind=0
+  size=0
+  w=0
+  data:bytes
+
+fn is_webp(data: text) -> bool
+  return length(data) >= 12 and starts_with(data, "RIFF") and slice(data, 8, 12) == "WEBP"
+
+# The size, from the first 30 bytes.
+fn webp_size(data: text) -> [int] or mistake
+  if length(data) >= 30
+    let kind = slice(data, 12, 16)
+    if kind == "VP8X"
+      return [low_first(data, 24, 3) + 1, low_first(data, 27, 3) + 1]
+    if kind == "VP8 "
+      return [low_first(data, 26, 2) % 16384, low_first(data, 28, 2) % 16384]
+    if kind == "VP8L"
+      let both = low_first(data, 21, 4)
+      return [both % 16384 + 1, both // 16384 % 16384 + 1]
+  fail "the .webp ends too early"
+
+fn webp_moves(data: text) -> bool
+  return length(data) >= 30 and slice(data, 12, 16) == "VP8X" and data[20] // 2 % 2 == 1
+
+# The next part of the file: its name, where it begins and ends, and where the one after it is. Each one fills an even number.
+fn webp_part_end(data: text, at: int, end: int) -> int
+  return min(at + 8 + low_first(data, at + 4, 4), end)
+
+# The dots of the parts from `from` to `end`, which have to be `w` by `h`.
+fn webp_dots(data: text, from: int, end: int, w: int, h: int, most: int) -> bytes or mistake
+  try check_size(w, h, most)
+  let at = from
+  let alpha = 0
+  let alpha_end = 0
+  while at + 8 <= end
+    let kind = slice(data, at, at + 4)
+    let stop = webp_part_end(data, at, end)
+    if kind == "ALPH"
+      alpha = at + 8
+      alpha_end = stop
+    else if kind == "VP8 "
+      if stop - at < 18 or low_first(data, at + 14, 2) % 16384 != w or low_first(data, at + 16, 2) % 16384 != h
+        fail "the .webp is damaged"
+      let out = try read_vp8(data, at + 8, stop, w, h)
+      if alpha > 0
+        try add_alpha(out, data, alpha, alpha_end, w, h)
+      return out
+    else if kind == "VP8L"
+      if stop - at < 13 or data[at + 8] != 47
+        fail "the .webp is damaged"
+      let size = low_first(data, at + 9, 4)
+      if size % 16384 + 1 != w or size // 16384 % 16384 + 1 != h or size >= 536870912
+        fail "the .webp is damaged"
+      let out = try read_lossless(data, at + 13, stop, w, h)
+      swap_colors(out)
+      return out
+    at = stop + (stop - at) % 2
+  fail "the .webp has no picture in it"
+
+# From blue first to red first.
+fn swap_colors(dots: bytes)
+  for i in 0..length(dots) // 4
+    let c = get_int32(dots, i * 4)
+    put_int32(dots, i * 4, bit_and(c, 4278255360) + bit_and(c, 255) * 65536 + bit_and(shift_right(c, 16), 255))
+
+# How solid each dot is, plain or packed like a picture without loss, where it is the green. The rows can be differences to the
+# dot on the left, to the one above, or to both.
+fn add_alpha(dots: bytes, data: text, from: int, end: int, w: int, h: int) or mistake
+  if from >= end or data[from] % 4 > 1 or data[from] // 16 % 4 > 1 or data[from] >= 64
+    fail "the .webp is damaged"
+  let how = data[from] // 4 % 4
+  let packed = data[from] % 4 == 1
+  let found = bytes(0)
+  if packed
+    found = try read_lossless(data, from + 1, end, w, h)
+  else if end - from - 1 < w * h
+    fail "the .webp ends too early"
+  for y in 0..h
+    for x in 0..w
+      let i = y * w + x
+      let value = 0
+      if packed
+        value = get_byte(found, i * 4 + 1)
+      else
+        value = data[from + 1 + i]
+      if how > 0 and i > 0
+        let near = 0
+        if y == 0 or (how == 1 and x > 0)
+          near = get_byte(dots, i * 4 - 1)
+        else if how < 3 or x == 0
+          near = get_byte(dots, (i - w) * 4 + 3)
+        else
+          near = to_byte(get_byte(dots, i * 4 - 1) + get_byte(dots, (i - w) * 4 + 3) - get_byte(dots, (i - w) * 4 - 1))
+        value = (value + near) % 256
+      put_byte(dots, i * 4 + 3, value)
+
+fn some_low_bits(b: Bits, s: text, count: int) -> int
+  if b.bits < count
+    more_low_bits(b, s)
+  let out = bit_and(b.held, shift_left(1, count) - 1)
+  b.held = shift_right(b.held, count)
+  b.bits -= count
+  return out
+
+fn more_low_bits(b: Bits, s: text)
+  let at = b.at
+  let held = b.held
+  let bits = b.bits
+  while bits <= 48 and at < b.end
+    held += shift_left(s[at], bits)
+    bits += 8
+    at += 1
+  if at == b.end and bits <= 48
+    bits += 40
+    b.spare += 40
+  b.at = at
+  b.held = held
+  b.bits = bits
+
+fn went_over(b: Bits) -> bool
+  return b.bits < b.spare
+
+# The dots with blue first. `w` and `h` come from somewhere else, as a picture of how solid the dots are doesn't say them.
+fn read_lossless(s: text, from: int, end: int, w: int, h: int) -> bytes or mistake
+  let b = Bits(at=from, end=end)
+  let changes: [Change] = []
+  let seen = [false, false, false, false]
+  let wide = w
+  while some_low_bits(b, s, 1) == 1
+    let change = Change(kind=some_low_bits(b, s, 2), w=wide)
+    if seen[change.kind]
+      fail "the .webp is damaged"
+    seen[change.kind] = true
+    if change.kind < 2
+      change.size = some_low_bits(b, s, 3) + 2
+      change.data = try packed_dots(b, s, squares(wide, change.size), squares(h, change.size), false)
+    else if change.kind == 3
+      let count = some_low_bits(b, s, 8) + 1
+      if count <= 2
+        change.size = 3
+      else if count <= 4
+        change.size = 2
+      else if count <= 16
+        change.size = 1
+      change.data = whole_list(try packed_dots(b, s, count, 1, false), shift_left(1, shift_right(8, change.size)))
+      wide = squares(wide, change.size)
+    push(changes, change)
+  let out = try packed_dots(b, s, wide, h, true)
+  for i in 0..length(changes)
+    let change = changes[length(changes) - 1 - i]
+    if change.kind == 0
+      undo_predicted(out, change.data, change.size, change.w, h)
+    else if change.kind == 1
+      undo_colors(out, change.data, change.size, change.w, h)
+    else if change.kind == 2
+      undo_green(out)
+    else
+      out = from_list(out, change.data, change.size, change.w, h)
+  return out
+
+fn squares(w: int, size: int) -> int
+  return shift_right(w + shift_left(1, size) - 1, size)
+
+# Each byte of the sum on its own.
+fn add_dots(a: int, b: int) -> int
+  return bit_and(bit_and(a, 4278255360) + bit_and(b, 4278255360), 4278255360) + bit_and(bit_and(a, 16711935) + bit_and(b, 16711935), 16711935)
+
+# A list of colors, which each say what is different from the one before. The rest is empty.
+fn whole_list(found: bytes, count: int) -> bytes
+  let out = bytes(count * 4)
+  let last = 0
+  for i in 0..min(length(found) // 4, count)
+    last = add_dots(last, get_int32(found, i * 4))
+    put_int32(out, i * 4, last)
+  return out
+
+# Several dots can share the green of one.
+fn from_list(dots: bytes, list: bytes, size: int, w: int, h: int) -> bytes
+  let out = bytes(w * h * 4)
+  let wide = squares(w, size)
+  let each = shift_right(8, size)
+  let mask = shift_left(1, each) - 1
+  let inside = shift_left(1, size) - 1
+  for y in 0..h
+    for x in 0..w
+      let green = get_byte(dots, (y * wide + shift_right(x, size)) * 4 + 1)
+      put_int32(out, (y * w + x) * 4, get_int32(list, bit_and(shift_right(green, bit_and(x, inside) * each), mask) * 4))
+  return out
+
+fn undo_green(dots: bytes)
+  for i in 0..length(dots) // 4
+    let c = get_int32(dots, i * 4)
+    let green = bit_and(shift_right(c, 8), 255)
+    put_int32(dots, i * 4, bit_and(c, 4278255360) + bit_and(bit_and(c, 16711935) + green * 65537, 16711935))
+
+fn with_sign(v: int) -> int
+  if v >= 128
+    return v - 256
+  return v
+
+fn undo_colors(dots: bytes, data: bytes, size: int, w: int, h: int)
+  let across = squares(w, size)
+  for y in 0..h
+    for square in 0..across
+      let rule = (shift_right(y, size) * across + square) * 4
+      let green_red = with_sign(get_byte(data, rule))
+      let green_blue = with_sign(get_byte(data, rule + 1))
+      let red_blue = with_sign(get_byte(data, rule + 2))
+      let from = shift_left(square, size)
+      for x in from..min(from + shift_left(1, size), w)
+        let at = (y * w + x) * 4
+        let green = with_sign(get_byte(dots, at + 1))
+        let red = bit_and(get_byte(dots, at + 2) + shift_right(green_red * green, 5), 255)
+        put_byte(dots, at + 2, red)
+        put_byte(dots, at, bit_and(get_byte(dots, at) + shift_right(green_blue * green, 5) + shift_right(red_blue * with_sign(red), 5), 255))
+
+fn undo_predicted(dots: bytes, data: bytes, size: int, w: int, h: int)
+  let across = squares(w, size)
+  let last = 4278190080
+  for x in 0..w
+    last = add_dots(get_int32(dots, x * 4), last)
+    put_int32(dots, x * 4, last)
+  for y in 1..h
+    let row = y * w * 4
+    put_int32(dots, row, add_dots(get_int32(dots, row), get_int32(dots, row - w * 4)))
+    for square in 0..across
+      let from = max(shift_left(square, size), 1)
+      let to = min(shift_left(square + 1, size), w)
+      let way = get_byte(data, (shift_right(y, size) * across + square) * 4 + 1) % 16
+      predicted_row(dots, way, row + from * 4, row + to * 4, w * 4)
+
+# The average of two dots, byte by byte.
+fn middle(a: int, b: int) -> int
+  return bit_and(a, b) + shift_right(bit_and(bit_xor(a, b), 4278124286), 1)
+
+fn dot_bits(dots: bytes, at: int) -> int
+  return bit_and(get_int32(dots, at), 4294967295)
+
+# Dots from `from` to `to`, where the ones above are `row` before them.
+fn predicted_row(dots: bytes, way: int, from: int, to: int, row: int)
+  let left = dot_bits(dots, from - 4)
+  let corner = dot_bits(dots, from - row - 4)
+  for i in 0..(to - from) // 4
+    let at = from + i * 4
+    let up = dot_bits(dots, at - row)
+    let guess = 4278190080
+    if way == 1
+      guess = left
+    else if way == 2
+      guess = up
+    else if way == 3
+      guess = get_int32(dots, at - row + 4)
+    else if way == 4
+      guess = corner
+    else if way == 5
+      guess = middle(middle(left, dot_bits(dots, at - row + 4)), up)
+    else if way == 6
+      guess = middle(left, corner)
+    else if way == 7
+      guess = middle(left, up)
+    else if way == 8
+      guess = middle(corner, up)
+    else if way == 9
+      guess = middle(up, dot_bits(dots, at - row + 4))
+    else if way == 10
+      guess = middle(middle(left, corner), middle(up, dot_bits(dots, at - row + 4)))
+    else if way == 11
+      guess = nearer_dot(left, up, corner)
+    else if way == 12
+      guess = slope(left, up, corner)
+    else if way == 13
+      guess = half_slope(middle(left, up), corner)
+    left = add_dots(get_int32(dots, at), guess)
+    put_int32(dots, at, left)
+    corner = up
+
+fn nearer_dot(left: int, up: int, corner: int) -> int
+  let sum = 0
+  for i in 0..4
+    let c = bit_and(shift_right(corner, i * 8), 255)
+    sum += far_apart(bit_and(shift_right(left, i * 8), 255), c) - far_apart(bit_and(shift_right(up, i * 8), 255), c)
+  if sum <= 0
+    return up
+  return left
+
+fn slope(left: int, up: int, corner: int) -> int
+  let out = 0
+  for i in 0..4
+    let k = i * 8
+    out += shift_left(to_byte(bit_and(shift_right(left, k), 255) + bit_and(shift_right(up, k), 255) - bit_and(shift_right(corner, k), 255)), k)
+  return out
+
+fn half_slope(both: int, corner: int) -> int
+  let out = 0
+  for i in 0..4
+    let a = bit_and(shift_right(both, i * 8), 255)
+    let more = a - bit_and(shift_right(corner, i * 8), 255)
+    # Rounded toward 0.
+    if more < 0
+      more += 1
+    out += shift_left(to_byte(a + shift_right(more, 1)), i * 8)
+  return out
+
+# Codes have up to 15 bits. A tree of them is a place in `codes` and how many to look at, less one: the next bits up to 8 lead to
+# the length of the code and 64 times what it stands for. A longer code leads on to a place from there instead, where its length
+# is the 8 and what more to look at.
+fn add_tree(codes: [int], trees: [int], sizes: [int], count: int) or mistake
+  let many = filled(16, 0)
+  for i in 0..count
+    many[sizes[i]] += 1
+  let total = count - many[0]
+  if total == 0
+    fail "the .webp is damaged"
+  let places = filled(17, 0)
+  let longest = 0
+  for i in 1..16
+    places[i + 1] = places[i] + many[i]
+    if many[i] > 0
+      longest = i
+  let sorted = filled(total, 0)
+  for i in 0..count
+    if sizes[i] > 0
+      sorted[places[sizes[i]]] = i
+      places[sizes[i]] += 1
+  let base = length(codes)
+  push(trees, base)
+  if total == 1
+    push(trees, 0)
+    push(codes, sorted[0] * 64)
+    return
+  let root = min(longest, 8)
+  let wide = shift_left(1, root)
+  push(trees, wide - 1)
+  for i in 0..wide
+    push(codes, 0)
+  let key = 0
+  let n = 0
+  let open = 1
+  let low = -1
+  let table = base
+  for size in 1..longest + 1
+    open = open * 2 - many[size]
+    if open < 0
+      fail "the .webp is damaged"
+    for i in 0..many[size]
+      if size <= root
+        put_symbol(codes, base + key, wide - key, shift_left(1, size), sorted[n] * 64 + size)
+      else
+        if key % 256 != low
+          low = key % 256
+          let more = table_bits(many, size, i)
+          table = length(codes)
+          wide = shift_left(1, more)
+          for k in 0..wide
+            push(codes, 0)
+          codes[base + low] = (table - base) * 64 + more + 8
+        put_symbol(codes, table + shift_right(key, 8), wide - shift_right(key, 8), shift_left(1, size - 8), sorted[n] * 64 + size - 8)
+      n += 1
+      key = next_key(key, size)
+  if open != 0
+    fail "the .webp is damaged"
+
+fn put_symbol(codes: [int], from: int, room: int, step: int, code: int)
+  let at = from
+  while at < from + room
+    codes[at] = code
+    at += step
+
+# How many bits a table needs for the codes with the same first 8 bits. `gone` of them with this size have a place already.
+fn table_bits(many: [int], from: int, gone: int) -> int
+  let size = from
+  let left = shift_left(1, size - 8) - many[size] + gone
+  while size < 15 and left > 0
+    size += 1
+    left = left * 2 - many[size]
+  return size - 8
+
+# Codes count up from their first bit, which is the lowest one.
+fn next_key(key: int, size: int) -> int
+  let step = shift_left(1, size - 1)
+  while bit_and(key, step) != 0
+    step = shift_right(step, 1)
+  if step == 0
+    return key
+  return bit_and(key, step - 1) + step
+
+fn next_symbol(b: Bits, s: text, codes: [int], at: int, mask: int) -> int
+  if b.bits < 15
+    more_low_bits(b, s)
+  let held = b.held
+  let code = codes[at + bit_and(held, mask)]
+  let size = bit_and(code, 63)
+  if size > 8
+    held = shift_right(held, 8)
+    b.bits -= 8
+    code = codes[at + shift_right(code, 6) + bit_and(held, shift_left(1, size - 8) - 1)]
+    size = bit_and(code, 63)
+  b.held = shift_right(held, size)
+  b.bits -= size
+  return shift_right(code, 6)
+
+# Reads how long the codes of a tree are, into `sizes`.
+fn read_sizes(b: Bits, s: text, count: int, sizes: [int]) or mistake
+  for i in 0..length(sizes)
+    sizes[i] = 0
+  if some_low_bits(b, s, 1) == 1
+    # One or two codes with a bit each.
+    let two = some_low_bits(b, s, 1) == 1
+    sizes[some_low_bits(b, s, 1 + some_low_bits(b, s, 1) * 7)] = 1
+    if two
+      sizes[some_low_bits(b, s, 8)] = 1
+    return
+  let own = filled(19, 0)
+  let order = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+  for i in 0..some_low_bits(b, s, 4) + 4
+    own[order[i]] = some_low_bits(b, s, 3)
+  let codes: [int] = []
+  let tree: [int] = []
+  try add_tree(codes, tree, own, 19)
+  let most = count
+  if some_low_bits(b, s, 1) == 1
+    let bits = 2 + 2 * some_low_bits(b, s, 3)
+    most = 2 + some_low_bits(b, s, bits)
+    if most > count
+      fail "the .webp is damaged"
+  let n = 0
+  let last = 8
+  while n < count and most > 0
+    most -= 1
+    let size = next_symbol(b, s, codes, tree[0], tree[1])
+    if size < 16
+      sizes[n] = size
+      n += 1
+      if size > 0
+        last = size
+      continue
+    let again = 0
+    let value = 0
+    if size == 16
+      again = 3 + some_low_bits(b, s, 2)
+      value = last
+    else if size == 17
+      again = 3 + some_low_bits(b, s, 3)
+    else
+      again = 11 + some_low_bits(b, s, 7)
+    if n + again > count
+      fail "the .webp is damaged"
+    for i in n..n + again
+      sizes[i] = value
+    n += again
+
+# Dots with blue first, which are codes for colors, for a place in a list of the last colors, or for dots that came before.
+# Only the picture itself can have several groups of trees, in squares.
+fn packed_dots(b: Bits, s: text, w: int, h: int, whole: bool) -> bytes or mistake
+  let kept = 0
+  if some_low_bits(b, s, 1) == 1
+    kept = some_low_bits(b, s, 4)
+    if kept < 1 or kept > 11
+      fail "the .webp is damaged"
+  let size = 0
+  let groups = 1
+  let which: [int] = []
+  let used: {int: bool} = {}
+  if whole and some_low_bits(b, s, 1) == 1
+    size = some_low_bits(b, s, 3) + 2
+    let found = try packed_dots(b, s, squares(w, size), squares(h, size), false)
+    for i in 0..length(found) // 4
+      let group = get_byte(found, i * 4 + 1) + get_byte(found, i * 4 + 2) * 256
+      groups = max(groups, group + 1)
+      used[group] = true
+      push(which, group)
+  else
+    used[0] = true
+  let codes: [int] = []
+  let trees: [int] = []
+  let greens = 280
+  if kept > 0
+    greens += shift_left(1, kept)
+  let sizes = filled(greens, 0)
+  for group in 0..groups
+    let count = greens
+    for i in 0..5
+      if i == 4
+        count = 40
+      try read_sizes(b, s, count, sizes)
+      if contains(used, group)
+        try add_tree(codes, trees, sizes, count)
+      else
+        # Nobody asks for this one.
+        push(trees, 0)
+        push(trees, 0)
+      count = 256
+    if went_over(b)
+      fail "the .webp ends too early"
+  let out = bytes(w * h * 4)
+  try unpack_dots(b, s, out, w, w * h, codes, trees, which, size, kept)
+  return out
+
+fn unpack_dots(b: Bits, s: text, out: bytes, w: int, total: int, codes: [int], trees: [int], which: [int], size: int, kept: int) or mistake
+  let last = filled(shift_left(1, kept), 0)
+  let near = vp8_numbers(split(embed("webp.txt"), "\n")[5])
+  let across = squares(w, size)
+  let inside = shift_left(1, size) - 1
+  let n = 0
+  let x = 0
+  let y = 0
+  let g = 0
+  let fresh = true
+  while n < total
+    if fresh or (size > 0 and bit_and(x, inside) == 0)
+      if size > 0
+        g = which[shift_right(y, size) * across + shift_right(x, size)] * 10
+      fresh = false
+    let green = next_symbol(b, s, codes, trees[g], trees[g + 1])
+    if green < 256 or green >= 280
+      let dot = 0
+      if green < 256
+        let red = next_symbol(b, s, codes, trees[g + 2], trees[g + 3])
+        let blue = next_symbol(b, s, codes, trees[g + 4], trees[g + 5])
+        dot = blue + green * 256 + red * 65536 + next_symbol(b, s, codes, trees[g + 6], trees[g + 7]) * 16777216
+      else
+        dot = last[green - 280]
+      put_int32(out, n * 4, dot)
+      if kept > 0
+        last[color_place(dot, kept)] = dot
+      n += 1
+      x += 1
+      if x == w
+        x = 0
+        y += 1
+        if went_over(b)
+          fail "the .webp ends too early"
+      continue
+    let count = far_number(b, s, green - 256)
+    let back = steps_back(near, far_number(b, s, next_symbol(b, s, codes, trees[g + 8], trees[g + 9])), w)
+    if back > n or count > total - n
+      fail "the .webp is damaged"
+    for i in n..n + count
+      let dot = dot_bits(out, (i - back) * 4)
+      put_int32(out, i * 4, dot)
+      if kept > 0
+        last[color_place(dot, kept)] = dot
+    n += count
+    x += count
+    y += x // w
+    x = x % w
+    fresh = true
+  if went_over(b)
+    fail "the .webp ends too early"
+
+fn color_place(dot: int, kept: int) -> int
+  return shift_right(bit_and(dot * 506832829, 4294967295), 32 - kept)
+
+# How long a piece is that comes again, or how far back it is.
+fn far_number(b: Bits, s: text, code: int) -> int
+  if code < 4
+    return code + 1
+  let more = (code - 2) // 2
+  return shift_left(2 + code % 2, more) + some_low_bits(b, s, more) + 1
+
+# The first 120 numbers stand for the dots around, in the order of how close they are. `near` has 16 times the rows up, and 8
+# less the dots to the left.
+fn steps_back(near: [int], far: int, w: int) -> int
+  if far > 120
+    return far - 120
+  return max(near[far - 1] // 16 * w + 8 - near[far - 1] % 16, 1)
+
+# The start of a picture that moves, in the record that .gif files have.
+fn begin_webp(data: text, most: int) -> Gif or mistake
+  let size = try webp_size(data)
+  let out = Gif(wide=size[0], high=size[1], most=most, plays=0, at=12)
+  try check_size(out.wide, out.high, most)
+  while out.at + 14 <= length(data)
+    let kind = slice(data, out.at, out.at + 4)
+    if kind == "ANMF"
+      break
+    if kind == "ANIM"
+      out.plays = low_first(data, out.at + 12, 2)
+    out.at = after_webp_part(data, out.at, length(data))
+  out.first = out.at
+  out.dots = bytes(out.wide * out.high * 4)
+  out.data = data
+  return out
+
+fn after_webp_part(data: text, at: int, end: int) -> int
+  let stop = webp_part_end(data, at, end)
+  return stop + (stop - at) % 2
+
+# Puts the next frame into the dots. False at the end.
+fn next_webp_frame(g: Gif) -> bool or mistake
+  let data = g.data
+  while g.at + 24 <= length(data)
+    let at = g.at + 8
+    let stop = webp_part_end(data, g.at, length(data))
+    let mine = slice(data, g.at, g.at + 4) == "ANMF"
+    g.at = after_webp_part(data, g.at, length(data))
+    if not mine or stop < at + 16
+      continue
+    clean_gif(g)
+    let left = low_first(data, at, 3) * 2
+    let top = low_first(data, at + 3, 3) * 2
+    let w = low_first(data, at + 6, 3) + 1
+    let h = low_first(data, at + 9, 3) + 1
+    if left + w > g.wide or top + h > g.high
+      fail "the .webp is damaged"
+    let rest = low_first(data, at + 12, 3)
+    if rest <= 10
+      # The same as browsers do.
+      rest = 100
+    g.rest = rest * 1000
+    let flags = data[at + 15]
+    let found = try webp_dots(data, at + 16, stop, w, h, g.most)
+    g.how = flags % 2 * 2
+    g.x = left
+    g.y = top
+    g.w = w
+    g.h = h
+    for y in 0..h
+      lay_row(g.dots, ((top + y) * g.wide + left) * 4, found, y * w * 4, w, flags // 2 % 2 == 1)
+    return true
+  return false
+
+# Puts a row of a frame over what is there, or in its place.
+fn lay_row(dots: bytes, to: int, found: bytes, from: int, w: int, over: bool)
+  for x in 0..w
+    let at = to + x * 4
+    let solid = get_byte(found, from + x * 4 + 3)
+    if over or solid == 255 or get_byte(dots, at + 3) == 0
+      put_int32(dots, at, get_int32(found, from + x * 4))
+    else if solid > 0
+      let under = shift_right(get_byte(dots, at + 3) * (256 - solid), 8)
+      let scale = 16777216 // (solid + under)
+      for i in 0..3
+        put_byte(dots, at + i, shift_right((get_byte(found, from + x * 4 + i) * solid + get_byte(dots, at + i) * under) * scale, 24))
+      put_byte(dots, at + 3, solid + under)
+
+# Whether there is a second frame.
+fn webp_frames(g: Gif) -> bool
+  let at = g.first
+  let frames = 0
+  while at + 24 <= length(g.data) and frames < 2
+    if slice(g.data, at, at + 4) == "ANMF"
+      frames += 1
+    at = after_webp_part(g.data, at, length(g.data))
+  return frames == 2

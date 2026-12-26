@@ -1,0 +1,319 @@
+# Photos as small pictures and whole ones, which load a little in each frame, so that the program goes on meanwhile.
+use direct
+use dots
+use fingers
+use png
+use svg
+use files
+use gpu
+use jpeg
+use noice
+use system
+use reset
+use shrink
+use tools
+use window
+
+# `picture` is 0 until it is loaded, and -1 when the file can't be read. `turn` is the last frame that asked for it, and `since`
+# when it was asked for first. `full_w` by `full_h` is the size of the picture in the file. `whole` is for one of that size.
+record Preview picture=0 w=0 h=0 turn=0 since=0 file="" full_w=0 full_h=0 whole=false
+
+# The one that loads now, by its key. `data` is its file, and `w` by `h` how large it becomes. The rest is how long loading took
+# in this frame, when the person last moved something, and how many dots all pictures have together, without the whole ones.
+# `picture` is on the graphics card already, with its first `row` rows. `latest` has the key of the newest picture of each file.
+record Previews all:{text: Preview} latest:{text: text} picture=0 row=0 swept=-1 loads="" data="" jpeg:Jpeg w=0 h=0 turn=-1 spent=0 moved=0 dots=0
+
+# How many microseconds of a frame loading may take, while the person moves something and while not.
+const short_time = 4000
+const long_time = 10000
+
+# How many dots all of them can have before those that nobody sees any more go. This is 64 MB.
+const most_kept = 16777216
+
+# While a picture gets another size, the one from before is stretched. The new one loads once the size stays for so long.
+const calm_time = 100000
+
+# The size to ask for when all dots are wanted.
+const all_dots = 1048576
+
+fn previews_of(window: Window) -> Previews
+  if window.previews
+    return window.previews
+  window.previews = Previews()
+  return previews_of(window)
+
+fn preview_of(window: Window, ui: Ui, file: text, w: int, h: int) -> Preview
+  let all = previews_of(window)
+  if all.dots > most_kept
+    drop_unseen(window, all)
+  drop_whole(window, all)
+  let key = f"{w} {h} {file}"
+  if not contains(all.all, key)
+    all.all[key] = Preview(file=file, since=clock(), whole=w == all_dots)
+  let one = all.all[key]
+  one.turn = window.turn
+  if one.picture != 0
+    return one
+  let now = clock()
+  if all.turn != window.turn
+    all.turn = window.turn
+    all.spent = 0
+    if ui.wheel != 0.0 or ui.wheel_x != 0.0 or ui.down or ui.key != ""
+      all.moved = now
+  if not one.whole and now - one.since < calm_time and contains(all.latest, file)
+    if window.soon == 0 or window.soon > 20
+      window.soon = 20
+    return one
+  # The next frame goes on with it.
+  window.soon = 1
+  let time = long_time
+  if now - all.moved < 300000
+    time = short_time
+  if all.spent >= time
+    return one
+  if all.loads != key
+    if all.loads != "" and contains(all.all, all.loads) and all.all[all.loads].turn >= window.turn - 1
+      # First the one that began. When it's this file in another size, that one is shown until this size stays.
+      let begun = all.all[all.loads]
+      if begun.file == file and not begun.whole and not one.whole
+        begun.turn = window.turn
+        load_more(window, all, begun, file, now + time - all.spent)
+        all.spent += clock() - now
+      return one
+    begin_preview(window, all, one, key, file, w, h)
+  if all.loads == key
+    load_more(window, all, one, file, now + time - all.spent)
+  all.spent += clock() - now
+  return one
+
+# A picture from a file, for widgets that have no window at hand. Where the number of a picture stands, there is one from
+# `wished_from` down until `grant_wishes` knows the right one.
+record Wish file="" w=0.0 h=0.0
+
+const wished_from = -1000000000000
+
+fn wish_picture(ui: Ui, file: text, left: number, top: number, w: number, h: number)
+  push(ui.wished, Wish(file=file, w=w, h=h))
+  do_picture(ui, wished_from + 1 - length(ui.wished), left, top, w, h)
+
+# Right before drawing: puts the pictures in their places, as far as they are loaded.
+fn grant_wishes(window: Window, ui: Ui)
+  tell_fingers(window, ui)
+  if length(ui.wished) == 0
+    return
+  let late: {int: bool} = {}
+  let scale = 1.0
+  if not window.lost and window.handle != 0
+    scale = scale_of(window)
+  for i in 0..length(ui.pictures)
+    # The numbers of pixel letters can be further below.
+    if ui.pictures[i] > wished_from or ui.pictures[i] <= wished_from - length(ui.wished)
+      continue
+    let at = wished_from - ui.pictures[i]
+    let there = 0
+    if at < length(ui.wished) and not window.lost and window.handle != 0
+      let one = ui.wished[at]
+      there = preview_to_show(window, ui, one.file, max(int(one.w * scale + 0.5), 1), max(int(one.h * scale + 0.5), 1)).picture
+    ui.pictures[i] = max(there, 0)
+    if there <= 0
+      late[i] = true
+  if length(late) == 0
+    return
+  # Nothing is drawn in the place of the others.
+  for i, color in ui.colors
+    if color >= pictured and contains(late, color - pictured) or color == drawn and ui.boxes[i * 4 + 2] >= 0.0 and contains(late, int(ui.boxes[i * 4 + 2]))
+      ui.colors[i] = 0
+      for k in 0..4
+        ui.boxes[i * 4 + k] = 0.0
+
+fn begin_preview(window: Window, all: Previews, one: Preview, key: text, file: text, w: int, h: int)
+  all.loads = ""
+  drop_begun(window, all)
+  let size = size_of_picture(file) else [0, 0]
+  if size[0] < 1 or size[1] < 1
+    one.picture = -1
+    if not one.whole and not contains(all.latest, file)
+      all.latest[file] = copy(key)
+    return
+  one.full_w = size[0]
+  one.full_h = size[1]
+  # As large as fits, but not larger than it is.
+  let less = min(1.0, min(number(w) / number(size[0]), number(h) / number(size[1])))
+  all.w = max(int(number(size[0]) * less + 0.5), 1)
+  all.h = max(int(number(size[1]) * less + 0.5), 1)
+  all.data = read_file(file) else ""
+  all.jpeg = begin_jpeg(window.most_dots, all.w, all.h)
+  all.loads = copy(key)
+
+fn load_more(window: Window, all: Previews, one: Preview, file: text, until: int)
+  let image = Image()
+  if is_jpeg(all.data)
+    let jpeg = all.jpeg
+    if jpeg
+      let fine = true
+      go_on(jpeg, all.data, until) else problem
+        fine = false
+      if fine and jpeg.step != Work.ready
+        return
+      if fine and fits_exactly(jpeg, all)
+        if not hand_rows(window, all, jpeg, until)
+          return
+      else if fine
+        let whole = take all.jpeg
+        if whole
+          image = image_sized(image_of_jpeg(whole), all.w, all.h)
+  else
+    # The others are only read as a whole.
+    image = image_of_size(window, file, all.w, all.h) else Image()
+  one.picture = -1
+  if not one.whole and not contains(all.latest, file)
+    # Other sizes of it can't be read either.
+    all.latest[file] = copy(all.loads)
+  let picture = 0
+  if image.w != 0
+    picture = picture_from(window, image)
+  else if all.picture != 0
+    picture = numbered(window, all.picture, Source())
+    all.picture = 0
+  if picture != 0
+    can_shrink(window, picture, is_jpeg(all.data), true)
+    one.picture = picture
+    one.w = all.w
+    one.h = all.h
+    if not one.whole
+      all.dots += all.w * all.h
+    all.latest[file] = copy(all.loads)
+  all.loads = ""
+  all.data = ""
+  all.jpeg = none
+
+# Whether the photo came out in the size that is wanted.
+fn fits_exactly(jpeg: Jpeg, all: Previews) -> bool
+  if jpeg.way > 4
+    return jpeg.h == all.w and jpeg.w == all.h
+  return jpeg.w == all.w and jpeg.h == all.h
+
+# Puts rows of the photo on the graphics card until the time is over, because all of a large one takes longer than a frame. True
+# when it is done.
+fn hand_rows(window: Window, all: Previews, jpeg: Jpeg, until: int) -> bool
+  if all.picture == 0
+    all.picture = direct_picture(window, all.w, all.h, true)
+    all.row = 0
+    if all.picture == 0
+      return true
+  let step = max(262144 // all.w, 1)
+  while all.row < all.h
+    let rows = min(step, all.h - all.row)
+    if not put_direct_dots(window, all.picture, jpeg.out, all.w, [0, all.row, all.w, rows])
+      drop_begun(window, all)
+      return true
+    all.row += rows
+    if clock() >= until
+      return all.row == all.h
+  return true
+
+fn drop_begun(window: Window, all: Previews)
+  if all.picture != 0
+    end_texture(window, all.picture)
+    all.picture = 0
+
+# Whole pictures are large, so they go as soon as the program doesn't ask for them.
+fn drop_whole(window: Window, all: Previews)
+  if all.swept == window.turn
+    return
+  all.swept = window.turn
+  let old: [text] = []
+  for key, one in all.all
+    if one.turn < window.turn - 1 and (one.whole or one.picture == 0)
+      push(old, key)
+  for key in old
+    drop_preview(window, all, key)
+
+fn drop_preview(window: Window, all: Previews, key: text)
+  let one = all.all[key]
+  if one.picture > 0
+    do_forget_picture(window, one.picture)
+    if not one.whole
+      all.dots -= one.w * one.h
+  if get(all.latest, one.file, "") == key
+    remove(all.latest, one.file)
+  remove(all.all, key)
+
+# The picture to show for `preview`. Until it is there, that is another one of the same file, if there is one.
+fn preview_to_show(window: Window, ui: Ui, file: text, w: int, h: int) -> Preview
+  let there = preview_of(window, ui, file, w, h).picture
+  let all = previews_of(window)
+  let key = f"{w} {h} {file}"
+  if there != 0 or not contains(all.latest, file)
+    return all.all[key]
+  let other = all.all[all.latest[file]]
+  other.turn = window.turn
+  return other
+
+# Those that were seen the longest time ago go first, until a quarter is free. What is on the screen stays.
+fn drop_unseen(window: Window, all: Previews)
+  let turns: [int] = []
+  for key, one in all.all
+    if one.picture > 0 and not one.whole
+      push(turns, one.turn)
+  sort(turns)
+  for turn in turns
+    if turn >= window.turn - 1 or all.dots <= most_kept // 4 * 3
+      return
+    let old: [text] = []
+    for key, one in all.all
+      if one.turn == turn and one.picture > 0 and not one.whole
+        push(old, key)
+    for key in old
+      drop_preview(window, all, key)
+
+fn drop_previews(window: Window)
+  if window.previews
+    drop_begun(window, window.previews)
+  if window.previews
+    for key, one in window.previews.all
+      if one.picture > 0
+        do_forget_picture(window, one.picture)
+    window.previews = none
+
+# How wide and high a picture is, as it is seen. It reads only the few bytes that say so.
+fn size_of_picture(file: text) -> [int] or mistake
+  if not exists(file)
+    fail "there is no file " + file
+  let head = bytes_in_file(file, 0, 3)
+  if head != "" and (head[0] == 60 or head[0] == 239 or head[0] <= 32)
+    let source = try read_file(file)
+    if is_svg(source)
+      return svg_size(try read_svg(source), 0, 0)
+  if not is_jpeg(head)
+    return try size_in_head(bytes_in_file(file, 0, 30))
+  let at = 2
+  let way = 1
+  # A part begins with 255, its kind and its length.
+  for i in 0..1000
+    let part = bytes_in_file(file, at, 9)
+    if length(part) < 9
+      break
+    let kind = part[1]
+    if part[0] != 255
+      break
+    if kind == 255
+      at += 1
+      continue
+    if kind == 216 or kind == 1 or kind >= 208 and kind <= 215
+      at += 2
+      continue
+    if kind >= 192 and kind <= 207 and kind != 196 and kind != 200 and kind != 204
+      let h = two_at(part, 5)
+      let w = two_at(part, 7)
+      if way > 4
+        return [h, w]
+      return [w, h]
+    if kind == 218 or kind == 217
+      break
+    let size = two_at(part, 2)
+    if kind == 225
+      let exif = bytes_in_file(file, at + 4, size - 2)
+      way = way_of_camera(exif, 0, length(exif))
+    at += 2 + max(size, 2)
+  fail "the .jpg " + file + " doesn't say how large it is"

@@ -1,0 +1,307 @@
+# Pictures on the clipboard, and messages that the system shows.
+use draw
+use files
+use gpu
+use noice
+use system
+use tags
+use tools
+use window
+
+library "user32.dll"
+  fn open_clipboard(window: int) -> bool = "OpenClipboard"
+  fn empty_clipboard() -> bool = "EmptyClipboard"
+  fn close_clipboard() -> bool = "CloseClipboard"
+  fn set_clipboard_data(kind: int32, memory: int) -> int = "SetClipboardData"
+  fn get_clipboard_data(kind: int32) -> int = "GetClipboardData"
+  fn is_on_clipboard(kind: int32) -> bool = "IsClipboardFormatAvailable"
+  fn next_on_clipboard(kind: int32) -> int32 = "EnumClipboardFormats"
+  fn clipboard_kind(name: text) -> int32 = "RegisterClipboardFormatA"
+  fn window_message(window: int, what: int32, first: int, second: int) -> int = "SendMessageW"
+  fn known_icon(program: int, which: int) -> int = "LoadIconW"
+
+library "kernel32.dll"
+  fn global_alloc(how: int32, size: int) -> int = "GlobalAlloc"
+  fn global_lock(memory: int) -> int = "GlobalLock"
+  fn global_unlock(memory: int) -> bool = "GlobalUnlock"
+  fn global_size(memory: int) -> int = "GlobalSize"
+  fn global_free(memory: int) -> int = "GlobalFree"
+
+library "shell32.dll"
+  fn tell_shell(what: int32, about: bytes) -> bool = "Shell_NotifyIconW"
+
+fn do_picture_copied(window: Window) -> bool
+  if window.script and length(window.copied) > 0
+    return true
+  return is_on_clipboard(clipboard_kind("PNG")) or is_on_clipboard(8)
+
+fn do_copied_painting(window: Window) -> Painting or mistake
+  if window.script and length(window.copied) > 0
+    let out = new_painting(window, window.copied[0].w, window.copied[0].h)
+    out.dots = copy(window.copied[0].dots)
+    update_painting(window, out)
+    return out
+  return try copied_on_windows(window)
+
+const no_copied_picture = "there is no picture on the clipboard"
+
+# The picture in a file that is in memory, or none when it can't be read.
+fn painting_in(window: Window, data: int, size: int) -> [Painting] or mistake
+  if size < 30 or size > 2147483647
+    return []
+  let all = bytes(size)
+  copy_out(all, data, size)
+  let file = text_in_bytes(all, size)
+  check_picture(file, window.most_dots) else problem
+    fail "can't take the picture from the clipboard: " + problem.message
+  let image = image_in(file, window.most_dots, 0, 0) else problem
+    return []
+  return [try painting_from(window, image, "from the clipboard")]
+
+# Windows turns pictures from other programs into kinds that it knows. Browsers also put a PNG file there.
+fn copied_on_windows(window: Window) -> Painting or mistake
+  let own = own_handle(window)
+  if own == 0 or not wait_for_clipboard(own)
+    fail "another program has the clipboard open"
+  let found: [int] = []
+  let sizes: [int] = []
+  for kind in [clipboard_kind("PNG"), first_dots()]
+    if is_on_clipboard(kind)
+      let size = bytes(8)
+      let data = file_on_clipboard(kind, size)
+      if data != 0
+        push(found, data)
+        push(sizes, address_in(size, 0))
+  close_clipboard()
+  let out: [Painting] = []
+  let wrong = no_copied_picture
+  for i in 0..length(found)
+    if length(out) == 0
+      out = painting_in(window, found[i], sizes[i]) else problem
+        wrong = problem.message
+        continue
+  for data in found
+    end_room(data)
+  if length(out) == 0
+    fail wrong
+  return pop(out)
+
+# 17 is CF_DIBV5, 8 is CF_DIB and 2 is CF_BITMAP. Windows makes them out of each other and names what the program put there
+# first. A CF_DIBV5 that Windows made has 12 bytes too many before its dots.
+fn first_dots() -> int
+  let kind = next_on_clipboard(0)
+  while kind != 0
+    if kind == 17
+      return 17
+    if kind == 8 or kind == 2
+      return 8
+    kind = next_on_clipboard(kind)
+  return 8
+
+# A copy as a whole file. What Windows has for a .bmp lacks the first 14 bytes, which say where the dots begin.
+fn file_on_clipboard(kind: int, size: bytes) -> int
+  let memory = get_clipboard_data(kind)
+  if memory == 0
+    return 0
+  let count = global_size(memory)
+  let there = global_lock(memory)
+  if there == 0
+    return 0
+  let before = 0
+  let head = bytes(40)
+  if kind == 17 or kind == 8
+    if count < 40
+      global_unlock(memory)
+      return 0
+    before = 14
+    copy_out(head, there, 40)
+  let out = new_room(count + before)
+  if out != 0
+    if before > 0
+      let start = bytes(14)
+      put_byte(start, 0, 66)
+      put_byte(start, 1, 77)
+      put_int32(start, 2, count + 14)
+      put_int32(start, 10, 14 + dots_begin(head))
+      copy_in(out, start, 14)
+    copy_across(out + before, there, count)
+    put_address(size, 0, count + before)
+  global_unlock(memory)
+  return out
+
+# Behind the head there can be the places of the colors, and a list of colors.
+fn dots_begin(head: bytes) -> int
+  let out = get_int32(head, 0)
+  let bits = get_byte(head, 14)
+  let colors = get_int32(head, 32)
+  if colors == 0 and bits <= 8
+    colors = shift_left(1, bits)
+  if out == 40 and get_int32(head, 16) == 3
+    out += 12
+  return out + clamp(colors, 0, 256) * 4
+
+# Another program can have it open for a moment.
+fn wait_for_clipboard(own: int) -> bool
+  for i in 0..5
+    if open_clipboard(own)
+      return true
+    sleep_exactly(10000000)
+  return false
+
+fn do_copy_painting(window: Window, painting: Painting) -> bool
+  if window.handle == 0 or painting.w < 1 or painting.h < 1
+    return false
+  if window.script
+    window.copied = [Painting(w=painting.w, h=painting.h, dots=copy(painting.dots))]
+    return true
+  return copy_for_windows(window, painting)
+
+# As dots in the way that Windows programs read them, with how much can be seen of each one.
+fn copy_for_windows(window: Window, painting: Painting) -> bool
+  let own = own_handle(window)
+  if own == 0
+    return false
+  let line = painting.w * 4
+  let count = line * painting.h
+  let all = bytes(124 + count)
+  put_int32(all, 0, 124)
+  put_int32(all, 4, painting.w)
+  put_int32(all, 8, painting.h)
+  put_byte(all, 12, 1)
+  put_byte(all, 14, 32)
+  # The places of the colors in each dot: 3 is BI_BITFIELDS, and the end says sRGB.
+  put_int32(all, 16, 3)
+  put_int32(all, 20, count)
+  put_byte(all, 42, 255)
+  put_byte(all, 45, 255)
+  put_byte(all, 48, 255)
+  put_byte(all, 55, 255)
+  put_int32(all, 56, 1934772034)
+  put_int32(all, 108, 4)
+  put_turned(all, 124, painting.dots, line, painting.h)
+  let memory = shared_memory(all, 124 + count)
+  if memory == 0
+    return false
+  if not wait_for_clipboard(own)
+    global_free(memory)
+    return false
+  empty_clipboard()
+  # 17 is CF_DIBV5. The memory belongs to Windows after that.
+  let out = set_clipboard_data(17, memory) != 0
+  if not out
+    global_free(memory)
+  close_clipboard()
+  return out
+
+# The lowest line comes first, and blue is where red is here. Whole dots at once, because large pictures have millions.
+fn put_turned(to: bytes, start: int, dots: bytes, line: int, lines: int)
+  for y in 0..lines
+    let at = (lines - 1 - y) * line
+    let there = start + y * line
+    let end = at + line
+    while at < end
+      let dot = get_int32(dots, at)
+      put_int32(to, there, bit_and(dot, -16711936) + bit_and(dot, 255) * 65536 + bit_and(dot // 65536, 255))
+      at += 4
+      there += 4
+
+fn shared_memory(all: bytes, size: int) -> int
+  let out = global_alloc(2, size)
+  if out == 0
+    return 0
+  let there = global_lock(out)
+  if there == 0
+    global_free(out)
+    return 0
+  copy_in(there, all, size)
+  global_unlock(out)
+  return out
+
+fn do_tell_person(window: Window, title: text, what: text) -> bool
+  if window.handle == 0 or window.script
+    return window.script != none
+  let app = title_of(window)
+  let head = letters_in(title)
+  if trim(head) == ""
+    # The system shows nothing without one.
+    head = app
+  return tell_on_windows(window, head, letters_in(what))
+
+# What isn't UTF-8 is read as an old program wrote it, with one byte for each letter. The system refuses it otherwise.
+fn letters_in(what: text) -> text
+  let old = not is_utf8(what)
+  let out: [int] = []
+  for i in 0..length(what)
+    let byte = what[i]
+    if byte == 0
+      continue
+    if old and byte >= 128
+      push(out, 192 + byte // 64)
+      push(out, 128 + byte % 64)
+    else
+      push(out, byte)
+  return from_bytes(out)
+
+# Windows takes messages from icons next to the clock, so there is one for as long as the message can be seen.
+fn tell_on_windows(window: Window, title: text, what: text) -> bool
+  let own = own_handle(window)
+  if own == 0
+    return false
+  let about = about_message(own)
+  # NIF_ICON, NIF_TIP and NIF_INFO.
+  put_int32(about, 20, 2 + 4 + 16)
+  let icon = window_message(own, 127, 1, 0)
+  if icon == 0
+    icon = known_icon(0, 32512)
+  put_int32(about, 32, icon % 4294967296)
+  put_int32(about, 36, icon // 4294967296)
+  put_wide(about, 40, 128, title)
+  put_wide(about, 304, 256, what)
+  put_wide(about, 820, 64, title)
+  # The icon of the program is beside the text.
+  put_int32(about, 948, 4)
+  let how = 0
+  if window.told_at > 0
+    how = 1
+  let out = tell_shell(how, about)
+  if out
+    window.told_at = clock()
+  return out
+
+fn about_message(own: int) -> bytes
+  let out = bytes(976)
+  put_int32(out, 0, 976)
+  put_int32(out, 8, own % 4294967296)
+  put_int32(out, 12, own // 4294967296)
+  put_int32(out, 16, 7001)
+  return out
+
+# A text in the letters of Windows, cut to fit with the 0 at its end.
+fn put_wide(to: bytes, at: int, most: int, what: text)
+  let from = wide_path(what)
+  let i = 0
+  while i < most - 1 and (get_byte(from, i * 2) != 0 or get_byte(from, i * 2 + 1) != 0)
+    i += 1
+  # Not half of a letter that takes two places.
+  if i == most - 1 and get_byte(from, i * 2 - 1) >= 216 and get_byte(from, i * 2 - 1) < 220
+    i -= 1
+  for k in 0..i * 2
+    put_byte(to, at + k, get_byte(from, k))
+
+# Takes the icon of the message away again, after `longest` microseconds.
+fn end_message(window: Window, longest: int)
+  if window.told_at == 0 or clock() - window.told_at < longest
+    return
+  window.told_at = 0
+  end_message_icon(window)
+
+fn end_message_icon(window: Window)
+  let own = own_handle(window)
+  if own != 0
+    tell_shell(2, about_message(own))
+
+# The window as Windows knows it.
+fn own_handle(window: Window) -> int
+  if window.direct
+    return window.handle
+  return 0

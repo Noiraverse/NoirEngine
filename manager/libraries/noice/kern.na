@@ -1,0 +1,194 @@
+# How much closer two letters come, such as an A and a V. A font says so in its table GPOS, and an older one in "kern".
+use font
+use signs
+use rules
+use accents
+
+# How far `b` moves when it comes after `a`, for a font that is 1 large. Below 0 is closer. Both are numbers for `sign_of`,
+# and `a` is -1 at the start of a line.
+fn closer(font: Font, a: int, b: int) -> number
+  if a < 32 or b < 32 or font.kerns < 0
+    return 0.0
+  if a < 128 and b < 128
+    let quick = font.close[a * 128 + b]
+    if quick < 1000.0
+      return quick
+    let out = look_for_pair(font, a, b)
+    font.close[a * 128 + b] = out
+    return out
+  if a >= grouped or b >= grouped
+    return 0.0
+  let key = a * grouped + b
+  let had = get(font.pairs, key, 1000.0)
+  if had < 1000.0
+    return had
+  let out = look_for_pair(font, a, b)
+  font.pairs[key] = out
+  return out
+
+fn look_for_pair(font: Font, a: int, b: int) -> number
+  if font.kerns == 0
+    font.pair_parts = pair_parts_in(font.data, font.shifts)
+    font.kerns = 1
+    if length(font.pair_parts) == 0 and font.old_pairs == 0
+      # Nothing to look for in this font, ever.
+      font.kerns = -1
+      return 0.0
+  # Two fonts know nothing of each other.
+  if font.signs[sign_of(font, a)].from >= 0 or font.signs[sign_of(font, b)].from >= 0
+    return 0.0
+  let one = outline_of(font, a)
+  let two = outline_of(font, b)
+  if one == 0 or two == 0
+    return 0.0
+  if length(font.pair_parts) == 0
+    return number(old_pair(font, one, two)) / number(font.em)
+  let out = 0
+  let done = -1
+  for i in 0..length(font.pair_parts) // 2
+    let lookup = font.pair_parts[i * 2]
+    if lookup == done
+      continue
+    let much = pair_in(font.data, font.pair_parts[i * 2 + 1], one, two)
+    if length(much) > 0
+      # The first part that knows the pair counts, and the others of the same lookup don't.
+      done = lookup
+      out += much[0]
+  return number(out) / number(font.em)
+
+# What one part says about two shapes, or nothing when it doesn't know them.
+fn pair_in(data: text, at: int, one: int, two: int) -> [int]
+  let place = covered_at(data, at + short_at(data, at + 2), one)
+  if place < 0
+    return []
+  let from = pair_at(data, at, place, one, two)
+  if from == 0
+    return []
+  let first = short_at(data, at + 4)
+  # Of the first shape's numbers, only the third one matters, which is how far the next one is.
+  if bit_and(first, 4) == 0
+    return [0]
+  return [signed_at(data, from + numbers_in(bit_and(first, 3)) * 2)]
+
+# Where the numbers for two shapes begin, or 0. `place` is that of the first one in the list of the part.
+fn pair_at(data: text, at: int, place: int, one: int, two: int) -> int
+  let whole = numbers_in(short_at(data, at + 4)) + numbers_in(short_at(data, at + 6))
+  if short_at(data, at) == 1
+    if place >= short_at(data, at + 8)
+      return 0
+    let list = at + short_at(data, at + 10 + place * 2)
+    let low = 0
+    let high = short_at(data, list) - 1
+    while low <= high
+      let middle = (low + high) // 2
+      let here = list + 2 + middle * (2 + whole * 2)
+      if short_at(data, here) < two
+        low = middle + 1
+      else if short_at(data, here) > two
+        high = middle - 1
+      else
+        return here + 2
+    return 0
+  if short_at(data, at) != 2
+    return 0
+  let row = class_of(data, at + short_at(data, at + 8), one)
+  let column = class_of(data, at + short_at(data, at + 10), two)
+  let columns = short_at(data, at + 14)
+  if row >= short_at(data, at + 12) or column >= columns
+    return 0
+  return at + 16 + (row * columns + column) * whole * 2
+
+# How many numbers there are when each bit of `form` stands for one.
+fn numbers_in(form: int) -> int
+  let out = 0
+  for i in 0..8
+    out += shift_right(form, i) % 2
+  return out
+
+# Shapes that look alike at one side are one class. 0 is for all that aren't in the list.
+fn class_of(data: text, at: int, which: int) -> int
+  if short_at(data, at) == 1
+    let i = which - short_at(data, at + 2)
+    if i < 0 or i >= short_at(data, at + 4)
+      return 0
+    return short_at(data, at + 6 + i * 2)
+  let low = 0
+  let high = short_at(data, at + 2) - 1
+  while low <= high
+    let middle = (low + high) // 2
+    let group = at + 4 + middle * 6
+    if short_at(data, group + 2) < which
+      low = middle + 1
+    else if short_at(data, group) > which
+      high = middle - 1
+    else
+      return short_at(data, group + 4)
+  return 0
+
+# The table "kern", with a list of pairs.
+fn old_pair(font: Font, one: int, two: int) -> int
+  let data = font.data
+  let at = font.old_pairs + 4
+  for i in 0..min(short_at(data, font.old_pairs + 2), 20)
+    # Only pairs next to each other, in the form that everyone uses.
+    if short_at(data, at + 4) == 1
+      let low = 0
+      let high = short_at(data, at + 6) - 1
+      let key = one * 65536 + two
+      while low <= high
+        let middle = (low + high) // 2
+        let here = at + 14 + middle * 6
+        let there = long_at(data, here)
+        if there == key
+          return signed_at(data, here + 4)
+        if there < key
+          low = middle + 1
+        else
+          high = middle - 1
+    at += max(short_at(data, at + 2), 6)
+  return 0
+
+# The parts of GPOS that belong to "kern" and are for pairs. Two numbers for each: which rule it is in, and where it begins.
+fn pair_parts_in(data: text, all: int) -> [int]
+  let out: [int] = []
+  if all == 0
+    return out
+  let list = all + short_at(data, all + 8)
+  for which in rules_of(data, all, "", ["kern"])
+    if which >= short_at(data, list)
+      continue
+    let rule = list + short_at(data, list + 2 + which * 2)
+    for k in 0..short_at(data, rule + 4)
+      let kind = short_at(data, rule)
+      let part = rule + short_at(data, rule + 6 + k * 2)
+      if kind == 9
+        kind = short_at(data, part + 2)
+        part += long_at(data, part + 4)
+      if kind == 2
+        push(out, which)
+        push(out, part)
+  return out
+
+fn is_mark(code: int) -> bool
+  return code >= 768 and code < 880 or code >= 7616 and code < 7680 or code >= 8400 and code < 8432
+
+# A letter with accents, put together from what the font has. Without shapes when it doesn't have them all.
+fn with_marks(font: Font, all: [int]) -> Row
+  let codes = copy(all)
+  # As much of it as there is as one shape.
+  while length(codes) > 1
+    let whole = with_accent(codes[0], codes[1])
+    if whole == codes[0] or outline_of(font, whole) == 0
+      break
+    remove(codes, 0)
+    codes[0] = whole
+  for code in codes
+    if outline_of(font, code) == 0
+      return Row()
+  let out = shapes_of(font, codes)
+  if length(codes) == length(out.shapes)
+    for i in 1..length(codes)
+      if out.moves[i * 3] == 0 and out.moves[i * 3 + 1] == 0 and width_in(font, out.shapes[i]) != 0
+        # The font doesn't say where it goes. Older ones draw accents to the left of where they begin, and those have no width.
+        return Row()
+  return out

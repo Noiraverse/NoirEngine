@@ -1,0 +1,959 @@
+# Reads .mp3 files: MPEG 1, 2 and 2.5 with layer 3. How the format works is in ISO 11172-3 and 13818-3. The tables and the quick ways
+# to calculate come from minimp3 by lieff, which is in the public domain (CC0): https://github.com/lieff/minimp3
+use font
+use music
+use noice
+use sound
+
+# Tables of the format, where `4*3` is 4 three times. `mp3_codes` leads from the next bits to two numbers, `mp3_long` and the two
+# below are how wide the bands are, and `mp3_window` is how the last moments count in the sound.
+const mp3_codes = "0*32 785*4 784*4 513*8 256*16 -255 1313 1298 1282 785*4 784*4 769*4 256*16 290 288 -255 1313 1298 1282 769*4 529*8 528*8 512*8 290 288 -253 -318 -351 -367 785*4 784*4 769*4 256*16 819 818 547*2 275*4 561 560 515 546 289 274 288 258 -254 -287 1329 1299 1314 1312 1057*2 1042*2 1026*2 784*4 529*8 769*4 768*4 563 560 306*2 291 259 -252 -413 -477 -542 1298 -575 1041*2 784*4 769*4 256*16 -383 -399 1107 1092 1106 1061 849*2 789*2 1104 1091 773*2 1076 1075 341 340 325 309 834 804 577*2 532*2 516*2 832 818 803 816 561*2 531*2 515 546 289*2 288 258 -252 -429 -493 -559 1057*2 1042*2 529*8 784*4 769*4 512*8 -382 1077 -415 1106 1061 1104 849*2 789*2 1091 1076 1029 1075 834*2 597 581 340*2 339 324 804 833 532*2 832 772 818 803 817 787 816 771 290*4 288 258 -253 -349 -414 -447 -463 1329 1299 -479 1314 1312 1057*2 1042*2 1026*2 785*4 784*4 769*4 768*4 -319 851 821 -335 836 850 805 849 341 340 325 336 533*2 579*2 564*2 773 832 578 548 563 516 321 276 306 291 304 259 -251 -572 -733 -830 -863 -879 1041*2 784*4 769*4 256*16 -511 -527 -543 1396 1351 1381 1366 1395 1335 1380 -559 1334 1138*2 1063*2 1350 1392 1031*2 1062*2 1364 1363 1120*2 1333 1348 881*4 375 374 359 373 343 358 341 325 791*2 1123 1122 -703 1105 1045 -719 865*2 790*2 774*2 1104 1029 338 293 323 308 -799 -815 833 788 772 818 803 816 322 292 307 320 561 531 515 546 289 274 288 258 -251 -525 -605 -685 -765 -831 -846 1298 1057*2 1312 1282 785*4 784*4 769*4 512*8 1399 1398 1383 1367 1382 1396 1351 -511 1381 1366 1139*2 1079*2 1124*2 1364 1349 1363 1333 882*4 807*4 1094*2 1136*2 373 341 535*2 881 775 867 822 774 -591 324 338 -671 849 550*2 866 864 609*2 293 336 534*2 789 835 773 -751 834 804 308 307 833 788 832 772 562*2 547*2 305 275 560 515 290*2 -252 -397 -477 -557 -622 -653 -719 -735 -750 1329 1299 1314 1057*2 1042*2 1312 1282 1024*2 785*4 784*4 769*4 -383 1127 1141 1111 1126 1140 1095 1110 869*2 883*2 1079 1109 882*2 375 374 807 868 838 881 791 -463 867 822 368 263 852 837 836 -543 610*2 550*2 352 336 534*2 865 774 851 821 850 805 593 533 579 564 773 832 578*2 548*2 577*2 307 276 306 291 516 560 259*2 -250 -2107 -2507 -2764 -2909 -2974 -3007 -3023 1041*2 1040*2 769*4 256*16 -767 -1052 -1213 -1277 -1358 -1405 -1469 -1535 -1550 -1582 -1614 -1647 -1662 -1694 -1726 -1759 -1774 -1807 -1822 -1854 -1886 1565 -1919 -1935 -1951 -1967 1731 1730 1580 1717 -1983 1729 1564 -1999 1548 -2015 -2031 1715 1595 -2047 1714 -2063 1610 -2079 1609 -2095 1323*2 1457*2 1307*2 1712 1547 1641 1700 1699 1594 1685 1625 1442*2 1322*2 -780 -973 -910 1279 1278 1277 1262 1276 1261 1275 1215 1260 1229 -959 974*2 989*2 -943 735 478*2 495 463 506 414 -1039 1003 958 1017 927 942 987 957 431 476 1272 1167 1228 -1183 1256 -1199 895*2 941*2 1242 1227 1212 1135 1014*2 490 489 503 487 910 1013 985 925 863 894 970 955 1012 847 -1343 831 755*2 984 909 428 366 754 559 -1391 752 486 457 924 997 698*2 983 893 740*2 908 877 739*2 667*2 953 938 497 287 271*2 683 606 590 712 726 574 302*2 738 736 481 286 526 725 605 711 636 724 696 651 589 681 666 710 364 467 573 695 466*2 301 465 379*2 709 604 665 679 316*2 634 633 436*2 464 269 424 394 452 332 438 363 347 408 393 448 331 422 362 407 392 421 346 406 391 376 375 359 1441 1306 -2367 1290 -2383 1337 -2399 -2415 1426 1321 -2431 1411 1336 -2447 -2463 -2479 1169*2 1049*2 1424 1289 1412 1352 1319 -2495 1154*2 1064*2 1153*2 416 390 360 404 403 389 344 374 373 343 358 372 327 357 342 311 356 326 1395 1394 1137*2 1047*2 1365 1392 1287 1379 1334 1364 1349 1378 1318 1363 792*4 1152*2 1032*2 1121*2 1046*2 1120*2 1030*2 -2895 1106 1061 1104 849*2 789*2 1091 1076 1029 1090 1060 1075 833*2 309 324 532*2 832 772 818 803 561*2 531 560 515 546 289 274 288 258 -250 -1179 -1579 -1836 -1996 -2124 -2253 -2333 -2413 -2477 -2542 -2574 -2607 -2622 -2655 1314 1313 1298 1312 1282 785*4 1040*2 1025*2 768*4 -766 -798 -830 -862 -895 -911 -927 -943 -959 -975 -991 -1007 -1023 -1039 -1055 -1070 1724 1647 -1103 -1119 1631 1767 1662 1738 1708 1723 -1135 1780 1615 1779 1599 1677 1646 1778 1583 -1151 1777 1567 1737 1692 1765 1722 1707 1630 1751 1661 1764 1614 1736 1676 1763 1750 1645 1598 1721 1691 1762 1706 1582 1761 1566 -1167 1749 1629 767 766 751 765 494*2 735 764 719 749 734 763 447*2 748 718 477 506 431 491 446 476 461 505 415 430 475 445 504 399 460 489 414 503 383 474 429 459 502*2 746 752 488 398 501 473 413 472 486 271 480 270 -1439 -1455 1357 -1471 -1487 -1503 1341 1325 -1519 1489 1463 1403 1309 -1535 1372 1448 1418 1476 1356 1462 1387 -1551 1475 1340 1447 1402 1386 -1567 1068*2 1474 1461 455 380 468 440 395 425 410 454 364 467 466 464 453 269 409 448 268 432 1371 1473 1432 1417 1308 1460 1355 1446 1459 1431 1083*2 1401 1416 1458 1445 1067*2 1370 1457 1051*2 1291 1430 1385 1444 1354 1415 1400 1443 1082*2 1173 1113 1186 1066 1185 1050 -1967 1158 1128 1172 1097 1171 1081 -1983 1157 1112 416 266 375 400 1170 1142 1127 1065 793*2 1169 1033 1156 1096 1141 1111 1155 1080 1126 1140 898*2 808*2 897*2 792*2 1095 1152 1032 1125 1110 1139 1079 1124 882 807 838 881 853 791 -2319 867 368 263 822 852 837 866 806 865 -2399 851 352 262 534*2 821 836 594*2 549*2 593*2 533*2 848 773 579*2 564 578 548 563 276*2 577 576 306 291 516 560 305*2 275 259 -251 -892 -2058 -2620 -2828 -2957 -3023 -3039 1041*2 1040*2 769*4 256*16 -511 -527 -543 -559 1530 -575 -591 1528 1527 1407 1526 1391 1023*4 1525 1375 1268*2 1103*2 1087*2 1039*2 1523 -604 815*4 510 495 509 479 508 463 507 447 431 505 415 399 -734 -782 1262 -815 1259 1244 -831 1258 1228 -847 -863 1196 -879 1253 987*2 748 -767 493*2 462 477 414*2 686 669 478 446 461 445 474 429 487 458 412 471 1266 1264 1009*2 799*2 -1019 -1276 -1452 -1581 -1677 -1757 -1821 -1886 -1933 -1997 1257*2 1483 1468 1512 1422 1497 1406 1467 1496 1421 1510 1134*2 1225*2 1466 1451 1374 1405 1252*2 1358 1480 1164*2 1251*2 1238*2 1389 1465 -1407 1054 1101 -1423 1207 -1439 830*2 1248 1038 1237 1117 1223 1148 1236 1208 411 426 395 410 379 269 1193 1222 1132 1235 1221 1116 976*2 1192 1162 1177 1220 1131 1191 963*2 -1647 961 780 -1663 558*2 994 993 437 408 393 407 829 978 813 797 947 -1743 721*2 377 392 844 950 828 890 706*2 812 859 796 960 948 843 934 874 571*2 -1919 690 555 689 421 346 539*2 944 779 918 873 932 842 903 888 570*2 931 917 674*2 -2575 1562 -2591 1609 -2607 1654 1322*2 1441*2 1696 1546 1683 1593 1669 1624 1426*2 1321*2 1639 1680 1425*2 1305*2 1545 1668 1608 1623 1667 1592 1638 1666 1320*2 1652 1607 1409*2 1304*2 1288*2 1664 1637 1395*2 1335*2 1622 1636 1394*2 1319*2 1606 1621 1392*2 1137*4 345 390 360 375 404 373 1047 -2751 -2767 -2783 1062 1121 1046 -2799 1077 -2815 1106 1061 789*2 1105 1104 263 355 310 340 325 354 352 262 339 324 1091 1076 1029 1090 1060 1075 833*2 788*2 1088 1028 818*2 803*2 561*2 531*2 816 771 546*2 289 274 288 258 -253 -317 -381 -446 -478 -509 1279*2 -811 -1179 -1451 -1756 -1900 -2028 -2189 -2253 -2333 -2414 -2445 -2511 -2526 1313 1298 -2559 1041*2 1040*2 1025*2 1024*2 1022 1007 1021 991 1020 975 1019 959 687*2 1018 1017 671*2 655*2 1016 1015 639*2 758*2 623*2 757 607 756 591 755 575 754 559 543*2 1009 783 -575 -621 -685 -749 496 -590 750 749 734 748 974 989 1003 958 988 973 1002 942 987 957 972 1001 926 986 941 971 956 1000 910 985 925 999 894 970 -1071 -1087 -1102 1390 -1135 1436 1509 1451 1374 -1151 1405 1358 1480 1420 -1167 1507 1494 1389 1342 1465 1435 1450 1326 1505 1310 1493 1373 1479 1404 1492 1464 1419 428 443 472 397 736 526 464*2 486 457 442 471 484 482 1357 1449 1434 1478 1388 1491 1341 1490 1325 1489 1463 1403 1309 1477 1372 1448 1418 1433 1476 1356 1462 1387 -1439 1475 1340 1447 1402 1474 1324 1461 1371 1473 269 448 1432 1417 1308 1460 -1711 1459 -1727 1441 1099*2 1446 1386 1431 1401 -1743 1289 1083*2 1160*2 1458 1445 1067*2 1370 1457 1307 1430 1129*2 1098*2 268 432 267 416 266 400 -1887 1144 1187 1082 1173 1113 1186 1066 1050 1158 1128 1143 1172 1097 1171 1081 420 391 1157 1112 1170 1142 1127 1065 1169 1049 1156 1096 1141 1111 1155 1080 1126 1154 1064 1153 1140 1095 1048 -2159 1125 1110 1137 -2175 823*2 1139 1138 807*2 384 264 368 263 868 838 853 791 867 822 852 837 866 806 865 790 -2319 851 821 836 352 262 850 805 849 -2399 533*2 835 820 336 261 578 548 563 577 532*2 832 772 562*2 547*2 305 275 560 515 290*2 288 258"
+const mp3_long = "6*6 8 10 12 14 16 20 24 28 32 38 46 52 60 68 58 54 0|12*6 16 20 24 28 32 40 48 56 64 76 90 2*5 0|6*6 8 10 12 14 16 20 24 28 32 38 46 52 60 68 58 54 0|6*6 8 10 12 14 16 18 22 26 32 38 46 54 62 70 76 36 0|6*6 8 10 12 14 16 20 24 28 32 38 46 52 60 68 58 54 0|4*6 6*2 8*2 10 12 16 20 24 28 34 42 50 54 76 158 0|4*6 6*3 8 10 12 16 18 22 28 34 40 46 54*2 192 0|4*6 6*2 8 10 12 16 20 24 30 38 46 56 68 84 102 26 0"
+const mp3_short = "4*9 6*3 8*3 10*3 12*3 14*3 18*3 24*3 30*3 40*3 18*3 0|8*9 12*3 16*3 20*3 24*3 28*3 36*3 2*9 26*3 0|4*9 6*6 8*3 10*3 14*3 18*3 26*3 32*3 42*3 18*3 0|4*9 6*3 8*3 10*3 12*3 14*3 18*3 24*3 32*3 44*3 12*3 0|4*9 6*3 8*3 10*3 12*3 14*3 18*3 24*3 30*3 40*3 18*3 0|4*12 6*3 8*3 10*3 12*3 14*3 18*3 22*3 30*3 56*3 0|4*12 6*6 10*3 12*3 14*3 16*3 20*3 26*3 66*3 0|4*12 6*3 8*3 12*3 16*3 20*3 26*3 34*3 42*3 12*3 0"
+const mp3_mixed = "6*9 8*3 10*3 12*3 14*3 18*3 24*3 30*3 40*3 18*3 0|12*3 4*3 8*3 12*3 16*3 20*3 24*3 28*3 36*3 2*9 26*3 0|6*12 8*3 10*3 14*3 18*3 26*3 32*3 42*3 18*3 0|6*9 8*3 10*3 12*3 14*3 18*3 24*3 32*3 44*3 12*3 0|6*9 8*3 10*3 12*3 14*3 18*3 24*3 30*3 40*3 18*3 0|4*6 6*2 4*3 6*3 8*3 10*3 12*3 14*3 18*3 22*3 30*3 56*3 0|4*6 6*2 4*3 6*6 10*3 12*3 14*3 16*3 20*3 26*3 66*3 0|4*6 6*2 4*3 6*3 8*3 12*3 16*3 20*3 26*3 34*3 42*3 12*3 0"
+const mp3_window = "-1 26 -31 208 218 401 -519 2063 2000 4788 -5517 7134 5959 35640 -39336 74992 -1 24 -35 202 222 347 -581 2080 1952 4425 -5879 7640 5288 33791 -41176 74856 -1 21 -38 196 225 294 -645 2087 1893 4063 -6237 8092 4561 31947 -43006 74630 -1 19 -41 190 227 244 -711 2085 1822 3705 -6589 8492 3776 30112 -44821 74313 -1 17 -45 183 228 197 -779 2075 1739 3351 -6935 8840 2935 28289 -46617 73908 -1 16 -49 176 228 153 -848 2057 1644 3004 -7271 9139 2037 26482 -48390 73415 -2 14 -53 169 227 111 -919 2032 1535 2663 -7597 9389 1082 24694 -50137 72835 -2 13 -58 161 224 72 -991 2001 1414 2330 -7910 9592 70 22929 -51853 72169 -2 11 -63 154 221 36 -1064 1962 1280 2006 -8209 9750 -998 21189 -53534 71420 -2 10 -68 147 215 2 -1137 1919 1131 1692 -8491 9863 -2122 19478 -55178 70590 -3 9 -73 139 208 -29 -1210 1870 970 1388 -8755 9935 -3300 17799 -56778 69679 -3 8 -79 132 200 -57 -1283 1817 794 1095 -8998 9966 -4533 16155 -58333 68692 -4 7 -85 125 189 -83 -1356 1759 605 814 -9219 9959 -5818 14548 -59838 67629 -4 7 -91 117 177 -106 -1428 1698 402 545 -9416 9916 -7154 12980 -61289 66494 -5 6 -97 111 163 -127 -1498 1634 185 288 -9585 9838 -8540 11455 -62684 65290"
+
+# The next `have` bits of `data` are the lowest ones of `word`, and `at` is the next byte. After the end there are only zeros.
+record Mp3Bits data:bytes size=0 at=0 word=0 have=0
+
+# One half of a frame for one channel. The names follow the format.
+record Granule size=0 pairs=0 gain=0 packed=0 kind=0 mixed=false tables:[int] regions:[int] lower:[int] bands:[int] long=0 short=0 raised=false coarse=false quads=false shared=0
+
+# What an .mp3 file needs to be unpacked.
+#   head       the four bytes at the start of the first frame. The others have to fit to it
+#   rest       the end of the data of the frames before, because a frame may begin in them
+#   marks      where each 32nd frame begins, `frames` how many there are, and `next` the one that comes next
+#   skip       how many values at the start are only there because of the way that the format works
+#   half       how many values a half of a frame has, and `halves` how many halves
+record Mp3
+  head:bytes
+  first=0
+  channels=0
+  rate=0
+  halves=2
+  row=0
+  marks:[int]
+  frames=0
+  next=0
+  at=0
+  last=0
+  skip=0
+  rest:bytes
+  rest_size=0
+  bits:Mp3Bits
+  granules:[Granule]
+  x:[[number]]
+  overlap:[[number]]
+  waves:[[number]]
+  places:[[int]]
+  scales:[number]
+  codes:[int]
+  window:[number]
+  powers:[number]
+  quarters:[number]
+  longs:[[int]]
+  shorts:[[int]]
+  mixes:[[int]]
+
+const mp3_step = 32
+
+fn next_bits(b: Mp3Bits, n: int) -> int
+  while b.have <= 48
+    let byte = 0
+    if b.at < b.size
+      byte = get_byte(b.data, b.at)
+    b.at += 1
+    b.word = b.word * 256 + byte
+    b.have += 8
+  return shift_right(b.word, b.have - n)
+
+fn drop(b: Mp3Bits, n: int)
+  b.have -= n
+  b.word = bit_and(b.word, shift_left(1, b.have) - 1)
+
+fn take_bits(b: Mp3Bits, n: int) -> int
+  if n == 0
+    return 0
+  let out = next_bits(b, n)
+  drop(b, n)
+  return out
+
+fn bit_place(b: Mp3Bits) -> int
+  return b.at * 8 - b.have
+
+fn bits_at(b: Mp3Bits, place: int)
+  b.at = place // 8
+  b.word = 0
+  b.have = 0
+  if place % 8 > 0
+    take_bits(b, place % 8)
+
+# "4*3 7" is 4 4 4 7.
+fn numbers_in_text(what: text) -> [int]
+  let out: [int] = []
+  for word in split(what, " ")
+    let star = find(word, "*")
+    if star < 0
+      let one = int(word) else 0
+      push(out, one)
+      continue
+    let value = int(slice(word, 0, star)) else 0
+    let times = int(slice(word, star + 1, length(word))) else 0
+    for i in 0..times
+      push(out, value)
+  return out
+
+fn rows_in_text(what: text) -> [[int]]
+  let out: [[int]] = []
+  for row in split(what, "|")
+    push(out, numbers_in_text(row))
+  return out
+
+fn is_mp3_head(h: bytes) -> bool
+  let second = get_byte(h, 1)
+  return get_byte(h, 0) == 255 and (second >= 240 or second // 2 == 113) and second // 2 % 4 == 1 and get_byte(h, 2) // 16 != 15 and get_byte(h, 2) // 16 != 0 and get_byte(h, 2) // 4 % 4 != 3
+
+fn is_mpeg1(h: bytes) -> bool
+  return get_byte(h, 1) // 8 % 2 == 1
+
+fn is_mono(h: bytes) -> bool
+  return get_byte(h, 3) // 64 == 3
+
+# Whether a frame is of the same kind as another one.
+fn fits_mp3(a: bytes, b: bytes) -> bool
+  return is_mp3_head(b) and get_byte(a, 1) // 2 == get_byte(b, 1) // 2 and get_byte(a, 2) // 4 % 4 == get_byte(b, 2) // 4 % 4 and is_mono(a) == is_mono(b)
+
+fn mp3_rate(h: bytes) -> int
+  let out = [44100, 48000, 32000][get_byte(h, 2) // 4 % 4]
+  if not is_mpeg1(h)
+    out = out // 2
+  if get_byte(h, 1) // 16 % 2 == 0
+    out = out // 2
+  return out
+
+# How many bytes a frame has, with its head.
+fn mp3_size(h: bytes) -> int
+  let which = get_byte(h, 2) // 16
+  let speed = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][which]
+  let values = 576
+  if is_mpeg1(h)
+    speed = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][which]
+    values = 1152
+  return values * speed * 125 // mp3_rate(h) + get_byte(h, 2) // 2 % 2
+
+# How long the title and so on are that can stand in front of the sound. They can have a large picture.
+fn behind_id3(m: Music) -> int
+  let start = bytes_from(m, 0, 10)
+  if get_byte(start, 0) != 73 or get_byte(start, 1) != 68 or get_byte(start, 2) != 51 or m.size <= 10
+    return 0
+  return 10 + (get_byte(start, 6) % 128) * 2097152 + (get_byte(start, 7) % 128) * 16384 + (get_byte(start, 8) % 128) * 128 + get_byte(start, 9) % 128
+
+# Finds the first frame and all others.
+fn open_mp3(m: Music) -> Mp3 or mistake
+  let d = Mp3()
+  let first = first_frame(m, behind_id3(m))
+  if first < 0
+    fail "it isn't an .mp3 file"
+  start_mp3(m, d, first)
+  let cuts = note_of_encoder(m, d, first)
+  if cuts[0] == 1
+    first += mp3_size(d.head)
+  d.first = first
+  find_frames(m, d)
+  if d.frames < 1
+    fail "it is empty"
+  # The way back to a sound comes 529 values late.
+  d.skip = cuts[1]
+  let long = d.halves * 576
+  m.total = d.frames * long - cuts[1] - cuts[2]
+  if m.total < 1
+    d.skip = 0
+    m.total = d.frames * long
+  # As in the table of the format: 8 rows of rates.
+  let index = get_byte(d.head, 2) // 4 % 4
+  d.row = max(index + (get_byte(d.head, 1) // 8 % 2 + get_byte(d.head, 1) // 16 % 2) * 3 - 1, 0)
+  make_mp3_tables(d)
+  return d
+
+fn start_mp3(m: Music, d: Mp3, first: int)
+  d.head = bytes_from(m, first, 4)
+  d.rate = mp3_rate(d.head)
+  d.channels = 2
+  if is_mono(d.head)
+    d.channels = 1
+  if not is_mpeg1(d.head)
+    d.halves = 1
+
+# A frame that is followed by another one of the same kind, from `from` on, or -1. It looks through 1 MB.
+fn first_frame(m: Music, from: int) -> int
+  let what = bytes_from(m, from, min(1048576, m.size - from))
+  for i in 0..min(1048576, m.size - from) - 4
+    if get_byte(what, i) == 255 and get_byte(what, i + 1) >= 224
+      let head = bytes_from(m, from + i, 4)
+      if is_mp3_head(head)
+        let next = from + i + mp3_size(head)
+        if next == m.size or next + 4 <= m.size and fits_mp3(head, bytes_from(m, next, 4))
+          return from + i
+  return -1
+
+# The first frame can be a note of the program that made the file. Gives back whether it is, how many values to leave out at the
+# start, how many at the end, and how many frames there are, or 0 when it doesn't say it.
+fn note_of_encoder(m: Music, d: Mp3, first: int) -> [int]
+  let at = first + 4 + 17
+  if d.halves == 2 and d.channels == 2
+    at = first + 4 + 32
+  else if d.halves == 1 and d.channels == 1
+    at = first + 4 + 9
+  let what = bytes_from(m, at, 148)
+  let name = get_int32(what, 0)
+  # "Xing" and "Info".
+  if name != 1735289176 and name != 1868983881
+    return [0, 0, 0, 0]
+  let place = 8
+  let has = get_byte(what, 7)
+  let frames = 0
+  if has % 2 == 1
+    frames = get_byte(what, 8) * 16777216 + get_byte(what, 9) * 65536 + get_byte(what, 10) * 256 + get_byte(what, 11)
+  for i, size in [4, 4, 100, 4]
+    if shift_right(has, i) % 2 == 1
+      place += size
+  # The version of the program has 9 bytes, and 12 others follow.
+  if get_byte(what, place) == 0
+    return [1, 0, 0, frames]
+  let a = get_byte(what, place + 21)
+  let b = get_byte(what, place + 22)
+  let c = get_byte(what, place + 23)
+  return [1, a * 16 + b // 16 + 529, max(b % 16 * 256 + c - 529, 0), frames]
+
+fn find_frames(m: Music, d: Mp3)
+  let at = d.first
+  let block = bytes(1)
+  let from = 0
+  let to = 0
+  let head = bytes(4)
+  while at + 4 <= m.size
+    if at + 4 > to
+      # 64 KB at a time.
+      from = at
+      to = min(at + 65536, m.size)
+      block = bytes_from(m, from, to - from)
+    put_int32(head, 0, get_int32(block, at - from))
+    if not fits_mp3(d.head, head)
+      # Something else is in between, or this is the end.
+      at = first_like(m, d, at + 1)
+      if at < 0
+        return
+      if at < from or at > to
+        to = 0
+      continue
+    let size = mp3_size(head)
+    if at + size > m.size
+      return
+    if d.frames % mp3_step == 0
+      push(d.marks, at)
+    d.frames += 1
+    at += size
+    d.at = at
+
+# The next frame of the same kind that has another one behind it, within 64 KB.
+fn first_like(m: Music, d: Mp3, from: int) -> int
+  let at = from
+  # Mostly it is close, so it looks at 2 KB at a time.
+  while at + 4 <= m.size and at < from + 65536
+    let count = min(2051, m.size - at)
+    let what = bytes_from(m, at, count)
+    for i in 0..count - 3
+      if get_byte(what, i) == 255
+        let head = bytes_from(m, at + i, 4)
+        if fits_mp3(d.head, head)
+          let next = at + i + mp3_size(head)
+          if next == m.size or next + 4 <= m.size and fits_mp3(head, bytes_from(m, next, 4))
+            return at + i
+    at += 2048
+  return -1
+
+fn make_mp3_tables(d: Mp3)
+  d.codes = numbers_in_text(mp3_codes)
+  for n in numbers_in_text(mp3_window)
+    push(d.window, number(n))
+  d.longs = rows_in_text(mp3_long)
+  d.shorts = rows_in_text(mp3_short)
+  d.mixes = rows_in_text(mp3_mixed)
+  # n to the power of 4/3. The third root comes from the one before.
+  let root = 1.0
+  push(d.powers, 0.0)
+  for n in 1..8208
+    let x = number(n)
+    for i in 0..3
+      root -= (root * root * root - x) / (3.0 * root * root)
+    push(d.powers, x * root)
+  # 2 to the power of n/4, from -640 to 63.
+  for n in 0..704
+    push(d.quarters, power_of_two((n - 640) // 4) * [1.0, 1.1892071, 1.4142135, 1.6817928][n % 4])
+  d.rest = bytes(512)
+  d.scales = filled(40, 0.0)
+  for i in 0..d.channels
+    push(d.x, [])
+    push(d.overlap, [])
+    push(d.waves, [])
+    push(d.places, [])
+  forget_mp3(d)
+
+# Nothing of the frames before counts any more.
+fn forget_mp3(d: Mp3)
+  d.rest_size = 0
+  for i in 0..d.channels
+    d.x[i] = filled(576, 0.0)
+    d.overlap[i] = filled(288, 0.0)
+    d.waves[i] = filled(1056, 0.0)
+    d.places[i] = filled(40, 0)
+
+# Goes to a frame. Some frames before it are unpacked first, because it needs what they leave behind.
+fn go_to_frame(m: Music, d: Mp3, frame: int) -> int
+  let from = max(min(frame, d.frames) - 12, 0)
+  let i = min(from // mp3_step, length(d.marks) - 1)
+  d.at = d.marks[i]
+  d.next = i * mp3_step
+  forget_mp3(d)
+  while d.next < from
+    if not step_over(m, d)
+      break
+  return d.next
+
+fn step_over(m: Music, d: Mp3) -> bool
+  if d.next >= d.frames
+    return false
+  let head = bytes_from(m, d.at, 4)
+  if not fits_mp3(d.head, head)
+    d.at = first_like(m, d, d.at + 1)
+    if d.at < 0
+      d.next = d.frames
+      return false
+    head = bytes_from(m, d.at, 4)
+  d.last = d.at
+  d.at += mp3_size(head)
+  d.next += 1
+  return true
+
+# Unpacks the next frame into `out`, from the frame `done` of the sound on. False at the end. What is broken is silent.
+fn next_mp3(m: Music, d: Mp3, out: bytes, done: int) -> bool
+  if not step_over(m, d)
+    return false
+  let long = d.halves * 576 * d.channels
+  for i in 0..long // 2
+    put_int32(out, (done * d.channels + i * 2) * 2, 0)
+  if d.channels == 1 and long % 2 == 1
+    put_byte(out, (done + long - 1) * 2, 0)
+  # `step_over` went over it already, and `last` is where it began.
+  let start = d.last
+  let size = d.at - start
+  let b = Mp3Bits(data=bytes_from(m, start, size), size=size, at=4)
+  let frame = b.data
+  # A sum for checks comes first, and nobody needs it.
+  if get_byte(frame, 1) % 2 == 0
+    b.at = 6
+  let back = read_side(d, frame, b)
+  if back < 0 or bit_place(b) > size * 8
+    d.rest_size = 0
+    return true
+  let from = bit_place(b) // 8
+  # The data begin `back` bytes before this frame.
+  let had = min(d.rest_size, back)
+  let whole = had + size - from
+  let data = Mp3Bits(data=bytes(whole), size=whole)
+  let main = data.data
+  for i in 0..had
+    put_byte(main, i, get_byte(d.rest, d.rest_size - had + i))
+  for i in from..size
+    put_byte(main, had + i - from, get_byte(frame, i))
+  let ends = 0
+  if had == back
+    for half in 0..d.halves
+      unpack_half(d, frame, data, half)
+      for c in 0..d.channels
+        turn_waves(d, c)
+        put_waves(d, c, out, done + half * 576)
+    ends = min((bit_place(data) + 7) // 8, whole)
+  # What is left is for the frames that come, and they can go 511 bytes back.
+  ends = max(ends, whole - 511)
+  d.rest_size = whole - ends
+  for i in 0..d.rest_size
+    put_byte(d.rest, i, get_byte(main, ends + i))
+  return true
+
+# Reads what the halves of a frame look like into `granules`. Gives back how many bytes before the frame their data begin, or -1.
+fn read_side(d: Mp3, h: bytes, b: Mp3Bits) -> int
+  let one = is_mpeg1(h)
+  let count = d.channels * d.halves
+  let back = 0
+  let shared = 0
+  if one
+    back = take_bits(b, 9)
+    shared = take_bits(b, 7 + count)
+  else
+    back = shift_right(take_bits(b, 8 + d.channels), d.channels)
+  d.granules = []
+  let all = 0
+  for i in 0..count
+    let g = Granule(size=take_bits(b, 12), pairs=take_bits(b, 9), gain=take_bits(b, 8))
+    all += g.size
+    if g.pairs > 288
+      return -1
+    if one
+      g.packed = take_bits(b, 4)
+    else
+      g.packed = take_bits(b, 9)
+    g.bands = copy(d.longs[d.row])
+    g.long = 22
+    if one and i >= d.channels
+      # The second half can go on with bands of the first one.
+      g.shared = shift_right(shared, 4 * (count - 1 - i)) % 16
+    if take_bits(b, 1) == 1
+      g.kind = take_bits(b, 2)
+      if g.kind == 0
+        return -1
+      g.mixed = take_bits(b, 1) == 1
+      g.regions = [7, 255, 255]
+      if g.kind == 2
+        g.shared = 0
+        if g.mixed
+          g.bands = copy(d.mixes[d.row])
+          g.long = 6
+          if one
+            g.long = 8
+          g.short = 30
+        else
+          g.regions[0] = 8
+          g.bands = copy(d.shorts[d.row])
+          g.long = 0
+          g.short = 39
+      g.tables = [take_bits(b, 5), take_bits(b, 5), 0]
+      g.lower = [take_bits(b, 3), take_bits(b, 3), take_bits(b, 3)]
+    else
+      g.tables = [take_bits(b, 5), take_bits(b, 5), take_bits(b, 5)]
+      g.regions = [take_bits(b, 4), take_bits(b, 3), 255]
+    if one
+      g.raised = take_bits(b, 1) == 1
+    else
+      g.raised = g.packed >= 500
+    g.coarse = take_bits(b, 1) == 1
+    g.quads = take_bits(b, 1) == 1
+    push(d.granules, g)
+  if all + bit_place(b) > b.size * 8 + back * 8
+    return -1
+  return back
+
+# One half of a frame for all channels, up to the numbers of the 32 bands for each moment.
+fn unpack_half(d: Mp3, h: bytes, b: Mp3Bits, half: int)
+  let first = half * d.channels
+  for c in 0..d.channels
+    let g = d.granules[first + c]
+    let ends = bit_place(b) + g.size
+    read_scales(d, h, b, g, c)
+    let x = d.x[c]
+    for i in 0..576
+      x[i] = 0.0
+    read_mp3_values(d, b, g, x, ends)
+    bits_at(b, ends)
+  let mode = get_byte(h, 3)
+  if d.channels == 2 and mode // 64 == 1
+    if mode // 16 % 2 == 1
+      spread_sides(d, h, d.granules[first], d.granules[first + 1].packed % 2)
+    else if mode // 32 % 2 == 1
+      middle_and_side(d, 0, 576)
+  for c in 0..d.channels
+    let g = d.granules[first + c]
+    let x = d.x[c]
+    # A block before a long one ends in another way, and `long` bands aren't cut into three.
+    let turns = 0
+    if g.kind == 3
+      turns = 1
+    let long = 0
+    if g.mixed
+      long = 2
+      if d.row == 1
+        long = 4
+    if g.short > 0
+      put_shorts_in_order(x, g, long * 18)
+      smooth_bands(x, long - 1)
+    else
+      smooth_bands(x, 31)
+    for band in 0..32
+      if band < long
+        turn_long(x, d.overlap[c], band, 0)
+      else if g.kind == 2
+        turn_short(x, d.overlap[c], band)
+      else
+        turn_long(x, d.overlap[c], band, turns)
+    for band in 0..16
+      for i in 0..9
+        let at = band * 36 + 19 + i * 2
+        x[at] = -x[at]
+
+fn quarter_power(d: Mp3, n: int) -> number
+  return d.quarters[clamp(n + 640, 0, 703)]
+
+# How much each band counts.
+fn read_scales(d: Mp3, h: bytes, b: Mp3Bits, g: Granule, c: int)
+  let one = is_mpeg1(h)
+  let which = 0
+  if g.short > 0
+    which += 1
+  if g.long == 0
+    which += 1
+  let all_parts = [[6, 5, 5, 5, 6, 5, 5, 5, 6, 5, 7, 3, 11, 10, 0, 0, 7, 7, 7, 0, 6, 6, 6, 3, 8, 8, 5, 0], [8, 9, 6, 12, 6, 9, 9, 9, 6, 9, 12, 6, 15, 18, 0, 0, 6, 15, 12, 0, 6, 12, 9, 6, 6, 18, 9, 0], [9, 9, 6, 12, 9, 9, 9, 9, 9, 9, 12, 6, 18, 18, 0, 0, 12, 12, 12, 0, 12, 9, 9, 6, 15, 12, 9, 0]]
+  let parts = all_parts[which]
+  let sizes = [0, 0, 0, 0]
+  let from = 0
+  let limits = false
+  if one
+    let part = [0, 1, 2, 3, 12, 5, 6, 7, 9, 10, 11, 13, 14, 15, 18, 19][g.packed]
+    sizes = [part // 4, part // 4, part % 4, part % 4]
+  else
+    let mods = [5, 5, 4, 4, 5, 5, 4, 1, 4, 3, 1, 1, 5, 6, 6, 1, 4, 4, 4, 1, 4, 3, 1, 1]
+    let left = g.packed
+    if c == 1 and get_byte(h, 3) // 16 % 4 % 2 == 1 and get_byte(h, 3) // 64 == 1
+      from = 12
+      left = left // 2
+    while left >= 0 and from < 24
+      let all = 1
+      for k in 0..4
+        let i = 3 - k
+        sizes[i] = left // all % mods[from + i]
+        all *= mods[from + i]
+      left -= all
+      from += 4
+    limits = true
+  let places = d.places[c]
+  let scale = filled(40, 0)
+  let at = 0
+  for i in 0..4
+    let count = parts[from + i]
+    if count == 0
+      break
+    if not limits and shift_right(g.shared, 3 - i) % 2 == 1
+      # The same as in the first half of the frame.
+      for k in at..at + count
+        scale[k] = max(places[k], 0)
+    else
+      for k in at..at + count
+        let value = take_bits(b, sizes[i])
+        scale[k] = value
+        places[k] = value
+        if limits and sizes[i] > 0 and value == shift_left(1, sizes[i]) - 1
+          places[k] = 255
+    at += count
+  scale[at] = 0
+  let shift = 1
+  if g.coarse
+    shift = 2
+  if g.short > 0
+    for i in 0..g.short
+      scale[g.long + i] += shift_left(g.lower[i % 3], 3 - shift)
+  else if g.raised
+    for i, more in [1, 1, 1, 1, 2, 2, 3, 3, 3, 2]
+      scale[11 + i] += more
+  let gain = g.gain - 214
+  if get_byte(h, 3) // 32 == 3
+    gain -= 2
+  for i in 0..g.long + g.short
+    d.scales[i] = quarter_power(d, gain - scale[i] * shift * 2)
+
+# The 576 numbers of one half. Many small ones share few bits.
+fn read_mp3_values(d: Mp3, b: Mp3Bits, g: Granule, x: [number], ends: int)
+  let starts = [0, 32, 64, 98, 0, 132, 180, 218, 292, 364, 426, 538, 648, 746, 0, 1126, 1460, 1460, 1460, 1460, 1460, 1460, 1460, 1460, 1842, 1842, 1842, 1842, 1842, 1842, 1842, 1842]
+  let more = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 13, 4, 5, 6, 7, 8, 9, 11, 13]
+  let codes = d.codes
+  let powers = d.powers
+  let to = 0
+  let band = 0
+  let scale = 0.0
+  let left = g.pairs
+  let region = 0
+  # How many pairs of the band are left.
+  let room = 0
+  while left > 0 and region < 3
+    let table = g.tables[region]
+    let start = starts[table]
+    let extra = more[table]
+    for i in 0..g.regions[region] + 1
+      if left <= 0 or g.bands[band] == 0
+        break
+      room = g.bands[band] // 2
+      scale = d.scales[band]
+      band += 1
+      let count = min(left, room)
+      left -= count
+      room -= count
+      for k in 0..count
+        let word = next_bits(b, 32)
+        let gone = 0
+        let wide = 5
+        let leaf = codes[start + shift_right(word, 27)]
+        while leaf < 0
+          # The code is longer, and what was found says where to go on.
+          gone += wide
+          wide = leaf % 8
+          leaf = codes[start - leaf // 8 + shift_right(word, 32 - gone - wide) % shift_left(1, wide)]
+        drop(b, gone + leaf // 256)
+        for j in 0..2
+          let value = leaf // 16 % 16
+          if j == 0
+            value = leaf % 16
+          if value == 0
+            to += 1
+            continue
+          if value == 15 and extra > 0
+            value += take_bits(b, extra)
+          if take_bits(b, 1) == 1
+            x[to] = -powers[value] * scale
+          else
+            x[to] = powers[value] * scale
+          to += 1
+    region += 1
+    if g.bands[band] == 0
+      left = 0
+  # Then four at a time, which are 0 or 1.
+  let first = [130, 162, 193, 209, 44, 28, 76, 140, 9, 9, 9, 9, 9, 9, 9, 9, 190, 254, 222, 238, 126, 94, 157, 157, 109, 61, 173, 205]
+  if g.quads
+    first = [252, 236, 220, 204, 188, 172, 156, 140, 124, 108, 92, 76, 60, 44, 28, 12]
+  while to + 4 <= 576
+    let word = next_bits(b, 7)
+    let leaf = first[word // 8]
+    if leaf // 8 % 2 == 0
+      leaf = first[leaf // 8 + word % 8 // shift_left(1, 3 - leaf % 4)]
+    drop(b, leaf % 8)
+    if bit_place(b) > ends
+      return
+    for j in 0..4
+      if j % 2 == 0
+        if room == 0
+          room = g.bands[band] // 2
+          if room == 0
+            return
+          scale = d.scales[band]
+          band += 1
+        room -= 1
+      if shift_right(leaf, 7 - j) % 2 == 1
+        if take_bits(b, 1) == 1
+          x[to + j] = -scale
+        else
+          x[to + j] = scale
+    to += 4
+
+# Both channels were written as their sum and their difference.
+fn middle_and_side(d: Mp3, from: int, count: int)
+  let x = d.x[0]
+  let y = d.x[1]
+  for i in from..from + count
+    let a = x[i]
+    let b = y[i]
+    x[i] = a + b
+    y[i] = a - b
+
+# Above some band, both channels are one sound, and each band says how much of it is on which side.
+fn spread_sides(d: Mp3, h: bytes, g: Granule, step: int)
+  let one = is_mpeg1(h)
+  let x = d.x[0]
+  let y = d.x[1]
+  let places = d.places[1]
+  let bands = g.long + g.short
+  let top = [-1, -1, -1]
+  let at = 0
+  for i in 0..bands
+    for k in at..at + g.bands[i]
+      if y[k] != 0.0
+        top[i % 3] = i
+        break
+    at += g.bands[i]
+  if g.long > 0
+    let all = max(max(top[0], top[1]), top[2])
+    top = [all, all, all]
+  let blocks = 1
+  if g.short > 0
+    blocks = 3
+  for i in 0..blocks
+    let last = bands - blocks + i
+    let before = last - blocks
+    if top[i] < before
+      places[last] = places[before]
+    else if one
+      places[last] = 3
+    else
+      places[last] = 0
+  let both = get_byte(h, 3) // 32 % 2 == 1
+  at = 0
+  for i in 0..bands
+    let count = g.bands[i]
+    let place = places[i]
+    let known = place < 64
+    if one
+      known = place < 7
+    if i > top[i % 3] and known
+      let left = 1.0
+      let right = 1.0
+      if one
+        left = [0.0, 0.21132487, 0.3660254, 0.5, 0.6339746, 0.78867513, 1.0][place]
+        right = 1.0 - left
+      else
+        right = quarter_power(d, -shift_left((place + 1) // 2, step))
+        if place % 2 == 1
+          left = right
+          right = 1.0
+      if both
+        left *= 1.4142135
+        right *= 1.4142135
+      for k in at..at + count
+        y[k] = x[k] * right
+        x[k] = x[k] * left
+    else if both
+      middle_and_side(d, at, count)
+    at += count
+
+# Three short blocks stand one after the other in each band, and the next steps want them mixed.
+fn put_shorts_in_order(x: [number], g: Granule, start: int)
+  let out: [number] = []
+  let from = start
+  let band = g.long
+  # At 8,000 Hz, the bands of a mixed block go past the end.
+  while band < length(g.bands) and g.bands[band] > 0 and from + 3 * g.bands[band] <= 576
+    let long = g.bands[band]
+    for i in 0..long
+      for k in 0..3
+        push(out, x[from + k * long + i])
+    from += 3 * long
+    band += 3
+  for i, value in out
+    x[start + i] = value
+
+fn smooth_bands(x: [number], count: int)
+  let a = [0.85749293, 0.881742, 0.94962865, 0.98331459, 0.99551782, 0.99916056, 0.9998992, 0.99999316]
+  let b = [0.51449576, 0.47173197, 0.31337745, 0.1819132, 0.09457419, 0.04096558, 0.01419856, 0.00369997]
+  for band in 0..max(count, 0)
+    let at = band * 18
+    for i in 0..8
+      let up = x[at + 18 + i]
+      let down = x[at + 17 - i]
+      x[at + 18 + i] = up * a[i] - down * b[i]
+      x[at + 17 - i] = up * b[i] + down * a[i]
+
+fn turn_nine(y: [number])
+  let t0 = y[0] + y[6] * 0.5
+  let s0 = y[0] - y[6]
+  let t4 = (y[4] + y[2]) * 0.93969262
+  let t2 = (y[8] + y[2]) * 0.76604444
+  let s6 = (y[4] - y[8]) * 0.17364818
+  let s4 = y[4] + y[8] - y[2]
+  let s2 = s0 - s4 * 0.5
+  let middle = s4 + s0
+  let s8 = t0 - t2 + s6
+  s0 = t0 - t4 + t2
+  s4 = t0 + t4 - s6
+  let s3 = y[3] * 0.8660254
+  t0 = (y[5] + y[1]) * 0.98480775
+  t4 = (y[5] - y[7]) * 0.34202014
+  t2 = (y[1] + y[7]) * 0.64278761
+  let s1 = (y[1] - y[5] - y[7]) * 0.8660254
+  let s5 = t0 - s3 - t2
+  let s7 = t4 - s3 - t0
+  s3 = t4 + s3 - t2
+  y[0] = s4 - s7
+  y[1] = s2 + s1
+  y[2] = s0 - s3
+  y[3] = s8 + s5
+  y[4] = middle
+  y[5] = s8 - s5
+  y[6] = s0 + s3
+  y[7] = s2 - s1
+  y[8] = s4 + s7
+
+# From 18 numbers of a band to 18 moments of it, over the end of the ones before.
+fn turn_long(x: [number], overlap: [number], band: int, ends: int)
+  let turn = [0.73727734, 0.79335334, 0.84339145, 0.88701083, 0.92387953, 0.95371695, 0.97629601, 0.99144486, 0.99904822, 0.67559021, 0.60876143, 0.53729961, 0.46174861, 0.38268343, 0.3007058, 0.21643961, 0.13052619, 0.04361938]
+  let slope = [0.99904822, 0.99144486, 0.97629601, 0.95371695, 0.92387953, 0.88701083, 0.84339145, 0.79335334, 0.73727734, 0.04361938, 0.13052619, 0.21643961, 0.3007058, 0.38268343, 0.46174861, 0.53729961, 0.60876143, 0.67559021]
+  if ends == 1
+    slope = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.99144486, 0.92387953, 0.79335334, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.13052619, 0.38268343, 0.60876143]
+  let at = band * 18
+  let to = band * 9
+  let a = filled(9, 0.0)
+  let b = filled(9, 0.0)
+  a[0] = -x[at]
+  b[0] = x[at + 17]
+  for i in 0..4
+    b[8 - 2 * i] = x[at + 4 * i + 1] - x[at + 4 * i + 2]
+    a[1 + 2 * i] = x[at + 4 * i + 1] + x[at + 4 * i + 2]
+    b[7 - 2 * i] = x[at + 4 * i + 4] - x[at + 4 * i + 3]
+    a[2 + 2 * i] = -(x[at + 4 * i + 3] + x[at + 4 * i + 4])
+  turn_nine(a)
+  turn_nine(b)
+  for i in 0..4
+    b[1 + 2 * i] = -b[1 + 2 * i]
+  for i in 0..9
+    let before = overlap[to + i]
+    let sum = a[i] * turn[9 + i] + b[i] * turn[i]
+    overlap[to + i] = a[i] * turn[i] - b[i] * turn[9 + i]
+    x[at + i] = before * slope[i] - sum * slope[9 + i]
+    x[at + 17 - i] = before * slope[9 + i] + sum * slope[i]
+
+# The same for three short blocks.
+fn turn_short(x: [number], overlap: [number], band: int)
+  let at = band * 18
+  let to = band * 9
+  let from = slice(x, at, at + 18)
+  for i in 0..6
+    x[at + i] = overlap[to + i]
+  turn_three(from, 0, x, at + 6, overlap, to + 6)
+  turn_three(from, 1, x, at + 12, overlap, to + 6)
+  let last = filled(6, 0.0)
+  turn_three(from, 2, last, 0, overlap, to + 6)
+  for i in 0..6
+    overlap[to + i] = last[i]
+
+fn turn_three(x: [number], i: int, out: [number], at: int, overlap: [number], to: int)
+  let turn = [0.79335334, 0.92387953, 0.99144486, 0.60876143, 0.38268343, 0.13052619]
+  let a = third_turn(-x[i], x[i + 6] + x[i + 3], x[i + 12] + x[i + 9])
+  let b = third_turn(x[i + 15], x[i + 12] - x[i + 9], x[i + 6] - x[i + 3])
+  b[1] = -b[1]
+  for k in 0..3
+    let before = overlap[to + k]
+    let sum = a[k] * turn[3 + k] + b[k] * turn[k]
+    overlap[to + k] = a[k] * turn[k] - b[k] * turn[3 + k]
+    out[at + k] = before * turn[2 - k] - sum * turn[5 - k]
+    out[at + 5 - k] = before * turn[5 - k] + sum * turn[2 - k]
+
+fn third_turn(a: number, b: number, c: number) -> [number]
+  let m = b * 0.8660254
+  let n = a - c * 0.5
+  return [n + m, a + c, n - m]
+
+# From the 32 bands to 32 numbers for each moment, before the window.
+fn turn_waves(d: Mp3, c: int)
+  let y = d.x[c]
+  let factors = [10.19000816, 0.50060302, 0.50241929, 3.40760851, 0.50547093, 0.52249861, 2.05778098, 0.51544732, 0.56694406, 1.4841646, 0.53104258, 0.6468218, 1.16943991, 0.55310392, 0.7881546, 0.97256821, 0.58293498, 1.06067765, 0.83934963, 0.62250412, 1.72244716, 0.74453628, 0.67480832, 5.10114861]
+  let t = filled(33, 0.0)
+  for k in 0..18
+    for i in 0..8
+      let x0 = y[k + i * 18]
+      let x1 = y[k + (15 - i) * 18]
+      let x2 = y[k + (16 + i) * 18]
+      let x3 = y[k + (31 - i) * 18]
+      let t0 = x0 + x3
+      let t1 = x1 + x2
+      let t2 = (x1 - x2) * factors[3 * i]
+      let t3 = (x0 - x3) * factors[3 * i + 1]
+      t[i] = t0 + t1
+      t[8 + i] = (t0 - t1) * factors[3 * i + 2]
+      t[16 + i] = t3 + t2
+      t[24 + i] = (t3 - t2) * factors[3 * i + 2]
+    for i in 0..4
+      turn_eight(t, i * 8)
+    let to = k
+    for i in 0..7
+      y[to] = t[i]
+      y[to + 18] = t[16 + i] + t[24 + i] + t[25 + i]
+      y[to + 36] = t[8 + i] + t[9 + i]
+      y[to + 54] = t[17 + i] + t[24 + i] + t[25 + i]
+      to += 72
+    y[to] = t[7]
+    y[to + 18] = t[23] + t[31]
+    y[to + 36] = t[15]
+    y[to + 54] = t[31]
+
+fn turn_eight(x: [number], at: int)
+  let x0 = x[at] + x[at + 7]
+  let rest = x[at] - x[at + 7]
+  let x1 = x[at + 1] + x[at + 6]
+  let x7 = x[at + 1] - x[at + 6]
+  let x2 = x[at + 2] + x[at + 5]
+  let x6 = x[at + 2] - x[at + 5]
+  let x3 = x[at + 3] + x[at + 4]
+  let x5 = x[at + 3] - x[at + 4]
+  let x4 = x0 - x3
+  x0 += x3
+  x3 = x1 - x2
+  x1 += x2
+  x[at] = x0 + x1
+  x[at + 4] = (x0 - x1) * 0.70710677
+  x5 += x6
+  x6 = (x6 + x7) * 0.70710677
+  x7 += rest
+  x3 = (x3 + x4) * 0.70710677
+  x5 -= x7 * 0.198912367
+  x7 += x5 * 0.382683432
+  x5 -= x7 * 0.198912367
+  x0 = rest - x6
+  rest += x6
+  x[at + 1] = (rest + x7) * 0.50979561
+  x[at + 2] = (x4 + x3) * 0.54119611
+  x[at + 3] = (x0 - x5) * 0.60134488
+  x[at + 5] = (x0 + x5) * 0.89997619
+  x[at + 6] = (x4 - x3) * 1.30656302
+  x[at + 7] = (rest - x7) * 2.56291556
+
+# The window over the last moments, which gives the numbers of the sound.
+fn put_waves(d: Mp3, c: int, out: bytes, done: int)
+  let x = d.x[c]
+  let z = d.waves[c]
+  let window = d.window
+  let step = d.channels
+  for k in 0..9
+    let i = k * 2
+    # 32 numbers for each moment, and two moments at once.
+    let at = (15 + i) * 32
+    let to = (done + 32 * i) * step + c
+    z[at + 30] = x[i + 288]
+    z[at + 31] = x[i]
+    z[at + 62] = x[i + 289]
+    z[at + 63] = x[i + 1]
+    put_pair(z, at - 450, out, to, step)
+    put_pair(z, at - 418, out, to + 32 * step, step)
+    let w = 0
+    for n in 0..15
+      let j = 14 - n
+      z[at + 2 * j] = x[i + 18 * (31 - j)]
+      z[at + 2 * j + 1] = x[i + 1 + 18 * (31 - j)]
+      z[at + 2 * j + 32] = x[i + 1 + 18 * (1 + j)]
+      z[at + 2 * j - 31] = x[i + 18 * (1 + j)]
+      let a0 = 0.0
+      let a1 = 0.0
+      let b0 = 0.0
+      let b1 = 0.0
+      let near = at + 2 * j
+      let far = near - 480
+      for m in 0..4
+        let w0 = window[w]
+        let w1 = window[w + 1]
+        b0 += z[near] * w1 + z[far] * w0
+        b1 += z[near + 1] * w1 + z[far + 1] * w0
+        a0 += z[near] * w0 - z[far] * w1
+        a1 += z[near + 1] * w0 - z[far + 1] * w1
+        w0 = window[w + 2]
+        w1 = window[w + 3]
+        near -= 32
+        far += 32
+        b0 += z[near] * w1 + z[far] * w0
+        b1 += z[near + 1] * w1 + z[far + 1] * w0
+        a0 += z[far] * w1 - z[near] * w0
+        a1 += z[far + 1] * w1 - z[near + 1] * w0
+        near -= 32
+        far += 32
+        w += 4
+      put_wave(out, to + (15 - j) * step, a0)
+      put_wave(out, to + (17 + j) * step, b0)
+      put_wave(out, to + (47 - j) * step, a1)
+      put_wave(out, to + (49 + j) * step, b1)
+  for i in 0..480
+    z[i] = z[i + 576]
+
+fn put_pair(z: [number], at: int, out: bytes, to: int, step: int)
+  let a = (z[at + 448] - z[at]) * 29.0 + (z[at + 32] + z[at + 416]) * 213.0 + (z[at + 384] - z[at + 64]) * 459.0 + (z[at + 96] + z[at + 352]) * 2037.0
+  a += (z[at + 320] - z[at + 128]) * 5153.0 + (z[at + 160] + z[at + 288]) * 6574.0 + (z[at + 256] - z[at + 192]) * 37489.0 + z[at + 224] * 75038.0
+  put_wave(out, to, a)
+  let i = at + 1
+  a = z[i + 448] * 104.0 + z[i + 384] * 1567.0 + z[i + 320] * 9727.0 + z[i + 256] * 64019.0 - z[i + 192] * 9975.0 - z[i + 128] * 45.0 + z[i + 64] * 146.0 - z[i] * 5.0
+  put_wave(out, to + 16 * step, a)
+
+fn put_wave(out: bytes, at: int, value: number)
+  let sample = int(floor(clamp(value, -32768.0, 32767.0) + 0.5))
+  put_byte(out, at * 2, bit_and(sample, 255))
+  put_byte(out, at * 2 + 1, bit_and(shift_right(sample, 8), 255))

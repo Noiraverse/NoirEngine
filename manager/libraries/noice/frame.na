@@ -1,0 +1,380 @@
+# What begins and ends a frame of widgets, and what turns them off.
+use fingers
+use act
+use asked
+use glide
+use keys
+use letters
+use moves
+use noice
+use notices
+use rich
+use tools
+use turned
+use who
+use windows
+
+fn do_begin(ui: Ui, input: Input)
+  let seen = input.x
+  let y = input.y
+  if input.outside and not input.down
+    # Nothing is under a mouse that left the window.
+    seen = -1.0
+    y = -1.0
+  ui.click = input.click
+  ui.ok = input.ok
+  ui.left = input.left
+  ui.right = input.right
+  ui.space = input.space
+  ui.escape = input.escape
+  ui.next = input.next
+  ui.jump = input.jump
+  ui.wheel = input.wheel
+  ui.wheel_x = input.wheel_x
+  ui.finger = input.finger
+  ui.slide_x = input.slide_x
+  ui.slide_y = input.slide_y
+  ui.pinch = input.pinch
+  ui.wants = by_tap
+  ui.scrolls = false
+  ui.scrolls_inside = false
+  ui.zooms = false
+  ui.has_menu = false
+  ui.typed = input.typed
+  ui.composing = input.composing
+  ui.composed = input.composed
+  ui.types = false
+  ui.editing = []
+  ui.leaves = input.leaves
+  ui.key = input.key
+  ui.ctrl = input.ctrl
+  ui.shift = input.shift
+  # The right Alt key types letters on many keyboards, so it opens no menu.
+  ui.alt = input.alt and not is_held(input, "Right Alt")
+  ui.heard_enter = false
+  ui.down = input.down
+  ui.clicks = input.clicks
+  if length(ui.trail) > 0 or length(input.trail) > 0
+    ui.trail = copy(input.trail)
+  ui.right_click = input.right_click
+  ui.right_down = input.right_down
+  ui.middle_click = input.middle_click
+  ui.middle_down = input.middle_down
+  ui.w = input.w
+  ui.h = input.h
+  ui.scale = input.scale
+  let x = turn_window(ui, seen)
+  ui.frame += 1
+  ui.soon = 0
+  ui.tells = ui.tells or input.tells
+  ui.skipped = max(ui.skipped, input.skipped)
+  if length(ui.said) > 0
+    if length(ui.messages) > 0 or ui.messages_to > ui.messages_from
+      ui.messages = slice(ui.said, ui.messages_from, ui.messages_to)
+    ui.said = []
+    ui.missing = []
+  empty(ui.corners)
+  empty(ui.strips)
+  empty(ui.runs)
+  ui.wholes = 0
+  ui.packed_end = 0
+  while length(ui.pack_starts) > 0
+    pop(ui.pack_starts)
+  ui.packing = -1
+  # What is dragged is drawn a second time from the lists.
+  ui.line_thick = -1.0
+  ui.round_r = -1.0
+  if ui.glyph_scale != ui.scale or length(ui.glyph_places) >= most_glyph_places // 2
+    ui.glyph_places = {}
+    ui.glyph_turns += 1
+    ui.glyphs_end = 0
+    ui.glyph_scale = ui.scale
+  ui.glyph_key = -1
+  ui.packs = ui.whole_rounds and not ui.moves and not ui.marks
+  if ui.round_font
+    let key = -ui.round_font.texture
+    if contains(ui.sheets, key)
+      ui.sheets[key].frame = ui.frame
+      let before = ui.sheets[key].before
+      if before > 0 and contains(ui.sheets, before)
+        if ui.sheets[before].frame < ui.frame - 1
+          remove(ui.sheets, before)
+  if length(ui.sheets) > 4
+    drop_sheets(ui)
+  while length(ui.inks) > 0
+    pop(ui.inks)
+  while length(ui.pictures) > 0
+    pop(ui.pictures)
+  while length(ui.wished) > 0
+    pop(ui.wished)
+  ui.copied = ""
+  ui.pointer = Pointer.arrow
+  empty(ui.clip)
+  empty(ui.around)
+  empty(ui.spots)
+  ui.areas = 0
+  ui.turned = ui.turns
+  ui.turns = false
+  ui.shown = false
+  ui.contexts = 0
+  ui.levels = []
+  ui.in_lists = 0
+  ui.room = 0
+  ui.settles = ui.unsettled
+  ui.unsettled = false
+  ui.sleeper = -1
+  ui.dialog = -1
+  empty(ui.boxes)
+  while length(ui.colors) > 0
+    pop(ui.colors)
+  empty(ui.places)
+  ui.count = 0
+  ui.step = 0
+  if input.under
+    ui.step += 1
+  if input.up
+    ui.step -= 1
+  ui.quick = input.brief
+  ui.let_go = -1
+  if not input.down or input.click
+    ui.let_go = ui.pressing
+    ui.pressing = -1
+  if not input.down and not input.click
+    ui.held = -1
+    ui.bar = -1
+  # Later widgets are on top, and they aren't known yet. So the mouse works what was there in the last frame, which is
+  # also what the person saw.
+  ui.over = widget_under(ui, x, y)
+  ui.notes = ui.down or ui.let_go >= 0 or ui.open >= 0 or ui.finger or ui.right_click or ui.ok or ui.space or ui.key != ""
+  # The items of an open dropdown are over everything, and nothing else works until it closes.
+  ui.covered = ui.open >= 0
+  if ui.covered and (ui.over != ui.open or length(ui.cover) == 4 and inside(ui.cover, x, y))
+    ui.over = -1
+    if length(ui.cover) == 4 and inside(ui.cover, x, y)
+      ui.over = ui.open
+  let offered = ui.offers
+  ui.offers = false
+  if offered and ui.open >= 0 and not (length(ui.cover) == 4 and inside(ui.cover, x, y))
+    # What a text box suggests is only in the way where it is, and everything else goes on working.
+    ui.covered = false
+    ui.over = widget_under(ui, x, y)
+    if input.click and ui.over != ui.open
+      ui.open = -1
+  ui.press_now = ui.asked_press
+  ui.asked_now = false
+  ui.asked_press = -1
+  if ui.press_now >= 0 and ui.press_now >= ui.modal
+    ui.focus = ui.press_now
+    ui.idle = false
+  ui.kept_keys = none
+  if ui.open >= 2000000
+    keep_keys(ui)
+  if ui.asks_keys
+    hear_shortcut(ui, input.again)
+  if ui.tip != ui.over
+    ui.tip = -1
+  ui.moved = x != ui.mouse_x or y != ui.mouse_y
+  if length(ui.notices_at) > 0 and ui.open < 0
+    ui.mouse_x = x
+    ui.mouse_y = y
+    cover_with_notices(ui)
+  else
+    ui.on_notice = false
+  # The person can go on typing with the mouse anywhere. Only a click leaves a text box. What
+  # was taken with the mouse keeps the keys until the button comes up.
+  let follows = ui.moved and ui.follow and not input.down and not ui.finger and (ui.typing < 0 or ui.typing != ui.focus) and not is_dragging(ui)
+  if ui.held < 0 and ui.bar < 0 and ui.over >= 0 and ui.over < 1000000 and (follows or input.click)
+    ui.focus = ui.over
+  ui.mouse_x = x
+  ui.mouse_y = y
+  if input.click and ui.over >= 0
+    ui.idle = false
+  if follows or input.click
+    if ui.focus == ui.over
+      ui.kept_focus = ui.focus
+  start_known(ui)
+  copy_rich(ui)
+  begin_moves(ui)
+
+fn widget_under(ui: Ui, x: number, y: number) -> int
+  let out = -1
+  for i in max(ui.modal, 0)..length(ui.last) // 4
+    if x >= ui.last[i * 4] and x <= ui.last[i * 4] + ui.last[i * 4 + 2]
+      if y >= ui.last[i * 4 + 1] and y <= ui.last[i * 4 + 1] + ui.last[i * 4 + 3]
+        out = i
+  return out
+
+fn do_finish(ui: Ui)
+  if length(ui.boards) > 0
+    stop("a noice.end_board is missing")
+  if length(ui.offs) > 0
+    stop("noice.end_off is missing before noice.finish")
+  if ui.lefts > 0
+    stop("noice.end_unturned is missing before noice.finish")
+  if ui.from_right != (ui.mirrored > 0.0) and ui.w > 0
+    # It was set in the middle of a frame.
+    ui.unsettled = true
+  ui.wrong = -1
+  ui.given_for = -1
+  ui.given = ""
+  if ui.found_for >= 0 and not ui.found_late
+    # The text area came before `mark_next`, so it is for the first one of the next frame.
+    ui.found_for = 0
+    ui.found_late = true
+  else
+    ui.found_for = -1
+  ui.tabs_for = -1
+  ui.eye_for = -1
+  ui.high_for = -1
+  if length(ui.levels) > 0
+    stop("noice.end_layout is missing before noice.finish")
+  if ui.unsettled
+    ui.soon = 1
+  ui.moves_for = ""
+  ui.drags = false
+  show_moves(ui)
+  ui.messages_from = length(ui.said)
+  draw_notices(ui)
+  ui.messages_to = length(ui.said)
+  if length(ui.messages) > 0
+    ui.messages = []
+  ui.packing = -1
+  for x in ui.top_boxes
+    push(ui.boxes, x)
+  for color in ui.top_colors
+    push(ui.colors, color)
+  empty(ui.top_boxes)
+  while length(ui.top_colors) > 0
+    pop(ui.top_colors)
+  if ui.copied != ""
+    copy_text(ui.copied)
+  end_known(ui)
+  # A dropdown that isn't there any more.
+  if not ui.shown
+    ui.open = -1
+  if ui.dialog < 0 and ui.modal >= 0
+    let at = place_of_id(ui, ui.id_before)
+    if at < 0
+      at = ui.focus_before
+    ui.focus = at
+  ui.modal = ui.dialog
+  ui.tab_rows_before = take ui.tab_rows
+  ui.tab_rows = []
+  let wakes = ui.step != 0 or ui.next != 0
+  if ui.sleeper >= 0
+    if ui.focus < 0
+      ui.focus = ui.sleeper
+      if wakes
+        # The first key goes to it, and the next one goes on.
+        ui.step = 0
+        ui.next = min(ui.next, 0)
+  if wakes
+    ui.idle = false
+  let before = ui.focus
+  let low = max(ui.modal, 0)
+  ui.focus = max(low, min(ui.focus + ui.step, ui.count - 1))
+  if ui.next != 0 and ui.count > low
+    ui.focus = low + (ui.focus - low + ui.next) % (ui.count - low)
+  # An area that scrolls shows what the keys went to.
+  ui.sought = ui.focus != before and (ui.step != 0 or ui.next != 0)
+  if ui.held >= ui.count
+    ui.held = -1
+  if ui.tells
+    end_said(ui)
+  let old = take ui.last
+  ui.last = take ui.places
+  ui.places = old
+  let old_spots = take ui.last_spots
+  ui.last_spots = take ui.spots
+  ui.spots = old_spots
+  forget_ways(ui)
+  keep_known(ui)
+
+fn do_start_off(ui: Ui, off: bool)
+  push(ui.offs, off)
+  if not off or ui.awake
+    return
+  # They don't get to know what the person did.
+  ui.awake = Awake(click=ui.click, ok=ui.ok, space=ui.space, left=ui.left, right=ui.right, step=ui.step, typed=ui.typed, key=ui.key, focus=ui.focus, over=ui.over, held=ui.held, let_go=ui.let_go, front=ui.front, main=ui.main, raised=ui.raised, on_main=ui.on_main, rim=ui.rim, depth=length(ui.offs))
+  ui.click = false
+  ui.ok = false
+  ui.space = false
+  ui.left = false
+  ui.right = false
+  ui.step = 0
+  ui.typed = ""
+  ui.key = ""
+  ui.focus = -1
+  ui.over = -1
+  ui.held = -1
+  ui.let_go = -1
+  ui.front = ui.quiet
+  ui.main = ui.edge
+  ui.rim = ui.edge
+  ui.raised = ui.panel
+  ui.on_main = ui.quiet
+
+fn do_end_off(ui: Ui)
+  if length(ui.offs) == 0
+    stop("noice.end_off comes after noice.start_off")
+  let depth = length(ui.offs)
+  pop(ui.offs)
+  if ui.awake
+    let was = ui.awake
+    if was.depth != depth
+      return
+    ui.click = was.click
+    ui.ok = was.ok
+    ui.space = was.space
+    ui.left = was.left
+    ui.right = was.right
+    ui.step = was.step
+    ui.typed = was.typed
+    ui.key = was.key
+    # One of them can have moved to another place among the widgets.
+    if ui.focus < 0
+      ui.focus = was.focus
+    if ui.over < 0
+      ui.over = was.over
+    if ui.held < 0
+      ui.held = was.held
+    if ui.let_go < 0
+      ui.let_go = was.let_go
+    ui.front = was.front
+    ui.main = was.main
+    ui.raised = was.raised
+    ui.on_main = was.on_main
+    ui.rim = was.rim
+  ui.awake = none
+
+record Awake
+  click=false
+  ok=false
+  space=false
+  left=false
+  right=false
+  step=0
+  typed=""
+  key=""
+  focus=0
+  over=0
+  held=0
+  let_go=0
+  front=0
+  main=0
+  raised=0
+  on_main=0
+  rim=0
+  depth=0
+
+fn do_set_theme(ui: Ui, theme: Theme)
+  ui.back = theme.back
+  ui.panel = theme.panel
+  ui.raised = theme.raised
+  ui.edge = theme.edge
+  ui.rim = theme.rim
+  ui.quiet = theme.quiet
+  ui.front = theme.front
+  ui.main = theme.main
+  ui.on_main = theme.on_main
+  ui.themed = true

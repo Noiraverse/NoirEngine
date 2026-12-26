@@ -1,0 +1,151 @@
+# Short messages at the bottom of the window that go away by themselves, such as "Saved".
+use dates
+use laid
+use layout
+use noice
+use small
+use who
+use widgets
+use write
+
+record Notice
+  what=""
+  button=""
+  # When it came, or -1 before it was first drawn.
+  since=-1
+  # The number that `notice_with` gave back for it.
+  which=0
+  # Whether a screen reader said it.
+  told=false
+
+# So many can be seen at the same time. Older ones make room.
+const most_notices = 3
+
+fn add_notice(ui: Ui, what: text, button: text) -> int
+  # The same one again only stays longer. With a button, each stands for something of its own.
+  for each in ui.notices
+    if each.what == what and each.button == "" and button == ""
+      each.since = -1
+      each.told = false
+      return each.which
+  ui.notices_made += 1
+  push(ui.notices, Notice(what=copy(what), button=copy(button), which=ui.notices_made))
+  if length(ui.notices) > most_notices
+    remove(ui.notices, 0)
+  return ui.notices_made
+
+fn do_notice_pressed(ui: Ui) -> int
+  let out = ui.notice_hit
+  ui.notice_hit = 0
+  return out
+
+# How long it stays, in microseconds: long enough to read it, and longer when there's something to decide.
+fn stays_for(notice: Notice) -> int
+  let out = 4000000 + max(length(notice.what) - 30, 0) * 60000
+  if notice.button != ""
+    out += 4000000
+  return min(out, 15000000)
+
+# The mouse over a message has nothing else under it.
+fn cover_with_notices(ui: Ui)
+  ui.on_notice = false
+  let at = 0
+  while at + 4 <= length(ui.notices_at)
+    if inside([ui.notices_at[at], ui.notices_at[at + 1], ui.notices_at[at + 2], ui.notices_at[at + 3]], ui.mouse_x, ui.mouse_y)
+      ui.on_notice = true
+    at += 4
+  if ui.on_notice and (ui.over < 0 or ui.over < length(ui.last_ids) and find(ui.notice_ids, ui.last_ids[ui.over]) < 0)
+    ui.over = -1
+    ui.covered = true
+
+# At the end of a frame, over everything else. The newest one is at the bottom.
+fn draw_notices(ui: Ui)
+  # What nobody asked for in a whole frame is forgotten.
+  if ui.notice_hit != 0 and ui.notice_old
+    ui.notice_hit = 0
+  ui.notice_old = ui.notice_hit != 0
+  empty(ui.notices_at)
+  let on_button = ui.focus >= 0 and ui.focus < length(ui.last_ids) and find(ui.notice_ids, ui.last_ids[ui.focus]) >= 0
+  if not on_button and ui.focus >= 0 and ui.focus < length(ui.ids)
+    ui.notice_from = ui.ids[ui.focus]
+  drop_all(ui.notice_ids)
+  if length(ui.notices) == 0
+    if on_button
+      ui.focus = max(place_of_id(ui, ui.notice_from), 0)
+    return
+  if not ui.font
+    stop("noice.notice needs letters in ui.font")
+    return
+  let font = font_of(ui)
+  let now = clock() + ui.skipped
+  let next = 0
+  let y = ui.y
+  let bottom = number(ui.h) - 14.0
+  if ui.h == 0
+    bottom = 400.0
+  let i = length(ui.notices) - 1
+  start_top(ui)
+  while i >= 0
+    let each = ui.notices[i]
+    let left = stays_for(each)
+    if each.since < 0 or ui.on_notice or on_button
+      # Nobody loses it while reading, or on the way to its button.
+      each.since = now
+    else
+      left -= now - each.since
+    if left <= 0 or bottom < 20.0
+      remove(ui.notices, i)
+      i -= 1
+      continue
+    if next == 0 or left < next
+      next = left
+    let top = one_notice(ui, font, each, bottom)
+    if ui.notice_hit == each.which and not ui.notice_old
+      remove(ui.notices, i)
+    bottom = top - 6.0
+    i -= 1
+  end_top(ui)
+  if ui.notice_hit != 0 and not ui.notice_old or on_button and length(ui.notice_ids) == 0
+    # The keys go back to where they were.
+    ui.focus = max(place_of_id(ui, ui.notice_from), 0)
+    ui.soon = 1
+  let wait = max((next + 999) // 1000, 1)
+  if next > 0 and (ui.soon == 0 or wait < ui.soon)
+    ui.soon = wait
+  ui.y = y
+
+# Draws one above `bottom`, and gives back its top.
+fn one_notice(ui: Ui, font: Shapes, notice: Notice, bottom: number) -> number
+  let room = 640.0
+  if ui.w > 0
+    room = number(ui.w)
+  let beside = 0.0
+  if notice.button != ""
+    beside = width_of(font, notice.button) + 32.0
+  let rows = wrapped(font, notice.what, max(min(420.0, room - 44.0) - beside, 60.0))
+  let wide = 0.0
+  for row in rows
+    wide = max(wide, width_of(font, row))
+  let w = wide + 24.0 + beside
+  let h = max(number(length(rows)) * line_high(font) + 14.0, box_high(font) + 8.0)
+  let x = max(floor((room - w) / 2.0), 0.0)
+  let y = bottom - h
+  for n in [x, y, w, h]
+    push(ui.notices_at, n)
+  frame(ui, x, y, w, h, ui.quiet, ui.panel)
+  # `show` and `describe` tell it as one text, whatever lies under it.
+  say_part(ui, -1, notice.what, "", x + 12.0, y, wide, h)
+  let tells = ui.tells
+  ui.tells = false
+  write_wrapped(ui, font, notice.what, rows, length(rows), x + 12.0, y + floor((h - number(length(rows)) * line_high(font)) / 2.0) + 1.0, wide + 2.0, ui.front)
+  ui.tells = tells
+  if notice.button != ""
+    let me = ui.count
+    # Each "Undo" is a widget of its own, also when another message takes its place.
+    let scope = ui.scope
+    ui.scope = key_of_text(notice.which, "notice")
+    if do_pixel_button(ui, font, notice.button, Look(), x + w - beside + 8.0, y + floor((h - box_high(font)) / 2.0), beside - 12.0)
+      ui.notice_hit = notice.which
+    ui.scope = scope
+    push(ui.notice_ids, ui.ids[me])
+  return y

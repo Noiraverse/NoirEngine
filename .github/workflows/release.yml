@@ -203,7 +203,7 @@ jobs:
         timeout-minutes: 5
         run: |
           ./noir.exe projects
-          ls -l "$LOCALAPPDATA"/NoirEngine/projects-*/projects.exe "$LOCALAPPDATA"/NoirEngine/projects-*/SDL3.dll
+          ls -l "$LOCALAPPDATA"/NoirEngine/projects-*/projects.exe
           sleep 10
           tasklist //FI "IMAGENAME eq projects.exe" | tee open
           grep -q projects.exe open

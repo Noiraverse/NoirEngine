@@ -1,0 +1,365 @@
+# What charts and the color picker do behind the scenes.
+use noice
+use tools
+use shapes
+use layout
+use widgets
+use window
+use write
+
+# From the lowest to the highest line of a chart, and how far they are apart.
+record Scale low=0.0 high=1.0 step=1.0
+
+# Whether a chart shows it. What a division by 0 gives is a gap, and so is what no axis could hold.
+fn is_there_a_value(x: number) -> bool
+  return abs(x) < 10000000000000000.0
+
+# Round numbers that hold all values, with about `count` lines. Bars always start at 0.
+# `least_end` and `most_end` are its ends when the program fixed them.
+fn scale_for(series: [Series], from_zero: bool, least_end: number, most_end: number, count: int) -> Scale
+  if most_end > least_end
+    let step = round_step((most_end - least_end) / number(max(count, 1)))
+    # A step that ends at the top, so that 100 is a line of 0 to 100.
+    let parts = max(round((most_end - least_end) / step), 1.0)
+    return Scale(low=least_end, high=most_end, step=(most_end - least_end) / parts)
+  let low = 0.0
+  let high = 0.0
+  let any = false
+  for each in series
+    for x in each.values
+      if is_there_a_value(x)
+        if not any and not from_zero
+          low = x
+          high = x
+        low = min(low, x)
+        high = max(high, x)
+        any = true
+  if low == high
+    # A flat line goes through the middle, and bars of 0 stand on the lowest line.
+    let more = max(abs(low), 1.0)
+    high += more
+    if not from_zero
+      # What was never below 0 most often can't be.
+      low = pick(low >= 0.0, max(low - more, 0.0), low - more)
+  # Values that differ less than numbers can say would give lines with the same name.
+  let least = max(abs(low), abs(high)) * 0.000000001
+  let step = round_step(max((high - low) / number(max(count, 1)), least))
+  return Scale(low=floor(low / step + 0.0001) * step, high=-floor(-high / step + 0.0001) * step, step=step)
+
+# The next of 1, 2, 5, 10, 20 and so on.
+fn round_step(least: number) -> number
+  let ten = 1.0
+  while ten * 10.0 <= least
+    ten *= 10.0
+  while ten > least
+    ten /= 10.0
+  for times in [1.0, 2.0, 5.0]
+    if ten * times >= least * 0.999
+      return ten * times
+  return ten * 10.0
+
+# A number for a person: as many digits after the point as `step` needs, and K, M and B for large ones.
+fn short_number(x: number, step: number) -> text
+  if abs(x) < step * 0.001
+    return "0"
+  let size = max(abs(x), step)
+  for pair in [[1000000000.0, 66.0], [1000000.0, 77.0], [1000.0, 75.0]]
+    if size >= pair[0] and (size >= 10000.0 or pair[0] > 1000.0)
+      return short_number(x / pair[0], step / pair[0]) + from_bytes([int(pair[1])])
+  let digits = 1.0
+  while digits < 1000000.0 and abs(round(step * digits) - step * digits) > 0.001
+    digits *= 10.0
+  return text(round(x * digits) / digits)
+
+# The value under the mouse, with digits that fit how large it is.
+fn exact_number(x: number) -> text
+  if not is_there_a_value(x)
+    return "-"
+  let digits = 100.0
+  if abs(x) >= 10000.0
+    digits = 1.0
+  else if abs(x) < 1.0
+    digits = 10000.0
+  let out = round(x * digits) / digits
+  if out == 0.0
+    return "0"
+  return text(out)
+
+# The names of the series with their colors. Gives back how high that is.
+fn legend(ui: Ui, font: Shapes, series: [Series], left: number, top: number, w: number) -> number
+  if length(series) == 0 or length(series) == 1 and series[0].name == ""
+    return 0.0
+  let x = left
+  let y = top
+  for i, each in series
+    let wide = min(width_of(font, each.name) + 16.0, w)
+    if x > left and x + wide > left + w
+      x = left
+      y += 2.0 + line_high(font)
+    box(ui, x, y + 4.0 + floor(taller(font) / 2.0), 8.0, 8.0, chart_color(ui, i))
+    put_text(ui, font, start_of(font, each.name, w - 16.0), x + 14.0, y + 1.0, 1.0, ui.front)
+    x += wide + 12.0
+  return y - top + row_high(font)
+
+# The lines across, their numbers, and the names under the chart. Gives back the place for the data.
+fn chart_back(ui: Ui, font: Shapes, scale: Scale, labels: [text], count: int, bars: bool, left: number, top: number, w: number, h: number) -> [number]
+  let lines_count = int(round((scale.high - scale.low) / scale.step))
+  let aside = 0.0
+  for i in 0..lines_count + 1
+    aside = max(aside, width_of(font, short_number(scale.low + number(i) * scale.step, scale.step)))
+  aside = ceiling(aside) + 8.0
+  let under = 6.0
+  if length(labels) > 0
+    under = row_high(font) + floor(taller(font) / 2.0)
+  let area = [left + aside, top + 8.0, max(w - aside - 6.0, 1.0), max(h - 8.0 - under, 1.0)]
+  for i in 0..lines_count + 1
+    let value = scale.low + number(i) * scale.step
+    let y = floor(area[1] + area[3] * (1.0 - number(i) / number(lines_count)))
+    let color = ui.raised
+    if abs(value) < scale.step * 0.001
+      color = ui.edge
+    box(ui, area[0], y, area[2], 1.0, color)
+    let what = short_number(value, scale.step)
+    put_text(ui, font, what, area[0] - 8.0 - width_of(font, what), y - 7.0 - floor(taller(font) / 2.0), 1.0, ui.quiet)
+  # As many names as there is room for.
+  let widest = 0.0
+  for label in labels
+    widest = max(widest, width_of(font, label))
+  let each = area[2] / number(max(count, 1))
+  let every = max(1, int(ceiling((widest + 10.0) / max(each, 0.0001))))
+  for i, label in labels
+    if i % every == 0 and i < count
+      let x = place_of(area, count, bars, i) - width_of(font, label) / 2.0
+      put_text(ui, font, label, floor(clamp(x, left, max(left, left + w - width_of(font, label)))), area[1] + area[3] + 6.0 + floor(taller(font) / 2.0), 1.0, ui.quiet)
+  return area
+
+fn ceiling(x: number) -> number
+  return -floor(-x)
+
+# Where value `i` of `count` is, from left to right. Bars stand in the middle of their part, and lines go from edge to edge.
+fn place_of(area: [number], count: int, bars: bool, i: int) -> number
+  if bars
+    return area[0] + area[2] * (number(i) + 0.5) / number(max(count, 1))
+  if count < 2
+    return area[0] + area[2] / 2.0
+  return area[0] + area[2] * number(i) / number(count - 1)
+
+# The value that the mouse is nearest to, or -1.
+fn value_under(ui: Ui, area: [number], count: int, bars: bool) -> int
+  if count == 0 or ui.covered or ui.held >= 0 or ui.count < ui.modal or not inside(area, ui.mouse_x, ui.mouse_y)
+    return -1
+  if length(ui.clip) > 0
+    let at = length(ui.clip) - 4
+    if ui.mouse_x < ui.clip[at] or ui.mouse_x > ui.clip[at + 2] or ui.mouse_y < ui.clip[at + 1] or ui.mouse_y > ui.clip[at + 3]
+      return -1
+  let way = (ui.mouse_x - area[0]) / area[2]
+  if bars
+    return clamp(int(way * number(count)), 0, count - 1)
+  return clamp(int(way * number(count - 1) + 0.5), 0, count - 1)
+
+# The values under the mouse in a small box next to it.
+fn values_box(ui: Ui, font: Shapes, series: [Series], label: text, i: int)
+  let names = 0.0
+  let values = 0.0
+  for each in series
+    names = max(names, width_of(font, each.name))
+    if i < length(each.values)
+      values = max(values, width_of(font, exact_number(each.values[i])))
+  let w = max(names + values + 46.0, width_of(font, label) + 16.0)
+  let rows = length(series)
+  let from = 6.0
+  if label != ""
+    from = row_high(font)
+  let h = from + number(rows) * line_high(font) + 6.0
+  let x = floor(ui.mouse_x) + 12.0
+  if ui.w > 0 and x + w > number(ui.w)
+    x = max(0.0, floor(ui.mouse_x) - w - 12.0)
+  let y = floor(ui.mouse_y) + 12.0
+  if ui.h > 0 and y + h > number(ui.h)
+    y = max(0.0, floor(ui.mouse_y) - h - 8.0)
+  start_top(ui)
+  frame(ui, x, y, w, h, ui.quiet, ui.back)
+  put_text(ui, font, label, x + 8.0, y + 6.0, 1.0, ui.quiet)
+  for k, each in series
+    let row = y + from + number(k) * line_high(font)
+    box(ui, x + 8.0, row + 4.0 + floor(taller(font) / 2.0), 8.0, 8.0, chart_color(ui, k))
+    put_text(ui, font, each.name, x + 22.0, row, 1.0, ui.quiet)
+    if i < length(each.values)
+      let what = exact_number(each.values[i])
+      put_text(ui, font, what, x + w - 8.0 - width_of(font, what), row, 1.0, ui.front)
+  end_top(ui)
+
+fn most_values(series: [Series]) -> int
+  let out = 0
+  for each in series
+    out = max(out, length(each.values))
+  return out
+
+# One line of a chart. Gaps cut it. With more values than dots, only the lowest and highest at each dot are drawn, which
+# looks the same.
+fn draw_series(ui: Ui, values: [number], count: int, area: [number], scale: Scale, color: int)
+  let points: [number] = []
+  let many = count > int(area[2]) * 2
+  let i = 0
+  while i < length(values)
+    if not is_there_a_value(values[i])
+      end_line(ui, points, color)
+      i += 1
+      continue
+    let first = i
+    let second = i
+    let end = i + 1
+    if many
+      let dot = int(place_of(area, count, false, i))
+      while end < length(values) and is_there_a_value(values[end]) and int(place_of(area, count, false, end)) == dot
+        if values[end] < values[first]
+          first = end
+        if values[end] > values[second]
+          second = end
+        end += 1
+    add_point(points, area, scale, count, min(first, second), values)
+    if first != second
+      add_point(points, area, scale, count, max(first, second), values)
+    i = end
+  end_line(ui, points, color)
+
+fn add_point(points: [number], area: [number], scale: Scale, count: int, i: int, values: [number])
+  push(points, place_of(area, count, false, i))
+  push(points, height_of(area, scale, values[i]))
+
+fn height_of(area: [number], scale: Scale, x: number) -> number
+  return area[1] + area[3] * (1.0 - (x - scale.low) / (scale.high - scale.low))
+
+fn end_line(ui: Ui, points: [number], color: int)
+  if length(points) == 2
+    # A value alone between two gaps.
+    circle(ui, points[0], points[1], 2.0, color)
+  else if length(points) > 2
+    stroke(ui, points, false, 2.0, color)
+  empty(points)
+
+# A color as its hue, how strong it is and how bright, each from 0 to 1.
+fn hue_of(color: int) -> [number]
+  let red = shade(color, 65536)
+  let green = shade(color, 256)
+  let blue = shade(color, 1)
+  let high = max(red, max(green, blue))
+  let low = min(red, min(green, blue))
+  let far = high - low
+  if far <= 0.0
+    return [0.0, 0.0, high]
+  let hue = (red - green) / far + 4.0
+  if high == red
+    hue = (green - blue) / far
+  else if high == green
+    hue = (blue - red) / far + 2.0
+  if hue < 0.0
+    hue += 6.0
+  return [hue / 6.0, far / high, high]
+
+fn from_hue(hue: number, strong: number, bright: number) -> int
+  let out: [int] = []
+  for shift in [5.0, 3.0, 1.0]
+    # How far the hue is from this color, on a ring with 6 parts.
+    let k = shift + part(hue) * 6.0
+    if k >= 6.0
+      k -= 6.0
+    let less = clamp(min(k, 4.0 - k), 0.0, 1.0)
+    push(out, int((bright - bright * strong * less) * 255.0 + 0.5))
+  return rgb(out[0], out[1], out[2])
+
+# The digits of a color as on web pages, such as FF8800.
+fn hex_of(color: int) -> text
+  let out = ""
+  let left = 1048576
+  while left > 0
+    let digit = color // left % 16
+    out += slice("0123456789ABCDEF", digit, digit + 1)
+    left = left // 16
+  return out
+
+# The other way around, with or without a # in front. -1 when it isn't a color yet.
+fn color_from(what: text) -> int
+  let digits = upper(trim(replace(what, "#", "")))
+  if length(digits) != 6
+    return -1
+  let out = 0
+  for i in 0..6
+    let digit = find("0123456789ABCDEF", slice(digits, i, i + 1))
+    if digit < 0
+      return -1
+    out = out * 16 + digit
+  return out
+
+fn do_add_values(chart: Chart, name: text, values: [number])
+  let kept: [number] = []
+  let from = 0
+  if chart.across > 0
+    from = max(length(values) - chart.across, 0)
+    for i in length(values)..chart.across
+      push(kept, 0.0 / 0.0)
+  for i in from..length(values)
+    push(kept, values[i])
+  for each in chart.series
+    if each.name == name
+      # The chart wasn't drawn since the last time.
+      each.values = kept
+      return
+  push(chart.series, Series(name=copy(name), values=kept))
+
+fn lines_in(ui: Ui, font: Shapes, series: [Series], labels: [text], zero: bool, low: number, high: number, left: number, top: number, w: number, h: number)
+  let used = legend(ui, font, series, left, top, w)
+  let count = most_values(series)
+  let scale = scale_for(series, zero, low, high, int((h - used - 30.0) / 40.0))
+  let area = chart_back(ui, font, scale, labels, count, false, left, top + used, w, h - used)
+  let i = value_under(ui, area, count, false)
+  let x = place_of(area, count, false, max(i, 0))
+  if i >= 0
+    box(ui, floor(x), area[1], 1.0, area[3], ui.edge)
+  for k, each in series
+    draw_series(ui, each.values, count, area, scale, chart_color(ui, k))
+  if i < 0
+    return
+  for k, each in series
+    if i < length(each.values) and is_there_a_value(each.values[i])
+      let y = height_of(area, scale, each.values[i])
+      circle(ui, x, y, 6.0, ui.back)
+      circle(ui, x, y, 4.0, chart_color(ui, k))
+  values_box(ui, font, series, get_label(labels, i), i)
+
+fn get_label(labels: [text], i: int) -> text
+  if i < length(labels)
+    return labels[i]
+  return ""
+
+fn bars_in(ui: Ui, font: Shapes, series: [Series], labels: [text], low: number, high: number, left: number, top: number, w: number, h: number)
+  let used = legend(ui, font, series, left, top, w)
+  let count = most_values(series)
+  let scale = scale_for(series, true, low, high, int((h - used - 30.0) / 40.0))
+  let area = chart_back(ui, font, scale, labels, count, true, left, top + used, w, h - used)
+  let i = value_under(ui, area, count, true)
+  let many = number(max(length(series), 1))
+  let each_part = area[2] / number(max(count, 1))
+  if i >= 0
+    box(ui, area[0] + number(i) * each_part, area[1], each_part, area[3], ui.raised)
+  let gap = 2.0
+  let thick = floor((each_part * 0.8 - gap * (many - 1.0)) / many)
+  if thick < 2.0
+    gap = 0.0
+    thick = max(each_part * 0.8 / many, 0.5)
+  thick = min(thick, 24.0)
+  let zero = floor(height_of(area, scale, 0.0))
+  for k, each in series
+    for n, value in each.values
+      if is_there_a_value(value)
+        let from = place_of(area, count, true, n) - (thick * many + gap * (many - 1.0)) / 2.0 + number(k) * (thick + gap)
+        if thick >= 2.0
+          from = floor(from)
+        let y = round(height_of(area, scale, value))
+        # What isn't 0 can be seen.
+        if value > 0.0
+          box(ui, from, min(y, zero - 1.0), thick, zero - min(y, zero - 1.0), chart_color(ui, k))
+        else if value < 0.0
+          box(ui, from, zero + 1.0, thick, max(y - zero - 1.0, 1.0), chart_color(ui, k))
+  if i >= 0
+    values_box(ui, font, series, get_label(labels, i), i)

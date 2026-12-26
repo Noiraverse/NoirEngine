@@ -1,0 +1,301 @@
+# Sounds: loading them, how loud each one gets, and those that play now. lines.na plays them through Windows.
+use lines
+use noice
+use system
+use gpu
+use window
+use vorbis
+use wave
+use music
+
+# How the numbers of a sound are written: with 16 bits, or as floats with 32.
+const short_waves = 32784
+const float_waves = 33056
+# And those of a .wav with 8 or 32 bits.
+const small_waves = 8
+const long_waves = 32800
+
+# How many numbers a second of sound can have for each channel. That is twice what the best recordings have.
+const most_rate = 384000
+
+# A sound that plays now. `data`, `size` and `how` are its sound, and `own` is what has to be freed after it.
+#   from           the sound that the program played. `data` is another one when a short sound repeats
+#   start, first   where in the sound it was, counted in frames, when `first` frames were waiting for the speaker. A frame has
+#                  one number for each channel
+#   volume         as the program wants it, and `less` is how much of that it gets among many loud ones. `gain` is both together, and
+#                  the loudness of the speaker
+#   loud, begun    what `room_for_sound` needs
+#   whole          how many frames the sound of the program has
+#   tape           what music.na unpacks while it plays, and `start` is only for a pause then
+record Voice
+  stream=0
+  data=0
+  size=0
+  how:bytes
+  own=0
+  from=0
+  loops=false
+  held=false
+  start=0
+  first=0
+  pitch=1.0
+  volume=1.0
+  less=1.0
+  gain=1.0
+  loud=0.0
+  begun=0
+  whole=0
+  tape=0
+
+fn bytes_in_frame(how: bytes) -> int
+  # The lowest 8 bits of the form are the bits of one number.
+  return max(get_int32(how, 0) % 256 // 8 * get_int32(how, 4), 1)
+
+fn end_voice(speaker: Speaker, playing: int)
+  let voice = remove(speaker.voices, playing)
+  end_stream(voice.stream)
+  free_voice(speaker, voice)
+
+fn end_stream(stream: int)
+  finish_line(stream)
+
+fn is_stream_empty(stream: int) -> bool
+  return has_line_ended(stream)
+
+fn free_voice(speaker: Speaker, voice: Voice)
+  if voice.own != 0
+    end_room(voice.own)
+    voice.own = 0
+  if voice.tape != 0
+    forget_music(speaker, voice)
+    note_music(speaker)
+
+# Frees those that have ended.
+fn forget_ended(speaker: Speaker)
+  let ended: [int] = []
+  for playing, voice in speaker.voices
+    let ends = not voice.loops or voice.tape != 0
+    if voice.tape != 0 and not tape_is(voice.tape, tape_done)
+      ends = false
+    if ends and not voice.held and is_stream_empty(voice.stream)
+      push(ended, playing)
+  for playing in ended
+    end_voice(speaker, playing)
+  while length(speaker.fading) > 0 and is_stream_empty(speaker.fading[0])
+    end_stream(speaker.fading[0])
+    remove(speaker.fading, 0)
+
+fn start_voice(speaker: Speaker, sound: Sound, volume: number, loops: bool) -> int
+  forget_ended(speaker)
+  if speaker.device == 0 or sound.data == 0
+    return 0
+  let voice = Voice(whole=sound.size // bytes_in_frame(sound.how), data=sound.data, from=sound.data, size=sound.size, how=copy(sound.how), loops=loops, volume=max(volume, 0.0), begun=clock())
+  voice.less = room_for_sound(speaker, sound, voice.volume)
+  voice.loud = sound.loud * voice.volume * voice.less
+  voice.gain = voice.volume * voice.less * speaker.loudness
+  voice.stream = line_of_voice(speaker, voice, 0, false)
+  if voice.stream == 0
+    return 0
+  begin_line(voice.stream, 0)
+  speaker.last += 1
+  speaker.voices[speaker.last] = voice
+  return speaker.last
+
+fn set_gain(speaker: Speaker, voice: Voice, gain: number)
+  if voice.held
+    # Its last 5 milliseconds may still play.
+    voice.gain = gain
+  else
+    if gain != voice.gain
+      change_line(speaker, voice, -1, gain, true)
+
+# How much of its loudness a new sound gets, so that many loud ones together are rarely cut off where the speaker can't
+# go further. The first ones stay as they are. The same sound several times at once adds up fully, and different ones mostly not.
+# shortcut: this is a guess before they play.
+fn room_for_sound(speaker: Speaker, sound: Sound, volume: number) -> number
+  let loud = sound.loud * volume
+  if loud <= 0.0
+    return 1.0
+  let now = clock()
+  let same = 0.0
+  let others = 0.0
+  for playing, voice in speaker.voices
+    if voice.held
+      continue
+    if voice.data == sound.data and now - voice.begun < 20000
+      same += voice.loud
+    else
+      others += voice.loud * voice.loud
+  let out = 1.0
+  if same + loud > 1.0
+    # Closer and closer to 1, and never above.
+    out = max(1.0 - same, 0.0) * 0.5 / loud
+    if same == 0.0
+      out = 1.0 / loud
+  let all = others + (same + loud * out) * (same + loud * out)
+  if others > 0.0 and all > 1.0
+    out = out / all
+  return min(out, 1.0)
+
+# The highest of its numbers. Of a long sound, some pieces are enough.
+fn loudness_of(data: int, size: int, how: bytes) -> number
+  let form = get_int32(how, 0)
+  if form != short_waves and form != float_waves
+    return 1.0
+  let most = 0.0
+  let pieces = 1
+  let piece = size
+  if size > 262144
+    pieces = 64
+    piece = 4096
+  let what = bytes(piece)
+  for i in 0..pieces
+    copy_out(what, data + (size - piece) // max(pieces - 1, 1) * i // 8 * 8, piece)
+    if form == float_waves
+      for k in 0..piece // 4
+        most = max(most, abs(get_number(what, k * 4)))
+    else
+      for k in 0..piece // 2
+        let n = get_byte(what, k * 2) + get_byte(what, k * 2 + 1) * 256
+        if n >= 32768
+          n = 65536 - n
+        most = max(most, number(n) / 32768.0)
+  return most
+
+fn do_close_speaker(speaker: Speaker)
+  let all: [int] = []
+  for playing, voice in speaker.voices
+    push(all, playing)
+  for playing in all
+    end_voice(speaker, playing)
+  for stream in speaker.fading
+    end_stream(stream)
+  speaker.fading = []
+  if speaker.device != 0
+    close_own_device(speaker.device)
+  speaker.device = 0
+
+fn do_load_sound(file: text) -> Sound or mistake
+  if ends_with(lower(file), ".ogg")
+    return try load_ogg(file)
+  if ends_with(lower(file), ".mp3") or ends_with(lower(file), ".flac")
+    return try load_packed(file)
+  let data = read_file(file) else problem
+    fail "can't read the sound " + file + ": " + problem.message
+  let out = read_wave(data) else problem
+    fail "can't read the sound " + file + ". Noice reads .wav, .mp3, .flac and .ogg with Vorbis: " + problem.message
+  # No sound needs more, and a broken file would take all memory when it repeats.
+  let rate = get_int32(out.how, 8)
+  if rate < 1 or rate > most_rate
+    end_room(out.data)
+    fail f"the sound {file} says that it has {rate} numbers for each second, and Noice plays up to {most_rate}"
+  # The lowest 8 bits of the form are the bits of one number.
+  let each = get_int32(out.how, 0) % 256 // 8 * get_int32(out.how, 4)
+  if out.size <= 0 or each <= 0
+    end_room(out.data)
+    fail "the sound " + file + " is empty"
+  out.seconds = number(out.size // each) / number(get_int32(out.how, 8))
+  out.loud = loudness_of(out.data, out.size, out.how)
+  return out
+
+fn load_ogg(file: text) -> Sound or mistake
+  let data = try read_file(file)
+  let about: [int] = []
+  let what = read_vorbis(data, about) else problem
+    fail "can't read the sound " + file + ": " + problem.message
+  let how = bytes(12)
+  # 16 bits with a sign.
+  put_int32(how, 0, short_waves)
+  put_int32(how, 4, about[0])
+  put_int32(how, 8, about[1])
+  let size = about[0] * about[2] * 2
+  let out = Sound(data=keep(what), size=size, how=how, seconds=number(about[2]) / number(about[1]))
+  out.loud = loudness_of(out.data, size, out.how)
+  return out
+
+fn do_make_sound(waves: [number]) -> Sound
+  if length(waves) == 0
+    return Sound()
+  let how = bytes(12)
+  put_int32(how, 0, float_waves)
+  put_int32(how, 4, 1)
+  put_int32(how, 8, 44100)
+  let what = bytes(length(waves) * 4)
+  let loud = 0.0
+  for i, wave in waves
+    put_number(what, i * 4, clamp(wave, -1.0, 1.0))
+    loud = max(loud, min(abs(wave), 1.0))
+  return Sound(data=keep(what), size=length(what), how=how, loud=loud, seconds=number(length(waves)) / 44100.0)
+
+fn do_stop_sound(speaker: Speaker, playing: int)
+  if not contains(speaker.voices, playing)
+    return
+  let voice = remove(speaker.voices, playing)
+  change_line(speaker, voice, -1, 0.0, false)
+  free_voice(speaker, voice)
+
+fn do_pause_sound(speaker: Speaker, playing: int, paused: bool)
+  if not contains(speaker.voices, playing) or speaker.voices[playing].held == paused
+    return
+  let voice = speaker.voices[playing]
+  voice.held = paused
+  if voice.tape != 0
+    tape_set(voice.tape, tape_held, paused)
+  if paused
+    voice.start = change_line(speaker, voice, -1, voice.gain, false)
+  else
+    change_line(speaker, voice, voice.start, voice.gain, true)
+
+fn do_set_pitch(speaker: Speaker, playing: int, pitch: number)
+  if not contains(speaker.voices, playing)
+    return
+  let voice = speaker.voices[playing]
+  let stream = voice.stream
+  if voice.held
+    # Its last 5 milliseconds may still play. `pause_sound` sets it when it goes on.
+    voice.pitch = clamp(pitch, 0.01, 100.0)
+    return
+  voice.pitch = clamp(pitch, 0.01, 100.0)
+  if not pitch_line(stream, voice.pitch)
+    change_line(speaker, voice, -1, voice.gain, true)
+
+# How many frames a voice has, and how many of them are a second.
+fn frames_in(voice: Voice) -> int
+  if voice.tape != 0
+    return max(tape_get(voice.tape, tape_total), 1)
+  return max(voice.whole, 1)
+
+fn do_sound_place(speaker: Speaker, playing: int) -> number
+  if not contains(speaker.voices, playing)
+    return 0.0
+  let voice = speaker.voices[playing]
+  let at = voice.start
+  if not voice.held
+    at = frame_of_line(voice.stream)
+  if voice.loops
+    at = at % frames_in(voice)
+  return number(min(at, frames_in(voice))) / number(max(get_int32(voice.how, 8), 1))
+
+fn do_sound_length(speaker: Speaker, playing: int) -> number
+  if not contains(speaker.voices, playing)
+    return 0.0
+  let voice = speaker.voices[playing]
+  return number(frames_in(voice)) / number(max(get_int32(voice.how, 8), 1))
+
+fn do_set_sound_place(speaker: Speaker, playing: int, seconds: number)
+  if not contains(speaker.voices, playing)
+    return
+  let voice = speaker.voices[playing]
+  let whole = frames_in(voice)
+  # A place that isn't a number is the start.
+  let to = 0
+  if seconds > 0.0
+    to = whole
+    if seconds < number(whole) / number(max(get_int32(voice.how, 8), 1))
+      to = min(int(seconds * number(get_int32(voice.how, 8))), whole)
+  if voice.loops
+    to = to % whole
+  if voice.held
+    voice.start = to
+    return
+  change_line(speaker, voice, to, voice.gain, true)

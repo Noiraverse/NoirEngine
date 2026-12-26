@@ -1,12 +1,80 @@
-# Needs Noira 0.2.5 or newer.
+use system
+# Needs Noira 0.3.0 or newer.
 # Noice: buttons, sliders, lists and text boxes, a pixel font, and a window to draw them in. A program says `use noice`
 # and writes `noice.` in front of these names. It can't see the names in the other files.
+# What takes more than a few lines is in one of those: `do_` and a name is what the function with that name here does.
 #
 # A program calls the widgets between `begin` and `finish` in every frame, in the same order. They say what happened, and
 # add what to draw to `ui.boxes` and `ui.colors`. They behave and look like NoirEngine's.
+use direct
+use gif
+use glide
+use icons
+use lines
+use png
+use rich
+use rounds
+use strips
+use moves
+use secret
+use settings
+use notices
+use suggest
+use dates
 use pixel
+use panels
+use paper
+use turned
 use window
+use cells
+use shrink
+use board
+use packs
+use tiles
 use tools
+use tray
+use desktop
+use act
+use asked
+use who
+use edit
+use code
+use files
+use shapes
+use font
+use json
+use letters
+use tree
+use kept
+use keys
+use layout
+use chart
+use folders
+use paths
+use obj
+use preview
+use sound
+use music
+use tags
+use gpu
+use models
+use poses
+use onto
+use records
+use reset
+use areas
+use dots
+use draw
+use frame
+use places
+use scroll
+use shaders
+use small
+use tables
+use widgets
+use web
+use windows
+use write
 
 # Buttons, sliders and lists. A program calls them between `begin` and `finish` in every frame, in the same order. They
 # say what happened, and add what to draw to `ui.boxes` and `ui.colors`. They behave and look like NoirEngine's.
@@ -19,236 +87,993 @@ use tools
 #   wheel                        how far the wheel turned, above 0 when away from the person
 #   typed                        what was typed, in order. Character 8 in it takes back the letter before it,
 #                                and 127 the one after the cursor
-record Input x=0.0 y=0.0 click=false down=false ok=false up=false under=false left=false right=false space=false escape=false next=0 jump=0 wheel=0.0 typed=""
+#   key, again                   the name of the key that was pressed, such as "S", "F5", "Return" or "Pad X", and whether
+#                                that came from holding it. `is_held` says which keys are down
+#   outside                      whether the mouse left the window. `x` and `y` stay where it did
+#   ctrl, shift, alt             these keys are down. All three stay true for as long as they are
+#   clicks                       2 for a double click, 3 for a third one right after it
+#   let_go                       the left button came up
+#   right_click, right_down      the same as `click` and `down` for the right button, and below for the middle one
+#   wheel_x                      how far the wheel turned to the side, above 0 to the right
+#   stick_x, stick_y             the left stick of a gamepad, from -1 to 1, and `look_x` and `look_y` for the right one.
+#                                Below 0 is left and up
+#   pull_left, pull_right        the triggers of a gamepad, from 0 to 1
+#   w, h                         the size that the window draws in
+#   scale                        how many dots of the screen one of its dots is
+#   trail                        every place where the mouse was since the last frame, as x, y, x, y and so on, for drawing
+#                                a line that keeps up with a fast hand. The last one is `x` and `y`. Empty when it didn't move
+#   finger                       whether the mouse is a finger on the screen at the moment
+#   slide_x, slide_y, pinch      how far a finger moved what is under it, and how much two of them spread, such as 1.1
+#   composing, composed          the letters that an input method still works on, such as one for Vietnamese or Japanese,
+#                                and how many bytes of them are before its cursor. Text boxes show them. They come in `typed`
+#                                when they are done
+record Input
+  x=0.0
+  y=0.0
+  click=false
+  down=false
+  ok=false
+  up=false
+  under=false
+  left=false
+  right=false
+  space=false
+  escape=false
+  next=0
+  jump=0
+  wheel=0.0
+  typed=""
+  key=""
+  again=false
+  ctrl=false
+  shift=false
+  alt=false
+  clicks=0
+  let_go=false
+  right_click=false
+  right_down=false
+  middle_click=false
+  middle_down=false
+  wheel_x=0.0
+  stick_x=0.0
+  stick_y=0.0
+  look_x=0.0
+  look_y=0.0
+  pull_left=0.0
+  pull_right=0.0
+  w=0
+  h=0
+  scale=0.0
+  keys:{int: text}
+  trail:[number]
+  composing=""
+  composed=0
+  outside=false
+  tells=false
+  # How far the clock of a script is ahead, in microseconds.
+  skipped=0
+  tapped=-1
+  brief=false
+  # Whether a click elsewhere or the like comes next, so that a box which waits for its end gives what is in it now.
+  leaves=false
+  # Fingers: whether the last click came from one, how far one moved what is under it, and how much two of them spread.
+  finger=false
+  slide_x=0.0
+  slide_y=0.0
+  pinch=1.0
+
+# Whether a key or a button of a gamepad is down, for moving something as long as it is. The names are those of `key`:
+# the letters and digits, "Space", "Return", "Escape", "Tab", "Left", "Right", "Up", "Down", "Left Shift", "Left Ctrl",
+# "F1", and for gamepads "Pad A", "Pad B", "Pad X", "Pad Y", "Pad Back", "Pad Start", "Pad Up" and so on.
+fn is_held(input: Input, name: text) -> bool
+  for which, held in input.keys
+    if held == name
+      return true
+  return false
+# What the person aimed at, for the time until it acts: the number of the widget's text, the same without digits, and what stood
+# in its row. `rows` has that for all widgets with the same text. `id` is its lasting number, or -2 and less for a menu of
+# `context`. `x` and `y` are where a finger came down.
+record Aimed
+  id=-1
+  key=-1
+  soft=0
+  row=0
+  row_soft=0
+  rows:[int]
+  x=0.0
+  y=0.0
 
 # `x` is the middle of the next widget and `y` its top. The program sets both, and `y` moves down by itself.
 #   boxes, colors   what to draw: left, top, width and height of each box, and its color as rgb() makes it
 #   focus           the widget that the keys work, counted from 0. Set it to 0 when another menu opens
 #   over, held      the widget under the mouse and the slider that it drags, or -1
-#   follow          whether the focus goes where the mouse goes. Without it, only a click moves the focus
+#   follow          whether the focus goes where the mouse goes, except out of a text box. Without it, only a click moves the
+#                   focus
 #   typing, cursor  the text box that the person types in, or -1, and how many bytes of its text are before the cursor
+#   mark            the other end of what is selected in it. The same as `cursor` when nothing is
+#   copied          what was copied in this frame. `finish` puts it on the clipboard
+#   pointer         how the mouse pointer should look, for `set_pointer`
+#   patience        after how many seconds with the mouse on a widget its `tip` comes
+#   open            the dropdown or menu whose items are shown, or -1
+#   modal           the first widget of the dialog that is shown, or -1. Those before it don't work
+#   w, h            the size that the window draws in, or 0 when nobody said
+#   scale           how many dots of the screen one of its dots is, for smooth edges and letters
 #   places          the widgets of this frame as left, top, width and height. `last` has those of the frame before
-record Ui x=0.0 y=0.0 gap=6.0 boxes:[number] colors:[int] click=false ok=false left=false right=false focus=0 over=-1 held=-1 count=0 step=0 places:[number] last:[number] mouse_x=-1.0 mouse_y=-1.0 follow=true space=false escape=false next=0 jump=0 wheel=0.0 typed="" typing=-1 cursor=0
+record Ui
+  x=0.0
+  y=0.0
+  gap=6.0
+  boxes:[number]
+  colors:[int]
+  click=false
+  ok=false
+  left=false
+  right=false
+  focus=0
+  over=-1
+  held=-1
+  # The button that the mouse went down on, and the one where it came up in this frame.
+  # `quick` says that a click of a script ends in the frame in which it begins.
+  pressing=-1
+  let_go=-1
+  quick=false
+  # The texts of this frame while `notes` is true, with their numbers without digits, and how many widgets came before each.
+  # They tell rows apart. `aims` has the button that the mouse went down on, the row with the open menu, and what is under a
+  # finger.
+  notes=false
+  near:[int]
+  near_softs:[int]
+  near_at:[int]
+  aims:[Aimed]
+  # Where the row of the last `context` ended, and what the rows of all of them have in this frame.
+  context_from=0
+  context_near=0
+  context_rows:[int]
+  count=0
+  step=0
+  places:[number]
+  last:[number]
+  # For Arabic and Hebrew: turns the window around. `mirrored` is how wide it is then, or 0. `mirror` is the same, but 0 while
+  # something stays as it is, and `lefts` counts how deep that goes. `seen_x` is where the mouse is in the window.
+  from_right=false
+  mirrored=0.0
+  mirror=0.0
+  lefts=0
+  seen_x=-1.0
+  mouse_x=-1.0
+  mouse_y=-1.0
+  # Every place where the mouse was since the last frame, like `trail` of `Input`. On a board, these are places on it.
+  trail:[number]
+  follow=true
+  space=false
+  escape=false
+  next=0
+  jump=0
+  wheel=0.0
+  wheel_x=0.0
+  # The same as in `Input`. Then what the widget under a finger wants of it, as fingers.na has it, whether something there
+  # scrolls, also in the board that it's on, and whether two fingers come closer to it, and whether it has a menu. `slid` is
+  # what is less than a row.
+  finger=false
+  slide_x=0.0
+  slide_y=0.0
+  pinch=1.0
+  wants=0
+  scrolls=false
+  scrolls_inside=false
+  zooms=false
+  has_menu=false
+  slid=0.0
+  typed=""
+  typing=-1
+  cursor=0
+  mark=0
+  key=""
+  ctrl=false
+  shift=false
+  down=false
+  clicks=0
+  right_click=false
+  right_down=false
+  middle_click=false
+  middle_down=false
+  w=0
+  h=0
+  copied=""
+  pointer=Pointer.arrow
+  patience=0.5
+  open=-1
+  modal=-1
+  # The rest is for the widgets themselves. The text box: how far its text is moved to the left, the text that it gave back
+  # last, where the last typed letter ended, and the steps for Ctrl+Z and Ctrl+Y.
+  aside=0.0
+  stepping=0.0
+  # How far to the right the cursor of a text area wants to be after going up or down, and the place where that counts.
+  column=0.0
+  column_at=-1
+  # What an input method works on, as in `Input`, and where it begins in the text that is shown. While it is shown, `parked`
+  # has the cursor and the mark of the real text.
+  composing=""
+  composed=0
+  composing_from=0
+  parked:[int]
+  # Whether a text box has the focus in this frame, and its line: left, top, width, height, and where the letters come.
+  types=false
+  line:[number]
+  # What `mark_next` marks, from byte to byte, and in which text box. The one that `type_tabs` is for. The lasting number
+  # and the number of the text area that had the keys last.
+  found:[int]
+  found_for=-1
+  # Whether that waited for a frame already, because no text area came after it.
+  found_late=false
+  tabs_for=-1
+  # The button that `high_next` is for, and its height.
+  high_for=-1
+  high=0.0
+  lines_id=-1
+  lines_for=-1
+  # Whether the text box at work is for a password, the one that `eye_next` is for, and the lasting number of the one that
+  # shows its letters.
+  secret=false
+  eye_for=-1
+  eye_open=-1
+  # The box for a date or a time that somebody types in: which one, its text, and the value that this text is for. Then the day
+  # or the second that the open box is at, which part of a time the keys change, and the time from before it was opened.
+  date_for=-1
+  date_draft=""
+  # The place of a box whose text the program gets only when the person is done, such as a cell of a table.
+  editing:[number]
+  leaves=false
+  date_from=""
+  date_pick=0
+  date_part=0
+  date_was=""
+  date_new=false
+  # The lasting number of the last text area that can be changed.
+  area_id=-1
+  letters:Shapes
+  # The font for `code`, colors for words of your own in it, and what it knows about the languages.
+  code_font:Shapes
+  copy_name="Copy"
+  # The folder with the pictures of `rich`, or "" for none. The files that this frame wants to show wait in `wished`.
+  picture_folder=""
+  wished:[Wish]
+  riches:Riches
+  # Of the last widget or group: its place, its first widget, and what was drawn before it.
+  boxed:[number]
+  boxed_first=0
+  boxed_group=false
+  boxed_colors=0
+  boxed_runs=0
+  # Whether a round box is one entry in `runs`, which only works in windows that the card draws, and how many of these there are.
+  whole_rounds=false
+  wholes=0
+  # The records for the card, how many bytes of it this frame has, where each entry begins, and the length of `colors` while the last
+  # entry is still open, with its picture. `packs` says whether anything goes there. See packs.na.
+  packs=false
+  packed:bytes
+  packed_end=0
+  pack_starts:[int]
+  packing=-1
+  packed_picture=0
+  # What the card has to know about each letter of the fonts and sizes in this window: 128 letters with 32 bytes each, one font
+  # after the other. `glyph_places` says where each begins, and `glyph_key` and `glyph_at` where the last one that was asked for does.
+  glyphs:bytes
+  glyphs_end=0
+  glyph_places:{int: int}
+  glyph_scale=0.0
+  glyph_key=-1
+  glyph_at=0
+  # How often `glyph_places` began again. And a number that goes up when something in this frame will look different in the next one
+  # by itself, such as a value of `smooth`. See kept.na.
+  glyph_turns=0
+  lively=0
+  # What all lines of one thickness have in common, so that only the first one of a frame has to find it. See `is_row_known`.
+  line_thick=-1.0
+  line_scale=0.0
+  line_picture=0
+  line_row=0
+  line_far=0.0
+  line_head=0
+  line_place=0
+  moves:Moves
+  moves_for=""
+  # Whether that is only for dragging rows out of a table.
+  drags=false
+  stays=false
+  at_ends:{int: bool}
+  # Where the next list opens, or -1, and whether the next part that scrolls goes on while the mouse is at its edge.
+  opens=-1.0
+  pulls=false
+  fixed=false
+  word_colors:{text: int}
+  grammars:{text: Grammar}
+  wrote=""
+  # The histories of the text boxes by the names from `history_next`, with "" for a text box without one. `given` is the name
+  # for the text box `given_for`, and `history` the one that the keys work on.
+  kept:{text: History}
+  given=""
+  given_for=-1
+  history=""
+  # Alt is down, and the letters that were typed to find an item, where and when. Which rows of tabs there are, in this
+  # frame and in the one before, whether a menu came in this frame, and whether the program asked for Enter itself.
+  alt=false
+  seeks=""
+  seeks_in=-1
+  seeks_at=0
+  tab_rows:[int]
+  tab_rows_before:[int]
+  menus_at=-1
+  sought_pick=false
+  # What is open are the suggestions of a text box, which leave everything else working.
+  offers=false
+  offers_all=false
+  offers_for=""
+  # Messages that go away: those that can be seen, where they are, the lasting numbers of their buttons, which button was
+  # pressed, whether the program had a frame to ask for it, what had the keys before, whether the mouse is over one, and how far
+  # a script moved the clock.
+  notices:[Notice]
+  notices_at:[number]
+  notice_ids:[int]
+  notice_hit=0
+  notices_made=0
+  notice_old=false
+  notice_from=-1
+  on_notice=false
+  # How many columns of a grid the next widget gets.
+  spans=1
+  skipped=0
+  # The values of `smooth` on their way, by name.
+  ways:{text: Way}
+  # Of a page for a PDF: what is on it besides boxes and pictures.
+  marks: Marks
+  heard_enter=false
+  kept_keys: Kept
+  # The widget that a helper asked to press, in the next frame and in this one.
+  asked_press=-1
+  press_now=-1
+  asked_now=false
+  # The drawings of `start_board` that are open, each with its zoom, left and top.
+  boards:[[number]]
+  # What is drawn is cut off at the last four of these: left, top, right and bottom.
+  clip:[number]
+  # Drawn after everything else.
+  top_boxes:[number]
+  # The letters of this frame, their colors, and the pictures of pixel letters, by what `made` says. See letters.na.
+  runs:[number]
+  inks:[int]
+  sheets:{int: Sheet}
+  # Holds round shapes and lines when `font` has no smooth letters. With `by_corners`, they are triangles, as tests want them.
+  round_font:Font
+  # The last round shape of this frame, in dots of the screen, and where its quarter is on the picture.
+  round_r=-1.0
+  round_t=0.0
+  round_picture=0
+  round_u=0.0
+  round_v=0.0
+  round_deep=0.0
+  by_corners=false
+  # Smooth letters whose picture is full, how wide it has to be, the larger ones that take their place, and the smaller ones
+  # that go. See font.na.
+  full:[int]
+  full_sides:[int]
+  grown:{int: int}
+  small:[int]
+  smaller:[int]
+  top_colors:[int]
+  under_clip:[number]
+  # The items of the open dropdown: where they are, the one that the arrows chose, and the first one that is shown. For a
+  # menu, `first` is how many dots it is scrolled.
+  cover:[number]
+  covered=false
+  shown=false
+  pick=0
+  first=0
+  # The top of the row of menus that one is open in, or -1, how many areas had a `pixel_context` in this frame, and where
+  # the right click was.
+  bar_top=-1.0
+  contexts=0
+  menu_x=0.0
+  menu_y=0.0
+  # The dialog of this frame, and the focus from before it.
+  dialog=-1
+  focus_before=0
+  # The lines of each text area, and how far it is scrolled.
+  broken:[Broken]
+  # For `known_at` and `is_soft_twice`, only when a widget isn't where it was. `guessed` has the widget of
+  # this frame for each one of the last frame that is only a guess.
+  looked=false
+  counted=false
+  first_of:[int]
+  same_as:[int]
+  first_soft:[int]
+  next_soft:[int]
+  soft_twice:[int]
+  guessed:[int]
+  # After how many milliseconds the next frame should come, or 0. For what moves by itself, such as a button that is held.
+  soon=0
+  # The number box that the person types into, as its lasting number, and what is typed. When a held button acts again.
+  number_id=-1
+  number_text=""
+  repeat_at=0
+  # Scrolling: the scroll bar that the mouse drags and where it holds it, the areas around the next widget, and for each
+  # widget its area, its top in there and its height.
+  bar=-1
+  grip=0.0
+  areas=0
+  around:[number]
+  spots:[number]
+  last_spots:[number]
+  sought=false
+  # The page of `next_frame`: how high it was, how far it is scrolled, and whether it scrolls in this frame. `turns` says that
+  # the mouse is on something that takes the wheel for itself, and `turned` that it was in the last frame.
+  page_high=0.0
+  page_offset=0.0
+  page_scrolls=false
+  turns=false
+  turned=false
+  moved=false
+  tip=-1
+  since=0
+  # Triangles and the pictures on them, as shapes.na has them, and new letters for the picture of a font. `frame` counts.
+  scale=0.0
+  corners:[number]
+  strips:[number]
+  pictures:[int]
+  fresh:[Dots]
+  frame=0
+  # The colors that `set_theme` sets. These are the dark ones. The small widgets have colors of their own until then.
+  back=723476
+  panel=1315615
+  raised=2237233
+  edge=3817293
+  rim=6844030
+  quiet=9213347
+  front=16052452
+  main=16052452
+  on_main=723476
+  themed=false
+  # The title of the dialog in the last frame, and whether somebody just answered it.
+  titled=""
+  answered=false
+  # The hue, strength and brightness of each color picker, because gray has no hue, and the text in its text box.
+  tints:{int: [number]}
+  hex=""
+  hex_of=-1
+  # The same for the color button that is open, which part of its box the mouse drags, and the color from before.
+  tint:[number]
+  tint_part=0
+  tint_was=0
+  # Whether a box waits for a shortcut, what it heard in this frame, and what stands in it meanwhile.
+  asks_keys=false
+  asked_keys=""
+  ask_name="Press the keys"
+  # How the widgets of the last frame are found again. `was_` is what `focus` and the like were when this frame began, as
+  # places in the frame before. `next_known` is the widget of that frame that should come now, `new_ids` counts the new ones,
+  # and `scope` is the name of `set_name`.
+  was_focus=-1
+  was_over=-1
+  was_held=-1
+  was_pressing=-1
+  was_let_go=-1
+  was_open=-1
+  was_typing=-1
+  was_tip=-1
+  next_known=0
+  new_ids=0
+  scope=0
+  # Where the focus and a drag go when it's only a guess, how many guesses there are, and whether no key was pressed.
+  guess_focus=-1
+  guess_held=-1
+  guesses=0
+  calm=true
+  # For each widget the number of its kind and text, the same without digits, that of its kind, and one that stays for as long as the widget is there.
+  keys:[int]
+  softs:[int]
+  kinds:[int]
+  ids:[int]
+  last_keys:[int]
+  last_softs:[int]
+  last_kinds:[int]
+  last_ids:[int]
+  # The focus as the last frame left it: when it is another one now, the program has set it. The widget that had it before a
+  # dialog, and whether something was pressed in this frame and in the last one.
+  kept_focus=-1
+  id_before=-1
+  did_press=false
+  had_press=false
+  # At the start, a button that comes first doesn't take Enter, because nobody chose it. `idle` is true until somebody uses Tab,
+  # an arrow or the mouse, and `sleeper` is that button in this frame, or -1.
+  idle=true
+  sleeper=-1
+  # What is being laid out, the place of the last widget, and how far each list is scrolled and how high it is.
+  font:Shapes
+  levels:[Level]
+  ended:[Level]
+  # The same for places with a single widget in them, which need less to begin again.
+  singles:[Level]
+  placed:[number]
+  # What each level of a layout needed in the last frame, the number of the next one, and whether this frame was laid out with
+  # something that isn't true any more. `form_offset` is how far a dialog is scrolled.
+  # `form_foot` is where its last row begins when only what is above scrolls, or 0.
+  rooms:[Room]
+  room=0
+  unsettled=false
+  # Whether this frame comes again for that reason.
+  settles=false
+  form_offset=0.0
+  form_foot=0.0
+  lists:{int: number}
+  tall:{int: number}
+  # What was in the lists, how many of them are open now, and the texts in those. See pages.na.
+  listed:[Listed]
+  in_lists=0
+  texts:[int]
+  soft_texts:[int]
+  # Whether each `start_off` that is open turns something off, and what `end_off` puts back. The text box that is wrong.
+  offs:[bool]
+  awake:Awake
+  # What is on the screen, for `describe` and `act`. Only while `tells` is true, because it takes time.
+  tells=false
+  missing:[int]
+  # The icons of `icon`, and which one a file is.
+  icons:[Icon]
+  icon_of:{text: int}
+  said:[Said]
+  # Where the short messages begin and end in `said`, and those of the last frame while this one isn't finished.
+  messages_from=0
+  messages_to=0
+  messages:[Said]
+  wrong=-1
+  # How far the mouse moved the dialog, and where it holds it.
+  moved_x=0.0
+  moved_y=0.0
+  grabbed=false
+  grab_x=0.0
+  grab_y=0.0
+
+# What the mouse pointer looks like. `cross` is for aiming, `hand` for links, `wide` and `high` for changing a size.
+enum Pointer arrow text wait cross hand move wide high refused
 
 fn rgb(red: int, green: int, blue: int) -> int
   return red * 65536 + green * 256 + blue
 
+# The color with only so much of it: 1 changes nothing, and with 0.5, half of what is behind it shows through.
+fn faded(color: int, much: number) -> int
+  return color % 16777216 + int((1.0 - alpha_of(color) * part(much)) * 255.0 + 0.5) * 16777216
+
+# From `a` to `b`, with 0 for the first, 1 for the second and all between.
+fn mixed(a: int, b: int, way: number) -> int
+  let from = ink(a)
+  let to = ink(b)
+  let out: [int] = []
+  for i in 0..3
+    push(out, int(lerp(from[i], to[i], part(way)) * 255.0 + 0.5))
+  return faded(rgb(out[0], out[1], out[2]), lerp(from[3], to[3], part(way)))
+
+# Shapes with smooth edges. Like boxes, they are drawn in the order in which they were added, and `start_clip` cuts them.
+
+fn line(ui: Ui, x: number, y: number, to_x: number, to_y: number, thick: number, color: int)
+  if is_line_drawn(ui, x, y, to_x, to_y, thick, color)
+    return
+  stroke(ui, [x, y, to_x, to_y], false, thick, color)
+
+# A line through many points, which are x and y in turn. `closed` goes back to the first one.
+fn lines_through(ui: Ui, points: [number], closed: bool, thick: number, color: int)
+  stroke(ui, points, closed, thick, color)
+
+# A bend that starts at the first point and ends at the fourth. The two between them pull it to their side.
+fn bend(ui: Ui, points: [number], thick: number, color: int)
+  do_bend(ui, points, thick, color)
+
+# A filled shape with 3 corners or more, as x and y in turn. It can't have dents.
+fn polygon(ui: Ui, points: [number], color: int)
+  fill(ui, points, color)
+
+fn circle(ui: Ui, x: number, y: number, radius: number, color: int)
+  if is_round_drawn(ui, x - radius, y - radius, radius * 2.0, radius * 2.0, radius, 0.0, color)
+    return
+  let points: [number] = []
+  add_arc(ui, points, x, y, radius, 0.0, 6.2831855)
+  fill(ui, points, color)
+
+# The line of a circle. `radius` goes to the middle of the line.
+fn circle_line(ui: Ui, x: number, y: number, radius: number, thick: number, color: int)
+  # A line thinner than a dot is one dot wide and paler.
+  let outer = radius + max(thick, one_dot(ui)) / 2.0
+  if thick > 0.0 and is_round_drawn(ui, x - outer, y - outer, outer * 2.0, outer * 2.0, outer, thick, color)
+    return
+  let points: [number] = []
+  add_arc(ui, points, x, y, radius, 0.0, 6.2831855)
+  stroke(ui, points, true, thick, color)
+
+# A part of that line, in degrees. 0 is at the right, 90 at the bottom, and 360 is a whole turn.
+fn arc(ui: Ui, x: number, y: number, radius: number, from: number, to: number, thick: number, color: int)
+  let points: [number] = []
+  add_arc(ui, points, x, y, radius, from * one_degree, to * one_degree)
+  stroke(ui, points, false, thick, color)
+
+fn round_box(ui: Ui, left: number, top: number, w: number, h: number, radius: number, color: int)
+  if is_round_drawn(ui, left, top, w, h, clamp(radius, 0.0, min(w, h) / 2.0), 0.0, color)
+    return
+  fill(ui, round_points(ui, left, top, w, h, radius), color)
+
+# The line of a round box, inside of the same place.
+fn round_frame(ui: Ui, left: number, top: number, w: number, h: number, radius: number, thick: number, color: int)
+  let half = thick / 2.0
+  let inner = clamp(radius - half, 0.0, (min(w, h) - thick) / 2.0)
+  if inner > half and thick >= one_dot(ui) and is_round_drawn(ui, left, top, w, h, inner + half, thick, color)
+    return
+  stroke(ui, round_points(ui, left + half, top + half, w - thick, h - thick, radius - half), true, thick, color)
+
+# A box that goes from one color at the top to another at the bottom.
+fn blend_box(ui: Ui, left: number, top: number, w: number, h: number, above: int, below: int)
+  if ui.marks
+    mark_blend(ui, left, top, w, h, above, below)
+    return
+  let from = length(ui.corners)
+  for k in [0, 1, 2, 2, 1, 3]
+    let color = above
+    if k >= 2
+      color = below
+    add_corner(ui, left + number(k % 2) * w, top + number(k // 2) * h, ink(color), 1.0, 0.0, 0.0)
+  end_shape(ui, from, 0)
+
+# A picture of `load_picture` between boxes and text. `draw_picture` draws it right away instead, on top of what is there.
+fn picture(ui: Ui, which: int, left: number, top: number, w: number, h: number)
+  do_picture(ui, which, left, top, w, h)
+
+# A part of a picture: its left, top, right and bottom, each from 0 to 1. It is turned around its middle, in
+# degrees and to the right. White leaves its colors as they are, others tint it, and `faded` lets what is behind show through.
+fn picture_part(ui: Ui, which: int, area: [number], left: number, top: number, w: number, h: number, turn: number, color: int)
+  do_picture_part(ui, which, area, left, top, w, h, turn, color)
+
+# In a window with `ui.from_right`, what comes up to `end_unturned` stays as it is: a clock, a painting, or the progress of a
+# song. Both the mouse and the places that `next_place` gives go from left to right there. Everywhere else, it changes nothing.
+fn start_unturned(ui: Ui)
+  start_left(ui, 0.0, 0.0)
+
+fn end_unturned(ui: Ui)
+  end_left(ui)
+
 fn begin(ui: Ui, input: Input)
-  ui.click = input.click
-  ui.ok = input.ok
-  ui.left = input.left
-  ui.right = input.right
-  ui.space = input.space
-  ui.escape = input.escape
-  ui.next = input.next
-  ui.jump = input.jump
-  ui.wheel = input.wheel
-  ui.typed = input.typed
-  empty(ui.boxes)
-  while length(ui.colors) > 0
-    pop(ui.colors)
-  empty(ui.places)
-  ui.count = 0
-  ui.step = 0
-  if input.under
-    ui.step += 1
-  if input.up
-    ui.step -= 1
-  if not input.down and not input.click
-    ui.held = -1
-  # Later widgets are on top, and they aren't known yet. So the mouse works what was there in the last frame, which is
-  # also what the person saw.
-  ui.over = -1
-  for i in 0..length(ui.last) // 4
-    if input.x >= ui.last[i * 4] and input.x <= ui.last[i * 4] + ui.last[i * 4 + 2]
-      if input.y >= ui.last[i * 4 + 1] and input.y <= ui.last[i * 4 + 1] + ui.last[i * 4 + 3]
-        ui.over = i
-  let moved = input.x != ui.mouse_x or input.y != ui.mouse_y
-  if ui.held < 0 and ui.over >= 0 and (moved and ui.follow or input.click)
-    ui.focus = ui.over
-  ui.mouse_x = input.x
-  ui.mouse_y = input.y
+  do_begin(ui, input)
 
 fn finish(ui: Ui)
-  ui.focus = larger(0, smaller(ui.focus + ui.step, ui.count - 1))
-  if ui.next != 0 and ui.count > 0
-    ui.focus = (ui.focus + ui.next + ui.count) % ui.count
-  if ui.held >= ui.count
-    ui.held = -1
-  let old = take ui.last
-  ui.last = take ui.places
-  ui.places = old
+  do_finish(ui)
 
-# Whether it was pressed in this frame.
+# Gives the keys to the next widget, for example to a text box that just appeared. Call it right before that widget, in one frame
+# only. For a box above the button that was clicked, keep a bool and do it in the next frame.
+fn focus_next(ui: Ui)
+  focus_on(ui, ui.count)
+
+fn focus_on(ui: Ui, which: int)
+  ui.idle = false
+  ui.focus = which
+  ui.was_focus = -1
+
+# Whether Enter was pressed in the last widget, for example in a text box. Call it right after that widget.
+fn entered(ui: Ui) -> bool
+  let out = ui.ok and ui.count > 0 and ui.focus == ui.count - 1
+  # The main button of a dialog leaves this Enter to the program then.
+  ui.heard_enter = ui.heard_enter or out
+  return out
+
+# When `off` is true, the widgets up to `end_off` are gray and nothing works in them. A button to save is off while there
+# is nothing to save, for example. Both calls always come, and `off` says whether they do anything.
+fn start_off(ui: Ui, off: bool)
+  do_start_off(ui, off)
+
+fn end_off(ui: Ui)
+  do_end_off(ui)
+
+# What Ctrl+Z and Ctrl+Y have to go by in one text: the changes, not copies of the text, so it stays small in a long text.
+# Each text box has one by itself, which begins again whenever the keys come to it. `history_next` gives a text one that
+# stays, and `ui.kept` has them by their names.
+#   limit            how many bytes the changes may take, 8 MB unless the program sets it. The oldest ones go first, and the
+#                    newest one always stays
+#   steps, undone    what Ctrl+Z takes back, and what Ctrl+Y does again. `bytes` is what both take
+#   cursor, mark     where the cursor and the other end of what is marked were when the text last had the keys
+#   found            what `mark_in` marks as soon as the text is on the screen
+#   the others       for Noice: where the last typed letter ended, and how to tell that the text is still the same
+record History limit=8000000 steps:[Step] undone:[Step] bytes=0 cursor=0 mark=0 run=-1 size=-1 mix=0 found:[int]
+
+# Gives the next text box or text area a history of its own, which stays while another text box or another text has the
+# keys. So each tab of an editor takes back its own changes, and the cursor is where it was. `name` says which text it is,
+# such as the name of its file. Call it right before the text box, in every frame:
+#   noice.history_next(ui, tab.file)
+#   tab.text = noice.area(ui, tab.text)
+# When the program changes the text itself, its history begins again, because the steps don't fit any more.
+fn history_next(ui: Ui, name: text)
+  ui.given = name
+  ui.given_for = ui.count
+
+# Tells the history with this name that the program changed the text itself, such as with "Replace all", so that Ctrl+Z takes
+# it back in one step. "" is the text box that has the keys and no name:
+#   let new = replace(tab.text, "colour", "color")
+#   noice.add_change(ui, tab.file, tab.text, new)
+#   tab.text = new
+fn add_change(ui: Ui, name: text, before: text, after: text)
+  if before != after
+    note_change(ui, name, before, after)
+
+# Marks a part of the next text area or `reader`, from one byte to another, and scrolls to it. That is for "Find": call it once,
+# when the program found something. Text boxes with one line in between, such as "Replace with", don't count. The keys can stay
+# where they are, such as in the box for what to find, and with `focus_next` they go to the text:
+#   if at >= 0
+#     noice.mark_next(ui, at, at + length(app.find))
+#   app.text = noice.area(ui, app.text)
+# Right after `focus_next`, it marks a part of a text box with one line too, such as a name without its ending.
+fn mark_next(ui: Ui, from: int, to: int)
+  ui.found = [from, to]
+  ui.found_for = ui.count
+  ui.found_late = false
+
+# The same for the text with this name from `history_next`, from anywhere in the program. It waits until that text is on the
+# screen, so it works for a text in another tab or window part too.
+fn mark_in(ui: Ui, name: text, from: int, to: int)
+  if not contains(ui.kept, name)
+    ui.kept[name] = History()
+  ui.kept[name].found = [from, to]
+
+# Lets the person type Tab into the next text area. Without it, Tab goes to the next widget. With it, only Shift+Tab and the
+# mouse lead out of the text area, so use it where tabs belong into the text, as in an editor for programs. Call it right
+# before the text area, in every frame.
+fn type_tabs(ui: Ui)
+  ui.tabs_for = ui.count
+
+# Where the cursor is in the text with this name, in bytes, also while something else has the keys. "Find" looks from there on.
+fn cursor_of(ui: Ui, name: text) -> int
+  if name == ui.history and ui.typing >= 0
+    return ui.cursor
+  if contains(ui.kept, name)
+    return ui.kept[name].cursor
+  return 0
+
+# The line and the column of the cursor, both from 1, for the line at the bottom of an editor. They are those of the text area
+# that has the keys, or else of the last one before this call, where the cursor stays while a text box has the keys.
+fn cursor_place(ui: Ui) -> [int]
+  return line_and_column(ui)
+
+# Gives the history `old` another name, for a program that names histories after files and saves one under a new name. Undo and
+# the cursor stay then. Call it before `history_next` gets the new name:
+#   noice.rename_history(ui, tab.file, files.file)
+#   tab.file = files.file
+fn rename_history(ui: Ui, old: text, new: text)
+  if old == new or not contains(ui.kept, old)
+    return
+  let history = ui.kept[old]
+  ui.kept[new] = copy(history)
+  remove(ui.kept, old)
+  if ui.history == old
+    ui.history = new
+
+# Frees the history with this name, for a tab that was closed.
+fn forget_history(ui: Ui, name: text)
+  if name != "" and contains(ui.kept, name)
+    remove(ui.kept, name)
+    if ui.history == name
+      ui.typing = -1
+
+# Whether Ctrl+Z and Ctrl+Y would do something in the text with this name, for a menu that shows "Undo" and "Redo" in gray.
+# "" is the text box that has the keys and no name.
+fn can_undo(ui: Ui, name: text) -> bool
+  return contains(ui.kept, name) and length(ui.kept[name].steps) > 0
+
+fn can_redo(ui: Ui, name: text) -> bool
+  return contains(ui.kept, name) and length(ui.kept[name].undone) > 0
+
+# How many bytes of changes a history may keep, in place of 8 MB. The oldest steps go first.
+fn set_history_limit(ui: Ui, name: text, bytes: int)
+  if not contains(ui.kept, name)
+    ui.kept[name] = History()
+  ui.kept[name].limit = max(bytes, 0)
+  trim_steps(ui.kept[name])
+
+# Marks the next text box in red when `wrong` is true, for example around a date that isn't one.
+fn wrong_next(ui: Ui, wrong: bool)
+  ui.wrong = -1
+  if wrong
+    ui.wrong = ui.count
+
+# A name for the widgets from here on, up to the next `set_name` or `finish`. Noice recognizes a widget in the next frame by
+# its kind and its text, so two buttons "Delete" in two rows look the same to it, and so do two text boxes. Give each row a
+# name that stays, such as the number of its task, when rows can come and go. `""` ends it.
+fn set_name(ui: Ui, name: text)
+  ui.scope = 0
+  if name != ""
+    ui.scope = key_of_text(1, name)
+
+fn inside(area: [number], x: number, y: number) -> bool
+  return x >= area[0] and x < area[0] + area[2] and y >= area[1] and y < area[1] + area[3]
+
+# Whether it was pressed. With the mouse, that is when the person lets go over it, so moving away first takes it back.
 fn button(ui: Ui, label: text) -> bool
-  let w = 60.0
-  let h = 14.0
-  let left = ui.x - w / 2.0
-  let top = ui.y
-  let me = place(ui, left, top, w, h)
-  let color = rgb(58, 68, 102)
-  if ui.focus == me
-    color = rgb(90, 105, 136)
-  box(ui, left, top, w, h, color)
-  write_centered(ui, label, ui.x, top + h / 2.0, 1.0, rgb(255, 255, 255))
-  outline(ui, me, left, top, w, h)
-  return pressed(ui, me)
+  return do_button(ui, label)
 
 fn pressed(ui: Ui, me: int) -> bool
-  return ui.click and ui.over == me or (ui.ok or ui.space) and ui.focus == me
-
-# The text of a text box, with what the person typed at the cursor. The arrows, Home and End move it.
-# shortcut: nothing can be selected. Add that when people move or copy parts of longer texts.
-fn edited(ui: Ui, me: int, value: text) -> text
-  if ui.focus != me
-    if ui.typing == me
-      ui.typing = -1
-    return value
-  if ui.typing != me
-    ui.typing = me
-    ui.cursor = length(value)
-  let at = smaller(ui.cursor, length(value))
-  # The program may have changed the text, and the cursor can't be inside of a letter.
-  while at > 0 and at < length(value) and value[at] >= 128 and value[at] < 192
-    at -= 1
-  let before = slice(value, 0, at)
-  let after = slice(value, at, length(value))
-  let i = 0
-  while i < length(ui.typed)
-    let next = i + bytes_at(ui.typed, i)
-    let c = ui.typed[i]
-    if c == 8
-      before = slice(before, 0, last_letter(before))
-    else if c == 127
-      after = slice(after, first_end(after), length(after))
-    else if c >= 32
-      before += slice(ui.typed, i, next)
-    i = next
-  let out = before + after
-  ui.cursor = length(before)
-  if ui.left
-    ui.cursor = last_letter(before)
-  if ui.right
-    ui.cursor += first_end(after)
-  if ui.jump < 0
-    ui.cursor = 0
-  else if ui.jump > 0
-    ui.cursor = length(out)
+  let asked = ui.press_now == me and me >= ui.modal and not ui.covered
+  let clicked = is_clicked(ui, me)
+  let out = clicked or (ui.ok or ui.space) and ui.focus == me or asked
+  ui.did_press = ui.did_press or out
+  if asked
+    # Once, and as with a key: a menu that it opens has its first item chosen.
+    ui.press_now = -1
+    ui.asked_now = true
+  else if out and not clicked
+    use_key(ui, false)
   return out
 
-# Gives the value back, with what the person changed. An arrow moves it by a tenth of the way.
+# Gives the value back, with what the person changed. An arrow moves it by a tenth of the way, and with Shift by a
+# hundredth. `step_next` chooses another step.
 fn slider(ui: Ui, label: text, value: number, low: number, high: number) -> number
-  let w = 80.0
-  let h = 8.0
-  let left = ui.x - w / 2.0
-  write_centered(ui, label, ui.x, ui.y + 3.5, 1.0, rgb(255, 255, 255))
-  let top = ui.y + 10.0
-  let me = place(ui, left, top, w, h)
-  let out = value
-  if ui.click and ui.over == me
-    ui.held = me
-  if ui.held == me
-    out = low + part((ui.mouse_x - left) / w) * (high - low)
-  if ui.focus == me and ui.left != ui.right
-    let way = (high - low) / 10.0
-    if ui.left
-      way = -way
-    out = between(out + way, low, high)
-  let at = 0.0
-  if high != low
-    at = part((out - low) / (high - low))
-  box(ui, left, top + h / 2.0 - 1.0, w, 2.0, rgb(58, 68, 102))
-  box(ui, left + at * w - h / 4.0, top, h / 2.0, h, rgb(232, 236, 245))
-  outline(ui, me, left, top, w, h)
-  return out
+  return do_slider(ui, label, value, low, high)
+
+# The same from bottom to top, as in a mixer, with its name below. It gets the height that is left, and the up and down
+# arrows move it. The left and right arrows go to the widgets beside it.
+fn tall_slider(ui: Ui, label: text, value: number, low: number, high: number) -> number
+  return do_tall_slider(ui, label, value, low, high)
+
+# How far one press of an arrow moves the next slider, such as 1.0 for a number from 0 to 255. The mouse stops at these
+# steps too. Call it right before the slider, in every frame.
+fn step_next(ui: Ui, step: number)
+  ui.stepping = step
 
 # Gives back which item is chosen, counted from 0. The arrows go through the items first, and then on to the next widget.
 fn choice(ui: Ui, items: [text], chosen: int) -> int
-  let w = 80.0
-  let h = 12.0
-  let left = ui.x - w / 2.0
-  let top = ui.y
-  let count = length(items)
-  let me = place(ui, left, top, w, h * number(count))
-  let out = chosen
-  if count > 0 and ui.click and ui.over == me
-    out = smaller(int((ui.mouse_y - top) / h), count - 1)
-  if ui.focus == me and ui.step != 0 and out + ui.step >= 0 and out + ui.step < count
-    out += ui.step
-    ui.step = 0
-  for i in 0..count
-    let color = rgb(58, 68, 102)
-    if i == out
-      color = rgb(90, 105, 136)
-    let row = top + number(i) * h
-    box(ui, left, row, w, h, color)
-    write_centered(ui, items[i], ui.x, row + h / 2.0, 1.0, rgb(255, 255, 255))
-  outline(ui, me, left, top, w, h * number(count))
-  return out
+  return do_choice(ui, items, chosen)
 
-# A line of text that the keys skip.
+# A line of text that the keys skip. With new lines in it, it gets more of them, and `words` breaks long ones by itself.
 fn label(ui: Ui, what: text, size: number)
-  write_centered(ui, what, ui.x, ui.y + 3.5 * size, size, rgb(255, 255, 255))
-  ui.y += 7.0 * size + ui.gap
+  do_label(ui, what, size)
 
 fn box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
-  push(ui.boxes, left)
+  if length(ui.clip) > 0
+    cut_box(ui, left, top, w, h, color)
+    return
+  if ui.packs
+    pack_box(ui, seen_left(ui, left, w), top, w, h, color)
+    return
+  if ui.mirror > 0.0
+    push(ui.boxes, ui.mirror - left - w)
+  else
+    push(ui.boxes, left)
   push(ui.boxes, top)
   push(ui.boxes, w)
   push(ui.boxes, h)
   push(ui.colors, color)
 
-# Text with its middle at `x` and `y`. `size` is how large a dot of the font is.
-# shortcut: a box for each row of dots, about 12 for a letter. Use a picture of the font when a screen is full of text.
+# Up to `end_clip`, everything outside of this is cut off, and the mouse doesn't find widgets there. One can be inside of
+# another. Pictures are not cut off.
+fn start_clip(ui: Ui, left: number, top: number, w: number, h: number)
+  do_start_clip(ui, left, top, w, h)
+
+fn end_clip(ui: Ui)
+  for i in 0..4
+    pop(ui.clip)
+
+# What is drawn up to `end_top` goes over everything else of this frame, and nothing cuts it off.
+fn start_top(ui: Ui)
+  swap_top(ui)
+
+fn end_top(ui: Ui)
+  swap_top(ui)
+
 fn write_centered(ui: Ui, what: text, x: number, y: number, size: number, color: int)
-  let font = dots()
-  let left = x - number(letters(what) * 6 - 1) * size / 2.0
-  let top = y - 3.5 * size
-  for i in 0..length(what)
-    let c = what[i]
-    # The other bytes of a letter that isn't in ASCII.
-    if c >= 128 and c < 192
-      continue
-    let from = 95
-    if c >= 32 and c < 127
-      from = c - 32
-    for row in 0..7
-      let line = font[from * 7 + row] - 48
-      let start = -1
-      for dot in 0..6
-        let lit = dot < 5 and bit_and(shift_right(line, 4 - dot), 1) == 1
-        if lit and start < 0
-          start = dot
-        else if not lit and start >= 0
-          box(ui, left + number(start) * size, top + number(row) * size, number(dot - start) * size, size, color)
-          start = -1
-    left += 6.0 * size
+  do_write_centered(ui, what, x, y, size, color)
 
 # Adds a widget and gives back its number. The next one goes under it.
 fn place(ui: Ui, left: number, top: number, w: number, h: number) -> int
-  push(ui.places, left)
-  push(ui.places, top)
-  push(ui.places, w)
-  push(ui.places, h)
-  ui.y = top + h + ui.gap
-  ui.count += 1
-  return ui.count - 1
+  return put_widget(ui, a_place, "", left, top, w, h)
 
-# A white line around the widget that has the focus.
-fn outline(ui: Ui, me: int, left: number, top: number, w: number, h: number)
-  if ui.focus != me
-    return
-  let white = rgb(255, 255, 255)
-  box(ui, left - 1.0, top - 1.0, w + 2.0, 1.0, white)
-  box(ui, left - 1.0, top + h, w + 2.0, 1.0, white)
-  box(ui, left - 1.0, top, 1.0, h, white)
-  box(ui, left + w, top, 1.0, h, white)
+# A drawing that the person moves and comes closer to, such as a map, a diagram or the level of a game.
+#   x, y         the place on the board that is at the left and the top of the drawing
+#   zoom         how much larger it is. `least` and `most` are its limits
+#   moves        whether the person can move it: the wheel comes closer to what is under the mouse when nothing there scrolls, the
+#                middle button moves the board, and the arrows, + and - do both while it has the keys. A game that decides itself
+#                sets it to false
+#   drags        set it to true at a click, and the board follows the mouse until the button comes up
+#   me           the widget under everything on the board. `ui.over == board.me` is true where nothing else is
+record Board
+  x=0.0
+  y=0.0
+  zoom=1.0
+  least=0.1
+  most=10.0
+  moves=true
+  drags=false
+  scrolls=false
+  me=-1
+  # The size of the drawing, what `fit_board` wants to see and wanted in the last frame, and where the mouse was then.
+  w=0.0
+  h=0.0
+  wanted:[number]
+  was_wanted:[number]
+  was_x=0.0
+  was_y=0.0
+  # Where its corner is in the window, and what was there before `start_board`.
+  left=0.0
+  top=0.0
+  first=0
+  boxes=0
+  top_boxes=0
+  runs=0
+  said=0
+  scale=0.0
+  outer_x=0.0
+  outer_y=0.0
+  outer_trail:[number]
+  line=false
+  turns=false
+  packs=false
+
+# Up to `end_board`, everything is drawn at places on the board, and cut off at this place in the window. `ui.mouse_x`,
+# `ui.mouse_y` and `ui.trail` are places on the board there too. Widgets, shapes and texts get larger with it.
+fn start_board(ui: Ui, board: Board, left: number, top: number, w: number, h: number)
+  do_start_board(ui, board, left, top, w, h)
+
+fn end_board(ui: Ui, board: Board)
+  do_end_board(ui, board)
+
+# Shows this part of the board as large as it fits, but not larger than it is: a left, top, width and height.
+fn fit_board(board: Board, area: [number])
+  board.wanted = copy(area)
 
 # The look of NoirMoon's logos: a pixel font, blocky frames, and buttons and text boxes made of them.
 
 # Shapes made of boxes, as tools/pixels.py writes them. `starts` is where the boxes of each number begin in `source`.
-record Shapes source="" starts:[int] widths:[int]
+# With a `smooth` font, letters come from there, `size` large, and only the other shapes are made of boxes. `made` tells one font
+# from another, and is the same for equal pixel letters.
+record Shapes
+  source=""
+  starts:[int]
+  widths:[int]
+  smooth:Font
+  size=0.0
+  made=0
+  places:[int]
+  sheet_h=0
+  wides:{text: number}
+  # The lines of texts that were broken before.
+  rows:{text: Rows}
+  # Where the icons begin in `starts`, and how many there are.
+  icon_at=0
+  icons=0
 
+# The colors of all widgets. `set_theme` gives them to a `Ui`, and there they are `ui.back`, `ui.front` and so on.
+#   back             behind everything
+#   panel, raised    behind text boxes and tables, and behind buttons and what is chosen
+#   edge             frames and lines
+#   rim              the frame of what can be changed, such as a text box. It has to be easy to see
+#   quiet, front     text that matters less, and other text
+#   main, on_main    the main button, ticks, sliders and the frame of what has the keys, and text on the main button
+record Theme
+  back=723476
+  panel=1315615
+  raised=2237233
+  edge=3817293
+  rim=6844030
+  quiet=9213347
+  front=16052452
+  main=16052452
+  on_main=723476
+
+# The colors that widgets have without `set_theme`.
+fn dark_theme() -> Theme
+  return Theme()
+
+fn light_theme() -> Theme
+  let ink = rgb(28, 27, 38)
+  return Theme(back=rgb(244, 243, 239), panel=rgb(255, 255, 255), raised=rgb(230, 229, 224), edge=rgb(196, 197, 203), rim=rgb(136, 138, 146), quiet=rgb(92, 97, 110), front=ink, main=ink, on_main=rgb(255, 255, 255))
+
+# Whether the person chose a light look for apps in the settings of the system. It needs an open window.
+fn system_is_light() -> bool
+  return is_windows_light()
+
+fn set_theme(ui: Ui, theme: Theme)
+  do_set_theme(ui, theme)
+
+# The colors of the dark theme by their names, for programs that only have that one.
 fn night() -> int
   return rgb(11, 10, 20)
 
@@ -272,6 +1097,51 @@ fn cream() -> int
 fn pixel_letters(more: text) -> Shapes
   return shapes(embed("letters.txt") + more)
 
+# An icon from a .svg file, as a letter for any text of a widget: `noice.button(ui, noice.icon(ui, "save.svg") + " Save")`. Black
+# and gray ones take the color of the text, and others keep their own. Instead of a file, `file` can also be what is in one:
+# a text that begins with "<svg". The file is read once.
+fn icon(ui: Ui, file: text) -> text
+  return do_icon(ui, file)
+
+# Smooth letters from a .ttf or .otf file, for everything that takes `pixel_letters`. `size` is the size of the font, and 13 is
+# the usual one for widgets. From 17 on, everything with a line of text in it gets higher. `more` is the same as there. Load
+# it again after `restart_card`.
+fn smooth_letters(window: Window, file: text, size: number, more: text) -> Shapes or mistake
+  return try do_smooth_letters(window, file, size, more)
+
+# Another font for smooth letters, for what the first one doesn't have. Without it, the fonts of the system are used, such as
+# those for Japanese or emoji. A game with a font of its own can bring the one for Japanese too. In a file with several
+# fonts, `more.ttc#2` is the third one.
+fn add_font(font: Shapes, file: text) or mistake
+  try do_add_font(font, file)
+
+# Smooth letters in the font of the system, `size` dots large, or the pixel letters when there is none. The shortest way to
+# smooth letters:
+#
+#   let font = noice.system_letters(window, 13.0)
+#   ui.font = font
+fn system_letters(window: Window, size: number) -> Shapes
+  let file = system_font()
+  if file == ""
+    return pixel_letters("")
+  return smooth_letters(window, file, size, "") else pixel_letters("")
+
+# Letters that are all equally wide, for programs and logs. Without such a font in the system, it's the usual one.
+#   ui.code_font = noice.code_letters(window, 13.0)
+fn code_letters(window: Window, size: number) -> Shapes
+  for file in ["C:/Windows/Fonts/CascadiaMono.ttf", "C:/Windows/Fonts/consola.ttf", "C:/Windows/Fonts/cour.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", "/usr/share/fonts/truetype/ubuntu/UbuntuMono[wght].ttf", "/usr/share/fonts/truetype/freefont/FreeMono.ttf", "/usr/share/fonts/TTF/DejaVuSansMono.ttf"]
+    if exists(file)
+      return smooth_letters(window, file, size, "") else pixel_letters("")
+  return system_letters(window, size)
+
+# A .ttf file that comes with the system, or "" when none of the usual ones is there.
+fn system_font() -> text
+  # Those of Debian and Ubuntu first, then of Fedora, Arch and openSUSE.
+  for file in ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf", "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"]
+    if exists(file)
+      return file
+  return ""
+
 # `size` is how large a dot is.
 fn shape(ui: Ui, from: Shapes, which: int, left: number, top: number, size: number, color: int)
   let i = from.starts[known(from, which)]
@@ -280,71 +1150,44 @@ fn shape(ui: Ui, from: Shapes, which: int, left: number, top: number, size: numb
     box(ui, left + number(s[i] - 35) * size, top + number(s[i + 1] - 35) * size, number(s[i + 2] - 35) * size, number(s[i + 3] - 35) * size, color)
     i += 4
 
+# `top` is the top of the line, for letters of every size.
 fn write(ui: Ui, font: Shapes, what: text, left: number, top: number, size: number, color: int)
-  let x = left
-  let i = 0
-  while i < length(what)
-    let c = letter_at(what, i)
-    shape(ui, font, c, x, top, size, color)
-    x += number(font.widths[known(font, c)]) * size
-    i += bytes_at(what, i)
+  if font.smooth
+    put_text(ui, font, what, left, top + (font.size - 13.0 - feet_down(font)) * size, size, color)
+  else
+    put_text(ui, font, what, left, top, size, color)
+
+# The same text with signs around it that nobody sees, so that it keeps its own order in a line that goes the other way: a phone
+# number, a price or a file name in Arabic or Hebrew, and an Arabic name in an English line. The signs are U+2068 and U+2069.
+fn keep_order(what: text) -> text
+  if what == ""
+    return ""
+  return from_bytes([226, 129, 168]) + what + from_bytes([226, 129, 169])
 
 fn width_of(font: Shapes, what: text) -> number
-  let out = 0
-  let i = 0
-  while i < length(what)
-    out += font.widths[known(font, letter_at(what, i))]
-    i += bytes_at(what, i)
-  return number(out)
+  return do_width_of(font, what)
 
 # How many bytes the letter at `i` has.
 fn bytes_at(what: text, i: int) -> int
-  let out = 1
-  while i + out < length(what) and what[i + out] >= 128 and what[i + out] < 192
-    out += 1
-  return out
+  return do_bytes_at(what, i)
 
-# The number of the letter at `i` in Unicode.
+# The number of the letter at `i` in Unicode. A letter with accents behind it counts as one with them on it.
 fn letter_at(what: text, i: int) -> int
-  let c = what[i]
-  let out = c
-  if c >= 240
-    out = c - 240
-  else if c >= 224
-    out = c - 224
-  else if c >= 192
-    out = c - 192
-  for k in 1..bytes_at(what, i)
-    out = out * 64 + what[i + k] - 128
-  return out
+  return do_letter_at(what, i)
 
 # The end of the text, after "...", when all of it is wider than `room`.
 fn end_of(font: Shapes, what: text, room: number) -> text
-  let wide = width_of(font, what)
-  if wide <= room
-    return what
-  wide += width_of(font, "...")
-  let i = 0
-  while i < length(what) and wide > room
-    wide -= number(font.widths[known(font, letter_at(what, i))])
-    i += bytes_at(what, i)
-  return "..." + slice(what, i, length(what))
+  return do_end_of(font, what, room)
 
 # The start of the text, before "...", when all of it is wider than `room`.
 fn start_of(font: Shapes, what: text, room: number) -> text
-  if width_of(font, what) <= room
-    return what
-  let wide = width_of(font, "...")
-  let end = 0
-  while end < length(what)
-    wide += number(font.widths[known(font, letter_at(what, end))])
-    if wide > room
-      break
-    end += bytes_at(what, end)
-  return slice(what, 0, end) + "..."
+  return do_start_of(font, what, room)
 
 # A frame with open corners, 2 dots thick. `inside` is -1 for none.
 fn frame(ui: Ui, left: number, top: number, w: number, h: number, color: int, inside: int)
+  if ui.packs and length(ui.clip) == 0 and color >= 0 and color < 16777216
+    pack_frame(ui, seen_left(ui, left, w), top, w, h, color, inside)
+    return
   if inside >= 0
     box(ui, left + 2.0, top + 2.0, w - 4.0, h - 4.0, inside)
   box(ui, left + 2.0, top, w - 4.0, 2.0, color)
@@ -352,198 +1195,2632 @@ fn frame(ui: Ui, left: number, top: number, w: number, h: number, color: int, in
   box(ui, left, top + 2.0, 2.0, h - 4.0, color)
   box(ui, left + w - 2.0, top + 2.0, 2.0, h - 4.0, color)
 
-# What a pixel button looks like and whether it works. `icon` is the number of a shape, and a `main` button is filled.
-record Look icon=0 main=false off=false
+# What a pixel button looks like and whether it works. `icon` is the number of a shape, or 0 for
+# none, which puts the text in the middle. A `main` button is filled.
+# `high` makes it higher than its name needs.
+record Look icon=0 main=false off=false high=0.0
 
-# 26 high. Its frame is lighter while it has the focus or the mouse is over it.
+# 26 high, and 16 more for each further line of its name. Its frame is lighter while it has the focus or the mouse is over it.
 fn pixel_button(ui: Ui, font: Shapes, what: text, look: Look, left: number, top: number, w: number) -> bool
-  let me = place(ui, left, top, w, 26.0)
-  let line = edge()
-  let inside = raised()
-  let color = cream()
-  if look.off
-    inside = panel()
-    color = slate()
-  else if look.main
-    line = cream()
-    inside = cream()
-    color = night()
-  if ui.focus == me or ui.over == me and not look.off
-    line = slate()
-    if ui.focus == me and not look.main
-      line = cream()
-  frame(ui, left, top, w, 26.0, line, inside)
-  shape(ui, font, look.icon, left + 10.0, top + 8.0, 1.0, color)
-  write(ui, font, what, left + 28.0, top + 6.0, 1.0, color)
-  return not look.off and pressed(ui, me)
+  return do_pixel_button(ui, font, what, look, left, top, w)
 
-# A text box, 26 high. Gives the text back, with what was typed.
+# A slider, 26 high, with its name in it. Gives the value back, with what the person changed.
+fn pixel_slider(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, left: number, top: number, w: number) -> number
+  return do_pixel_slider(ui, font, what, value, low, high, left, top, w)
+
+# A slider from bottom to top, with its name below it. Without a name, all of the height is for the slider.
+fn pixel_tall_slider(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, left: number, top: number, w: number, h: number) -> number
+  return do_pixel_tall_slider(ui, font, what, value, low, high, left, top, w, h)
+
+# A text box, 26 high. Gives the text back, with what was typed. The mouse and Shift with the arrows select, Ctrl+A selects
+# all of it, Ctrl+C, X and V copy, cut and paste, and Ctrl+Z and Y go back and forward. Ctrl+Backspace takes a word away.
 fn pixel_edit(ui: Ui, font: Shapes, value: text, left: number, top: number, w: number) -> text
-  let me = place(ui, left, top, w, 26.0)
-  let out = edited(ui, me, value)
-  let line = edge()
-  if ui.focus == me
-    line = cream()
-  else if ui.over == me
-    line = slate()
-  frame(ui, left, top, w, 26.0, line, panel())
-  let cursor = length(out)
-  if ui.focus == me
-    cursor = ui.cursor
-  # What is before the cursor ends in the box, with some room for what comes after it.
-  let room = w - 24.0
-  let before = slice(out, 0, cursor)
-  let after = slice(out, cursor, length(out))
-  let ahead = width_of(font, after)
-  if ahead > 40.0
-    ahead = 40.0
-  let seen = end_of(font, before, room - ahead)
-  let x = left + 10.0
-  let middle = x + width_of(font, seen)
-  write(ui, font, seen, x, top + 6.0, 1.0, cream())
-  write(ui, font, start_of(font, after, x + room - middle), middle, top + 6.0, 1.0, cream())
-  if ui.focus == me and after == ""
-    box(ui, middle + 1.0, top + 6.0, 1.0, 14.0, cream())
-  else if ui.focus == me
-    # Letters are one dot apart. A darker cursor there doesn't look like a part of them.
-    box(ui, middle - 1.0, top + 6.0, 1.0, 14.0, slate())
-  if ui.click and ui.over == me
-    let i = 0
-    if seen != before
-      i = length(before) - length(seen) + 3
-      x += width_of(font, "...")
-    while i < length(out)
-      let next = i + bytes_at(out, i)
-      let wide = width_of(font, slice(out, i, next))
-      if x + wide / 2.0 > ui.mouse_x
-        break
-      x += wide
-      i = next
-    ui.cursor = i
+  return do_pixel_edit(ui, font, value, left, top, w)
+
+# A text box with several lines, which breaks long ones. Enter starts a new line, and Tab goes on to the next widget.
+fn pixel_area(ui: Ui, font: Shapes, value: text, left: number, top: number, w: number, h: number) -> text
+  return text_area(ui, font, value, "", left, top, w, h)
+
+# The same with numbers at the left and colors when there is a `language`.
+fn text_area(ui: Ui, font: Shapes, value: text, language: text, left: number, top: number, w: number, h: number) -> text
+  return do_text_area(ui, font, value, language, left, top, w, h)
+
+# Breaks a text into lines that are no wider than `room`. The font has 14 dots from top to bottom.
+fn wrapped(font: Shapes, what: text, room: number) -> [text]
+  return do_wrapped(font, what, room)
+
+# A box that can be ticked, 18 high. Gives back whether it is.
+fn pixel_check(ui: Ui, font: Shapes, what: text, value: bool, left: number, top: number) -> bool
+  return do_pixel_check(ui, font, what, value, left, top, 1000000.0)
+
+# One of several items, each on a line of 22. Gives back which one, counted from 0. The arrows go through the items first,
+# and then on to the next widget.
+fn pixel_choice(ui: Ui, font: Shapes, items: [text], chosen: int, left: number, top: number, w: number) -> int
+  return do_pixel_choice(ui, font, items, chosen, left, top, w)
+
+# A row of pages, 26 high. Gives back which one is open, counted from 0. The left and right arrows change it.
+fn pixel_tabs(ui: Ui, font: Shapes, names: [text], chosen: int, left: number, top: number) -> int
+  return do_pixel_tabs(ui, font, names, chosen, left, top)
+
+# How far something is, from 0 to 1, 26 high. It can't be changed, so the keys skip it.
+fn pixel_progress(ui: Ui, font: Shapes, what: text, done: number, left: number, top: number, w: number)
+  do_pixel_progress(ui, font, what, done, left, top, w)
+
+# A number that goes up and down by `step`, 26 high, with its name in it. The left and right arrows change it, and so do
+# clicks on - and +, for as long as the button is down. A number can be typed too, up to Enter or until the keys go elsewhere.
+fn pixel_number(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, step: number, left: number, top: number, w: number) -> number
+  return do_pixel_number(ui, font, what, value, low, high, step, left, top, w)
+
+# A button that opens a list of items over everything else, 26 high. Gives back which one is chosen, counted from 0, or -1
+# for none so far. Enter, the space bar or a click open it and choose, and Escape or a click elsewhere closes it.
+fn pixel_dropdown(ui: Ui, font: Shapes, items: [text], chosen: int, left: number, top: number, w: number) -> int
+  return do_pixel_dropdown(ui, font, items, chosen, left, top, w)
+
+# A menu for the top of the window, 26 high and as wide as its name with 10 on each side. Gives back the item that was
+# chosen, counted from 0, or -1. What comes after a "\t" in an item is at the right, for its keys. An item "-" is a line
+# between two groups, and counts too. Menus with the same `top` that come one after the other belong together: the mouse
+# and the left and right arrows go from one to the next while one is open.
+#
+#   let chosen = noice.pixel_menu(ui, font, "File", ["Open\tCtrl+O", "Save\tCtrl+S", "-", "Quit"], 0.0, 0.0)
+#   if chosen == 3
+#     quits = true
+fn pixel_menu(ui: Ui, font: Shapes, name: text, items: [text], left: number, top: number) -> int
+  return do_pixel_menu(ui, font, name, items, left, top)
+
+# A menu that opens where the right button was pressed in this area. Gives back the item that was chosen, or -1. Call it in
+# every frame. When two areas have the same place, the first one gets the click.
+fn pixel_context(ui: Ui, font: Shapes, items: [text], left: number, top: number, w: number, h: number) -> int
+  return do_pixel_context(ui, font, items, left, top, w, h, false)
+
+# One row of a list, 22 high. Gives back whether it was pressed. `chosen` marks it.
+fn pixel_item(ui: Ui, font: Shapes, what: text, chosen: bool, left: number, top: number, w: number) -> bool
+  return do_pixel_item(ui, font, what, chosen, left, top, w)
+
+# A row that folds open, 22 high, for parts of a page and for trees. Gives back whether it is open. The program draws what
+# is in it only then, and starts it further to the right. The right arrow opens it and the left one closes it.
+fn pixel_fold(ui: Ui, font: Shapes, what: text, open: bool, left: number, top: number, w: number) -> bool
+  return do_pixel_fold(ui, font, what, open, left, top, w)
+
+# Folders in folders, for as many entries as there are: only those that can be seen take time. Make one before the loop, and put
+# the entries into it once. Each gets a number, counted from 0 in the order in which they came, so the program can keep what
+# belongs to them in lists of its own.
+#   chosen       the entry that is marked, or -1
+#   asks         the folders that were opened in this frame and have nothing in them. A program that doesn't want to read all
+#                folders before puts their content in now
+#   several      set it to let the person mark several: with Ctrl or Shift and a click or the arrows, or Ctrl+A for all
+#   marked       the marked entries, the smallest number first
+#   names        their texts. The program can change them
+#   above        the folder that each one is in, or -1
+#   folder, opened    whether it is a folder, and whether that is open. `open_folder` changes it
+#   reuses       set it when the tree reads its folders again and again. A new entry can get the number of a removed one then, so
+#                what the program keeps by number has to be put there anew. Without it, a number never comes again
+#   colors, strong    another color for some of them, and thicker letters: `tree.strong[4] = true`
+record Tree
+  chosen=-1
+  reuses=false
+  asks:[int]
+  several=false
+  marked:[int]
+  names:[text]
+  above:[int]
+  folder:[bool]
+  opened:[bool]
+  colors:{int: int}
+  strong:{int: bool}
+  # Which one was removed, how many folders each is in, the first and the last one in it, and those before and after it.
+  gone:[bool]
+  # Numbers that can be given again, and those that the next frame adds to them.
+  free:[int]
+  freed:[int]
+  deep:[int]
+  first:[int]
+  last:[int]
+  next:[int]
+  before:[int]
+  top_first=-1
+  top_last=-1
+  # The entries that stand under each other, where each one is among them, or -1, and whether that has to be found out again.
+  rows:[int]
+  places:[int]
+  stale=false
+  wants:{int: bool}
+  # How far it is scrolled, in whole dots, and what the wheel turned besides. Whether to scroll to the chosen one.
+  at=0
+  turned=0.0
+  finds=false
+  # Where its entries were drawn: left, top, width and height, how high each is, how far it was scrolled, and which of `rows`.
+  seen:[number]
+  seen_step=1
+  seen_at=0
+  seen_first=0
+  seen_end=0
+  # The closed folder that something is held over, since when.
+  waits=-1
+  waits_since=0
+  # The entry that `marked` was worked out for, and where Shift began.
+  was=-1
+  start=-1
+  # The letters that were typed to find an entry, and when.
+  typed=""
+  typed_at=0
+
+# Puts an entry at the end of a folder. `above` is what `add_folder` gave back, or -1 for the top. Gives back its number.
+#
+#   let tree = noice.Tree()
+#   let pets = noice.add_folder(tree, -1, "Pets")
+#   noice.add_entry(tree, pets, "cat.png")
+fn add_entry(tree: Tree, above: int, name: text) -> int
+  return put_entry(tree, above, name, false)
+
+# The same for a folder, which is closed at first. It can stay empty until `tree.asks` has it.
+fn add_folder(tree: Tree, above: int, name: text) -> int
+  return put_entry(tree, above, name, true)
+
+# Removes an entry with everything in it. The next one is chosen then. Its number never comes again, unless the tree
+# `reuses` them.
+fn remove_entry(tree: Tree, which: int)
+  do_remove_entry(tree, which)
+
+# Removes what is in a folder. When it is open, `tree.asks` has it in the next frame, so this reads a folder again.
+fn empty_folder(tree: Tree, which: int)
+  if is_entry(tree, which)
+    drop_inside(tree, which)
+    want(tree, which)
+
+# Says what is in a folder now, or at the top with -1, in this order. A name with "/" at its end is a folder. What was there under
+# the same name stays, with its number, its color and all that is in it, and an open folder stays open. The others are removed
+# and new ones come in. Gives back the numbers of all of them.
+#
+#   noice.update_folder(tree, pets, ["old ones/", "cat.png", "dog.png"])
+fn update_folder(tree: Tree, which: int, names: [text]) -> [int]
+  return do_update_folder(tree, which, names)
+
+# Opens or closes a folder, as a click does.
+fn open_folder(tree: Tree, which: int, open: bool)
+  if not is_entry(tree, which) or not tree.folder[which] or tree.opened[which] == open
+    return
+  tree.opened[which] = open
+  tree.stale = true
+  want(tree, which)
+
+fn open_all(tree: Tree, open: bool)
+  for i in 0..length(tree.names)
+    if tree.folder[i]
+      open_folder(tree, i, open)
+
+# Chooses an entry, opens all folders around it and scrolls to it.
+fn show_entry(tree: Tree, which: int)
+  if not is_entry(tree, which)
+    return
+  let i = tree.above[which]
+  while i >= 0
+    open_folder(tree, i, true)
+    i = tree.above[i]
+  tree.chosen = which
+  tree.finds = true
+
+# Puts what is in a folder in order by its names, folders first. -1 is the top. Folders in it stay as they are.
+fn sort_entries(tree: Tree, which: int)
+  if which < 0 or is_entry(tree, which)
+    sort_inside(tree, which)
+
+# The number of the entry with this path, such as "samples/cat.png", or -1. It only knows what the program has put in.
+fn find_entry(tree: Tree, path: text) -> int
+  return entry_at(tree, path)
+
+# The names of all folders around an entry and its own, with "/" between them.
+fn entry_path(tree: Tree, which: int) -> text
+  let out: [text] = []
+  let i = which
+  while i >= 0
+    push(out, tree.names[i])
+    i = tree.above[i]
+  reverse(out)
+  return join(out, "/")
+
+# The tree itself, called in every frame. True when an entry that is no folder was opened with a double click or Enter, which is
+# then `tree.chosen`. The arrow keys go up and down, open and close, and letters go to the next name that begins with them.
+#
+#   if noice.pixel_tree(ui, font, tree, 10.0, 10.0, 200.0, 300.0)
+#     show(tree.names[tree.chosen])
+#   for folder in tree.asks
+#     noice.add_entry(tree, folder, "what is in it")
+fn pixel_tree(ui: Ui, font: Shapes, tree: Tree, left: number, top: number, w: number, h: number) -> bool
+  return do_pixel_tree(ui, font, tree, left, top, w, h)
+
+# A cell of a table that the person changed.
+record CellChange row=0 column=0 text=""
+
+# Another color for one cell, such as for an amount that can't be right, until the table is drawn. Call it in each frame before
+# `noice.table`, or before `noice.table_row` for that row. `row` is its place in `rows`:
+#   noice.color_cell(prices, 2, 1, noice.rgb(220, 60, 60))
+fn color_cell(table: Table, row: int, column: int, color: int)
+  table.tints[row * 4096 + column] = color
+
+# The marked cells of a table with `edits`, as its first row and column, and the row and column after the last. The rows count as
+# they are on the screen, which are their places in `rows` when the table isn't sorted.
+fn block(table: Table) -> [int]
+  return block_in(table)
+
+# Cells as Excel, LibreOffice and others have them on the clipboard, and back: a tab between two cells and a new line between two
+# rows. Tables with `edits` do that by themselves.
+fn text_of_cells(rows: [[text]]) -> text
+  return do_text_of_cells(rows)
+
+fn cells_of_text(what: text) -> [[text]]
+  return do_cells_of_text(what)
+
+# What a table remembers from one frame to the next.
+#   chosen       the row that is marked, as its place in `rows`, or -1
+#   sort, down   the column that it is sorted by, or -1 for the order of `rows`, and whether the largest is first
+#   widths       how wide each column is. Empty means that it works them out. When they don't fit, the table scrolls sideways
+#   offset       how far it is scrolled, and `aside` how far to the side
+#   order        the places in `rows` in the order in which they are shown
+#   several      set it to let the person mark several rows: with Ctrl or Shift and a click or the arrows, or Ctrl+A for all
+#   marked       the marked rows, as their places in `rows`, the smallest first. Empty it when the program removes rows
+#   top          so many of the first rows stay above the others, however the table is sorted, such as folders above files
+#   still        so many of the first columns stay where they are when it scrolls sideways
+#   edits        set it to let the person change cells, as in a spreadsheet: with a double click, Enter or just by typing.
+#                The names don't sort then. The person can also mark a block of cells, and copy, cut, paste and empty it. The
+#                table is true when cells were changed, and `changes` has them
+#   grows        true lets the person paste more rows than there are. `changes` has rows behind the last one then, and the
+#                program adds them
+#   left_out     how many pasted cells had no place in the table, in the frame in which pasting is done
+#   works        how far copying, pasting or emptying many cells is, from 0 to 1, or 0 when nothing of that goes on
+#   locked       with `edits`: the columns that the person can't change, such as one with sums: `locked=[3]`
+#   changes      the cells that changed in this frame, each with its `row`, `column` and new `text`. A row is its place in `rows`
+#   column       the column of the chosen cell, only with `edits`. `block` says which cells are marked
+#   right        the columns whose texts end at the right, such as those with numbers
+#   numbers      true puts each cell that is a number to the right, in all columns
+#   parts        how wide each column is, as in `start_row`: 0 shares what is left, and -1 is as wide as what is in it. The
+#                person can still move the lines between them
+#   key          the column that says which row is which, such as one with numbers of customers. The chosen and marked rows
+#                stay the same ones then when the program changes `rows`. -1 for none
+#   colors       another color for some rows, by their places in `rows`, and `strong` the rows with thicker letters:
+#                `table.strong[4] = true`. Both are dictionaries. Set them again when the rows change
+#   colors_of, strong_of    the same by the text in the column `key`: `table.strong_of["An"] = true`. They stay right when
+#                the rows change
+#   fixed        true when a click on a name does nothing, for rows that have an order of their own
+#   sorts        true in the frame in which the person chose another order. Only for `start_rows`
+#   begins, draft   `begins` is true in the frame in which the person begins to change a cell. The program can put another text
+#                into `draft` then than the cell shows, such as a formula
+#   dropped      a text that the person was typing into a cell when the program took the row away or gave it other texts, in that
+#                frame, or ""
+#   undo         with `edits`: true lets the person take back changed cells with Ctrl+Z, and do them again with Ctrl+Y. Each is one
+#                more change in `changes`. Only for `noice.table`, not with `start_rows`
+record Table
+  # The place of the whole table, for what comes after it.
+  whole:[number]
+  changes:[CellChange]
+  dropped=""
+  locked:[int]
+  grows=false
+  undo=false
+  # What `undo` can take back, and how many of these steps count now.
+  steps:[CellStep]
+  step_at=0
+  step_goes_on=false
+  takes_back=false
+  # The colors of single cells until the table comes, by row and column.
+  tints:{int: int}
+  left_out=0
+  works=0.0
+  work:CellWork
+  # What `marked` was made for: the chosen row and the rows of the block.
+  kept_block:[int]
+  # How many rows there are in this frame.
+  count=0
+  right:[int]
+  numbers=false
+  # With `edits`: the last row of the marked block, as its place on the screen, and its last column. -1 when only one cell is
+  # marked. Whether the mouse is marking, the column where Tab began, or -1, and whether a double click began the change.
+  far=-1
+  far_column=0
+  marks=false
+  fills=-1
+  pointed=false
+  # Whether to scroll to the chosen cell.
+  shows=false
+  # Whether typing began the change, so that the up and down arrows end it.
+  quick=false
+  chosen=-1
+  sort=-1
+  down=false
+  offset=0.0
+  aside=0.0
+  widths:[number]
+  order:[int]
+  several=false
+  marked:[int]
+  top=0
+  # For sorting only when something changed, the line between two columns that the mouse drags, and whether the person made
+  # the columns wider than the table.
+  sorted_by=-1
+  sorted_down=false
+  cells:[text]
+  # Up to which row a frame has looked for changes, and how many in a row had none.
+  checked=0
+  clean=0
+  asks=false
+  # Where it is scrolled to, and what `offset` was then.
+  at=0
+  offset_was=0.0
+  turned=0.0
+  drag=-1
+  wider=false
+  # The name over a column that the keys are at, or -1 while they are at the rows.
+  head=-1
+  # Where Shift began, and the row that `marked` was worked out for.
+  start=-1
+  last=-1
+  # Whether the person took the mark away from the last marked row, so that none is marked although one is chosen.
+  unmarked=false
+  sorted_top=0
+  # Whether to scroll to the chosen row in the next frame.
+  finds=false
+  still=0
+  edits=false
+  column=0
+  begins=false
+  draft=""
+  # Whether the text box over a cell is there, and since when, and the cell that is marked in the next frame, or -1.
+  editing=false
+  fresh=false
+  # Where that box is, with the texts of its row and the names of the columns when it came, and whether its row was seen.
+  open_at=-1
+  open_row:[text]
+  open_names:[text]
+  open_seen=false
+  next_row=-1
+  next_column=0
+  typed=""
+  parts:[number]
+  key=-1
+  # How many lines each row has. A line break in a cell begins the next one.
+  lines=1
+  colors:{int: int}
+  strong:{int: bool}
+  colors_of:{text: int}
+  strong_of:{text: bool}
+  sorts=false
+  fixed=false
+  # The name for `moved`, or "", and whether the rows only go into something else with it. `pressed` is a marked row that the mouse
+  # is on, or -1: the others stay marked until it's clear that nothing is dragged.
+  moves=""
+  drags=false
+  pressed=-1
+  # How wide each column wants to be, whether that is known, and whether the person moved a line.
+  needs:[number]
+  measured=false
+  moved=false
+  # The texts of the column `key` in the chosen row and in the marked ones.
+  chosen_key=""
+  marked_keys:[text]
+  keyed:[int]
+  # What `start_table` found out for this frame: the widget, its place, how high the rows are together, the first row that
+  # can be seen and the one after the last, the one under the mouse, and whether a row was opened. With `lazy`, the program
+  # gives the rows one by one.
+  lazy=false
+  me=0
+  left=0.0
+  rows_top=0.0
+  w=0.0
+  high=0.0
+  first_row=0
+  end_row=0
+  under=-1
+  opened=false
+  # On paper, where each row begins under the names, and where the last one ends. `sorted_rows` is the order for all pages,
+  # `paper_widths` are the widths of the columns there, and `counted` the frame in which `rows_left` counted rows that are equally high.
+  tops:[number]
+  sorted_rows:[int]
+  paper_widths:[number]
+  counted=-1
+
+# A table with a name over each column. A click on a name sorts by that column, and one more the other way around. Numbers
+# are sorted as numbers, also inside of a text, and so are sizes such as 3 KB and 2 MB. The lines between the names can be moved, and the arrows, Page Up and Down, Home and End go through
+# the rows. True when a row was opened with a double click or Enter, which is then `table.chosen`.
+#
+#   if noice.pixel_table(ui, font, table, ["Name", "Size"], [["cat.png", "812"], ["dog.png", "96"]], 10.0, 10.0, 300.0, 200.0)
+#     open(files[table.chosen])
+fn pixel_table(ui: Ui, font: Shapes, table: Table, names: [text], rows: [[text]], left: number, top: number, w: number, h: number) -> bool
+  return do_pixel_table(ui, font, table, names, rows, left, top, w, h)
+
+# A table for very many rows, or for rows that the program doesn't want to copy. It asks only for those that can be seen:
+#
+#   for i in noice.start_rows(ui, table, ["From", "Subject"], length(mails))
+#     noice.table_row(ui, table, [mails[i].from, mails[i].subject], mails[i].unread, ui.front)
+#   if noice.end_rows(ui, table)
+#     open(mails[table.chosen])
+#
+# It doesn't sort by itself. When `table.sorts` is true, the program puts its rows in order by `table.sort` and `table.down`.
+fn start_rows(ui: Ui, table: Table, names: [text], count: int) -> [int]
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  return pixel_rows(ui, font_of(ui), table, names, count, at[0], at[1], at[2], at[3])
+
+# The same at a place of your own. `font` has to be `ui.font` too.
+fn pixel_rows(ui: Ui, font: Shapes, table: Table, names: [text], count: int, left: number, top: number, w: number, h: number) -> [int]
+  table.lazy = true
+  open_table(ui, font, table, names, [], count, left, top, w, h)
+  let out: [int] = []
+  for i in table.first_row..table.end_row
+    push(out, i)
+  ask_for_copies(table, count, out)
   return out
 
-# A window that draws what a `Ui` wants, and tells it what the mouse, the keys and gamepads did. It draws through SDL3's own
-# 2D drawing. The widgets know nothing of it, so another way to draw can take its place.
+# One of the rows that `start_rows` asked for, in the same order. `strong` gives it thicker letters.
+fn table_row(ui: Ui, table: Table, cells: [text], strong: bool, color: int)
+  do_table_row(ui, table, cells, strong, color)
 
-# `w` and `h` are the size that a program draws in. `corners` has room for 1000 boxes.
-#   dropped   a file or folder that was dropped on the window, or ""
+# True when a row was opened with a double click or Enter, which is then `table.chosen`.
+fn end_rows(ui: Ui, table: Table) -> bool
+  return do_end_rows(ui, table)
+
+# A color picker, 80 wide and 70 high at least. Gives back the color. The mouse picks in the square and in the bar of hues, the
+# arrows move in both, and the text box takes a color as web pages write it, such as FF8800. How much a `faded` color lets
+# through stays as it is.
+fn pixel_color(ui: Ui, font: Shapes, color: int, left: number, top: number, w: number, h: number) -> int
+  return do_pixel_color(ui, font, color, left, top, w, h)
+
+# A chart from plain lists of numbers. Make it once, before the loop, and add its lines in every frame.
+#   low, high   the ends of the side when they are fixed, such as 0 and 100 for percents. The chart finds them when both are 0
+#   zero        whether the side begins at 0 in any case. Bars always do
+#   across      so many values are across, such as 60 for the last minute once a second. With fewer, the line starts at the
+#               right, and with more, only the last ones are shown. 0 for all
+#   bars        bars in place of lines
+#   labels      the names along the bottom, one for each value, or [] for none
+#
+#   noice.add_values(chart, "Processor", app.processor)
+#   noice.add_values(chart, "Memory", app.memory)
+#   noice.chart(ui, chart)
+record Chart low=0.0 high=0.0 zero=false across=0 bars=false labels:[text] series:[Series]
+
+fn add_values(chart: Chart, name: text, values: [number])
+  do_add_values(chart, name, values)
+
+# Draws it as large as its part, and forgets its values, so add them again in the next frame.
+fn chart(ui: Ui, chart: Chart)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  pixel_chart(ui, font_of(ui), chart, at[0], at[1], at[2], at[3])
+
+fn pixel_chart(ui: Ui, font: Shapes, chart: Chart, left: number, top: number, w: number, h: number)
+  let x = start_left(ui, left, w)
+  if chart.bars
+    bars_in(ui, font, chart.series, chart.labels, chart.low, chart.high, x, top, w, h)
+  else
+    lines_in(ui, font, chart.series, chart.labels, chart.zero, chart.low, chart.high, x, top, w, h)
+  if ui.tells
+    say_chart(ui, chart.series, x, top, w, h)
+  end_left(ui)
+  chart.series = []
+
+# A name and its values, for charts. What isn't a number, such as `0.0 / 0.0`, is a gap.
+record Series name="" values:[number]
+
+# The color of a series in charts, from 0 to 7. They are chosen so that people with color blindness can tell neighbors
+# apart, for a dark and for a light theme. From the ninth on, all are gray, so put small ones together before.
+fn chart_color(ui: Ui, i: int) -> int
+  if i < 0 or i > 7
+    return ui.quiet
+  if shade(ui.panel, 256) > 0.5
+    return [2457056, 16020016, 47252, 15902208, 15630252, 35351, 6966498, 15484487][i]
+  return [3378413, 15164964, 43144, 13798917, 14830987, 699427, 9996271, 15426147][i]
+
+# A chart with a line for each series. `labels` are the names along the bottom, one for each value, or [] for none. With the
+# mouse on it, it shows the values there. Keys can't reach them, so show a table too when each number matters.
+fn pixel_line_chart(ui: Ui, font: Shapes, series: [Series], labels: [text], left: number, top: number, w: number, h: number)
+  let x = start_left(ui, left, w)
+  lines_in(ui, font, series, labels, false, 0.0, 0.0, x, top, w, h)
+  if ui.tells
+    say_chart(ui, series, x, top, w, h)
+  end_left(ui)
+
+# The same with bars, which stand next to each other when there are several series. They start at 0.
+# shortcut: with more values than there are dots, bars cover each other. A line chart is better for that many.
+fn pixel_bar_chart(ui: Ui, font: Shapes, series: [Series], labels: [text], left: number, top: number, w: number, h: number)
+  let x = start_left(ui, left, w)
+  bars_in(ui, font, series, labels, 0.0, 0.0, x, top, w, h)
+  if ui.tells
+    say_chart(ui, series, x, top, w, h)
+  end_left(ui)
+
+# Layouts. Between `start_layout` and `end_layout`, the widgets below find their own places, from the top down. So do
+# `button`, `slider`, `choice` and `label`, which look like the others there. They need `ui.font = font`, once.
+#
+#   noice.start_layout(ui, noice.page(ui, 10.0), [-1.0, 0.0])
+#   app.search = noice.edit(ui, app.search, "Search")
+#   app.notes = noice.area(ui, app.notes)
+#   noice.end_layout(ui)
+#
+# `parts` says how large each part is, from the first to the last. Those with 0 share what is left, so the text box above
+# fills the window under the search. In a layout, a column and a group, -1 is as high as what is in it, also with large letters.
+# Something that takes all that is left, such as a table, gets only its least height there. With [], everything gets the size
+# that it needs. The program stops with a message when more or fewer things come than there are parts. `skip` is for a part
+# that stays empty.
+
+# The whole window without `margin` at each side, for `start_layout`.
+fn page(ui: Ui, margin: number) -> [number]
+  return [margin, margin, max(number(ui.w) - margin * 2.0, 1.0), max(number(ui.h) - margin * 2.0, 1.0)]
+
+# `place` is a left, top, width and height, as `page` and `start_dialog` give them.
+fn start_layout(ui: Ui, place: [number], parts: [number])
+  if length(ui.levels) > 0 and ui.dialog < 0
+    stop("noice.start_layout inside of another one: use noice.start_row and noice.start_column there, or noice.start_place for a place of your own")
+  open_level(ui, false, place, parts)
+  ui.levels[length(ui.levels) - 1].whole = true
+
+fn end_layout(ui: Ui)
+  let count = length(ui.levels)
+  if count == 0 or not ui.levels[count - 1].whole
+    stop("noice.end_layout comes after noice.start_layout, and after the end of each row, column and list in it")
+  let level = pop(ui.levels)
+  all_used(level)
+  measure(ui, level)
+  push(ui.ended, level)
+
+# Widgets at a place of your own, also inside of another layout or on a board, up to `end_place`. With 0 for `h`, they get the height
+# that they need.
+fn start_place(ui: Ui, left: number, top: number, w: number, h: number, parts: [number])
+  let single = length(parts) == 1 and parts[0] == 0.0
+  if single and length(ui.singles) > 0 and ui.room < length(ui.rooms) and ui.rooms[ui.room].single
+    open_single(ui, left, top, w, h)
+    return
+  open_level_at(ui, false, left, top, w, h, parts)
+  let level = ui.levels[length(ui.levels) - 1]
+  level.whole = true
+  level.single = single
+
+fn end_place(ui: Ui)
+  if not is_single_done(ui)
+    end_layout(ui)
+
+# A dialog of your own with a layout in it, until `end_form`. `wide` and `high` are how large the whole dialog is. It gets
+# higher when more is in it, so 0 for `high` is as high as what is in it, and it scrolls when the window is too small. A row at
+# its end, such as the buttons, stays in sight then. It can come inside of another layout, after all other widgets.
+fn start_form(ui: Ui, title: text, wide: number, high: number)
+  do_start_form(ui, title, wide, high)
+
+fn end_form(ui: Ui)
+  end_layout(ui)
+  if length(ui.around) > 1 and ui.around[length(ui.around) - 2] == -3.0
+    end_scroll(ui)
+
+# What comes next goes from left to right, until `end_row`. `parts` are widths here.
+fn start_row(ui: Ui, parts: [number])
+  open_part(ui, true, parts)
+
+fn end_row(ui: Ui)
+  close_level(ui, true, "end_row")
+
+# What comes next fills a grid from left to right, line by line, so that what is in a column stands under each other. `columns` are
+# their widths: a number, 0 for a share of what is left, or -1 for as wide as what is in it. After the last column, the next
+# widget begins a new line by itself.
+fn start_grid(ui: Ui, columns: [number])
+  open_grid(ui, columns)
+
+fn end_grid(ui: Ui)
+  close_grid(ui)
+
+# The next widget of a grid gets so many columns.
+fn span_next(ui: Ui, columns: int)
+  ui.spans = columns
+
+# What comes next goes from the top down again, inside a row.
+fn start_column(ui: Ui, parts: [number])
+  open_part(ui, false, parts)
+
+fn end_column(ui: Ui)
+  close_level(ui, false, "end_column")
+
+# A part of the window that stays as it is until something in it changes. Make one for each part, once, and keep it, in a list for
+# rows that come and go. All of its fields are for Noice:
+#   what             what the program said the last time
+#   good             whether the part can come again as it was, and `frame` is when it came last
+#   whole_facts, facts, seats, before    what its widgets went by, see kept.na
+#   steady           whether `what` was the same in the last frame
+#   records, places and the others       what they left in the `Ui`
+record Still
+  what=""
+  good=false
+  steady=false
+  building=false
+  noting=false
+  laid=false
+  frame=0
+  first=0
+  count=0
+  whole_facts:[int]
+  facts:[number]
+  seats:[int]
+  before:[int]
+  sleeps=-1
+  soon=0
+  from=0
+  colors=0
+  room=0
+  rooms=0
+  first_text=0
+  records:bytes
+  boxes:[number]
+  paints:[int]
+  inks:[int]
+  runs:[number]
+  first_run=0
+  picture=0
+  letters=false
+  places:[number]
+  spots:[number]
+  keys:[int]
+  softs:[int]
+  kinds:[int]
+  ids:[int]
+  texts:[int]
+  soft_texts:[int]
+  y=0.0
+  placed:[number]
+  boxed:[number]
+  boxed_first=0
+  boxed_group=false
+  at=0.0
+  cross=0.0
+  flat=0.0
+  wide=false
+  widgets=0
+
+# Builds a part of the window only when it changed, which makes windows with many widgets much quicker. `what` has everything
+# from the program that the part shows or goes by, as a text. While it is the same, and nobody clicks or presses a key, this
+# gives `false` and shows the part as it was:
+#   if noice.start_still(ui, app.names_part, f"{app.changes} {app.chosen}")
+#     for i, name in app.names
+#       if noice.item(ui, name, i == app.chosen)
+#         app.chosen = i
+#   noice.end_still(ui, app.names_part)
+# What `what` leaves out can stay old on the screen. A number that the program raises with each change to its data is enough for
+# the data. In a layout, the part is a column, as from `start_column`. Parts with text boxes, lists that scroll, tables, menus,
+# pictures or something that moves are right too, but they are built in every frame.
+fn start_still(ui: Ui, part: Still, what: text) -> bool
+  return do_start_still(ui, part, what)
+
+# Comes in every frame, also when `start_still` gave `false`.
+fn end_still(ui: Ui, part: Still)
+  do_end_still(ui, part)
+
+# The next `start_list` begins at its end and stays there when more comes, as in a chat. Whoever scrolled up stays where they are.
+# Call it in each frame, right before `start_list`.
+fn stay_next(ui: Ui)
+  ui.stays = true
+
+# The next `start_list` opens this far down when it is shown for the first time, such as a day that begins at 8 o'clock. Call it
+# in each frame, right before `start_list`.
+fn open_next(ui: Ui, down: number)
+  ui.opens = max(down, 0.0)
+
+# The next `start_list` or `start_scroll` goes on by itself while the mouse is at its upper or lower edge or beyond. Call it
+# right before, while the person drags something that you draw yourself.
+fn pull_next(ui: Ui)
+  ui.pulls = true
+
+# A part that scrolls when more is in it than fits. It keeps how far it is scrolled and works out how high it is by itself.
+fn start_list(ui: Ui)
+  do_start_list(ui)
+
+fn end_list(ui: Ui)
+  do_end_list(ui)
+
+# A place for something that you draw yourself, or for a widget that needs one: its left, top, width and height. `w` and
+# `h` are what it needs, and 0 takes all that is left.
+fn next_place(ui: Ui, w: number, h: number) -> [number]
+  return find_place(ui, w, h, ui.gap)
+
+# Leaves the next part empty.
+fn skip(ui: Ui)
+  find_place(ui, 1.0, 1.0, ui.gap)
+
+# How high the next button is at least, right before it: about 44 for fingers on a screen, or more for the keys of a till.
+fn high_next(ui: Ui, high: number)
+  ui.high_for = ui.count
+  ui.high = high
+
+# The button that Enter is most often meant for.
+fn main_button(ui: Ui, label: text) -> bool
+  return laid_button(ui, label, Look(main=true))
+
+# Text with as many lines as it needs, or as fit in its part.
+fn words(ui: Ui, what: text, color: int)
+  do_words(ui, what, color)
+
+# A text with headings, lists, links, tables and programs in it, written as Markdown: the answers of an AI, a page of help or a
+# README. It breaks its lines to its part and is as high as it needs, so put a long one into `start_list`. Gives back the address
+# of the link that was clicked in this frame, or "", and nothing opens by itself:
+#
+#   let address = noice.rich(ui, answer)
+#   if address != ""
+#     noice.open_link(address)
+#
+# The text can come from a stranger. `open_link` only opens http, https and mailto, the address is shown next to the mouse, and
+# pictures are links too, so nothing is loaded. A person can mark the text with the mouse, also over several of them in the same
+# list, and copy it with Ctrl+C. Programs have a button with `ui.copy_name` on it, and none when that is "".
+fn rich(ui: Ui, what: text) -> text
+  return rich_text(ui, what)
+
+# What the person marked in texts of `rich`, for a menu with "Copy" in it, or "".
+fn rich_marked(ui: Ui) -> text
+  return marked_words(ui)
+
+# Text in the font of `ui.font`, or in the pixel letters without one, at a place of your own. `size` is 1.0 for the usual size,
+# and 2.0 for a title. In a layout, `words` and `label` find their own place.
+fn draw_text(ui: Ui, what: text, left: number, top: number, size: number, color: int)
+  if ui.font
+    write(ui, ui.font, what, left, top, size, color)
+    return
+  if not ui.letters
+    ui.letters = pixel_letters("")
+  if ui.letters
+    write(ui, ui.letters, what, left, top, size, color)
+
+# How wide `draw_text` makes it.
+fn text_width(ui: Ui, what: text, size: number) -> number
+  if ui.font
+    return width_of(ui.font, what) * size
+  if not ui.letters
+    ui.letters = pixel_letters("")
+  if ui.letters
+    return width_of(ui.letters, what) * size
+  return 0.0
+
+# A long text that the person can read, scroll, mark and copy, but not change. It's as large as its part.
+fn reader(ui: Ui, what: text)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  pixel_reader(ui, font_of(ui), what, at[0], at[1], at[2], at[3])
+
+fn pixel_reader(ui: Ui, font: Shapes, what: text, left: number, top: number, w: number, h: number)
+  reader_of(ui, font, what, "", left, top, w, h)
+
+fn reader_of(ui: Ui, font: Shapes, what: text, language: text, left: number, top: number, w: number, h: number)
+  do_reader_of(ui, font, what, language, left, top, w, h)
+
+# A line between two parts of a row or of a column, which the person can drag. Give it a part of 6. `size` is that of the
+# part before it, or of the part after it when the one before it is a 0. Keep what it gives back for the next frame:
+#
+#   noice.start_row(ui, [app.wide, 6.0, 0.0])
+#   ... what is at the left
+#   app.wide = noice.divider(ui, app.wide, 80.0, 300.0)
+#   ... what is at the right
+fn divider(ui: Ui, size: number, low: number, high: number) -> number
+  return do_divider(ui, size, low, high)
+
+# A box with a name around what comes next, up to `end_group`. Inside, it is a column, and `parts` are heights.
+fn start_group(ui: Ui, name: text, parts: [number])
+  do_start_group(ui, name, parts)
+
+fn end_group(ui: Ui)
+  let count = length(ui.levels)
+  if count < 2 or ui.levels[count - 1].head <= 0.0
+    stop("noice.end_group has no noice.start_group that belongs to it, or something in it wasn't ended")
+  let inner = pop(ui.levels)
+  all_used(inner)
+  let high = closed(ui, inner, inner.head + 10.0)
+  frame(ui, inner.left - 10.0, inner.top - inner.head, inner.w + 20.0, high, ui.edge, -1)
+  box_was(ui, inner, [inner.left - 10.0, inner.top - inner.head, inner.w + 20.0, high])
+
+# Lets the person move the last widget, or everything in the last group, column or row that ended, into another order: with the
+# mouse, or with Alt and the arrows while it has the keys. `name` is for all that can change places with each other, `list` is
+# the number of the list that it is in, and `i` its place there.
+#
+# When the list changes while somebody holds a thing, the move is still for that thing, and there is none when it's gone. Noice
+# knows it by the text of its first widget. Give it a name of its own with `set_name` when others can have the same text, or
+# when it can change.
+#
+#   for i, task in app.tasks
+#     noice.set_name(ui, task.id)
+#     if noice.item(ui, task.name, i == app.chosen)
+#       app.chosen = i
+#     noice.movable(ui, "tasks", 0, i)
+#   noice.set_name(ui, "")
+#   let move = noice.moved(ui, "tasks")
+#   if move.from >= 0
+#     let task = remove(app.tasks, move.from)
+#     insert(app.tasks, move.to, task)
+#     app.chosen = noice.after_move(move, 0, app.chosen)
+fn movable(ui: Ui, name: text, list: int, i: int)
+  if not ui.moves
+    ui.moves = Moves()
+    ui.packs = false
+  can_move(ui, name, list, i)
+
+# Lets things fall into a list that may be empty. It comes after the end of the list or column that they are in.
+fn move_into(ui: Ui, name: text, list: int)
+  if not ui.moves
+    ui.moves = Moves()
+    ui.packs = false
+  move_spot(ui, name, list, -1, copy(ui.boxed), false, 0, 0, 0, 0.0)
+
+# Lets the person move the tabs or the rows of the table that come next. The list is 0 then, and a table that is sorted by a
+# column stays as it is.
+fn moves_next(ui: Ui, name: text)
+  if not ui.moves
+    ui.moves = Moves()
+    ui.packs = false
+  ui.moves_for = copy(name)
+
+# Lets the person drag rows out of the table that comes next into what has `move_into` with this name, such as mails into a
+# folder. The rows keep their order, so it works in a sorted table too. In the move, `from` is the row, as its place in `rows`,
+# and `from_list` is 0, so the numbers for `move_into` begin with 1. With `several`, all marked rows go along, and
+# `table.marked` has them.
+#
+#   noice.drags_next(ui, "mails")
+#   noice.table(ui, table, names, rows)
+#   let move = noice.moved(ui, "mails")
+#   if move.from >= 0
+#     put_into(folders[move.to_list - 1], table.marked)
+#
+# After a `table_row`, `move_into` is for that row. So rows can go into other rows, such as files into a folder in the same table.
+fn drags_next(ui: Ui, name: text)
+  moves_next(ui, name)
+  ui.drags = true
+
+# Lets things fall into the folders of a tree. Call it right after `tree`. In the move, `to_list` is `list`, and `to` is the
+# number of the entry. A closed folder opens when the person holds something over it for a moment.
+fn move_into_tree(ui: Ui, tree: Tree, name: text, list: int)
+  if not ui.moves
+    ui.moves = Moves()
+    ui.packs = false
+  tree_takes(ui, tree, name, list)
+
+# What the person moved in this frame. Call it in each frame, after everything with this name.
+fn moved(ui: Ui, name: text) -> Move
+  return moved_now(ui, name)
+
+# Where the thing at `place` in the list `list` is after the program moved another one, or -1 when it's in another list now. A
+# table does this by itself for `chosen` and `marked`.
+fn after_move(move: Move, list: int, place: int) -> int
+  return place_after(move, list, place)
+
+# A text box. `hint` is shown while it is empty.
+fn edit(ui: Ui, value: text, hint: text) -> text
+  return do_edit(ui, value, hint)
+
+# A short message at the bottom of the window that goes away by itself, such as "Saved". Call it once, when it happens. It stays
+# for 4 seconds or more, by its length, and while the mouse is over it.
+fn notice(ui: Ui, what: text)
+  add_notice(ui, what, "")
+
+# The same with a button, such as "Undo", for 8 seconds or more. It gives back a number for this message, and `notice_pressed`
+# gives the same one when its button was pressed. Keep it with what the button is for, because several can be there at once.
+fn notice_with(ui: Ui, what: text, button: text) -> int
+  return add_notice(ui, what, button)
+
+# The number of the message whose button was pressed, or 0. Ask in every frame, because the answer comes only once.
+fn notice_pressed(ui: Ui) -> int
+  return do_notice_pressed(ui)
+
+# A text box that shows which of the `items` have what was typed in them, for a city or a name. The down and up arrows, Enter
+# or a click take one, and any other text stays as it was typed. Case and accents don't matter: "ha noi" finds "Hà Nội".
+fn suggest(ui: Ui, value: text, hint: text, items: [text]) -> text
+  let at = place_for_text(ui)
+  let out = do_suggest(ui, font_of(ui), value, items, at[0], at[1], at[2])
+  draw_hint(ui, out, hint, at)
+  return out
+
+# The same at a place of your own, 26 high.
+fn pixel_suggest(ui: Ui, font: Shapes, value: text, items: [text], left: number, top: number, w: number) -> text
+  return do_suggest(ui, font, value, items, left, top, w)
+
+# A text box for a password, which shows a dot for each letter. The text can't be copied out of it, Ctrl+Z doesn't keep it, and
+# `describe` and scripts only say "hidden". The system hears that it is a password, so that an input method
+# doesn't learn it. What happens to the text after that is up to the program, so don't print it or save it.
+fn password(ui: Ui, value: text, hint: text) -> text
+  let font = font_of(ui)
+  let at = place_for_text(ui)
+  let out = secret_box(ui, font, value, at[0], at[1], at[2])
+  name_last(ui, a_password, hint)
+  if out == "" and not is_composing(ui)
+    put_text(ui, font, start_of(font, hint, at[2] - 24.0), at[0] + 12.0, at[1] + 6.0, 1.0, ui.quiet)
+  return out
+
+# The same at a place of your own, 26 high.
+fn pixel_password(ui: Ui, font: Shapes, value: text, left: number, top: number, w: number) -> text
+  return secret_box(ui, font, value, left, top, w)
+
+# How a box for a date shows and reads dates, and which ones it takes.
+#   order     "ymd" for 2026-12-24, "dmy" for 24/12/2026, or "mdy" for 12/24/2026. The year always has four digits
+#   sign      what stands between the parts: "-", "/", "." or " "
+#   sunday    true when a week begins on Sunday, and not on Monday
+#   months    twelve names, such as "Tháng 1". English without them
+#   days      seven short names from Monday to Sunday, such as "T2" to "CN"
+#   first, last    the first and the last date that can be chosen, such as "2026-01-01", or "" for any
+#   hint      what an empty box says, and its name for `describe`. Without it, the box says how a date is written
+record Dates order="ymd" sign="-" sunday=false months:[text] days:[text] first="" last="" hint=""
+
+# A box for a date with a calendar. The program gets and gives a text such as "2026-12-24", or "" for no date, however the
+# person sees and types it. What is typed counts only once it is a whole date between `first` and `last`, so "03/04" is never
+# taken for one. dates.na has the rest.
+#
+#   app.born = noice.date(ui, app.born, noice.Dates(order="dmy", sign="/"))
+fn date(ui: Ui, value: text, dates: Dates) -> text
+  after_label(ui, 160.0)
+  let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+  return date_box(ui, font_of(ui), value, dates, at[0], at[1], at[2])
+
+# The same at a place of your own, 26 high.
+fn pixel_date(ui: Ui, font: Shapes, value: text, dates: Dates, left: number, top: number, w: number) -> text
+  return date_box(ui, font, value, dates, left, top, w)
+
+# A date as a person reads it with these `dates`, such as "24/12/2026" for "2026-12-24", and the way back from what a person
+# typed. Both give "" for what is no whole date.
+fn written_date(value: text, dates: Dates) -> text
+  return shown_day(dates, day_of(value))
+
+fn read_date(typed: text, dates: Dates) -> text
+  return date_or_none(typed_day(dates, typed))
+
+# Today as "2026-12-24".
+fn today() -> text
+  return date_text(today_number())
+
+# The date some days or months later, or earlier with less than 0. The 31st becomes the last day of a shorter month. ""
+# when `value` is no date, or the result is before the year 1 or after 9999.
+fn add_days(value: text, days: int) -> text
+  return days_later(value, days)
+
+fn add_months(value: text, months: int) -> text
+  return months_later(value, months)
+
+# How many days `to` is after `from`, or 0 when one of them is no date.
+fn days_between(from: text, to: text) -> int
+  return days_from_to(from, to)
+
+# 1 for Monday up to 7 for Sunday, or 0 when it is no date.
+fn weekday_of(value: text) -> int
+  return weekday_number(value)
+
+# How a box for a time shows and reads times, and which ones it takes.
+#   seconds   true to show and take seconds too
+#   half      true for "2:30 PM", and not "14:30". The person then has to type which half of the day it is
+#   am, pm    other words for the two halves, such as "SA" and "CH"
+#   step      how many minutes the arrows of the open box go at once
+#   first, last    the first and the last time that can be chosen, such as "08:00", or "" for any
+#   hint      what an empty box says, and its name for `describe`
+record Times seconds=false half=false am="AM" pm="PM" step=5 first="" last="" hint=""
+
+# A box for a time of day. The program gets and gives a text such as "14:30", with `seconds` "14:30:05", or "" for none.
+#
+#   app.starts = noice.time(ui, app.starts, noice.Times())
+fn time(ui: Ui, value: text, times: Times) -> text
+  let wide = time_wide(font_of(ui), times)
+  after_label(ui, wide)
+  let at = find_place(ui, wide, box_high(font_of(ui)), ui.gap)
+  return time_box(ui, font_of(ui), value, times, at[0], at[1], at[2])
+
+fn pixel_time(ui: Ui, font: Shapes, value: text, times: Times, left: number, top: number, w: number) -> text
+  return time_box(ui, font, value, times, left, top, w)
+
+# A time as a person reads it, such as "2:30 PM" for "14:30", and the way back. Both give "" for what is no whole time.
+fn written_time(value: text, times: Times) -> text
+  return shown_time(times, seconds_of(value))
+
+fn read_time(typed: text, times: Times) -> text
+  return time_or_none(times, typed_time(times, typed))
+
+# Puts an eye into the next box for a password, right before it. A click on it, or Alt+F8, shows the letters until the next
+# one, and at the latest until the keys go elsewhere.
+fn eye_next(ui: Ui)
+  ui.eye_for = ui.count
+
+# A text box with several lines, as large as its part.
+fn area(ui: Ui, value: text) -> text
+  after_label(ui, 160.0)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  return pixel_area(ui, font_of(ui), value, at[0], at[1], at[2], at[3])
+
+# A text area for a program, a page or settings, with the numbers of the lines and with colors. `language` is the name of the
+# file or its end, such as "main.py" or "json", and "log" is for the messages of programs. Without a language that Noice knows,
+# there are no colors but those of `ui.word_colors`. Enter keeps the distance from the left, and Tab and Shift+Tab move the
+# lines that are marked. The letters are those of `ui.code_font`, or else of `ui.font`.
+fn code(ui: Ui, value: text, language: text) -> text
+  after_label(ui, 160.0)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  return text_area(ui, code_font_of(ui), value, language_name(language), at[0], at[1], at[2], at[3])
+
+# The same for reading only, as with `reader`.
+fn read_code(ui: Ui, what: text, language: text)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  reader_of(ui, code_font_of(ui), what, language_name(language), at[0], at[1], at[2], at[3])
+
+fn check(ui: Ui, what: text, value: bool) -> bool
+  let font = font_of(ui)
+  let high = 2.0 + line_high(font)
+  if ui.levels[max(length(ui.levels) - 1, 0)].row
+    # As high as a button, to be on one line with one.
+    high = box_high(font)
+  let at = find_place(ui, 24.0 + width_of(font, what), high, ui.gap)
+  return do_pixel_check(ui, font, what, value, at[0], at[1] + down_in(at[3], 2.0 + line_high(font)), at[2] + 0.5)
+
+fn tabs(ui: Ui, names: [text], chosen: int) -> int
+  let font = font_of(ui)
+  let wide = 0.0
+  for name in names
+    wide += width_of(font, name) + 24.0
+  let at = find_place(ui, wide, box_high(font), ui.gap)
+  return pixel_tabs(ui, font, names, chosen, at[0], at[1])
+
+fn number_box(ui: Ui, what: text, value: number, low: number, high: number, step: number) -> number
+  after_label(ui, 160.0)
+  let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+  return pixel_number(ui, font_of(ui), what, value, low, high, step, at[0], at[1], at[2])
+
+fn dropdown(ui: Ui, items: [text], chosen: int) -> int
+  after_label(ui, 160.0)
+  let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+  return pixel_dropdown(ui, font_of(ui), items, chosen, at[0], at[1], at[2])
+
+fn progress(ui: Ui, what: text, done: number)
+  after_label(ui, 160.0)
+  let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+  pixel_progress(ui, font_of(ui), what, done, at[0], at[1], at[2])
+
+# Several menus go into a row: `start_row(ui, [])`.
+fn menu(ui: Ui, name: text, items: [text]) -> int
+  let font = font_of(ui)
+  let at = find_place(ui, width_of(font, name) + 20.0, box_high(font), 0.0)
+  return pixel_menu(ui, font, name, items, at[0], at[1])
+
+# A menu for a right click on the last widget or list.
+fn context(ui: Ui, items: [text]) -> int
+  if length(ui.placed) != 4
+    return -1
+  return do_pixel_context(ui, font_of(ui), items, ui.placed[0], ui.placed[1], ui.placed[2], ui.placed[3], true)
+
+# Rows of a list. They have no gap between them.
+fn item(ui: Ui, what: text, chosen: bool) -> bool
+  let at = find_place(ui, 120.0, row_high(font_of(ui)), 0.0)
+  return pixel_item(ui, font_of(ui), what, chosen, at[0], at[1], at[2])
+
+fn fold(ui: Ui, what: text, open: bool) -> bool
+  let at = find_place(ui, 120.0, row_high(font_of(ui)), 0.0)
+  return pixel_fold(ui, font_of(ui), what, open, at[0], at[1], at[2])
+
+# What a dialog for files remembers. Make one before the loop, for each thing that the program opens or saves.
+#   folder    where it begins, and where the person went. Empty means the person's own folder
+#   name      the name in the box of `ask_save`. Set it before, such as to the name that the file has now
+#   file      what was chosen, with its whole path
+#   several   set it to let the person open several files at once, which are then in `files`
+record Files folder="" name="" file="" several=false files:[text]
+  # Whether it is open, the text in the box for the folder, the table, and what stands under it.
+  shown=false
+  path=""
+  rows:[[text]]
+  table:Table
+  said=""
+  # Whether it asks about a file that is there already, and only begins to. Whether it makes a folder, and whether the keys
+  # go to the first widget in this frame.
+  replaces=false
+  asked=false
+  makes=false
+  new_name=""
+  fresh=false
+
+# Dialogs to open a file, to save one and to choose a folder. Call them in each frame for as long as they are shown, after
+# all other widgets. Each gives back 0 when something was chosen, which is then in `files.file`, 1 for Cancel, and -1 for
+# nothing so far. They need `ui.font`. `ends` are the ends of names that it shows, such as [".png", ".jpg"], or [] for all.
+fn ask_open(ui: Ui, files: Files, title: text, ends: [text]) -> int
+  return file_dialog(ui, files, title, ends, to_open)
+
+# It asks before it gives back a file that is there already. A name without an end gets the first of `ends`, and one that
+# the person typed stays, such as .txt. The program writes the file itself.
+fn ask_save(ui: Ui, files: Files, title: text, ends: [text]) -> int
+  return file_dialog(ui, files, title, ends, to_save)
+
+fn ask_folder(ui: Ui, files: Files, title: text) -> int
+  return file_dialog(ui, files, title, [], to_choose)
+
+# These two work with `ui.font` too, and need no layout: `pixel_ask`, and `tip` for the last widget.
+fn ask(ui: Ui, title: text, what: text, buttons: [text]) -> int
+  return pixel_ask(ui, font_of(ui), title, what, buttons)
+
+# One line that ends at the right edge of its part, such as a number at the end of a row.
+fn words_right(ui: Ui, what: text, color: int)
+  let font = font_of(ui)
+  let least = width_of(font, what) + 1.0
+  if length(ui.levels) > 0
+    let room = max(ui.levels[length(ui.levels) - 1].w, 1.0)
+    if least > room
+      # A line of its own would be too short too, so it stays where some of it can be read.
+      least = min(160.0, room)
+  let at = spot_for(ui, 0.0, line_high(font), ui.gap, true, false, least, 0.0)
+  let shown = start_of(font, what, at[2])
+  put_line(ui, shown, floor(at[0] + at[2] - width_of(font, shown)), at, 1.0, color)
+
+fn hint(ui: Ui, what: text)
+  tip(ui, font_of(ui), what)
+
+fn color_box(ui: Ui, color: int) -> int
+  let at = find_place(ui, 200.0, 160.0, ui.gap)
+  return pixel_color(ui, font_of(ui), color, at[0], at[1], at[2], at[3])
+
+# The same as one line, for a window with settings: a button with the color that opens the picker.
+fn color_button(ui: Ui, color: int) -> int
+  let wide = color_button_wide(font_of(ui))
+  after_label(ui, wide)
+  let at = find_place(ui, wide, box_high(font_of(ui)), ui.gap)
+  return ask_color(ui, font_of(ui), color, at[0], at[1], at[2])
+
+# A box for a shortcut, such as "Ctrl+Shift+S", or "" for none. After a click or Enter it waits for the keys, and nothing else gets
+# them, also not Tab, Enter and the arrows. Escape and a click elsewhere leave it as it was, and Backspace empties it.
+# `ui.ask_name` is what stands in it while it waits. Ask `shortcut` whether the keys are pressed.
+fn shortcut_box(ui: Ui, value: text) -> text
+  after_label(ui, 160.0)
+  let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+  return ask_shortcut(ui, font_of(ui), value, at[0], at[1], at[2])
+
+# Whether these keys were pressed, such as "Ctrl+S", "F5" or "Ctrl+Shift+Enter". Ctrl comes first, then Alt, then Shift. Ask after
+# the widgets, because one of them may use the key. It is quiet while a dialog is open.
+fn shortcut(ui: Ui, keys: text) -> bool
+  return is_shortcut(ui, keys)
+
+# Charts, as large as their part.
+fn line_chart(ui: Ui, series: [Series], labels: [text])
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  pixel_line_chart(ui, font_of(ui), series, labels, at[0], at[1], at[2], at[3])
+
+fn bar_chart(ui: Ui, series: [Series], labels: [text])
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  pixel_bar_chart(ui, font_of(ui), series, labels, at[0], at[1], at[2], at[3])
+
+# A table, as large as its part. True when a row was opened.
+fn table(ui: Ui, table: Table, names: [text], rows: [[text]]) -> bool
+  if ui.marks and length(ui.levels) > 0 and not ui.levels[length(ui.levels) - 1].row
+    return table_on_paper(ui, table, names, rows)
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  return pixel_table(ui, font_of(ui), table, names, rows, at[0], at[1], at[2], at[3])
+
+# A tree, as large as its part. True when an entry that is no folder was opened.
+fn tree(ui: Ui, tree: Tree) -> bool
+  let at = find_place(ui, 0.0, 0.0, ui.gap)
+  return pixel_tree(ui, font_of(ui), tree, at[0], at[1], at[2], at[3])
+
+# Shows `what` next to the mouse when it stays on the last widget for `ui.patience` seconds. Call it right after that
+# widget.
+fn tip(ui: Ui, font: Shapes, what: text)
+  do_tip(ui, font, what)
+
+# Starts a part of the window that scrolls. What is in it goes from `top` minus what this gives back, is `inside` high
+# altogether, and has to leave 10 free at the right for the scroll bar. The program keeps the number and hands it over again
+# as `offset`. `end_scroll` ends it.
+#
+#   list.offset = noice.start_scroll(ui, list.offset, 10.0, 40.0, 200.0, 100.0, 20.0 * 26.0)
+#   for i in 0..20
+#     noice.pixel_button(ui, font, list.names[i], noice.Look(), 10.0, 40.0 - list.offset + number(i) * 26.0, 190.0)
+#   noice.end_scroll(ui)
+fn start_scroll(ui: Ui, offset: number, left: number, top: number, w: number, h: number, inside: number) -> number
+  let me = ui.areas
+  ui.areas += 1
+  return scroll_area(ui, me, offset, left, top, w, h, inside)
+
+fn end_scroll(ui: Ui)
+  pop(ui.around)
+  pop(ui.around)
+  end_clip(ui)
+
+# A question over everything else, in the middle of the window. Call it in each frame for as long as it is shown, after all
+# other widgets, which don't work until then. Gives back which button was pressed, counted from 0, or -1 for none so far.
+# Escape presses the last one.
+fn pixel_ask(ui: Ui, font: Shapes, title: text, what: text, buttons: [text]) -> int
+  return do_pixel_ask(ui, font, title, what, buttons)
+
+# Starts a dialog of your own, `wide` by `high` large or as large as the window, in the middle of the window. All widgets after it are in it, and those
+# before it don't work. Gives back the left, top, width and height of the place for
+# them, which `start_layout` takes too.
+fn start_dialog(ui: Ui, font: Shapes, title: text, wide: number, high: number) -> [number]
+  return do_start_dialog(ui, font, title, wide, high)
+
+# A window that draws what a `Ui` wants, and tells it what the mouse, the keys and gamepads did. The widgets know
+# nothing of it.
+
+# `w` and `h` are the size that a program draws in.
+#   dropped   a file or folder that was dropped on the window, or "". The mouse is where it was dropped then
+#   drops     whether the person holds something from another program over the window
 #   busy      whether anything happened in the last call
 #   woke      whether the window got the keyboard back since the last call
-#   by_keys          whether Noice works out the typed letters from the keys, because the system doesn't send any
-record Window handle=0 renderer=0 w=0 h=0 event:bytes corners:bytes dropped="" busy=false woke=false by_keys=false
+#   lost             whether the graphics card was reset. `restart_card` helps then. Only windows for shaders have it
+#   was_reset        true for one frame after the card was reset, in a window without shaders. Letters and the pictures of
+#                    `load_picture` are back by then. Canvases are empty, and `update_painting` brings back a painting
+#   kept             keeps each frame, so that `look` can read it
+#   scale            how many dots of the screen one of the program's is, after `fit_window`. 0 stands for the whole number
+#                    that fits
+#   again            whether the next call doesn't wait
+#   least_w, least_h  how small the person can make it, after `set_smallest`, or 160 by 120 in windows of `next_frame`
+#   most_dots        no larger picture is read, because a small file can hold a very large one. 67 million is 8192 by 8192
+#   most_saved       `save_web` saves no larger file. 1 GB, in bytes. 0 is for no limit
+#   input, wait      only for `next_frame`: what the person did, and how many milliseconds a frame waits for something to
+#                    happen. A program that moves by itself needs 15 or so
+#   quits            set it to true to end the loop of `next_frame`
+#   asks, closes     set `asks` to true while something isn't saved. The window then stays when the person closes it, and
+#                    `closes` is true for one frame, so that the program can ask first
+record Window
+  handle=0
+  w=0
+  h=0
+  dropped=""
+  drops=false
+  jobs:[Job]
+  last_job=0
+  busy=false
+  woke=false
+  lost=false
+  was_reset=false
+  kept=false
+  scale=0.0
+  again=false
+  most_dots=67108864
+  most_saved=1073741824
+  input:Input
+  wait=500
+  quits=false
+  asks=false
+  closes=false
+  hidden=false
+  tray: Tray
+  # When the last message of `tell_person` came, or 0 when its icon is gone.
+  told_at=0
+  # The picture that a script copied. It stays in the program, because the clipboard belongs to the person.
+  copied:[Painting]
+  # The songs that this window unpacks while they play.
+  musics:[Music]
+  # The rest is for Noice itself. What an event says.
+  event:bytes
+  # The size at the start, the smallest one, and the window that this one opened next to.
+  first_w=0
+  first_h=0
+  least_w=1
+  least_h=1
+  beside=0
+  # Typing: whether a text box has the keys now and in the last frame, and its line. Then the
+  # event that comes again, and those that another window left for this one.
+  types=false
+  typed_in=false
+  # The letters that a click took from an input method, and when.
+  handed=""
+  handed_at=0
+  # The word that isn't done in any of the windows, and in which. Only the first window knows, because it gets all events.
+  word=""
+  word_in=0
+  # The word that the first window ended when the keys went to another one, and when.
+  moved=""
+  moved_at=0
+  # What the system knows of it, which is `types_text` of window.na at first, and what this frame wants.
+  typing=2
+  asked=0
+  # The box of `ui.editing` in the last frame, and whether its text was asked for before the event that comes next.
+  editing:[number]
+  asked_out=false
+  # In the first window: which other window has such a box, by its number, or 0.
+  editing_in=0
+  # How often it held back an event for letters that another window hasn't taken yet.
+  held_back=0
+  put_back=false
+  later:[bytes]
+  later_said:[text]
+  # The mouse pointer, and whether the mouse is over this window.
+  pointer=Pointer.arrow
+  # The loop: whether a frame began, after how many milliseconds the next one has to come, how many there were, when the last
+  # one came and how many seconds it took, whether the next one is the same again and how many like that nobody saw, what
+  # `every` counts, and the steps of a script.
+  began=false
+  soon=0
+  turn=0
+  last_at=0
+  passed=0.0
+  settling=false
+  unseen=0
+  timers:{int: int}
+  fired:{int: int}
+  script:Script
+  # What fingers on the screen do.
+  fingers:Fingers
+  settings:Settings
+  # Drawing without shaders: what is behind everything, whether colors mix with it, the pictures of all canvases, and what
+  # `finish_canvas` puts back. Empty while nothing draws into one.
+  back=-1
+  behind=false
+  # True after `draw_boxes` left everything out, because the window shows it already.
+  skips=false
+  canvases:[int]
+  before:[int]
+  # Letters: the pictures of pixel letters, and the corners of smooth ones.
+  sheets:{int: int}
+  # How many of the parts of each one are in the window's picture.
+  sheet_parts:{int: int}
+  # Pictures: where each came from and what stands for it now, because the card can be reset. When the card began to fail, those
+  # to free after the frame, and the photos of `preview`.
+  sources:{int: Source}
+  renewed:{int: int}
+  last_number=0
+  gone:[Gone]
+  previews:Previews
+  # The graphics card, for windows with shaders: how its dots look, what draws the boxes and shapes, what everything is drawn
+  # into, and the frame that is on its way.
+  smooth=true
+  # Whether it stays with who draws it now, how many of its last frames had many shapes, and since when they count. `first_drawn`
+  # is when it drew for the first time, and `quiet` says that nothing happened for a moment.
+  stays=false
+  very_full=false
+  full_frames=0
+  full_since=0
+  first_drawn=0
+  quiet=false
+  # After `hurry`.
+  hurries=false
+  # The pictures of `draw_picture` over shaders that wait for the next thing.
+  waiting: Ui
+  picture=0
+  picture_w=0
+  picture_h=0
+  pass=0
+  parted=false
+  known:bytes
+  # The pipelines and the shaders of model.hlsl, and the light for models: its direction, and how strong it is.
+  models:{int: int}
+  model_shaders:[int]
+  light:[number]
+  eye:[number]
+  # What shaders draw into in this frame, for a frame of `next_frame` that comes again, and the color behind them, or -1.
+  paper=-1
+  # Whether the processor draws the window, what the last frame of `next_frame` drew, and when it was shown.
+  by_processor=false
+  # The picture of the window that Noice draws itself then.
+  glass:Glass
+  # Whether its frames follow the screen, whether Noice itself waits for the next turn then, how long a frame is, and when the next
+  # one comes, in ns.
+  in_step=false
+  paces=false
+  frame_time=0
+  next_frame_at=0
+  last:Drawn
+  shown_at=0
+  # The window itself, from direct.na.
+  direct:Direct
+  # The smaller copies of pictures, by their numbers.
+  smaller:{int: Smaller}
+  # The pictures that move, from .gif and .webp files.
+  moving:{int: Gif}
+  # What `picked` found for each of `ui.pictures` in this frame, and for which size.
+  picks:[int]
+  pick_w:[number]
+  pick_h:[number]
+
+# For the last value of `open_window`: the person can change the size of the window.
+const resizable = 32
 
 fn open_window(title: text, w: int, h: int, flags: int) -> Window
-  # Video and gamepads.
-  must(sdl_init(8224))
-  let handle = sdl_create_window(title, w * 2, h * 2, flags)
-  must(handle != 0)
-  let renderer = sdl_create_renderer(handle, 0)
-  must(renderer != 0)
-  # 4 scales by whole numbers only, so every dot has the same size.
-  must(sdl_set_render_logical_presentation(renderer, w, h, 4))
-  must(sdl_set_window_minimum_size(handle, w, h))
-  # A window works without these two. Wayland can't turn on typing everywhere, as in WSL.
-  sdl_set_render_vsync(renderer, 1)
-  let types = sdl_start_text_input(handle)
-  return Window(handle=handle, renderer=renderer, w=w, h=h, event=bytes(128), corners=bytes(192000), by_keys=not types)
+  return opened_direct(title, w, h, flags, false)
+
+fn scale_of(window: Window) -> number
+  if window.scale > 0.0
+    return window.scale
+  let size = size_of(window)
+  return number(max(1, min(size[0] // window.w, size[1] // window.h)))
 
 fn must(worked: bool)
   if not worked
-    # A program built with --window has nowhere to print. 16 is for a mistake.
-    let what = "SDL3: " + sdl_get_error()
-    print_error(what)
-    sdl_show_simple_message_box(16, "This program has to stop", what, 0)
-    exit(1)
+    stop("The system refused something that this program needs. " + trouble())
+
+# What the last frame of `ui` shows, one line for each widget and each text: its kind, its name, what is in it and where it
+# is. It needs `noice.Ui(tells=true)`.
+#
+#   text box "Name" = "Mai" at 20,20 160x26, has the keys
+#   button "Save" at 20,60 80x26, off
+fn describe(ui: Ui) -> text
+  return described(ui.said)
+
+# Does one step in a test, in place of a person: it puts the step into `input` for the next `begin`. Widgets are found by
+# their name in the last frame, so `ui` has to be a `noice.Ui(tells=true)`. The program ends when nothing has that name.
+#
+#   noice.act(ui, input, "click Add")
+#
+# click, double, right, press, move    a name, "Delete #2" for the second one of several, or a place such as "120,40"
+# release                              the button that `press` holds down
+# type                                 the text after it, into what has the keys
+# key, down, up                        a key such as Enter or Ctrl+S. `down` holds it until `up`
+# scroll                               how far the wheel turns where the mouse is, below 0 to go down
+# ""                                   nothing, for one more frame
+fn act(ui: Ui, input: Input, step: text)
+  act_on(ui.said, input, step)
+
+# What `describe` says, for a helper such as a screen reader and not for a person: one line for each widget and each text,
+# with twelve parts between tabs. It needs `noice.Ui(tells=true)`, and works after the widgets of a frame, before or after
+# `finish`.
+#
+#   number   which widget it is in this frame, counted from 0, for `focus_on` and `press_next`. For a text: how many
+#            widgets came before it
+#   id       a number that stays the same from frame to frame while the widget is there, or -1 for a text
+#   kind     0 area, 1 button, 2 slider, 3 choice, 4 check, 5 text box, 6 text area, 7 tabs, 8 number box, 9 dropdown,
+#            10 menu, 11 item, 12 fold, 13 table, 14 color picker, 15 divider, 16 chart, 17 reader, 19 tree,
+#            20 password box, 21 link, 22 date box, 23 time box, -1 text
+#   flags    k has the keys, o is off, b is behind a dialog, i is a text inside the widget before it, h is scrolled away,
+#            l is an item of the open menu or dropdown before it
+#   left, top, width, height
+#   cursor, mark    where the cursor and the other end of what is marked are in a text box that has the keys, in bytes,
+#            or -1
+#   name, value     whole, up to 100,000 bytes, with \\, \t, \n and \r for a backslash, a tab and the ends of lines
+#            A text's value says what it is where that matters: "chosen" for the item or row that Enter takes,
+#            "shortcut" for a menu item's keys, "column" for the name over a column of a table
+fn read_out(ui: Ui) -> text
+  return read_lines(ui)
+
+# What a screen reader and `describe` call the last widget, for one that has no name of its own: a text area, a dropdown,
+# a choice, a table or a tree. A text box is called by its hint or the text before it, and a button by what is on it.
+fn named(ui: Ui, name: text)
+  say_called(ui, name)
+
+# Presses the widget with this number in the next frame and gives it the keys, as Enter on it does. For a helper such as a
+# screen reader, which can't use the mouse. The number is the first part of a line of `read_out`.
+fn press_next(ui: Ui, which: int)
+  ui.asked_press = which
 
 fn forget_input(input: Input)
-  input.click = false
-  input.ok = false
-  input.up = false
-  input.under = false
-  input.left = false
-  input.right = false
-  input.space = false
-  input.escape = false
-  input.next = 0
-  input.jump = 0
-  input.wheel = 0.0
-  input.typed = ""
+  do_forget_input(input)
 
 # Waits for something to happen, `longest` milliseconds at most, and puts it into `input`. False when the person closed
-# the window. It stops after a click or a key, so each of them gets a frame of its own.
+# the window. It stops after a click or a key, so each of them gets a frame of its own. After anything that happened, the next
+# call doesn't wait, because a click often changes what the frame after it shows.
 fn next_input(window: Window, input: Input, longest: int) -> bool
-  forget_input(input)
-  window.dropped = ""
-  window.woke = false
-  let e = window.event
-  let more = sdl_wait_event_timeout(e, longest)
-  window.busy = more
-  while more
-    sdl_convert_event_to_render_coordinates(window.renderer, e)
-    let kind = get_int32(e, 0)
-    if kind == 256
-      return false
-    if take(window, input, kind)
-      return true
-    more = sdl_poll_event(e)
+  return do_next_input(window, input, longest)
+
+# The same for another window of the program, after `next_input` for the first one, which waits for all of them. `input` is
+# one of its own. False when the person closed it, and when it isn't open. A new window goes beside the first one.
+fn other_input(first: Window, window: Window, input: Input) -> bool
+  return do_other_input(first, window, input)
+
+fn is_open(window: Window) -> bool
+  return window.handle != 0
+
+# The shortest way to a program: a loop that does everything but the widgets. The layout fills the window, and `parts` are as
+# in `start_layout`. `w` and `h` of `open_app` are how large the window opens.
+#
+#   let window = noice.open_app("Counter", 240, 80)
+#   let ui = noice.Ui()
+#   let count = 0
+#   while noice.next_frame(window, ui, [])
+#     noice.words(ui, f"{count}", ui.front)
+#     if noice.button(ui, "Count")
+#       count += 1
+fn open_app(title: text, w: int, h: int) -> Window
+  return do_open_app(title, w, h)
+
+# The same for a small program, such as a list of tasks or a form. The processor draws it, and the graphics card, which takes most
+# of the time and memory at the start, isn't used. Everything looks the same, but a window as large as the screen in which much moves
+# takes more of the processor.
+fn open_quick(title: text, w: int, h: int) -> Window
+  return do_open_quick(title, w, h)
+
+# Shows the frame before, waits for the next one and starts its layout. False when the person closed the window, and when the
+# program set `window.quits`. The window is gone then. What the person did is in `ui` and in `window.input`.
+fn next_frame(window: Window, ui: Ui, parts: [number]) -> bool
+  return do_next_frame(window, ui, parts)
+
+# For a loop of your own with a layout, after `finish`: whether to draw this frame. When it is false, the widgets didn't know yet
+# how much room they need. The next call of `next_input` doesn't wait then, and brings nothing new, so nothing counts twice.
+fn is_settled(window: Window, ui: Ui) -> bool
+  window.settling = ui.unsettled and window.unseen < 8
+  if window.settling
+    window.unseen += 1
+    wish_frame(window, 1)
+    return false
+  window.unseen = 0
   return true
 
+# The layout of the whole window. When it is too small for what is in it, for example after someone made it smaller, the page
+# scrolls, so that everything can be reached.
+fn start_page(ui: Ui, parts: [number])
+  do_start_page(ui, parts)
+
+fn end_page(ui: Ui)
+  end_layout(ui)
+  if ui.page_scrolls
+    end_scroll(ui)
+  else
+    ui.page_offset = 0.0
+
+# The seconds since the last frame, for what moves by itself: `x += speed * noice.frame_seconds(window)` is as fast on every
+# computer. It is 0 in the first frame, and never more than 0.1, so nothing jumps when the program had to wait.
+fn frame_seconds(window: Window) -> number
+  return window.passed
+
+# Panels that the person can move, as in an editor: next to each other, below each other, or on top of each other as tabs. They
+# fill the next part of the layout. The person drags a tab to another place, or presses Alt with an arrow while it has the
+# keys, and drags the lines between them.
+#
+#   changed    whether the person moved something in this frame, to keep it with `panels_text`
+#   the rest   Noice's own
+record Panels
+  changed=false
+  panes:[Pane]
+  asked:[text]
+  shown:[text]
+  known:[text]
+  area:[number]
+  mark:[number]
+  open=false
+  inside=false
+  drag=""
+  on=false
+  x=0.0
+  y=0.0
+  to=-1
+  side=""
+  place=-1
+  after=""
+  wants=""
+  areas=0
+  scope=0
+
+fn start_panels(ui: Ui, panels: Panels)
+  begin_panels(ui, panels)
+
+# One of the panels. `where` says where it is until the person moves it: "left", "right", "top", "bottom" or "middle", or the name
+# of a panel that came before, to be a tab next to that. Those that come first are further out. False when another tab hides it.
+# Only when it is true, its widgets come next, and then `end_panel`:
+#
+#   noice.start_panels(ui, app.panels)
+#   if noice.start_panel(ui, app.panels, "Files", "left", [])
+#     noice.tree(ui, app.files)
+#     noice.end_panel(ui, app.panels)
+#   if noice.start_panel(ui, app.panels, "Text", "middle", [])
+#     app.text = noice.area(ui, app.text)
+#     noice.end_panel(ui, app.panels)
+#   noice.end_panels(ui, app.panels)
+#
+# A panel that isn't asked for in a frame is closed, and comes back at the same place.
+fn start_panel(ui: Ui, panels: Panels, name: text, where: text, parts: [number]) -> bool
+  return open_panel(ui, panels, name, where, parts)
+
+fn end_panel(ui: Ui, panels: Panels)
+  close_panel(ui, panels)
+
+fn end_panels(ui: Ui, panels: Panels)
+  finish_panels(ui, panels)
+
+# Brings a panel in front of the other tabs at its place.
+fn show_panel(panels: Panels, name: text)
+  bring_panel(panels, name)
+
+# Where all panels are, as a text for `set_setting`.
+fn panels_text(panels: Panels) -> text
+  return do_panels_text(panels)
+
+# Panels at the places of such a text. With "" or a text that isn't right, they are where `start_panel` says.
+fn panels_from(what: text) -> Panels
+  return do_panels_from(what)
+
+# Pages for a PDF, to print or to send. Fill them with everything that a window can have, but in a `Ui` of their own: it is black
+# on white, and texts, lines and shapes stay sharp in every size. `size` is "a3", "a4", "a5", "letter" or "legal", or such as
+# "a4 wide" for a page that lies. 96 dots are an inch, so an "a4" has 794 by 1123. The letters are those of `ui`.
+#
+#   let paper = noice.new_paper(ui, "a4")
+#   let sheet = noice.Ui()
+#   while noice.fill_page(paper, sheet, [])
+#     noice.label(sheet, "Invoice", 2.0)
+#   noice.save_pdf(window, paper, "invoice.pdf") else problem
+#     app.said = problem.message
+#
+#   title      what a reader shows at the top of its window
+#   margin     how much stays empty around a page
+#   pages      the pages that are done
+#   the rest   Noice's own
+record Paper
+  title=""
+  margin=60.0
+  w=0
+  h=0
+  font: Shapes
+  code_font: Shapes
+  # As the window that it was made with.
+  from_right=false
+  lent=false
+  marks: Marks
+  icons:[Icon]
+  icon_of:{text: int}
+  pages:[text]
+  links:[text]
+  began=false
+  tries=0
+  pictures:[int]
+  sizes:[number]
+  # The files among `pictures`, and those of the page that is made now.
+  files:[text]
+  wished:[Wish]
+  solids:{int: bool}
+  blends:[text]
+
+fn new_paper(ui: Ui, size: text) -> Paper
+  return do_new_paper(ui, size)
+
+# One page. Use it as the condition of a `while`, with what is on the page inside. That can run more than once until everything
+# has its place, so begin there with the same values each time. `parts` are those of `next_frame`.
+fn fill_page(paper: Paper, ui: Ui, parts: [number]) -> bool
+  return do_fill_page(paper, ui, parts)
+
+# How much height is left under the last widget, to begin a new page in time.
+fn room_left(ui: Ui) -> number
+  return do_room_left(ui)
+
+# How many rows of a table still fit on the page, with its names above them. So a long one goes on with the next page:
+#
+#   let from = 0
+#   while from < length(rows)
+#     let to = from
+#     while noice.fill_page(paper, sheet, [])
+#       to = min(from + noice.rows_left(sheet, table), length(rows))
+#       noice.table(sheet, table, names, slice(rows, from, to))
+#     from = to
+fn rows_left(ui: Ui, table: Table) -> int
+  return do_rows_left(ui, table)
+
+# As many rows of a long table as still fit on the page, each as high as its texts. `from` is 0 at first, and what it gives back
+# is `from` for the next page, or -1 at the end. When not even one row fits, nothing is drawn, and it goes on with the next page:
+#
+#   let from = 0
+#   while from >= 0
+#     let next = from
+#     while noice.fill_page(paper, sheet, [])
+#       next = noice.table_from(sheet, table, names, rows, from)
+#     from = next
+fn table_from(ui: Ui, table: Table, names: [text], rows: [[text]], from: int) -> int
+  return do_table_from(ui, table, names, rows, from)
+
+# As much of a long text as still fits on the page, in Markdown as `rich` has it. `from` is 0.0 at first, and what it gives back
+# is `from` for the next page, or -1.0 at the end:
+#
+#   let from = 0.0
+#   while from >= 0.0
+#     let next = from
+#     while noice.fill_page(paper, sheet, [])
+#       next = noice.rich_from(sheet, report, from)
+#     from = next
+fn rich_from(ui: Ui, what: text, from: number) -> number
+  return do_rich_from(ui, what, from)
+
+# Writes all pages. The file that was there before stays whole when something goes wrong.
+fn save_pdf(window: Window, paper: Paper, file: text) or mistake
+  try do_save_pdf(window, paper, file)
+
+# A number that goes to `to` in so many seconds instead of jumping there, for a part that slides open or a color that changes.
+# The first time it is there right away. `name` tells values apart, and `set_name` counts too. Call it in every frame.
+#
+#     let wide = noice.smooth(ui, "side", side_width, 0.2)
+fn smooth(ui: Ui, name: text, to: number, seconds: number) -> number
+  return do_smooth(ui, name, to, seconds)
+
+# True once in so many seconds, the first time right away. The window waits for exactly that long, so a clock or a chart that
+# changes once a second costs next to nothing. Call it in every frame.
+#
+#   if noice.every(window, 1.0)
+#     measure(app)
+fn every(window: Window, seconds: number) -> bool
+  return do_every(window, seconds)
+
+# A number for a person, with so many digits after the point, up to 6, and a comma after each three before it: "1,234.5". A
+# `number` has 7 digits that are right. For a large int, such as an amount in cents, there is `format_int`.
+fn format_number(x: number, digits: int) -> text
+  return do_format_number(x, digits)
+
+# Money as an int in cents. A `number` has only 7 digits that are right, so 1234567.89 in one is a few cents off.
+# `read_cents` takes what a person types: "1234.5", "1,234.50", "1.234,50" and "1 234,50 €" are all 123450. A comma or point with three
+# digits after it is between thousands. `format_cents` writes 123450 as "1,234.50".
+fn read_cents(what: text) -> int or mistake
+  return try do_read_cents(what)
+
+fn format_cents(cents: int) -> text
+  return do_format_cents(cents)
+
+# An int with a comma after each three digits: "1,234,567".
+fn format_int(n: int) -> text
+  return do_format_int(n)
+
+# A date and a time of day, as the clock of the person shows them. `weekday` is 1 for Monday and 7 for Sunday.
+record Moment year=0 month=1 day=1 hour=0 minute=0 second=0 weekday=1
+
+# The date and the time of day right now. `clock()` of Noira only counts from some start, for how long something takes.
+fn now() -> Moment
+  return date_and_time(time_now())
+
+# When a file was changed the last time, or 0 when it isn't there. Keep it when you read the file, and when it's another
+# number later, another program wrote into it. It counts milliseconds since 1970, and `moment_of` makes a date of it.
+fn file_time(file: text) -> int
+  return time_of_file(file)
+
+# One file or folder in a folder. `size` is in bytes, and 0 for a folder. `time` is when it was changed, for `moment_of`.
+# `hidden` is whether the system hides it from people. `link` is whether it only leads to a file or folder somewhere else, and
+# the rest is about what is there then.
+record FolderEntry name="" folder=false hidden=false link=false size=0 time=0
+
+# A text to sort names by, so that they come in the order that people expect: "Part 2" before "Part 10", and large and small
+# letters and those with accents together. Tables, trees and `read_folder` go by it.
+fn sort_key(name: text) -> text
+  return sort_text(lower(without_accents(plain_digits(name))))
+
+# Everything in a folder, in the order of the names. It's much faster than `is_folder` and `file_time` for each name of
+# `list_folder`, above all in large folders on Windows. A link that leads nowhere is there with `link`, and is no folder.
+# On Windows, `size` and `time` can be a little old while another program writes into a file. `file_time` is exact.
+fn read_folder(folder: text) -> [FolderEntry] or mistake
+  return try entries_in(folder)
+
+# Whether a path is itself a link to somewhere else. A "junction" on Windows is one too.
+fn is_link(path: text) -> bool
+  return leads_away(path)
+
+# Puts a file, or a folder with everything in it, into the trash of the system, where the person can get it back. A link goes there
+# itself, and what it leads to stays.
+fn to_trash(path: text) or mistake
+  try trash_whole(path)
+
+# Deletes a file, or a folder with everything in it, for good. It never goes through a link: only the link itself is gone then.
+# When something in a folder can't be deleted, it stops there, and a part of the folder is gone already. The top of a disk
+# and the person's own folder are a mistake.
+fn delete_all(path: text) or mistake
+  try delete_whole(path)
+
+# Why the three functions that take something away wouldn't touch a path, or "" when they would try. It only asks. `own` is the
+# person's own folder, and "" stands for the real one. Another one is for tests.
+fn why_kept(path: text, own: text) -> text
+  return do_why_kept(path, own)
+
+# Moves or renames a file or folder, also to another disk. `to` is its whole new path with the name. When something is there
+# already, that stays, and it's a mistake.
+fn move_file(from: text, to: text) or mistake
+  try move_whole(from, to)
+
+# Copies a file, or a folder with everything in it. `to` is the whole path of the copy, and nothing may be there yet. Links
+# in a folder are copied as links, which Windows doesn't allow.
+fn copy_file(from: text, to: text) or mistake
+  try copy_whole(from, to)
+
+fn moment_of(when: int) -> Moment
+  return date_and_time(when)
+
+# Right now, counted as in `file_time`.
+fn moment_now() -> int
+  return time_now()
+
+# The way back: when the clock of the person shows this date and this time of day, such as "2026-03-29" and "14:30", counted as
+# in `file_time`. The difference of two is how long something takes, also when the clock changes in between. 0 when one of them
+# isn't right. A time that is left out when the clock goes forward comes an hour later, and of one that comes twice it is the first.
+fn moment_at(date: text, time: text) -> int
+  return moment_from(date, time)
+
+# Writes a text into a file, as `write_file` does, but the old text stays when the disk is full or the program dies. It goes
+# into a new file first, which then takes the place of the old one.
+fn save_text(file: text, what: text) or mistake
+  try save_whole(file, what)
+
+# What an app keeps for the next time. Read and change it with `setting` and `set_setting`.
+#   problem      why the file with them couldn't be read or saved, or ""
+record Settings
+  problem=""
+  file=""
+  values:{text:text}
+  # What this program set since the file was written last.
+  own:{text:text}
+  changed=false
+  changed_at=0
+  ended=false
+  # Where the window was seen last, and when.
+  place:[int]
+  placed_at=0
+  moved=false
+
+# The settings of an app, from the user's own folder. Call it right after opening the window, which then opens where it was the last
+# time and as large. Changes are saved by themselves. `app` is a name such as "My notes", and the same one each time.
+fn open_settings(window: Window, app: text) -> Settings
+  return do_open_settings(window, app)
+
+# The same with a file of your own, for an app that keeps everything next to itself.
+fn open_settings_in(window: Window, file: text) -> Settings
+  return settings_in(window, file)
+
+# The value that `set_setting` gave this name, also in an earlier run, or else `otherwise`.
+fn setting(settings: Settings, name: text, otherwise: text) -> text
+  if contains(settings.values, name)
+    return settings.values[name]
+  return otherwise
+
+# It can be called in every frame, because the same value again costs nothing.
+fn set_setting(settings: Settings, name: text, value: text)
+  change_setting(settings, name, value)
+
+# Starts another program that runs while the app goes on, such as a tool that converts a film or a script. `words` are its name
+# and what comes after it, one by one, so nothing in them needs quotes. `folder` is the one it works in, or "" for the app's own.
+# Gives a number for the functions below. The window gives the app a frame when the program says something or ends:
+#   let job = noice.start_program(window, ["git", "log"], "") else problem
+#     ...
+#   app.said += noice.program_text(window, job)
+#   if not noice.is_running(window, job)
+#     app.done = noice.program_code(window, job) == 0
+# Closing the window stops the program too.
+fn start_program(window: Window, words: [text], folder: text) -> int or mistake
+  return try do_start_program(window, words, folder, false)
+
+# The same for a program that reads what the app sends it with `tell_program`, such as one that answers questions.
+fn start_talk(window: Window, words: [text], folder: text) -> int or mistake
+  return try do_start_program(window, words, folder, true)
+
+# What the program printed since the last time, with its mistakes in between. 16 MB wait at most, and then the program does.
+fn program_text(window: Window, job: int) -> text
+  return do_program_text(window, job)
+
+fn is_running(window: Window, job: int) -> bool
+  return do_is_running(window, job)
+
+# The number that it ended with: 0 when all went well, and below 0 as long as it runs or when it was stopped.
+fn program_code(window: Window, job: int) -> int
+  return do_program_code(window, job)
+
+# Sends text to a program from `start_talk`. Most of them wait for a "\n" at the end.
+fn tell_program(window: Window, job: int, what: text)
+  do_tell_program(window, job, what)
+
+# Says that nothing more comes. Many programs begin their work only then.
+fn end_telling(window: Window, job: int)
+  do_end_telling(window, job)
+
+# Asks the program to end. With `now`, the system ends it at once, whatever it is doing. What it started
+# itself is asked too.
+fn stop_program(window: Window, job: int, now: bool)
+  do_stop_program(window, job, now)
+
+# A program that `start_program` started: what it said so far, a letter that isn't whole yet, and what waits for it.
+record Job
+  id=0
+  process=0
+  # On Windows, the program for the system, and what holds it and all that it starts, so that they can end together.
+  handle=0
+  group=0
+  # Whether Windows itself started it.
+  direct=false
+  input=0
+  output=0
+  said=""
+  rest=""
+  sends=""
+  closes=false
+  code=-1
+  # For `ask_web`, with the file that the answer goes into, and the one that has it until it's whole.
+  web=false
+  file=""
+  part=""
+  # How many bytes the file may have, and whether it had more.
+  most=0
+  large=false
+
+# What a website answered. `status` is 200 when all went well, 404 when there is no such page, and 0 when no answer came.
+# `problem` says why then. `kind` is what the server calls it, such as "application/json". `moved` is another address, when the
+# server names one and the app has to ask there itself.
+record Answer
+  done=false
+  status=0
+  kind=""
+  body=""
+  problem=""
+  moved=""
+
+# Asks a website, without waiting for it. The number that it gives is for `web_answer`:
+#   app.asks = noice.ask_web(window, "https://example.com/weather?town=Hue") else problem
+#     ...
+#   let answer = noice.web_answer(window, app.asks)
+#   if answer.done
+#     app.asks = 0
+fn ask_web(window: Window, address: text) -> int or mistake
+  return try do_ask_web(window, "GET", address, [], "", "")
+
+# The same with all that can be said: "POST" or another way, lines for the head such as "Content-Type: application/json", and
+# a text to send. With other lines than Accept, Accept-Language, Content-Type, User-Agent and Cache-Control it doesn't go on to
+# another address, because a key in them isn't for every server. `answer.moved` is that address.
+fn send_web(window: Window, way: text, address: text, heads: [text], body: text) -> int or mistake
+  return try do_ask_web(window, way, address, heads, body, "")
+
+# Puts the answer into a file, whatever is in it. The file changes only once all of it is there. More than
+# `window.most_saved` bytes are a mistake.
+fn save_web(window: Window, address: text, file: text) -> int or mistake
+  if file == ""
+    fail "there is no name for the file"
+  return try do_ask_web(window, "GET", address, [], "", file)
+
+# What came back. `done` is false as long as nothing did, and the answer comes only once. `stop_program` stops waiting for it.
+fn web_answer(window: Window, job: int) -> Answer
+  return do_web_answer(window, job)
+
+# For value `i`: what it is, its text, its name when it is in an object, the first value in it, and the next one beside it.
+# The last two are -1 for none. A kind is the character that it begins with: 123 for {, 91 for [, 34 for a text, and 48 for
+# numbers, true, false and null.
+record Json
+  kinds:[int]
+  values:[text]
+  names:[text]
+  firsts:[int]
+  nexts:[int]
+
+# Reads JSON. Each value in it has a number, 0 is the whole, and -1 stands for one that isn't there:
+#   let data = try noice.read_json(answer.body)
+#   let degrees = noice.json_number(data, noice.json_at(data, noice.json_at(data, 0, "main"), "temp"), 0.0)
+fn read_json(source: text) -> Json or mistake
+  return try do_read_json(source)
+
+# The value with this name in an object, or -1. In -1 there is nothing, so a chain of these needs no checks between them.
+fn json_at(data: Json, at: int, name: text) -> int
+  return inside_of(data, at, name)
+
+# All values in a list or an object, in their order.
+fn json_all(data: Json, at: int) -> [int]
+  return all_in(data, at)
+
+fn json_name(data: Json, at: int) -> text
+  if at < 0
+    return ""
+  return data.names[at]
+
+# A text as it is, and a number, true, false or null as it's written. "" for all else. Numbers with many digits stay whole here.
+fn json_text(data: Json, at: int) -> text
+  return text_of(data, at)
+
+# `otherwise` when it is no number.
+fn json_number(data: Json, at: int, otherwise: number) -> number
+  return number_of(data, at, otherwise)
+
+# "object", "list", "text", "number", "bool" or "null", and "" for -1.
+fn json_kind(data: Json, at: int) -> text
+  return do_json_kind(data, at)
+
+# A value as JSON again, with one line for each thing in it.
+fn json_lines(data: Json, at: int) -> text
+  if at < 0
+    return ""
+  let out: [text] = []
+  write_json(data, at, 0, out)
+  return join(out, "")
+
+# A text with its quotes, for JSON that the app writes itself.
+fn json_quoted(what: text) -> text
+  return do_json_quoted(what)
+
+# A folder of the user where the app can keep its own files. It is made when it isn't there yet.
+fn app_folder(app: text) -> text or mistake
+  return try do_app_folder(app)
+
+# What is new in a file: `text`, the `place` to go on from the next time, and `again`, which is true when the file has become
+# shorter than it was, so that `text` is all of it.
+record Grown text="" place=0 again=false
+
+# What came to a file since the last time, such as new lines of a log, without reading all of it again. Begin with 0, and give
+# it the `place` that it gave back after that.
+fn read_from(file: text, place: int) -> Grown or mistake
+  return try part_from(file, place)
+
+# How large a file is, for a person: "812 B", "1.5 KB" or "23 MB". A table sorts these by size.
+fn format_size(count: int) -> text
+  return do_format_size(count)
+
 fn clear(window: Window, back: int)
-  must(sdl_set_render_draw_color_float(window.renderer, shade(back, 65536), shade(back, 256), shade(back, 1), 1.0))
-  must(sdl_render_clear(window.renderer))
+  if window.handle == 0
+    return
+  if window.pass != 0 and has_scenes(window)
+    # What shaders draw covers all of it.
+    return
+  move_when_full(window)
+  window.back = back
+  window.skips = false
+  window.editing = []
 
 fn draw_boxes(window: Window, ui: Ui)
-  let at = 0
-  for i in 0..length(ui.colors)
-    let left = ui.boxes[i * 4]
-    let top = ui.boxes[i * 4 + 1]
-    let right = left + ui.boxes[i * 4 + 2]
-    let bottom = top + ui.boxes[i * 4 + 3]
-    let red = shade(ui.colors[i], 65536)
-    let green = shade(ui.colors[i], 256)
-    let blue = shade(ui.colors[i], 1)
-    corner(window.corners, at, left, top, red, green, blue)
-    corner(window.corners, at + 1, right, top, red, green, blue)
-    corner(window.corners, at + 2, left, bottom, red, green, blue)
-    corner(window.corners, at + 3, right, top, red, green, blue)
-    corner(window.corners, at + 4, right, bottom, red, green, blue)
-    corner(window.corners, at + 5, left, bottom, red, green, blue)
-    at += 6
-    if at == 6000 or i == length(ui.colors) - 1
-      must(sdl_render_geometry(window.renderer, 0, window.corners, at, 0, 0))
-      at = 0
+  do_draw_boxes(window, ui)
 
-# A PNG on the graphics card, made `w` by `h` large, or -1 when it can't be read.
-fn load_picture(window: Window, file: text, w: int, h: int) -> int
-  let from = sdl_load_png(file)
-  if from == 0
-    return -1
-  # Halves first, because one large step would skip most dots. 1 mixes the dots.
-  for size in [4, 2, 1]
-    let smaller_one = sdl_scale_surface(from, w * size, h * size, 1)
-    sdl_destroy_surface(from)
-    if smaller_one == 0
-      return -1
-    from = smaller_one
-  let out = sdl_create_texture_from_surface(window.renderer, from)
-  sdl_destroy_surface(from)
-  if out == 0
-    return -1
-  must(sdl_set_texture_scale_mode(out, 0))
-  return out
+# A PNG, JPEG, GIF, BMP or SVG on the graphics card, made `w` by `h` large. A GIF with several frames moves by itself while it is
+# drawn.
+fn load_picture(window: Window, file: text, w: int, h: int) -> int or mistake
+  return try do_load_picture(window, file, w, h)
+
+# How wide and high the picture in a file is, as [w, h], without loading it. A photo is as wide and high as it is seen, also when
+# the camera was held upright.
+fn picture_size(file: text) -> [int] or mistake
+  return try size_of_picture(file)
+
+# A photo from a file, as large as fits into this place and in its middle. It loads while the program goes on, and this is true
+# once it is there, or once it is known that nobody can read the file. A crossed frame is there then. Only what can be seen loads, so a list can have thousands of them. Call it in every frame.
+fn preview(window: Window, ui: Ui, file: text, left: number, top: number, w: number, h: number) -> bool
+  return do_preview(window, ui, file, left, top, w, h)
+
+# A photo from a file with all of its dots, for a viewer. It loads while the program goes on. The number is 0 until it is there,
+# and -1 when the file can't be read. Ask for it in every frame, also for the next one before the person wants it: a photo that
+# the program doesn't ask for any more is freed. `picture_size` says how large it is.
+fn photo(window: Window, ui: Ui, file: text) -> int
+  return preview_of(window, ui, file, all_dots, all_dots).picture
+
+# Frees all previews. Those that are still asked for load again, so this also shows files that changed.
+fn forget_previews(window: Window)
+  drop_previews(window)
 
 fn draw_picture(window: Window, picture: int, left: number, top: number, w: number, h: number)
-  let to = window.corners
-  put_number(to, 0, left)
-  put_number(to, 4, top)
-  put_number(to, 8, w)
-  put_number(to, 12, h)
-  must(sdl_render_texture(window.renderer, picture, 0, to))
+  do_draw_picture(window, picture, left, top, w, h)
+
+# Draws as many frames as the computer can, and not one for each picture of the screen. That is for measuring: it needs
+# all of the processor, and pictures can tear.
+fn hurry(window: Window)
+  window.hurries = true
+  set_pace(window, false)
+
+# Puts a text on the clipboard. False when that didn't work, for example without a window.
+fn copy_text(what: text) -> bool
+  if platform() != "windows"
+    return false
+  # A text for C ends at a 0.
+  return put_on_clipboard(replace(what, from_bytes([0]), ""))
+
+# The text on the clipboard. Text boxes paste by themselves.
+fn copied_text() -> text
+  return clipboard()
+
+# The picture on the clipboard, from another program.
+fn copied_painting(window: Window) -> Painting or mistake
+  return try do_copied_painting(window)
+
+# Whether there is one, without fetching it. That is quick enough for every frame, such as to turn "Paste" off.
+fn picture_copied(window: Window) -> bool
+  return do_picture_copied(window)
+
+# Puts a picture on the clipboard, for other programs. Linux needs `wl-copy` or `xclip` for it, and without them this is false.
+fn copy_painting(window: Window, painting: Painting) -> bool
+  return do_copy_painting(window, painting)
+
+# A message that the system shows, also while the person uses another program, such as after a long export. False when the system
+# has no place for it. Linux needs `notify-send` for it.
+fn tell_person(window: Window, title: text, what: text) -> bool
+  return do_tell_person(window, title, what)
+
+fn set_title(window: Window, title: text)
+  if window.direct
+    set_direct_title(window, window.direct, title)
+
+# The picture for the window in its corner and in the bar of the system, from a PNG file. 64 by 64 dots are enough.
+fn set_icon(window: Window, file: text) or mistake
+  try do_set_icon(window, file)
+
+# An icon next to the clock, with a menu, for an app that goes on without its window. Call it in every frame. Gives back which of
+# `items` was chosen, counted from 0, or -1. "-" is a line between them. `file` is a picture or a .svg, and `tip` is what shows
+# when the mouse is over it.
+#
+#   window.asks = true
+#   let chosen = noice.tray_menu(window, "icon.png", "My app", ["Open", "-", "Quit"])
+#   if window.closes and not noice.hide_window(window) or chosen == 2
+#     window.quits = true
+#   if chosen == 0
+#     noice.show_window(window)
+fn tray_menu(window: Window, file: text, tip: text, items: [text]) -> int
+  return do_tray_menu(window, file, tip, items)
+
+# Hides the window while its icon next to the clock stays. False
+# without an icon, and the window stays then.
+fn hide_window(window: Window) -> bool
+  return do_hide_window(window)
+
+# Brings a hidden or minimized window back, in front of the others.
+fn show_window(window: Window)
+  do_show_window(window)
+
+# Lets the window cover the whole screen, or makes it a window again. False when the system refuses.
+fn set_full(window: Window, full: bool) -> bool
+  if window.direct
+    return set_direct_full(window, window.direct, full)
+  return false
+
+# Call it after `finish` with `ui.pointer`, which the widgets set, or with one of your own.
+fn set_pointer(window: Window, pointer: Pointer)
+  do_set_pointer(window, pointer)
+
+# Opens a page in the browser, or a new mail. The address begins with http://, https:// or mailto:, and with any other one,
+# nothing happens and this is false. So a link in someone else's text can't start a program.
+fn open_link(address: text) -> bool
+  if not is_address(address)
+    return false
+  return open_address(address)
+
+# Opens a file or a folder with the program that the system has for it. A file that is a program starts, so only give it
+# files that your own program made, or that the person chose.
+fn open_file(file: text) -> bool
+  return do_open_file(file)
+
+# From here on, the program ignores NOICE_SCRIPT. An app for others can call it before `open_window`, so that nobody works it
+# through a script.
+fn ignore_scripts()
+  set_variable("NOICE_SCRIPT", "")
 
 # Puts everything that was drawn since `clear` on the screen.
 fn show(window: Window)
-  must(sdl_render_present(window.renderer))
+  put_on_screen(window)
+  free_gone(window)
 
-# Closes the window. The program goes on.
-fn close_window()
-  sdl_quit()
+# Saves what was drawn in this frame as a PNG. Call it before `show`. A window for shaders needs `window.kept = true`.
+fn save_window(window: Window, file: text) or mistake
+  try do_save_window(window, file)
+
+# A picture that a program draws itself, for effects, for a painting that stays, or for something that takes long to draw
+# and rarely changes. `picture` is for `picture` and `draw_picture`, and `picture_of` gives it to shaders.
+record Canvas w=0 h=0 picture=0 texture=0 used=false
+
+# `w` and `h` are its size in dots. It works in both kinds of windows.
+fn new_canvas(window: Window, w: int, h: int) -> Canvas
+  return do_new_canvas(window, w, h)
+
+# Everything goes into the canvas until `finish_canvas`: `draw_boxes`, `draw_picture`, and in a window for shaders also
+# `draw_shader` and `draw_copies`, which use `view`. It starts filled with `back`, which can be a `faded` color, and with -1
+# it keeps what is in it. Call it before `start_shaders`. In a canvas, 1 is always one dot of it.
+fn start_canvas(window: Window, canvas: Canvas, view: View, back: int)
+  do_start_canvas(window, canvas, view, back)
+
+fn finish_canvas(window: Window)
+  do_finish_canvas(window)
+
+# The canvas for `draw_shader`. `free_canvas` frees it, and not `free_picture`.
+fn picture_of(canvas: Canvas) -> Picture
+  return Picture(texture=canvas.texture)
+
+# Saves it as a PNG. Call it between `finish_canvas` and `start_shaders`, or after `show`.
+fn save_canvas(window: Window, canvas: Canvas, file: text) or mistake
+  try do_save_canvas(window, canvas, file)
+
+fn free_canvas(window: Window, canvas: Canvas)
+  draw_waiting(window)
+  do_free_canvas(window, canvas)
+
+# A picture whose dots the program sets one by one. `picture` is for `picture`, `picture_part` and `draw_picture`. The dots are
+# in the memory of the program, with 4 bytes for each: red, green, blue and alpha.
+record Painting w=0 h=0 picture=0 dots:bytes
+
+# A new one is see-through everywhere.
+fn new_painting(window: Window, w: int, h: int) -> Painting
+  let out = Painting(w=max(w, 1), h=max(h, 1))
+  out.dots = bytes(out.w * out.h * 4)
+  if window.lost
+    return out
+  out.picture = empty_picture(window, out.w, out.h)
+  can_shrink(window, out.picture, false, false)
+  return out
+
+# A place outside of it changes nothing. The color can be a `faded` one, and takes the place of the one before.
+fn set_dot(painting: Painting, x: int, y: int, color: int)
+  if x < 0 or y < 0 or x >= painting.w or y >= painting.h
+    return
+  put_int32(painting.dots, (y * painting.w + x) * 4, as_dot(color))
+
+# The color of a dot, as `rgb` and `faded` make it. Outside, it is see-through.
+fn dot_at(painting: Painting, x: int, y: int) -> int
+  if x < 0 or y < 0 or x >= painting.w or y >= painting.h
+    return faded(0, 0.0)
+  let at = (y * painting.w + x) * 4
+  return rgb(get_byte(painting.dots, at), get_byte(painting.dots, at + 1), get_byte(painting.dots, at + 2)) + (255 - get_byte(painting.dots, at + 3)) * 16777216
+
+# Shows the dots that changed. Call it once after all of them, before `start_shaders` and before what draws the picture.
+fn update_painting(window: Window, painting: Painting)
+  if window.lost or painting.picture == 0
+    return
+  before_change(window, painting.picture)
+  hand_painting(window, painting, [0, 0, painting.w, painting.h])
+
+# The same when only this part of it changed, which is much faster for a brush on a large painting.
+fn update_part(window: Window, painting: Painting, left: int, top: int, w: int, h: int)
+  let x = clamp(left, 0, painting.w)
+  let y = clamp(top, 0, painting.h)
+  let area = [x, y, clamp(left + w, x, painting.w) - x, clamp(top + h, y, painting.h) - y]
+  if window.lost or painting.picture == 0 or area[2] == 0 or area[3] == 0
+    return
+  before_change(window, painting.picture)
+  hand_painting(window, painting, area)
+
+# Gives all dots this color, such as `noice.rgb(255, 255, 255)` for white paper. `noice.faded(0, 0.0)` empties it.
+fn fill_painting(painting: Painting, color: int)
+  fill_own(painting.dots, as_dot(color), painting.w * painting.h)
+
+fn load_painting(window: Window, file: text) -> Painting or mistake
+  return try do_load_painting(window, file)
+
+# Saves it as a PNG.
+fn save_painting(painting: Painting, file: text) or mistake
+  try save_image(Image(w=painting.w, h=painting.h, dots=copy(painting.dots)), file)
+
+# Frees a picture of `load_picture`. A program that shows one file after another needs this. When this frame draws the picture
+# already, that still works, because it is only freed after the frame.
+fn forget_picture(window: Window, picture: int)
+  # Before the first frame it goes at once, so what shows it has to be drawn first.
+  draw_waiting(window)
+  do_forget_picture(window, picture)
+
+# Frees what the graphics card has of it. The dots stay.
+fn free_painting(window: Window, painting: Painting)
+  forget_picture(window, painting.picture)
+  painting.picture = 0
+
+# Closes the window. The program goes on, but shaders, meshes and pictures of the window can't be used any more. Put
+# `Window()` in its place, or a new one later.
+fn close_window(window: Window)
+  do_close_window(window)
+
+# Sound. A `Speaker` is where it comes out. Without one in the computer, everything here still works and nothing is heard.
+record Speaker device=0 last=0 loudness=1.0 voices:{int: Voice} fading:[int] musics:[Music]
+
+# A sound in memory: where it is, how many bytes it has, and how to read it. `seconds` is how long it
+# takes, and `loud` its highest number, where 1 is as loud as a speaker goes.
+record Sound data=0 size=0 how:bytes seconds=0.0 loud=0.0
+
+fn open_speaker() -> Speaker
+  let out = Speaker()
+  if platform() == "windows"
+    out.device = open_own_device()
+  return out
+
+fn close_speaker(speaker: Speaker)
+  do_close_speaker(speaker)
+
+# A .wav, .mp3 or .flac file, or an .ogg file with Vorbis in it. `free_sound` frees it, and otherwise
+# it stays until the program ends.
+# The file is unpacked as a whole, and the program waits for that. `play_music` is for long ones.
+# shortcut: no .ogg files with Opus, no .m4a, and no .mp3 files of layer 1 or 2.
+fn load_sound(file: text) -> Sound or mistake
+  return try do_load_sound(file)
+
+# A sound from numbers between -1 and 1, 44,100 for each second.
+fn make_sound(waves: [number]) -> Sound
+  return do_make_sound(waves)
+
+# Stops it where it plays, too.
+fn free_sound(speaker: Speaker, sound: Sound)
+  let all: [int] = []
+  for playing, voice in speaker.voices
+    if voice.from == sound.data
+      push(all, playing)
+  for playing in all
+    stop_sound(speaker, playing)
+  end_room(sound.data)
+  sound.data = 0
+
+# Plays it once, together with everything that plays already. 1 is as loud as in the file. Gives back a number for the
+# functions below, which a program can forget when it needs none of them.
+fn play_sound(speaker: Speaker, sound: Sound, volume: number) -> int
+  return start_voice(speaker, sound, volume, false)
+
+# Plays it again and again without a gap, for music, until `stop_sound`. Noice hands over ten minutes at a time, and
+# `next_input` or `next_frame` adds more. A program without a window calls `is_playing` now and then.
+fn repeat_sound(speaker: Speaker, sound: Sound, volume: number) -> int
+  return start_voice(speaker, sound, volume, true)
+
+# Plays a file while it is unpacked, for songs and everything else that is long. It starts at once, however long the song is, and
+# needs some MB of memory. The file is only read here, so it can be deleted while it plays. The number is for the same functions as
+# that of `play_sound`. `next_input` and `next_frame` unpack more, up to a minute ahead. A program without a window calls
+# `is_playing` every few seconds.
+fn play_music(speaker: Speaker, file: text, volume: number) -> int or mistake
+  return try do_play_music(speaker, file, volume, false)
+
+# The same again and again without a gap, until `stop_sound`.
+fn repeat_music(speaker: Speaker, file: text, volume: number) -> int or mistake
+  return try do_play_music(speaker, file, volume, true)
+
+# Where a sound or a song is, in seconds from its start. 0 when it has ended.
+fn sound_place(speaker: Speaker, playing: int) -> number
+  feed_alone(speaker)
+  return do_sound_place(speaker, playing)
+
+# Goes to another place in it, in seconds from its start. It also works while it pauses.
+fn set_sound_place(speaker: Speaker, playing: int, seconds: number)
+  do_set_sound_place(speaker, playing, seconds)
+
+# How many seconds it takes as a whole. 0 when it has ended.
+fn sound_length(speaker: Speaker, playing: int) -> number
+  return do_sound_length(speaker, playing)
+
+# What a song says about itself. A text is "" and a number is 0 when it doesn't say it.
+record Tags title="" artist="" album="" genre="" year=0 track=0 seconds=0.0
+
+# Reads that from an .ogg, .mp3, .flac or .wav file without reading all of the song, so that a program can list thousands of them. The texts come
+# from whoever made the file. They have no line breaks and up to 1,000 bytes.
+fn read_tags(file: text) -> Tags or mistake
+  return try do_read_tags(file)
+
+fn stop_sound(speaker: Speaker, playing: int)
+  do_stop_sound(speaker, playing)
+
+# False after its end, and while it pauses it is still true.
+fn is_playing(speaker: Speaker, playing: int) -> bool
+  forget_ended(speaker)
+  feed_alone(speaker)
+  return contains(speaker.voices, playing)
+
+fn pause_sound(speaker: Speaker, playing: int, paused: bool)
+  do_pause_sound(speaker, playing, paused)
+
+# 0 is silent and 1 as loud as in the file.
+fn set_volume(speaker: Speaker, playing: int, volume: number)
+  if contains(speaker.voices, playing)
+    let voice = speaker.voices[playing]
+    voice.volume = max(volume, 0.0)
+    set_gain(speaker, voice, voice.volume * voice.less * speaker.loudness)
+
+# 2 plays it twice as fast and higher, and 0.5 half as fast and lower.
+fn set_pitch(speaker: Speaker, playing: int, pitch: number)
+  do_set_pitch(speaker, playing, pitch)
+
+# How loud everything is together.
+fn set_loudness(speaker: Speaker, volume: number)
+  speaker.loudness = max(volume, 0.0)
+  for playing, voice in speaker.voices
+    set_gain(speaker, voice, voice.volume * voice.less * speaker.loudness)
+
+# Shaders: small programs in HLSL that run on the graphics card for each dot of the window. They need a window from
+# `open_shader_window`. The buttons and the text of a `Ui` can be drawn over them.
+
+# A shader on the graphics card. `mistakes` has a line for each mistake in it, such as "Line 3: ...", and is empty when it
+# works. A `solid` one draws a mesh.
+record Shader pipeline=0 solid=false mistakes=""
+
+# Triangles on the graphics card, with `count` corners.
+record Mesh buffer=0 count=0
+
+# Many places for one mesh, on the graphics card. `most` is how many fit in it.
+record Copies buffer=0 count=0 most=0
+
+# A picture on the graphics card, for shaders.
+record Picture texture=0
+
+# What a shader gets to know, and where the camera is. The camera looks at the middle of the space, from `away`.
+#   at_x, at_y, at_z     the place that the camera looks at, when that isn't the middle
+#   light, light_turn, light_tilt    how strong the light for `draw_model` is, and where it comes from, as degrees around the
+#                middle and up. Shaders of your own don't get it
+#   time         in seconds
+#   x, y, down   the mouse, as `Input` has it
+#   turn, tilt   how many degrees the camera went around the middle, and up
+#   numbers      up to 8 numbers of your own. The shader has the first as `numbers[0].x`, and the fifth as `numbers[1].x`
+record View time=0.0 x=0.0 y=0.0 down=false turn=35.0 tilt=23.0 away=4.0 numbers:[number]
+  at_x=0.0
+  at_y=0.0
+  at_z=0.0
+  light=3.0
+  light_turn=40.0
+  light_tilt=50.0
+
+# Where a mesh is, how large, and how many degrees it is turned around itself. The shader gets the color as `p.color`, and the number
+# `which` too. Copies don't have a `which`: the shader counts them with `p.copy`.
+record Spot x=0.0 y=0.0 z=0.0 size=1.0 turn=0.0 which=0 color=16777215
+
+# A window like that of `open_window`, which can draw shaders too. The edges of meshes are smooth. Shaders that fill the
+# window gain nothing from that, so a program without meshes can set `window.smooth` to false before it loads a shader.
+fn open_shader_window(title: text, w: int, h: int, flags: int) -> Window
+  return do_open_shader_window(title, w, h, flags)
+
+# Windows resets the graphics card when a shader keeps it busy for too long, and `window.lost` is true then. This starts
+# again with the same window. Free all shaders, meshes and pictures before it, or the program has to stop, because Windows
+# gives out no new card while anything of the old one is left. Load them again after it, and those of `load_picture` too.
+fn restart_card(window: Window)
+  needs_card(window, "restart_card")
+  leave_card(window)
+  use_card(window)
+
+# `source` is HLSL with a function `ps`, which gives the color of a dot. With a function `vs` too, it draws a mesh, and
+# without one the whole window. shader.hlsl has what both can use.
+fn load_shader(window: Window, source: text) -> Shader
+  return do_load_shader(window, source)
+
+fn free_shader(window: Window, shader: Shader)
+  drop_pipeline(window, shader.pipeline)
+  shader.pipeline = 0
+
+# Eight numbers for each corner: its place, the direction that its side looks in, and its place on a picture, which goes
+# from 0 to 1. Three corners make a triangle. The mesh is empty when the graphics card was reset.
+fn load_mesh(window: Window, corners: [number]) -> Mesh
+  return do_load_mesh(window, corners)
+
+fn free_mesh(window: Window, mesh: Mesh)
+  drop_buffer(window, mesh.buffer)
+  mesh.buffer = 0
+  mesh.count = 0
+
+# Places for `draw_copies`. One draw for all of them is much faster than `draw_shader` for each. It is empty when the
+# graphics card was reset.
+fn load_copies(window: Window, spots: [Spot]) -> Copies
+  needs_card(window, "load_copies")
+  let out = Copies()
+  move_copies(window, out, spots)
+  return out
+
+# Gives the copies new places, as many as you like. Call it before `start_shaders`.
+fn move_copies(window: Window, copies: Copies, spots: [Spot])
+  do_move_copies(window, copies, spots)
+
+fn free_copies(window: Window, copies: Copies)
+  drop_buffer(window, copies.buffer)
+  copies.buffer = 0
+  copies.count = 0
+  copies.most = 0
+
+# A PNG, JPEG or BMP file for shaders.
+fn load_shader_picture(window: Window, file: text) -> Picture or mistake
+  return try picture_on_shaders(window, try open_image(file, window.most_dots, 0, 0), file, plain_form)
+
+# The picture of a part of a model, or a white one when it has none.
+fn load_part_picture(window: Window, part: ModelPart) -> Picture or mistake
+  if part.data != ""
+    return try picture_on_shaders(window, try image_in(part.data, window.most_dots, 0, 0), "in the model", plain_form)
+  if part.picture != ""
+    return try load_shader_picture(window, part.picture)
+  return Picture()
+
+fn free_picture(window: Window, picture: Picture)
+  drop_on_card(window, picture.texture)
+  picture.texture = 0
+
+# Lets the program draw in the whole window, however large it is. `window.w` and `window.h` are never less than `w` and
+# `h`, and everything stays as large as whole numbers allow. Call it in each frame before drawing.
+fn fill_window(window: Window, w: int, h: int)
+  let all = size_of(window)
+  let size = max(1, min(all[0] // w, all[1] // h))
+  window.scale = 0.0
+  window.w = max(w, all[0] // size)
+  window.h = max(h, all[1] // size)
+
+# How small the person can make a window that `fit_window` fits. Call it once, before the loop.
+fn set_smallest(window: Window, w: int, h: int)
+  window.least_w = max(w, 1)
+  window.least_h = max(h, 1)
+
+# The same for apps with smooth letters: everything has the size that the person chose in the settings of the system, and
+# is sharp there too. More room in the window means more room for the app, and nothing gets larger. `w` and `h` are the size
+# of the window when it opens. Call it in each frame before drawing.
+fn fit_window(window: Window, w: int, h: int)
+  do_fit_window(window, w, h)
+
+# Turns the camera around while the left button is down in this place of the window, and the wheel brings it closer or farther away.
+# When it has the keys, the arrows turn it too. It also gives the view the mouse and the time for shaders, so call it before
+# `start_shaders`. With a layout, `noice.next_place` finds the place:
+#
+#   let at = noice.next_place(ui, 0.0, 0.0)
+#   noice.turn_view(ui, view, at[0], at[1], at[2], at[3])
+fn turn_view(ui: Ui, view: View, left: number, top: number, w: number, h: number)
+  do_turn_view(ui, view, left, top, w, h)
+
+# Between these two, `draw_shader` draws into the same space, and what is nearer hides what is behind it. They cover what
+# was drawn before. Boxes and pictures go on top after `finish_shaders`, and `show` puts all of it on the screen.
+fn start_shaders(window: Window, view: View)
+  do_start_shaders(window, view)
+
+# A solid shader draws `mesh` at `spot`. Others fill the window and don't look at the mesh, so they come first. A shader
+# can use up to 4 `pictures`, and gets white for those that are missing.
+fn draw_shader(window: Window, shader: Shader, mesh: Mesh, spot: Spot, pictures: [Picture])
+  if window.pass == 0 or shader.pipeline == 0
+    return
+  put_spot(window.known, spot)
+  draw_with(window, shader, mesh, 0, 1, pictures)
+
+# The same with a solid shader, for each of the `copies` of the mesh.
+fn draw_copies(window: Window, shader: Shader, mesh: Mesh, copies: Copies, pictures: [Picture])
+  if window.pass == 0 or shader.pipeline == 0 or not shader.solid or copies.count == 0
+    return
+  put_spot(window.known, Spot())
+  put_int32(window.known, 168, 1)
+  draw_with(window, shader, mesh, copies.buffer, copies.count, pictures)
+
+# Everything after it goes into this part of the window only, until the next `start_part` or `finish_shaders`. Call it between
+# `start_shaders` and `finish_shaders`. The camera looks at the middle of the part, with a `view` of its own. In a shader,
+# `size` and `mouse` are those of the part, and `p.at` goes from 0 to 1 over it. `p.position` still counts from the corner of
+# the window.
+fn start_part(window: Window, view: View, left: number, top: number, w: number, h: number)
+  do_start_part(window, view, left, top, w, h)
+
+fn finish_shaders(window: Window)
+  do_finish_shaders(window)
+
+# What this frame has so far, for tests, which can read its colors with `dot_at`. It is no picture for `picture`. Call it before
+# `show`. A window for shaders needs `window.kept = true`.
+fn look(window: Window) -> Painting
+  let seen = seen_so_far(window) else Image()
+  return Painting(w=seen.w, h=seen.h, dots=take seen.dots)
+
+# The corners of a cube for `load_mesh`, from -1 to 1.
+fn cube() -> [number]
+  return do_cube()
+
+# A ball for `load_mesh`, 1 from its middle to its outside.
+fn ball() -> [number]
+  return do_ball()
+
+# A ring for `load_mesh`, 1.4 from its middle to its outside.
+fn ring() -> [number]
+  return do_ring()
+
+# The corners for `load_mesh` from the text of an .obj file, which most programs for 3D can write. Its materials don't
+# count here, but in `read_model`. Sides without directions of their own get flat ones.
+fn obj_corners(source: text) -> [number] or mistake
+  let out: [number] = []
+  for part in try obj_parts(source, [])
+    for n in part.corners
+      push(out, n)
+  return out
+
+# A part of a model that has one material: its corners for `load_mesh`, its color for a `Spot`, and its picture, which
+# `load_part_picture` loads. The picture is a file, or `data` when it is inside of the model's own file.
+record ModelPart material="" color=16777215 picture="" data="" corners:[number]
+
+# A model from an .obj, .gltf or .glb file, with one part for each material in it. The colors of an .obj file come from the
+# .mtl files that it names. A part is white without one. A model can only name files in its own folder and those below it.
+# shortcut: a model stands still, because its bones and movements don't count.
+fn read_model(file: text) -> [ModelPart] or mistake
+  return try model_from(file, 0)
+
+# The same for a model whose pictures are outside of its own folder, such as in "../textures". It may name every file in
+# `folder`, which has to be one that the model is in.
+fn read_model_in(folder: text, file: text) -> [ModelPart] or mistake
+  return try model_from(file, try depth_in(slice(file, 0, last_slash(replace(file, "\\", "/")) + 1), folder))
+
+# Moves a model into the middle, and makes it as large as `cube` and `ball` are: from -1 to 1 where it is longest. Files
+# differ a lot in how large their models are, so without this, one may be too small to see or all around the camera.
+fn fit_model(parts: [ModelPart])
+  do_fit_model(parts)
+
+# A model on the graphics card, with all of its materials. Its size in its file is `wide`, `high` and `deep`. `draw_model` moves its middle
+# (`x`, `y`, `z`) into the spot and makes it `fit` times as large, so that it is as large as `cube` where it is longest. For the size and the
+# place that the file says, set `fit` to 1 and the middle to 0.
+record Model
+  wide=0.0
+  high=0.0
+  deep=0.0
+  fit=1.0
+  x=0.0
+  y=0.0
+  z=0.0
+  pieces:[Piece]
+  placed:[Placed]
+  stuffs:[Stuff]
+  pictures:[int]
+  places=0
+  buffers:[int]
+  shelves:[Shelf]
+  moves:[ModelMove]
+  nodes:[Node]
+  skins:[Skin]
+  skin_numbers:[int]
+  shaped:[Shaped]
+
+# Loads a .gltf, .glb or .obj file with its pictures, for `draw_model`. A model can only name files in its own folder and those below it.
+# A model stands still until `move_model`.
+fn load_model(window: Window, file: text) -> Model or mistake
+  return try model_in(window, file, 0)
+
+# The same for a model whose pictures are outside of its own folder. It may name every file in `folder`, as in `read_model_in`.
+fn load_model_in(window: Window, folder: text, file: text) -> Model or mistake
+  return try model_in(window, file, try depth_in(slice(file, 0, last_slash(replace(file, "\\", "/")) + 1), folder))
+
+# Draws a model with its own colors, metals, bumps and glass, between `start_shaders` and `finish_shaders`. Light comes from a lamp,
+# which `View` places, and from a room around it. The color of the spot goes over all of it, and white changes nothing.
+fn draw_model(window: Window, model: Model, spot: Spot)
+  if window.pass != 0 and length(model.placed) > 0
+    put_model(window, model, spot, window.eye)
+
+# Shows the model as it is `seconds` after the start of a move that its file has, such as "Walk". `model.moves` has their names,
+# and how many `seconds` each takes. After its end, it begins again. "" is the first one. A part of a name is enough. A model
+# without any moves stays as it is.
+#   noice.move_model(window, robot, "Walk", app.time)
+fn move_model(window: Window, model: Model, move: text, seconds: number)
+  let which = move_or_stop(model, move)
+  if which < 0
+    return
+  put_moment(model, model.moves[which], seconds)
+  show_moment(window, model)
+
+# The same between two moves, so that one goes over into the other: `way` is 0 for the first one, 1 for the second, and grows from
+# 0 to 1 within a quarter of a second or so.
+fn mix_moves(window: Window, model: Model, from: text, from_seconds: number, to: text, to_seconds: number, way: number)
+  let first = move_or_stop(model, from)
+  let second = move_or_stop(model, to)
+  if first < 0 or second < 0
+    return
+  put_moment(model, model.moves[first], from_seconds)
+  go_over(model, model.moves[second], to_seconds, clamp(way, 0.0, 1.0))
+  show_moment(window, model)
+
+fn free_model(window: Window, model: Model)
+  end_model(window, model)

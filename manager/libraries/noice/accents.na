@@ -1,0 +1,162 @@
+# Letters that come in parts: a letter, and then its accents, each with a number of its own. Files and web pages from Macs
+# write them this way, and so do some keyboards for Vietnamese.
+use noice
+use order
+
+# Whether an accent for the letter before it is at `i`: U+0300 to U+036F.
+fn is_accent(what: text, i: int) -> bool
+  if i + 1 >= length(what)
+    return false
+  return what[i] == 204 or what[i] == 205 and what[i + 1] < 176
+
+# How many bytes at `i` belong to the letter before them in Hebrew, Arabic and the languages of India: vowels and other signs on,
+# under or beside it, and what joins or parts letters. 0 for anything else.
+fn hung_at(what: text, i: int) -> int
+  if i + 1 >= length(what) or what[i] < 214 or what[i] > 226
+    return 0
+  let c = what[i]
+  let code = (c - 192) * 64 + what[i + 1] - 128
+  if c >= 224
+    if i + 2 >= length(what)
+      return 0
+    code = (c - 224) * 4096 + (what[i + 1] - 128) * 64 + what[i + 2] - 128
+    if c == 226
+      if code == 8204 or code == 8205
+        return 3
+      return 0
+    if code >= 3584 and code < 3840
+      # Vowels and tones of Thai and Lao, over and under letters.
+      let mark = code % 128
+      if mark == 49 or mark >= 51 and mark < 61 and code != 3773 or mark >= 71 and mark < 79
+        return 3
+      return 0
+    if c == 225 or code < 2048 or code >= 3584
+      return 0
+    let part = about(code, about_part)
+    if part >= is_vowel_sign and part <= is_sign or part == is_medial or part == is_killer
+      return 3
+  if about(code, about_order) != of_mark
+    return 0
+  if c >= 224
+    return 3
+  return 2
+
+# Whether a letter of India at `i` is joined to the one before it, by the sign that takes the vowel away from that one. In those
+# of Punjab, Tamil Nadu and Karnataka, people see two letters there.
+fn is_joined(what: text, i: int) -> bool
+  if i < 6 or i + 2 >= length(what) or what[i] != 224 or what[i - 3] != 224 or what[i - 1] != 141
+    return false
+  let part = what[i - 2]
+  if not contains([165, 167, 171, 173, 177, 181], part)
+    return false
+  let which = (what[i + 1] % 2) * 64 + what[i + 2] - 128
+  return what[i + 1] // 2 == part // 2 and (which >= 21 and which < 58 or which >= 88 and which < 96)
+
+# The start of the letter that `at` is in or behind, together with its accents.
+fn whole_letter(what: text, at: int) -> int
+  let i = at
+  while i > 0 and i < length(what) and (what[i] >= 128 and what[i] < 192 or is_accent(what, i) or (hung_at(what, i) > 0 or is_joined(what, i)) and what[i - 1] >= 128)
+    i -= 1
+  return joined_start(what, i)
+
+# Emoji of several signs, such as a flag, a family, or a hand with the color of its skin, are one letter for a person.
+# Where the one ends that starts at `start` and whose first sign ends at `end`.
+fn joined_end(what: text, start: int, end: int) -> int
+  let out = end
+  if is_flag_half(what, start) and is_flag_half(what, out)
+    out += 4
+  while out < length(what)
+    let c = what[out]
+    if c != 226 and c != 239 and c != 240 and c != 243
+      return out
+    let more = joined_at(what, out)
+    if more == 0
+      return out
+    out += more
+  return out
+
+# How many bytes at `i` belong to the sign before them: a sign for how it looks, a color of skin, the frame of a key, a
+# letter for a part of a country, or another emoji after the sign that joins two. 0 for anything else.
+fn joined_at(what: text, i: int) -> int
+  if i + 2 >= length(what)
+    return 0
+  let a = what[i]
+  let b = what[i + 1]
+  let c = what[i + 2]
+  if a == 239 and b == 184 and c >= 128 and c < 144 or a == 226 and b == 131 and c == 163
+    return 3
+  if a == 240 and b == 159 and c == 143 and i + 3 < length(what) and what[i + 3] >= 187
+    return 4
+  if a == 243 and b == 160
+    return min(4, length(what) - i)
+  if a == 226 and b == 128 and c == 141 and i + 3 < length(what) and (what[i + 3] == 226 or what[i + 3] == 240)
+    let next = i + 4
+    while next < length(what) and what[next] >= 128 and what[next] < 192
+      next += 1
+    return next - i
+  return 0
+
+fn is_flag_half(what: text, i: int) -> bool
+  return i + 3 < length(what) and what[i] == 240 and what[i + 1] == 159 and what[i + 2] == 135 and what[i + 3] >= 166
+
+# The start of the emoji that the sign at `at` belongs to, or `at`.
+fn joined_start(what: text, at: int) -> int
+  if at > 0 and at < length(what) and what[at] == 10 and what[at - 1] == 13
+    # Windows ends a line with two signs.
+    return at - 1
+  let i = at
+  while i > 0 and i < length(what) and (is_flag_half(what, i) or joined_at(what, i) > 0 or i >= 3 and joined_at(what, i - 3) > 3)
+    i -= 1
+    while i > 0 and what[i] >= 128 and what[i] < 192
+      i -= 1
+  if i == at
+    return at
+  # From there forward, because only the first half of a flag tells which the second one is.
+  while i < at
+    let next = i + bytes_at(what, i)
+    if next > at
+      return i
+    i = next
+  return at
+
+# The letter with the accent on it as one letter. An accent that doesn't go with it is left out.
+fn with_accent(letter: int, accent: int) -> int
+  let pairs = accents()
+  let wanted = letter * 128 + accent - 768
+  let low = 0
+  let high = length(pairs) // 7 - 1
+  while low <= high
+    let middle = (low + high) // 2
+    let found = digits_of(pairs, middle * 7, 4)
+    if found == wanted
+      return digits_of(pairs, middle * 7 + 4, 3)
+    if found < wanted
+      low = middle + 1
+    else
+      high = middle - 1
+  return letter
+
+# A letter with accents as the letter and each accent, or only itself.
+fn accents_of(letter: int) -> [int]
+  let pairs = accents()
+  for i in 0..length(pairs) // 7
+    if digits_of(pairs, i * 7 + 4, 3) == letter
+      let both = digits_of(pairs, i * 7, 4)
+      let out = accents_of(both // 128)
+      push(out, both % 128 + 768)
+      return out
+  return [letter]
+
+# Each digit has 6 bits. `~` stands in for the backslash.
+fn digits_of(pairs: text, from: int, count: int) -> int
+  let out = 0
+  for i in from..from + count
+    let digit = pairs[i] - 48
+    if digit == 78
+      digit = 44
+    out = out * 64 + digit
+  return out
+
+# From Unicode, in order: 4 digits for a letter and an accent, and 3 for the letter with it. Latin, Greek and Cyrillic.
+fn accents() -> text
+  return "022003002210310222032022303302240400226042022708V022803402291jR022:035022<07=022?080022A082022S1jP022U1h0022X0440230030023103102471h2024S1h4024a1h602610460262048026704:026<04<026W037027104602871h:028<04>028S1h<028W1h@028]1hB028a1h>02:003802:103902:203:02:31jl02:404B02:604D02:704F02:803;02:91jj02:<04J02:?08402:A08602:S1jh02:W08X02:X04H02:]1hH02:`1hJ02;003802;103902<71hN02>107d02>204L02>41hP02>604N02>704P02><07V02>W04R02?107d02@204T02@71hR02@81hV02@<08N02@S1hT02@W1hX02@^1hZ02B003<02B103=02B203>02B304X02B404Z02B604~02B704`02B803?02B91k802B<07?02B?08802BA08:02BS1k:02BX04^02B`1h~02C003<02C103=02C41h^02D204d02F11h`02F<07X02FS1hb02FW04f02Fa1hd02G11h`02H104i02H<04m02HS1hf02HW04k02H]1hl02Ha1hj02I104i02J11hn02J71i002JS1i202K11hn02L007h02L105302L303A02L71i402L<05702LS1i602LW05502L]1i:02La1i802M007h02M105302N003B02N103C02N203D02N303E02N405<02N605>02N708^02N803F02N91k>02N;05@02N<07A02N?08<02NA08>02NK06P02NS1k<02NX07Z02O003B02O103C02P11iD02P71iF02Q11iD02T105D02T71iH02T<05H02T?08@02TA08B02TS1iJ02TW05F02Ta1iN02U105D02V105J02V205L02V71iP02V<05P02VS1iR02VV08H02VW05N02W105J02X71iZ02X<05T02XS1i~02XV08J02XW05R02X]1i`02Xa1i^02Z003I02Z103J02Z203K02Z305X02Z405Z02Z605~02Z803L02Z91kV02Z:05^02Z;05`02Z<07C02Z?08D02ZA08F02ZK06_02ZS1kT02ZT1ib02ZX05b02Z]1if02Z`1id02[003I02[103J02[407G02~31il02~S1in02^01j002^11j202^205d02^71j602^81j402^S1j802_01j002_11j202`71j:02`81j<02b01kb02b103M02b205f02b31kh02b408b02b71j>02b805h02b91kf02bS1kd02c01kb02c103M02d105i02d21j@02d705k02d<05m02dS1jB02da1jD02e105i032003P032103Q032203R032303S03240410326043032708W032803T03291jS032:03U032<07>032?081032A083032S1jQ032U1h1032X045033003P033103Q03471h3034S1h5034a1h703610470362049036704;036<04=036W03W037104703871h;038<04?038S1h=038W1hA038]1hC038a1h?03:003X03:103Y03:203Z03:31jm03:404C03:604E03:704G03:803[03:91jk03:<04K03:?08503:A08703:S1ji03:W08Y03:X04I03:]1hI03:`1hK03;003X03;103Y03<71hO03>107e03>204M03>41hQ03>604O03>704Q03><07W03>W04S03?107e03@204U03@71hS03@81hW03@<08O03@S1hU03@W1hY03@^1h[03@a1jF03B003~03B103]03B203^03B304Y03B404[03B604]03B803_03B91k903B<07@03B?08903BA08;03BS1k;03BX04_03B`1h]03C003~03C103]03C41h_03D204e03D<07`03F11ha03F<07Y03FS1hc03FW04g03Fa1he03G11ha03H104j03H<04n03HS1hg03HW04l03H]1hm03Ha1hk03I104j03J11ho03J71i103JS1i303K11ho03L007i03L105403L303a03L71i503L<05803LS1i703LW05603L]1i;03La1i903M007i03M105403N003b03N103c03N203d03N303e03N405=03N605?03N708_03N803f03N91k?03N;05A03N<07B03N?08=03NA08?03NK06Q03NS1k=03NX07[03O003b03O103c03P11iE03P71iG03Q11iE03T105E03T71iI03T<05I03T?08A03TA08C03TS1iK03TW05G03Ta1iO03U105E03V105K03V205M03V71iQ03V<05Q03VS1iS03VV08I03VW05O03W105K03X71i[03X81jG03X<05U03XS1i]03XV08K03XW05S03X]1ia03Xa1i_03Z003i03Z103j03Z203k03Z305Y03Z405[03Z605]03Z803l03Z91kW03Z:05_03Z;05a03Z<07D03Z?08E03ZA08G03ZK06`03ZS1kU03ZT1ic03ZX05c03Z]1ig03Z`1ie03[003i03[103j03[407H03~31im03~S1io03^01j103^11j303^205e03^71j703^81j503^:1jH03^S1j903_01j103_11j303`71j;03`81j=03b01kc03b103m03b205g03b31ki03b408c03b71j?03b803o03b91kg03b:1jI03bS1ke03c01kc03c103m03d105j03d21jA03d705l03d<05n03dS1jC03da1jE03e105j06401jV06411jT06431jZ06491jX064S1j~06501jV06511jT068407N06:107j06;107j06<107l06<407R06=107l06>11h806?11h806D01k006D11jn06D31k406D91k206DS1k606E01k006E11jn06N11h^06O11h^06TK1kL06VK1kJ06X01kB06X11k@06X31kF06X91kD06XS1kH06Y01kB06Y11k@06Z11i<06Z408~06Z81i>06ZK1kP06[11i<06~408Z06`107n06a107n06bK1kZ06dK1kX06h007K06h107G06h407E06h<07I06i007K06i107G07401jW07411jU07431j[07491jY074S1j]07501jW07511jU078407O07:107k07;107k07<107m07<407S07=107m07>11h907?11h907D01k107D11jo07D31k507D91k307DS1k707E01k107E11jo07N11h_07O11h_07TK1kM07VK1kK07X01kC07X11kA07X31kG07X91kE07XS1kI07Y01kC07Y11kA07Z11i=07Z408]07Z81i?07ZK1kQ07[11i=07~408[07`107o07a107o07bK1k[07dK1kY07h007L07h107H07h407F07h<07J07i007L07i107H08401j`08411j^08431jd08491jb084S1jf08501j`08511j^08601ja08611j_08631je08691jc086S1jg08701ja08711j_08<W1h808>W1h908T01hD08T11hF08U01hD08U11hF08V01hE08V11hG08W01hE08W11hG08XW1hL08ZW1hM0:H01i@0:H11iB0:HX07~0:I01i@0:I11iB0:J01iA0:J11iC0:JX07]0:K01iA0:K11iC0:d71iT0:f71iU0;071iV0;271iW0;@11ih0;@K1k^0;A11ih0;B11ii0;BK1k_0;C11ii0;D81ij0;F81ik0;n71jK0=001kL0=011kJ0=031kP0=091kN0=0S1kR0=101kL0=111kJ0=201kM0=211kK0=231kQ0=291kO0=2S1kS0=301kM0=311kK0=N01kZ0=N11kX0=N31k^0=N91k~0=NS1k`0=O01kZ0=O11kX0=P01k[0=P11kY0=P31k_0=P91k]0=PS1ka0=Q01k[0=Q11kY0=^<07^0?D407~0?F407]0A<407P0A>407Q0A@61hL0AB61hM0AL408`0AN408a0LR01nj0LR10>60LR41ni0LR61nh0LRC1l80LRD1l90LS01nj0LS10>60LS31l80LS51nl0LZ01o80LZ10>80LZC1lH0LZD1lI0L[01o80L[10>80L[31lH0L^01o:0L^10>90L^C1lX0L^D1lY0L_01o:0L_10>90L_31lX0L_51o<0Lb01oJ0Lb10>:0Lb41oI0Lb61oH0Lb80>Z0LbC1lh0LbD1li0Lc01oJ0Lc10>:0Lc31lh0Ln01oh0Ln10><0LnC1m80LnD1m90Lo01oh0Lo10><0Lo31m80M2D1o~0M:01oZ0M:10>>0M:41oY0M:61oX0M:80>[0M:D1mI0M;01oZ0M;10>>0MB01oj0MB10>?0MBC1mX0MBD1mY0MC01oj0MC10>?0MC31mX0MC51ol0MI51nd0MM51o40MR01m`0MR10>~0MR41na0MR61n`0MRC1l00MRD1l10MS01m`0MS10>~0MS21nf0MS31l00MS51nc0MZ01mb0MZ10>]0MZC1l@0MZD1lA0M[01mb0M[10>]0M[31l@0M^01md0M^10>^0M^C1lP0M^D1lQ0M_01md0M_10>^0M_21o60M_31lP0M_51o30Mb01mf0Mb10>_0Mb41oA0Mb61o@0Mb80?:0MbC1l`0MbD1la0Mc01mf0Mc10>_0Mc21oF0Mc31l`0Mc40>@0Mn01mh0Mn10?<0MnC1m00MnD1m10Mo01mh0Mo10?<0Mo31m00N2C1oT0N2D1oU0N331oT0N:01mj0N:10?=0N:41oQ0N:61oP0N:80?;0N:C1m@0N:D1mA0N;01mj0N;10?=0N;21oV0N;31m@0N;40>`0NB01ml0NB10?>0NBC1mP0NBD1mQ0NC01ml0NC10?>0NC21of0NC31mP0NC51oc0ND01oB0ND10>@0NE01oB0NE10>@0NE21oG0NF01oR0NF10>`0NG01oR0NG10>`0NG21oW0NM51od0NT10?C0NT80?D0NU10?C0P<80@70PP60C@0PP80CB0PV10@30PW10@30PZ00@00PZ60CF0PZ80@10P[00@00P~60C10P~80CL0P^80CN0P`00@=0P`40CR0P`60@I0P`80CT0Pa00@=0Pd10@<0Pe10@<0Pl80CV0Q640C^0Q660@>0Q680C`0Q6;0Cb0Q>80Cd0QF80Ch0QJ80C~0QP60CA0QP80CC0QV10AC0QW10AC0QZ00A@0QZ60CG0QZ80AA0Q[00A@0Q~60C20Q~80CM0Q^80CO0Q`00AM0Q`40CS0Q`60@i0Q`80CU0Qa00AM0Qd10AL0Qe10AL0Ql80CW0R640C_0R660AN0R680Ca0R6;0Cc0R>80Ce0RF80Ci0RJ80C]0R~80AG0SX?0Af0SZ?0Ag0V`80CJ0Vb80CK0W@80CZ0WB80C[3a~41hh3a^41hi3bd41iL3bf41iM3c0S1iX3c2S1iY3c471iX3c671iY3e021j~3e061jf3e221j]3e261jg3e`21k63eb21k73fH21kH3fHK1kR3fJ21kI3fJK1kS3fLK1kN3fNK1kO3g8K1k`3g:K1ka3g<K1k~3g>K1k]3h001l23h011l43h101l23h111l43h121l63h151n03h201l33h211l53h301l33h311l53h321l73h351n13h551n23h751n33h951n43h;51n53h=51n63h?51n73h@01l:3h@11l<3hA01l:3hA11l<3hA21l>3hA51n83hB01l;3hB11l=3hC01l;3hC11l=3hC21l?3hC51n93hE51n:3hG51n;3hI51n<3hK51n=3hM51n>3hO51n?3hP01lB3hP11lD3hQ01lB3hQ11lD3hR01lC3hR11lE3hS01lC3hS11lE3h`01lJ3h`11lL3ha01lJ3ha11lL3hb01lK3hb11lM3hc01lK3hc11lM3i001lR3i011lT3i101lR3i111lT3i121lV3i151n@3i201lS3i211lU3i301lS3i311lU3i321lW3i351nA3i551nB3i751nC3i951nD3i;51nE3i=51nF3i?51nG3i@01lZ3i@11l~3iA01lZ3iA11l~3iA21l^3iA51nH3iB01l[3iB11l]3iC01l[3iC11l]3iC21l_3iC51nI3iE51nJ3iG51nK3iI51nL3iK51nM3iM51nN3iO51nO3iP01lb3iP11ld3iQ01lb3iQ11ld3iQ21lf3iR01lc3iR11le3iS01lc3iS11le3iS21lg3i`01lj3i`11ll3ia01lj3ia11ll3ia21ln3ib01lk3ib11lm3ic01lk3ic11lm3ic21lo3j001m23j011m43j101m23j111m43j201m33j211m53j301m33j311m53j@01m:3j@11m<3jA01m:3jA11m<3jB01m;3jB11m=3jC01m;3jC11m=3jP01mB3jP11mD3jQ01mB3jQ11mD3jQ21mF3jR01mC3jR11mE3jS01mC3jS11mE3jS21mG3jb01mK3jb11mM3jc01mK3jc11mM3jc21mO3k001mR3k011mT3k101mR3k111mT3k121mV3k151nP3k201mS3k211mU3k301mS3k311mU3k321mW3k351nQ3k551nR3k751nS3k951nT3k;51nU3k=51nV3k?51nW3k@01mZ3k@11m~3kA01mZ3kA11m~3kA21m^3kA51nX3kB01m[3kB11m]3kC01m[3kC11m]3kC21m_3kC51nY3kE51nZ3kG51n[3kI51n~3kK51n]3kM51n^3kO51n_3kQ51nb3kS51nd3kY51o23k[51o43ki51ob3kk51od3l001n23l011n43l101n23l111n43l121n63l201n33l211n53l301n33l311n53l321n73l@01n:3l@11n<3lA01n:3lA11n<3lA21n>3lB01n;3lB11n=3lC01n;3lC11n=3lC21n?3lP01nB3lP11nD3lQ01nB3lQ11nD3lQ21nF3lR01nC3lR11nE3lS01nC3lS11nE3lS21nG3l`01nJ3l`11nL3la01nJ3la11nL3la21nN3lb01nK3lb11nM3lc01nK3lc11nM3lc21nO3m001nR3m011nT3m101nR3m111nT3m121nV3m201nS3m211nU3m301nS3m311nU3m321nW3m@01nZ3m@11n~3mA01nZ3mA11n~3mA21n^3mB01n[3mB11n]3mC01n[3mC11n]3mC21n_3mV01nb3mV11nd3mVC1n03mVD1n13mW01nb3mW11nd3mW21ng3mW31n03m]51ng3mhC1n83mhD1n93mi31n83ml01mf3ml10>_3ml41oA3ml61o@3ml80?:3mlC1l`3mlD1la3mm01mf3mm10>_3mm21oF3mm31l`3mm40>@3n601o23n611o43n6C1n@3n6D1nA3n701o23n711o43n721o73n731n@3n=51o73nHC1nH3nHD1nI3nI31nH3oV01ob3oV11od3oVC1nP3oVD1nQ3oW01ob3oW11od3oW21og3oW31nP3o]51og3ohC1nX3ohD1nY3oi31nX"

@@ -430,7 +430,7 @@ fn begins(what: text, start: text) -> bool
 fn hash_of(what: text) -> text
   let hash = -3750763034362895 * 1000 - 579
   for i in 0..length(what)
-    hash = (hash + what[i] - bit_and(hash, what[i]) * 2) * 1099511628211
+    hash = wrapping_mul(bit_xor(hash, what[i]), 1099511628211)
   let out: [int] = []
   for i in 0..16
     let digit = bit_and(shift_right(hash, 60 - i * 4), 15)

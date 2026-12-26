@@ -1,0 +1,336 @@
+# Letters as parts of one picture, which a card draws much faster than the boxes that they are made of. They wait in
+# `ui.runs`, with 8 numbers for each: left, top, right and bottom in the window, and the same on the picture, from 0 to 1.
+# Between the boxes of a `Ui`, a color of `lettered` stands for some of them. The first of its four numbers is which letter
+# they begin with, the second how many there are, the third which of `ui.pictures` they are on, and the fourth which of
+# `ui.inks` is their color. A picture below 0 is one of pixel letters, by the number of `sheet_key`, because they know no
+# window.
+use noice
+use shapes
+use tools
+use reset
+use draw
+use paper
+use font
+use gpu
+use pixel
+use window
+
+const lettered = 1099511627777
+
+# How wide the picture of the pixel letters is.
+const sheet_wide = 256
+
+# The pixel letters of one font as dots, for the windows that don't have them yet.
+# `frame` is the last one that needed it. The one for round shapes grows: `parts` has the place and size of all that came into it, and
+# `before` is the smaller one that it takes the place of.
+record Sheet frame=0 w=0 h=0 before=0 parts:[[int]] dots:bytes
+
+# Finds a place on the picture for each letter, with an empty dot between two of them. `places` has 6 numbers for each: left
+# and top on the picture, width and height, and where the letter begins from its own left and top.
+fn place_letters(font: Shapes)
+  # The first dot is the white one for boxes.
+  let x = 2
+  let y = 0
+  let row = 0
+  let s = font.source
+  font.places = filled(length(font.starts) * 6, 0)
+  for which, start in font.starts
+    if start < 0 or s[start] == 10
+      continue
+    let left = s[start] - 35
+    let top = s[start + 1] - 35
+    let right = left
+    let bottom = top
+    let i = start
+    while s[i] != 10
+      left = min(left, s[i] - 35)
+      top = min(top, s[i + 1] - 35)
+      right = max(right, s[i] + s[i + 2] - 70)
+      bottom = max(bottom, s[i + 1] + s[i + 3] - 70)
+      i += 4
+    if x + right - left > sheet_wide
+      x = 0
+      y += row + 1
+      row = 0
+    for k, n in [x, y, right - left, bottom - top, left, top]
+      font.places[which * 6 + k] = n
+    x += right - left + 1
+    row = max(row, bottom - top)
+  # With 256, 512 and so on, a place on the picture from 0 to 1 is exact. Otherwise, drawing without a graphics card loses rows.
+  font.sheet_h = 1
+  while font.sheet_h < y + row + 1
+    font.sheet_h *= 2
+
+fn sheet_of(font: Shapes) -> Sheet
+  let out = Sheet(w=sheet_wide, h=font.sheet_h, dots=bytes(sheet_wide * font.sheet_h * 4))
+  # White that can't be seen, so that nothing dark gets into the edges.
+  for i in 0..sheet_wide * font.sheet_h
+    put_int32(out.dots, i * 4, 16777215)
+  put_int32(out.dots, 0, -1)
+  let s = font.source
+  for which, start in font.starts
+    if start < 0
+      continue
+    let i = start
+    while s[i] != 10
+      let left = font.places[which * 6] - font.places[which * 6 + 4] + s[i] - 35
+      let top = font.places[which * 6 + 1] - font.places[which * 6 + 5] + s[i + 1] - 35
+      for y in top..top + s[i + 3] - 35
+        for x in left..left + s[i + 2] - 35
+          put_int32(out.dots, (y * sheet_wide + x) * 4, -1)
+      i += 4
+  return out
+
+# One number for a font and how many dots of the screen one of its dots is, or 0 for a whole number of them.
+fn sheet_key(font: Shapes, dots: number) -> int
+  return font.made * 1024 + int(dots * 64.0 + 0.5)
+
+# How many times larger the picture is for dots of this size, up to 4: 2 or 4, so that its size stays exact.
+fn sheet_times(dots: number) -> int
+  if dots <= 1.0
+    return 1
+  if dots <= 2.0
+    return 2
+  return 4
+
+# The same picture for letters whose dots are one and a half dots of the screen large, or anything else that isn't whole. A
+# dot of the screen that is only partly in a letter gets a part of its color, so all strokes look equally thick.
+fn smooth_sheet(font: Shapes, dots: number) -> Sheet
+  let times = sheet_times(dots)
+  let w = sheet_wide * times
+  let h = font.sheet_h * times
+  let much = filled(w * h, 0.0)
+  let out = Sheet(w=w, h=h, dots=bytes(w * h * 4))
+  put_int32(out.dots, 0, -1)
+  let s = font.source
+  for which, start in font.starts
+    if start < 0
+      continue
+    let i = start
+    let from_x = number(font.places[which * 6] * times) - floor(number(font.places[which * 6 + 4]) * dots)
+    let from_y = number(font.places[which * 6 + 1] * times) - floor(number(font.places[which * 6 + 5]) * dots)
+    while s[i] != 10
+      let left = from_x + number(s[i] - 35) * dots
+      let top = from_y + number(s[i + 1] - 35) * dots
+      let right = left + number(s[i + 2] - 35) * dots
+      let bottom = top + number(s[i + 3] - 35) * dots
+      for y in int(top)..min(int(round_up(bottom)), h)
+        let down = min(bottom, number(y + 1)) - max(top, number(y))
+        for x in int(left)..min(int(round_up(right)), w)
+          let at = y * w + x
+          much[at] += down * (min(right, number(x + 1)) - max(left, number(x)))
+          put_int32(out.dots, at * 4, 16777215 + int(min(much[at], 1.0) * 255.0 + 0.5) * 16777216)
+      i += 4
+  return out
+
+fn add_letter(ui: Ui, left: number, top: number, right: number, bottom: number, u: number, v: number, u_end: number, v_end: number)
+  push(ui.runs, left)
+  push(ui.runs, top)
+  push(ui.runs, right)
+  push(ui.runs, bottom)
+  push(ui.runs, u)
+  push(ui.runs, v)
+  push(ui.runs, u_end)
+  push(ui.runs, v_end)
+
+# Notes the letters that were added since `ui.runs` had `from` numbers.
+fn end_letters(ui: Ui, from: int, picture: int, color: int)
+  if length(ui.clip) > 0
+    cut_letters(ui, from)
+  note_letters(ui, from, picture, color)
+
+# The same for those that need no cutting.
+fn note_letters(ui: Ui, from: int, picture: int, color: int)
+  let count = (length(ui.runs) - from) // 8
+  if count == 0
+    return
+  if ui.packs
+    pack_runs(ui, from, picture, color)
+    return
+  let which = find(ui.pictures, picture)
+  if which < 0
+    push(ui.pictures, picture)
+    which = length(ui.pictures) - 1
+  # Together with those before, if they look the same.
+  let last = length(ui.colors) - 1
+  if last >= 0 and ui.colors[last] == lettered and int(ui.boxes[last * 4 + 2]) == which and ui.inks[int(ui.boxes[last * 4 + 3])] == color
+    if int(ui.boxes[last * 4]) + int(ui.boxes[last * 4 + 1]) == from // 8
+      ui.boxes[last * 4 + 1] += number(count)
+      return
+  if length(ui.inks) == 0 or ui.inks[length(ui.inks) - 1] != color
+    push(ui.inks, color)
+  push(ui.boxes, number(from // 8))
+  push(ui.boxes, number(count))
+  push(ui.boxes, number(which))
+  push(ui.boxes, number(length(ui.inks) - 1))
+  push(ui.colors, lettered)
+
+# Cuts off what is outside of the last clip.
+fn cut_letters(ui: Ui, from: int)
+  let at = length(ui.clip) - 4
+  let to = from
+  let left = ui.clip[at]
+  let top = ui.clip[at + 1]
+  let right = ui.clip[at + 2]
+  let bottom = ui.clip[at + 3]
+  for i in from // 8..length(ui.runs) // 8
+    let n = i * 8
+    if to == n and ui.runs[n] >= left and ui.runs[n + 1] >= top and ui.runs[n + 2] <= right and ui.runs[n + 3] <= bottom and ui.runs[n] < right and ui.runs[n + 1] < bottom and ui.runs[n + 2] > left and ui.runs[n + 3] > top
+      # All of it is inside.
+      to += 8
+      continue
+    let gone = false
+    for k in 0..2
+      let low = ui.clip[at + k]
+      let high = ui.clip[at + 2 + k]
+      let a = ui.runs[n + k]
+      let b = ui.runs[n + 2 + k]
+      if b <= low or a >= high or high <= low
+        gone = true
+        break
+      let much = (ui.runs[n + 6 + k] - ui.runs[n + 4 + k]) / (b - a)
+      if a < low
+        ui.runs[n + k] = low
+        ui.runs[n + 4 + k] += (low - a) * much
+      if b > high
+        ui.runs[n + 2 + k] = high
+        ui.runs[n + 6 + k] -= (b - high) * much
+    if gone
+      continue
+    if to < n
+      for k in 0..8
+        ui.runs[to + k] = ui.runs[n + k]
+    to += 8
+  while length(ui.runs) > to
+    pop(ui.runs)
+
+# The pixel letters. `from` and `end` are what can be seen of the line.
+fn write_pixels(ui: Ui, font: Shapes, what: text, left: number, top: number, size: number, color: int, from: number, end: number)
+  if ui.marks
+    mark_pixels(ui, font, what, left, top, size, color)
+    return
+  let scale = 1.0 / one_dot(ui)
+  let dots = size * scale
+  if abs(dots - round(dots)) > 0.01 and dots > 0.6 and dots < 4.0
+    write_smooth_pixels(ui, font, what, left, top, size, color, from, end)
+    return
+  let first = length(ui.runs)
+  let across = 1.0 / number(sheet_wide)
+  let down = 1.0 / number(font.sheet_h)
+  let x = left
+  let i = 0
+  while i < length(what) and x <= end
+    let c = what[i]
+    let next = i + 1
+    if c >= 128 or next < length(what) and what[next] >= 128
+      c = letter_at(what, i)
+      next = i + bytes_at(what, i)
+    c = known(font, c)
+    let at = c * 6
+    if x >= from and font.places[at + 2] > 0
+      let w = font.places[at + 2]
+      let h = font.places[at + 3]
+      let a = x + number(font.places[at + 4]) * size
+      let b = top + number(font.places[at + 5]) * size
+      let u = number(font.places[at]) * across
+      let v = number(font.places[at + 1]) * down
+      add_letter(ui, a, b, a + number(w) * size, b + number(h) * size, u, v, u + number(w) * across, v + number(h) * down)
+    x += number(font.widths[c]) * size
+    i = next
+  if length(ui.runs) > first
+    let key = sheet_key(font, 0.0)
+    if not contains(ui.sheets, key)
+      ui.sheets[key] = sheet_of(font)
+    ui.sheets[key].frame = ui.frame
+    end_letters(ui, first, -key, color)
+
+# The same when a dot of a letter isn't a whole number of dots of the screen. From 4 on, nobody sees the difference. Each letter begins at a whole one then.
+fn write_smooth_pixels(ui: Ui, font: Shapes, what: text, left: number, top: number, size: number, color: int, from: number, end: number)
+  let scale = 1.0 / one_dot(ui)
+  let dots = size * scale
+  let times = sheet_times(dots)
+  let first = length(ui.runs)
+  let across = 1.0 / number(sheet_wide * times)
+  let down = 1.0 / number(font.sheet_h * times)
+  let line = round(top * scale)
+  let x = left
+  let i = 0
+  while i < length(what) and x <= end
+    let c = known(font, letter_at(what, i))
+    let at = c * 6
+    if x >= from and font.places[at + 2] > 0
+      let a = floor(number(font.places[at + 4]) * dots)
+      let b = floor(number(font.places[at + 5]) * dots)
+      let w = round_up(number(font.places[at + 4] + font.places[at + 2]) * dots) - a
+      let h = round_up(number(font.places[at + 5] + font.places[at + 3]) * dots) - b
+      let u = number(font.places[at] * times) * across
+      let v = number(font.places[at + 1] * times) * down
+      let from_x = round(x * scale) + a
+      let from_y = line + b
+      add_letter(ui, from_x / scale, from_y / scale, (from_x + w) / scale, (from_y + h) / scale, u, v, u + w * across, v + h * down)
+    x += number(font.widths[c]) * size
+    i += bytes_at(what, i)
+  if length(ui.runs) > first
+    let key = sheet_key(font, dots)
+    if not contains(ui.sheets, key)
+      ui.sheets[key] = smooth_sheet(font, dots)
+    ui.sheets[key].frame = ui.frame
+    end_letters(ui, first, -key, color)
+
+# The window's own picture for one of `ui.pictures`.
+fn picture_for(window: Window, which: int) -> int
+  if which < 0
+    return real(window, get(window.sheets, -which, 0))
+  return letters_there(window, which)
+
+# Makes the pictures of pixel letters that this window doesn't have yet.
+fn make_sheets(window: Window, ui: Ui)
+  for which in ui.pictures
+    if which >= 0 or not contains(ui.sheets, -which)
+      continue
+    let from = ui.sheets[-which]
+    if not contains(window.sheets, -which)
+      if length(window.sheets) >= 8
+        forget_sheets(window, ui)
+      let texture = empty_picture(window, from.w, from.h)
+      window.sheets[-which] = texture
+      push(ui.fresh, Dots(texture=texture, w=from.w, h=from.h, dots=copy(from.dots)))
+    else
+      # Only what this window doesn't have yet.
+      for i in get(window.sheet_parts, -which, 0)..length(from.parts)
+        push(ui.fresh, part_of_sheet(from, from.parts[i], window.sheets[-which]))
+    window.sheet_parts[-which] = length(from.parts)
+    if from.before > 0 and contains(window.sheets, from.before) and find(ui.pictures, -from.before) < 0
+      forget_sheet(window, from.before)
+
+fn part_of_sheet(from: Sheet, part: [int], texture: int) -> Dots
+  let out = Dots(texture=texture, x=part[0], y=part[1], w=part[2], h=part[3], dots=bytes(part[2] * part[3] * 4))
+  for y in 0..out.h
+    for x in 0..out.w
+      put_int32(out.dots, (y * out.w + x) * 4, get_int32(from.dots, ((out.y + y) * from.w + out.x + x) * 4))
+  return out
+
+fn forget_sheet(window: Window, key: int)
+  let texture = window.sheets[key]
+  remove(window.sheets, key)
+  remove(window.sheet_parts, key)
+  do_forget_picture(window, texture)
+
+# Those that this frame doesn't need. A program that makes other fonts all the time, or a window that goes through many
+# sizes, would fill the card without it.
+fn forget_sheets(window: Window, ui: Ui)
+  let old: [int] = []
+  for key, texture in window.sheets
+    if find(ui.pictures, -key) < 0
+      push(old, key)
+  for key in old
+    forget_sheet(window, key)
+
+# The same for the dots that they are made from.
+fn drop_sheets(ui: Ui)
+  let old: [int] = []
+  for key, each in ui.sheets
+    if each.frame < ui.frame - 1
+      push(old, key)
+  for key in old
+    remove(ui.sheets, key)

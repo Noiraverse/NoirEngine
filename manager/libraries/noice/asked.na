@@ -1,0 +1,210 @@
+# A box that asks for a shortcut, and a small button that opens the color picker.
+use noice
+use act
+use areas
+use chart
+use dates
+use edit
+use folders
+use keys
+use laid
+use small
+use who
+use widgets
+
+# The keys that are down as a text such as "Ctrl+Shift+S", or "" while there is only Ctrl, Shift or the like.
+fn keys_in(ui: Ui) -> text
+  if ui.key == "" or contains(["Left Ctrl", "Right Ctrl", "Left Shift", "Right Shift", "Left Alt", "Right Alt", "Left GUI", "Right GUI", "AltGr", "ModeSwitch", "CapsLock", "Numlock", "ScrollLock"], ui.key)
+    return ""
+  let out = ""
+  if ui.ctrl
+    out += "Ctrl+"
+  if ui.alt
+    out += "Alt+"
+  if ui.shift
+    out += "Shift+"
+  if ui.key == "Return"
+    return out + "Enter"
+  return out + ui.key
+
+fn is_shortcut(ui: Ui, keys: text) -> bool
+  if keys == "" or ui.modal >= 0 or ui.covered or keys_in(ui) != keys
+    return false
+  use_key(ui, false)
+  return true
+
+# All keys are for the open box, also those that the program or a widget before it wants.
+fn hear_shortcut(ui: Ui, again: bool)
+  if ui.open < 0
+    ui.asks_keys = false
+    return
+  ui.asked_keys = ""
+  if not again
+    # A key that is still down from opening it doesn't count.
+    ui.asked_keys = keys_in(ui)
+  keep_keys(ui)
+  ui.kept_keys = none
+
+fn ask_shortcut(ui: Ui, font: Shapes, value: text, left: number, top: number, w: number) -> text
+  let high = box_high(font)
+  let me = put_widget(ui, a_shortcut, "", left, top, w, high)
+  let out = copy(value)
+  if ui.open == me
+    let heard = copy(ui.asked_keys)
+    ui.shown = true
+    ui.did_press = true
+    if heard == "Backspace"
+      out = ""
+    else if heard != "" and heard != "Escape"
+      out = copy(heard)
+    if heard != "" or ui.click
+      ui.open = -1
+      ui.asks_keys = false
+  else if not ui.covered and pressed(ui, me)
+    ui.open = me
+    ui.shown = true
+    ui.asks_keys = true
+    ui.asked_keys = ""
+    empty(ui.cover)
+    focus_on(ui, me)
+  let shown = out
+  let color = ui.front
+  if ui.open == me
+    shown = ui.ask_name
+    color = ui.main
+  if ui.tells
+    say_value(ui, shown)
+  if hidden(ui)
+    return out
+  frame(ui, left, top, w, high, line_color(ui, me), ui.raised)
+  put_text(ui, font, start_of(font, shown, w - 20.0), left + 10.0, top + 6.0, 1.0, color)
+  return out
+
+fn color_button_wide(font: Shapes) -> number
+  return width_of(font, "#DDDDDD") + 46.0
+
+fn ask_color(ui: Ui, font: Shapes, color: int, left: number, top: number, w: number) -> int
+  let plain = color % 16777216
+  let high = box_high(font)
+  let me = put_widget(ui, a_color, "", left, top, w, high)
+  if ui.over == me and ui.open != me
+    ui.wants = by_tap
+  let out = plain
+  if ui.open == me
+    out = work_tint(ui, font, me, plain, left, top)
+  else if not ui.covered and (pressed(ui, me) or opens_box(ui, me, false))
+    ui.open = me
+    ui.did_press = true
+    ui.tint = hue_of(plain)
+    ui.tint_was = plain
+    ui.hex = ""
+    ui.hex_of = -1
+    empty(ui.cover)
+    focus_on(ui, me)
+    keys_were_mine(ui)
+  if ui.tells
+    say_value(ui, "#" + hex_of(out))
+  if not hidden(ui)
+    let tells = ui.tells
+    ui.tells = false
+    frame(ui, left, top, w, high, line_color(ui, me), ui.raised)
+    frame(ui, left + 6.0, top + 5.0, 22.0, high - 10.0, ui.edge, out)
+    put_text(ui, font, start_of(font, "#" + hex_of(out), w - 46.0), left + 36.0, top + 6.0, 1.0, ui.front)
+    ui.tells = tells
+  if ui.open == me
+    draw_tint_box(ui, font, out, left, top)
+  return color - plain + out
+
+const tint_high = 140.0
+
+# The open box: left, top, width and height.
+fn tint_box_at(ui: Ui, font: Shapes, left: number, top: number) -> [number]
+  return place_under(ui, left, top, box_high(font), max(220.0, width_of(font, "#DDDDDD") + 60.0), tint_high + 18.0 + box_high(font))
+
+fn work_tint(ui: Ui, font: Shapes, me: int, plain: int, left: number, top: number) -> int
+  let at = tint_box_at(ui, font, left, top)
+  if from_hue(ui.tint[0], ui.tint[1], ui.tint[2]) != plain
+    # The program chose another one.
+    ui.tint = hue_of(plain)
+  let tint = copy(ui.tint)
+  let x = ui.mouse_x - at[0] - 8.0
+  let y = part((ui.mouse_y - at[1] - 8.0) / (tint_high - 4.0))
+  let wide = at[2] - 38.0
+  let closes = ui.ok or ui.space or ui.next != 0
+  if ui.click and not inside(at, ui.mouse_x, ui.mouse_y)
+    closes = true
+  else if ui.click and ui.mouse_y < at[1] + 8.0 + tint_high
+    ui.held = me
+    ui.tint_part = pick_int(x > wide + 2.0, 1, 0)
+  if ui.held == me and ui.tint_part == 1
+    tint[0] = y * 0.9999
+  else if ui.held == me
+    tint[1] = part(x / (wide - 4.0))
+    tint[2] = 1.0 - y
+  if ui.left != ui.right
+    tint[1] = part(tint[1] + pick(ui.right, 0.05, -0.05))
+  tint[2] = part(tint[2] - number(ui.step) * 0.05)
+  if ui.key == "PageUp" or ui.key == "PageDown"
+    tint[0] = clamp(tint[0] + pick(ui.key == "PageUp", -0.02, 0.02), 0.0, 0.9999)
+  let out = plain
+  if tint != ui.tint
+    out = from_hue(tint[0], tint[1], tint[2])
+    ui.tint = tint
+    ui.hex = ""
+  if ui.ctrl and ui.key == "C"
+    ui.copied = "#" + hex_of(out)
+  let typed = type_hex(ui, out)
+  if typed != out
+    out = typed
+    ui.tint = hue_of(out)
+  if ui.escape
+    # As it was before.
+    out = ui.tint_was
+    closes = true
+  if closes
+    ui.open = -1
+    ui.hex = ""
+  ui.did_press = true
+  let next = ui.next
+  keys_were_mine(ui)
+  ui.next = next
+  return out
+
+# The digits of a color can be typed or pasted at any time. They count once there are six.
+fn type_hex(ui: Ui, color: int) -> int
+  let out = color
+  for i in 0..length(ui.typed)
+    let c = upper(slice(ui.typed, i, i + 1))
+    if ui.typed[i] == 8
+      if ui.hex == ""
+        ui.hex = hex_of(out)
+      ui.hex = slice(ui.hex, 0, length(ui.hex) - 1)
+    else if contains("0123456789ABCDEF", c)
+      ui.hex += c
+      let read = color_from(ui.hex)
+      if read >= 0
+        out = read
+        ui.hex = ""
+  return out
+
+fn draw_tint_box(ui: Ui, font: Shapes, out: int, left: number, top: number)
+  let at = tint_box_at(ui, font, left, top)
+  ui.shown = true
+  empty(ui.cover)
+  for n in at
+    push(ui.cover, n)
+  let tells = ui.tells
+  ui.tells = false
+  start_top(ui)
+  frame(ui, at[0], at[1], at[2], at[3], ui.quiet, ui.back)
+  draw_tints(ui, ui.tint, at[0] + 6.0, at[1] + 6.0, at[2] - 12.0, tint_high + 4.0, ui.edge, ui.edge)
+  let line = at[1] + tint_high + 12.0
+  frame(ui, at[0] + 6.0, line, 26.0, box_high(font), ui.edge, out)
+  let digits = "#" + pick_text(ui.hex == "", hex_of(out), ui.hex)
+  put_text(ui, font, digits, at[0] + 42.0, line + 6.0, 1.0, ui.front)
+  if ui.hex != ""
+    box(ui, at[0] + 43.0 + width_of(font, digits), line + 5.0, 1.0, box_high(font) - 10.0, ui.main)
+  end_top(ui)
+  ui.tells = tells
+  say_part(ui, a_color, "Shades", "", at[0] + 6.0, at[1] + 6.0, at[2] - 38.0, tint_high + 4.0)
+  say_part(ui, a_color, "Hues", "", at[0] + at[2] - 26.0, at[1] + 6.0, 20.0, tint_high + 4.0)

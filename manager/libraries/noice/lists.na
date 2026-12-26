@@ -1,0 +1,568 @@
+# What menus and tables do behind the scenes.
+use fingers
+use noice
+use keys
+use tools
+use layout
+use small
+use tables
+use write
+
+# What a row of a table is sorted by. `words` is empty for a number, and `value` is larger than all numbers for a text.
+record Key at=0 value=0.0 words=""
+
+# How high an item of a menu is. "-" is a line between two groups.
+fn item_height(font: Shapes, item: text) -> number
+  if item == "-"
+    return 9.0
+  return row_high(font)
+
+# The item that is `y` under the first one's top, or -1 for a line or none.
+fn item_at(font: Shapes, items: [text], y: number) -> int
+  let top = 0.0
+  for i, item in items
+    let high = item_height(font, item)
+    if y >= top and y < top + high
+      if item == "-"
+        return -1
+      return i
+    top += high
+  return -1
+
+# The next item that isn't a line, going down with 1 and up with -1. It stays when there is none.
+fn next_item(items: [text], from: int, way: int) -> int
+  let i = from + way
+  if from < 0 and way < 0
+    i = length(items) - 1
+  while i >= 0 and i < length(items)
+    if items[i] != "-"
+      return i
+    i += way
+  return from
+
+# Opens a menu. With the keys, its first item is chosen right away.
+fn open_menu(ui: Ui, me: int, items: [text], by_keys: bool)
+  ui.open = me
+  ui.pick = -1
+  ui.first = 0
+  if by_keys
+    ui.pick = next_item(items, -1, 1)
+  empty(ui.cover)
+
+# What the person did to an open menu, and its picture. Gives back the item that was chosen, or -1.
+# A menu that is higher than the window scrolls.
+fn menu_items(ui: Ui, font: Shapes, items: [text], left: number, top: number) -> int
+  let over = length(ui.cover) == 4 and inside(ui.cover, ui.mouse_x, ui.mouse_y)
+  # In the frame that opens it, the click and the keys have done their work already.
+  if length(ui.cover) == 4
+    let row = -1
+    if over
+      row = item_at(font, items, ui.mouse_y - ui.cover[1] - 2.0 + number(ui.first))
+    let sought = -1
+    let start = sought_start(ui, ui.open)
+    if ui.step == 0 and not ui.ctrl and not ui.alt
+      if ui.jump < 0
+        sought = next_item(items, -1, 1)
+      else if ui.jump > 0
+        sought = next_item(items, length(items), -1)
+      else
+        sought = item_sought(items, start, ui.pick)
+        if sought >= 0
+          ui.typed = ""
+    if ui.step != 0
+      ui.pick = next_item(items, ui.pick, ui.step)
+    else if sought >= 0 and sought < length(items)
+      ui.pick = sought
+      ui.sought_pick = true
+    else if over and (ui.moved or ui.click)
+      ui.pick = row
+    let out = -1
+    if (ui.ok or ui.space) and ui.pick >= 0 and ui.pick < length(items)
+      out = ui.pick
+    else if ui.click and row >= 0
+      out = row
+    let away = (ui.click or ui.right_click) and not over
+    # Whatever closes it does nothing else.
+    let closes = out >= 0 or away or ui.escape or ui.next != 0
+    ui.ok = false
+    ui.space = false
+    ui.escape = false
+    use_key(ui, false)
+    if closes
+      ui.open = -1
+      return out
+  let by_keys = ui.step != 0 or ui.sought_pick
+  ui.sought_pick = false
+  ui.step = 0
+  ui.shown = true
+  let wide = 0.0
+  let keys = 0.0
+  let high = 4.0
+  for item in items
+    high += item_height(font, item)
+    let parts = split(item, "\t")
+    wide = max(wide, width_of(font, parts[0]))
+    if length(parts) > 1
+      keys = max(keys, width_of(font, parts[1]) + 24.0)
+  let w = max(wide + keys + 24.0, 80.0)
+  let x = left
+  let y = top
+  if ui.w > 0
+    x = max(0.0, min(x, number(ui.w) - w))
+  let all = high
+  if ui.h > 0
+    high = min(high, number(ui.h))
+    y = max(0.0, min(y, number(ui.h) - high))
+  if over
+    ui.first -= int(ui.wheel * 44.0) + slid_rows(ui, 1.0)
+    ui.scrolls = all > high
+  if by_keys
+    let at = 0.0
+    for i in 0..ui.pick
+      at += item_height(font, items[i])
+    ui.first = clamp(ui.first, int(at + 4.0 + row_high(font) - high), int(at))
+  ui.first = clamp(ui.first, 0, int(all - high))
+  empty(ui.cover)
+  for n in [x, y, w, high]
+    push(ui.cover, n)
+  start_top(ui)
+  frame(ui, x, y, w, high, ui.quiet, ui.back)
+  start_clip(ui, x + 2.0, y + 2.0, w - 4.0, high - 4.0)
+  let line = y + 2.0 - number(ui.first)
+  for i, item in items
+    if item == "-"
+      box(ui, x + 6.0, line + 4.0, w - 12.0, 1.0, ui.edge)
+    else
+      let parts = split(item, "\t")
+      let color = ui.quiet
+      if i == ui.pick
+        box(ui, x + 2.0, line, w - 4.0, row_high(font), ui.raised)
+        color = ui.front
+      put_text(ui, font, parts[0], x + 12.0, line + 4.0, 1.0, color)
+      say_listed(ui, parts[0], pick_text(i == ui.pick, "chosen", ""))
+      if length(parts) > 1
+        put_text(ui, font, parts[1], x + w - 12.0 - width_of(font, parts[1]), line + 4.0, 1.0, ui.quiet)
+        say_listed(ui, parts[1], "shortcut")
+    line += item_height(font, item)
+  if all > high
+    let long = (high - 8.0) * high / all
+    box(ui, x + w - 6.0, y + 4.0 + (high - 8.0) * number(ui.first) / all, 2.0, long, ui.quiet)
+  end_clip(ui)
+  end_top(ui)
+  return -1
+
+fn cell(row: [text], column: int) -> text
+  if column < length(row)
+    return row[column]
+  return ""
+
+# Whether a row has another text than when they were sorted. Of very many rows, each frame looks at those that can be seen and at
+# some of the others. After a frame in which something happened, more frames come until all of them had their turn.
+fn has_changed(table: Table, rows: [[text]]) -> bool
+  let sort = table.sort
+  let count = length(rows)
+  for i in max(table.first_row, 0)..min(table.end_row, count)
+    let at = table.order[i]
+    if is_other(table, rows, at, sort)
+      return true
+  let end = min(table.checked + 20000, count)
+  if not table.asks
+    # This frame came for another reason, and that may have changed any row.
+    table.clean = 0
+  for i in table.checked..end
+    if is_other(table, rows, i, sort)
+      return true
+  table.clean += end - table.checked
+  table.checked = end
+  if end >= count
+    table.checked = 0
+  return false
+
+fn is_other(table: Table, rows: [[text]], i: int, sort: int) -> bool
+  if sort < length(rows[i])
+    return rows[i][sort] != table.cells[i]
+  return table.cells[i] != ""
+
+# Whether a row is marked. The marked ones go from the smallest to the largest, so with many of them, half of what is left
+# falls away in each step.
+fn is_marked(table: Table, row: int) -> bool
+  return has_sorted(table.marked, row)
+
+fn has_sorted(marked: [int], row: int) -> bool
+  let count = length(marked)
+  if count < 50
+    return contains(marked, row)
+  let from = 0
+  let to = count
+  while from < to
+    let middle = (from + to) // 2
+    if marked[middle] < row
+      from = middle + 1
+    else
+      to = middle
+  return from < count and marked[from] == row
+
+# How far down the table is scrolled, in whole dots. A `number` can't tell places from 16,777,216 on from their neighbors, and
+# a table with a million rows is higher than that. `table.offset` is the same for the program, which can set it too.
+fn scroll_table(table: Table, to: int, most: int)
+  table.at = clamp(to, 0, max(most, 0))
+  table.offset = number(table.at)
+  table.offset_was = table.offset
+
+# Puts the rows in order again when they or the column changed. Looking at them costs little, and sorting costs more.
+fn sort_table(table: Table, rows: [[text]])
+  let same = table.sorted_top == table.top and table.sorted_by == table.sort and table.sorted_down == table.down and length(table.order) == length(rows)
+  if same and table.sort < 0
+    return
+  if same and not has_changed(table, rows)
+    return
+  table.checked = 0
+  table.clean = length(rows)
+  table.sorted_top = table.top
+  table.sorted_by = table.sort
+  table.sorted_down = table.down
+  table.order = []
+  table.cells = []
+  if table.sort < 0
+    for i in 0..length(rows)
+      push(table.order, i)
+    return
+  let keys: [Key] = []
+  # They come last, also when the largest is first.
+  let empties: [int] = []
+  let numbers = 0
+  let large = false
+  for i in 0..length(rows)
+    push(table.cells, cell(rows[i], table.sort))
+    let at = i
+    # The other way around and back again leaves rows with the same value in their order.
+    if table.down
+      at = length(rows) - 1 - i
+    let what = trim(plain_digits(cell(rows[at], table.sort)))
+    let size = size_of_text(what)
+    if size >= 0.0
+      push(keys, Key(at=at, value=size))
+      numbers += 1
+    else if what == ""
+      push(empties, at)
+    else if is_number(plain_number(what))
+      let value = number(plain_number(what)) else 0.0
+      let digits = ""
+      if value >= 16777216.0
+        # A number can't tell these from the next ones, so their digits do.
+        digits = sort_text(plain_number(what))
+        large = true
+      push(keys, Key(at=at, value=value, words=digits))
+      numbers += 1
+    else
+      push(keys, Key(at=at, value=1.0 / 0.0, words=sort_text(lower(without_accents(what)))))
+  if numbers < length(keys) or large
+    sort(keys, by=words)
+  if numbers > 0
+    sort(keys, by=value)
+  if table.down
+    reverse(keys)
+  for key in keys
+    if key.at < table.top
+      push(table.order, key.at)
+  for at in empties
+    if at < table.top
+      push(table.order, at)
+  for key in keys
+    if key.at >= table.top
+      push(table.order, key.at)
+  for at in empties
+    if at >= table.top
+      push(table.order, at)
+
+# The digits of Arabic, Persian and Urdu as 0 to 9, with their marks for decimals, thousands and percent, and without the signs that
+# only say in which order something is shown.
+fn plain_digits(what: text) -> text
+  let i = 0
+  while i < length(what) and what[i] < 128
+    i += 1
+  if i == length(what)
+    return what
+  let out = ""
+  let from = 0
+  while i < length(what)
+    let c = what[i]
+    let wide = 2
+    let sign = "-"
+    if i + 1 >= length(what)
+      break
+    if c == 217 and what[i + 1] >= 160 and what[i + 1] <= 169
+      sign = text(what[i + 1] - 160)
+    else if c == 219 and what[i + 1] >= 176 and what[i + 1] <= 185
+      sign = text(what[i + 1] - 176)
+    else if c == 217 and what[i + 1] >= 170 and what[i + 1] <= 172
+      sign = slice("%.,", what[i + 1] - 170, what[i + 1] - 169)
+    else if c == 226 and i + 2 < length(what) and (what[i + 1] == 128 and (what[i + 2] == 142 or what[i + 2] == 143) or what[i + 1] == 129 and what[i + 2] >= 166 and what[i + 2] <= 169)
+      wide = 3
+      sign = ""
+    else
+      i += 1
+      continue
+    out += slice(what, from, i) + sign
+    i += wide
+    from = i
+  return out + slice(what, from, length(what))
+
+# Each number in a text gets its length before it, so "cell 2" comes before "cell 10". Zeros in front don't count.
+fn sort_text(what: text) -> text
+  let out = ""
+  let from = 0
+  let i = 0
+  while i < length(what)
+    if not is_digit(what, i)
+      i += 1
+      continue
+    let first = i
+    while i + 1 < length(what) and what[i] == 48 and is_digit(what, i + 1)
+      i += 1
+    let start = i
+    while i < length(what) and is_digit(what, i)
+      i += 1
+    out += slice(what, from, first) + "0" + from_bytes([33 + min(i - start, 90)]) + slice(what, start, i)
+    from = i
+  if from == 0
+    return what
+  return out + slice(what, from, length(what))
+
+fn is_digit(what: text, i: int) -> bool
+  return what[i] >= 48 and what[i] <= 57
+
+# "1,000" without its commas, and "10%" without its sign. Anything else stays as it is.
+fn plain_number(what: text) -> text
+  let out = what
+  if ends_with(out, "%")
+    out = trim(slice(out, 0, length(out) - 1))
+  if not contains(out, ",")
+    return out
+  let whole = split(out, ".")[0]
+  for i, part in split(whole, ",")
+    # Three digits after each comma, so "1,5" and "1,2,3" are no such numbers.
+    if i > 0 and length(part) != 3 or i == 0 and (part == "" or part == "-" or length(replace(part, "-", "")) > 3)
+      return what
+  return replace(out, ",", "")
+
+# How many bytes a size such as "812 KB" is, or -1 for anything else.
+fn size_of_text(what: text) -> number
+  if not ends_with(what, "B")
+    return -1.0
+  let times = 1.0
+  let end = length(what) - 1
+  if end > 0
+    let unit = find("KMGT", slice(what, end - 1, end))
+    if unit >= 0
+      end -= 1
+      for i in 0..unit + 1
+        times *= 1024.0
+  let digits = trim(slice(what, 0, end))
+  if not is_number(digits)
+    return -1.0
+  let value = number(digits) else -1.0
+  return value * times
+
+# Marks a row. With `reach`, all rows from where the person began, and with `more`, this one is added or taken away.
+fn mark_row(table: Table, row: int, reach: bool, more: bool)
+  if table.several and more
+    let at = find(table.marked, row)
+    if at >= 0
+      remove(table.marked, at)
+    else
+      push(table.marked, row)
+    table.start = row
+  else if table.several and reach
+    if table.start < 0
+      table.start = max(table.chosen, 0)
+    let a = place_in(table, table.start)
+    let b = place_in(table, row)
+    if a < 0
+      a = b
+    table.marked = []
+    for i in min(a, b)..max(a, b) + 1
+      push(table.marked, row_at(table, i))
+  else
+    table.marked = [row]
+    table.start = row
+  sort(table.marked)
+  table.last = row
+  # Ctrl and a click can take away the last one.
+  table.unmarked = length(table.marked) == 0
+
+# The program may have set `chosen` itself, and rows may be gone.
+fn keep_marks(table: Table, count: int)
+  if table.start >= count
+    table.start = -1
+  while length(table.marked) > 0 and table.marked[length(table.marked) - 1] >= count
+    pop(table.marked)
+  # A program that took the marked rows away and emptied the list still has a chosen row, and people should see it.
+  if table.chosen != table.last or table.several and not table.edits and length(table.marked) == 0 and table.chosen >= 0 and table.chosen < count and not table.unmarked
+    table.last = table.chosen
+    table.start = table.chosen
+    table.marked = []
+    if table.chosen >= 0
+      table.marked = [table.chosen]
+
+# Finds the chosen and the marked rows again by the texts in the column `key`, when the program changed the rows.
+fn follow_key(table: Table, rows: [[text]])
+  if table.key < 0 or table.chosen != table.last
+    return
+  let same = table.chosen < 0 or table.chosen < length(rows) and cell(rows[table.chosen], table.key) == table.chosen_key
+  if table.marked != table.keyed
+    # The program marked others.
+    return
+  for i, row in table.marked
+    if not same
+      break
+    same = row < length(rows) and cell(rows[row], table.key) == table.marked_keys[i]
+  if same
+    return
+  let places: {text: int} = {}
+  for i, row in rows
+    places[cell(row, table.key)] = i
+  if table.chosen >= 0
+    table.chosen = get(places, table.chosen_key, -1)
+  table.last = table.chosen
+  table.start = table.chosen
+  table.marked = []
+  for each in table.marked_keys
+    let row = get(places, each, -1)
+    if row >= 0
+      push(table.marked, row)
+  sort(table.marked)
+
+fn keep_key(table: Table, rows: [[text]])
+  if table.key < 0
+    return
+  table.chosen_key = ""
+  if table.chosen >= 0 and table.chosen < length(rows)
+    table.chosen_key = cell(rows[table.chosen], table.key)
+  if table.marked == table.keyed and length(table.marked) == length(table.marked_keys)
+    let same = true
+    for i, row in table.marked
+      if row >= length(rows) or cell(rows[row], table.key) != table.marked_keys[i]
+        same = false
+        break
+    if same
+      return
+  table.keyed = copy(table.marked)
+  table.marked_keys = []
+  for row in table.marked
+    push(table.marked_keys, cell(rows[row], table.key))
+
+# The widths come from the first rows. A number further down that is cut off says something wrong, so its column grows then,
+# such as one with the numbers of the rows.
+fn grow_columns(font: Shapes, table: Table, cells: [text])
+  if table.moved or length(table.parts) > 0
+    return
+  for i, wide in table.widths
+    let what = cell(cells, i)
+    # No digit is wider than this, so a short text needs no measuring.
+    if number(length(what)) * max(font.size, 8.0) > wide - 12.0 and width_of(font, what) > wide - 12.0 and is_number(plain_number(trim(what)))
+      let need = min(width_of(font, what) + 20.0, 300.0)
+      if need > table.needs[i]
+        table.needs[i] = need
+        table.measured = false
+
+# A column gets no narrower than this by itself.
+const narrow = 60.0
+
+# The widths of the columns. The first time, they go by what is in the first rows. They fill `room`, and are wider than it
+# only when there are too many of them, or when the person made them so.
+fn fit_columns(font: Shapes, table: Table, names: [text], rows: [[text]], room: number)
+  let count = length(names)
+  if count == 0
+    return
+  if length(table.needs) != count
+    # Widths that the program gives before the first frame stay, as those that the person made.
+    let given = length(table.needs) == 0 and length(table.widths) == count
+    table.needs = []
+    table.measured = false
+    table.moved = given
+    table.wider = given
+    if not given
+      table.widths = []
+    for name in names
+      push(table.needs, width_of(font, name) + 32.0)
+  if not table.measured and length(rows) > 0
+    table.measured = true
+    for i in 0..count
+      for k in 0..min(length(rows), 50)
+        table.needs[i] = max(table.needs[i], min(cell_width(font, table, cell(rows[k], i)) + 20.0, 300.0))
+    if not table.moved
+      table.widths = []
+  if length(table.parts) == count and not table.moved
+    # As the program wants them.
+    table.widths = []
+    let left = room
+    let sharing = 0
+    for i, part in table.parts
+      let w = part
+      if part < 0.0
+        w = table.needs[i]
+      if part == 0.0
+        sharing += 1
+      push(table.widths, w)
+      left -= w
+    for i, part in table.parts
+      if part == 0.0
+        # The last one takes what is left over, so that the pixel letters stay sharp.
+        let share = max(floor(left / number(sharing)), narrow)
+        table.widths[i] = share
+        left -= share
+        sharing -= 1
+    table.wider = left < -0.5
+    return
+  if length(table.widths) != count
+    table.widths = []
+    table.wider = false
+    for need in table.needs
+      push(table.widths, min(need, 300.0))
+  let all = 0.0
+  # How much they can give away.
+  let spare = 0.0
+  for w in table.widths
+    all += w
+    spare += max(w - narrow, 0.0)
+  if all <= 0.0 or abs(all - room) < 0.01 or all > room and table.wider
+    return
+  # When even narrow ones don't fit, it scrolls anyway, so they can be as wide as what is in them.
+  table.wider = spare < all - room
+  if table.wider
+    return
+  # Whole numbers, so that the pixel letters stay sharp. The last column takes what is left.
+  let left = room
+  for i, w in table.widths
+    if all < room
+      table.widths[i] = floor(w * room / all)
+    else
+      table.widths[i] = floor(w - max(w - narrow, 0.0) * (all - room) / spare)
+    left -= table.widths[i]
+  table.widths[count - 1] += left
+
+# The person moved the line after column `i`. The last column gives way as far as it can.
+fn move_line(table: Table, i: int, to: number, room: number)
+  table.moved = true
+  let last = length(table.widths) - 1
+  let before = 0.0
+  for w in table.widths
+    before += w
+  # All but the last one.
+  let others = before - table.widths[last]
+  if i < last
+    others -= table.widths[i]
+  table.widths[i] = clamp(to, 24.0, 4000.0)
+  if i < last
+    others += table.widths[i]
+  if i == last
+    table.widths[last] = max(table.widths[last], room - others)
+  else if before <= room + 0.5
+    table.widths[last] = max(min(narrow, table.widths[last]), room - others)
+  else
+    table.widths[last] = max(table.widths[last], room - others)
+  let after = 0.0
+  for w in table.widths
+    after += w
+  table.wider = after > room + 0.5

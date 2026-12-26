@@ -173,7 +173,7 @@ mod tests {
     /// fast loops. `NOIR_RANDOM_GAMES` is how many each of the four seeds gets.
     #[test]
     fn games_do_the_same_as_before() {
-        // Each seed's last line with 25 games. Noira 0.2.5 and 0.2.22 gave the same with and without their fast loops.
+        // Each seed's last line with 25 games. Noira 0.2.5, 0.2.22 and 0.3.0 gave the same with and without their fast loops.
         const KNOWN: [&str; 4] = [
             "seed 1, 25 games, 8 stopped, 63 refused, -1608801943031796957",
             "seed 2, 25 games, 9 stopped, 60 refused, -6594150433262247737",

@@ -1,0 +1,252 @@
+# Reads and writes JSON. All values of a text are in one list, and a number says which one is meant.
+use noice
+
+fn do_read_json(source: text) -> Json or mistake
+  let out = Json()
+  # Some programs on Windows write three bytes in front that say it's UTF-8.
+  let start = 0
+  if length(source) >= 3 and source[0] == 239 and source[1] == 187 and source[2] == 191
+    start = 3
+  let end = try add_value(out, source, after_space(source, start), "", 0)
+  if after_space(source, end) < length(source)
+    fail f"there is something after the end, at {end}"
+  return out
+
+fn after_space(s: text, from: int) -> int
+  let i = from
+  while i < length(s) and s[i] <= 32
+    i += 1
+  return i
+
+# Adds the value at `from` and gives back where it ends. `deep` keeps a broken file from using up all of the stack.
+fn add_value(out: Json, s: text, from: int, name: text, deep: int) -> int or mistake
+  if from >= length(s) or deep > 200
+    fail f"the text ends too early, or goes too deep, at {from}"
+  let me = length(out.kinds)
+  let c = s[from]
+  push(out.kinds, c)
+  push(out.values, "")
+  push(out.names, copy(name))
+  push(out.firsts, -1)
+  push(out.nexts, -1)
+  if c == 34
+    let end = try end_of_text(s, from)
+    out.values[me] = plain_text(slice(s, from + 1, end - 1))
+    return end
+  if c == 123 or c == 91
+    return try add_inside(out, s, from, me, deep)
+  let i = from
+  while i < length(s) and s[i] > 32 and s[i] != 44 and s[i] != 93 and s[i] != 125
+    i += 1
+  if i == from
+    fail f"a value is missing at {from}"
+  out.kinds[me] = 48
+  out.values[me] = slice(s, from, i)
+  if c != 45 and (c < 48 or c > 57) and not contains(["true", "false", "null"], out.values[me]) or not is_written_number(out.values[me], c)
+    fail f"{slice(s, from, min(i, from + 40))} is no value, at {from}"
+  return i
+
+# Words such as true pass too, because they have been looked at already.
+fn is_written_number(what: text, first: int) -> bool
+  if first > 57
+    return true
+  let value = number(what) else 0.0 / 0.0
+  return value == value
+
+fn add_inside(out: Json, s: text, from: int, me: int, deep: int) -> int or mistake
+  let i = after_space(s, from + 1)
+  # What closes it: ] or }.
+  let close = s[from] + 2
+  let last = -1
+  while i < length(s) and s[i] != close
+    if last >= 0
+      if s[i] != 44
+        fail f"a comma is missing at {i}"
+      i = after_space(s, i + 1)
+    let name = ""
+    if close == 125
+      if i >= length(s) or s[i] != 34
+        fail f"a name is missing at {i}"
+      let end = try end_of_text(s, i)
+      name = plain_text(slice(s, i + 1, end - 1))
+      i = after_space(s, end)
+      if i >= length(s) or s[i] != 58
+        fail f"a colon is missing at {i}"
+      i = after_space(s, i + 1)
+    let now = length(out.kinds)
+    i = after_space(s, try add_value(out, s, i, name, deep + 1))
+    if last < 0
+      out.firsts[me] = now
+    else
+      out.nexts[last] = now
+    last = now
+  if i >= length(s)
+    fail f"the end is missing of what begins at {from}"
+  return i + 1
+
+fn end_of_text(s: text, from: int) -> int or mistake
+  let i = from + 1
+  while i < length(s) and s[i] != 34
+    if s[i] == 92
+      i += 1
+    i += 1
+  if i >= length(s)
+    fail f"the end is missing of the text at {from}"
+  return i + 1
+
+fn plain_text(s: text) -> text
+  if not contains(s, "\\")
+    return s
+  let out = ""
+  let i = 0
+  while i < length(s)
+    if s[i] != 92 or i + 1 == length(s)
+      out += slice(s, i, i + 1)
+      i += 1
+      continue
+    let c = s[i + 1]
+    i += 2
+    if c == 117
+      let n = hex_at(s, i)
+      i += 4
+      if n >= 55296 and n < 56320 and i + 5 < length(s) and s[i] == 92 and s[i + 1] == 117
+        # A sign such as an emoji is written as two halves.
+        let low = hex_at(s, i + 2)
+        if low >= 56320 and low < 57344
+          n = 65536 + (n - 55296) * 1024 + low - 56320
+          i += 6
+      if n >= 55296 and n < 57344 or n == 0
+        n = 65533
+      if n < 32
+        out += from_bytes([n])
+      else
+        out += letter(n)
+    else if c == 110
+      out += "\n"
+    else if c == 116
+      out += "\t"
+    else if c == 114
+      out += "\r"
+    else if c == 98 or c == 102
+      out += from_bytes([pick_int(c == 98, 8, 12)])
+    else
+      out += slice(s, i - 1, i)
+  return out
+
+fn hex_at(s: text, at: int) -> int
+  let n = 0
+  for k in at..min(at + 4, length(s))
+    n = n * 16 + max(find("0123456789abcdef", lower(slice(s, k, k + 1))), 0)
+  return n
+
+# The value with this name in an object, or -1. In -1 there is nothing, so a chain of these needs only one check.
+fn inside_of(j: Json, at: int, name: text) -> int
+  if at < 0
+    return -1
+  let i = j.firsts[at]
+  while i >= 0
+    if j.names[i] == name
+      return i
+    i = j.nexts[i]
+  return -1
+
+# All values in a list.
+fn all_in(j: Json, at: int) -> [int]
+  let out: [int] = []
+  if at < 0
+    return out
+  let i = j.firsts[at]
+  while i >= 0
+    push(out, i)
+    i = j.nexts[i]
+  return out
+
+fn text_of(j: Json, at: int) -> text
+  if at < 0
+    return ""
+  return j.values[at]
+
+fn int_of(j: Json, at: int, otherwise: int) -> int
+  if at < 0
+    return otherwise
+  return int(j.values[at]) else otherwise
+
+fn number_of(j: Json, at: int, otherwise: number) -> number
+  if at < 0
+    return otherwise
+  return number(j.values[at]) else otherwise
+
+fn number_list(j: Json, at: int, otherwise: [number]) -> [number]
+  let out: [number] = []
+  for i in all_in(j, at)
+    push(out, number_of(j, i, 0.0))
+  if length(out) < length(otherwise)
+    return copy(otherwise)
+  return out
+
+fn do_json_kind(j: Json, at: int) -> text
+  if at < 0 or at >= length(j.kinds)
+    return ""
+  let kind = j.kinds[at]
+  if kind == 123
+    return "object"
+  if kind == 91
+    return "list"
+  if kind == 34
+    return "text"
+  if kind == 48
+    if j.values[at] == "null"
+      return "null"
+    if j.values[at] == "true" or j.values[at] == "false"
+      return "bool"
+  return "number"
+
+# What JSON writes for a text, with its quotes.
+fn do_json_quoted(what: text) -> text
+  let out = "\""
+  let from = 0
+  for i in 0..length(what)
+    let c = what[i]
+    if c >= 32 and c != 34 and c != 92
+      continue
+    out += slice(what, from, i)
+    from = i + 1
+    if c == 10
+      out += "\\n"
+    else if c == 13
+      out += "\\r"
+    else if c == 9
+      out += "\\t"
+    else if c < 32
+      out += "\\u00" + slice("0123456789abcdef", c // 16, c // 16 + 1) + slice("0123456789abcdef", c % 16, c % 16 + 1)
+    else
+      out += "\\" + slice(what, i, i + 1)
+  return out + slice(what, from, length(what)) + "\""
+
+fn indent(deep: int) -> text
+  let out = ""
+  for i in 0..deep
+    out += "  "
+  return out
+
+fn write_json(j: Json, at: int, deep: int, out: [text])
+  let kind = j.kinds[at]
+  if kind == 34
+    push(out, do_json_quoted(j.values[at]))
+    return
+  if kind == 48
+    push(out, copy(j.values[at]))
+    return
+  push(out, slice("{[", pick_int(kind == 91, 1, 0), pick_int(kind == 91, 2, 1)))
+  let i = j.firsts[at]
+  while i >= 0
+    push(out, "\n" + indent(deep + 1))
+    if kind == 123
+      push(out, do_json_quoted(j.names[i]) + ": ")
+    write_json(j, i, deep + 1, out)
+    i = j.nexts[i]
+    if i >= 0
+      push(out, ",")
+  if j.firsts[at] >= 0
+    push(out, "\n" + indent(deep))
+  push(out, slice("}]", pick_int(kind == 91, 1, 0), pick_int(kind == 91, 2, 1)))

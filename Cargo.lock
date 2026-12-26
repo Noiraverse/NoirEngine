@@ -1474,6 +1474,7 @@ dependencies = [
 name = "noir_cli"
 version = "0.0.1"
 dependencies = [
+ "flate2",
  "gilrs",
  "noir_audio",
  "noir_core",

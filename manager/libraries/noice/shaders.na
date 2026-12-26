@@ -1,0 +1,265 @@
+# Windows with shaders: loading shaders and shapes, drawing them, and models.
+use act
+use gltf
+use gpu
+use noice
+use obj
+use png
+use poses
+use scenes
+use vulkan
+use direct
+use shapes
+use tools
+use turned
+use widgets
+use window
+use windows
+
+fn do_open_shader_window(title: text, w: int, h: int, flags: int) -> Window
+  let out = open_scenes(title, w, h, flags)
+  out.first_w = w
+  out.first_h = h
+  out.input = Input(x=-1.0, y=-1.0)
+  return out
+
+fn do_load_shader(window: Window, source: text) -> Shader
+  # A text for C ends at a 0.
+  if contains(source, from_bytes([0]))
+    return Shader(mistakes="This file isn't a text.")
+  if not has_scenes(window)
+    return Shader(mistakes="This window can't draw shaders. A window of `noice.open_shader_window` can.")
+  if not is_there(window)
+    return Shader(mistakes="The graphics card was reset.")
+  let before = embed("shader.hlsl")
+  let for_corners = replace(before, "VALUES)", "b0, space1)") + source
+  let dots = compiled(window, replace(before, "VALUES)", "b0, space3)") + source, "ps", "ps_5_1")
+  if dots.mistakes != ""
+    return Shader(mistakes=readable(dots.mistakes))
+  let solid = true
+  let corners = compiled(window, for_corners, "vs", "vs_5_1")
+  # The compiler's number for a function that isn't there.
+  if contains(corners.mistakes, "X3501")
+    solid = false
+    corners = compiled(window, for_corners, "noice_window", "vs_5_1")
+  if corners.mistakes != ""
+    let_go(dots)
+    return Shader(mistakes=readable(corners.mistakes))
+  let out = Shader(solid=solid)
+  out.pipeline = put_together(window, corners, dots, solid, false)
+  if out.pipeline == 0
+    out.mistakes = scene_of(window).why
+  return out
+
+fn do_load_mesh(window: Window, corners: [number]) -> Mesh
+  needs_card(window, "load_mesh")
+  let size = length(corners) * 4
+  if size == 0 or not is_there(window)
+    return Mesh()
+  let what = bytes(size)
+  for i in 0..length(corners)
+    put_number(what, i * 4, corners[i])
+  let made = room_for(window, size)
+  if worked(window, made != 0 and put_in_buffer(vulkan_of(window), made, what))
+    return Mesh(buffer=made, count=length(corners) // 8)
+  return Mesh()
+
+fn do_move_copies(window: Window, copies: Copies, spots: [Spot])
+  copies.count = 0
+  let size = length(spots) * 24
+  if size == 0 or not is_there(window)
+    return
+  if length(spots) > copies.most
+    free_copies(window, copies)
+    copies.buffer = room_for(window, size)
+    if not worked(window, copies.buffer != 0)
+      return
+    copies.most = length(spots)
+  let what = bytes(size)
+  for i in 0..length(spots)
+    let at = i * 24
+    put_number(what, at, spots[i].x)
+    put_number(what, at + 4, spots[i].y)
+    put_number(what, at + 8, spots[i].z)
+    put_number(what, at + 12, spots[i].size)
+    put_number(what, at + 16, spots[i].turn * one_degree)
+    put_int32(what, at + 20, spots[i].color)
+  if new_on_card(window, copies.buffer, what)
+    copies.count = length(spots)
+
+fn picture_on_shaders(window: Window, image: Image, file: text, form: int) -> Picture or mistake
+  needs_card(window, "load_shader_picture")
+  # The largest that every card takes.
+  if image.w > 16384 or image.h > 16384
+    fail "the picture " + file + " is larger than 16384 dots"
+  return Picture(texture=image_on_card(window, image, form))
+
+fn do_turn_view(ui: Ui, view: View, x_there: number, top: number, w: number, h: number)
+  let me = place(ui, x_there, top, w, h)
+  let left = start_left(ui, x_there, w)
+  if ui.click and ui.over == me
+    ui.held = me
+    view.x = ui.mouse_x
+    view.y = ui.mouse_y
+  if ui.held == me
+    view.turn -= (ui.mouse_x - view.x) * 0.5
+    view.tilt += (ui.mouse_y - view.y) * 0.5
+    ui.pointer = Pointer.move
+  if ui.over == me
+    ui.turns = true
+    let much = pick(ui.wheel > 0.0, 0.9, 1.0 / 0.9)
+    for i in 0..int(min(abs(ui.wheel) + 0.5, 20.0))
+      view.away *= much
+    view.away /= ui.pinch
+    ui.zooms = true
+  if ui.focus == me
+    if ui.left != ui.right
+      view.turn += pick(ui.left, 10.0, -10.0)
+    if ui.step != 0
+      view.tilt -= number(ui.step) * 10.0
+      ui.step = 0
+  view.tilt = clamp(view.tilt, -89.0, 89.0)
+  view.away = clamp(view.away, 0.2, 60.0)
+  view.x = ui.mouse_x
+  view.y = ui.mouse_y
+  view.down = ui.held == me
+  view.time = number(clock()) / 1000000.0
+  if ui.focus == me
+    # On the inside, because it often fills the window.
+    box(ui, left, top, w, 1.0, ui.quiet)
+    box(ui, left, top + h - 1.0, w, 1.0, ui.quiet)
+    box(ui, left, top, 1.0, h, ui.quiet)
+    box(ui, left + w - 1.0, top, 1.0, h, ui.quiet)
+  end_left(ui)
+
+fn do_start_shaders(window: Window, view: View)
+  needs_card(window, "start_shaders")
+  if window.pass != 0
+    return
+  if is_there(window)
+    start_scene(window, view)
+
+fn draw_with(window: Window, shader: Shader, mesh: Mesh, places: int, count: int, pictures: [Picture])
+  draw_waiting(window)
+  scene_draw(window, shader, mesh, pick_int(places == 0, scene_of(window).no_copies, places), count, pictures)
+
+fn do_start_part(window: Window, view: View, left: number, top: number, w: number, h: number)
+  if window.pass == 0
+    return
+  let all = area_of(window)
+  let across = all[2] / number(window.w)
+  let down = all[3] / number(window.h)
+  # What doesn't fit into the window is left out.
+  let x = clamp(round(all[0] + left * across), 0.0, number(window.picture_w - 1))
+  let y = clamp(round(all[1] + top * down), 0.0, number(window.picture_h - 1))
+  let right = clamp(round(all[0] + (left + w) * across), x + 1.0, number(window.picture_w))
+  let bottom = clamp(round(all[1] + (top + h) * down), y + 1.0, number(window.picture_h))
+  window.known = values_in(window, view, [x, y, right - x, bottom - y])
+  see_from(window, view)
+  only_in(window, [x, y, right - x, bottom - y])
+  window.parted = true
+
+fn do_finish_shaders(window: Window)
+  # A canvas has no place where the program doesn't draw.
+  if window.pass == 0 or length(window.before) > 0
+    return
+  if window.parted
+    window.parted = false
+    only_in(window, [0.0, 0.0, number(window.picture_w), number(window.picture_h)])
+  draw_waiting(window)
+  # Boxes stay in the place of the program by themselves.
+
+fn do_look(window: Window)
+  if has_scenes(window)
+    # What was drawn waits for `show`, and can be read any time.
+    draw_waiting(window)
+    window.pass = 0
+
+fn do_cube() -> [number]
+  let out: [number] = []
+  for side in 0..6
+    let axis = side // 2
+    let way = number(side % 2 * 2 - 1)
+    for k in [0, 1, 2, 2, 1, 3]
+      let across = number(k % 2 * 2 - 1)
+      let up = number(k // 2 * 2 - 1)
+      # Pictures stand upright on the four sides around.
+      let at = [way, up, -across * way]
+      if axis == 1
+        at = [across, way, up * way]
+      else if axis == 2
+        at = [across * way, up, way]
+      let normal = [0.0, 0.0, 0.0]
+      normal[axis] = way
+      corner_of(out, at, normal, (across + 1.0) / 2.0, (1.0 - up) / 2.0)
+  return out
+
+fn do_ball() -> [number]
+  let out: [number] = []
+  for row in 0..32
+    for column in 0..64
+      for k in [0, 1, 2, 2, 1, 3]
+        let u = number(column + k % 2) / 64.0
+        let v = number(row + k // 2) / 32.0
+        let around = u * -6.2831855
+        let down = v * 3.1415927
+        let at = [sin(down) * cos(around), cos(down), sin(down) * sin(around)]
+        corner_of(out, at, at, u, v)
+  return out
+
+fn do_ring() -> [number]
+  let out: [number] = []
+  for column in 0..64
+    for row in 0..32
+      for k in [0, 1, 2, 2, 1, 3]
+        let u = number(column + k % 2) / 64.0
+        let v = number(row + k // 2) / 32.0
+        let around = u * -6.2831855
+        let over = v * -6.2831855
+        let normal = [cos(over) * cos(around), sin(over), cos(over) * sin(around)]
+        let at = [cos(around) + normal[0] * 0.4, normal[1] * 0.4, sin(around) + normal[2] * 0.4]
+        corner_of(out, at, normal, u, v)
+  return out
+
+fn corner_of(out: [number], at: [number], normal: [number], u: number, v: number)
+  for n in at
+    push(out, n)
+  for n in normal
+    push(out, n)
+  push(out, u)
+  push(out, v)
+
+fn model_from(file: text, up: int) -> [ModelPart] or mistake
+  if ends_with(lower(file), ".obj")
+    return try obj_with_colors(file, up)
+  if ends_with(lower(file), ".gltf") or ends_with(lower(file), ".glb")
+    return try read_gltf(file, up)
+  fail "a model needs to be an .obj, .gltf or .glb file"
+
+fn do_fit_model(parts: [ModelPart])
+  let least = [0.0, 0.0, 0.0]
+  let most = [0.0, 0.0, 0.0]
+  let first = true
+  for part in parts
+    for i in 0..length(part.corners) // 8
+      for k in 0..3
+        let n = part.corners[i * 8 + k]
+        if first or n < least[k]
+          least[k] = n
+        if first or n > most[k]
+          most[k] = n
+      first = false
+  let longest = max(most[0] - least[0], max(most[1] - least[1], most[2] - least[2]))
+  if longest <= 0.0
+    return
+  for part in parts
+    for i in 0..length(part.corners) // 8
+      for k in 0..3
+        part.corners[i * 8 + k] = (part.corners[i * 8 + k] - (least[k] + most[k]) / 2.0) * 2.0 / longest
+
+# Where the camera and the light are, for models.
+fn see_from(window: Window, view: View)
+  window.eye = eye_of(view)
+  let turn = view.light_turn * one_degree
+  let tilt = view.light_tilt * one_degree
+  window.light = [cos(tilt) * sin(turn), sin(tilt), cos(tilt) * cos(turn), view.light]

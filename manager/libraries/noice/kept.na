@@ -1,0 +1,335 @@
+# Parts of a window that stay as they are. When nothing about such a part changed since the last frame, what it draws and its places
+# come from there, and the program doesn't build it again.
+#
+# A part that is kept by mistake shows something old, and one that is built for nothing only takes a little time. So `is_calm_frame`,
+# `is_same_part` and `can_stay` say no to everything they don't know, and each frame with a click or a key builds all parts.
+use font
+use pages
+use layout
+use letters
+use noice
+use packs
+use places
+use shapes
+use who
+
+# The widgets that look the same wherever the mouse is on them. Lists, tables, menus and text boxes aren't here, because they also
+# go by the place of the mouse, by the time or by keys from before.
+fn looks_the_same(kind: int) -> bool
+  return kind == a_button or kind == a_check or kind == a_link or kind == an_item or kind == a_fold or kind == a_slider or kind == a_dropdown
+
+# These only look the same while the mouse isn't on them.
+fn can_be_kept(kind: int) -> bool
+  return looks_the_same(kind) or kind == a_choice or kind == a_number
+
+const fact_picture = 14
+
+# Whether the person does nothing but move the mouse, and nothing is open, held or on its way.
+fn is_calm_frame(ui: Ui) -> bool
+  if not ui.font or not ui.packs and (ui.whole_rounds or ui.moves or ui.marks) or ui.tells or ui.notes or ui.settles or ui.unsettled or ui.awake or not ui.calm
+    return false
+  if ui.click or ui.right_click or ui.middle_click or ui.down or ui.right_down or ui.middle_down or ui.finger or ui.escape or ui.alt or ui.next != 0
+    return false
+  if ui.wheel != 0.0 or ui.wheel_x != 0.0 or ui.composing != "" or ui.had_press or ui.press_now >= 0 or ui.asks_keys
+    return false
+  if ui.open >= 0 or ui.held >= 0 or ui.pressing >= 0 or ui.let_go >= 0 or ui.modal >= 0 or ui.dialog >= 0 or ui.bar >= 0 or ui.covered
+    return false
+  # What a call right before the next widget said about it.
+  if ui.high_for == ui.count or ui.found_for >= 0 or ui.eye_for == ui.count or ui.wrong == ui.count or ui.stepping != 0.0 or ui.spans != 1 or ui.stays or ui.opens >= 0.0
+    return false
+  return length(ui.boards) == 0 and length(ui.corners) == 0 and length(ui.strips) == 0
+
+# What a widget goes by besides the person, as numbers that can be compared.
+fn whole_facts(ui: Ui) -> [int]
+  let font = font_of(ui)
+  let picture = 0
+  let renewed = 0
+  if font.smooth
+    picture = font.smooth.texture
+    renewed = font.smooth.renewed * 2 + pick_int(font.smooth.full, 1, 0)
+  return [ui.count, ui.room, ui.w, ui.h, ui.scope, ui.lefts, length(ui.levels), ui.in_lists, ui.areas, length(ui.offs), length(ui.clip), length(ui.around), ui.glyph_turns, font.made, picture, renewed, pick_int(ui.themed, 1, 0), ui.back, ui.panel, ui.raised, ui.edge, ui.rim, ui.quiet, ui.front, ui.main, ui.on_main, pick_int(ui.secret, 1, 0), ui.number_id, pick_int(ui.packs, 1, 0)]
+
+const fact_gap = 1
+const fact_x = 2
+
+fn facts_beside(ui: Ui) -> [number]
+  let out = [ui.scale, ui.gap, ui.x, ui.mirror, ui.mirrored, font_of(ui).size]
+  let clip = length(ui.clip) - 4
+  if clip >= 0
+    push(out, ui.clip[clip], ui.clip[clip + 1], ui.clip[clip + 2], ui.clip[clip + 3])
+  let around = length(ui.around) - 2
+  if around >= 0
+    push(out, ui.around[around], ui.around[around + 1])
+  if length(ui.levels) == 0
+    push(out, ui.y)
+  else
+    let level = ui.levels[length(ui.levels) - 1]
+    push(out, level.left, level.top, level.w, level.h, level.line_h, level.each_h)
+    push(out, pick(level.given, 1.0, 0.0), pick(level.counted, 1.0, 0.0), pick(level.was_wide, 1.0, 0.0))
+  return out
+
+# Where the mouse, the keys and the like are, counted from the first widget of the part: -1 is outside of it.
+fn seat_of(which: int, first: int, count: int) -> int
+  if which >= first and which < first + count
+    return which - first
+  return -1
+
+const seat_focus = 1
+
+fn seats(ui: Ui, first: int, count: int) -> [int]
+  return [seat_of(ui.over, first, count), seat_of(ui.focus, first, count), seat_of(ui.typing, first, count), pick_int(ui.idle, 1, 0)]
+
+fn is_same_part(ui: Ui, part: Still) -> bool
+  let count = part.count
+  let now = seats(ui, part.first, count)
+  if now != part.seats or now[2] >= 0
+    return false
+  if now[0] >= 0 and ui.moved and not looks_the_same(part.kinds[now[0]] % 32)
+    return false
+  if part.whole_facts != whole_facts(ui) or part.facts != facts_beside(ui)
+    return false
+  # The widgets of the last frame that come now have to be these, and none of them may have been taken for another one.
+  if ui.next_known != part.first or part.first + count > length(ui.last_keys)
+    return false
+  for i in part.first..part.first + count
+    if ui.last_keys[i] != part.keys[i - part.first] or ui.last_ids[i] != part.ids[i - part.first]
+      return false
+    if ui.guesses > 0
+      if ui.guessed[i] >= 0
+        return false
+  # Pixel letters and round shapes have pictures that the `Ui` forgets when no frame needs them.
+  return part.picture >= 0 or contains(ui.sheets, -part.picture)
+
+fn do_start_still(ui: Ui, part: Still, what: text) -> bool
+  part.laid = length(ui.levels) > 0
+  if part.laid
+    open_part(ui, false, [])
+  part.building = true
+  let same = part.what == what
+  let calm = is_calm_frame(ui)
+  if same and calm and part.good and part.frame == ui.frame - 1 and is_same_part(ui, part)
+    show_again(ui, part)
+    return false
+  part.good = false
+  # What changes in every frame isn't worth noting. And what somebody works with just now looks different later.
+  part.noting = calm and (same or part.steady)
+  part.steady = same
+  part.first = ui.count
+  if not same
+    part.what = copy(what)
+  if not part.noting
+    return true
+  part.whole_facts = whole_facts(ui)
+  part.facts = facts_beside(ui)
+  # The number of widgets is that of the last frame, and `can_stay` asks whether it still is.
+  part.seats = seats(ui, ui.count, part.count)
+  part.room = ui.room
+  part.from = ui.packed_end
+  part.first_text = length(ui.texts)
+  part.colors = length(ui.colors)
+  part.first_run = length(ui.runs)
+  part.before = others(ui)
+  # Whether something in the part moves by itself. `end_still` puts this back.
+  part.soon = ui.soon
+  ui.soon = 0
+  return true
+
+# What nothing in a part may change, because `show_again` doesn't do it again.
+fn others(ui: Ui) -> [int]
+  return [ui.contexts, ui.areas, length(ui.tab_rows), ui.lively, pick_int(ui.shown, 1, 0), ui.dialog, ui.tip, ui.since, ui.open, ui.held, ui.pressing, ui.typing, ui.number_id, length(ui.top_colors), length(ui.corners), length(ui.strips), ui.wholes, length(ui.wished), length(ui.notices), ui.spans, ui.scope, length(ui.clip), length(ui.around), length(ui.offs), length(ui.levels), ui.in_lists, ui.guesses, length(ui.full), ui.lefts, ui.glyph_turns, length(ui.copied), length(ui.lists), length(ui.missing)]
+
+fn do_end_still(ui: Ui, part: Still)
+  if not part.building
+    stop("noice.end_still has no noice.start_still before it")
+  part.building = false
+  if part.noting
+    part.noting = false
+    part.good = can_stay(ui, part)
+    if part.good
+      note_part(ui, part)
+    if part.soon > 0 and (ui.soon == 0 or part.soon < ui.soon)
+      ui.soon = part.soon
+  part.frame = ui.frame
+  part.count = ui.count - part.first
+  if part.laid
+    close_level(ui, false, "end_still")
+
+# Whether showing the same again does all that building did.
+fn can_stay(ui: Ui, part: Still) -> bool
+  # A frame that isn't settled comes again with other places.
+  if ui.unsettled or part.whole_facts[length(part.whole_facts) - 1] != pick_int(ui.packs, 1, 0) or ui.soon != 0 or ui.next_known != ui.count or ui.count - part.first != part.count
+    return false
+  let now = seats(ui, part.first, part.count)
+  part.sleeps = seat_of(ui.sleeper, part.first, part.count)
+  if part.sleeps >= 0
+    # It had the focus, and gave it back until somebody uses the keys.
+    now[seat_focus] = part.sleeps
+  if part.seats != now or part.before != others(ui) or part.facts[fact_gap] != ui.gap or part.facts[fact_x] != ui.x
+    return false
+  if ui.pointer != Pointer.arrow and now[0] >= 0
+    return false
+  for i in part.first..ui.count
+    if not can_be_kept(ui.kinds[i] % 32)
+      return false
+  if part.laid and length(ui.levels[length(ui.levels) - 1].late) > 0
+    return false
+  part.picture = 0
+  if not ui.packs
+    return is_listed(ui, part) and (part.picture <= 0 or part.picture == part.whole_facts[fact_picture])
+  if length(ui.runs) != part.first_run
+    return false
+  let more = length(ui.colors) - part.colors
+  if ui.packed_end == part.from
+    return more == 0
+  # All of it has to be in one entry of the records, and with the picture that has the letters.
+  if ui.packing != length(ui.colors) or more > 1 or more == 1 and ui.pack_starts[length(ui.pack_starts) - 1] * 32 != part.from
+    return false
+  part.picture = ui.packed_picture
+  return part.picture <= 0 or part.picture == part.whole_facts[fact_picture]
+
+# The same without the card, where everything is in lists: only boxes and letters, and all letters from one picture. It notes them too.
+fn is_listed(ui: Ui, part: Still) -> bool
+  part.boxes = []
+  part.paints = []
+  part.inks = []
+  let run = part.first_run // 8
+  if part.colors > 0
+    # Letters can belong to the last entry before the part, when they look the same.
+    let i = part.colors - 1
+    let end = int(ui.boxes[i * 4]) + int(ui.boxes[i * 4 + 1])
+    if ui.colors[i] == lettered and end > run and not is_listed_run(ui, part, i, run, end)
+      return false
+  for i in part.colors..length(ui.colors)
+    if ui.colors[i] < drawn
+      push(part.boxes, ui.boxes[i * 4], ui.boxes[i * 4 + 1], ui.boxes[i * 4 + 2], ui.boxes[i * 4 + 3])
+      push(part.paints, ui.colors[i])
+      continue
+    if ui.colors[i] != lettered
+      return false
+    let from = int(ui.boxes[i * 4])
+    if not is_listed_run(ui, part, i, from, from + int(ui.boxes[i * 4 + 1]))
+      return false
+  part.runs = slice(ui.runs, part.first_run, length(ui.runs))
+  return true
+
+fn is_listed_run(ui: Ui, part: Still, i: int, from: int, end: int) -> bool
+  let picture = ui.pictures[int(ui.boxes[i * 4 + 2])]
+  if part.picture != 0 and part.picture != picture
+    return false
+  part.picture = picture
+  push(part.boxes, number(from - part.first_run // 8), number(end - from), 0.0, 0.0)
+  push(part.paints, lettered)
+  # Which entry that is, and its color.
+  push(part.inks, length(part.paints) - 1, ui.inks[int(ui.boxes[i * 4 + 3])])
+  return true
+
+fn list_again(ui: Ui, part: Still)
+  let run = length(ui.runs) // 8
+  push_all(ui.runs, part.runs)
+  let first = 0
+  if length(part.inks) > 0
+    if part.inks[0] == 0
+      # The first letters go together with those before, if they look the same. So they are noted as if they were new.
+      let rest = slice(ui.runs, (run + int(part.boxes[1])) * 8, length(ui.runs))
+      while length(ui.runs) > (run + int(part.boxes[1])) * 8
+        pop(ui.runs)
+      note_letters(ui, run * 8, part.picture, part.inks[1])
+      push_all(ui.runs, rest)
+      first = 1
+  let start = length(ui.colors) - first
+  if first == 0
+    push_all(ui.boxes, part.boxes)
+    push_all(ui.colors, part.paints)
+  else
+    push_all(ui.boxes, slice(part.boxes, 4, length(part.boxes)))
+    push_all(ui.colors, slice(part.paints, 1, length(part.paints)))
+  if length(part.inks) <= first * 2
+    return
+  let which = find(ui.pictures, part.picture)
+  if which < 0
+    push(ui.pictures, part.picture)
+    which = length(ui.pictures) - 1
+  for k in first..length(part.inks) // 2
+    let at = (start + part.inks[k * 2]) * 4
+    let color = part.inks[k * 2 + 1]
+    if length(ui.inks) == 0 or ui.inks[length(ui.inks) - 1] != color
+      push(ui.inks, color)
+    ui.boxes[at] += number(run)
+    ui.boxes[at + 2] = number(which)
+    ui.boxes[at + 3] = number(length(ui.inks) - 1)
+
+fn note_part(ui: Ui, part: Still)
+  part.letters = false
+  if ui.packs
+    part.records = slice(ui.packed, part.from, ui.packed_end)
+    part.letters = ui.packed_end > part.from and ui.boxes[ui.packing * 4 - 3] == 1.0
+  part.places = slice(ui.places, part.first * 4, ui.count * 4)
+  part.spots = slice(ui.spots, part.first * 3, ui.count * 3)
+  part.keys = slice(ui.keys, part.first, ui.count)
+  part.softs = slice(ui.softs, part.first, ui.count)
+  part.kinds = slice(ui.kinds, part.first, ui.count)
+  part.ids = slice(ui.ids, part.first, ui.count)
+  part.texts = []
+  part.soft_texts = []
+  if ui.in_lists > 0
+    part.texts = slice(ui.texts, part.first_text, length(ui.texts))
+    part.soft_texts = slice(ui.soft_texts, part.first_text, length(ui.soft_texts))
+  part.rooms = ui.room - part.room
+  part.y = ui.y
+  part.placed = copy(ui.placed)
+  part.boxed = copy(ui.boxed)
+  part.boxed_first = ui.boxed_first - part.first
+  part.boxed_group = ui.boxed_group
+  if part.laid
+    let level = ui.levels[length(ui.levels) - 1]
+    part.at = level.at
+    part.cross = level.cross
+    part.flat = level.flat
+    part.wide = level.wide
+    part.widgets = level.count
+
+fn show_again(ui: Ui, part: Still)
+  if part.picture < 0
+    ui.sheets[-part.picture].frame = ui.frame
+  let size = length(part.records)
+  if not ui.packs
+    list_again(ui, part)
+  else if size > 0
+    let at = room_for_records(ui, size // 32, part.picture)
+    put_bytes(ui.packed, at, part.records)
+    ui.packed_end = at + size
+    if part.letters
+      ui.boxes[ui.packing * 4 - 3] = 1.0
+  push_all(ui.places, part.places)
+  push_all(ui.spots, part.spots)
+  push_all(ui.keys, part.keys)
+  push_all(ui.softs, part.softs)
+  push_all(ui.kinds, part.kinds)
+  push_all(ui.ids, part.ids)
+  if ui.in_lists > 0 and length(ui.texts) < most_things
+    push_all(ui.texts, part.texts)
+    push_all(ui.soft_texts, part.soft_texts)
+  for i in part.first..part.first + part.count
+    ui.last_keys[i] = -1
+  ui.next_known += part.count
+  ui.count += part.count
+  ui.room += part.rooms
+  if part.sleeps >= 0
+    ui.sleeper = part.first + part.sleeps
+    ui.focus = -1
+  ui.y = part.y
+  ui.placed = copy(part.placed)
+  ui.boxed = copy(part.boxed)
+  ui.boxed_first = part.first + part.boxed_first
+  ui.boxed_group = part.boxed_group
+  ui.boxed_colors = length(ui.colors)
+  ui.boxed_runs = length(ui.runs) // 8
+  if part.laid
+    # `close_level` doesn't measure this one, because its rooms already have what the last frame found out.
+    let level = ui.levels[length(ui.levels) - 1]
+    level.still = true
+    level.at = part.at
+    level.cross = part.cross
+    level.flat = part.flat
+    level.wide = part.wide
+    level.count = part.widgets

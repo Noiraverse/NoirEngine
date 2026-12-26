@@ -1,0 +1,466 @@
+# Triangles for what isn't a box: lines, circles, round corners, pictures and smooth letters. They wait in `ui.corners`,
+# with 8 numbers for each corner: x, y, red, green, blue, alpha, and the place on a picture from 0 to 1. The card gets them in
+# this order. Between the boxes of a `Ui`, a color of `drawn` stands for some of them. The first of its four numbers is
+# where they start, the second how many corners there are, and the third which of `ui.pictures` is on them, or -1.
+use strips
+use board
+use noice
+use packs
+use paper
+use tools
+use turned
+use window
+use windows
+
+# Everything turns in degrees, and `cos` and `sin` take another measure.
+const one_degree = 0.01745329251994330
+
+const drawn = 1099511627776
+
+# A color from here on is a whole picture in the place of a box. What comes on top says which of `ui.pictures` it is.
+const pictured = 2199023255552
+
+# A color as numbers from 0 to 1, with its alpha.
+fn ink(color: int) -> [number]
+  return [shade(color, 65536), shade(color, 256), shade(color, 1), alpha_of(color)]
+
+# The fourth byte says how much of a color is missing, so that those of `rgb` are solid.
+fn alpha_of(color: int) -> number
+  return 1.0 - number(color // 16777216 % 256) / 255.0
+
+# How much of the window's size one of its dots is.
+fn one_dot(ui: Ui) -> number
+  if ui.scale > 0.0
+    return 1.0 / ui.scale
+  return 1.0
+
+# The ink with this much of its alpha.
+fn add_corner(ui: Ui, x: number, y: number, ink: [number], much: number, u: number, v: number)
+  push(ui.corners, x)
+  push(ui.corners, y)
+  push(ui.corners, ink[0])
+  push(ui.corners, ink[1])
+  push(ui.corners, ink[2])
+  push(ui.corners, ink[3] * much)
+  push(ui.corners, u)
+  push(ui.corners, v)
+
+# Notes what was added to `ui.corners` since it had `from` numbers. `picture` is the one on it, or 0.
+fn end_shape(ui: Ui, from: int, picture: int)
+  if length(ui.clip) > 0
+    cut_shape(ui, from)
+  note_shape(ui, from, picture)
+
+# The same for one that needs no cutting.
+fn note_shape(ui: Ui, from: int, picture: int)
+  let count = (length(ui.corners) - from) // 8
+  if count == 0
+    return
+  if length(ui.boards) > 0
+    corners_off_boards(ui, from)
+  if ui.mirror > 0.0
+    for i in from // 8..length(ui.corners) // 8
+      ui.corners[i * 8] = ui.mirror - ui.corners[i * 8]
+  if picture == 0
+    if are_triangles_packed(ui, from)
+      return
+  let which = -1
+  if picture != 0
+    which = find(ui.pictures, picture)
+    if which < 0
+      push(ui.pictures, picture)
+      which = length(ui.pictures) - 1
+  # Together with those before, if they use the same picture.
+  let last = length(ui.colors) - 1
+  if last >= 0 and ui.colors[last] == drawn and int(ui.boxes[last * 4 + 2]) == which
+    if int(ui.boxes[last * 4]) + int(ui.boxes[last * 4 + 1]) == from // 8
+      ui.boxes[last * 4 + 1] += number(count)
+      return
+  push(ui.boxes, number(from // 8))
+  push(ui.boxes, number(count))
+  push(ui.boxes, number(which))
+  push(ui.boxes, 0.0)
+  push(ui.colors, drawn)
+
+const out_of_sight = 0
+const partly_there = 1
+const all_there = 2
+
+# How much of these points can be seen in the last clip, with this much around them.
+fn sight_of(ui: Ui, points: [number], more: number) -> int
+  let at = length(ui.clip) - 4
+  if at < 0 or length(points) < 2
+    return all_there
+  let left = points[0]
+  let top = points[1]
+  let right = left
+  let bottom = top
+  for i in 1..length(points) // 2
+    left = min(left, points[i * 2])
+    right = max(right, points[i * 2])
+    top = min(top, points[i * 2 + 1])
+    bottom = max(bottom, points[i * 2 + 1])
+  left -= more
+  top -= more
+  right += more
+  bottom += more
+  if right < ui.clip[at] or left > ui.clip[at + 2] or bottom < ui.clip[at + 1] or top > ui.clip[at + 3]
+    return out_of_sight
+  if left >= ui.clip[at] and right <= ui.clip[at + 2] and top >= ui.clip[at + 1] and bottom <= ui.clip[at + 3]
+    return all_there
+  return partly_there
+
+# Cuts off what is outside of the last clip.
+fn cut_shape(ui: Ui, from: int)
+  let at = length(ui.clip) - 4
+  let all_in = true
+  for i in from // 8..length(ui.corners) // 8
+    let x = ui.corners[i * 8]
+    let y = ui.corners[i * 8 + 1]
+    if x < ui.clip[at] or x > ui.clip[at + 2] or y < ui.clip[at + 1] or y > ui.clip[at + 3]
+      all_in = false
+      break
+  if all_in
+    return
+  let all = slice(ui.corners, from, length(ui.corners))
+  while length(ui.corners) > from
+    pop(ui.corners)
+  for i in 0..length(all) // 24
+    let left = slice(all, i * 24, i * 24 + 24)
+    for side in 0..4
+      left = cut_side(left, side, ui.clip[at + side])
+    for k in 1..length(left) // 8 - 1
+      for which in [0, k, k + 1]
+        for n in 0..8
+          push(ui.corners, left[which * 8 + n])
+
+# What is left of a shape after cutting at its left, top, right or bottom.
+fn cut_side(corners: [number], side: int, limit: number) -> [number]
+  let out: [number] = []
+  let count = length(corners) // 8
+  for i in 0..count
+    let j = (i + 1) % count
+    let a = corners[i * 8 + side % 2] - limit
+    let b = corners[j * 8 + side % 2] - limit
+    if side >= 2
+      a = -a
+      b = -b
+    if a >= 0.0
+      for n in 0..8
+        push(out, corners[i * 8 + n])
+    if a >= 0.0 and b < 0.0 or a < 0.0 and b >= 0.0
+      let way = a / (a - b)
+      for n in 0..8
+        push(out, lerp(corners[i * 8 + n], corners[j * 8 + n], way))
+  return out
+
+# Nearer than this, two points are the same. A whole turn doesn't end exactly where it began, and the short line between
+# both would look any way.
+const same_point = 0.001
+
+# The points without those that are the same as the one before.
+fn different(points: [number], closed: bool) -> [number]
+  let out: [number] = []
+  for i in 0..length(points) // 2
+    let last = length(out)
+    if last == 0 or abs(out[last - 2] - points[i * 2]) > same_point or abs(out[last - 1] - points[i * 2 + 1]) > same_point
+      push(out, points[i * 2])
+      push(out, points[i * 2 + 1])
+  while closed and length(out) > 2 and abs(out[0] - out[length(out) - 2]) <= same_point and abs(out[1] - out[length(out) - 1]) <= same_point
+    pop(out)
+    pop(out)
+  return out
+
+# For each point, the way out of the line that starts there.
+fn sides_of(points: [number]) -> [number]
+  let count = length(points) // 2
+  let sides: [number] = []
+  for i in 0..count
+    let j = (i + 1) % count
+    let x = points[j * 2] - points[i * 2]
+    let y = points[j * 2 + 1] - points[i * 2 + 1]
+    let long = max(hypot(x, y), 0.000001)
+    push(sides, y / long)
+    push(sides, -x / long)
+  return sides
+
+# For each point, how far to go to get 1 away from both lines that meet there. Sharp corners are cut at 3.
+# Points with a sharp corner get into `twice`, because there the way out is another one for each of the two lines. So a line
+# keeps its thickness where it turns back.
+fn ways_out(points: [number], closed: bool, twice: [int]) -> [number]
+  let sides = sides_of(points)
+  let count = length(points) // 2
+  let out: [number] = []
+  for i in 0..count
+    let before = (i + count - 1) % count
+    let after = i
+    if not closed and i == 0
+      before = 0
+    if not closed and i == count - 1
+      after = before
+    let x = (sides[before * 2] + sides[after * 2]) / 2.0
+    let y = (sides[before * 2 + 1] + sides[after * 2 + 1]) / 2.0
+    let square = x * x + y * y
+    if square < 0.33
+      push(twice, i)
+    let more = min(1.0 / max(square, 0.000001), 3.0)
+    push(out, x * more)
+    push(out, y * more)
+  return out
+
+# Puts each of these points in twice, once for each of the lines that meet there. The strip between the two closes the corner.
+fn split_sharp(points: [number], ways: [number], twice: [int])
+  let sides = sides_of(points)
+  let count = length(points) // 2
+  let from = copy(points)
+  let out = copy(ways)
+  empty(points)
+  empty(ways)
+  let next = 0
+  for i in 0..count
+    push(points, from[i * 2])
+    push(points, from[i * 2 + 1])
+    if next < length(twice) and twice[next] == i
+      next += 1
+      let before = (i + count - 1) % count
+      push(ways, sides[before * 2])
+      push(ways, sides[before * 2 + 1])
+      push(points, from[i * 2])
+      push(points, from[i * 2 + 1])
+      push(ways, sides[i * 2])
+      push(ways, sides[i * 2 + 1])
+    else
+      push(ways, out[i * 2])
+      push(ways, out[i * 2 + 1])
+
+# Two triangles between the points `i` and `j`, from `a` to `b` along `ways`. The alpha at `a` and `b` is their last number.
+fn add_strip(ui: Ui, points: [number], ways: [number], i: int, j: int, ink: [number], a: number, a_much: number, b: number, b_much: number)
+  for k in [0, 1, 2, 2, 1, 3]
+    let at = i
+    if k % 2 == 1
+      at = j
+    let far = a
+    let much = a_much
+    if k >= 2
+      far = b
+      much = b_much
+    add_corner(ui, points[at * 2] + ways[at * 2] * far, points[at * 2 + 1] + ways[at * 2 + 1] * far, ink, much, 0.0, 0.0)
+
+# A filled shape without dents. Its edge fades out over one dot.
+fn fill(ui: Ui, given: [number], color: int)
+  if ui.marks
+    mark_shape(ui, filled_mark, given, true, 0.0, color)
+    return
+  let sight = sight_of(ui, given, one_dot(ui) * 2.0)
+  if sight == out_of_sight
+    return
+  let points = different(given, true)
+  let count = length(points) // 2
+  if count < 3
+    return
+  let area = 0.0
+  for i in 0..count
+    let j = (i + 1) % count
+    area += points[i * 2] * points[j * 2 + 1] - points[j * 2] * points[i * 2 + 1]
+  let half = one_dot(ui) / 2.0
+  if area < 0.0
+    half = -half
+  let ways = ways_out(points, true, [])
+  let paint = ink(color)
+  let from = length(ui.corners)
+  for i in 1..count - 1
+    for k in [0, i, i + 1]
+      add_corner(ui, points[k * 2] - ways[k * 2] * half, points[k * 2 + 1] - ways[k * 2 + 1] * half, paint, 1.0, 0.0, 0.0)
+  for i in 0..count
+    add_strip(ui, points, ways, i, (i + 1) % count, paint, -half, 1.0, half, 0.0)
+  if sight == partly_there
+    cut_shape(ui, from)
+  note_shape(ui, from, 0)
+
+# A chart can have many more points than there are dots from left to right. Of those that follow each other above the same dot,
+# the first and the last one, the highest and the lowest look like all of them. Points like the one before are left out too.
+fn thinned(points: [number], dot: number) -> [number]
+  let out: [number] = []
+  let count = length(points) // 2
+  let last_x = 0.0
+  let last_y = 0.0
+  let i = 0
+  while i < count
+    let x = points[i * 2]
+    let y = points[i * 2 + 1]
+    let from = floor(x / dot) * dot
+    let to = from + dot
+    let low = i
+    let high = i
+    let lowest = y
+    let highest = y
+    let end = i + 1
+    while end < count
+      x = points[end * 2]
+      if x < from or x >= to
+        break
+      y = points[end * 2 + 1]
+      if y < lowest
+        low = end
+        lowest = y
+      if y > highest
+        high = end
+        highest = y
+      end += 1
+    let before = -1
+    for part in 0..4
+      let k = i
+      if part == 1
+        k = min(low, high)
+      else if part == 2
+        k = max(low, high)
+      else if part == 3
+        k = end - 1
+      if k == before
+        continue
+      before = k
+      x = points[k * 2]
+      y = points[k * 2 + 1]
+      if length(out) == 0 or abs(x - last_x) > same_point or abs(y - last_y) > same_point
+        push(out, x)
+        push(out, y)
+        last_x = x
+        last_y = y
+    i = end
+  return out
+
+# A line through all points.
+fn stroke(ui: Ui, given: [number], closed: bool, thick: number, color: int)
+  if ui.marks
+    mark_shape(ui, line_mark, given, closed, thick, color)
+    return
+  if length(given) == 4 and is_line_drawn(ui, given[0], given[1], given[2], given[3], thick, color)
+    return
+  # Sharp corners reach 3 times as far.
+  let sight = sight_of(ui, given, (thick + one_dot(ui) * 2.0) * 1.5)
+  if sight == out_of_sight
+    return
+  let points: [number] = []
+  if closed or length(given) < 800
+    points = different(given, closed)
+  else
+    points = thinned(given, one_dot(ui))
+  let count = length(points) // 2
+  if count < 2
+    return
+  if sight == all_there and are_lines_packed(ui, points, closed, thick, color)
+    return
+  let twice: [int] = []
+  let ways = ways_out(points, closed, twice)
+  if length(twice) > 0
+    split_sharp(points, ways, twice)
+    count = length(points) // 2
+  if sight == all_there and are_strips_drawn(ui, points, ways, closed, thick, color)
+    return
+  let paint = ink(color)
+  let dot = one_dot(ui)
+  # What is thinner than a dot gets paler instead.
+  if thick < dot
+    paint[3] *= max(thick, 0.0) / dot
+  let inner = (max(thick, dot) - dot) / 2.0
+  let outer = inner + dot
+  let from = length(ui.corners)
+  let lines = count
+  if not closed
+    lines -= 1
+  for i in 0..lines
+    let j = (i + 1) % count
+    add_strip(ui, points, ways, i, j, paint, -outer, 0.0, -inner, 1.0)
+    if inner > 0.0
+      add_strip(ui, points, ways, i, j, paint, -inner, 1.0, inner, 1.0)
+    add_strip(ui, points, ways, i, j, paint, inner, 1.0, outer, 0.0)
+  if sight == partly_there
+    cut_shape(ui, from)
+  note_shape(ui, from, 0)
+
+# Points on a circle, from one angle to another. 0 is at the right, and a quarter turn is at the bottom.
+fn add_arc(ui: Ui, points: [number], x: number, y: number, radius: number, from: number, to: number)
+  let dots = max(radius, 0.0) / one_dot(ui)
+  let round_it = clamp(sqrt(dots) * 6.0 + 8.0, 12.0, 160.0)
+  # What is this small looks the same with fewer.
+  if dots < 0.4
+    round_it = 4.0
+  else if dots < 1.3
+    round_it = 8.0
+  let steps = max(1, int(round_it * abs(to - from) / 6.2831855 + 0.999))
+  for i in 0..steps + 1
+    let angle = lerp(from, to, number(i) / number(steps))
+    push(points, x + cos(angle) * radius)
+    push(points, y + sin(angle) * radius)
+
+fn round_points(ui: Ui, left: number, top: number, w: number, h: number, radius: number) -> [number]
+  let r = clamp(radius, 0.0, min(w, h) / 2.0)
+  let out: [number] = []
+  if r <= 0.0
+    return [left, top, left + w, top, left + w, top + h, left, top + h]
+  let quarter = 1.5707964
+  add_arc(ui, out, left + r, top + r, r, quarter * 2.0, quarter * 3.0)
+  add_arc(ui, out, left + w - r, top + r, r, quarter * 3.0, quarter * 4.0)
+  add_arc(ui, out, left + w - r, top + h - r, r, 0.0, quarter)
+  add_arc(ui, out, left + r, top + h - r, r, quarter, quarter * 2.0)
+  return out
+
+fn do_bend(ui: Ui, points: [number], thick: number, color: int)
+  if length(points) != 8
+    stop("noice.bend needs 4 points, which are 8 numbers")
+  # So many parts that none is further than a tenth of a dot from the bend.
+  let far = max(hypot(points[0] - 2.0 * points[2] + points[4], points[1] - 2.0 * points[3] + points[5]), hypot(points[2] - 2.0 * points[4] + points[6], points[3] - 2.0 * points[5] + points[7]))
+  let steps = int(clamp(sqrt(far / one_dot(ui) * 7.5) + 1.0, 1.0, 64.0))
+  let out: [number] = []
+  for i in 0..steps + 1
+    let t = number(i) / number(steps)
+    let s = 1.0 - t
+    for k in 0..2
+      push(out, s * s * s * points[k] + 3.0 * s * s * t * points[k + 2] + 3.0 * s * t * t * points[k + 4] + t * t * t * points[k + 6])
+  stroke(ui, out, false, thick, color)
+
+fn do_start_clip(ui: Ui, left: number, top: number, w: number, h: number)
+  let right = left + w
+  let bottom = top + h
+  let from_x = left
+  let from_y = top
+  let at = length(ui.clip) - 4
+  if at >= 0
+    from_x = max(left, ui.clip[at])
+    from_y = max(top, ui.clip[at + 1])
+    right = min(right, ui.clip[at + 2])
+    bottom = min(bottom, ui.clip[at + 3])
+  push(ui.clip, from_x)
+  push(ui.clip, from_y)
+  push(ui.clip, right)
+  push(ui.clip, bottom)
+
+# The part of a box that isn't cut off.
+fn cut_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
+  let at = length(ui.clip) - 4
+  let from_x = max(left, ui.clip[at])
+  let from_y = max(top, ui.clip[at + 1])
+  let wide = min(left + w, ui.clip[at + 2]) - from_x
+  let high = min(top + h, ui.clip[at + 3]) - from_y
+  if wide <= 0.0 or high <= 0.0
+    return
+  if ui.packs
+    pack_box(ui, seen_left(ui, from_x, wide), from_y, wide, high, color)
+    return
+  push(ui.boxes, seen_left(ui, from_x, wide))
+  push(ui.boxes, from_y)
+  push(ui.boxes, wide)
+  push(ui.boxes, high)
+  push(ui.colors, color)
+
+fn swap_top(ui: Ui)
+  ui.packing = -1
+  let boxes = take ui.boxes
+  ui.boxes = take ui.top_boxes
+  ui.top_boxes = boxes
+  let colors = take ui.colors
+  ui.colors = take ui.top_colors
+  ui.top_colors = colors
+  let clip = take ui.clip
+  ui.clip = take ui.under_clip
+  ui.under_clip = clip

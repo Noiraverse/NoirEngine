@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.335
+
+- `noir projects` no longer uses SDL. Its window comes from [Noice](https://github.com/Noiraverse/Noice) 0.1.0, which opens it through Win32 and draws it with the processor or Vulkan. So nothing is downloaded for it, and there is no `SDL3.dll` beside it. The list of games stays as it was.
+- `noir projects` only works on Windows for now, because Noice has no windows on Linux and Macs yet. It never got far there: on Linux, only its tests without a window had run.
+- On an i7-14700K, that window shows in 17 ms instead of 115, and takes 22 MB of memory of its own instead of 69. The first `noir projects` after an update takes longer, because it builds the program: 7 seconds instead of 0.1.
+- Rules are built with Noira 0.3.0 instead of 0.2.22. Recordings play as before. Games run as fast as before: a whole frame of `chase` takes 0.54 ms and one of `horde` 0.49, both within 1% of 0.0.334, in a 1920 x 1080 window with the processor's own Intel UHD 770.
+
 ## v0.0.334
 
 - The test that prints the slowest frames can measure a window's way of drawing by itself, with `NOIR_AHEAD=1`, or only drawing without preparing anything, with `NOIR_AHEAD=0`. It also says which frame was the slowest. The 35 ms that were left when 100 numbers change were the first frame reading the font file, which windows read before.

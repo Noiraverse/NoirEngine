@@ -1,0 +1,301 @@
+# Makes data smaller, as .zip and .png files and most of a PDF have it: RFC 1950 and RFC 1951. What was there before is named by
+# its distance, and what is there often gets short codes.
+use files
+use noice
+use tools
+
+# The bits that are written, the lowest first.
+record Packer out:bytes at=0 hold=0 held=0
+
+# How far back something can be, and how long it can be.
+const pack_window = 32768
+const longest_match = 258
+
+# So many letters and matches share their codes.
+const pack_block = 60000
+
+# How many places with the same start are looked at.
+const pack_tries = 24
+
+# From here on, an entry is a match: its length times 65536, and its distance.
+const a_match = 65536
+
+# The order in which the lengths of the codes for lengths are written, with A for 0.
+const length_order = "QRSAIHJGKFLEMDNCOBP"
+
+fn packed(data: text) -> text
+  let n = length(data)
+  let p = Packer(out=bytes(n * 2 + n // 32 + 4096))
+  put_bits(p, 120, 8)
+  put_bits(p, 156, 8)
+  let first = filled(32768, -1)
+  let before = filled(pack_window, -1)
+  let found: [int] = []
+  let i = 0
+  while true
+    found = []
+    while i < n and length(found) < pack_block
+      let long = 0
+      let far = 0
+      if i + 3 <= n
+        let key = bit_and(data[i] * 1024 + data[i + 1] * 33 + data[i + 2] * 5381, 32767)
+        let at = first[key]
+        let most = min(longest_match, n - i)
+        let left = pack_tries
+        while at >= 0 and i - at <= pack_window and left > 0
+          if data[at + long] == data[i + long] and data[at] == data[i]
+            let k = 0
+            while k < most and data[at + k] == data[i + k]
+              k += 1
+            if k > long
+              long = k
+              far = i - at
+              if k == most or k >= 128
+                break
+          let next = before[at % pack_window]
+          if next >= at
+            break
+          at = next
+          left -= 1
+        before[i % pack_window] = first[key]
+        first[key] = i
+      if long < 3 or long == 3 and far > 8192
+        push(found, data[i])
+        i += 1
+        continue
+      push(found, long * a_match + far)
+      let end = i + long
+      i += 1
+      # The start of a long one is enough to find it again.
+      while i < end
+        if i + 3 <= n and (end - i < 32 or long < 64)
+          let key = bit_and(data[i] * 1024 + data[i + 1] * 33 + data[i + 2] * 5381, 32767)
+          before[i % pack_window] = first[key]
+          first[key] = i
+        i += 1
+    put_block(p, found, i >= n)
+    if i >= n
+      break
+  if p.held > 0
+    put_bits(p, 0, 8 - p.held)
+  # The sum that says whether all of it is right.
+  let a = 1
+  let b = 0
+  for k in 0..n
+    a += data[k]
+    b += a
+    if k % 3000 == 2999
+      a = a % 65521
+      b = b % 65521
+  a = a % 65521
+  b = b % 65521
+  for each in [b // 256, b % 256, a // 256, a % 256]
+    put_bits(p, each, 8)
+  return text_in_bytes(p.out, p.at)
+
+fn put_bits(p: Packer, value: int, count: int)
+  p.hold += shift_left(value, p.held)
+  p.held += count
+  while p.held >= 8
+    put_byte(p.out, p.at, bit_and(p.hold, 255))
+    p.at += 1
+    p.hold = shift_right(p.hold, 8)
+    p.held -= 8
+
+fn highest_bit(n: int) -> int
+  let out = 0
+  let left = n
+  while left > 1
+    left = left // 2
+    out += 1
+  return out
+
+# Which code a length has, from 257 on. The rest of the number follows it.
+fn length_code(long: int) -> int
+  let l = long - 3
+  if l == 255
+    return 285
+  if l < 8
+    return 257 + l
+  let high = highest_bit(l)
+  return 257 + (high - 1) * 4 + bit_and(shift_right(l, high - 2), 3)
+
+fn length_rest(long: int) -> int
+  let l = long - 3
+  if l == 255 or l < 8
+    return 0
+  return highest_bit(l) - 2
+
+fn far_code(far: int) -> int
+  let d = far - 1
+  if d < 4
+    return d
+  let high = highest_bit(d)
+  return high * 2 + bit_and(shift_right(d, high - 1), 1)
+
+fn far_rest(far: int) -> int
+  if far <= 4
+    return 0
+  return highest_bit(far - 1) - 1
+
+# One block with codes of its own.
+fn put_block(p: Packer, found: [int], last: bool)
+  let counts = filled(286, 0)
+  let fars = filled(30, 0)
+  counts[256] = 1
+  let codes: [int] = []
+  let rests: [int] = []
+  for long in 0..longest_match + 1
+    push(codes, length_code(max(long, 3)))
+    push(rests, length_rest(max(long, 3)))
+  for each in found
+    if each < a_match
+      counts[each] += 1
+    else
+      counts[codes[each // a_match]] += 1
+      fars[far_code(each % a_match)] += 1
+  let sizes = code_sizes(counts, 15)
+  let far_sizes = code_sizes(fars, 15)
+  let count = 286
+  while count > 257 and sizes[count - 1] == 0
+    count -= 1
+  let far_count = 30
+  while far_count > 1 and far_sizes[far_count - 1] == 0
+    far_count -= 1
+  # The sizes of all codes, with many of the same in a row as one.
+  let all = slice(sizes, 0, count)
+  for i in 0..far_count
+    push(all, far_sizes[i])
+  let short: [int] = []
+  let i = 0
+  while i < length(all)
+    let run = 1
+    while i + run < length(all) and all[i + run] == all[i]
+      run += 1
+    i += run
+    let size = all[i - 1]
+    if size != 0
+      push(short, size)
+      run -= 1
+    while run > 0
+      if size == 0 and run >= 11
+        let much = min(run, 138)
+        push(short, 18 + (much - 11) * 32)
+        run -= much
+      else if size == 0 and run >= 3
+        push(short, 17 + (run - 3) * 32)
+        run = 0
+      else if run >= 3
+        let much = min(run, 6)
+        push(short, 16 + (much - 3) * 32)
+        run -= much
+      else
+        push(short, size)
+        run -= 1
+  let short_counts = filled(19, 0)
+  for each in short
+    short_counts[each % 32] += 1
+  let short_sizes = code_sizes(short_counts, 7)
+  let shorts = 19
+  while shorts > 4 and short_sizes[length_order[shorts - 1] - 65] == 0
+    shorts -= 1
+  put_bits(p, pick_int(last, 1, 0), 1)
+  put_bits(p, 2, 2)
+  put_bits(p, count - 257, 5)
+  put_bits(p, far_count - 1, 5)
+  put_bits(p, shorts - 4, 4)
+  for k in 0..shorts
+    put_bits(p, short_sizes[length_order[k] - 65], 3)
+  let short_codes = codes_for(short_sizes)
+  for each in short
+    let which = each % 32
+    put_bits(p, short_codes[which], short_sizes[which])
+    if which == 16
+      put_bits(p, each // 32, 2)
+    else if which == 17
+      put_bits(p, each // 32, 3)
+    else if which == 18
+      put_bits(p, each // 32, 7)
+  let long_codes = codes_for(sizes)
+  let far_codes = codes_for(far_sizes)
+  for each in found
+    if each < a_match
+      put_bits(p, long_codes[each], sizes[each])
+      continue
+    let long = each // a_match
+    let far = each % a_match
+    put_bits(p, long_codes[codes[long]], sizes[codes[long]])
+    let rest = rests[long]
+    if rest > 0
+      put_bits(p, bit_and(long - 3, shift_left(1, rest) - 1), rest)
+    let code = far_code(far)
+    put_bits(p, far_codes[code], far_sizes[code])
+    rest = far_rest(far)
+    if rest > 0
+      put_bits(p, bit_and(far - 1, shift_left(1, rest) - 1), rest)
+  put_bits(p, long_codes[256], sizes[256])
+
+# How many bits each code gets, after Huffman: the two rarest are put together again and again. At least two get one, because a
+# single code is something that not every reader takes.
+fn code_sizes(counts: [int], most: int) -> [int]
+  let count = length(counts)
+  let much = copy(counts)
+  let used = 0
+  for each in much
+    if each > 0
+      used += 1
+  for i in 0..2
+    if used < 2 and much[i] == 0
+      much[i] = 1
+      used += 1
+  while true
+    let weight = copy(much)
+    let above = filled(count, -1)
+    let left = used
+    while left > 1
+      let a = -1
+      let b = -1
+      for i, w in weight
+        if w <= 0
+          continue
+        if a < 0 or w < weight[a]
+          b = a
+          a = i
+        else if b < 0 or w < weight[b]
+          b = i
+      above[a] = length(weight)
+      above[b] = length(weight)
+      push(weight, weight[a] + weight[b])
+      push(above, -1)
+      weight[a] = 0
+      weight[b] = 0
+      left -= 1
+    let deep = filled(length(weight), 0)
+    let lowest = 0
+    let i = length(weight) - 2
+    while i >= 0
+      if above[i] >= 0
+        deep[i] = deep[above[i]] + 1
+        lowest = max(lowest, deep[i])
+      i -= 1
+    if lowest <= most
+      return slice(deep, 0, count)
+    # Closer to each other, until none is too long.
+    for k, each in much
+      if each > 0
+        much[k] = each // 2 + 1
+
+# The codes themselves, with the bits turned around, because they are written from the other end.
+fn codes_for(sizes: [int]) -> [int]
+  let out = filled(length(sizes), 0)
+  let code = 0
+  for size in 1..16
+    for i, each in sizes
+      if each == size
+        let left = code
+        for bit in 0..size
+          out[i] = out[i] * 2 + left % 2
+          left = left // 2
+        code += 1
+    code *= 2
+  return out

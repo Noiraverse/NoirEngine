@@ -1,0 +1,717 @@
+# Moving things into another order, with the mouse or with Alt and the arrows: rows, tabs, and cards from one list to another.
+# The program says after each thing that it can be moved, and `moved` tells where the person put it.
+use fingers
+use noice
+use tools
+use letters
+use shapes
+use turned
+use who
+use widgets
+use windows
+
+# What the person moved. `from` was its place in the list `from_list`, and `to` is where it goes in `to_list`, after it was taken
+# out. `from` is -1 when nothing was moved.
+record Move from_list=0 from=-1 to_list=0 to=-1
+
+# What there is to know from one frame to the next.
+#   spots, last      eight numbers for each thing that can be moved, of this frame and of the one before: the place of its name in
+#                    `names`, its list, its place there or -1 for the list itself, its left, top, width and height, and 1 when
+#                    those of its list lie next to each other, 2 for a row that can only go into something else, or 3 for a
+#                    folder in a tree, which takes things and has the number of the entry as its place
+#   ids, last_ids    for each of those a number made from its name or its text, which goes with it to another place, or 0
+#   totals           how many rows a table has, by the place of its name, because only those that can be seen are in `spots`
+#   asked, early     for each name, whether `moved` came before any of its things in this frame, and whether it always does
+#   name, list, i    what the mouse holds, or "". `x` and `y` are where it was pressed, and `on` says whether it moved since
+#   id, count        its number in `ids`, or 0 when others look the same, and how many are in its list
+#   to_list, to      where it would go now, or -1 for nowhere. It is counted with the thing itself still in there
+#   ended            what was moved, with its `ended_id` and `ended_count`, until `moved` tells it. `told` has the name of the one that was told, for a table
+#   edge             the top of the list at whose edge the mouse is, since `edge_count` frames
+#   grab_x, w        where the mouse holds the thing, from its left and top, and how large it is
+#   ghost            its boxes as they were when it was last seen whole, from its left and top. For letters, which of
+#                    `ghost_runs` are the first, how many there are, and their picture and color. They follow the mouse, also when
+#                    the list with the thing scrolls on
+record Moves
+  names:[text]
+  spots:[number]
+  last:[number]
+  ids:[int]
+  last_ids:[int]
+  totals:{int: int}
+  asked:{int: bool}
+  early:{int: bool}
+  name=""
+  list=0
+  i=-1
+  id=0
+  count=-1
+  x=0.0
+  y=0.0
+  on=false
+  to_list=-1
+  to=-1
+  ended:Move
+  ended_name=""
+  ended_at=0
+  ended_id=0
+  ended_count=-1
+  told:Move
+  told_name=""
+  edge=-1.0
+  edge_frame=0
+  edge_count=0
+  grab_x=0.0
+  grab_y=0.0
+  w=0.0
+  h=0.0
+  ghost:[number]
+  ghost_colors:[int]
+  ghost_runs:[number]
+  # Whether it's a row of a table that goes into something else, and its texts, which follow the mouse then.
+  leaves=false
+  says=""
+
+# How far outside of a list something still falls into it.
+const near_list = 40.0
+
+# The keys stay where they are while the mouse takes something along.
+fn is_dragging(ui: Ui) -> bool
+  if not ui.moves
+    return false
+  return moves_of(ui).name != ""
+
+fn moves_of(ui: Ui) -> Moves
+  while true
+    if ui.moves
+      return ui.moves
+    stop("nothing can be moved")
+
+fn name_place(all: Moves, name: text) -> int
+  let out = find(all.names, name)
+  if out < 0
+    push(all.names, copy(name))
+    out = length(all.names) - 1
+  return out
+
+# After the last widget or group.
+fn can_move(ui: Ui, name: text, list: int, i: int)
+  let first = ui.boxed_first
+  let at = copy(ui.boxed)
+  if length(at) != 4
+    stop("noice.movable comes after a widget, or after the end of a group")
+  let id = ui.scope
+  if id == 0 and first < ui.count
+    id = ui.keys[first]
+  move_spot(ui, name, list, i, at, false, ui.boxed_colors, ui.boxed_runs, id, 0.0)
+  let step = ui.step
+  if not ui.alt or ui.ctrl or ui.shift or ui.focus < first or ui.focus >= ui.count
+    return
+  let all = moves_of(ui)
+  let across = goes_across(all, name_place(all, name), list)
+  let side = 0
+  if ui.left != ui.right
+    side = pick_int(ui.right, 1, -1)
+  if across
+    step = side
+    side = 0
+  if step == 0 and side == 0
+    return
+  ui.step = 0
+  ui.left = false
+  ui.right = false
+  if step != 0
+    move_by_key(all, name, list, i, list, i + step, items_in(all, name, list))
+    return
+  # To the list beside this one.
+  let lists: [int] = []
+  let which = number(name_place(all, name))
+  for k in 0..length(all.last) // 8
+    if all.last[k * 8] == which and not contains(lists, int(all.last[k * 8 + 1]))
+      push(lists, int(all.last[k * 8 + 1]))
+  let there = find(lists, list) + side
+  if there >= 0 and there < length(lists)
+    let count = items_in(all, name, lists[there])
+    move_by_key(all, name, list, i, lists[there], min(i, count), count + 1)
+
+# The same for tabs and tables.
+fn move_with_keys(ui: Ui, name: text, i: int, step: int, count: int)
+  move_by_key(moves_of(ui), name, 0, i, 0, i + step, count)
+
+# How many rows or tabs there are, also those that nobody sees.
+fn count_moves(ui: Ui, name: text, count: int)
+  let all = moves_of(ui)
+  all.totals[name_place(all, name)] = count
+
+fn move_by_key(all: Moves, name: text, list: int, i: int, to_list: int, to: int, count: int)
+  if to >= 0 and to < count
+    end_move(all, name, Move(from_list=list, from=i, to_list=to_list, to=to))
+    # It may be told in the next frame only.
+    let which = name_place(all, name)
+    let at = spot_at(all.last, which, list, i)
+    all.ended_id = 0
+    if at >= 0
+      all.ended_id = lasting(all.last, all.last_ids, at)
+    all.ended_count = count_movable(all, all.last, which, list)
+
+fn end_move(all: Moves, name: text, take move: Move)
+  all.ended = move
+  all.ended_name = copy(name)
+  all.ended_at = 0
+
+fn items_in(all: Moves, name: text, list: int) -> int
+  let which = number(name_place(all, name))
+  let out = 0
+  for k in 0..length(all.last) // 8
+    if all.last[k * 8] == which and int(all.last[k * 8 + 1]) == list
+      out = max(out, int(all.last[k * 8 + 2]) + 1)
+  return out
+
+# How many things a list has.
+fn count_movable(all: Moves, spots: [number], which: int, list: int) -> int
+  if list == 0 and contains(all.totals, which)
+    return all.totals[which]
+  let out = 0
+  for k in 0..length(spots) // 8
+    if int(spots[k * 8]) == which and int(spots[k * 8 + 1]) == list and spots[k * 8 + 2] >= 0.0
+      out += 1
+  return out
+
+fn has_spots(spots: [number], which: int) -> bool
+  for k in 0..length(spots) // 8
+    if int(spots[k * 8]) == which
+      return true
+  return false
+
+fn spot_at(spots: [number], which: int, list: int, i: int) -> int
+  for k in 0..length(spots) // 8
+    if int(spots[k * 8]) == which and int(spots[k * 8 + 1]) == list and int(spots[k * 8 + 2]) == i
+      return k
+  return -1
+
+# The number that goes with the thing at `at`, or 0 when another one looks the same.
+fn lasting(spots: [number], ids: [int], at: int) -> int
+  for k, each in ids
+    if k != at and each == ids[at] and spots[k * 8] == spots[at * 8] and spots[k * 8 + 2] >= 0.0
+      return 0
+  return ids[at]
+
+# Where a thing is now that was at place `i` in a list with `count` things, or -1 when it's gone. The program can have added,
+# removed and sorted some since then. Without an `id`, it's only sure when there are as many as before.
+fn spot_now(all: Moves, spots: [number], ids: [int], which: int, id: int, list: int, i: int, count: int) -> int
+  if id == 0
+    if count_movable(all, spots, which, list) != count
+      return -1
+    return spot_at(spots, which, list, i)
+  for k, each in ids
+    if each == id and int(spots[k * 8]) == which and spots[k * 8 + 2] >= 0.0
+      return k
+  return -1
+
+# Whether what the mouse holds is still there. It can be at another place by now.
+fn still_there(all: Moves) -> bool
+  let which = name_place(all, all.name)
+  let count = count_movable(all, all.last, which, all.list)
+  let at = 0
+  if all.count < 0
+    # The first frame after the click.
+    at = spot_at(all.last, which, all.list, all.i)
+    if at >= 0
+      all.id = lasting(all.last, all.last_ids, at)
+  else
+    at = spot_now(all, all.last, all.last_ids, which, all.id, all.list, all.i, all.count)
+  if at < 0
+    # A row of a table can also be out of sight.
+    return contains(all.totals, which) and count == all.count and spot_at(all.last, which, all.list, all.i) < 0
+  all.list = int(all.last[at * 8 + 1])
+  all.i = int(all.last[at * 8 + 2])
+  all.count = count_movable(all, all.last, which, all.list)
+  return true
+
+# Whether what is in the list lies next to each other.
+fn goes_across(all: Moves, which: int, list: int) -> bool
+  let first = -1
+  for k in 0..length(all.last) // 8
+    if int(all.last[k * 8]) != which or int(all.last[k * 8 + 1]) != list or all.last[k * 8 + 2] < 0.0
+      continue
+    if all.last[k * 8 + 7] > 0.0
+      return true
+    if first >= 0
+      return abs(all.last[k * 8 + 3] - all.last[first * 8 + 3]) > abs(all.last[k * 8 + 4] - all.last[first * 8 + 4])
+    first = k
+  return false
+
+# Notes something that can be moved, and takes hold of it when it's pressed. What it is made of begins with box `colors` and
+# letter `runs`.
+fn move_spot(ui: Ui, name: text, list: int, i: int, at: [number], across: bool, colors: int, runs: int, id: int, kind: number)
+  if not ui.moves
+    ui.moves = Moves()
+    ui.packs = false
+  let all = moves_of(ui)
+  let left = at[0]
+  let top = at[1]
+  let w = at[2]
+  let h = at[3]
+  let cut = length(ui.clip) - 4
+  if cut >= 0
+    let right = min(left + w, ui.clip[cut + 2])
+    let bottom = min(top + h, ui.clip[cut + 3])
+    left = max(left, ui.clip[cut])
+    top = max(top, ui.clip[cut + 1])
+    w = max(right - left, 0.0)
+    h = max(bottom - top, 0.0)
+  push(all.spots, number(name_place(all, name)))
+  push(all.spots, number(list))
+  push(all.spots, number(i))
+  push(all.spots, left)
+  push(all.spots, top)
+  push(all.spots, w)
+  push(all.spots, h)
+  push(all.spots, max(kind, pick(across, 1.0, 0.0)))
+  push(all.ids, id)
+  if i < 0 or kind == 3.0
+    return
+  let here = ui.mouse_x >= left and ui.mouse_x < left + w and ui.mouse_y >= top and ui.mouse_y < top + h
+  if here and (ui.wants == by_tap or ui.wants == by_drag) and (ui.over < 0 or ui.over == ui.count - 1 or is_only_shown(ui, ui.over))
+    ui.wants = by_hold
+  if here and ui.click and all.name == "" and not ui.covered and ui.count > ui.modal and (ui.over < 0 or ui.over == ui.count - 1 and not ui.boxed_group or is_only_shown(ui, ui.over))
+    all.name = copy(name)
+    all.list = list
+    all.i = i
+    all.count = -1
+    all.id = 0
+    all.x = ui.mouse_x
+    all.y = ui.mouse_y
+    all.grab_x = ui.mouse_x - at[0]
+    all.grab_y = ui.mouse_y - at[1]
+    all.w = 0.0
+    all.on = false
+    all.leaves = false
+    if ui.riches
+      # The mouse can't mark a text at the same time.
+      ui.riches.marking = false
+      ui.riches.first = -1
+  if all.name == "" or all.name != name or all.list != list or all.i != i
+    return
+  if all.w <= 0.0 or w >= at[2] and h >= at[3]
+    all.w = at[2]
+    all.h = at[3]
+    keep_ghost(ui, all, colors, runs, seen_left(ui, at[0], at[2]), at[1])
+  if all.on
+    # It's pale where it was.
+    box(ui, left, top, w, h, faded(ui.back, 0.4))
+
+# Whether pressing this widget does nothing that dragging would disturb.
+fn is_only_shown(ui: Ui, which: int) -> bool
+  if which >= length(ui.kinds)
+    return false
+  let kind = ui.kinds[which] % 32
+  return kind == a_place or kind == an_item or kind == a_chart
+
+fn keep_ghost(ui: Ui, all: Moves, colors: int, runs: int, x: number, y: number)
+  all.ghost = []
+  all.ghost_colors = []
+  all.ghost_runs = []
+  # Letters can have been added to those of the thing before it.
+  for n in max(colors - 1, 0)..length(ui.colors)
+    let color = ui.colors[n]
+    let a = ui.boxes[n * 4]
+    let b = ui.boxes[n * 4 + 1]
+    if color == lettered
+      let first = max(int(a), runs)
+      let end = int(a) + int(b)
+      if first >= end
+        continue
+      push(all.ghost, number(length(all.ghost_runs) // 8))
+      push(all.ghost, number(end - first))
+      push(all.ghost, 0.0)
+      push(all.ghost, 0.0)
+      push(all.ghost_colors, lettered)
+      push(all.ghost_colors, ui.pictures[int(ui.boxes[n * 4 + 2])])
+      push(all.ghost_colors, ui.inks[int(ui.boxes[n * 4 + 3])])
+      for k in first * 8..end * 8
+        let value = ui.runs[k]
+        if k % 8 == 0 or k % 8 == 2
+          value -= x
+        if k % 8 == 1 or k % 8 == 3
+          value -= y
+        push(all.ghost_runs, value)
+    else if n >= colors and color < drawn
+      push(all.ghost, a - x)
+      push(all.ghost, b - y)
+      push(all.ghost, ui.boxes[n * 4 + 2])
+      push(all.ghost, ui.boxes[n * 4 + 3])
+      push(all.ghost_colors, color)
+      push(all.ghost_colors, 0)
+      push(all.ghost_colors, 0)
+
+fn show_ghost(ui: Ui, all: Moves)
+  let x = start_left(ui, floor(ui.mouse_x - all.grab_x), all.w)
+  let y = floor(ui.mouse_y - all.grab_y)
+  box(ui, x, y, all.w, all.h, faded(ui.back, 0.9))
+  for n in 0..length(all.ghost_colors) // 3
+    let color = all.ghost_colors[n * 3]
+    if color != lettered
+      box(ui, all.ghost[n * 4] + x, all.ghost[n * 4 + 1] + y, all.ghost[n * 4 + 2], all.ghost[n * 4 + 3], color)
+      continue
+    let from = length(ui.runs)
+    let first = int(all.ghost[n * 4])
+    let runs = all.ghost_runs
+    for k in first..first + int(all.ghost[n * 4 + 1])
+      add_letter(ui, runs[k * 8] + x, runs[k * 8 + 1] + y, runs[k * 8 + 2] + x, runs[k * 8 + 3] + y, runs[k * 8 + 4], runs[k * 8 + 5], runs[k * 8 + 6], runs[k * 8 + 7])
+    end_letters(ui, from, all.ghost_colors[n * 3 + 1], all.ghost_colors[n * 3 + 2])
+  end_left(ui)
+
+# From `begin`, with what was there in the last frame.
+fn begin_moves(ui: Ui)
+  if not ui.moves
+    return
+  let all = moves_of(ui)
+  let old = take all.last
+  all.last = take all.spots
+  all.spots = old
+  empty(all.spots)
+  all.last_ids = take all.ids
+  all.ids = []
+  for which, before in all.asked
+    if has_spots(all.last, which)
+      all.early[which] = before
+  all.asked = {}
+  if all.ended_name != ""
+    all.ended_at += 1
+    if all.ended_at > 2
+      # Nobody asked.
+      all.ended_name = ""
+  if all.name == ""
+    return
+  if not still_there(all)
+    all.name = ""
+    all.on = false
+    return
+  if ui.escape and all.on
+    ui.escape = false
+    all.name = ""
+    return
+  if abs(ui.mouse_x - all.x) + abs(ui.mouse_y - all.y) > 4.0
+    all.on = true
+    # Letting go drops it, and presses no button on it.
+    ui.pressing = -1
+    ui.let_go = -1
+  if all.on
+    find_target(ui, all)
+    ui.pointer = Pointer.move
+    if ui.down
+      # Nothing else hears of the mouse.
+      ui.over = -1
+  if ui.down
+    return
+  if all.on and all.to >= 0
+    let to = all.to
+    if all.to_list == all.list and to > all.i
+      to -= 1
+    if all.to_list != all.list or to != all.i
+      end_move(all, all.name, Move(from_list=all.list, from=all.i, to_list=all.to_list, to=to))
+      all.ended_id = all.id
+      all.ended_count = all.count
+  all.name = ""
+  all.on = false
+
+fn find_target(ui: Ui, all: Moves)
+  let which = name_place(all, all.name)
+  let x = ui.mouse_x
+  let y = ui.mouse_y
+  all.to = -1
+  # The list that the mouse is in, or the nearest one.
+  let best = near_list
+  if all.leaves
+    # It goes into what the mouse is on, and not beside it.
+    best = 0.0
+  let found = false
+  for k in 0..length(all.last) // 8
+    if int(all.last[k * 8]) != which or all.last[k * 8 + 5] <= 0.0 or all.last[k * 8 + 6] <= 0.0 or all.last[k * 8 + 7] == 2.0
+      continue
+    let left = all.last[k * 8 + 3]
+    let top = all.last[k * 8 + 4]
+    let far = max(max(left - x, x - left - all.last[k * 8 + 5]), 0.0) + max(max(top - y, y - top - all.last[k * 8 + 6]), 0.0)
+    if all.last[k * 8 + 7] == 3.0
+      if far > 0.0
+        continue
+      all.to_list = int(all.last[k * 8 + 1])
+      all.to = int(all.last[k * 8 + 2])
+      return
+    if far < best or far == 0.0 and not found
+      best = far
+      found = true
+      all.to_list = int(all.last[k * 8 + 1])
+  if not found
+    return
+  let across = goes_across(all, which, all.to_list)
+  all.to = 0
+  let first = true
+  for k in 0..length(all.last) // 8
+    if int(all.last[k * 8]) != which or int(all.last[k * 8 + 1]) != all.to_list or all.last[k * 8 + 2] < 0.0
+      continue
+    if all.last[k * 8 + 5] <= 0.0 or all.last[k * 8 + 6] <= 0.0
+      # It's scrolled away. What is after those can only be known from the others.
+      continue
+    let i = int(all.last[k * 8 + 2])
+    let after = y > all.last[k * 8 + 4] + all.last[k * 8 + 6] / 2.0
+    if across
+      after = x > all.last[k * 8 + 3] + all.last[k * 8 + 5] / 2.0
+    if after
+      all.to = i + 1
+    else if first
+      all.to = i
+    first = false
+
+# From `finish`: the thing at the mouse, and a line where it would go.
+fn show_moves(ui: Ui)
+  if not ui.moves
+    return
+  let all = moves_of(ui)
+  if all.name == "" or not all.on
+    return
+  # A list goes on when the mouse stays at its edge, so there have to be frames.
+  ui.soon = 16
+  start_top(ui)
+  if all.to >= 0
+    show_target(ui, all)
+  if not all.leaves
+    show_ghost(ui, all)
+  end_top(ui)
+
+fn show_target(ui: Ui, all: Moves)
+  let which = name_place(all, all.name)
+  let across = goes_across(all, which, all.to_list)
+  let before = -1
+  let after = -1
+  let around = -1
+  for k in 0..length(all.spots) // 8
+    if int(all.spots[k * 8]) != which or int(all.spots[k * 8 + 1]) != all.to_list or all.spots[k * 8 + 5] <= 0.0 or all.spots[k * 8 + 6] <= 0.0
+      continue
+    let i = int(all.spots[k * 8 + 2])
+    if all.spots[k * 8 + 7] == 3.0
+      if i == all.to
+        around = k
+      continue
+    if i < 0
+      around = k
+      continue
+    if i == all.to - 1
+      before = k
+    if i == all.to
+      after = k
+  if before < 0 and after < 0
+    if around >= 0
+      frame(ui, all.spots[around * 8 + 3], all.spots[around * 8 + 4], all.spots[around * 8 + 5], all.spots[around * 8 + 6], ui.main, -1)
+    return
+  let one = pick_int(after >= 0, after, before) * 8
+  let part = 4
+  if across
+    part = 3
+  let at = all.spots[one + part]
+  if after < 0
+    at += all.spots[one + part + 2]
+  else if before >= 0
+    # In the middle between the two.
+    at = (at + all.spots[before * 8 + part] + all.spots[before * 8 + part + 2]) / 2.0
+  at = floor(at) - 1.0
+  if across
+    box(ui, at, all.spots[one + 4], 2.0, all.spots[one + 6], ui.main)
+  else
+    box(ui, all.spots[one + 3], at, all.spots[one + 5], 2.0, ui.main)
+
+# How far a list goes on in this frame, because the mouse holds something at its upper or lower edge.
+fn scroll_for_move(ui: Ui, left: number, top: number, w: number, h: number) -> number
+  if not ui.moves
+    return 0.0
+  let all = moves_of(ui)
+  if all.name == "" or not all.on or ui.mouse_x < left or ui.mouse_x >= left + w
+    return 0.0
+  let upper = abs(ui.mouse_y - top - 6.0) < 18.0
+  if not upper and abs(ui.mouse_y - top - h + 6.0) >= 18.0
+    return 0.0
+  if all.edge != top or all.edge_frame < ui.frame - 1
+    all.edge = top
+    all.edge_count = 0
+  if all.edge_frame != ui.frame
+    all.edge_frame = ui.frame
+    all.edge_count += 1
+  if all.edge_count < 15
+    # It may only be on its way to another list.
+    return 0.0
+  return pick(upper, -8.0, 8.0)
+
+# The move with the places of this frame, because the program can have changed the lists since the person let go. No move when
+# the thing or its new list is gone.
+fn as_it_is_now(ui: Ui, all: Moves, name: text, ended: Move) -> Move
+  let move = copy(ended)
+  let which = name_place(all, name)
+  let spots = all.spots
+  let ids = all.ids
+  if get(all.early, which, false)
+    # The program asks before it says what there is.
+    spots = all.last
+    ids = all.last_ids
+  let at = spot_now(all, spots, ids, which, all.ended_id, move.from_list, move.from, all.ended_count)
+  if at < 0
+    if not contains(all.totals, which) or all.totals[which] != all.ended_count or spot_at(spots, which, 0, move.from) >= 0
+      return Move()
+  else
+    move.from_list = int(spots[at * 8 + 1])
+    move.from = int(spots[at * 8 + 2])
+  let found = false
+  for k in 0..length(spots) // 8
+    if int(spots[k * 8]) == which and int(spots[k * 8 + 1]) == move.to_list and spots[k * 8 + 7] == 3.0
+      # Into a folder of a tree. When that one is out of sight by now, nobody knows what the person sees there.
+      if int(spots[k * 8 + 2]) == move.to
+        return move
+      continue
+    found = found or int(spots[k * 8]) == which and int(spots[k * 8 + 1]) == move.to_list
+  let most = count_movable(all, spots, which, move.to_list)
+  if move.to_list == move.from_list
+    most -= 1
+  move.to = min(move.to, most)
+  if not found or move.to_list == move.from_list and move.to == move.from
+    return Move()
+  return move
+
+fn moved_now(ui: Ui, name: text) -> Move
+  if not ui.moves
+    return Move()
+  let all = moves_of(ui)
+  if name != ""
+    let which = name_place(all, name)
+    all.asked[which] = not has_spots(all.spots, which)
+  if all.ended_name != name or name == ""
+    return Move()
+  let out = Move()
+  if all.ended
+    out = as_it_is_now(ui, all, name, all.ended)
+  all.ended_name = ""
+  all.told_name = copy(name)
+  all.told = copy(out)
+  return out
+
+# Where something at `place` in list `list` is after the move.
+fn place_after(move: Move, list: int, place: int) -> int
+  if move.from < 0 or place < 0
+    return place
+  let out = place
+  if move.from_list == list
+    if place == move.from
+      if move.to_list == list
+        return move.to
+      return -1
+    if place > move.from
+      out -= 1
+  if move.to_list == list and out >= move.to
+    out += 1
+  return out
+
+# What is chosen and marked in a table stays on its rows after the program moved one.
+fn table_after_move(ui: Ui, table: Table)
+  if not ui.moves
+    return
+  let all = moves_of(ui)
+  if all.told_name == "" or all.told_name != table.moves
+    return
+  if table.drags
+    # Only the program knows what became of the rows.
+    all.told_name = ""
+    return
+  if all.told
+    let told = copy(all.told)
+    table.chosen = place_after(told, 0, table.chosen)
+    let marked: [int] = []
+    for row in table.marked
+      push(marked, place_after(told, 0, row))
+    sort(marked)
+    table.marked = marked
+    table.start = table.chosen
+    table.last = table.chosen
+  all.told_name = ""
+
+# A row of a table with `drags_next` that is marked, so the mouse can take it.
+fn drag_row(ui: Ui, name: text, row: int, at: [number], id: int, cells: [text])
+  move_spot(ui, name, 0, row, at, false, length(ui.colors), length(ui.runs) // 8, id, 2.0)
+  let all = moves_of(ui)
+  if all.name != name or all.list != 0
+    return
+  if all.count < 0 and all.i == row
+    all.leaves = true
+    let says: [text] = []
+    for each in cells
+      for line in cell_lines(each, 2)
+        if trim(line) != ""
+          push(says, trim(line))
+    all.says = join(says, "   ")
+  else if all.on and all.i != row
+    # The others that go along are pale too.
+    box(ui, at[0], at[1], at[2], at[3], faded(ui.back, 0.4))
+
+# The folders of a tree that are on the screen take what is dragged. A closed one opens when the mouse stays on it, and the tree
+# goes on at its edges.
+fn tree_takes(ui: Ui, tree: Tree, name: text, list: int)
+  for place in tree.seen_first..tree.seen_end
+    if place >= length(tree.rows)
+      break
+    let which = tree.rows[place]
+    if not tree.folder[which]
+      continue
+    let line = tree.seen[1] + number(place * tree.seen_step - tree.seen_at)
+    let top = max(line, tree.seen[1])
+    let bottom = min(line + number(tree.seen_step), tree.seen[1] + tree.seen[3])
+    move_spot(ui, name, list, which, [tree.seen[0], top, tree.seen[2], max(bottom - top, 0.0)], false, 0, 0, 0, 3.0)
+  let all = moves_of(ui)
+  if all.name != name or not all.on
+    tree.waits = -1
+    return
+  tree.at += int(scroll_for_move(ui, tree.seen[0], tree.seen[1], tree.seen[2], tree.seen[3]))
+  if all.to_list != list or all.to < 0 or all.to >= length(tree.names) or not tree.folder[all.to] or tree.opened[all.to]
+    tree.waits = -1
+  else if tree.waits != all.to
+    tree.waits = all.to
+    tree.waits_since = clock()
+  else if clock() - tree.waits_since > 700000
+    tree.waits = -1
+    open_folder(tree, all.to, true)
+
+# Beside the mouse: what is in the row, and how many more go along.
+fn show_dragged(ui: Ui, font: Shapes, table: Table)
+  if not table.drags
+    return
+  let all = moves_of(ui)
+  if not all.on or not all.leaves or all.name != table.moves
+    return
+  let more = ""
+  if table.several and length(table.marked) > 1
+    more = f"+{length(table.marked) - 1}"
+  let extra = 0.0
+  if more != ""
+    extra = width_of(font, more) + 12.0
+  let shown = start_of(font, all.says, 220.0)
+  let wide = floor(width_of(font, shown) + extra) + 20.0
+  let x = floor(max(min(ui.mouse_x + 14.0, number(ui.w) - wide - 4.0), 0.0))
+  let y = floor(ui.mouse_y + 14.0)
+  if y + box_high(font) > number(ui.h)
+    y = floor(ui.mouse_y - box_high(font) - 4.0)
+  start_top(ui)
+  frame(ui, x, y, wide, box_high(font), ui.quiet, ui.panel)
+  put_text(ui, font, shown, x + 10.0, y + 6.0, 1.0, ui.front)
+  if more != ""
+    put_text(ui, font, more, x + wide - 10.0 - width_of(font, more), y + 6.0, 1.0, ui.quiet)
+  end_top(ui)
+
+# After a click on one of several marked rows, only that one stays marked, unless they were dragged.
+fn end_press(ui: Ui, table: Table)
+  if table.pressed < 0
+    return
+  let all = moves_of(ui)
+  if all.on or all.ended_name == table.moves
+    table.pressed = -1
+  else if not ui.down
+    if table.pressed < table.count
+      table.marked = [table.pressed]
+      table.start = table.pressed
+      table.last = table.pressed
+    table.pressed = -1

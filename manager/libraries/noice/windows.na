@@ -1,0 +1,473 @@
+# Windows: opening one, waiting for what a person does, showing a frame, and their size, icon and pointer.
+use direct
+use dots
+use strips
+use fingers
+use act
+use draw
+use files
+use gpu
+use jobs
+use layout
+use noice
+use system
+use onto
+use tiles
+use tray
+use reset
+use scroll
+use settings
+use shapes
+use small
+use sound
+use music
+use desktop
+use window
+use letters
+
+# In the place of `resizable`, for windows of `next_frame`.
+const to_fit = 1099511627808
+
+# The size of the window in dots of the screen.
+fn size_of(window: Window) -> [int]
+  if window.direct
+    return [max(window.direct.w, 1), max(window.direct.h, 1)]
+  return [1, 1]
+
+fn stop(what: text)
+  print_error(what)
+  # A program built with --window has nowhere to print. 16 is for a mistake. Tests set NOICE_QUIET, so nothing waits for a
+  # click then.
+  if platform() == "windows" and environment("NOICE_QUIET") == ""
+    w_message_box(0, wide(what), wide("This program has to stop"), 16)
+  exit(1)
+
+fn do_forget_input(input: Input)
+  input.click = false
+  input.ok = false
+  input.up = false
+  input.under = false
+  input.left = false
+  input.right = false
+  input.space = false
+  input.escape = false
+  input.next = 0
+  input.jump = 0
+  input.wheel = 0.0
+  input.typed = ""
+  input.leaves = false
+  input.key = ""
+  input.again = false
+  input.clicks = 0
+  input.let_go = false
+  input.right_click = false
+  input.middle_click = false
+  input.wheel_x = 0.0
+  input.slide_x = 0.0
+  input.slide_y = 0.0
+  input.pinch = 1.0
+  if length(input.trail) > 0
+    input.trail = []
+
+fn do_next_input(window: Window, input: Input, longest: int) -> bool
+  window.turn += 1
+  let most = feed_music(window, longest)
+  if window.told_at > 0 and (most < 0 or most > 1000)
+    most = 1000
+  forget_input(input)
+  input.w = window.w
+  input.h = window.h
+  input.scale = scale_of(window)
+  window.dropped = ""
+  window.woke = false
+  window.was_reset = false
+  if try_again(window)
+    return true
+  window.typed_in = window.types
+  window.types = false
+  if window.asked > 0
+    tell_typing(window, window.asked)
+    window.asked = 0
+  window.passed = 0.0
+  if window.settling
+    # The same frame again, with nothing new.
+    window.settling = false
+    return true
+  let out = wait_for_input(window, input, most)
+  if window.direct
+    tell_direct_size(window, window.direct, input)
+  note_time(window)
+  watch_settings(window)
+  end_message(window, 10000000)
+  return out
+
+fn note_time(window: Window)
+  let now = clock_of(window)
+  if window.last_at != 0
+    window.passed = min(number(now - window.last_at) / 1000000.0, 0.1)
+  window.last_at = now
+
+fn wait_for_input(window: Window, input: Input, longest: int) -> bool
+  if tray_goes_on(window, input)
+    return true
+  let heard = hear_jobs(window)
+  if window.script
+    return step_of_first(window, window.script, input, longest)
+  let e = window.event
+  let wait = longest
+  watch_fingers(window, input)
+  if window.soon > 0
+    wait = min(wait, pick_int(window.hurries, 0, window.soon))
+  window.soon = 0
+  let others = take_wish(window)
+  if others > 0
+    # Only the first window waits for the screen. When nothing changes in it, this holds back what moves in the others, to about
+    # 60 frames a second. What a person does still counts right away.
+    wait = min(wait, max(others, 15 - (clock() - window.last_at) // 1000))
+  if window.again or heard
+    wait = 0
+  let own = event_number(window)
+  let more = window.put_back
+  if not more
+    let tray = window.tray
+    if has_jobs(window) or tray and tray.handle != 0
+      more = wait_and_look(window, e, wait)
+    else if wait > 400 and wants_quiet(window)
+      more = wait_event(window, e, 400)
+      # The next frame comes now, and the window moves before it.
+      window.quiet = not more
+    else
+      more = wait_event(window, e, wait)
+  window.put_back = false
+  if window.again and not more
+    # Something newer can have come since.
+    more = poll_event(window, e)
+  window.busy = more or window.again
+  window.again = more
+  while more
+    let kind = get_int32(e, 0)
+    let whose = window_of(e, kind)
+    if whose != 0 and is_word_of_before(window, input, kind, whose, own)
+      more = poll_event(window, e)
+      continue
+    if ends_other_box(window, input, whose, own)
+      window.put_back = true
+      return true
+    if whose != 0 and whose != own
+      keep_event(window, kind)
+      more = poll_event(window, e)
+      continue
+    let next = look_at(window, input, said_in(e, kind))
+    if next == Next.closed
+      return false
+    window.put_back = next == Next.once_more
+    if next != Next.more
+      return true
+    more = poll_event(window, e)
+  return true
+
+fn do_other_input(first: Window, window: Window, input: Input) -> bool
+  forget_input(input)
+  if window.handle == 0
+    return false
+  let own_number = event_number(window)
+  if length(window.editing) > 0
+    first.editing_in = own_number
+  else if first.editing_in == own_number
+    first.editing_in = 0
+  if window.beside == 0
+    window.beside = first.handle
+    put_direct_beside(window)
+  if w_is_there(window.handle) == 0
+    return false
+  tell_other(first, window)
+  window.turn += 1
+  window.soon = 0
+  input.w = window.w
+  input.h = window.h
+  input.scale = scale_of(window)
+  window.dropped = ""
+  window.woke = false
+  window.was_reset = false
+  if try_again(window)
+    return true
+  window.typed_in = window.types
+  window.types = false
+  if window.asked > 0
+    tell_typing(window, window.asked)
+    window.asked = 0
+  window.busy = false
+  window.passed = 0.0
+  hear_jobs(window)
+  if has_jobs(window)
+    # Only the first window waits, so it wakes this one.
+    wish_frame(window, 2 * job_wait)
+  if window.settling
+    # The same frame again. What happened meanwhile comes after it.
+    window.settling = false
+    return true
+  note_time(window)
+  if first.script
+    return step_beside(window, first, first.script, input)
+  let own = event_number(window)
+  watch_fingers(window, input)
+  wish_frame(window, window.soon)
+  let i = 0
+  while i < length(first.later)
+    let kept = first.later[i]
+    if window_of(kept, get_int32(kept, 0)) != own
+      i += 1
+      continue
+    window.busy = true
+    # A click often changes what the next frame shows.
+    first.again = true
+    for k in 0..32
+      put_int32(window.event, k * 4, get_int32(kept, k * 4))
+    let next = look_at(window, input, first.later_said[i])
+    if next == Next.once_more
+      return true
+    remove(first.later, i)
+    remove(first.later_said, i)
+    if next == Next.closed
+      return false
+    if next == Next.frame
+      return true
+  return true
+
+fn as_app(take window: Window, w: int, h: int) -> Window
+  window.first_w = w
+  window.first_h = h
+  # Smaller than this, nobody finds it again.
+  window.least_w = clamp(w, 1, 160)
+  window.least_h = clamp(h, 1, 120)
+  window.input = Input(x=-1.0, y=-1.0)
+  return window
+
+fn do_open_app(title: text, w: int, h: int) -> Window
+  return as_app(opened_direct(title, w, h, to_fit, false), w, h)
+
+fn do_open_quick(title: text, w: int, h: int) -> Window
+  return as_app(opened_direct(title, w, h, to_fit, true), w, h)
+
+fn do_next_frame(window: Window, ui: Ui, parts: [number]) -> bool
+  if window.began
+    end_page(ui)
+    finish(ui)
+    if is_settled(window, ui)
+      grant_wishes(window, ui)
+      if not is_shown(window, ui)
+        clear(window, ui.back)
+        draw_boxes(window, ui)
+        show(window)
+        keep_drawn(window, ui, ui.back)
+      else
+        free_gone(window)
+      set_pointer(window, ui.pointer)
+    else if window.pass != 0
+      # The same frame comes again, and its shaders start again with an empty picture.
+      window.waiting = none
+      window.pass = 0
+      window.parted = false
+  if window.input
+    window.paper = ui.back
+    let input = window.input
+    window.editing = copy(ui.editing)
+    window.closes = not window.quits and not next_input(window, input, window.wait)
+    window.began = not window.quits and (window.asks or not window.closes)
+    if window.began
+      fit_window(window, window.first_w, window.first_h)
+      if not ui.font
+        ui.font = system_letters(window, 13.0)
+      begin(ui, input)
+      start_page(ui, parts)
+      return true
+    close_window(window)
+    return false
+  stop("noice.next_frame needs a window of noice.open_app or noice.open_shader_window")
+  return false
+
+# What the last frame of `next_frame` drew: everything in `ui` that drawing reads. A new list for something to draw belongs here,
+# into `keep_drawn` and into `is_shown`, or what is in it stands still.
+record Drawn boxes:[number] colors:[int] corners:[number] strips:[number] runs:[number] inks:[int] pictures:[int] packed:bytes glyphs:bytes pack_starts:[int] back=0 scale=0.0
+
+# Whether the window shows all of this frame already. Then nothing has to be drawn, which saves the battery. A program that
+# hardly waits has to draw, because waiting for the screen is what holds it back. What shaders draw isn't in `ui`, so nobody
+# knows whether that changed.
+fn is_shown(window: Window, ui: Ui) -> bool
+  if not shows_already(window, ui, ui.back)
+    return false
+  before_drawing(window, ui)
+  # Showing a picture waits for the screen, and without one, a fast mouse would bring many more frames than anyone can see.
+  let since = clock() // 1000 - window.shown_at
+  if since < 8
+    sleep_exactly((8 - since) * 1000000)
+  window.shown_at = clock() // 1000
+  return true
+
+fn shows_already(window: Window, ui: Ui, back: int) -> bool
+  if has_scenes(window) or window.wait < 10 or window.script or length(ui.fresh) > 0 or length(ui.full) > 0
+    return false
+  if window.direct and window.direct.skipped
+    return false
+  let last = window.last
+  if last
+    if length(ui.colors) != length(last.colors) or last.back != back or last.scale != scale_of(window) or length(last.packed) != ui.packed_end or ui.pack_starts != last.pack_starts
+      return false
+    if ui.colors != last.colors or ui.boxes != last.boxes or ui.corners != last.corners or ui.strips != last.strips or ui.runs != last.runs or ui.inks != last.inks or ui.pictures != last.pictures
+      return false
+    if ui.packed_end > 0 and not is_equal(ui.packed, last.packed, ui.packed_end)
+      return false
+    return true
+  return false
+
+fn keep_drawn(window: Window, ui: Ui, back: int)
+  window.last = none
+  if has_scenes(window) or window.wait < 10 or window.handle == 0
+    return
+  for i, color in ui.colors
+    # What is on a picture can change without anything else. And what nobody knows here is drawn each time.
+    if color >= drawn and color != lettered and color != striped and color != ready_records and (color != drawn or ui.boxes[i * 4 + 2] >= 0.0)
+      return
+  let records = bytes(ui.packed_end)
+  copy_over(records, ui.packed, ui.packed_end)
+  let glyphs = bytes(0)
+  if ui.packed_end > 0
+    glyphs = bytes(ui.glyphs_end)
+    copy_over(glyphs, ui.glyphs, ui.glyphs_end)
+  window.last = Drawn(packed=records, glyphs=glyphs, pack_starts=copy(ui.pack_starts), boxes=copy(ui.boxes), colors=copy(ui.colors), corners=copy(ui.corners), strips=copy(ui.strips), runs=copy(ui.runs), inks=copy(ui.inks), pictures=copy(ui.pictures), back=back, scale=scale_of(window))
+
+fn do_start_page(ui: Ui, parts: [number])
+  let at = page(ui, 10.0)
+  let high = 0.0
+  if ui.room < length(ui.rooms)
+    high = needs(ui.rooms[ui.room])
+  if length(parts) > 0
+    # Something that takes what is left needs a little too.
+    high = ui.gap * number(length(parts) - 1)
+    for i, part in parts
+      if part != 0.0
+        high += part_high(ui, i, part)
+      else
+        high += 40.0
+  ui.page_high = high
+  ui.page_scrolls = high > at[3] + 0.5
+  if ui.page_scrolls
+    let all = [0.0, 0.0, number(ui.w), number(ui.h)]
+    ui.page_offset = scroll_area(ui, -2, ui.page_offset, 0.0, 0.0, all[2] - 2.0, all[3], high + 20.0)
+    at = [at[0], at[1] - ui.page_offset, at[2] - 4.0, high]
+  start_layout(ui, at, parts)
+
+# `clock()`, and what a script skipped.
+fn clock_of(window: Window) -> int
+  if window.script
+    let script = window.script
+    return clock() + script.skipped
+  return clock()
+
+fn do_every(window: Window, seconds: number) -> bool
+  let period = max(int(seconds * 1000000.0), 1000)
+  if get(window.fired, period, -1) == window.turn
+    # Another call in the same frame.
+    return true
+  let now = clock_of(window)
+  let next = get(window.timers, period, 0)
+  let out = now >= next
+  if out
+    next += period
+    if next <= now
+      # The first time, or the program was away.
+      next = now + period
+    window.timers[period] = next
+    window.fired[period] = window.turn
+  let left = max((next - now + 999) // 1000, 1)
+  if window.soon == 0 or left < window.soon
+    window.soon = left
+  wish_frame(window, left)
+  return out
+
+# A window beside the first one tells it that the next frame has to come after so many milliseconds, because only the first one
+# waits. Neither knows the other's record, so the system keeps the number with the first window.
+const wished = "noice.soon"
+
+fn wish_frame(window: Window, soon: int)
+  if window.beside == 0 or soon <= 0
+    return
+  let known = w_kept(window.beside, wide(wished))
+  if known == 0 or soon < known
+    w_keep(window.beside, wide(wished), soon)
+
+fn take_wish(window: Window) -> int
+  let soon = w_kept(window.handle, wide(wished))
+  if soon != 0
+    w_keep(window.handle, wide(wished), 0)
+  return soon
+
+fn do_set_icon(window: Window, file: text) or mistake
+  if window.direct
+    # The small one is for the title, and the other for the list of windows.
+    for large in [false, true]
+      let side = direct_icon_side(large)
+      let image = try image_of_size(window, file, side, side)
+      if not is_direct_icon_set(window, image.dots, side, large)
+        fail "the system didn't take the icon"
+
+fn do_set_pointer(window: Window, pointer: Pointer)
+  if window.direct
+    set_direct_pointer(window.direct, pointer)
+
+fn do_open_file(file: text) -> bool
+  let all = file
+  if not is_absolute(file)
+    all = folder_now() + file
+  # As an address, Windows would read the bytes of a letter such as "ư" as other letters.
+  return open_address(all)
+
+fn open_address(address: text) -> bool
+  if environment("NOICE_SCRIPT") != ""
+    print("(opens " + address + ")")
+    return true
+  return open_outside(address)
+
+fn put_on_screen(window: Window)
+  if window.handle == 0
+    return
+  if window.lost
+    return
+  if window.script
+    let script = window.script
+    if script.saves != ""
+      save_window(window, script.saves) else problem
+        print_error(problem.message)
+        exit(1)
+      script.saves = ""
+    script.frames += 1
+  if window.kept
+    do_look(window)
+  if window.skips
+    # It is on the screen already.
+    window.skips = false
+    return
+  if window.direct
+    show_direct(window)
+    window.behind = false
+
+fn do_close_window(window: Window)
+  if window.handle == 0
+    return
+  end_settings(window)
+  end_jobs(window)
+  close_tray(window)
+  end_message(window, 0)
+  if window.direct
+    close_direct(window, window.direct)
+    window.handle = 0
+    window.direct = none
+    window.gone = []
+    window.sources = {}
+    window.renewed = {}
+    window.sheets = {}
+    window.smaller = {}
+
+fn do_fit_window(window: Window, w: int, h: int)
+  if window.direct
+    fit_direct(window, window.direct, w, h)

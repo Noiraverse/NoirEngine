@@ -1,0 +1,410 @@
+# What shaders need of the graphics card, and the shader compiler, which is a part of Windows.
+use direct
+use dots
+use png
+use svg
+use noice
+use system
+use shrink
+use tools
+use shapes
+use strips
+use font
+use letters
+use files
+use onto
+use records
+use reset
+use gif
+use webp
+use jpeg
+use window
+use windows
+
+library "d3dcompiler_47.dll"
+  fn d3d_compile(source: text, size: int, name: text, defines: int, include: int, start: text, form: text, how: int32, more: int32, code: bytes, mistakes: bytes) -> int32 = "D3DCompile"
+
+# Calls a function of an object, which D3DCompile gives back.
+library "oleaut32.dll"
+  fn disp_call_func(object: int, place: int, how: int32, gives: int32, count: int32, kinds: int, values: int, result: bytes) -> int32 = "DispCallFunc"
+
+# How far away each dot is, as a number with 32 bits.
+const depth_form = 60
+
+# Pictures with a byte for each color, as they are, and as colors that shaders get as light.
+const plain_form = 4
+const light_form = 52
+
+fn put_address(to: bytes, at: int, address: int)
+  put_int32(to, at, bit_and(address, 4294967295))
+  put_int32(to, at + 4, bit_and(shift_right(address, 32), 4294967295))
+
+fn address_in(from: bytes, at: int) -> int
+  return bit_or(bit_and(get_int32(from, at), 4294967295), shift_left(get_int32(from, at + 4), 32))
+
+# What an object of D3DCompile holds. Its functions are 8 bytes each: 1 is AddRef, 2 is Release, 3 is GetBufferPointer and 4 is
+# GetBufferSize. In the call, 4 is the usual way to call functions in Windows, and 21 is a whole number with 64 bits.
+fn ask_object(object: int, which: int) -> int
+  let out = bytes(24)
+  must(disp_call_func(object, which * 8, 4, 21, 0, 0, 0, out) == 0)
+  return address_in(out, 8)
+
+# One of the two parts of a shader. `mistakes` is empty when it worked, and `code` is the address of an object then.
+# `start` is the function that it begins with. SPIR-V has a `size`, and what Direct3D takes hasn't.
+record Part code=0 size=0 start="" mistakes=""
+
+fn compiled(window: Window, source: text, start: text, form: text) -> Part
+  let own = own_part(source, start, form)
+  if own.size > 0
+    return own
+  vulkan_of(window).by_compiler += 1
+  let code = bytes(8)
+  let mistakes = bytes(8)
+  let result = d3d_compile(source, length(source), "shader", 0, 0, start, form, 0, 0, code, mistakes)
+  let out = Part(code=address_in(code, 0), start=start)
+  let said = address_in(mistakes, 0)
+  if out.code == 0
+    out.mistakes = "The shader can't be compiled: " + text(result)
+    if said != 0
+      out.mistakes = text_at(ask_object(said, 3))
+  if said != 0
+    ask_object(said, 2)
+  return out
+
+# A shader of Noice itself as SPIR-V, without a compiler.
+fn own_part(source: text, start: text, form: text) -> Part
+  let own = own_code(shader_name(source, start, form))
+  if own == ""
+    return Part(mistakes="This shader isn't in Noice as SPIR-V.")
+  let code = bytes(length(own))
+  for i in 0..length(own)
+    put_byte(code, i, own[i])
+  return Part(code=keep(code), size=length(own), start=start)
+
+# The name of the file for a compiled shader. Another source has another name, so an old file is never taken for a new shader.
+fn shader_name(source: text, start: text, form: text) -> text
+  let a = 5381
+  let b = 52711
+  for part in [start, form, source]
+    for i in 0..length(part)
+      a = bit_and(a * 33 + part[i], 281474976710655)
+      b = bit_and(b * 31 + part[i] + 7, 281474976710655)
+  return f"{start}-{a}-{b}.spv"
+
+# The shaders of Noice itself are in the library, so what only draws shapes over shaders needs no compiler. After a change to
+# records.hlsl, model.hlsl or bones.hlsl, shader_test.na says that these don't fit any more. The program glslc makes them again:
+#   glslc -x hlsl -w -fshader-stage=vert -fentry-point=vs -fauto-combined-image-sampler -o records-vs.spv -
+# It gets the text that `compiled` has as `source`, and the names here become those that `shader_name` gives then.
+fn own_code(name: text) -> text
+  if name == "vs-162875622140218-149448480681192.spv"
+    return embed("records-vs.spv")
+  if name == "ps-159573556295920-138308231093426.spv"
+    return embed("records-ps.spv")
+  if name == "vs-69061389239664-20171059399509.spv"
+    return embed("model-vs.spv")
+  if name == "ps-13182205964966-268389732775303.spv"
+    return embed("model-ps.spv")
+  if name == "vs_bones-198710665717397-263533508226397.spv"
+    return embed("bones-vs.spv")
+  return ""
+
+fn let_go(part: Part)
+  if part.size == 0
+    if part.code != 0
+      ask_object(part.code, 2)
+  else
+    end_room(part.code)
+
+# 0 when the graphics card doesn't take it.
+fn on_card(window: Window, part: Part) -> int
+  return scene_shader(window, part)
+
+# Puts both parts together. A solid takes corners from a mesh, and hides what is behind it. Something `clear` lets what is
+# behind it show through.
+fn pipeline(window: Window, corners: int, dots: int, solid: bool, clear: bool) -> int
+  # A corner has 32 bytes: 3 numbers for its place, 3 for where its side looks, and 2 for its place on a picture.
+  let buffer = bytes(16)
+  let fields = bytes(48)
+  put_int32(buffer, 4, 32)
+  put_int32(fields, 8, 11)
+  put_int32(fields, 16, 1)
+  put_int32(fields, 24, 11)
+  put_int32(fields, 28, 12)
+  put_int32(fields, 32, 2)
+  put_int32(fields, 40, 10)
+  put_int32(fields, 44, 24)
+  return pipeline_with(window, corners, dots, buffer, fields, pick_int(solid, 3, 0), clear, 0)
+
+# `buffer` says how large a corner is, and `fields` what is in it, `count` things. Without any, there is no mesh, and nothing hides
+# what is behind it. `cull` is 0 to draw each side, 1 for those that are seen from behind and 2 for the others.
+fn pipeline_with(window: Window, corners: int, dots: int, buffer: bytes, fields: bytes, count: int, clear: bool, cull: int) -> int
+  return scene_pipeline(window, corners, dots, buffer, fields, count, clear, cull)
+
+# The compiler's words as lines such as "Line 3: undeclared identifier 'x'", without its warnings.
+fn readable(said: text) -> text
+  let out: [text] = []
+  for line in lines(said)
+    let end = find(line, "): error ")
+    if end < 0
+      if find(line, "error ") == 0
+        push(out, line)
+      continue
+    let start = end
+    while start > 0 and line[start] != 40
+      start -= 1
+    let place = split(slice(line, start + 1, end), ",")[0]
+    let what = slice(line, end + 9, length(line))
+    # After the number of the mistake, such as X3004.
+    let after = find(what, ": ")
+    if after >= 0
+      what = slice(what, after + 2, length(what))
+    push(out, "Line " + place + ": " + what)
+  if length(out) == 0
+    return trim(said)
+  return join(out, "\n")
+
+# After a reset of the graphics card, everything on it fails until `restart_card`.
+fn worked(window: Window, yes: bool) -> bool
+  if not yes
+    window.lost = true
+  return yes
+
+# Whether the graphics card still works.
+fn is_there(window: Window) -> bool
+  if window.lost
+    return false
+  return worked(window, has_scenes(window) and not vulkan_of(window).lost)
+
+# Meshes and shaders on a window without them would only fail much later, and with a message that says nothing about it.
+fn needs_card(window: Window, name: text)
+  if not has_scenes(window)
+    stop(f"noice.{name} needs a window of noice.open_shader_window")
+
+# Starts to use the graphics card for the window.
+fn use_card(window: Window)
+  if not start_scenes(window)
+    stop("The graphics card didn't start again.")
+
+fn leave_card(window: Window)
+  leave_scenes(window)
+
+# A buffer on the graphics card, or 0.
+fn room_for(window: Window, size: int) -> int
+  return made_scene_buffer(vulkan_of(window), size)
+
+# A texture with these dots, and with copies that are half as large each, for meshes that are far away. 0 when the
+# graphics card was reset.
+fn picture_on_card(window: Window, dots: bytes, w: int, h: int, in_row: int, form: int) -> int
+  if not is_there(window)
+    return 0
+  return scene_picture(window, dots, w, h, form)
+
+# A texture with the dots of this picture, or 0 when the graphics card was reset.
+fn image_on_card(window: Window, image: Image, form: int) -> int
+  return picture_on_card(window, image.dots, image.w, image.h, image.w, form)
+
+# For a file, where the colors don't have their alpha in them.
+fn take_alpha_out(image: Image)
+  let dots = image.dots
+  for i in 0..image.w * image.h
+    let much = get_byte(dots, i * 4 + 3)
+    if much > 0 and much < 255
+      for k in 0..3
+        put_byte(dots, i * 4 + k, min(255, (get_byte(dots, i * 4 + k) * 255 + much // 2) // much))
+
+# The values in shader.hlsl, in the same order.
+fn values(window: Window, view: View) -> bytes
+  return values_in(window, view, [0.0, 0.0, number(window.picture_w), number(window.picture_h)])
+
+# For a part of the picture: its left, top, width and height.
+fn values_in(window: Window, view: View, area: [number]) -> bytes
+  let out = bytes(224)
+  # The camera looks at the middle. Its right, its up and the way it looks are at right angles to each other.
+  let turn = view.turn * one_degree
+  let tilt = view.tilt * one_degree
+  let right = [cos(turn), 0.0, -sin(turn)]
+  let up = [-sin(tilt) * sin(turn), cos(tilt), -sin(tilt) * cos(turn)]
+  let ahead = [-cos(tilt) * sin(turn), -sin(tilt), -cos(tilt) * cos(turn)]
+  # How large things get, and the nearest and farthest that it sees.
+  let zoom = 1.8
+  let near = 0.05
+  let far = 100.0
+  let deep = far / (far - near)
+  let across = zoom * area[3] / area[2]
+  let eye = eye_of(view)
+  for i in 0..3
+    put_number(out, i * 4, right[i] * across)
+    put_number(out, 16 + i * 4, up[i] * zoom)
+    put_number(out, 32 + i * 4, ahead[i] * deep)
+    put_number(out, 48 + i * 4, ahead[i])
+    put_number(out, 128 + i * 4, eye[i])
+  # How far the middle of everything is from the camera, in each of its directions.
+  let middle = dot_of(ahead, eye)
+  put_number(out, 12, -dot_of(right, eye) * across)
+  put_number(out, 28, -dot_of(up, eye) * zoom)
+  put_number(out, 44, (-middle - near) * deep)
+  put_number(out, 60, -middle)
+  put_number(out, 140, view.time)
+  put_number(out, 144, area[2])
+  put_number(out, 148, area[3])
+  let mouse = window_dots(window, view.x, view.y)
+  let mouse_x = mouse[0]
+  let mouse_y = mouse[1]
+  if length(window.before) > 0
+    # In a canvas, the mouse is where it would be with the canvas over the whole window.
+    let all = size_of(window)
+    mouse_x *= number(window.picture_w) / number(all[0])
+    mouse_y *= number(window.picture_h) / number(all[1])
+  put_number(out, 152, mouse_x - area[0])
+  put_number(out, 156, mouse_y - area[1])
+  if view.down
+    put_number(out, 160, 1.0)
+  for i in 0..min(length(view.numbers), 8)
+    put_number(out, 192 + i * 4, view.numbers[i])
+  return out
+
+# Where a place of the program is in the window, in dots of the screen.
+fn window_dots(window: Window, x: number, y: number) -> [number]
+  if window.direct
+    let place = direct_place(window, window.direct)
+    return [place[0] + x * place[2], place[1] + y * place[2]]
+  return [x, y]
+
+fn dot_of(a: [number], b: [number]) -> number
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+# Where the camera of a view is.
+fn eye_of(view: View) -> [number]
+  let turn = view.turn * one_degree
+  let tilt = view.tilt * one_degree
+  return [view.at_x + cos(tilt) * sin(turn) * view.away, view.at_y + sin(tilt) * view.away, view.at_z + cos(tilt) * cos(turn) * view.away]
+
+# Draws into this part of the picture, and nowhere else.
+fn only_in(window: Window, area: [number])
+  draw_waiting(window)
+  scene_of(window).view = copy(area)
+
+fn put_spot(known: bytes, spot: Spot)
+  let c = spot.size
+  let s = 0.0
+  if spot.turn != 0.0
+    c = cos(spot.turn * one_degree) * spot.size
+    s = sin(spot.turn * one_degree) * spot.size
+  # A matrix with four rows. Its zeros never change.
+  put_number(known, 64, c)
+  put_number(known, 72, s)
+  put_number(known, 76, spot.x)
+  put_number(known, 84, spot.size)
+  put_number(known, 92, spot.y)
+  put_number(known, 96, -s)
+  put_number(known, 104, c)
+  put_number(known, 108, spot.z)
+  put_number(known, 124, 1.0)
+  put_int32(known, 164, spot.which)
+  put_int32(known, 168, 0)
+  put_number(known, 176, shade(spot.color, 65536))
+  put_number(known, 180, shade(spot.color, 256))
+  put_number(known, 184, shade(spot.color, 1))
+
+# The pipeline of both parts, or 0. They aren't needed after it.
+fn put_together(window: Window, corners: Part, dots: Part, solid: bool, clear: bool) -> int
+  let first = on_card(window, corners)
+  let second = on_card(window, dots)
+  let out = 0
+  if first != 0 and second != 0
+    out = pipeline(window, first, second, solid, clear)
+  drop_shader(window, first)
+  drop_shader(window, second)
+  let_go(corners)
+  let_go(dots)
+  return out
+
+# These free something of the card, or do nothing when the number is 0.
+fn drop_shader(window: Window, which: int)
+  free_scene_part(window, which)
+
+fn drop_pipeline(window: Window, which: int)
+  free_scene_part(window, which)
+
+fn drop_buffer(window: Window, which: int)
+  drop_scene_buffer(vulkan_of(window), which)
+
+fn drop_on_card(window: Window, texture: int)
+  drop_texture(vulkan_of(window), texture)
+
+# What `draw_picture` kept back, before anything else goes into the pass.
+fn draw_waiting(window: Window)
+  if window.direct
+    direct_waiting(window)
+
+# Boxes and pictures over shaders.
+fn boxes_over(window: Window, ui: Ui)
+  draw_waiting(window)
+  if window.direct
+    direct_boxes(window, ui)
+
+# An empty picture for the letters of a font.
+fn empty_picture(window: Window, w: int, h: int) -> int
+  return numbered(window, plain_picture(window, w, h, false), Source(w=w, h=h))
+
+# A color as the 4 bytes that a painting has for it.
+fn as_dot(color: int) -> int
+  # The bytes go from the lowest to the highest. The highest of a color is what is missing of it.
+  let c = color % 4294967296
+  return (255 - c // 16777216) * 16777216 + c % 256 * 65536 + c // 256 % 256 * 256 + c // 65536 % 256
+
+# Puts this part of a painting into its picture: a left, top, width and height.
+fn hand_painting(window: Window, painting: Painting, part: [int])
+  if window.direct
+    put_direct_dots(window, real(window, painting.picture), painting.dots, painting.w, part)
+
+# A picture file. A .jpg can come out smaller than it is when only `least_w` by
+# `least_h` dots are needed, because that is much faster. 0 is for all of it.
+fn open_image(file: text, most: int, least_w: int, least_h: int) -> Image or mistake
+  let data = try read_file(file)
+  return image_in(data, most, least_w, least_h) else problem
+    fail "can't read the picture " + file + ": " + problem.message
+
+# The same for a picture that is in the memory already.
+fn image_in(data: text, most: int, least_w: int, least_h: int) -> Image or mistake
+  if is_png(data)
+    return try read_png(data, most)
+  if is_jpeg(data)
+    return image_of_jpeg(try read_jpeg(data, most, least_w, least_h))
+  if is_gif(data) or is_webp(data)
+    return try gif_image(data, most)
+  if is_svg(data)
+    let drawing = try read_svg(data)
+    let size = svg_size(drawing, least_w, least_h)
+    try check_size(size[0], size[1], most)
+    return Image(w=size[0], h=size[1], dots=dots_of_drawing(drawing, size[0], size[1]))
+  return try read_bmp(data, most)
+
+fn is_jpeg(data: text) -> bool
+  return length(data) > 2 and data[0] == 255 and data[1] == 216
+
+fn image_of_jpeg(take jpeg: Jpeg) -> Image
+  if jpeg.way > 4
+    return Image(w=jpeg.h, h=jpeg.w, dots=take jpeg.out)
+  return Image(w=jpeg.w, h=jpeg.h, dots=take jpeg.out)
+
+# Copies letters that are new in this frame into the pictures of their fonts.
+fn hand_letters(window: Window, ui: Ui)
+  if length(ui.full) > 0 or length(ui.small) > 0 or length(ui.smaller) > 0
+    grow_letters(window, ui)
+  make_sheets(window, ui)
+  if length(ui.fresh) == 0
+    return
+  let fresh = take ui.fresh
+  while length(fresh) > 0
+    let dots = remove(fresh, 0)
+    put_letters(window, letters_there(window, dots.texture), dots)
+    keep_letters(window, dots)
+
+# Where the program draws in the window, in dots of the screen: left, top, width and height.
+fn area_of(window: Window) -> [number]
+  if length(window.before) > 0
+    return [0.0, 0.0, number(window.picture_w), number(window.picture_h)]
+  let from = window_dots(window, 0.0, 0.0)
+  let to = window_dots(window, number(window.w), number(window.h))
+  return [from[0], from[1], to[0] - from[0], to[1] - from[1]]

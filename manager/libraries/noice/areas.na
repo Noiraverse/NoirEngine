@@ -1,0 +1,200 @@
+# Text boxes, and text areas with more than one line.
+use act
+use code
+use edit
+use layout
+use noice
+use scroll
+use small
+use turned
+use who
+use write
+
+# The color of a frame, which shows the focus and the mouse.
+fn line_color(ui: Ui, me: int) -> int
+  if ui.wrong == me
+    return rgb(226, 72, 72)
+  if ui.focus == me
+    return ui.main
+  if ui.over == me
+    return ui.quiet
+  return ui.rim
+
+# One line of the text box with the focus: what is selected, the letters and the cursor. `start` is where the line begins in
+# the whole text.
+fn write_edited(ui: Ui, font: Shapes, line: text, start: int, x: number, y: number, left: number, w: number, room: number)
+  mark_line(ui, font, line, start, min(ui.cursor, ui.mark), max(ui.cursor, ui.mark), x, y, room, ui.edge)
+  put_tabbed(ui, font, line, x, y, room, ui.front)
+  write_cursor(ui, font, line, start, x, y, left, w, room)
+
+fn do_text_area(ui: Ui, font: Shapes, value: text, language: text, from_left: number, top: number, w: number, h: number) -> text
+  let codes = language != ""
+  let me = put_widget(ui, an_area, "", from_left, top, w, h)
+  # Programs are written from left to right everywhere.
+  let left = start_left(ui, from_left, w)
+  let other_side = ui.mirrored > 0.0 and not codes
+  let named = ""
+  if ui.given_for == me
+    named = copy(ui.given)
+  if ui.found_for >= 0 and ui.found_for < me
+    ui.found_for = me
+  if named != "" and contains(ui.kept, named) and length(ui.kept[named].found) == 2
+    ui.found = copy(ui.kept[named].found)
+    ui.found_for = me
+    ui.kept[named].found = []
+  find_marks(ui, me)
+  let moved = -1
+  let grammar = grammar_of(ui, language)
+  if codes and ui.focus == me and ui.typing == me and not ui.fixed
+    moved = type_code(ui, value, grammar)
+  if ui.focus == me and ui.tabs_for == me and ui.next == 1 and not ui.ctrl and not ui.alt
+    ui.typed += "\t"
+    ui.next = 0
+  let real = edit_text(ui, me, value, true)
+  if moved >= 0
+    # The lines that moved stay marked.
+    ui.mark = moved
+  if ui.tells
+    say_value(ui, real)
+  let out = with_composing(ui, me, real)
+  let x = left + pick(other_side, 18.0, 10.0)
+  let y = top + 6.0
+  let room = w - 28.0
+  let aside = 0.0
+  let lines = 0
+  if codes
+    lines = line_count(ui, ui.ids[me], out)
+    aside = numbers_wide(font, lines)
+    x += aside
+    room -= aside
+  let each_high = line_high(font)
+  let high = h - 12.0
+  let stays = ui.fixed and stays_low(ui, ui.ids[me], out, language, high)
+  let kept = lines_of(ui, font, ui.ids[me], out, room)
+  if codes and kept.ends < 0
+    kept.ends = lines - 1
+  let starts = kept.starts
+  let inside = number(length(starts)) * each_high
+  let offset = kept.offset
+  if stays
+    offset = max(0.0, inside - high)
+  if ui.over == me
+    ui.pointer = Pointer.text
+    offset -= ui.wheel * 48.0 + ui.slide_y
+    ui.turns = ui.turns or inside > high
+    ui.scrolls = ui.scrolls or inside > high
+  if ui.focus == me
+    kept.marks = []
+    ui.lines_id = ui.ids[me]
+    ui.lines_for = me
+  if ui.found_for == me
+    # To the middle, unless it can be seen already.
+    ui.found_for = -1
+    let to = clamp(ui.found[1], 0, length(out))
+    if ui.focus != me
+      kept.marks = [clamp(ui.found[0], 0, to), to]
+      if named != "" and not contains(ui.kept, named)
+        ui.kept[named] = History()
+      if named != ""
+        ui.kept[named].cursor = to
+    let at = number(line_of(starts, to)) * each_high
+    if at < offset or at + each_high > offset + high
+      offset = floor(at - high / 2.0)
+  frame(ui, left, top, w, h, line_color(ui, me), ui.panel)
+  offset = scroll_bar(ui, me, true, pick(other_side, left + 4.0, left + w - 8.0), y, high, offset, inside)
+  if ui.focus == me
+    let cursor = ui.cursor
+    let row = line_of(starts, cursor)
+    go_in(ui, font, out, paragraph_at(out, starts, row), codes)
+    let across = cursor_on(font, line_at(out, starts, row), cursor - starts[row], room)
+    let step = ui.step
+    ui.step = 0
+    if ui.key == "PageDown"
+      step = max(1, int(high / each_high))
+    else if ui.key == "PageUp"
+      step = -max(1, int(high / each_high))
+    if step != 0
+      let to = clamp(row + step, 0, length(starts) - 1)
+      # A short line on the way doesn't change where in the line the cursor goes.
+      if ui.column_at == cursor
+        across = ui.column
+      ui.column = across
+      if to == row
+        across = number(sign(step)) * 1000000.0
+        if from_right(font)
+          across = -across
+      go_in(ui, font, out, paragraph_at(out, starts, to), codes)
+      cursor_to(ui, starts[to] + nearest_on(font, line_at(out, starts, to), across, room))
+      ui.column_at = ui.cursor
+    else if ui.key != "" or ui.typed != ""
+      ui.column_at = -1
+    if ui.jump != 0 and not ui.ctrl
+      let to = starts[row]
+      if ui.jump > 0
+        to += length(line_at(out, starts, row))
+      cursor_to(ui, to)
+    if ui.bar != me
+      let under = clamp(int(floor((ui.mouse_y - y + offset) / each_high)), 0, length(starts) - 1)
+      go_in(ui, font, out, paragraph_at(out, starts, under), codes)
+      point_at(ui, me, out, starts[under] + nearest_on(font, line_at(out, starts, under), ui.mouse_x - x, room))
+    # Keys, typing and selecting past an edge bring the cursor into view. The wheel can go away from it.
+    if ui.typed != "" or ui.key != "" or ui.composing != "" or ui.held == me
+      let at = number(line_of(starts, ui.cursor)) * each_high
+      offset = clamp(offset, at + each_high - high, at)
+  offset = clamp(offset, 0.0, max(0.0, inside - high))
+  kept.offset = offset
+  kept.high = high
+  kept.low = offset >= inside - high - 1.0
+  if not ui.fixed
+    ui.area_id = ui.ids[me]
+    if ui.focus == me
+      kept.cursor = ui.cursor
+    else if named != "" and contains(ui.kept, named)
+      kept.cursor = ui.kept[named].cursor
+    else if named != ""
+      kept.cursor = 0
+    else if length(kept.marks) == 2
+      kept.cursor = kept.marks[1]
+  let first = int(offset / each_high)
+  if codes
+    find_states(kept, grammar, language, first + int(high / each_high) + 3)
+    start_clip(ui, left + 2.0, y, aside + 4.0, high)
+    for i in first..min(length(starts), first + int(high / each_high) + 2)
+      if i == 0 or out[starts[i] - 1] == 10
+        let digits = text(line_number(kept, i))
+        put_text(ui, font, digits, x - 12.0 - width_of(font, digits), y + number(i) * each_high - offset, 1.0, faded(ui.quiet, 0.7))
+    end_clip(ui)
+  start_clip(ui, x - 2.0, y, room + 6.0, high)
+  for i in first..min(length(starts), first + int(high / each_high) + 2)
+    let line_y = y + number(i) * each_high - offset
+    if i == first or out[starts[i] - 1] == 10
+      go_in(ui, font, out, paragraph_at(out, starts, i), codes)
+    let line = line_at(out, starts, i)
+    if codes
+      if ui.focus == me
+        mark_line(ui, font, line, starts[i], min(ui.cursor, ui.mark), max(ui.cursor, ui.mark), x, line_y, room, ui.edge)
+      else if length(kept.marks) > 0
+        mark_line(ui, font, line, starts[i], kept.marks[0], kept.marks[1], x, line_y, room, faded(ui.main, 0.35))
+      put_code(ui, font, kept, grammar, i, line, x, line_y, room)
+      if ui.focus == me
+        write_cursor(ui, font, line, starts[i], x, line_y, left, w, room)
+    else if ui.focus == me
+      write_edited(ui, font, line, starts[i], x, line_y, left, w, room)
+    else
+      if length(kept.marks) > 0
+        mark_line(ui, font, line, starts[i], kept.marks[0], kept.marks[1], x, line_y, room, faded(ui.main, 0.35))
+      put_tabbed(ui, font, line, x, line_y, room, ui.front)
+  any_way(font)
+  end_clip(ui)
+  end_composing(ui)
+  if ui.focus == me
+    use_key(ui, ui.ctrl or not contains(["Return", "Up", "Down", "PageUp", "PageDown"], ui.key))
+  end_left(ui)
+  return real
+
+# A paragraph without any letters yet begins where the window does.
+fn go_in(ui: Ui, font: Shapes, what: text, at: int, codes: bool)
+  go_as(font, what, at)
+  let smooth = font.smooth
+  if smooth and ui.mirrored > 0.0 and not codes and (at >= length(what) or what[at] == 10 or what[at] == 13)
+    smooth.way = 1

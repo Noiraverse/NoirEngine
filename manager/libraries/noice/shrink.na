@@ -1,0 +1,108 @@
+# Large pictures that are drawn small. Without this, a card takes one dot of the picture for each dot of the screen and skips the
+# others, so thin lines vanish. A picture gets copies at a half, a quarter and so on when it is first drawn that small. All of
+# them together need a third of its memory. Windows for shaders don't have this.
+use direct
+use dots
+use gpu
+use draw
+use noice
+use system
+use onto
+use reset
+use tools
+use window
+
+# `copies` are the pictures at a half, a quarter and so on. `whole` is one of full size, or 0: it is only for small pictures with
+# dots that can be seen through, because those have to be multiplied by their alpha before they are mixed. `solid` says that all
+# dots are known to hide what is behind them. `fit` is one of exactly the size on the screen, because the processor doesn't mix dots
+# when it draws triangles. `soft` says that the picture has no hard edges when it is drawn larger.
+record Smaller solid=false soft=false whole=0 fit=0 copies:[int]
+
+# Pictures with more dots than this and see-through dots have no `whole`.
+const most_whole = 1048576
+
+# Lets this picture have copies. Letters and canvases have none.
+fn can_shrink(window: Window, picture: int, solid: bool, soft: bool)
+  if picture > 0
+    window.smaller[picture] = Smaller(solid=solid, soft=soft)
+
+fn drop_smaller(window: Window, number: int)
+  if not contains(window.smaller, number)
+    return
+  let one = window.smaller[number]
+  if one.whole != 0
+    end_texture(window, one.whole)
+  for copy in one.copies
+    if copy != 0
+      end_texture(window, copy)
+  if one.fit != 0
+    end_texture(window, one.fit)
+  one.whole = 0
+  one.fit = 0
+  one.copies = []
+
+# This part with some dots more around it, as far as the picture goes.
+fn wider(part: [int], size: [int]) -> [int]
+  let left = max(part[0] - 6, 0)
+  let top = max(part[1] - 6, 0)
+  return [left, top, min(part[0] + part[2] + 6, size[0]) - left, min(part[1] + part[3] + 6, size[1]) - top]
+
+# After a reset, or when they were freed with all others. `gone` says that they aren't there any more.
+fn drop_all_smaller(window: Window, gone: bool)
+  for number, one in window.smaller
+    if gone
+      one.whole = 0
+      one.fit = 0
+      one.copies = []
+  if gone
+    return
+  let all: [int] = []
+  for number, one in window.smaller
+    push(all, number)
+  for number in all
+    drop_smaller(window, number)
+
+# The picture to draw in place of `there`, when it is `wide` by `high` dots of the screen large. It is `there` for one that isn't
+# drawn smaller, or has no copies.
+fn shrunk(window: Window, number: int, there: int, wide: number, high: number) -> int
+  if there == 0 or not contains(window.smaller, number)
+    return there
+  if window.direct
+    return direct_shrunk(window, there, wide, high, window.smaller[number].soft)
+  return there
+
+# The picture to draw for number `at` of `ui.pictures`. Programs draw thousands with the same size in turn, so it looks only once.
+fn picked(window: Window, ui: Ui, at: int, w: number, h: number) -> int
+  if length(window.picks) != length(ui.pictures)
+    window.picks = filled(length(ui.pictures), 0)
+    window.pick_w = filled(length(ui.pictures), -1.0)
+    window.pick_h = filled(length(ui.pictures), -1.0)
+  if window.pick_w[at] == w and window.pick_h[at] == h
+    return window.picks[at]
+  let scale = dots_here(window)
+  let out = shrunk(window, ui.pictures[at], real(window, ui.pictures[at]), w * scale, h * scale)
+  window.picks[at] = out
+  window.pick_w[at] = w
+  window.pick_h[at] = h
+  return out
+
+# How large the whole picture of a triangle is on the screen, from the place of its corners on the picture. 0 when they don't say.
+fn size_by_corners(ui: Ui, first: int) -> [number]
+  let across = 0.0
+  let down = 0.0
+  for k in 1..3
+    let x = ui.corners[(first + k) * 8] - ui.corners[first * 8]
+    let y = ui.corners[(first + k) * 8 + 1] - ui.corners[first * 8 + 1]
+    let u = abs(ui.corners[(first + k) * 8 + 6] - ui.corners[first * 8 + 6])
+    let v = abs(ui.corners[(first + k) * 8 + 7] - ui.corners[first * 8 + 7])
+    if u > 0.0 and v == 0.0
+      across = hypot(x, y) / u
+    if v > 0.0 and u == 0.0
+      down = hypot(x, y) / v
+  return [across, down]
+
+# As many dots of the screen as one dot of what is drawn into now.
+fn dots_here(window: Window) -> number
+  if length(window.before) > 0
+    return 1.0
+  return scale_of(window)

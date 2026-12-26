@@ -1,0 +1,176 @@
+# Lines from a row of dots in the picture that holds the letters. The row goes across the line, with both of its soft edges, so
+# each piece of a line has 4 corners. As triangles it has 18. Lines also go to the card together with letters and boxes.
+use board
+use font
+use letters
+use noice
+use rounds
+use shapes
+use signs
+
+# A color in `ui.colors` that stands for such lines. In `ui.boxes`, there is the first piece in `ui.strips` then, how many there
+# are, the number of the picture, and where in `ui.inks` their color is. After the color comes the row, as `row_of` packs it.
+const striped = 1099511627778
+
+# The thickest one, in dots of the screen, and how many dots of the row are for each of them.
+const thickest_strip = 32.0
+const across_strip = 8
+
+# `ways` says for each point how far to go to be 1 away from the line. False when it has to be drawn as triangles.
+fn are_strips_drawn(ui: Ui, points: [number], ways: [number], closed: bool, thick: number, color: int) -> bool
+  if ui.by_corners
+    return false
+  return are_strips_added(ui, shape_font(ui), points, ways, closed, thick, color)
+
+fn are_strips_added(ui: Ui, font: Font, points: [number], ways: [number], closed: bool, thick: number, color: int) -> bool
+  let row = strip_row(ui, font, thick / one_dot(ui))
+  if row < 0
+    return false
+  let far = max(thick, one_dot(ui)) / 2.0 + one_dot(ui) / 2.0
+  let from = length(ui.strips)
+  let count = length(points) // 2
+  let lines = count
+  if not closed
+    lines -= 1
+  for i in 0..lines
+    let j = i + 1
+    if j == count
+      j = 0
+    add_strip_piece(ui, points[i * 2], points[i * 2 + 1], points[j * 2], points[j * 2 + 1], ways[i * 2] * far, ways[i * 2 + 1] * far, ways[j * 2] * far, ways[j * 2 + 1] * far)
+  end_strips(ui, from, font.texture, row, thin(ui, thick, color))
+  return true
+
+# In a window that the card draws, it finds out the `ways`.
+fn are_lines_packed(ui: Ui, points: [number], closed: bool, thick: number, color: int) -> bool
+  if not ui.packs or ui.mirror > 0.0 or ui.by_corners or thick <= 0.0
+    return false
+  if (thick != ui.line_thick or ui.scale != ui.line_scale) and not is_row_known(ui, thick)
+    return false
+  pack_lines(ui, points, closed, thin(ui, thick, color))
+  return true
+
+# The same for one straight line, which needs no lists.
+fn is_line_drawn(ui: Ui, x: number, y: number, to_x: number, to_y: number, thick: number, color: int) -> bool
+  if ui.marks or ui.by_corners or thick <= 0.0
+    return false
+  let across = to_x - x
+  let down = to_y - y
+  if across * across + down * down <= same_point * same_point
+    return false
+  if (thick != ui.line_thick or ui.scale != ui.line_scale) and not is_row_known(ui, thick)
+    return false
+  let far = ui.line_far
+  let at = length(ui.clip) - 4
+  if at >= 0
+    let left = min(x, to_x) - far
+    let right = max(x, to_x) + far
+    let top = min(y, to_y) - far
+    let bottom = max(y, to_y) + far
+    if right <= ui.clip[at] or left >= ui.clip[at + 2] or bottom <= ui.clip[at + 1] or top >= ui.clip[at + 3]
+      return true
+    if left < ui.clip[at] or right > ui.clip[at + 2] or top < ui.clip[at + 1] or bottom > ui.clip[at + 3]
+      return false
+  let paint = color
+  if thick * ui.scale < 1.0
+    paint = thin(ui, thick, color)
+  if ui.packs and ui.mirror <= 0.0
+    pack_line(ui, x, y, to_x, to_y, paint)
+    return true
+  let long = hypot(across, down)
+  let way_x = down / long * far
+  let way_y = -across / long * far
+  let from = length(ui.strips)
+  add_strip_piece(ui, x, y, to_x, to_y, way_x, way_y, way_x, way_y)
+  end_strips(ui, from, ui.line_picture, ui.line_row, paint)
+  return true
+
+# Finds the row of dots for lines of this thickness, and notes it for the next ones.
+fn is_row_known(ui: Ui, thick: number) -> bool
+  let font = shape_font(ui)
+  let dot = one_dot(ui)
+  let row = strip_row(ui, font, thick / dot)
+  if row < 0
+    return false
+  ui.line_thick = thick
+  ui.line_scale = ui.scale
+  ui.line_picture = font.texture
+  ui.line_row = row
+  ui.line_far = max(thick, dot) / 2.0 + dot / 2.0
+  note_row(ui, row)
+  return true
+
+# What is thinner than a dot gets paler instead.
+fn thin(ui: Ui, thick: number, color: int) -> int
+  let dot = one_dot(ui)
+  if thick < dot
+    return faded(color, max(thick, 0.0) / dot)
+  return color
+
+fn add_strip_piece(ui: Ui, x: number, y: number, to_x: number, to_y: number, way_x: number, way_y: number, to_way_x: number, to_way_y: number)
+  push(ui.strips, x - way_x)
+  push(ui.strips, y - way_y)
+  push(ui.strips, to_x - to_way_x)
+  push(ui.strips, to_y - to_way_y)
+  push(ui.strips, x + way_x)
+  push(ui.strips, y + way_y)
+  push(ui.strips, to_x + to_way_x)
+  push(ui.strips, to_y + to_way_y)
+
+# Notes the pieces that were added since `ui.strips` had `from` numbers.
+fn end_strips(ui: Ui, from: int, picture: int, row: int, color: int)
+  let count = (length(ui.strips) - from) // 8
+  if count == 0
+    return
+  if length(ui.boards) > 0
+    strips_off_boards(ui, from)
+  if ui.mirror > 0.0
+    for i in from // 2..length(ui.strips) // 2
+      ui.strips[i * 2] = ui.mirror - ui.strips[i * 2]
+  let which = length(ui.pictures) - 1
+  if which < 0 or ui.pictures[which] != picture
+    which = find(ui.pictures, picture)
+    if which < 0
+      push(ui.pictures, picture)
+      which = length(ui.pictures) - 1
+  let ink = length(ui.inks) - 2
+  let known = ink >= 0 and ui.inks[ink] == color and ui.inks[ink + 1] == row
+  # Together with those before, if they look the same.
+  let last = length(ui.colors) - 1
+  if known and last >= 0 and ui.colors[last] == striped and int(ui.boxes[last * 4 + 2]) == which and int(ui.boxes[last * 4 + 3]) == ink
+    if int(ui.boxes[last * 4]) + int(ui.boxes[last * 4 + 1]) == from // 8
+      ui.boxes[last * 4 + 1] += number(count)
+      return
+  if not known
+    push(ui.inks, color)
+    push(ui.inks, row)
+  push(ui.boxes, number(from // 8))
+  push(ui.boxes, number(count))
+  push(ui.boxes, number(which))
+  push(ui.boxes, number(length(ui.inks) - 2))
+  push(ui.colors, striped)
+
+# The row for lines of this thickness in dots of the screen, or -1 when there is no room for it: the side of the picture, where
+# the row is on it, and how many dots it has. A color is always smaller, so nobody takes one for the other.
+fn strip_row(ui: Ui, font: Font, thick: number) -> int
+  if thick > thickest_strip
+    return -1
+  renew_font(ui, font)
+  let eighths = max(int(thick * 8.0 + 0.5), 8)
+  # Below 0, so that it isn't the number of a round one.
+  let key = -eighths
+  if not contains(font.rounds, key)
+    if length(font.rounds) >= most_rounds
+      return -1
+    let n = eighths + across_strip + 1
+    let place = Sign()
+    if not has_room(ui, font, place, n, 1)
+      return -1
+    let dots = bytes(n * 4)
+    let half = (number(eighths) / 8.0 + 1.0) / 2.0
+    for i in 0..n
+      let alpha = clamp(half - abs(half - number(i) / number(across_strip)), 0.0, 1.0)
+      put_int32(dots, i * 4, 16777215 + int(alpha * 255.0 + 0.5) * 16777216)
+    into_font(ui, font, Dots(texture=font.texture, x=place.x, y=place.y, w=n, h=1, dots=dots))
+    font.rounds[key] = Quarter(x=place.x, y=place.y)
+  let row = font.rounds[key]
+  return ((font.side * 4096 + row.x) * 4096 + row.y) * 1024 + eighths + across_strip

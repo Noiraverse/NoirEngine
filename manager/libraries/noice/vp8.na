@@ -1,0 +1,840 @@
+# Reads the pictures in .webp files that lose something, which are single frames of the video format VP8. They are predicted
+# from the dots around them in blocks of 16 by 16 or 4 by 4, and what is missing is added as waves. Comes from RFC 6386, and
+# gives the same dots as libwebp, whose numbers are in webp.txt.
+use files
+
+# Reads bits that each have a chance of their own, out of 256. `value` has `bits` bits more than the 8 that count, and `range`
+# is one less than it says in the RFC. `over` is whether it went beyond the end.
+record Chances
+  at=0
+  end=0
+  value=0
+  bits=-8
+  range=254
+  over=false
+
+# `ys`, `us` and `vs` have a row above the picture and a column to its left for the blocks there, and `ys` four more to the
+# right. Places in them begin after those. `above` and `left` say for the blocks at the edge whether they had any waves: four
+# bright ones, two of each color, and one for the block of averages. `ways_above` and `ways_left` have how they were predicted.
+record Vp8
+  w=0
+  h=0
+  wide=0
+  high=0
+  row=0
+  half=0
+  ys:bytes
+  us:bytes
+  vs:bytes
+  above:[int]
+  left:[int]
+  ways_above:[int]
+  ways_left:[int]
+  chances:[int]
+  ways:[int]
+  waves:[int]
+  segments:[int]
+  steps:[[int]]
+  strengths:[int]
+  edges:[int]
+  mapped=false
+  skips=-1
+  plain=false
+
+fn chances_from(s: text, at: int, end: int) -> Chances
+  return Chances(at=at, end=min(end, length(s)))
+
+fn more_chances(b: Chances, s: text)
+  if b.at >= b.end
+    if b.over
+      b.bits = 0
+      return
+    b.over = true
+    b.value = b.value * 256
+    b.bits += 8
+    return
+  let at = b.at
+  let value = b.value
+  let bits = b.bits
+  for i in 0..5
+    if at >= b.end
+      break
+    value = value * 256 + s[at]
+    bits += 8
+    at += 1
+  b.at = at
+  b.value = value
+  b.bits = bits
+
+fn chance(b: Chances, s: text, odds: int) -> int
+  if b.bits < 0
+    more_chances(b, s)
+  let range = b.range
+  let part = shift_right(range * odds, 8)
+  let out = 0
+  if shift_right(b.value, b.bits) > part
+    range -= part + 1
+    b.value -= shift_left(part + 1, b.bits)
+    out = 1
+  else
+    range = part
+  while range < 127
+    range += range + 1
+    b.bits -= 1
+  b.range = range
+  return out
+
+fn even_bits(b: Chances, s: text, count: int) -> int
+  let out = 0
+  for i in 0..count
+    out = out * 2 + chance(b, s, 128)
+  return out
+
+# A number with its sign behind it, or 0 when it is left out.
+fn maybe_signed(b: Chances, s: text, count: int) -> int
+  if even_bits(b, s, 1) == 0
+    return 0
+  let out = even_bits(b, s, count)
+  if even_bits(b, s, 1) == 1
+    return -out
+  return out
+
+# The picture at `from`, with red, green, blue and alpha, where alpha is 255.
+fn read_vp8(s: text, from: int, end: int, w: int, h: int) -> bytes or mistake
+  if end - from < 10 or s[from] % 2 == 1 or s[from] // 2 % 8 > 3 or s[from + 3] != 157 or s[from + 4] != 1 or s[from + 5] != 42
+    fail "the .webp is damaged"
+  let first = low_first(s, from, 3) // 32
+  let at = from + 10
+  if at + first > end
+    fail "the .webp ends too early"
+  let v = Vp8(w=w, h=h, wide=(w + 15) // 16, high=(h + 15) // 16)
+  let b = chances_from(s, at, at + first)
+  at += first
+  # Two bits about colors, which nobody uses.
+  even_bits(b, s, 2)
+  let parts = try read_vp8_head(v, b, s, at, end)
+  v.row = v.wide * 16 + 5
+  v.half = v.wide * 8 + 1
+  v.ys = edged(v.row, v.high * 16 + 1)
+  v.us = edged(v.half, v.high * 8 + 1)
+  v.vs = edged(v.half, v.high * 8 + 1)
+  v.above = filled(v.wide * 9, 0)
+  v.ways_above = filled(v.wide * 4, 0)
+  v.edges = filled(v.wide * v.high, 0)
+  v.waves = filled(16, 0)
+  for y in 0..v.high
+    v.left = filled(9, 0)
+    v.ways_left = filled(4, 0)
+    let part = parts[y % length(parts)]
+    for x in 0..v.wide
+      vp8_block(v, b, part, s, x, y)
+    if b.over or part.over
+      fail "the .webp ends too early"
+  smooth_edges(v)
+  let out = bytes(w * h * 4)
+  for y in 0..h
+    let near = y // 2
+    let far = min(near + y % 2 * 2 - 1, (h - 1) // 2)
+    vp8_colors(out, y * w * 4, v.ys, v.row * (y + 1) + 1, v.us, v.vs, v.half * (near + 1) + 1, v.half * (max(far, 0) + 1) + 1, w)
+  return out
+
+# The dots of a color, with what counts as being around the picture.
+fn edged(row: int, rows: int) -> bytes
+  let out = bytes(row * rows)
+  for x in 0..row
+    put_byte(out, x, 127)
+  for y in 1..rows
+    put_byte(out, y * row, 129)
+  return out
+
+# Everything before the blocks. Gives back the parts of the file that have the waves, one for each row and then again.
+fn read_vp8_head(v: Vp8, b: Chances, s: text, from: int, end: int) -> [Chances] or mistake
+  # Up to four kinds of blocks, each with its own quality and smoothing.
+  let kinds = even_bits(b, s, 1) == 1
+  let own = true
+  let quality = filled(4, 0)
+  let smooth = filled(4, 0)
+  v.segments = filled(3, 255)
+  if kinds
+    v.mapped = even_bits(b, s, 1) == 1
+    if even_bits(b, s, 1) == 1
+      own = even_bits(b, s, 1) == 1
+      for i in 0..4
+        quality[i] = maybe_signed(b, s, 7)
+      for i in 0..4
+        smooth[i] = maybe_signed(b, s, 6)
+    if v.mapped
+      for i in 0..3
+        if even_bits(b, s, 1) == 1
+          v.segments[i] = even_bits(b, s, 8)
+  v.plain = even_bits(b, s, 1) == 1
+  let level = even_bits(b, s, 6)
+  let sharp = even_bits(b, s, 3)
+  let more = 0
+  let more_small = 0
+  if even_bits(b, s, 1) == 1
+    if even_bits(b, s, 1) == 1
+      for i in 0..8
+        let change = maybe_signed(b, s, 6)
+        if i == 0
+          more = change
+        else if i == 4
+          more_small = change
+  let out = try vp8_parts(b, s, from, end)
+  let base = even_bits(b, s, 7)
+  let changes: [int] = []
+  for i in 0..5
+    push(changes, maybe_signed(b, s, 4))
+  let rows = split(embed("webp.txt"), "\n")
+  let steady = vp8_numbers(rows[3])
+  let moving = vp8_numbers(rows[4])
+  for i in 0..4
+    let q = base
+    let strong = level
+    if kinds
+      q = quality[i]
+      strong = smooth[i]
+      if not own
+        q += base
+        strong += level
+    # How large a step is: for the first number and the others of bright blocks, of the averages, and of colors.
+    let step = [steady[clamp(q + changes[0], 0, 127)], moving[clamp(q, 0, 127)]]
+    push(step, steady[clamp(q + changes[1], 0, 127)] * 2)
+    push(step, max(moving[clamp(q + changes[2], 0, 127)] * 155 // 100, 8))
+    push(step, steady[clamp(q + changes[3], 0, 117)])
+    push(step, moving[clamp(q + changes[4], 0, 127)])
+    push(v.steps, step)
+    for small in 0..2
+      push(v.strengths, strength_of(clamp(strong + more + more_small * small, 0, 63), sharp, level == 0))
+  even_bits(b, s, 1)
+  v.chances = vp8_numbers(rows[0])
+  v.ways = vp8_numbers(rows[2])
+  let updates = vp8_numbers(rows[1])
+  for i in 0..length(updates)
+    if chance(b, s, updates[i]) == 1
+      v.chances[i] = even_bits(b, s, 8)
+  if even_bits(b, s, 1) == 1
+    v.skips = even_bits(b, s, 8)
+  if b.over
+    fail "the .webp ends too early"
+  return out
+
+fn vp8_numbers(row: text) -> [int]
+  let out: [int] = []
+  let n = 0
+  for i in 0..length(row)
+    if row[i] == 32
+      push(out, n)
+      n = 0
+    else
+      n = n * 10 + row[i] - 48
+  push(out, n)
+  return out
+
+fn vp8_parts(b: Chances, s: text, from: int, end: int) -> [Chances] or mistake
+  let count = shift_left(1, even_bits(b, s, 2))
+  let at = from + (count - 1) * 3
+  if at >= end
+    fail "the .webp ends too early"
+  let out: [Chances] = []
+  for i in 0..count
+    let size = end - at
+    if i < count - 1
+      size = min(low_first(s, from + i * 3, 3), size)
+    push(out, chances_from(s, at, at + size))
+    at += size
+  if at - out[count - 1].at < 1
+    fail "the .webp ends too early"
+  return out
+
+# How much the edges of blocks are smoothed: the limit, plus 256 times the one inside of blocks, plus 65536 times the one for
+# large steps. 0 is not at all.
+fn strength_of(level: int, sharp: int, off: bool) -> int
+  if level == 0 or off
+    return 0
+  let inner = level
+  if sharp > 0
+    if sharp > 4
+      inner = inner // 4
+    else
+      inner = inner // 2
+    inner = min(inner, 9 - sharp)
+  inner = max(inner, 1)
+  let steep = 0
+  if level >= 40
+    steep = 2
+  else if level >= 15
+    steep = 1
+  return level * 2 + inner + inner * 256 + steep * 65536
+
+# A block of 16 by 16: how it is predicted from `b`, and its waves from `part`.
+fn vp8_block(v: Vp8, b: Chances, part: Chances, s: text, x: int, y: int)
+  let kind = 0
+  if v.mapped
+    if chance(b, s, v.segments[0]) == 1
+      kind = 2 + chance(b, s, v.segments[2])
+    else
+      kind = chance(b, s, v.segments[1])
+  let skip = v.skips >= 0 and chance(b, s, max(v.skips, 0)) == 1
+  let step = v.steps[kind]
+  let at = v.row * (y * 16 + 1) + 1 + x * 16
+  let small = chance(b, s, 145) == 0
+  let ways = filled(16, 0)
+  let way = 0
+  if small
+    small_ways(v, b, s, x, ways)
+  else
+    if chance(b, s, 156) == 1
+      way = 3 - chance(b, s, 128) * 2
+    else
+      way = chance(b, s, 163) * 2
+    for i in 0..4
+      v.ways_above[x * 4 + i] = way
+      v.ways_left[i] = way
+  let color_way = 0
+  if chance(b, s, 142) == 1
+    color_way = 2
+    if chance(b, s, 114) == 1
+      color_way = 3 - chance(b, s, 183) * 2
+  let any = false
+  if small
+    if x == v.wide - 1 and y > 0
+      # Beyond the right edge, the last dot above goes on.
+      for i in 0..4
+        put_byte(v.ys, at - v.row + 16 + i, get_byte(v.ys, at - v.row + 15))
+    let corner = get_int32(v.ys, at - v.row + 16)
+    for i in 1..4
+      put_int32(v.ys, at + v.row * (i * 4 - 1) + 16, corner)
+    any = bright_waves(v, part, s, x, at, true, ways, step, skip)
+  else
+    predict(v.ys, at, v.row, 16, way, x > 0, y > 0)
+    any = bright_waves(v, part, s, x, at, false, ways, step, skip)
+  let place = v.half * (y * 8 + 1) + 1 + x * 8
+  predict(v.us, place, v.half, 8, color_way, x > 0, y > 0)
+  predict(v.vs, place, v.half, 8, color_way, x > 0, y > 0)
+  if skip
+    for i in 4..8
+      v.above[x * 9 + i] = 0
+      v.left[i] = 0
+  else
+    any = color_waves(v, part, s, v.us, x, 4, place, step) or any
+    any = color_waves(v, part, s, v.vs, x, 6, place, step) or any
+  let edge = v.strengths[kind * 2]
+  if small
+    edge = v.strengths[kind * 2 + 1]
+  if edge > 0 and (small or any)
+    # The edges inside of the block too.
+    edge += 16777216
+  v.edges[y * v.wide + x] = edge
+
+# How each block of 4 by 4 is predicted, which depends on how the one above and the one to the left are.
+fn small_ways(v: Vp8, b: Chances, s: text, x: int, ways: [int])
+  for row in 0..4
+    let way = v.ways_left[row]
+    for i in 0..4
+      let odds = (v.ways_above[x * 4 + i] * 10 + way) * 9
+      if chance(b, s, v.ways[odds]) == 0
+        way = 0
+      else if chance(b, s, v.ways[odds + 1]) == 0
+        way = 1
+      else if chance(b, s, v.ways[odds + 2]) == 0
+        way = 2
+      else if chance(b, s, v.ways[odds + 3]) == 0
+        if chance(b, s, v.ways[odds + 4]) == 0
+          way = 3
+        else
+          way = 4 + chance(b, s, v.ways[odds + 5])
+      else if chance(b, s, v.ways[odds + 6]) == 0
+        way = 6
+      else if chance(b, s, v.ways[odds + 7]) == 0
+        way = 7
+      else
+        way = 8 + chance(b, s, v.ways[odds + 8])
+      v.ways_above[x * 4 + i] = way
+      ways[row * 4 + i] = way
+    v.ways_left[row] = way
+
+# Predicts the small blocks of a large one and adds the waves. Gives back whether there were any.
+fn bright_waves(v: Vp8, part: Chances, s: text, x: int, at: int, small: bool, ways: [int], step: [int], skip: bool) -> bool
+  let any = false
+  let first = 0
+  let type = 3
+  let averages: [int] = []
+  let above = x * 9
+  let waves = take v.waves
+  if skip
+    for i in 0..4
+      v.above[above + i] = 0
+      v.left[i] = 0
+    if not small
+      v.above[above + 8] = 0
+      v.left[8] = 0
+  else if not small
+    # The averages of the 16 small blocks are waves of their own.
+    first = 1
+    type = 0
+    let count = read_waves(part, s, v.chances, 264, v.above[above + 8] + v.left[8], step[2], step[3], 0, waves)
+    v.above[above + 8] = min(count, 1)
+    v.left[8] = min(count, 1)
+    averages = averages_of(waves)
+  for i in 0..16
+    let column = i % 4
+    let row = i // 4
+    let place = at + row * 4 * v.row + column * 4
+    if small
+      predict_small(v.ys, place, v.row, ways[i])
+    if skip
+      continue
+    let count = read_waves(part, s, v.chances, type * 264, v.above[above + column] + v.left[row], step[0], step[1], first, waves)
+    let had = 0
+    if count > first
+      had = 1
+    v.above[above + column] = had
+    v.left[row] = had
+    if not small
+      waves[0] = averages[i]
+    if count > 1
+      any = true
+      add_waves(v.ys, place, v.row, waves)
+    else if waves[0] != 0
+      any = true
+      add_flat(v.ys, place, v.row, waves[0])
+      waves[0] = 0
+  v.waves = take waves
+  return any
+
+fn color_waves(v: Vp8, part: Chances, s: text, dots: bytes, x: int, which: int, at: int, step: [int]) -> bool
+  let any = false
+  let above = x * 9 + which
+  let waves = take v.waves
+  for i in 0..4
+    let column = i % 2
+    let row = i // 2
+    let count = read_waves(part, s, v.chances, 528, v.above[above + column] + v.left[which + row], step[4], step[5], 0, waves)
+    v.above[above + column] = min(count, 1)
+    v.left[which + row] = min(count, 1)
+    let place = at + row * 4 * v.half + column * 4
+    if count > 1
+      any = true
+      add_waves(dots, place, v.half, waves)
+    else if waves[0] != 0
+      any = true
+      add_flat(dots, place, v.half, waves[0])
+      waves[0] = 0
+  v.waves = take waves
+  return any
+
+# Reads the numbers of a block of 4 by 4 into `waves`, and gives back the place after the last one that isn't 0. `odds` is where
+# its kind of block begins in `chances`: for each of 8 bands, three times 11 of them, by how large the number before was.
+fn read_waves(b: Chances, s: text, chances: [int], odds: int, around: int, steady: int, moving: int, first: int, waves: [int]) -> int
+  let n = first
+  let at = odds + band_of(n) + around * 11
+  while n < 16
+    if chance(b, s, chances[at]) == 0
+      return n
+    while chance(b, s, chances[at + 1]) == 0
+      n += 1
+      if n == 16
+        return 16
+      at = odds + band_of(n)
+    let value = 1
+    if chance(b, s, chances[at + 2]) == 1
+      value = large_wave(b, s, chances, at)
+      at = odds + band_of(n + 1) + 22
+    else
+      at = odds + band_of(n + 1) + 11
+    if chance(b, s, 128) == 1
+      value = -value
+    if n > 0
+      waves[zigzag_of(n)] = value * moving
+    else
+      waves[0] = value * steady
+    n += 1
+  return 16
+
+# 33 times 0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6 and 7.
+fn band_of(n: int) -> int
+  if n < 4
+    return n * 33
+  if n == 4 or n > 6
+    if n == 15
+      return 231
+    return 198
+  return (n - 1) * 33
+
+# 0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14 and 15, with four bits each.
+fn zigzag_of(n: int) -> int
+  if n < 8
+    return bit_and(shift_right(1663403024, n * 4), 15)
+  return bit_and(shift_right(4273450441, n * 4 - 32), 15)
+
+fn large_wave(b: Chances, s: text, chances: [int], at: int) -> int
+  if chance(b, s, chances[at + 3]) == 0
+    if chance(b, s, chances[at + 4]) == 0
+      return 2
+    return 3 + chance(b, s, chances[at + 5])
+  if chance(b, s, chances[at + 6]) == 0
+    if chance(b, s, chances[at + 7]) == 0
+      return 5 + chance(b, s, 159)
+    let two = chance(b, s, 165)
+    return 7 + two * 2 + chance(b, s, 145)
+  let high = chance(b, s, chances[at + 8])
+  let which = high * 2 + chance(b, s, chances[at + 9 + high])
+  let odds = [173, 148, 140]
+  if which == 1
+    odds = [176, 155, 140, 135]
+  else if which == 2
+    odds = [180, 157, 141, 134, 130]
+  else if which == 3
+    odds = [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129]
+  let out = 0
+  for i in 0..length(odds)
+    out = out * 2 + chance(b, s, odds[i])
+  return out + 3 + shift_left(8, which)
+
+# The averages of 16 blocks from their waves, which are 0 again then.
+fn averages_of(waves: [int]) -> [int]
+  let t = filled(16, 0)
+  for i in 0..4
+    let a = waves[i] + waves[12 + i]
+    let b = waves[4 + i] + waves[8 + i]
+    let c = waves[4 + i] - waves[8 + i]
+    let d = waves[i] - waves[12 + i]
+    t[i] = a + b
+    t[8 + i] = a - b
+    t[4 + i] = d + c
+    t[12 + i] = d - c
+  let out = filled(16, 0)
+  for i in 0..4
+    let k = i * 4
+    let a = t[k] + 3 + t[k + 3]
+    let b = t[k + 1] + t[k + 2]
+    let c = t[k + 1] - t[k + 2]
+    let d = t[k] + 3 - t[k + 3]
+    out[k] = shift_right(a + b, 3)
+    out[k + 1] = shift_right(d + c, 3)
+    out[k + 2] = shift_right(a - b, 3)
+    out[k + 3] = shift_right(d - c, 3)
+  for i in 0..16
+    waves[i] = 0
+  return out
+
+fn to_byte(v: int) -> int
+  if v < 0
+    return 0
+  if v > 255
+    return 255
+  return v
+
+fn add_flat(dots: bytes, at: int, row: int, wave: int)
+  let more = shift_right(wave + 4, 3)
+  for y in 0..4
+    for x in at + y * row..at + y * row + 4
+      put_byte(dots, x, to_byte(get_byte(dots, x) + more))
+
+# Adds the waves of a block of 4 by 4 to its dots. The waves are 0 again then.
+fn add_waves(dots: bytes, at: int, row: int, waves: [int])
+  for i in 0..4
+    let p = waves[i]
+    let q = waves[4 + i]
+    let r = waves[8 + i]
+    let t = waves[12 + i]
+    let a = p + r
+    let b = p - r
+    let c = shift_right(q * 35468, 16) - t - shift_right(t * 20091, 16)
+    let d = q + shift_right(q * 20091, 16) + shift_right(t * 35468, 16)
+    waves[i] = a + d
+    waves[4 + i] = b + c
+    waves[8 + i] = b - c
+    waves[12 + i] = a - d
+  for y in 0..4
+    let k = y * 4
+    let p = waves[k] + 4
+    let q = waves[k + 1]
+    let r = waves[k + 2]
+    let t = waves[k + 3]
+    let a = p + r
+    let b = p - r
+    let c = shift_right(q * 35468, 16) - t - shift_right(t * 20091, 16)
+    let d = q + shift_right(q * 20091, 16) + shift_right(t * 35468, 16)
+    let to = at + y * row
+    put_byte(dots, to, to_byte(get_byte(dots, to) + shift_right(a + d, 3)))
+    put_byte(dots, to + 1, to_byte(get_byte(dots, to + 1) + shift_right(b + c, 3)))
+    put_byte(dots, to + 2, to_byte(get_byte(dots, to + 2) + shift_right(b - c, 3)))
+    put_byte(dots, to + 3, to_byte(get_byte(dots, to + 3) + shift_right(a - d, 3)))
+    waves[k] = 0
+    waves[k + 1] = 0
+    waves[k + 2] = 0
+    waves[k + 3] = 0
+
+# Predicts a block with `size` dots across and down: 0 is the average around it, 1 follows both edges, 2 goes down and 3 goes
+# to the right.
+fn predict(dots: bytes, at: int, row: int, size: int, way: int, has_left: bool, has_above: bool)
+  if way == 2
+    for y in 0..size
+      for x in 0..size // 4
+        put_int32(dots, at + y * row + x * 4, get_int32(dots, at - row + x * 4))
+  else if way == 3
+    for y in 0..size
+      fill_row(dots, at + y * row, size, get_byte(dots, at + y * row - 1))
+  else if way == 1
+    follow_edges(dots, at, row, size)
+  else
+    let sum = 0
+    let count = 0
+    if has_above
+      for x in 0..size
+        sum += get_byte(dots, at - row + x)
+      count = size
+    if has_left
+      for y in 0..size
+        sum += get_byte(dots, at + y * row - 1)
+      count += size
+    let value = 128
+    if count > 0
+      value = (sum + count // 2) // count
+    for y in 0..size
+      fill_row(dots, at + y * row, size, value)
+
+fn fill_row(dots: bytes, at: int, size: int, value: int)
+  let four = value * 16843009
+  for x in 0..size // 4
+    put_int32(dots, at + x * 4, four)
+
+fn follow_edges(dots: bytes, at: int, row: int, size: int)
+  let corner = get_byte(dots, at - row - 1)
+  for y in 0..size
+    let more = get_byte(dots, at + y * row - 1) - corner
+    for x in 0..size
+      put_byte(dots, at + y * row + x, to_byte(get_byte(dots, at - row + x) + more))
+
+# A soft value from three in a row, and one from two.
+fn soft(a: int, b: int, c: int) -> int
+  return shift_right(a + b * 2 + c + 2, 2)
+
+fn half(a: int, b: int) -> int
+  return shift_right(a + b + 1, 1)
+
+# Predicts a block of 4 by 4. From 4 on, the ways go across: to the lower right, and between that and down or right, to the
+# lower left, and up from the left. The letters are the dots around it: `a` to `h` above, `i` to `l` to the left, and `x` in
+# the corner.
+fn predict_small(dots: bytes, at: int, row: int, way: int)
+  let up = at - row
+  let x = get_byte(dots, up - 1)
+  let a = get_byte(dots, up)
+  let b = get_byte(dots, up + 1)
+  let c = get_byte(dots, up + 2)
+  let d = get_byte(dots, up + 3)
+  let i = get_byte(dots, at - 1)
+  let j = get_byte(dots, at + row - 1)
+  let k = get_byte(dots, at + row * 2 - 1)
+  let l = get_byte(dots, at + row * 3 - 1)
+  if way == 0
+    let value = shift_right(a + b + c + d + i + j + k + l + 4, 3)
+    for y in 0..4
+      fill_row(dots, at + y * row, 4, value)
+  else if way == 1
+    follow_edges(dots, at, row, 4)
+  else if way == 2
+    let four = soft(x, a, b) + soft(a, b, c) * 256 + soft(b, c, d) * 65536 + soft(c, d, get_byte(dots, up + 4)) * 16777216
+    for y in 0..4
+      put_int32(dots, at + y * row, four)
+  else if way == 3
+    fill_row(dots, at, 4, soft(x, i, j))
+    fill_row(dots, at + row, 4, soft(i, j, k))
+    fill_row(dots, at + row * 2, 4, soft(j, k, l))
+    fill_row(dots, at + row * 3, 4, soft(k, l, l))
+  else if way == 4
+    # Each row is the one below, one dot further. The same goes for the others that keep a long number.
+    let long = soft(j, k, l) + shift_left(soft(i, j, k), 8) + shift_left(soft(x, i, j), 16) + shift_left(soft(a, x, i), 24)
+    long += shift_left(soft(b, a, x), 32) + shift_left(soft(c, b, a), 40) + shift_left(soft(d, c, b), 48)
+    for y in 0..4
+      put_int32(dots, at + y * row, bit_and(shift_right(long, 24 - y * 8), 4294967295))
+  else if way == 6
+    let e = get_byte(dots, up + 4)
+    let f = get_byte(dots, up + 5)
+    let g = get_byte(dots, up + 6)
+    let h = get_byte(dots, up + 7)
+    let long = soft(a, b, c) + shift_left(soft(b, c, d), 8) + shift_left(soft(c, d, e), 16) + shift_left(soft(d, e, f), 24)
+    long += shift_left(soft(e, f, g), 32) + shift_left(soft(f, g, h), 40) + shift_left(soft(g, h, h), 48)
+    for y in 0..4
+      put_int32(dots, at + y * row, bit_and(shift_right(long, y * 8), 4294967295))
+  else if way == 5
+    let even = half(x, a) * 256 + half(a, b) * 65536 + half(b, c) * 16777216 + shift_left(half(c, d), 32)
+    let odd = soft(i, x, a) * 256 + soft(x, a, b) * 65536 + soft(a, b, c) * 16777216 + shift_left(soft(b, c, d), 32)
+    put_int32(dots, at, shift_right(even, 8))
+    put_int32(dots, at + row, shift_right(odd, 8))
+    put_int32(dots, at + row * 2, bit_and(even, 4294967295) + soft(j, i, x))
+    put_int32(dots, at + row * 3, bit_and(odd, 4294967295) + soft(k, j, i))
+  else if way == 7
+    let e = get_byte(dots, up + 4)
+    let f = get_byte(dots, up + 5)
+    let g = get_byte(dots, up + 6)
+    let h = get_byte(dots, up + 7)
+    put_int32(dots, at, half(a, b) + half(b, c) * 256 + half(c, d) * 65536 + half(d, e) * 16777216)
+    put_int32(dots, at + row, soft(a, b, c) + soft(b, c, d) * 256 + soft(c, d, e) * 65536 + soft(d, e, f) * 16777216)
+    put_int32(dots, at + row * 2, half(b, c) + half(c, d) * 256 + half(d, e) * 65536 + soft(e, f, g) * 16777216)
+    put_int32(dots, at + row * 3, soft(b, c, d) + soft(c, d, e) * 256 + soft(d, e, f) * 65536 + soft(f, g, h) * 16777216)
+  else if way == 8
+    let long = half(k, l) + soft(j, k, l) * 256 + half(j, k) * 65536 + soft(i, j, k) * 16777216
+    long += shift_left(half(i, j), 32) + shift_left(soft(x, i, j), 40)
+    put_int32(dots, at, half(i, x) + soft(i, x, a) * 256 + soft(x, a, b) * 65536 + soft(a, b, c) * 16777216)
+    put_int32(dots, at + row, shift_right(long, 32) + half(i, x) * 65536 + soft(i, x, a) * 16777216)
+    put_int32(dots, at + row * 2, shift_right(long, 16))
+    put_int32(dots, at + row * 3, bit_and(long, 4294967295))
+  else
+    let long = half(i, j) + soft(i, j, k) * 256 + half(j, k) * 65536 + soft(j, k, l) * 16777216
+    long += shift_left(half(k, l), 32) + shift_left(soft(k, l, l), 40)
+    put_int32(dots, at, bit_and(long, 4294967295))
+    put_int32(dots, at + row, shift_right(long, 16))
+    put_int32(dots, at + row * 2, shift_right(long, 32) + l * 16842752)
+    fill_row(dots, at + row * 3, 4, l)
+
+# Smooths the edges between blocks, one block after the other, as the next one builds on that.
+fn smooth_edges(v: Vp8)
+  for y in 0..v.high
+    for x in 0..v.wide
+      let edge = v.edges[y * v.wide + x]
+      if edge == 0
+        continue
+      let limit = edge % 256
+      let inner = edge // 256 % 256
+      let steep = edge // 65536 % 256
+      let inside = edge >= 16777216
+      let at = v.row * (y * 16 + 1) + 1 + x * 16
+      if v.plain
+        if x > 0
+          smooth_plain(v.ys, at, 1, v.row, limit * 2 + 9)
+        if inside
+          for i in 1..4
+            smooth_plain(v.ys, at + i * 4, 1, v.row, limit * 2 + 1)
+        if y > 0
+          smooth_plain(v.ys, at, v.row, 1, limit * 2 + 9)
+        if inside
+          for i in 1..4
+            smooth_plain(v.ys, at + i * 4 * v.row, v.row, 1, limit * 2 + 1)
+        continue
+      let place = v.half * (y * 8 + 1) + 1 + x * 8
+      if x > 0
+        smooth_edge(v.ys, at, 1, v.row, 16, limit * 2 + 9, inner, steep, true)
+        smooth_edge(v.us, place, 1, v.half, 8, limit * 2 + 9, inner, steep, true)
+        smooth_edge(v.vs, place, 1, v.half, 8, limit * 2 + 9, inner, steep, true)
+      if inside
+        for i in 1..4
+          smooth_edge(v.ys, at + i * 4, 1, v.row, 16, limit * 2 + 1, inner, steep, false)
+        smooth_edge(v.us, place + 4, 1, v.half, 8, limit * 2 + 1, inner, steep, false)
+        smooth_edge(v.vs, place + 4, 1, v.half, 8, limit * 2 + 1, inner, steep, false)
+      if y > 0
+        smooth_edge(v.ys, at, v.row, 1, 16, limit * 2 + 9, inner, steep, true)
+        smooth_edge(v.us, place, v.half, 1, 8, limit * 2 + 9, inner, steep, true)
+        smooth_edge(v.vs, place, v.half, 1, 8, limit * 2 + 9, inner, steep, true)
+      if inside
+        for i in 1..4
+          smooth_edge(v.ys, at + i * 4 * v.row, v.row, 1, 16, limit * 2 + 1, inner, steep, false)
+        smooth_edge(v.us, place + 4 * v.half, v.half, 1, 8, limit * 2 + 1, inner, steep, false)
+        smooth_edge(v.vs, place + 4 * v.half, v.half, 1, 8, limit * 2 + 1, inner, steep, false)
+
+fn far_apart(a: int, b: int) -> int
+  if a > b
+    return a - b
+  return b - a
+
+fn small_step(v: int) -> int
+  if v < -128
+    return -128
+  if v > 127
+    return 127
+  return v
+
+fn tiny_step(v: int) -> int
+  if v < -16
+    return -16
+  if v > 15
+    return 15
+  return v
+
+# `step` leads across the edge, and `along` to the next dot on it.
+fn smooth_plain(dots: bytes, from: int, step: int, along: int, limit: int)
+  for i in 0..16
+    let at = from + i * along
+    let p1 = get_byte(dots, at - step * 2)
+    let p0 = get_byte(dots, at - step)
+    let q0 = get_byte(dots, at)
+    let q1 = get_byte(dots, at + step)
+    if far_apart(p0, q0) * 4 + far_apart(p1, q1) <= limit
+      let a = (q0 - p0) * 3 + small_step(p1 - q1)
+      put_byte(dots, at - step, to_byte(p0 + tiny_step(shift_right(a + 3, 3))))
+      put_byte(dots, at, to_byte(q0 - tiny_step(shift_right(a + 4, 3))))
+
+# `wide` changes three dots on each side, and otherwise it's two. Where the edge is steep, it's only one.
+fn smooth_edge(dots: bytes, from: int, step: int, along: int, count: int, limit: int, inner: int, steep: int, wide: bool)
+  for i in 0..count
+    let at = from + i * along
+    let p1 = get_byte(dots, at - step * 2)
+    let p0 = get_byte(dots, at - step)
+    let q0 = get_byte(dots, at)
+    let q1 = get_byte(dots, at + step)
+    if far_apart(p0, q0) * 4 + far_apart(p1, q1) > limit
+      continue
+    let left = far_apart(p1, p0)
+    let right = far_apart(q1, q0)
+    if left > inner or right > inner
+      continue
+    let p2 = get_byte(dots, at - step * 3)
+    let q2 = get_byte(dots, at + step * 2)
+    if far_apart(p2, p1) > inner or far_apart(q2, q1) > inner
+      continue
+    if far_apart(get_byte(dots, at - step * 4), p2) > inner or far_apart(get_byte(dots, at + step * 3), q2) > inner
+      continue
+    if left > steep or right > steep
+      let a = (q0 - p0) * 3 + small_step(p1 - q1)
+      put_byte(dots, at - step, to_byte(p0 + tiny_step(shift_right(a + 3, 3))))
+      put_byte(dots, at, to_byte(q0 - tiny_step(shift_right(a + 4, 3))))
+    else if wide
+      let a = small_step((q0 - p0) * 3 + small_step(p1 - q1))
+      let a1 = shift_right(a * 27 + 63, 7)
+      let a2 = shift_right(a * 18 + 63, 7)
+      let a3 = shift_right(a * 9 + 63, 7)
+      put_byte(dots, at - step * 3, to_byte(p2 + a3))
+      put_byte(dots, at - step * 2, to_byte(p1 + a2))
+      put_byte(dots, at - step, to_byte(p0 + a1))
+      put_byte(dots, at, to_byte(q0 - a1))
+      put_byte(dots, at + step, to_byte(q1 - a2))
+      put_byte(dots, at + step * 2, to_byte(q2 - a3))
+    else
+      let a = (q0 - p0) * 3
+      let a1 = tiny_step(shift_right(a + 4, 3))
+      let a2 = tiny_step(shift_right(a + 3, 3))
+      let a3 = shift_right(a1 + 1, 1)
+      put_byte(dots, at - step * 2, to_byte(p1 + a3))
+      put_byte(dots, at - step, to_byte(p0 + a2))
+      put_byte(dots, at, to_byte(q0 - a1))
+      put_byte(dots, at + step, to_byte(q1 - a3))
+
+# A row of dots. The colors have half the size and come from the four around each dot: `near` is the closer row of them, and `far`
+# the other one. Both colors go through this together, the second one 65536 times as large.
+fn vp8_colors(out: bytes, to: int, ys: bytes, from: int, us: bytes, vs: bytes, near: int, far: int, w: int)
+  let a = get_byte(us, near) + get_byte(vs, near) * 65536
+  let c = get_byte(us, far) + get_byte(vs, far) * 65536
+  put_int32(out, to, vp8_dot(get_byte(ys, from), shift_right(a * 3 + c + 131074, 2)))
+  for i in 1..(w - 1) // 2 + 1
+    let b = get_byte(us, near + i) + get_byte(vs, near + i) * 65536
+    let d = get_byte(us, far + i) + get_byte(vs, far + i) * 65536
+    let sum = a + b + c + d + 524296
+    let first = shift_right(shift_right(sum + (b + c) * 2, 3) + a, 1)
+    let second = shift_right(shift_right(sum + (a + d) * 2, 3) + b, 1)
+    put_int32(out, to + i * 8 - 4, vp8_dot(get_byte(ys, from + i * 2 - 1), first))
+    put_int32(out, to + i * 8, vp8_dot(get_byte(ys, from + i * 2), second))
+    a = b
+    c = d
+  if w % 2 == 0
+    put_int32(out, to + w * 4 - 4, vp8_dot(get_byte(ys, from + w - 1), shift_right(a * 3 + c + 131074, 2)))
+
+fn vp8_dot(y: int, uv: int) -> int
+  let u = bit_and(uv, 255)
+  let v = bit_and(shift_right(uv, 16), 255)
+  let bright = shift_right(y * 19077, 8)
+  let r = shift_right(bright + shift_right(v * 26149, 8) - 14234, 6)
+  let g = shift_right(bright - shift_right(u * 6419, 8) - shift_right(v * 13320, 8) + 8708, 6)
+  let b = shift_right(bright + shift_right(u * 33050, 8) - 17685, 6)
+  return to_byte(r) + to_byte(g) * 256 + to_byte(b) * 65536 + 4278190080

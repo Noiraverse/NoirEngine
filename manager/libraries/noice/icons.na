@@ -1,0 +1,175 @@
+# Icons from .svg files as letters, so that they work wherever a text does: in buttons, menus, tabs and tables. Each gets a
+# number of its own at the end of Unicode, where no letters are.
+use font
+use layout
+use letters
+use noice
+use pixel
+use signs
+use svg
+
+# `fault` says why a file can't be read. A crossed box stands in its place then.
+record Icon name="" fault="" drawing:Drawing
+
+const first_icon = 1110016
+const most_icons = 4000
+
+# How high an icon is, next to letters of size 1, and where its middle is above their feet: in the middle of a capital letter.
+const icon_high = 1.2307692
+const icon_middle = 0.36
+
+# How many dots of a pixel letter high it is, with their feet at 13.
+const pixel_icon_high = 13
+
+fn do_icon(ui: Ui, file: text) -> text
+  let which = get(ui.icon_of, file, -1)
+  if which < 0
+    which = length(ui.icons)
+    if which >= most_icons
+      # A program that makes new ones all the time.
+      return ""
+    push(ui.icons, read_icon(file))
+    ui.icon_of[copy(file)] = which
+  let letter = first_icon + which
+  let font = font_of(ui)
+  if font.smooth
+    if not contains(font.smooth.icons, letter)
+      give_icon(font.smooth, drawing_of(ui, which), letter)
+  else if font.icons <= which
+    while font.icons <= which
+      add_pixel_icon(font, drawing_of(ui, font.icons))
+      font.icons += 1
+    font.made = sum_of_text(font.source)
+    font.wides = {}
+    font.rows = {}
+    place_letters(font)
+  return letter_of_icon(letter)
+
+fn drawing_of(ui: Ui, which: int) -> Drawing
+  while true
+    let one = ui.icons[which]
+    if one.drawing
+      return one.drawing
+    stop("an icon has no drawing")
+
+fn letter_of_icon(letter: int) -> text
+  return from_bytes([240 + letter // 262144, 128 + letter // 4096 % 64, 128 + letter // 64 % 64, 128 + letter % 64])
+
+fn read_icon(file: text) -> Icon
+  let source = file
+  let name = "icon"
+  if not starts_with(trim(file), "<")
+    let steps = split(replace(file, "\\", "/"), "/")
+    name = steps[length(steps) - 1]
+    if ends_with(lower(name), ".svg")
+      name = slice(name, 0, length(name) - 4)
+    source = read_file(file) else ""
+    if source == ""
+      return Icon(name=name, fault="can't read the icon " + file, drawing=crossed_box())
+  let drawing = read_svg(source) else problem
+    return Icon(name=name, fault="can't read the icon " + slice(file, 0, min(length(file), 80)) + ": " + problem.message, drawing=crossed_box())
+  return Icon(name=name, drawing=drawing)
+
+fn crossed_box() -> Drawing
+  return read_svg("<svg viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='1.5'><path d='M4 4h16v16H4zL20 20M20 4L4 20'/></svg>") else Drawing(w=24.0, h=24.0, wide=24.0, high=24.0)
+
+# Puts an icon into a font, which may have been drawing without it.
+fn give_icon(font: Font, drawing: Drawing, letter: int)
+  font.icons[letter] = copy(drawing)
+  font.laid = {}
+  for each in [letter, letter + slanted_from]
+    if contains(font.known_signs, each)
+      remove(font.known_signs, each)
+
+# Another font can be the current one by the time that the icon is written, such as that of a title.
+fn give_lacking(ui: Ui, font: Font)
+  let lacks = copy(font.lacks)
+  font.lacks = []
+  for letter in lacks
+    if letter - first_icon < length(ui.icons)
+      give_icon(font, drawing_of(ui, letter - first_icon), letter)
+      ui.soon = 1
+
+fn is_icon(letter: int) -> bool
+  return letter >= first_icon and letter < first_icon + most_icons
+
+fn icon_sign(font: Font, letter: int) -> Sign
+  let wide = icon_high
+  if contains(font.icons, letter)
+    let drawing = font.icons[letter]
+    wide *= clamp(drawing.w / drawing.h, 0.1, 6.0)
+  else
+    push(font.lacks, letter)
+  return Sign(icon=letter, wide=wide)
+
+# Puts an icon into the picture of the font. `size` is the one of the letters, in dots of the screen.
+fn draw_icon(ui: Ui, font: Font, sign: Sign, size: number)
+  if not contains(font.icons, sign.icon)
+    return
+  let drawing = font.icons[sign.icon]
+  # Whole dots, so that all icons of a size look equally sharp.
+  let high = max(int(icon_high * size + 0.5), 1)
+  let wide = max(int(sign.wide * size + 0.5), 1)
+  if not has_room(ui, font, sign, wide + 2, high + 2)
+    return
+  sign.left = -1
+  sign.top = -int(floor(icon_middle * size + number(high) / 2.0 + 0.5)) - 1
+  sign.colored = not drawing.plain
+  let dots = bytes((wide + 2) * (high + 2) * 4)
+  for i in 0..(wide + 2) * (high + 2)
+    put_int32(dots, i * 4, 16777215)
+  let color = 16777215
+  if sign.colored
+    # Parts that want the color of the text can't have it beside others. Gray can be seen on dark and light.
+    color = 8421504
+  draw_areas(dots, wide + 2, high + 2, drawing, 1, color)
+  push(ui.fresh, Dots(texture=font.texture, x=sign.x, y=sign.y, w=wide + 2, h=high + 2, dots=dots))
+
+# The same for pixel letters: made of boxes, in the color of the text.
+fn add_pixel_icon(font: Shapes, drawing: Drawing)
+  let high = pixel_icon_high
+  let wide = max(int(clamp(drawing.w / drawing.h, 0.1, 5.0) * number(high) + 0.5), 1)
+  let dots = dots_of_drawing(drawing, wide, high)
+  if font.icon_at == 0
+    font.icon_at = length(font.starts)
+  let row: [int] = []
+  for y in 0..high
+    let from = -1
+    for x in 0..wide + 1
+      let seen = x < wide and bit_and(get_int32(dots, (y * wide + x) * 4), 4294967295) // 16777216 >= 100
+      if seen and from < 0
+        from = x
+      if not seen and from >= 0
+        for each in [from, y + 2, x - from, 1]
+          push(row, each + 35)
+        from = -1
+  push(row, 10)
+  push(font.starts, length(font.source))
+  push(font.widths, wide + 1)
+  font.source += from_bytes(row)
+
+# A text as people would read it out: without the icons, or with their names when there is nothing else.
+fn without_icons(ui: Ui, what: text) -> text
+  let mark = from_bytes([244, 143])
+  if length(ui.icons) == 0 or not contains(what, mark)
+    return what
+  let out = ""
+  let names: [text] = []
+  let i = 0
+  let from = 0
+  while i < length(what)
+    let next = i + bytes_at(what, i)
+    let letter = 0
+    if what[i] == 244
+      letter = letter_at(what, i)
+    if is_icon(letter) and letter - first_icon < length(ui.icons)
+      push(names, ui.icons[letter - first_icon].name)
+      out += slice(what, from, i)
+      if next < length(what) and what[next] == 32
+        next += 1
+      from = next
+    i = next
+  out += slice(what, from, length(what))
+  if trim(out) == ""
+    return join(names, " ")
+  return out

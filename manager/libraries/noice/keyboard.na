@@ -1,0 +1,47 @@
+# The names and places of keys, from what a keyboard sends to Windows. The places are those of the USB standard.
+
+# From the numbers that a keyboard sends to Windows. The first list is for the usual keys, by their number.
+fn usual_places() -> [int]
+  return [0, 41, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 45, 46, 42, 43, 20, 26, 8, 21, 23, 28, 24, 12, 18, 19, 47, 48, 40, 224, 4, 22, 7, 9, 10, 11, 13, 14, 15, 51, 52, 53, 225, 49, 29, 27, 6, 25, 5, 17, 16, 54, 55, 56, 229, 85, 226, 44, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 72, 71, 95, 96, 97, 86, 92, 93, 94, 87, 89, 90, 91, 98, 99, 0, 0, 100, 68, 69]
+
+# Keys that came later, such as the arrows. Windows marks them.
+fn later_place(code: int) -> int
+  let codes = [28, 29, 53, 55, 56, 69, 70, 71, 72, 73, 75, 77, 79, 80, 81, 82, 83, 91, 92, 93]
+  let places = [88, 228, 84, 70, 230, 83, 72, 74, 82, 75, 80, 79, 77, 81, 78, 73, 76, 227, 231, 101]
+  let at = find(codes, code)
+  if at < 0
+    return 0
+  return places[at]
+
+# The name of a key that is the same on every keyboard, or "" for those with a letter or a sign.
+fn place_name(place: int) -> text
+  if place >= 58 and place <= 69
+    return f"F{place - 57}"
+  if place >= 40 and place <= 44
+    return ["Return", "Escape", "Backspace", "Tab", "Space"][place - 40]
+  if place >= 70 and place <= 83
+    return ["PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "Right", "Left", "Down", "Up", "Numlock"][place - 70]
+  if place >= 84 and place <= 99
+    return "Keypad " + ["/", "*", "-", "+", "Enter", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "."][place - 84]
+  if place >= 224 and place <= 231
+    return ["Left Ctrl", "Left Shift", "Left Alt", "Left GUI", "Right Ctrl", "Right Shift", "Right Alt", "Right GUI"][place - 224]
+  if place == 57
+    return "CapsLock"
+  if place == 101
+    return "Application"
+  return ""
+
+# The same with the letters and signs of an American keyboard, for scripts. They work without a keyboard, and so on all computers alike.
+fn name_of_place(place: int) -> text
+  if place >= 4 and place <= 56 and (place < 40 or place > 44)
+    # The ones in the middle have names of their own.
+    return slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890     -=[]\\#;'`,./", place - 4, place - 3)
+  return place_name(place)
+
+# 0 when no key has this name.
+fn place_of_name(name: text) -> int
+  let wanted = lower(name)
+  for place in 4..232
+    if wanted != "" and lower(name_of_place(place)) == wanted
+      return place
+  return 0

@@ -332,7 +332,7 @@ fn more_hash(hash: int, what: text) -> int
   for i in 0..length(what)
     # Only Windows may have it at the end of a line.
     if what[i] != 13
-      hash = (hash + what[i] - bit_and(hash, what[i]) * 2) * 1099511628211
+      hash = wrapping_mul(bit_xor(hash, what[i]), 1099511628211)
   return hash
 
 # Without the \r that Windows can put at the end of a line.

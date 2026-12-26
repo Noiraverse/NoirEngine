@@ -1,0 +1,607 @@
+# Panels that a person can move: next to each other, below each other, or on top of each other as tabs. They fill a part of the
+# layout without gaps. Where they are is a tree: each place is either split into two, or has tabs.
+use fingers
+use act
+use keys
+use layout
+use noice
+use places
+use scroll
+use small
+use who
+use widgets
+use windows
+use write
+
+# A place, split into `a` and `b` or with tabs. One of the two keeps its size when the window changes, `b` if `last` is true,
+# and the other one gets the rest. The place that is `main` always stays, even without a tab, and new panels go around it.
+record Pane row=false a=-1 b=-1 size=0.0 last=false main=false names:[text] chosen=0 seen=false left=0.0 top=0.0 w=0.0 h=0.0
+
+const panel_gap = 6.0
+const least_panel = 60.0
+
+# Nobody needs more places in each other, and a damaged text can't ask for them.
+const most_splits = 32
+
+fn begin_panels(ui: Ui, panels: Panels)
+  if length(panels.panes) == 0
+    push(panels.panes, Pane(main=true))
+  if panels.open
+    stop("noice.start_panels comes after noice.end_panels of the last ones")
+  panels.open = true
+  panels.changed = false
+  panels.asked = []
+  panels.area = find_place(ui, 0.0, 0.0, ui.gap)
+  see_panes(panels, 0)
+  lay_panes(panels, 0, panels.area)
+
+# Finds out which places have something in them.
+fn see_panes(panels: Panels, at: int) -> bool
+  let pane = panels.panes[at]
+  let out = false
+  if pane.a >= 0
+    let first = see_panes(panels, pane.a)
+    out = see_panes(panels, pane.b) or first
+  else
+    for name in pane.names
+      if contains(panels.shown, name)
+        out = true
+  panels.panes[at].seen = out
+  return out
+
+fn lay_panes(panels: Panels, at: int, area: [number])
+  let pane = panels.panes[at]
+  pane.left = area[0]
+  pane.top = area[1]
+  pane.w = area[2]
+  pane.h = area[3]
+  if pane.a < 0
+    return
+  let a = pane.a
+  let b = pane.b
+  if not panels.panes[a].seen or not panels.panes[b].seen
+    lay_panes(panels, pick_int(panels.panes[a].seen, a, b), area)
+    return
+  let row = pane.row
+  let all = pick(row, area[2], area[3])
+  let first = pane_size(panels, pane, all)
+  if pane.last
+    first = all - panel_gap - first
+  if row
+    lay_panes(panels, a, [area[0], area[1], first, area[3]])
+    lay_panes(panels, b, [area[0] + first + panel_gap, area[1], max(all - first - panel_gap, 0.0), area[3]])
+  else
+    lay_panes(panels, a, [area[0], area[1], area[2], first])
+    lay_panes(panels, b, [area[0], area[1] + first + panel_gap, area[2], max(all - first - panel_gap, 0.0)])
+
+# The least width or height that a place needs, so that all in it can still be seen.
+fn least_of(panels: Panels, at: int, across: bool) -> number
+  let pane = panels.panes[at]
+  if pane.a < 0
+    return least_panel
+  let a = 0.0
+  let b = 0.0
+  if panels.panes[pane.a].seen
+    a = least_of(panels, pane.a, across)
+  if panels.panes[pane.b].seen
+    b = least_of(panels, pane.b, across)
+  if pane.row == across and a > 0.0 and b > 0.0
+    return a + panel_gap + b
+  return max(a, b)
+
+# The least and the most that the one that keeps its size can have of `all`.
+fn size_limits(panels: Panels, pane: Pane, all: number) -> [number]
+  let mine = least_of(panels, pick_int(pane.last, pane.b, pane.a), pane.row)
+  let other = least_of(panels, pick_int(pane.last, pane.a, pane.b), pane.row)
+  let room = max(all - panel_gap, 0.0)
+  if mine + other > room
+    # Not even that fits, so each gets its share.
+    let share = floor(room * mine / (mine + other))
+    return [share, share]
+  return [mine, room - other]
+
+fn pane_size(panels: Panels, pane: Pane, all: number) -> number
+  let limits = size_limits(panels, pane, all)
+  return floor(clamp(pane.size, limits[0], limits[1]))
+
+# The place that has this panel, or -1.
+fn pane_of(panels: Panels, name: text) -> int
+  for i, pane in panels.panes
+    if pane.a < 0 and contains(pane.names, name)
+      return i
+  return -1
+
+fn main_pane(panels: Panels) -> int
+  for i, pane in panels.panes
+    if pane.main
+      return i
+  return 0
+
+# A panel that is there for the first time.
+fn add_panel(panels: Panels, name: text, where: text)
+  let there = pane_of(panels, where)
+  if there < 0 and where == "middle"
+    there = main_pane(panels)
+  if there >= 0
+    push(panels.panes[there].names, copy(name))
+    return
+  let main = main_pane(panels)
+  if where == "left" or where == "right"
+    split_pane(panels, main, where, name, 240.0)
+  else if where == "top" or where == "bottom"
+    split_pane(panels, main, where, name, 180.0)
+  else
+    stop("noice.start_panel knows \"left\", \"right\", \"top\", \"bottom\" and \"middle\", and the names of panels that came before, but not \"" + where + "\"")
+
+# Splits a place, with the panel lonely in the new half.
+fn split_pane(panels: Panels, at: int, side: text, name: text, size: number)
+  let last = side == "right" or side == "bottom"
+  let old = copy(panels.panes[at])
+  push(panels.panes, take old)
+  push(panels.panes, Pane(names=[copy(name)]))
+  let from = length(panels.panes) - 2
+  let out = Pane(row=side == "left" or side == "right", a=from, b=from + 1, size=size, last=last)
+  if not last
+    out.a = from + 1
+    out.b = from
+  panels.panes[at] = out
+
+# Leaves out places that nobody needs any more.
+fn tidy_panels(panels: Panels)
+  let rows = split(do_panels_text(panels), "\n")
+  panels.panes = []
+  read_pane(panels, rows, 0, 0)
+
+# As a text, from the outermost place to the innermost ones: "row 240 first" or "column 180 last", and after it both halves, or
+# "tabs 0 2" with which tab is chosen and how many there are, and "main 0 2" for the one that stays. Then come their names.
+fn do_panels_text(panels: Panels) -> text
+  let out: [text] = []
+  if length(panels.panes) > 0
+    write_pane(panels, 0, out)
+  return join(out, "\n")
+
+fn write_pane(panels: Panels, at: int, out: [text])
+  let pane = panels.panes[at]
+  if pane.a >= 0
+    let way = "column"
+    if pane.row
+      way = "row"
+    let which = "first"
+    if pane.last
+      which = "last"
+    push(out, f"{way} {int(pane.size)} {which}")
+    write_pane(panels, pane.a, out)
+    write_pane(panels, pane.b, out)
+    return
+  let kind = "tabs"
+  if pane.main
+    kind = "main"
+  push(out, f"{kind} {pane.chosen} {length(pane.names)}")
+  for name in pane.names
+    push(out, replace(name, "\n", " "))
+
+# The same from a text. One that isn't right, or "", gives panels at their first places.
+fn do_panels_from(what: text) -> Panels
+  let out = Panels()
+  if what == ""
+    return out
+  let rows = split(what, "\n")
+  let end = read_pane(out, rows, 0, 0)
+  let mains = 0
+  let names: {text: bool} = {}
+  let twice = false
+  for pane in out.panes
+    if pane.main
+      mains += 1
+    for name in pane.names
+      twice = twice or contains(names, name)
+      names[name] = true
+  if end != length(rows) or mains != 1 or twice
+    return Panels()
+  return out
+
+# Reads the place that begins in this row, and gives back the row after it, or -1.
+fn read_pane(panels: Panels, rows: [text], at: int, deep: int) -> int
+  if at < 0 or at >= length(rows) or deep > most_splits
+    return -1
+  let words = split(rows[at], " ")
+  if length(words) != 3
+    return -1
+  let me = length(panels.panes)
+  if words[0] == "row" or words[0] == "column"
+    let size = number(words[1]) else -1.0
+    if size < 0.0 or size > 100000.0
+      return -1
+    push(panels.panes, Pane(row=words[0] == "row", size=size, last=words[2] == "last"))
+    let middle = read_pane(panels, rows, at + 1, deep + 1)
+    panels.panes[me].a = me + 1
+    panels.panes[me].b = length(panels.panes)
+    return read_pane(panels, rows, middle, deep + 1)
+  let chosen = int(words[1]) else -1
+  let count = int(words[2]) else -1
+  if words[0] != "tabs" and words[0] != "main" or chosen < 0 or count < 0 or count > length(rows) - at - 1
+    return -1
+  if count == 0 and words[0] == "tabs"
+    return -1
+  push(panels.panes, Pane(main=words[0] == "main", chosen=chosen, names=slice(rows, at + 1, at + 1 + count)))
+  return at + 1 + count
+
+# The tabs of a place that can be seen, as places in its names.
+fn seen_tabs(panels: Panels, pane: Pane) -> [int]
+  let out: [int] = []
+  for i, name in pane.names
+    if contains(panels.shown, name)
+      push(out, i)
+  return out
+
+fn open_panel(ui: Ui, panels: Panels, name: text, where: text, parts: [number]) -> bool
+  if not panels.open
+    stop("noice.start_panel needs noice.start_panels before it")
+  if panels.inside
+    stop("noice.start_panel inside of another panel: noice.end_panel comes first, and only when start_panel was true")
+  if name == "" or contains(name, "\n")
+    stop("noice.start_panel needs a name of one line")
+  if contains(panels.asked, name)
+    stop("two panels have the name \"" + name + "\"")
+  push(panels.asked, copy(name))
+  let at = pane_of(panels, name)
+  if at < 0
+    add_panel(panels, name, where)
+    ui.unsettled = true
+    return false
+  let pane = panels.panes[at]
+  let tabs = seen_tabs(panels, pane)
+  if not contains(panels.shown, name) or not pane.seen
+    return false
+  let front = pane.chosen
+  if not contains(tabs, front)
+    # The chosen one isn't there at the moment.
+    front = tabs[0]
+  if pane.names[front] != name
+    return false
+  let font = font_of(ui)
+  let head = box_high(font)
+  let names: [text] = []
+  let most = max(pane.w / number(length(tabs)) - 24.0, 8.0)
+  let all = 0.0
+  for i in tabs
+    all += width_of(font, pane.names[i]) + 24.0
+  for i in tabs
+    if all > pane.w
+      push(names, start_of(font, pane.names[i], most))
+    else
+      push(names, pane.names[i])
+  # The tabs are recognized by the first name, whatever else comes and goes.
+  let scope = ui.scope
+  set_name(ui, "panel " + pane.names[tabs[0]])
+  box(ui, pane.left, pane.top + head - 2.0, pane.w, 2.0, ui.edge)
+  start_clip(ui, pane.left, pane.top, pane.w, head)
+  let was = find(tabs, front)
+  let me = ui.count
+  let alt = ui.focus == me and ui.alt and not ui.ctrl and not ui.shift
+  if alt
+    keys_for_panel(ui, panels, name, at)
+  if panels.wants == name
+    # Its tab has the keys, wherever it went.
+    panels.wants = ""
+    ui.focus = me
+  let now = do_pixel_tabs(ui, font, names, was, pane.left, pane.top)
+  end_clip(ui)
+  if ui.over == me
+    ui.wants = by_hold
+  if ui.click and ui.over == me and now >= 0 and now < length(tabs)
+    ui.held = me
+    panels.drag = copy(pane.names[tabs[now]])
+    panels.x = ui.mouse_x
+    panels.y = ui.mouse_y
+    panels.on = false
+  if now != was and now >= 0
+    pane.chosen = tabs[now]
+    panels.wants = copy(pane.names[tabs[now]])
+    panels.changed = true
+    ui.unsettled = true
+  # Its lists keep their places, whichever other panels are there. So each panel counts them from a number of its own.
+  let mine = find(panels.known, name)
+  if mine < 0
+    mine = length(panels.known)
+    push(panels.known, copy(name))
+  panels.areas = ui.areas
+  panels.scope = scope
+  ui.areas = (mine + 1) * 1000 + (panels.areas % 10) * 1000000
+  set_name(ui, "in panel " + name)
+  let area = ui.areas
+  ui.areas += 1
+  let top = pane.top + head + ui.gap
+  let high = max(pane.h - head - ui.gap, 1.0)
+  let need = high
+  if ui.room < length(ui.rooms)
+    need = max(needs(ui.rooms[ui.room]), high)
+  let wide = pane.w
+  if need > high + 0.5
+    wide -= 10.0
+  else
+    need = high
+  let offset = scroll_area(ui, area, get(ui.lists, area, 0.0), pane.left, top, pane.w, high, need)
+  ui.lists[area] = offset
+  open_level(ui, false, [pane.left, top - offset, max(wide, 1.0), need], parts)
+  ui.levels[length(ui.levels) - 1].whole = true
+  ui.levels[length(ui.levels) - 1].scrolls = true
+  panels.inside = true
+  return true
+
+fn close_panel(ui: Ui, panels: Panels)
+  if not panels.inside
+    stop("noice.end_panel comes after a noice.start_panel that was true")
+  end_layout(ui)
+  end_scroll(ui)
+  ui.areas = panels.areas
+  ui.scope = panels.scope
+  panels.inside = false
+
+fn finish_panels(ui: Ui, panels: Panels)
+  if panels.inside
+    stop("noice.end_panels comes after noice.end_panel")
+  if not panels.open
+    stop("noice.end_panels comes after noice.start_panels")
+  panels.open = false
+  drag_borders(ui, panels)
+  if panels.drag != ""
+    drag_panel(ui, panels)
+  if panels.after != ""
+    move_panel(panels)
+    ui.unsettled = true
+  if panels.asked != panels.shown
+    panels.shown = copy(panels.asked)
+    ui.unsettled = true
+
+# The lines between them.
+fn drag_borders(ui: Ui, panels: Panels)
+  let scope = ui.scope
+  for i in 0..length(panels.panes)
+    let pane = panels.panes[i]
+    if pane.a < 0 or not pane.seen or not panels.panes[pane.a].seen or not panels.panes[pane.b].seen
+      continue
+    let first = panels.panes[pane.a]
+    let all = pick(pane.row, pane.w, pane.h)
+    let size = pane_size(panels, pane, all)
+    set_name(ui, f"border {i}")
+    let at = [pane.left, first.top + first.h, pane.w, panel_gap]
+    if pane.row
+      at = [first.left + first.w, pane.top, panel_gap, pane.h]
+    let limits = size_limits(panels, pane, all)
+    let now = move_divider(ui, at, pane.row, pane.last, size, limits[0], limits[1])
+    if now != size
+      pane.size = now
+      panels.changed = true
+      ui.soon = 1
+  ui.scope = scope
+
+# Alt and an arrow bring the panel to its neighbor on that side, or to that side of the window when there is none.
+fn keys_for_panel(ui: Ui, panels: Panels, name: text, at: int)
+  let side = ""
+  if ui.left != ui.right
+    side = "left"
+    if ui.right
+      side = "right"
+  else if ui.step != 0
+    side = "top"
+    if ui.step > 0
+      side = "bottom"
+  if side == ""
+    return
+  ui.left = false
+  ui.right = false
+  ui.step = 0
+  let me = panels.panes[at]
+  let best = -1
+  let far = 1000000.0
+  for i, pane in panels.panes
+    if pane.a >= 0 or not pane.seen or i == at
+      continue
+    let off = 0.0
+    if side == "left"
+      off = me.left - (pane.left + pane.w)
+    else if side == "right"
+      off = pane.left - (me.left + me.w)
+    else if side == "top"
+      off = me.top - (pane.top + pane.h)
+    else
+      off = pane.top - (me.top + me.h)
+    let beside = pane.top < me.top + me.h and pane.top + pane.h > me.top
+    if side == "top" or side == "bottom"
+      beside = pane.left < me.left + me.w and pane.left + pane.w > me.left
+    if beside and off >= 0.0 and off < far
+      best = i
+      far = off
+  panels.after = copy(name)
+  if best >= 0
+    panels.to = best
+    panels.side = ""
+    panels.place = -1
+  else
+    panels.to = 0
+    panels.side = side
+
+# What the mouse holds, and where it would go.
+fn drag_panel(ui: Ui, panels: Panels)
+  if ui.escape
+    ui.escape = false
+    panels.drag = ""
+    return
+  if not panels.on and (abs(ui.mouse_x - panels.x) > 6.0 or abs(ui.mouse_y - panels.y) > 6.0)
+    panels.on = true
+  if panels.on
+    find_pane(ui, panels)
+  if not ui.down and not ui.click
+    if panels.on and panels.to >= 0
+      panels.after = copy(panels.drag)
+    panels.drag = ""
+    return
+  if not panels.on
+    return
+  ui.pointer = Pointer.hand
+  let font = font_of(ui)
+  start_top(ui)
+  if panels.to >= 0
+    let at = panels.mark
+    box(ui, at[0], at[1], at[2], at[3], faded(ui.main, 0.3))
+    frame(ui, at[0], at[1], at[2], at[3], ui.main, -1)
+  let wide = width_of(font, panels.drag) + 24.0
+  frame(ui, ui.mouse_x + 10.0, ui.mouse_y + 10.0, wide, box_high(font), ui.rim, ui.raised)
+  put_text(ui, font, panels.drag, ui.mouse_x + 22.0, ui.mouse_y + 15.0, 1.0, ui.front)
+  end_top(ui)
+
+# Where the mouse would drop it: at a side of all, at a side of a place, or among its tabs.
+fn find_pane(ui: Ui, panels: Panels)
+  panels.to = -1
+  panels.side = ""
+  panels.place = -1
+  let x = ui.mouse_x
+  let y = ui.mouse_y
+  if not inside(panels.area, x, y)
+    return
+  let from = pane_of(panels, panels.drag)
+  let head = box_high(font_of(ui))
+  for i, pane in panels.panes
+    if pane.a >= 0 or not pane.seen or not inside([pane.left, pane.top, pane.w, pane.h], x, y)
+      continue
+    let whole = [pane.left, pane.top, pane.w, pane.h]
+    if y < pane.top + head
+      panels.to = i
+      panels.mark = whole
+      tab_under(ui, panels, pane, x)
+      return
+    let edge = side_near(panels.area, x, y, 16.0)
+    if edge != ""
+      panels.to = 0
+      panels.side = edge
+      panels.mark = half_of(panels.area, edge, side_size(edge))
+      return
+    let side = side_near(whole, x, y, min(min(pane.w, pane.h) * 0.3, 120.0))
+    let lonely = i == from and length(seen_tabs(panels, pane)) == 1
+    if lonely
+      # It is there already.
+      return
+    panels.to = i
+    panels.side = side
+    panels.mark = whole
+    if side != ""
+      panels.mark = half_of(whole, side, 0.0)
+    return
+
+# Which tab it would come before.
+fn tab_under(ui: Ui, panels: Panels, pane: Pane, x: number)
+  let font = font_of(ui)
+  let tabs = seen_tabs(panels, pane)
+  let all = 0.0
+  for i in tabs
+    all += width_of(font, pane.names[i]) + 24.0
+  let each = pane.w / number(length(tabs))
+  let left = pane.left
+  let high = box_high(font)
+  for i in tabs
+    let wide = width_of(font, pane.names[i]) + 24.0
+    if all > pane.w
+      wide = min(width_of(font, start_of(font, pane.names[i], max(each - 24.0, 8.0))) + 24.0, each)
+    if x < left + wide / 2.0
+      panels.place = i
+      panels.mark = [left - 1.0, pane.top, 2.0, high]
+      return
+    left += wide
+  panels.place = length(pane.names)
+  panels.mark = [left - 1.0, pane.top, 2.0, high]
+
+# The side of an area that is nearer than `room`, or "".
+fn side_near(area: [number], x: number, y: number, room: number) -> text
+  let off = [x - area[0], area[0] + area[2] - x, y - area[1], area[1] + area[3] - y]
+  let names = ["left", "right", "top", "bottom"]
+  let best = 0
+  for i in 1..4
+    if off[i] < off[best]
+      best = i
+  if off[best] < room
+    return names[best]
+  return ""
+
+fn side_size(side: text) -> number
+  return pick(side == "left" or side == "right", 240.0, 180.0)
+
+# The half of an area at one side, or a part of it that is `size` large.
+fn half_of(area: [number], side: text, size: number) -> [number]
+  let w = area[2] / 2.0
+  let h = area[3] / 2.0
+  if size > 0.0
+    w = min(w, size)
+    h = min(h, size)
+  if side == "left"
+    return [area[0], area[1], w, area[3]]
+  if side == "right"
+    return [area[0] + area[2] - w, area[1], w, area[3]]
+  if side == "top"
+    return [area[0], area[1], area[2], h]
+  return [area[0], area[1] + area[3] - h, area[2], h]
+
+# Moves the panel of `after`, once nothing of the frame needs the old places any more.
+fn move_panel(panels: Panels)
+  let name = panels.after
+  panels.after = ""
+  let from = pane_of(panels, name)
+  let to = panels.to
+  if from < 0 or to < 0 or to >= length(panels.panes)
+    return
+  if panels.side == ""
+    let place = panels.place
+    let before = find(panels.panes[from].names, name)
+    if to == from and place < 0
+      return
+    if to == from and place > before
+      place -= 1
+    # Another place can move when this one ends, so the panel goes there first.
+    remove(panels.panes[from].names, before)
+    let there = panels.panes[to]
+    if place < 0 or place > length(there.names)
+      place = length(there.names)
+    insert(there.names, place, copy(name))
+    there.chosen = place
+    if to != from
+      if before < panels.panes[from].chosen or panels.panes[from].chosen >= length(panels.panes[from].names)
+        panels.panes[from].chosen = max(panels.panes[from].chosen - 1, 0)
+      end_empty(panels, from)
+  else
+    let whole = panels.panes[to]
+    if to == from and length(whole.names) == 1 and not whole.main
+      return
+    let size = side_size(panels.side)
+    if whole.a < 0
+      size = floor((pick(panels.side == "left" or panels.side == "right", whole.w, whole.h) - panel_gap) / 2.0)
+    let i = find(panels.panes[from].names, name)
+    remove(panels.panes[from].names, i)
+    if i < panels.panes[from].chosen or panels.panes[from].chosen >= length(panels.panes[from].names)
+      panels.panes[from].chosen = max(panels.panes[from].chosen - 1, 0)
+    split_pane(panels, to, panels.side, name, size)
+    # The split moved what was at `to` to another place.
+    for k, pane in panels.panes
+      if pane.a < 0 and length(pane.names) == 0 and not pane.main
+        end_empty(panels, k)
+        break
+  tidy_panels(panels)
+  panels.wants = copy(name)
+  panels.changed = true
+
+# A place without tabs ends, and the other half gets its room.
+fn end_empty(panels: Panels, at: int)
+  if panels.panes[at].main or length(panels.panes[at].names) > 0
+    return
+  for k, around in panels.panes
+    if around.a == at or around.b == at
+      let other = around.a
+      if around.a == at
+        other = around.b
+      let whole = copy(panels.panes[other])
+      panels.panes[k] = whole
+      return
+
+fn bring_panel(panels: Panels, name: text)
+  let at = pane_of(panels, name)
+  if at >= 0
+    panels.panes[at].chosen = find(panels.panes[at].names, name)

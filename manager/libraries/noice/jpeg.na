@@ -1,0 +1,971 @@
+# Reads .jpg pictures: the plain and the progressive ones, gray, in color and for print, turned as the camera was held.
+# shortcut: pictures with 12 bits and lossless ones don't work.
+use files
+
+# One of the colors: how many of its blocks are in a unit across and down, its tables, how many blocks it has with those that
+# only fill the last units, and how many the picture needs. `dots` is what came out, `row` how many of them are in a row, and
+# `parts` keeps the numbers of a progressive picture until its last pass, `kept` for each block. A block becomes `each` dots
+# across and down: 8, or 4, 2 or 1 for a smaller picture.
+record Plane
+  name=0
+  across=1
+  down=1
+  table=0
+  dc=0
+  ac=0
+  wide=0
+  high=0
+  used_w=0
+  used_h=0
+  before=0
+  each=8
+  row=0
+  rows=0
+  kept=64
+  dots:bytes
+  parts:bytes
+
+# `at` is the next byte. `held` has `bits` bits that are read already. Codes are looked up with their next 16 bits: the
+# length of the code times 256, and what it stands for. Tables 0 to 3 are for the first number of a block, 4 to 7 for others.
+#
+# `least_w` and `least_h` are how large the picture has to be at least, as it is seen, and 0 is for all of it. It can come out
+# at a half, a quarter or an eighth of its size then, and `each` is how many dots are left of 8. `w` and `h` are the size that
+# comes out, before it is turned. The rest is for reading it in steps: what `go_on` does next, with which colors, at which row.
+record Jpeg
+  at=2
+  held=0
+  bits=0
+  w=0
+  h=0
+  least_w=0
+  least_h=0
+  each=8
+  step=Work.marks
+  leaps:[[int]]
+  which:[int]
+  y=0
+  since=0
+  block:[int]
+  waves:[number]
+  order:[int]
+  out:bytes
+  progressive=false
+  most_across=1
+  most_down=1
+  planes:[Plane]
+  scales:[[number]]
+  codes:[[int]]
+  every=0
+  run=0
+  adobe=-1
+  way=1
+  from=0
+  to=63
+  high=0
+  low=0
+  done=false
+  most=0
+
+# What comes next: a part of the file, a row of blocks, the last work on a progressive picture, or the colors.
+enum Work marks pass waves colors ready
+
+fn two_at(s: text, at: int) -> int
+  if at + 1 >= length(s)
+    return 0
+  return s[at] * 256 + s[at + 1]
+
+# All of it at once.
+fn read_jpeg(s: text, most: int, least_w: int, least_h: int) -> Jpeg or mistake
+  let out = begin_jpeg(most, least_w, least_h)
+  try go_on(out, s, 0)
+  return out
+
+fn begin_jpeg(most: int, least_w: int, least_h: int) -> Jpeg
+  let out = Jpeg(most=most, least_w=least_w, least_h=least_h, order=zigzag(), block=filled(64, 0), waves=filled(64, 0.0))
+  for i in 0..4
+    push(out.scales, [])
+  for i in 0..8
+    push(out.codes, [])
+    push(out.leaps, [])
+  return out
+
+# Goes on until `clock()` is past `until`, or to the end with 0. It is ready when `step` says so, and `out` has the dots then.
+fn go_on(j: Jpeg, s: text, until: int) or mistake
+  while j.step != Work.ready
+    match j.step
+      Work.marks
+        try next_mark(j, s)
+      Work.pass
+        pass_row(j, s)
+      Work.waves
+        waves_row(j)
+      Work.colors
+        colors_step(j)
+      Work.ready
+        return
+    if until > 0 and clock() >= until
+      return
+
+fn next_mark(out: Jpeg, s: text) or mistake
+  while out.at + 4 <= length(s)
+    if s[out.at] != 255
+      out.at += 1
+      continue
+    let kind = s[out.at + 1]
+    if kind == 255
+      out.at += 1
+      continue
+    if kind == 0 or kind == 1 or kind >= 208 and kind <= 216
+      out.at += 2
+      continue
+    if kind == 217
+      break
+    let from = out.at + 4
+    let end = min(out.at + 2 + two_at(s, out.at + 2), length(s))
+    out.at = end
+    if kind == 192 or kind == 193 or kind == 194
+      out.progressive = kind == 194
+      try begin_planes(out, s, from, end)
+    else if kind == 195 or kind >= 197 and kind <= 207 and kind != 200 and kind != 204
+      fail "this kind of .jpg can't be read"
+    else if kind == 196
+      try add_codes(out, s, from, end)
+    else if kind == 219
+      add_scales(out, s, from, end)
+    else if kind == 221
+      out.every = two_at(s, from)
+    else if kind == 225
+      out.way = way_of_camera(s, from, end)
+    else if kind == 238 and slice(s, from, min(from + 5, end)) == "Adobe" and from + 11 < end
+      out.adobe = s[from + 11]
+    else if kind == 218
+      try begin_pass(out, s, from, end)
+      if out.step == Work.pass
+        return
+  if length(out.planes) == 0
+    fail "this .jpg has no picture"
+  if length(out.planes) == 3 and out.adobe < 0 and out.planes[0].name == 82 and out.planes[1].name == 71 and out.planes[2].name == 66
+    # Red, green and blue as they are.
+    out.adobe = 0
+  out.step = Work.waves
+  out.y = 0
+  out.which = []
+  if out.progressive
+    for i in 0..length(out.planes)
+      push(out.which, i)
+
+fn begin_planes(out: Jpeg, s: text, from: int, end: int) or mistake
+  if length(out.planes) > 0 or from + 6 > end
+    fail "this .jpg is broken"
+  out.h = two_at(s, from + 1)
+  out.w = two_at(s, from + 3)
+  let count = s[from + 5]
+  if s[from] != 8 or out.w == 0 or out.h == 0 or count != 1 and count != 3 and count != 4 or from + 6 + count * 3 > end
+    fail "this kind of .jpg can't be read"
+  for i in 0..count
+    let at = from + 6 + i * 3
+    let plane = Plane(name=s[at], across=s[at + 1] // 16, down=s[at + 1] % 16, table=s[at + 2] % 4)
+    if plane.across < 1 or plane.across > 4 or plane.down < 1 or plane.down > 4
+      fail "this .jpg is broken"
+    out.most_across = max(out.most_across, plane.across)
+    out.most_down = max(out.most_down, plane.down)
+    push(out.planes, plane)
+  try check_size(out.w, out.h, out.most)
+  let seen_w = out.w
+  let seen_h = out.h
+  if out.way > 4
+    seen_w = out.h
+    seen_h = out.w
+  while out.least_w > 0 and out.least_h > 0 and out.each > 1 and size_left(seen_w, out.each // 2) >= out.least_w and size_left(seen_h, out.each // 2) >= out.least_h
+    out.each = out.each // 2
+  let units_w = (out.w + 8 * out.most_across - 1) // (8 * out.most_across)
+  let units_h = (out.h + 8 * out.most_down - 1) // (8 * out.most_down)
+  for plane in out.planes
+    plane.wide = units_w * plane.across
+    plane.high = units_h * plane.down
+    plane.used_w = (out.w * plane.across + 8 * out.most_across - 1) // (8 * out.most_across)
+    plane.used_h = (out.h * plane.down + 8 * out.most_down - 1) // (8 * out.most_down)
+    plane.each = out.each
+    if out.each < 8 and plane.across * 2 == out.most_across and (plane.down * 2 == out.most_down or plane.down == out.most_down) and (size_left(seen_w, out.each) < out.least_w * 2 or size_left(seen_h, out.each) < out.least_h * 2)
+      # The colors have half of the dots, and all of these are needed, so they shrink by half as much.
+      plane.each = out.each * 2
+    plane.row = plane.wide * plane.each
+    plane.rows = plane.high * plane.each
+    plane.dots = bytes(plane.row * plane.rows)
+    if out.progressive
+      if plane.each == 1
+        plane.kept = 1
+      plane.parts = bytes(plane.wide * plane.high * plane.kept * 4)
+  out.w = size_left(out.w, out.each)
+  out.h = size_left(out.h, out.each)
+
+# How many of so many dots are left when each 8 become `each`.
+fn size_left(count: int, each: int) -> int
+  return (count * each + 7) // 8
+
+# The order in which the 64 numbers of a block come.
+fn zigzag() -> [int]
+  return [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
+
+# The numbers are multiplied with what the waves need already, so that `dots_from` has less to do.
+fn add_scales(out: Jpeg, s: text, from: int, end: int)
+  let order = zigzag()
+  let i = from
+  while i < end
+    let wide = s[i] // 16
+    let which = s[i] % 16 % 4
+    i += 1
+    if i + 64 * (1 + min(wide, 1)) > end
+      return
+    let table = filled(64, 0.0)
+    for k in 0..64
+      let much = s[i]
+      i += 1
+      if wide > 0
+        much = much * 256 + s[i]
+        i += 1
+      table[order[k]] = number(much) * wave_size(order[k] % 8) * wave_size(order[k] // 8) / 8.0
+    out.scales[which] = table
+
+fn wave_size(i: int) -> number
+  if i == 0
+    return 1.0
+  return sqrt(2.0) * cos(number(i) * 0.19634954)
+
+# To pass over numbers quickly: for the next 16 bits, how many of them belong to whole codes and their numbers, and 32 times
+# how many places these go on. 4096 more means that the block ends there, which counts as a place. 0 is for none.
+fn leaps_of(codes: [int]) -> [int]
+  let out = filled(65536, 0)
+  for n in 0..65536
+    let bits = 0
+    let far = 0
+    while bits < 16
+      let code = codes[bit_and(shift_left(n, bits), 65535)]
+      let more = bit_and(code, 15)
+      let long = shift_right(code, 8) + more
+      if bits + long > 16
+        break
+      bits += long
+      if more == 0 and bit_and(code, 255) != 240
+        far += 129
+        break
+      far += bit_and(shift_right(code, 4), 15) + 1
+      if far > 48
+        break
+    out[n] = far * 32 + bits
+  return out
+
+fn add_codes(out: Jpeg, s: text, from: int, end: int) or mistake
+  let i = from
+  while i + 17 <= end
+    let which = s[i] // 16 % 2 * 4 + s[i] % 4
+    # A code that isn't there takes a bit, so that a broken file comes to its end.
+    let table = filled(65536, 256)
+    let next = i + 17
+    let code = 0
+    for size in 1..17
+      for k in 0..s[i + size]
+        if next >= end or code + shift_left(1, 16 - size) > 65536
+          fail "this .jpg is broken"
+        for n in code..code + shift_left(1, 16 - size)
+          table[n] = size * 256 + s[next]
+        code += shift_left(1, 16 - size)
+        next += 1
+    out.codes[which] = table
+    out.leaps[which] = []
+    i = next
+
+# Exif says how the camera was held, with numbers from 1 to 8.
+fn way_of_camera(s: text, from: int, end: int) -> int
+  if from + 14 > end or slice(s, from, from + 4) != "Exif"
+    return 1
+  let start = from + 6
+  let low = s[start] == 73
+  let at = start + exif(s, start + 4, 4, low)
+  if at < start or at + 2 > end
+    return 1
+  for i in 0..exif(s, at, 2, low)
+    let entry = at + 2 + i * 12
+    if entry + 12 > end
+      return 1
+    if exif(s, entry, 2, low) == 274
+      let way = exif(s, entry + 8, 2, low)
+      if way >= 1 and way <= 8
+        return way
+  return 1
+
+fn exif(s: text, at: int, count: int, low: bool) -> int
+  let out = 0
+  for i in 0..count
+    let k = at + i
+    if low
+      k = at + count - 1 - i
+    out = out * 256
+    if k < length(s)
+      out += s[k]
+  return out
+
+fn jpeg_bits(j: Jpeg, s: text)
+  while j.bits <= 32
+    let c = 0
+    # A marker ends the numbers. After it, there are only zeros.
+    if j.at < length(s)
+      c = s[j.at]
+      if c == 255 and (j.at + 1 >= length(s) or s[j.at + 1] != 0)
+        c = 0
+      else if c == 255
+        j.at += 2
+      else
+        j.at += 1
+    j.held = bit_and(j.held, 4294967295) * 256 + c
+    j.bits += 8
+
+fn next_code(j: Jpeg, s: text, table: [int]) -> int
+  if j.bits < 16
+    jpeg_bits(j, s)
+  let found = table[bit_and(shift_right(j.held, j.bits - 16), 65535)]
+  j.bits -= found // 256
+  return found % 256
+
+fn some_bits(j: Jpeg, s: text, count: int) -> int
+  if count == 0
+    return 0
+  if j.bits < count
+    jpeg_bits(j, s)
+  j.bits -= count
+  return bit_and(shift_right(j.held, j.bits), shift_left(1, count) - 1)
+
+# A number with `count` bits, where the lower half stands for those below 0.
+fn next_signed(j: Jpeg, s: text, count: int) -> int
+  let n = some_bits(j, s, count)
+  if count > 0 and n < shift_left(1, count - 1)
+    return n - shift_left(1, count) + 1
+  return n
+
+fn begin_pass(j: Jpeg, s: text, from: int, end: int) or mistake
+  let count = 0
+  if from < end
+    count = s[from]
+  if length(j.planes) == 0 or count < 1 or count > 4 or from + 4 + count * 2 > end
+    fail "this .jpg is broken"
+  j.which = []
+  for i in 0..count
+    let found = -1
+    for k, plane in j.planes
+      if plane.name == s[from + 1 + i * 2]
+        found = k
+        plane.dc = s[from + 2 + i * 2] // 16 % 4
+        plane.ac = 4 + s[from + 2 + i * 2] % 4
+    if found < 0
+      fail "this .jpg is broken"
+    push(j.which, found)
+  j.from = s[from + 1 + count * 2]
+  j.to = s[from + 2 + count * 2]
+  j.high = s[from + 3 + count * 2] // 16
+  j.low = s[from + 3 + count * 2] % 16
+  if not j.progressive
+    j.from = 0
+    j.to = 63
+    j.high = 0
+    j.low = 0
+  if j.from > j.to or j.to > 63 or j.low > 13
+    fail "this .jpg is broken"
+  for k in j.which
+    let plane = j.planes[k]
+    if j.from == 0 and j.high == 0 and length(j.codes[plane.dc]) == 0 or j.to > 0 and length(j.codes[plane.ac]) == 0 or not j.progressive and length(j.scales[plane.table]) == 0
+      fail "this .jpg is broken"
+  if j.from > 0 and j.planes[j.which[0]].each == 1
+    # Only the first number of each block is needed, and this pass has the others.
+    return
+  if not j.progressive and j.each < 8
+    for k in j.which
+      let ac = j.planes[k].ac
+      if length(j.leaps[ac]) == 0
+        j.leaps[ac] = leaps_of(j.codes[ac])
+  begin_run(j)
+  j.y = 0
+  j.since = 0
+  j.step = Work.pass
+
+# One row of units. A pass for one color has only the blocks that the picture needs. With several, they come in units.
+fn pass_row(j: Jpeg, s: text)
+  let count = length(j.which)
+  let first = j.planes[j.which[0]]
+  let across = first.used_w
+  let down = first.used_h
+  if count > 1
+    across = first.wide // first.across
+    down = first.high // first.down
+  for x in 0..across
+    if j.every > 0 and j.since == j.every
+      j.since = 0
+      next_run(j, s)
+    j.since += 1
+    if count == 1
+      jpeg_block(j, s, first, j.y * first.wide + x, j.block, j.waves, j.order)
+    else
+      for k in j.which
+        let plane = j.planes[k]
+        for row in 0..plane.down
+          for column in 0..plane.across
+            jpeg_block(j, s, plane, (j.y * plane.down + row) * plane.wide + x * plane.across + column, j.block, j.waves, j.order)
+  j.y += 1
+  if j.y >= down
+    j.step = Work.marks
+
+fn begin_run(j: Jpeg)
+  j.held = 0
+  j.bits = 0
+  j.run = 0
+  for plane in j.planes
+    plane.before = 0
+
+# Goes on after the next marker, if it is one for this.
+fn next_run(j: Jpeg, s: text)
+  begin_run(j)
+  let i = j.at
+  while i + 1 < length(s) and (s[i] != 255 or s[i + 1] == 0 or s[i + 1] == 255)
+    i += 1
+  if i + 1 < length(s) and s[i + 1] >= 208 and s[i + 1] <= 215
+    j.at = i + 2
+
+fn jpeg_block(j: Jpeg, s: text, plane: Plane, which: int, block: [int], waves: [number], order: [int])
+  if j.progressive
+    if j.from == 0
+      let at = which * plane.kept * 4
+      if j.high > 0
+        if some_bits(j, s, 1) == 1
+          put_int32(plane.parts, at, bit_or(get_int32(plane.parts, at), shift_left(1, j.low)))
+        return
+      plane.before += next_signed(j, s, min(next_code(j, s, j.codes[plane.dc]), 16))
+      put_int32(plane.parts, at, plane.before * shift_left(1, j.low))
+    else if j.high == 0
+      first_part(j, s, plane, which * 256, order)
+    else
+      finer_part(j, s, plane, which * 256, order)
+    return
+  plane.before += next_signed(j, s, min(next_code(j, s, j.codes[plane.dc]), 16))
+  if plane.each < 8
+    let last = small_part(j, s, j.codes[plane.ac], j.leaps[plane.ac], plane.each, block, order)
+    block[0] = plane.before
+    small_dots(plane, which, block, j.waves, j.scales[plane.table])
+    for i in 0..last + 1
+      block[order[i]] = 0
+    return
+  block[0] = plane.before
+  # Which columns have more than their first number, one bit for each.
+  let columns = 0
+  let k = 1
+  let last = 0
+  let table = plane.ac
+  while k < 64
+    let code = next_code(j, s, j.codes[table])
+    let size = code % 16
+    k += code // 16
+    if size == 0
+      if code != 240
+        break
+    else if k < 64
+      let place = order[k]
+      block[place] = next_signed(j, s, size)
+      if place > 7
+        columns = bit_or(columns, shift_left(1, bit_and(place, 7)))
+      last = k
+    k += 1
+  dots_from(plane.dots, plane.wide, which, block, waves, j.scales[plane.table], last == 0, columns)
+  for i in 0..last + 1
+    block[order[i]] = 0
+
+# The numbers of a block that a smaller picture needs. The others are only passed over. Gives the last place with a number.
+fn small_part(j: Jpeg, s: text, table: [int], leaps: [int], each: int, block: [int], order: [int]) -> int
+  let k = 1
+  let last = 0
+  if each > 1
+    # In the zigzag, the 24th is the last one in the corner of 4 x 4, and the 4th in that of 2 x 2.
+    let end = 4
+    if each == 4
+      end = 24
+    while k <= end
+      let code = next_code(j, s, table)
+      let size = code % 16
+      k += code // 16
+      if size == 0
+        if code != 240
+          return last
+      else if k > end
+        some_bits(j, s, size)
+      else
+        block[order[k]] = next_signed(j, s, size)
+        last = k
+      k += 1
+  let at = j.at
+  let held = j.held
+  let bits = j.bits
+  let size = length(s)
+  while k < 64
+    if bits < 32 and at + 4 < size
+      let a = s[at]
+      let b = s[at + 1]
+      let c = s[at + 2]
+      let d = s[at + 3]
+      if a != 255 and b != 255 and c != 255 and d != 255
+        held = bit_and(held, 2147483647) * 4294967296 + a * 16777216 + b * 65536 + c * 256 + d
+        bits += 32
+        at += 4
+    while bits < 32
+      let c = 0
+      if at < size
+        c = s[at]
+        at += 1
+        if c == 255
+          if at < size and s[at] == 0
+            at += 1
+          else
+            at -= 1
+            c = 0
+      held = bit_and(held, 4294967295) * 256 + c
+      bits += 8
+    let next = bit_and(shift_right(held, bits - 16), 65535)
+    let leap = leaps[next]
+    let far = bit_and(shift_right(leap, 5), 127)
+    if far > 0 and k + far <= 64
+      bits -= bit_and(leap, 31)
+      k += far
+      if leap >= 4096
+        break
+      continue
+    let code = table[next]
+    let more = bit_and(code, 15)
+    bits -= shift_right(code, 8) + more
+    if more == 0 and bit_and(code, 255) != 240
+      break
+    k += bit_and(shift_right(code, 4), 15) + 1
+  j.at = at
+  j.held = held
+  j.bits = bits
+  return last
+
+# One, 2 x 2 or 4 x 4 dots from the numbers of a block. Those that are left out would only be seen in a larger picture.
+fn small_dots(plane: Plane, which: int, block: [int], w: [number], scale: [number])
+  let to = which // plane.wide * plane.each * plane.row + which % plane.wide * plane.each
+  let a = number(block[0]) * scale[0] + 128.5
+  if plane.each == 1
+    put_byte(plane.dots, to, clamp(int(a), 0, 255))
+    return
+  if plane.each == 2
+    let b = number(block[1]) * scale[1] / 1.3870399
+    let c = number(block[8]) * scale[8] / 1.3870399
+    let d = number(block[9]) * scale[9] / 1.9238795
+    put_byte(plane.dots, to, clamp(int(a + b + c + d), 0, 255))
+    put_byte(plane.dots, to + 1, clamp(int(a - b + c - d), 0, 255))
+    put_byte(plane.dots, to + plane.row, clamp(int(a + b - c - d), 0, 255))
+    put_byte(plane.dots, to + plane.row + 1, clamp(int(a - b - c + d), 0, 255))
+    return
+  four_dots(plane.dots, to, plane.row, block, w, scale)
+
+# The waves of 4 dots. The scales have what waves of 8 dots need in them, which has to go again.
+fn four_dots(dots: bytes, to: int, row: int, block: [int], w: [number], scale: [number])
+  for x in 0..4
+    let e = 1.0
+    if x == 1
+      e = 0.7209598
+    else if x == 2
+      e = 0.7653669
+    else if x == 3
+      e = 0.8504301
+    let a = number(block[x]) * scale[x] * e
+    let b = number(block[8 + x]) * scale[8 + x] * e * 0.7209598
+    let c = number(block[16 + x]) * scale[16 + x] * e * 0.7653669
+    let d = number(block[24 + x]) * scale[24 + x] * e * 0.8504301
+    let far = b * 1.306563 + d * 0.5411961
+    let near = b * 0.5411961 - d * 1.306563
+    w[x] = a + c + far
+    w[4 + x] = a - c + near
+    w[8 + x] = a - c - near
+    w[12 + x] = a + c - far
+  for y in 0..4
+    let at = y * 4
+    let a = w[at] + 128.5
+    let b = w[at + 1]
+    let c = w[at + 2]
+    let d = w[at + 3]
+    let far = b * 1.306563 + d * 0.5411961
+    let near = b * 0.5411961 - d * 1.306563
+    let line = to + y * row
+    put_byte(dots, line, clamp(int(a + c + far), 0, 255))
+    put_byte(dots, line + 1, clamp(int(a - c + near), 0, 255))
+    put_byte(dots, line + 2, clamp(int(a - c - near), 0, 255))
+    put_byte(dots, line + 3, clamp(int(a + c - far), 0, 255))
+
+fn first_part(j: Jpeg, s: text, plane: Plane, at: int, order: [int])
+  if j.run > 0
+    j.run -= 1
+    return
+  let k = j.from
+  while k <= j.to
+    let code = next_code(j, s, j.codes[plane.ac])
+    let size = code % 16
+    let zeros = code // 16
+    if size == 0
+      if zeros < 15
+        # That many blocks have nothing more in this pass, with this one.
+        j.run = shift_left(1, zeros) + some_bits(j, s, zeros) - 1
+        return
+      k += 16
+    else
+      k += zeros
+      if k <= 63
+        put_int32(plane.parts, at + order[k] * 4, next_signed(j, s, size) * shift_left(1, j.low))
+      k += 1
+
+# One more bit for each number that isn't 0 yet, and new ones between them.
+fn finer_part(j: Jpeg, s: text, plane: Plane, at: int, order: [int])
+  let bit = shift_left(1, j.low)
+  let k = j.from
+  if j.run == 0
+    while k <= j.to
+      let code = next_code(j, s, j.codes[plane.ac])
+      let zeros = code // 16
+      let new = 0
+      if code % 16 == 0
+        if zeros < 15
+          j.run = shift_left(1, zeros) + some_bits(j, s, zeros)
+          break
+      else if some_bits(j, s, 1) == 1
+        new = bit
+      else
+        new = -bit
+      while k <= j.to
+        let place = at + order[k] * 4
+        k += 1
+        if get_int32(plane.parts, place) != 0
+          finer(j, s, plane, place, bit)
+        else if zeros == 0
+          if new != 0
+            put_int32(plane.parts, place, new)
+          break
+        else
+          zeros -= 1
+  if j.run > 0
+    while k <= j.to
+      let place = at + order[k] * 4
+      if get_int32(plane.parts, place) != 0
+        finer(j, s, plane, place, bit)
+      k += 1
+    j.run -= 1
+
+fn finer(j: Jpeg, s: text, plane: Plane, place: int, bit: int)
+  if some_bits(j, s, 1) == 0
+    return
+  let n = get_int32(plane.parts, place)
+  if n > 0
+    put_int32(plane.parts, place, n + bit)
+  else
+    put_int32(plane.parts, place, n - bit)
+
+# Gives whether only the first number isn't 0.
+fn kept_block(parts: bytes, at: int, block: [int]) -> bool
+  let flat = true
+  for i in 0..64
+    block[i] = get_int32(parts, at + i * 4)
+    flat = flat and (i == 0 or block[i] == 0)
+  return flat
+
+# One row of blocks of a progressive picture, whose numbers are all there now.
+fn waves_row(j: Jpeg)
+  if length(j.which) == 0
+    j.step = Work.colors
+    j.y = -1
+    return
+  let plane = j.planes[j.which[0]]
+  if length(j.scales[plane.table]) > 0
+    for which in j.y * plane.wide..(j.y + 1) * plane.wide
+      if plane.kept == 1
+        j.block[0] = get_int32(plane.parts, which * 4)
+        small_dots(plane, which, j.block, j.waves, j.scales[plane.table])
+        continue
+      let flat = kept_block(plane.parts, which * 256, j.block)
+      if plane.each < 8
+        small_dots(plane, which, j.block, j.waves, j.scales[plane.table])
+      else
+        dots_from(plane.dots, plane.wide, which, j.block, j.waves, j.scales[plane.table], flat, 255)
+  j.y += 1
+  if j.y >= plane.high
+    plane.parts = bytes(0)
+    remove(j.which, 0)
+    j.y = 0
+
+# 64 numbers for waves become 8 x 8 dots, first down and then across. This is the way of Arai, Agui and Nakajima.
+# `columns` has a bit for each column with more than its first number.
+fn dots_from(dots: bytes, wide: int, which: int, block: [int], w: [number], scale: [number], flat: bool, columns: int)
+  let left = which % wide * 8
+  let top = which // wide * 8
+  let row = wide * 8
+  if flat
+    let c = clamp(int(floor(number(block[0]) * scale[0] + 128.5)), 0, 255)
+    # Four dots at once.
+    let four = c * 16843009
+    if four > 2147483647
+      four -= 4294967296
+    for y in top..top + 8
+      put_int32(dots, y * row + left, four)
+      put_int32(dots, y * row + left + 4, four)
+    return
+  for x in 0..8
+    if bit_and(shift_right(columns, x), 1) == 0
+      let same = number(block[x]) * scale[x]
+      for y in 0..8
+        w[y * 8 + x] = same
+      continue
+    for y in 0..8
+      w[y * 8 + x] = number(block[y * 8 + x]) * scale[y * 8 + x]
+    eight(w, x, 8)
+  for y in 0..8
+    let at = y * 8
+    eight(w, at, 1)
+    let to = (top + y) * row + left
+    for x in 0..8
+      # `int` rounds towards 0, which only differs from rounding down below 0, and that becomes 0 anyway.
+      put_byte(dots, to + x, clamp(int(w[at + x] + 128.5), 0, 255))
+
+fn eight(w: [number], at: int, step: int)
+  let a = w[at]
+  let b = w[at + step]
+  let c = w[at + step * 2]
+  let d = w[at + step * 3]
+  let e = w[at + step * 4]
+  let f = w[at + step * 5]
+  let g = w[at + step * 6]
+  let h = w[at + step * 7]
+  # The even ones.
+  let p = a + e
+  let q = a - e
+  let r = c + g
+  let s = (c - g) * 1.4142135 - r
+  let t0 = p + r
+  let t3 = p - r
+  let t1 = q + s
+  let t2 = q - s
+  # The odd ones.
+  let z13 = f + d
+  let z10 = f - d
+  let z11 = b + h
+  let z12 = b - h
+  let u7 = z11 + z13
+  let u11 = (z11 - z13) * 1.4142135
+  let z5 = (z10 + z12) * 1.847759
+  let u10 = z5 - z12 * 1.0823922
+  let u12 = z5 - z10 * 2.6131259
+  let u6 = u12 - u7
+  let u5 = u11 - u6
+  let u4 = u10 - u5
+  w[at] = t0 + u7
+  w[at + step * 7] = t0 - u7
+  w[at + step] = t1 + u6
+  w[at + step * 6] = t1 - u6
+  w[at + step * 2] = t2 + u5
+  w[at + step * 5] = t2 - u5
+  w[at + step * 3] = t3 + u4
+  w[at + step * 4] = t3 - u4
+
+# Colors are often kept with half of the dots across, or in both directions. This makes them as fine as the others, with 3 parts
+# of the nearest dot and 1 of the next one, as other programs do it.
+fn finer_plane(j: Jpeg, plane: Plane)
+  let twice_across = plane.across * 2 == j.most_across
+  let twice_down = plane.down * 2 == j.most_down
+  if not twice_across and not twice_down or plane.across != j.most_across and not twice_across or plane.down != j.most_down and not twice_down
+    return
+  let row = plane.row
+  let to_row = row
+  let last = (j.w * plane.across + j.most_across - 1) // j.most_across - 1
+  let last_row = (j.h * plane.down + j.most_down - 1) // j.most_down - 1
+  let high = plane.rows
+  if twice_across
+    to_row *= 2
+  if twice_down
+    high *= 2
+  let out = bytes(to_row * high)
+  for y in 0..min(high, j.h)
+    let near = y * row
+    let far = near
+    if twice_down
+      near = y // 2 * row
+      far = clamp(y // 2 + y % 2 * 2 - 1, 0, last_row) * row
+    let to = y * to_row
+    if not twice_across
+      for x in 0..last + 1
+        put_byte(out, to + x, (get_byte(plane.dots, near + x) * 3 + get_byte(plane.dots, far + x) + 1 + y % 2) // 4)
+      continue
+    # Each number is 4 times as large when two rows are in it. Half of the dots are rounded up, and half down.
+    let much = 4
+    let first = 1
+    let second = 2
+    let left = get_byte(plane.dots, near)
+    if twice_down
+      left = left * 3 + get_byte(plane.dots, far)
+    if twice_down
+      finer_rows(out, plane.dots, near, far, to, last, left)
+      continue
+    let now = left
+    for x in 0..last + 1
+      let right = now
+      if x < last
+        right = get_byte(plane.dots, near + x + 1)
+      put_byte(out, to + x * 2, (now * 3 + left + first) // much)
+      put_byte(out, to + x * 2 + 1, (now * 3 + right + second) // much)
+      left = now
+      now = right
+  plane.dots = out
+  plane.row = to_row
+  plane.rows = high
+  if twice_across
+    plane.across *= 2
+  if twice_down
+    plane.down *= 2
+
+# One row, twice as fine, from the two rows next to it. The bytes are handed over because that is much faster than plane.dots.
+fn finer_rows(out: bytes, dots: bytes, near: int, far: int, to: int, last: int, first: int)
+  let left = first
+  let now = first
+  for x in 0..last
+    let right = get_byte(dots, near + x + 1) * 3 + get_byte(dots, far + x + 1)
+    put_byte(out, to + x * 2, shift_right(now * 3 + left + 8, 4))
+    put_byte(out, to + x * 2 + 1, shift_right(now * 3 + right + 7, 4))
+    left = now
+    now = right
+  put_byte(out, to + last * 2, shift_right(now * 3 + left + 8, 4))
+  put_byte(out, to + last * 2 + 1, shift_right(now * 4 + 7, 4))
+
+# One row of a picture as most are: brightness, blue and red, all equally fine.
+fn colors_row(out: bytes, bright: bytes, blues: bytes, reds: bytes, from: int, from_blue: int, from_red: int, w: int, to: int, across: int)
+  for x in 0..w
+    # 256 more keeps the numbers above 0, where a shift rounds down.
+    let a = get_byte(bright, from + x) * 65536 + 16809984
+    let b = get_byte(blues, from_blue + x) - 128
+    let c = get_byte(reds, from_red + x) - 128
+    let red = clamp(shift_right(a + 91881 * c, 16) - 256, 0, 255)
+    let green = clamp(shift_right(a - 22554 * b - 46802 * c, 16) - 256, 0, 255)
+    let blue = clamp(shift_right(a + 116130 * b, 16) - 256, 0, 255)
+    put_int32(out, (to + x * across) * 4, blue * 65536 + green * 256 + red - 16777216)
+
+# Half as many rows, each the middle of two.
+fn pair_rows(plane: Plane)
+  let row = plane.row
+  let high = plane.rows // 2
+  let out = bytes(row * high)
+  for y in 0..high
+    let from = y * 2 * row
+    for x in 0..row
+      put_byte(out, y * row + x, shift_right(get_byte(plane.dots, from + x) + get_byte(plane.dots, from + row + x) + 1, 1))
+  plane.dots = out
+  plane.rows = high
+
+# Red, green, blue and alpha for each dot, turned as the camera was held: first the colors get as many dots as the brightness,
+# and then come the rows, 16 at once.
+fn colors_step(j: Jpeg)
+  if j.y < 0
+    # One color in each step, because one of a large photo takes about 15 milliseconds. `y` counts them down from -1.
+    let which = -1 - j.y
+    if which < length(j.planes)
+      let plane = j.planes[which]
+      if plane.each > j.each
+        plane.across *= 2
+        if plane.down < j.most_down
+          plane.down *= 2
+        else
+          pair_rows(plane)
+      else
+        finer_plane(j, plane)
+      j.y -= 1
+      return
+    j.out = bytes(j.w * j.h * 4)
+    j.y = 0
+    return
+  let end = min(j.y + 16, j.h)
+  colors_of(j, j.out, j.y, end)
+  j.y = end
+  if end == j.h
+    j.step = Work.ready
+    j.planes = []
+
+fn colors_of(j: Jpeg, out: bytes, from_y: int, to_y: int)
+  let count = length(j.planes)
+  # Where a dot goes: at `start`, and how much further for the next one across and down.
+  let w = j.w
+  let h = j.h
+  let start = 0
+  let across = 1
+  let down = w
+  if j.way == 2
+    start = w - 1
+    across = -1
+  else if j.way == 3
+    start = w * h - 1
+    across = -1
+    down = -w
+  else if j.way == 4
+    start = w * (h - 1)
+    down = -w
+  else if j.way == 5
+    across = h
+    down = 1
+  else if j.way == 6
+    start = h - 1
+    across = h
+    down = -1
+  else if j.way == 7
+    start = w * h - 1
+    across = -h
+    down = -1
+  else if j.way == 8
+    start = h * (w - 1)
+    across = -h
+    down = 1
+  let y_plane = j.planes[0]
+  let steps: [int] = []
+  for plane in j.planes
+    push(steps, plane.across * 65536 // j.most_across)
+    push(steps, plane.down * 65536 // j.most_down)
+  let plain = count == 3 and j.adobe != 0
+  for each in steps
+    plain = plain and each == 65536
+  for y in from_y..to_y
+    let to = start + y * down
+    if plain
+      colors_row(out, y_plane.dots, j.planes[1].dots, j.planes[2].dots, y * y_plane.row, y * j.planes[1].row, y * j.planes[2].row, w, to, across)
+      continue
+    let from = y * steps[1] // 65536 * y_plane.row
+    for x in 0..w
+      let a = get_byte(y_plane.dots, from + x * steps[0] // 65536)
+      let b = 128
+      let c = 128
+      if count > 1
+        let u = j.planes[1]
+        let v = j.planes[2]
+        b = get_byte(u.dots, y * steps[3] // 65536 * u.row + x * steps[2] // 65536)
+        c = get_byte(v.dots, y * steps[5] // 65536 * v.row + x * steps[4] // 65536)
+      let red = a
+      let green = b
+      let blue = c
+      if count == 1
+        green = a
+        blue = a
+      else if not (j.adobe == 0 or count == 4 and j.adobe != 2)
+        # Brightness, and how blue and how red it is. The numbers are parts of 65,536.
+        red = clamp((a * 65536 + 91881 * (c - 128) + 32768) // 65536, 0, 255)
+        green = clamp((a * 65536 - 22554 * (b - 128) - 46802 * (c - 128) + 32768) // 65536, 0, 255)
+        blue = clamp((a * 65536 + 116130 * (b - 128) + 32768) // 65536, 0, 255)
+      if count == 4
+        # For print, with black as the fourth. Photoshop writes how much is missing of each.
+        let k = j.planes[3]
+        let black = get_byte(k.dots, y * steps[7] // 65536 * k.row + x * steps[6] // 65536)
+        if j.adobe != 0
+          red = 255 - red
+          green = 255 - green
+          blue = 255 - blue
+        if j.adobe < 0
+          black = 255 - black
+        red = red * black // 255
+        green = green * black // 255
+        blue = blue * black // 255
+      put_int32(out, (to + x * across) * 4, -16777216 + blue * 65536 + green * 256 + red)

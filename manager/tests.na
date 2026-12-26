@@ -55,7 +55,7 @@ fn main()
   same(t, "a list that can't be saved", text(m.bad and starts_with(m.notice, "The list wasn't saved: ")), "true")
 
   # Search and order.
-  delete_file(data + "projects.txt")
+  try delete_file(data + "projects.txt")
   let s = new_manager(data, "", "", "")
   for name in ["b/Pong", "a/maze", "b/apple", "a/Maze_2"]
     push(s.projects, look_at(s, "C:/" + name))

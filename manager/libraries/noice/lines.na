@@ -1,0 +1,370 @@
+# Sound through XAudio2, which belongs to Windows and mixes on a thread of its own. Each sound that plays is a
+# line: a voice of XAudio2 with the pieces of its sound that wait there.
+# A step in the loudness or a jump would crack. So the old line ends there, a short one that fades out takes its place, and a new line
+# fades in from the same moment. XAudio2 does all of that between two of its turns, which last 10 milliseconds.
+use direct
+use music
+use noice
+use sound
+use vulkan
+
+library "kernel32.dll"
+  fn set_note_of_process(name: text, value: text) -> bool = "SetEnvironmentVariableA"
+  fn note_of_process(name: text, out: bytes, size: int32) -> int32 = "GetEnvironmentVariableA"
+  fn w_end_room(room: int) -> int = "GlobalFree"
+
+library "ole32.dll"
+  fn w_begin_objects(zero: int, how: int32) -> int32 = "CoInitializeEx"
+
+# What the memory of a line has.
+#   line_voice    the voice of XAudio2
+#   line_put      how many frames were handed over, without those that repeat
+#   line_base     which frame of the sound was the first
+#   line_how      the form of its numbers, the channels and the rate, with 4 bytes each
+#   line_most     how many times as fast it can play at most, and line_scale what makes up for a rate that XAudio2 doesn't know
+#   line_head     how many frames at its start fade in, as long as none was handed over
+#   line_own      memory that only this line reads
+#   line_loops    1 when it never ends by itself
+const line_voice = 0
+const line_put = 8
+const line_base = 16
+const line_how = 24
+const line_most = 40
+const line_scale = 44
+const line_head = 48
+const line_own = 56
+const line_loops = 64
+const line_long = 72
+
+# As many pieces as wait in a line at most. XAudio2 takes 64.
+const most_pieces = 60
+
+# Calls function number `which` of an object of Windows. `numbers` says which values are numbers with a point, by their place.
+fn call_object(object: int, which: int, values: [int], numbers: {int: number}) -> int
+  let block = bytes(400)
+  let base = vk_address(block, block, 0)
+  for i, value in values
+    let kind = 20
+    if contains(numbers, i)
+      kind = 4
+      put_number(block, 88 + i * 24, numbers[i])
+    else
+      put_address(block, 88 + i * 24, value)
+    put_byte(block, i * 2, kind)
+    put_byte(block, 80 + i * 24, kind)
+    put_address(block, 16 + i * 8, base + 80 + i * 24)
+  let result = bytes(24)
+  if vk_call(object, which * 8, 4, 20, length(values), base, base + 16, result) != 0
+    return -1
+  return get_int32(result, 8)
+
+fn line_get(line: int, at: int) -> int
+  let out = bytes(8)
+  vk_copy_out(out, line + at, 8)
+  return address_in(out, 0)
+
+fn line_set(line: int, at: int, value: int)
+  let what = bytes(8)
+  put_address(what, 0, value)
+  vk_copy_in(line + at, what, 8)
+
+fn how_of_line(line: int) -> bytes
+  let out = bytes(12)
+  vk_copy_out(out, line + line_how, 12)
+  return out
+
+# A place for sound, or 0: the memory with XAudio2 and the voice that all others go through.
+fn open_own_device() -> int
+  let library = vk_load_library("xaudio2_9.dll")
+  if library == 0
+    library = vk_load_library("xaudio2_8.dll")
+  let start = vk_function_in(library, "XAudio2Create")
+  if library == 0 or start == 0
+    return 0
+  w_begin_objects(0, 2)
+  let place = bytes(8)
+  # 1 is the first processor.
+  if bit_and(call_place(start, [vk_address(place, place, 0), 0, 1]), 4294967295) != 0
+    return 0
+  let engine = address_in(place, 0)
+  if call_object(engine, 7, [vk_address(place, place, 0), 0, 0, 0, 0, 0, 0], {}) != 0
+    call_object(engine, 2, [], {})
+    return 0
+  let out = w_room(64, 16)
+  line_set(out, 0, engine)
+  line_set(out, 8, address_in(place, 0))
+  return out
+
+fn close_own_device(device: int)
+  call_object(line_get(device, 8), 18, [], {})
+  call_object(line_get(device, 0), 2, [], {})
+  w_end_room(device)
+
+# A line that doesn't play yet, or 0. `head` frames at its start fade in.
+fn new_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
+  let form = get_int32(how, 0)
+  let channels = get_int32(how, 4)
+  let rate = get_int32(how, 8)
+  let bits = form % 256
+  let known = clamp(rate, 1000, 200000)
+  let scale = number(rate) / number(known)
+  let most = clamp(pitch * scale * 1.5, 4.0, 1024.0)
+  let about = bytes(20)
+  put_int32(about, 0, pick_int(form == float_waves, 3, 1) + channels * 65536)
+  put_int32(about, 4, known)
+  put_int32(about, 8, known * channels * bits // 8)
+  put_int32(about, 12, channels * bits // 8 + bits * 65536)
+  let place = bytes(8)
+  if call_object(line_get(device, 0), 5, [vk_address(place, place, 0), vk_address(about, about, 0), 0, 0, 0, 0, 0], {3: most}) != 0
+    return 0
+  let out = w_room(64, line_long)
+  line_set(out, line_voice, address_in(place, 0))
+  line_set(out, line_base, base)
+  line_set(out, line_head, head)
+  vk_copy_in(out + line_how, how, 12)
+  let numbers = bytes(8)
+  put_number(numbers, 0, most)
+  put_number(numbers, 4, scale)
+  vk_copy_in(out + line_most, numbers, 8)
+  pitch_line(out, pitch)
+  return out
+
+# Ends it at once. XAudio2 doesn't read its sound any more after that.
+fn finish_line(line: int)
+  if line == 0
+    return
+  call_object(line_get(line, line_voice), 18, [], {})
+  if line_get(line, line_own) != 0
+    w_end_room(line_get(line, line_own))
+  w_end_room(line)
+
+# False when the line can't play so fast.
+fn pitch_line(line: int, pitch: number) -> bool
+  let numbers = bytes(8)
+  vk_copy_out(numbers, line + line_most, 8)
+  let much = pitch * get_number(numbers, 4)
+  if much > get_number(numbers, 0)
+    return false
+  call_object(line_get(line, line_voice), 26, [0, 0], {0: max(much, 0.001)})
+  return true
+
+fn gain_line(line: int, gain: number)
+  call_object(line_get(line, line_voice), 12, [0, 0], {0: gain})
+
+# How many pieces wait in it, and how many frames it has played.
+fn state_of_line(line: int) -> [int]
+  let out = bytes(24)
+  call_object(line_get(line, line_voice), 25, [vk_address(out, out, 0), 0], {})
+  return [get_int32(out, 8), address_in(out, 12)]
+
+fn has_line_ended(line: int) -> bool
+  if line == 0
+    return true
+  return line_get(line, line_loops) == 0 and state_of_line(line)[0] == 0
+
+# Which frame of the sound it is at. One that repeats counts on.
+fn frame_of_line(line: int) -> int
+  return line_get(line, line_base) + state_of_line(line)[1]
+
+# Hands over `count` frames at an address. They have to stay there. With `first` of 0 and more, the piece begins there and all of it
+# repeats for ever.
+fn queue_piece(line: int, data: int, count: int, first: int) -> bool
+  let each = bytes_in_frame(how_of_line(line))
+  let about = bytes(48)
+  put_int32(about, 4, count * each)
+  put_address(about, 8, data)
+  if first >= 0
+    put_int32(about, 16, first)
+    put_int32(about, 32, 255)
+    line_set(line, line_loops, 1)
+  if call_object(line_get(line, line_voice), 21, [vk_address(about, about, 0), 0], {}) != 0
+    return false
+  line_set(line, line_put, line_get(line, line_put) + count)
+  return true
+
+# The same with a copy that belongs to the line. Each line has one.
+fn put_own_piece(line: int, what: bytes, count: int)
+  let size = count * bytes_in_frame(how_of_line(line))
+  if count <= 0 or line_get(line, line_own) != 0
+    return
+  let room = w_room(0, size)
+  if room == 0
+    return
+  vk_copy_in(room, what, size)
+  line_set(line, line_own, room)
+  queue_piece(line, room, count, -1)
+
+# Goes from one loudness to the other within these frames.
+fn fade_frames(how: bytes, what: bytes, count: int, from: number, to: number)
+  let form = get_int32(how, 0)
+  let channels = get_int32(how, 4)
+  for i in 0..count
+    let much = from + (to - from) * number(i) / number(count)
+    let part = int(much * 65536.0)
+    for k in 0..channels
+      let n = i * channels + k
+      if form == float_waves
+        put_number(what, n * 4, get_number(what, n * 4) * much)
+      else if form % 256 == 8
+        put_byte(what, n, 128 + (get_byte(what, n) - 128) * part // 65536)
+      else if form % 256 == 16
+        let one = signed_half(get_byte(what, n * 2) + get_byte(what, n * 2 + 1) * 256) * part // 65536
+        put_byte(what, n * 2, bit_and(one, 255))
+        put_byte(what, n * 2 + 1, bit_and(shift_right(one, 8), 255))
+      else
+        let one = bit_and(get_int32(what, n * 4), 4294967295)
+        if one >= 2147483648
+          one -= 4294967296
+        put_int32(what, n * 4, bit_and(one * part // 65536, 4294967295))
+
+# As many frames as 5 milliseconds have.
+fn fade_length(voice: Voice) -> int
+  return clamp(int(number(get_int32(voice.how, 8)) * voice.pitch / 200.0), 1, 100000)
+
+# Up to `count` frames of what a voice plays, from frame `from` on, and how many there are.
+fn frames_from(voice: Voice, from: int, count: int, out: bytes) -> int
+  let each = bytes_in_frame(voice.how)
+  let data = voice.data
+  let whole = voice.size // each
+  let there = count
+  if voice.tape != 0
+    data = tape_get(voice.tape, tape_ring)
+    whole = tape_get(voice.tape, tape_room)
+    if from < tape_get(voice.tape, tape_low)
+      return 0
+    there = min(count, tape_get(voice.tape, tape_end) - from)
+  else if not voice.loops
+    there = min(count, whole - from)
+  let done = 0
+  while done < there
+    let at = (from + done) % whole
+    let part = min(there - done, whole - at)
+    let piece = bytes(part * each)
+    vk_copy_out(piece, data + at * each, part * each)
+    put_bytes(out, done * each, piece)
+    done += part
+  return max(there, 0)
+
+# A line with the sound of a voice from frame `from` on, or 0. It doesn't play yet.
+fn line_of_voice(speaker: Speaker, voice: Voice, from: int, fades: bool) -> int
+  let head = 0
+  if fades
+    head = fade_length(voice)
+  let line = new_line(speaker.device, voice.how, voice.pitch, from, head)
+  if line == 0
+    return 0
+  gain_line(line, voice.gain)
+  if voice.tape != 0
+    tape_put(voice.tape, tape_stream, line)
+    play_tape(voice.tape, from)
+    feed_tape(speaker.musics, voice.tape, 0.3, 50000)
+    return line
+  let each = bytes_in_frame(voice.how)
+  let whole = voice.size // each
+  if whole <= 0
+    return line
+  let at = from
+  if head > 0
+    let what = bytes(head * each)
+    let count = frames_from(voice, from, head, what)
+    fade_frames(voice.how, what, count, 0.0, 1.0)
+    put_own_piece(line, what, count)
+    at += count
+  if voice.loops
+    queue_piece(line, voice.data, whole, at % whole)
+  else if at < whole
+    queue_piece(line, voice.data + at * each, whole - at, -1)
+  return line
+
+fn begin_line(line: int, together: int)
+  call_object(line_get(line, line_voice), 19, [0, together], {})
+
+# Goes on at frame `to` with the loudness `gain`, or at the same frame below 0, or not at all without `plays`. What is heard now fades
+# out meanwhile. Gives back at which frame it was.
+fn change_line(speaker: Speaker, voice: Voice, to: int, gain: number, plays: bool) -> int
+  let old = voice.stream
+  let before = voice.gain
+  let out = voice.start
+  let turns = 0
+  while true
+    let gone = 0
+    let tail = 0
+    if old != 0
+      gone = state_of_line(old)[1]
+      out = line_get(old, line_base) + gone
+      if gone > 0
+        let count = fade_length(voice)
+        let what = bytes(count * bytes_in_frame(voice.how))
+        count = frames_from(voice, out, count, what)
+        if count > 0
+          tail = new_line(speaker.device, voice.how, voice.pitch, 0, 0)
+          if tail != 0
+            fade_frames(voice.how, what, count, 1.0, 0.0)
+            gain_line(tail, before)
+            put_own_piece(tail, what, count)
+    let next = 0
+    if plays
+      let from = to
+      if to < 0
+        from = out
+      voice.gain = gain
+      next = line_of_voice(speaker, voice, from, from > 0 and (old == 0 or gone > 0))
+    if old != 0 and turns < 2 and state_of_line(old)[1] != gone
+      # It played on meanwhile, so all of this would come too late.
+      finish_line(tail)
+      finish_line(next)
+      turns += 1
+      continue
+    if tail != 0
+      begin_line(tail, 1)
+      push(speaker.fading, tail)
+    if next != 0
+      begin_line(next, 1)
+    call_object(line_get(speaker.device, 0), 10, [1], {})
+    finish_line(old)
+    voice.stream = next
+    if voice.tape != 0
+      tape_put(voice.tape, tape_stream, next)
+    return out
+
+# Hands over what a tape has and its line hasn't yet. Few large pieces wait there, because XAudio2 doesn't take many.
+fn push_tape(tape: int)
+  let line = tape_get(tape, tape_stream)
+  if line == 0
+    return
+  let room = tape_get(tape, tape_room)
+  let each = tape_get(tape, tape_each)
+  let ring = tape_get(tape, tape_ring)
+  let waits = state_of_line(line)[0]
+  while waits < most_pieces
+    let at = tape_get(tape, tape_handed)
+    let count = min(tape_get(tape, tape_end) - at, room - at % room)
+    if count <= 0
+      return
+    let place = ring + at % room * each
+    let head = line_get(line, line_head)
+    if head > 0
+      count = min(count, head)
+      let what = bytes(count * each)
+      vk_copy_out(what, place, count * each)
+      fade_frames(how_of_line(line), what, count, 0.0, 1.0)
+      put_own_piece(line, what, count)
+      line_set(line, line_head, 0)
+    else if not queue_piece(line, place, count, -1)
+      return
+    tape_put(tape, tape_handed, at + count)
+    waits += 1
+
+# Notes for the whole program, because a window knows no speaker. A program that this one starts gets a copy of them, so the number of the
+# program is in the name.
+fn set_note(name: text, value: text)
+  set_note_of_process(f"{name}.{w_program_number()}", value)
+
+fn text_of_note(name: text) -> text
+  let real = f"{name}.{w_program_number()}"
+  let size = note_of_process(real, bytes(1), 0)
+  if size <= 1
+    return ""
+  let out = bytes(size)
+  note_of_process(real, out, size)
+  return text_in_bytes(out, size - 1)

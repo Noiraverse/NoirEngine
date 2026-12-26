@@ -1,0 +1,1092 @@
+# Pictures from .svg files: shapes instead of dots, so they are sharp in every size. This reads what icons and logos are made
+# of. A gradient becomes one color, and texts, filters, masks and dashes are left out.
+use files
+use font
+use noice
+use pixel
+use signs
+use tools
+
+# One closed area. `lines` has 4 numbers for each line around it. `color` can also be `as_text`, and `solid` goes up to 255.
+# With `even`, what is inside twice is a hole.
+record Area lines:[number] color=0 solid=255.0 even=false
+
+# The areas of a file, from the lowest to the highest, between 0 and `w` and `h`. The file wants to be `wide` by `high` dots
+# large. `plain` ones have no color of their own.
+record Drawing w=0.0 h=0.0 wide=0.0 high=0.0 plain=false parts:[Area]
+
+# How what is inside a tag looks.
+record Paint
+  fill=0
+  line=-2
+  thick=1.0
+  cap=0
+  join=0
+  miter=4.0
+  much=1.0
+  fill_much=1.0
+  line_much=1.0
+  even=false
+  off=false
+  color=-1
+  place:[number]
+
+record SvgFile
+  source=""
+  # What the rules of <style> say, and which of them belong to a name.
+  rules:[text]
+  classes:{text: [int]}
+  gradients:{text: int}
+  # Where the tags with a name begin, once somebody asked for one.
+  ids:{text: int}
+  knows_ids=false
+  # The names of colors, with what they stand for.
+  colors:{text: int}
+  # About how many letters were looked at, those that were looked at again included.
+  work=0
+  w=0.0
+  h=0.0
+  count=0
+  parts:[Area]
+
+const as_text = -1
+const no_paint = -2
+
+# Nothing that can be seen is as far away as this.
+const far_out = 100000000.0
+const pi_number = 3.1415927
+
+# Enough for a map of the world, and a file that is made to fill the memory stops here.
+const most_lines = 2000000
+const most_svg = 33554432
+
+# A small file can ask for the same large part again and again. This much work takes a few seconds, and honest files need far less.
+const most_work = 200000000
+# What a tag or a rule costs besides its letters.
+const tag_work = 40
+
+fn is_svg(data: text) -> bool
+  let i = 0
+  # A mark for the kind of text can come first.
+  if length(data) > 3 and data[0] == 239
+    i = 3
+  while i < length(data) and data[i] <= 32
+    i += 1
+  if i >= length(data) or data[i] != 60
+    return false
+  return find(slice(data, i, min(length(data), i + 4096)), "<svg") >= 0
+
+# Reads a file, or fails when nothing can be made of it.
+fn read_svg(source: text) -> Drawing or mistake
+  if length(source) > most_svg
+    fail "this .svg file is larger than 32 MB"
+  let svg = SvgFile(source=source)
+  let start = find_from(source, "<", 0)
+  while start < length(source) and slice(source, start, min(start + 4, length(source))) != "<svg"
+    # Comments can have pictures in them.
+    if slice(source, start, min(start + 4, length(source))) == "<!--"
+      start = find_from(source, "-->", start)
+    start = find_from(source, "<", start + 1)
+  if start == length(source)
+    fail "this is no .svg file"
+  let about = tag_at(source, start)
+  let box = all_numbers(get(about, "viewBox", ""))
+  let wide = length_in(get(about, "width", ""), 0.0)
+  let high = length_in(get(about, "height", ""), 0.0)
+  if length(box) != 4 or box[2] <= 0.0 or box[3] <= 0.0
+    if wide <= 0.0 or high <= 0.0
+      wide = 300.0
+      high = 150.0
+    box = [0.0, 0.0, wide, high]
+  if wide <= 0.0 and high <= 0.0
+    wide = box[2]
+    high = box[3]
+  else if wide <= 0.0
+    wide = high * box[2] / box[3]
+  else if high <= 0.0
+    high = wide * box[3] / box[2]
+  if not (box[2] >= 0.0001 and box[2] <= 1000000.0 and box[3] >= 0.0001 and box[3] <= 1000000.0 and wide >= 0.0001 and wide <= 1000000.0 and high >= 0.0001 and high <= 1000000.0 and abs(box[0]) <= 1000000.0 and abs(box[1]) <= 1000000.0)
+    fail "this .svg file has a size that nobody can draw"
+  svg.w = box[2]
+  svg.h = box[3]
+  read_classes(svg)
+  let paint = Paint()
+  paint.place = [1.0, 0.0, 0.0, 1.0, -box[0], -box[1]]
+  try walk(svg, start, paint, 0)
+  if length(svg.parts) == 0
+    fail "this .svg file has no shapes that Noice can draw"
+  # Black, white and gray in one tone are for icons that take the color of the text.
+  let plain = true
+  let first = svg.parts[0].color
+  for each in svg.parts
+    let c = each.color
+    if c != first or c >= 0 and not (c // 65536 == c // 256 % 256 and c % 256 == c // 256 % 256)
+      plain = false
+  return Drawing(w=box[2], h=box[3], wide=wide, high=high, plain=plain, parts=copy(svg.parts))
+
+# Where a tag that begins at `start` ends: the place of its ">", or the end of the text.
+fn tag_end(source: text, start: int) -> int
+  let quote = 0
+  let i = start
+  while i < length(source)
+    let c = source[i]
+    if quote != 0
+      if c == quote
+        quote = 0
+    else if c == 34 or c == 39
+      quote = c
+    else if c == 62
+      return i
+    i += 1
+  return i
+
+fn is_blank(c: int) -> bool
+  return c <= 32
+
+fn name_end(source: text, start: int, end: int) -> int
+  let i = start
+  while i < end and source[i] > 32 and source[i] != 61 and source[i] != 47 and source[i] != 62
+    i += 1
+  return i
+
+# What a tag says, by name. Its own name is under "".
+fn tag_at(source: text, start: int) -> {text: text}
+  let out: {text: text} = {}
+  let end = tag_end(source, start)
+  let i = name_end(source, start + 1, end)
+  out[""] = tag_word(slice(source, start + 1, i))
+  while i < end
+    if is_blank(source[i]) or source[i] == 47 or source[i] == 61
+      i += 1
+      continue
+    let from = i
+    i = max(name_end(source, i, end), i + 1)
+    let name = slice(source, from, i)
+    while i < end and is_blank(source[i])
+      i += 1
+    if i >= end or source[i] != 61
+      continue
+    i += 1
+    while i < end and is_blank(source[i])
+      i += 1
+    if i >= end or source[i] != 34 and source[i] != 39
+      continue
+    let quote = source[i]
+    i += 1
+    let value = i
+    while i < end and source[i] != quote
+      i += 1
+    if name == "xlink:href"
+      name = "href"
+    out[name] = slice(source, value, i)
+    i += 1
+  return out
+
+# "svg:path" is "path".
+fn tag_word(what: text) -> text
+  let at = find(what, ":")
+  if at >= 0
+    return slice(what, at + 1, length(what))
+  return what
+
+# The place of `what` from `start` on, or the end of the text.
+fn find_from(source: text, what: text, start: int) -> int
+  let i = start
+  let last = length(source) - length(what)
+  while i <= last
+    if source[i] == what[0]
+      let k = 1
+      while k < length(what) and source[i + k] == what[k]
+        k += 1
+      if k == length(what)
+        return i
+    i += 1
+  return length(source)
+
+# The rules of <style> for classes and for kinds of tags. Others are rare in pictures.
+# A name only gets the number of each rule, because many names can share a long one.
+fn read_classes(svg: SvgFile)
+  let at = find_from(svg.source, "<style", 0)
+  while at < length(svg.source)
+    let from = tag_end(svg.source, at) + 1
+    let end = find_from(svg.source, "</style", from)
+    if from >= end
+      return
+    let rules = replace(replace(slice(svg.source, from, end), "<![CDATA[", ""), "]]>", "")
+    for rule in split(rules, "}")
+      let open = find(rule, "{")
+      if open < 0
+        continue
+      push(svg.rules, slice(rule, open + 1, length(rule)))
+      for each in split(slice(rule, 0, open), ",")
+        let name = trim(each)
+        if not contains(svg.classes, name)
+          svg.classes[name] = []
+        push(svg.classes[name], length(svg.rules) - 1)
+    at = find_from(svg.source, "<style", end)
+
+# Goes through the tag at `start` and all that is in it.
+fn walk(svg: SvgFile, start: int, from: Paint, deep: int) or mistake
+  let source = svg.source
+  let paints: [Paint] = [copy(from)]
+  let i = start
+  while i < length(source)
+    if source[i] != 60
+      i += 1
+      continue
+    if i + 3 < length(source) and source[i + 1] == 33
+      if source[i + 2] == 45
+        i = find_from(source, "-->", i) + 3
+      else if source[i + 2] == 91
+        i = find_from(source, "]]>", i) + 3
+      else
+        i = tag_end(source, i) + 1
+      continue
+    if i + 1 < length(source) and source[i + 1] == 63
+      i = find_from(source, "?>", i) + 2
+      continue
+    let end = tag_end(source, i)
+    if i + 1 < length(source) and source[i + 1] == 47
+      if length(paints) > 1
+        drop_last(paints)
+      if length(paints) == 1
+        return
+      i = end + 1
+      continue
+    svg.work += end - i + tag_work
+    let about = tag_at(source, i)
+    let name = about[""]
+    let paint = copy(paints[length(paints) - 1])
+    look_at_tag(svg, about, paint)
+    if svg.work > most_work
+      fail "this .svg file takes too long to draw"
+    let whole = end > i and end < length(source) and source[end - 1] == 47
+    if name == "defs" or name == "symbol" and i != start or name == "clipPath" or name == "mask" or name == "pattern" or name == "marker" or name == "style" or name == "text" or name == "metadata" or name == "title" or name == "desc" or name == "script" or name == "foreignObject" or name == "filter"
+      paint.off = true
+    if not paint.off
+      if name == "use" and deep < 8
+        try walk_use(svg, about, paint, deep)
+      else
+        try add_tag(svg, name, about, paint)
+    if whole
+      if length(paints) == 1
+        return
+    else
+      if length(paints) > 1000
+        fail "the tags of this .svg file are too deep in each other"
+      push(paints, paint)
+    i = end + 1
+
+fn drop_last(paints: [Paint])
+  pop(paints)
+
+# <use> draws another tag once more.
+fn walk_use(svg: SvgFile, about: {text: text}, paint: Paint, deep: int) or mistake
+  let at = tag_called(svg, get(about, "href", ""))
+  if at < 0
+    return
+  svg.count += 1
+  if svg.count > 20000
+    fail "this .svg file has too many shapes"
+  let place = [1.0, 0.0, 0.0, 1.0, length_in(get(about, "x", ""), 0.0), length_in(get(about, "y", ""), 0.0)]
+  paint.place = place_on(paint.place, place)
+  try walk(svg, at, paint, deep + 1)
+
+# Where the tag with this name, such as "#a", begins, or -1.
+fn tag_called(svg: SvgFile, name: text) -> int
+  if not svg.knows_ids
+    svg.knows_ids = true
+    find_ids(svg)
+  return get(svg.ids, name, -1)
+
+# Finds all names in one go, because a file can ask for thousands. The first tag with a name has it.
+fn find_ids(svg: SvgFile)
+  let source = svg.source
+  let tag = 0
+  let i = 0
+  while i + 5 < length(source)
+    if source[i] == 60
+      tag = i
+    if source[i] != 105 or source[i + 1] != 100 or source[i + 2] != 61 or i == 0 or source[i - 1] > 32 or source[i + 3] != 34 and source[i + 3] != 39
+      i += 1
+      continue
+    let quote = source[i + 3]
+    let from = i + 4
+    i = from
+    while i < length(source) and source[i] != quote
+      i += 1
+    let name = "#" + slice(source, from, i)
+    if not contains(svg.ids, name)
+      svg.ids[name] = tag
+
+fn look_at_tag(svg: SvgFile, about: {text: text}, paint: Paint)
+  for name, value in about
+    set_look(svg, paint, name, value)
+  if length(svg.classes) > 0
+    use_class(svg, paint, about[""])
+    if contains(about, "class")
+      for each in split(replace(about["class"], "\n", " "), " ")
+        if each != ""
+          use_class(svg, paint, "." + each)
+  if contains(about, "style")
+    use_rules(svg, paint, about["style"])
+  if contains(about, "transform")
+    paint.place = place_on(paint.place, turned_by(about["transform"]))
+
+fn use_class(svg: SvgFile, paint: Paint, name: text)
+  if not contains(svg.classes, name)
+    return
+  for i in svg.classes[name]
+    if svg.work > most_work
+      return
+    use_rules(svg, paint, svg.rules[i])
+
+fn use_rules(svg: SvgFile, paint: Paint, rules: text)
+  svg.work += length(rules) + tag_work
+  for each in split(rules, ";")
+    let at = find(each, ":")
+    if at > 0
+      set_look(svg, paint, trim(slice(each, 0, at)), trim(replace(slice(each, at + 1, length(each)), "!important", "")))
+
+fn set_look(svg: SvgFile, paint: Paint, name: text, value: text)
+  if value == "inherit"
+    return
+  if name == "fill"
+    paint.fill = paint_in(svg, value, paint.fill, paint.color)
+    if starts_with(value, "rgba") or starts_with(value, "#")
+      paint.fill_much = alpha_in(value)
+  else if name == "stroke"
+    paint.line = paint_in(svg, value, paint.line, paint.color)
+    if starts_with(value, "rgba") or starts_with(value, "#")
+      paint.line_much = alpha_in(value)
+  else if name == "color"
+    paint.color = paint_in(svg, value, paint.color, paint.color)
+  else if name == "stroke-width"
+    paint.thick = length_in(value, paint.thick)
+  else if name == "stroke-linecap"
+    paint.cap = max(find_word("butt round square", value), 0)
+  else if name == "stroke-linejoin"
+    paint.join = max(find_word("miter round bevel", value), 0)
+  else if name == "stroke-miterlimit"
+    paint.miter = length_in(value, paint.miter)
+  else if name == "opacity"
+    paint.much *= share_in(value)
+  else if name == "fill-opacity"
+    paint.fill_much = share_in(value)
+  else if name == "stroke-opacity"
+    paint.line_much = share_in(value)
+  else if name == "fill-rule"
+    paint.even = value == "evenodd"
+  else if name == "display" and value == "none" or name == "visibility" and value == "hidden"
+    paint.off = true
+
+fn find_word(words: text, word: text) -> int
+  for i, each in split(words, " ")
+    if each == word
+      return i
+  return -1
+
+fn share_in(value: text) -> number
+  return clamp(length_in(value, 1.0), 0.0, 1.0)
+
+# A length in dots. Without a unit it is one already.
+fn length_in(value: text, otherwise: number) -> number
+  let i = 0
+  let what = trim(value)
+  while i < length(what) and (what[i] >= 48 and what[i] <= 57 or what[i] == 46 or what[i] == 45 or what[i] == 43 or what[i] == 101 and i + 1 < length(what) and (what[i + 1] == 45 or what[i + 1] >= 48 and what[i + 1] <= 57))
+    i += 1
+  let out = number(slice(what, 0, i)) else otherwise
+  let unit = slice(what, i, length(what))
+  if unit == "%"
+    return out / 100.0
+  if unit == "pt"
+    return out * 4.0 / 3.0
+  if unit == "mm"
+    return out * 96.0 / 25.4
+  if unit == "cm"
+    return out * 96.0 / 2.54
+  if unit == "in"
+    return out * 96.0
+  if unit == "em" or unit == "rem"
+    return out * 16.0
+  return out
+
+# A color as a number, `as_text` or `no_paint`.
+fn paint_in(svg: SvgFile, value: text, before: int, current: int) -> int
+  let what = lower(trim(value))
+  if what == "none" or what == "transparent"
+    return no_paint
+  if what == "currentcolor" or starts_with(what, "var(") or starts_with(what, "context-")
+    return current
+  if starts_with(what, "#")
+    let digits = slice(what, 1, length(what))
+    if length(digits) == 3 or length(digits) == 4
+      let long = ""
+      for i in 0..3
+        long += slice(digits, i, i + 1) + slice(digits, i, i + 1)
+      digits = long
+    if length(digits) < 6
+      return before
+    let out = hex_number(slice(digits, 0, 6))
+    if out < 0
+      return before
+    return out
+  if starts_with(what, "rgb")
+    let inner = slice(what, find(what, "(") + 1, length(what))
+    let parts = all_numbers(inner)
+    if length(parts) < 3
+      return before
+    let out = 0
+    for i in 0..3
+      let much = parts[i]
+      if contains(inner, "%")
+        much = much * 2.55
+      out = out * 256 + int(clamp(much, 0.0, 255.0) + 0.5)
+    return out
+  if starts_with(what, "url(")
+    let name = replace(replace(replace(trim(value), "url(", ""), "\"", ""), "'", "")
+    let close = find(name, ")")
+    if close < 0
+      return before
+    return gradient_color(svg, slice(name, 0, close), 0)
+  if length(svg.colors) == 0
+    let words = split(trim(embed("colors.txt")), " ")
+    for i in 0..length(words) // 2
+      svg.colors[words[i * 2]] = hex_number(words[i * 2 + 1])
+  return get(svg.colors, what, before)
+
+# How solid the color is, from "#rrggbbaa" and "rgba(…)".
+fn alpha_in(value: text) -> number
+  let what = lower(trim(value))
+  if starts_with(what, "#")
+    if length(what) == 9
+      return number(max(hex_number(slice(what, 7, 9)), 0)) / 255.0
+    if length(what) == 5
+      return number(max(hex_number(slice(what, 4, 5)), 0)) / 15.0
+    return 1.0
+  let parts = all_numbers(slice(what, find(what, "(") + 1, length(what)))
+  if length(parts) < 4
+    return 1.0
+  return clamp(parts[3], 0.0, 1.0)
+
+fn hex_number(digits: text) -> int
+  let out = 0
+  for i in 0..length(digits)
+    let digit = find("0123456789abcdef", slice(digits, i, i + 1))
+    if digit < 0
+      return -1
+    out = out * 16 + digit
+  return out
+
+# The middle of all colors of a gradient.
+fn gradient_color(svg: SvgFile, name: text, deep: int) -> int
+  if contains(svg.gradients, name)
+    return svg.gradients[name]
+  let out = no_paint
+  let at = tag_called(svg, name)
+  if at >= 0
+    let about = tag_at(svg.source, at)
+    let kind = about[""]
+    let sums = [0, 0, 0, 0]
+    let i = tag_end(svg.source, at) + 1
+    if svg.source[max(i - 2, 0)] != 47
+      let end = find_from(svg.source, "</" + kind, i)
+      let stop = find_from(svg.source, "<stop", i)
+      svg.work += max(end, stop) - i
+      while stop < end and svg.work <= most_work
+        # A quote that never ends makes a tag as long as the rest of the file.
+        svg.work += tag_end(svg.source, stop) - stop + tag_work
+        let paint = Paint(fill=0)
+        for key, value in tag_at(svg.source, stop)
+          if key == "stop-color"
+            paint.fill = paint_in(svg, value, 0, as_text)
+          else if key == "style"
+            stop_color(svg, paint, value)
+          else if key == "class" and contains(svg.classes, "." + value)
+            for rule in svg.classes["." + value]
+              if svg.work <= most_work
+                stop_color(svg, paint, svg.rules[rule])
+        if paint.fill >= 0
+          sums[0] += paint.fill // 65536
+          sums[1] += paint.fill // 256 % 256
+          sums[2] += paint.fill % 256
+          sums[3] += 1
+        stop = find_from(svg.source, "<stop", stop + 5)
+    if sums[3] > 0
+      out = sums[0] // sums[3] * 65536 + sums[1] // sums[3] * 256 + sums[2] // sums[3]
+    else if contains(about, "href") and deep < 8
+      out = gradient_color(svg, about["href"], deep + 1)
+  svg.gradients[name] = out
+  return out
+
+fn stop_color(svg: SvgFile, paint: Paint, rules: text)
+  svg.work += length(rules) + tag_work
+  for each in split(rules, ";")
+    let colon = find(each, ":")
+    if colon > 0 and trim(slice(each, 0, colon)) == "stop-color"
+      paint.fill = paint_in(svg, slice(each, colon + 1, length(each)), 0, as_text)
+
+# All numbers of a text. "1-2.5.5" is 1, -2.5 and 0.5, as in paths.
+fn all_numbers(what: text) -> [number]
+  let out: [number] = []
+  let i = 0
+  while i < length(what)
+    let end = number_end(what, i)
+    if end > i
+      let value = number(slice(what, i, end)) else 0.0
+      push(out, value)
+      i = end
+    else
+      i += 1
+  return out
+
+# Where the number at `start` ends, or `start` when there is none.
+fn number_end(what: text, start: int) -> int
+  let i = start
+  if i < length(what) and (what[i] == 45 or what[i] == 43)
+    i += 1
+  let digits = 0
+  let dotted = false
+  while i < length(what) and (what[i] >= 48 and what[i] <= 57 or what[i] == 46 and not dotted)
+    if what[i] == 46
+      dotted = true
+    else
+      digits += 1
+    i += 1
+  if digits == 0
+    return start
+  if i < length(what) and (what[i] == 101 or what[i] == 69)
+    let k = i + 1
+    if k < length(what) and (what[k] == 45 or what[k] == 43)
+      k += 1
+    if k < length(what) and what[k] >= 48 and what[k] <= 57
+      while k < length(what) and what[k] >= 48 and what[k] <= 57
+        k += 1
+      i = k
+  return i
+
+# First `b`, then `a`.
+fn place_on(a: [number], b: [number]) -> [number]
+  return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]
+
+fn turned_by(value: text) -> [number]
+  let out = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+  for each in split(value, ")")
+    let open = find(each, "(")
+    if open < 0
+      continue
+    let kind = trim(replace(slice(each, 0, open), ",", " "))
+    let n = all_numbers(slice(each, open + 1, length(each)))
+    let count = length(n)
+    if count == 0
+      continue
+    let next = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    if kind == "matrix" and count >= 6
+      next = slice(n, 0, 6)
+    else if kind == "translate"
+      next[4] = n[0]
+      if count > 1
+        next[5] = n[1]
+    else if kind == "scale"
+      next[0] = n[0]
+      next[3] = n[0]
+      if count > 1
+        next[3] = n[1]
+    else if kind == "rotate"
+      let turn = n[0] * pi_number / 180.0
+      next = [cos(turn), sin(turn), -sin(turn), cos(turn), 0.0, 0.0]
+      if count >= 3
+        next = place_on(place_on([1.0, 0.0, 0.0, 1.0, n[1], n[2]], next), [1.0, 0.0, 0.0, 1.0, -n[1], -n[2]])
+    else if kind == "skewX"
+      next[2] = sin(n[0] * pi_number / 180.0) / cos(n[0] * pi_number / 180.0)
+    else if kind == "skewY"
+      next[1] = sin(n[0] * pi_number / 180.0) / cos(n[0] * pi_number / 180.0)
+    out = place_on(out, next)
+  return out
+
+# The points of the lines of one shape, two numbers for each. `starts` has where each line begins, and `closed` which of them
+# go back there.
+record Trace points:[number] starts:[int] closed:[bool]
+
+fn trace_from(trace: Trace, x: number, y: number)
+  push(trace.starts, length(trace.points))
+  push(trace.closed, false)
+  trace_to(trace, x, y)
+
+fn trace_to(trace: Trace, x: number, y: number)
+  if not (abs(x) < far_out and abs(y) < far_out)
+    # A damaged file. The numbers after this one wouldn't make sense either.
+    return
+  push(trace.points, x)
+  push(trace.points, y)
+
+fn close_line(trace: Trace)
+  if length(trace.closed) > 0
+    trace.closed[length(trace.closed) - 1] = true
+
+fn add_tag(svg: SvgFile, name: text, about: {text: text}, paint: Paint) or mistake
+  let trace = Trace()
+  let size = max(svg.w, svg.h) / max(sqrt(abs(paint.place[0] * paint.place[3] - paint.place[1] * paint.place[2])), 0.000001)
+  if name == "path"
+    trace_path(trace, get(about, "d", ""), size)
+  else if name == "rect"
+    let x = length_in(get(about, "x", ""), 0.0)
+    let y = length_in(get(about, "y", ""), 0.0)
+    let w = part_or_length(get(about, "width", ""), svg.w)
+    let h = part_or_length(get(about, "height", ""), svg.h)
+    if w <= 0.0 or h <= 0.0
+      return
+    let rx = length_in(get(about, "rx", ""), -1.0)
+    let ry = length_in(get(about, "ry", ""), rx)
+    if rx < 0.0
+      rx = ry
+    rx = clamp(rx, 0.0, w / 2.0)
+    ry = clamp(ry, 0.0, h / 2.0)
+    trace_from(trace, x + rx, y)
+    trace_to(trace, x + w - rx, y)
+    if rx > 0.0 and ry > 0.0
+      trace_arc(trace, x + w - rx, y + ry, rx, ry, 0.0, -pi_number / 2.0, pi_number / 2.0)
+      trace_to(trace, x + w, y + h - ry)
+      trace_arc(trace, x + w - rx, y + h - ry, rx, ry, 0.0, 0.0, pi_number / 2.0)
+      trace_to(trace, x + rx, y + h)
+      trace_arc(trace, x + rx, y + h - ry, rx, ry, 0.0, pi_number / 2.0, pi_number / 2.0)
+      trace_to(trace, x, y + ry)
+      trace_arc(trace, x + rx, y + ry, rx, ry, 0.0, pi_number, pi_number / 2.0)
+    else
+      trace_to(trace, x + w, y + h)
+      trace_to(trace, x, y + h)
+    close_line(trace)
+  else if name == "circle" or name == "ellipse"
+    let x = length_in(get(about, "cx", ""), 0.0)
+    let y = length_in(get(about, "cy", ""), 0.0)
+    let rx = length_in(get(about, "r", ""), 0.0)
+    let ry = rx
+    if name == "ellipse"
+      rx = length_in(get(about, "rx", ""), 0.0)
+      ry = length_in(get(about, "ry", ""), 0.0)
+    if rx <= 0.0 or ry <= 0.0
+      return
+    trace_from(trace, x + rx, y)
+    trace_arc(trace, x, y, rx, ry, 0.0, 0.0, pi_number * 2.0)
+    close_line(trace)
+  else if name == "line"
+    trace_from(trace, length_in(get(about, "x1", ""), 0.0), length_in(get(about, "y1", ""), 0.0))
+    trace_to(trace, length_in(get(about, "x2", ""), 0.0), length_in(get(about, "y2", ""), 0.0))
+  else if name == "polyline" or name == "polygon"
+    let n = all_numbers(get(about, "points", ""))
+    for i in 0..length(n) // 2
+      if i == 0
+        trace_from(trace, n[0], n[1])
+      else
+        trace_to(trace, n[i * 2], n[i * 2 + 1])
+    if name == "polygon"
+      close_line(trace)
+  else
+    return
+  if length(trace.points) > most_lines * 2
+    fail "this .svg file has too many lines"
+  svg.work += length(trace.points) * 8
+  if paint.fill != no_paint and paint.fill_much * paint.much > 0.0
+    let lines: [number] = []
+    for i, start in trace.starts
+      let end = length(trace.points)
+      if i + 1 < length(trace.starts)
+        end = trace.starts[i + 1]
+      add_around(lines, slice(trace.points, start, end), paint.place)
+    try add_area(svg, lines, paint.fill, paint.fill_much * paint.much, paint.even)
+  if paint.line != no_paint and paint.line_much * paint.much > 0.0 and paint.thick > 0.0 and paint.thick < far_out
+    let lines: [number] = []
+    for i, start in trace.starts
+      let end = length(trace.points)
+      if i + 1 < length(trace.starts)
+        end = trace.starts[i + 1]
+      add_stroke(lines, slice(trace.points, start, end), trace.closed[i], paint)
+    try add_area(svg, lines, paint.line, paint.line_much * paint.much, false)
+
+fn part_or_length(value: text, whole: number) -> number
+  if contains(value, "%")
+    return length_in(value, 0.0) * whole
+  return length_in(value, 0.0)
+
+fn add_area(svg: SvgFile, lines: [number], color: int, much: number, even: bool) or mistake
+  if length(lines) == 0
+    return
+  svg.count += length(lines) // 4
+  if svg.count > most_lines
+    fail "this .svg file has too many lines"
+  push(svg.parts, Area(lines=copy(lines), color=color, solid=much * 255.0, even=even))
+
+# The lines around these points, each moved to where it belongs in the picture.
+fn add_around(lines: [number], points: [number], place: [number])
+  let count = length(points) // 2
+  if count < 2
+    return
+  let x = points[count * 2 - 2]
+  let y = points[count * 2 - 1]
+  let from_x = place[0] * x + place[2] * y + place[4]
+  let from_y = place[1] * x + place[3] * y + place[5]
+  for i in 0..count
+    x = points[i * 2]
+    y = points[i * 2 + 1]
+    let to_x = place[0] * x + place[2] * y + place[4]
+    let to_y = place[1] * x + place[3] * y + place[5]
+    add_line(lines, from_x, from_y, to_x, to_y)
+    from_x = to_x
+    from_y = to_y
+
+# Part of an ellipse, without its first point. The angles are in radians.
+fn trace_arc(trace: Trace, x: number, y: number, rx: number, ry: number, lean: number, from: number, turn: number)
+  # Numbers that are too large make a turn that is none.
+  if not (abs(turn) < 100.0)
+    return
+  let steps = max(int(round_up(abs(turn) / pi_number * 32.0)), 1)
+  for i in 1..steps + 1
+    let a = from + turn * number(i) / number(steps)
+    let to_x = cos(a) * rx
+    let to_y = sin(a) * ry
+    trace_to(trace, x + to_x * cos(lean) - to_y * sin(lean), y + to_x * sin(lean) + to_y * cos(lean))
+
+# An arc as paths have it: from one point to another, with its two sizes.
+fn trace_between(trace: Trace, x: number, y: number, wide: number, high: number, lean: number, large: bool, right: bool, to_x: number, to_y: number)
+  let rx = abs(wide)
+  let ry = abs(high)
+  if rx < 0.0000001 or ry < 0.0000001 or x == to_x and y == to_y
+    trace_to(trace, to_x, to_y)
+    return
+  let a = (x - to_x) / 2.0
+  let b = (y - to_y) / 2.0
+  let px = (cos(lean) * a + sin(lean) * b) / rx
+  let py = (cos(lean) * b - sin(lean) * a) / ry
+  let far = px * px + py * py
+  if far > 1.0
+    # Too small to reach: as large as it has to be.
+    rx *= sqrt(far)
+    ry *= sqrt(far)
+    px /= sqrt(far)
+    py /= sqrt(far)
+    far = 1.0
+  let much = sqrt(max(1.0 / far - 1.0, 0.0))
+  if large == right
+    much = -much
+  let cx = much * py
+  let cy = -much * px
+  let from = atan2(py - cy, px - cx)
+  let turn = atan2(-py - cy, -px - cx) - from
+  if right and turn < 0.0
+    turn += pi_number * 2.0
+  if not right and turn > 0.0
+    turn -= pi_number * 2.0
+  let middle_x = cos(lean) * cx * rx - sin(lean) * cy * ry + (x + to_x) / 2.0
+  let middle_y = sin(lean) * cx * rx + cos(lean) * cy * ry + (y + to_y) / 2.0
+  trace_arc(trace, middle_x, middle_y, rx, ry, lean, from, turn)
+  # Exactly there, whatever the rounding did.
+  trace_to(trace, to_x, to_y)
+
+# A bend with two points beside it. `size` is how large the whole picture is there: small bends need fewer lines.
+fn trace_bend(trace: Trace, x: number, y: number, ax: number, ay: number, bx: number, by: number, to_x: number, to_y: number, size: number)
+  let long = abs(ax - x) + abs(ay - y) + abs(bx - ax) + abs(by - ay) + abs(to_x - bx) + abs(to_y - by)
+  let steps = int(clamp(4.0 + 40.0 * long / size, 4.0, 40.0))
+  for i in 1..steps + 1
+    let t = number(i) / number(steps)
+    let s = 1.0 - t
+    let a = s * s * s
+    let b = 3.0 * s * s * t
+    let c = 3.0 * s * t * t
+    let d = t * t * t
+    trace_to(trace, a * x + b * ax + c * bx + d * to_x, a * y + b * ay + c * by + d * to_y)
+
+# The "d" of a <path>. What comes after a mistake in it is left out, as browsers do.
+fn trace_path(trace: Trace, d: text, size: number)
+  let i = 0
+  let kind = 0
+  let x = 0.0
+  let y = 0.0
+  let begin_x = 0.0
+  let begin_y = 0.0
+  # The last point beside a bend, for those that go on smoothly, and whether it was of a bend with one or two of them.
+  let near_x = 0.0
+  let near_y = 0.0
+  let was = 0
+  let open = false
+  let n = filled(7, 0.0)
+  # Bends become many lines, so this can be far more than the file has. `add_tag` says so.
+  while length(trace.points) <= most_lines * 2
+    while i < length(d) and (d[i] <= 32 or d[i] == 44)
+      i += 1
+    if i >= length(d)
+      return
+    if d[i] >= 65 and d[i] != 101 and d[i] != 69
+      kind = d[i]
+      i += 1
+      if kind == 90 or kind == 122
+        close_line(trace)
+        x = begin_x
+        y = begin_y
+        open = false
+        was = 0
+        kind = 0
+        continue
+    else if kind == 0
+      return
+    let small = kind >= 97
+    let which = kind
+    if small
+      which -= 32
+    let count = 0
+    # A C H L M Q S T V
+    if which == 65
+      count = 7
+    else if which == 67
+      count = 6
+    else if which == 72 or which == 86
+      count = 1
+    else if which == 76 or which == 77 or which == 84
+      count = 2
+    else if which == 81 or which == 83
+      count = 4
+    if count == 0
+      return
+    for k in 0..count
+      while i < length(d) and (d[i] <= 32 or d[i] == 44)
+        i += 1
+      let end = number_end(d, i)
+      if which == 65 and (k == 3 or k == 4) and i < length(d) and (d[i] == 48 or d[i] == 49)
+        # The two switches of an arc can be written without a gap.
+        end = i + 1
+      if end == i
+        return
+      let value = number(slice(d, i, end)) else 0.0
+      n[k] = value
+      i = end
+    if small
+      if which == 72
+        n[0] += x
+      else if which == 86
+        n[0] += y
+      else if which == 65
+        n[5] += x
+        n[6] += y
+      else
+        for k in 0..count // 2
+          n[k * 2] += x
+          n[k * 2 + 1] += y
+    if which == 77
+      x = n[0]
+      y = n[1]
+      begin_x = x
+      begin_y = y
+      trace_from(trace, x, y)
+      open = true
+      was = 0
+      # More points after it are lines.
+      kind = pick_int(small, 108, 76)
+      continue
+    if not open
+      if length(trace.starts) == 0
+        return
+      trace_from(trace, x, y)
+      open = true
+    let to_x = n[count - 2 + pick_int(count == 1, 1, 0)]
+    let to_y = n[count - 1]
+    if which == 72
+      to_y = y
+    else if which == 86
+      to_x = x
+    let now = 0
+    if which == 65
+      trace_between(trace, x, y, n[0], n[1], n[2] * pi_number / 180.0, n[3] != 0.0, n[4] != 0.0, to_x, to_y)
+    else if which == 67 or which == 83
+      let ax = n[0]
+      let ay = n[1]
+      let k = 2
+      if which == 83
+        ax = x
+        ay = y
+        if was == 2
+          ax = x * 2.0 - near_x
+          ay = y * 2.0 - near_y
+        k = 0
+      near_x = n[k]
+      near_y = n[k + 1]
+      trace_bend(trace, x, y, ax, ay, near_x, near_y, to_x, to_y, size)
+      now = 2
+    else if which == 81 or which == 84
+      if which == 81
+        near_x = n[0]
+        near_y = n[1]
+      else if was == 1
+        near_x = x * 2.0 - near_x
+        near_y = y * 2.0 - near_y
+      else
+        near_x = x
+        near_y = y
+      trace_bend(trace, x, y, x + (near_x - x) * 2.0 / 3.0, y + (near_y - y) * 2.0 / 3.0, to_x + (near_x - to_x) * 2.0 / 3.0, to_y + (near_y - to_y) * 2.0 / 3.0, to_x, to_y, size)
+      now = 1
+    else
+      trace_to(trace, to_x, to_y)
+    was = now
+    x = to_x
+    y = to_y
+
+# The area that a pen covers on its way through these points.
+fn add_stroke(lines: [number], all: [number], closed: bool, paint: Paint)
+  let half = paint.thick / 2.0
+  let points: [number] = []
+  for i in 0..length(all) // 2
+    let last = length(points)
+    if last == 0 or abs(all[i * 2] - points[last - 2]) + abs(all[i * 2 + 1] - points[last - 1]) > half * 0.0001
+      push(points, all[i * 2])
+      push(points, all[i * 2 + 1])
+  if closed and length(points) > 2 and abs(points[0] - points[length(points) - 2]) + abs(points[1] - points[length(points) - 1]) <= half * 0.0001
+    pop(points)
+    pop(points)
+  let ring: [number] = []
+  if length(points) < 2
+    return
+  if length(points) == 2
+    # A dot, for pens with an end.
+    if paint.cap == 1
+      stroke_turn(ring, points[0], points[1], half, 0.0, pi_number * 2.0)
+    else if paint.cap == 2
+      for each in [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
+        push(ring, points[length(ring) % 2] + each * half)
+    add_around(lines, ring, paint.place)
+    return
+  let back: [number] = []
+  for i in 0..length(points) // 2
+    let k = length(points) - 2 - i * 2
+    push(back, points[k])
+    push(back, points[k + 1])
+  if closed and length(points) > 4
+    stroke_side(ring, points, true, half, paint)
+    add_around(lines, ring, paint.place)
+    empty(ring)
+    stroke_side(ring, back, true, half, paint)
+    add_around(lines, ring, paint.place)
+    return
+  stroke_side(ring, points, false, half, paint)
+  stroke_end(ring, points, half, paint)
+  stroke_side(ring, back, false, half, paint)
+  stroke_end(ring, back, half, paint)
+  add_around(lines, ring, paint.place)
+
+# Points on a circle, with both ends.
+fn stroke_turn(ring: [number], x: number, y: number, half: number, from: number, turn: number)
+  # `add_area` refuses this many.
+  if length(ring) > most_lines * 2 + 8
+    return
+  let steps = max(int(round_up(abs(turn) / pi_number * 24.0)), 1)
+  for i in 0..steps + 1
+    let a = from + turn * number(i) / number(steps)
+    push(ring, x + cos(a) * half)
+    push(ring, y + sin(a) * half)
+
+# The end of a line at its last point, from its left side to its right one.
+fn stroke_end(ring: [number], points: [number], half: number, paint: Paint)
+  let end = length(points) - 2
+  let x = points[end]
+  let y = points[end + 1]
+  let dx = x - points[end - 2]
+  let dy = y - points[end - 1]
+  let long = sqrt(dx * dx + dy * dy)
+  dx = dx / long * half
+  dy = dy / long * half
+  if paint.cap == 1
+    stroke_turn(ring, x, y, half, atan2(-dx, dy), pi_number)
+  else if paint.cap == 2
+    push(ring, x + dy + dx)
+    push(ring, y - dx + dy)
+    push(ring, x - dy + dx)
+    push(ring, y + dx + dy)
+
+# One side of a line.
+fn stroke_side(ring: [number], points: [number], closed: bool, half: number, paint: Paint)
+  let count = length(points) // 2
+  let last = count - 1
+  if closed
+    last = count
+  let before_x = 0.0
+  let before_y = 0.0
+  let before_long = 0.0
+  if closed
+    before_x = points[0] - points[count * 2 - 2]
+    before_y = points[1] - points[count * 2 - 1]
+    before_long = sqrt(before_x * before_x + before_y * before_y)
+    before_x /= before_long
+    before_y /= before_long
+  for i in 0..last
+    let x = points[i * 2]
+    let y = points[i * 2 + 1]
+    let next = (i + 1) % count
+    let dx = points[next * 2] - x
+    let dy = points[next * 2 + 1] - y
+    let long = sqrt(dx * dx + dy * dy)
+    dx /= long
+    dy /= long
+    if i > 0 or closed
+      let side = before_x * dy - before_y * dx
+      let same = before_x * dx + before_y * dy
+      if side > 0.0 or same < -0.9999
+        if paint.join == 1
+          if same < 0.999
+            stroke_turn(ring, x, y, half, atan2(-before_x, before_y), atan2(abs(side), same))
+        else if paint.join == 0 and (1.0 + same) * paint.miter * paint.miter >= 2.0
+          let much = half / (1.0 + same)
+          push(ring, x + (before_y + dy) * much)
+          push(ring, y - (before_x + dx) * much)
+      else if same < 0.95 or min(long, before_long) < half
+        push(ring, x)
+        push(ring, y)
+    push(ring, x + dy * half)
+    push(ring, y - dx * half)
+    push(ring, points[next * 2] + dy * half)
+    push(ring, points[next * 2 + 1] - dx * half)
+    before_x = dx
+    before_y = dy
+    before_long = long
+
+# The drawing as dots, `w` by `h` of them, and as large as fits.
+fn dots_of_drawing(from: Drawing, w: int, h: int) -> bytes
+  let out = bytes(w * h * 4 + 8)
+  for i in 0..w * h
+    put_int32(out, i * 4, 16777215)
+  draw_areas(out, w, h, from, 0, 0)
+  put_int32(out, w * h * 4, w)
+  put_int32(out, w * h * 4 + 4, h)
+  return out
+
+# As large as fits, in the middle and with `edge` empty dots on each side. `text_color` is for areas that take the color of the
+# text, and for all of a plain drawing if it isn't black.
+fn draw_areas(dots: bytes, w: int, h: int, from: Drawing, edge: int, text_color: int)
+  let scale = min(number(w - edge * 2) / from.w, number(h - edge * 2) / from.h)
+  let left = (number(w) - from.w * scale) / 2.0
+  let top = (number(h) - from.h * scale) / 2.0
+  for k, part in from.parts
+    let lines = filled(length(part.lines), 0.0)
+    for i in 0..length(lines) // 2
+      let x = part.lines[i * 2] * scale + left
+      let y = part.lines[i * 2 + 1] * scale + top
+      if abs(x) < far_out and abs(y) < far_out
+        lines[i * 2] = x
+        lines[i * 2 + 1] = y
+    let color = part.color
+    if color == as_text or from.plain and text_color != 0
+      color = text_color
+    fill_shape(dots, w, h, lines, 0, 0, color % 16777216 + int(part.solid + 0.5) * 16777216, k == 0, part.even)
+  # What is outside of the picture isn't a part of it.
+  let from_x = int(floor(left + 0.01))
+  let to_x = int(round_up(left + from.w * scale - 0.01))
+  let from_y = int(floor(top + 0.01))
+  let to_y = int(round_up(top + from.h * scale - 0.01))
+  for y in 0..h
+    let gone = y < from_y or y >= to_y
+    for x in 0..w
+      if gone or x < from_x or x >= to_x
+        put_int32(dots, (y * w + x) * 4, 16777215)
+
+# How large a file wants to be, in dots.
+fn svg_size(from: Drawing, least_w: int, least_h: int) -> [int]
+  let much = 1.0
+  if least_w > 0 and least_h > 0
+    much = max(number(least_w) / from.wide, number(least_h) / from.high)
+  return [max(int(from.wide * much + 0.5), 1), max(int(from.high * much + 0.5), 1)]

@@ -1,0 +1,551 @@
+# What a font says about shapes next to each other. Its table GSUB puts others in their place: one for an f and an i, or the
+# form of an Arabic letter in the middle of a word. GPOS moves them: an accent onto its letter, and a V closer to an A.
+# "OpenType Layout" describes it.
+use font
+use kern
+use signs
+
+# Shapes next to each other, with three numbers for each: how far it moves to the right and up, and how much wider it is.
+#   onto         which one a shape is put onto, as an accent is, or -1. Its moves are from there then
+#   work         how many rules other rules did
+#   back         whether it goes from right to left
+#   of           which letter of the text it comes from
+#   asks         a bit for each feature that it asks for, for those that aren't for all shapes
+#   joined, part a number for shapes that became one, and for a mark, on which part of that it is
+#   parts, ranks what a shape is in its syllable, and where it goes there. For the languages of India, see india.na
+#   made         1 when it was made from several, and 2 when it was parted again after that
+#   joins        whether it touches the one before it
+#   chains       which shape hangs onto which one, how far up it goes, and 1 when the last one stands on the line
+record Row
+  shapes:[int]
+  moves:[int]
+  onto:[int]
+  of:[int]
+  asks:[int]
+  joined:[int]
+  part:[int]
+  chains:[int]
+  joins:[bool]
+  parts:[int]
+  ranks:[int]
+  made:[int]
+  back=false
+  work=0
+  next=0
+
+# The numbers of the rules that some features need.
+record Rules list:[int]
+
+const rule_one = 1
+const rule_many = 2
+const rule_pair = 2
+const rule_chain = 3
+const rule_join = 4
+const rule_mark = 4
+const rule_mark_on_joined = 5
+const rule_mark_on_mark = 6
+
+# The kinds of shapes in the table GDEF.
+const a_base = 1
+const a_joined = 2
+const a_mark = 3
+
+fn one_shape(which: int) -> Row
+  return Row(shapes=[which], moves=[0, 0, 0])
+
+fn add_shape(row: Row, which: int, of: int)
+  push(row.shapes, which)
+  push(row.of, of)
+  push(row.asks, 0)
+  push(row.joined, 0)
+  push(row.part, 0)
+  push(row.parts, 0)
+  push(row.ranks, 0)
+  push(row.made, 0)
+
+fn kind_of_shape(font: Font, which: int) -> int
+  if font.defines == 0
+    return 0
+  let list = short_at(font.data, font.defines + 4)
+  if list == 0
+    return 0
+  return class_of(font.data, font.defines + list, which)
+
+# Does what the features with these names say, all at once and in the order of the font. `moves` is for GPOS. With `ask`, only
+# shapes with that bit in `asks` are meant.
+fn run_features(font: Font, moves: bool, script: text, names: [text], row: Row, ask: int)
+  let all = font.changes
+  if moves
+    all = font.shifts
+  if all == 0 or length(row.shapes) == 0
+    return
+  let key = script + text(moves) + join(names, "")
+  if not contains(font.rules, key)
+    font.rules[key] = Rules(list=rules_of(font.data, all, script, names))
+  let count = length(font.rules[key].list)
+  for k in 0..count
+    let which = font.rules[key].list[k]
+    let i = 0
+    while i < length(row.shapes)
+      let done = 0
+      if ask == 0 or bit_and(row.asks[i], ask) != 0
+        done = run_rule(font, all, which, row, i, moves, 0)
+      i += max(done, 1)
+
+# The numbers of the rules that belong to features with these names, in the order in which they count. A font can have features
+# for each script, such as "arab". Without one, those of all scripts count.
+fn rules_of(data: text, all: int, script: text, names: [text]) -> [int]
+  let used: [int] = []
+  if all == 0
+    return used
+  let features = all + short_at(data, all + 6)
+  for i in features_of(data, all, script, short_at(data, features))
+    let at = features + 2 + i * 6
+    if at + 4 > length(data)
+      break
+    if find(names, slice(data, at, at + 4)) >= 0
+      let feature = features + short_at(data, at + 4)
+      for k in 0..short_at(data, feature + 2)
+        let which = short_at(data, feature + 4 + k * 2)
+        if find(used, which) < 0
+          push(used, which)
+  sort(used)
+  return used
+
+fn features_of(data: text, all: int, script: text, count: int) -> [int]
+  let out: [int] = []
+  let at = script_at(data, all, script)
+  if at == 0
+    if script == ""
+      for i in 0..count
+        push(out, i)
+    return out
+  let needed = short_at(data, at + 2)
+  if needed != 65535
+    push(out, needed)
+  for i in 0..short_at(data, at + 4)
+    push(out, short_at(data, at + 6 + i * 2))
+  return out
+
+# Where the features of a script are listed, or 0. `script` can have several names, such as "dev2 deva", and the first one counts.
+fn script_at(data: text, all: int, script: text) -> int
+  if script == "" or all == 0
+    return 0
+  let list = all + short_at(data, all + 4)
+  for name in split(script + " DFLT dflt latn", " ")
+    for i in 0..short_at(data, list)
+      let at = list + 2 + i * 6
+      if at + 6 <= length(data) and starts_with(slice(data, at, at + 4), name)
+        let there = list + short_at(data, at + 4)
+        if short_at(data, there) != 0
+          return there + short_at(data, there)
+        if short_at(data, there + 2) > 0
+          return there + short_at(data, there + 8)
+  return 0
+
+# One rule for the shape at `i`. Gives back how many shapes it was for, or 0 when it isn't for this one. A rule can use others,
+# and `deep` keeps a broken font from going around in circles.
+fn run_rule(font: Font, all: int, which: int, row: Row, i: int, moves: bool, deep: int) -> int
+  let data = font.data
+  let list = all + short_at(data, all + 8)
+  if deep > 0
+    # A broken font can have rules that use each other a million times.
+    row.work += 1
+    if row.work > 10000 + length(row.shapes) * 100
+      return 0
+  if deep > 5 or i >= length(row.shapes) or which >= short_at(data, list) or length(row.shapes) > 5000
+    return 0
+  let rule = list + short_at(data, list + 2 + which * 2)
+  let skips = short_at(data, rule + 2)
+  let count = short_at(data, rule + 4)
+  if bit_and(skips, 16) != 0
+    # Only the marks of one set count.
+    skips += (short_at(data, rule + 6 + count * 2) + 1) * 65536
+  if is_skipped(font, row.shapes[i], skips)
+    return 0
+  for k in 0..count
+    let kind = short_at(data, rule)
+    let part = rule + short_at(data, rule + 6 + k * 2)
+    if kind == 7 and not moves or kind == 9 and moves
+      kind = short_at(data, part + 2)
+      part += long_at(data, part + 4)
+    let done = 0
+    if moves
+      if kind == rule_one
+        done = move_shape(data, part, row, i)
+      else if kind == rule_pair
+        done = move_pair(font, part, row, i, skips)
+      else if kind == rule_chain
+        done = chain_shapes(font, part, row, i, skips)
+      else if kind >= rule_mark and kind <= rule_mark_on_mark
+        done = put_onto(font, part, row, i, kind, skips)
+      else if kind == 7 or kind == 8
+        done = run_near(font, all, part, row, i, moves, deep, kind == 8, skips)
+    else if kind == rule_one
+      done = change_shape(data, part, row, i)
+    else if kind == rule_many
+      done = part_shape(data, part, row, i)
+    else if kind == rule_join
+      done = join_shapes(font, part, row, i, skips)
+    else if kind == 5 or kind == 6
+      done = run_near(font, all, part, row, i, moves, deep, kind == 6, skips)
+    if done > 0
+      return done
+  return 0
+
+# Whether a rule looks past a shape. `skips` has a bit for each kind of shape, and marks can have classes and sets.
+fn is_skipped(font: Font, which: int, skips: int) -> bool
+  if skips < 2 or font.defines == 0
+    return false
+  let kind = kind_of_shape(font, which)
+  if kind == a_base
+    return bit_and(skips, 2) != 0
+  if kind == a_joined
+    return bit_and(skips, 4) != 0
+  if kind != a_mark
+    return false
+  if bit_and(skips, 8) != 0
+    return true
+  let data = font.data
+  if skips >= 65536
+    let sets = short_at(data, font.defines + 12)
+    let list = font.defines + sets
+    let set = skips // 65536 - 1
+    return sets != 0 and set < short_at(data, list + 2) and covered_at(data, list + long_at(data, list + 4 + set * 4), which) < 0
+  let class = skips // 256 % 256
+  if class != 0
+    return class_of(data, font.defines + short_at(data, font.defines + 10), which) != class
+  return false
+
+# The next shape after `i`, or before it with `step` -1, that a rule doesn't look past. -1 when there is none.
+fn next_shape(font: Font, row: Row, i: int, step: int, skips: int) -> int
+  let at = i + step
+  while at >= 0 and at < length(row.shapes)
+    if skips < 2 or not is_skipped(font, row.shapes[at], skips)
+      return at
+    at += step
+  return -1
+
+# A rule for shapes that have certain others before and after them. `chain` is for those that look at more than the shapes that
+# they are for.
+fn run_near(font: Font, all: int, part: int, row: Row, i: int, moves: bool, deep: int, chain: bool, skips: int) -> int
+  let data = font.data
+  let form = short_at(data, part)
+  if form == 3
+    # A list of shapes for each place.
+    let at = part + 2
+    let seen: [int] = []
+    if not chain
+      let count = short_at(data, at)
+      if not fit_places(font, row, i, i, 1, at + 4, count, part, -1, skips, seen)
+        return 0
+      return run_inner(font, all, row, seen, at + 4 + count * 2, short_at(data, at + 2), moves, deep)
+    let before = short_at(data, at)
+    if not fit_places(font, row, i, -1, -1, at + 2, before, part, -1, skips, seen)
+      return 0
+    at += 2 + before * 2
+    let count = short_at(data, at)
+    seen = []
+    if not fit_places(font, row, i, i, 1, at + 2, count, part, -1, skips, seen)
+      return 0
+    at += 2 + count * 2
+    let after = short_at(data, at)
+    let last = i
+    if length(seen) > 0
+      last = seen[length(seen) - 1]
+    let beyond: [int] = []
+    if not fit_places(font, row, last, -1, 1, at + 2, after, part, -1, skips, beyond)
+      return 0
+    at += 2 + after * 2
+    return run_inner(font, all, row, seen, at + 2, short_at(data, at), moves, deep)
+  if form != 1 and form != 2
+    return 0
+  let set = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if set < 0
+    return 0
+  # Which classes count before, in and after what the rule is for. 0 is for numbers of shapes.
+  let classes = [0, 0, 0]
+  let sets = part + 4
+  if form == 2 and chain
+    classes = [part + short_at(data, part + 4), part + short_at(data, part + 6), part + short_at(data, part + 8)]
+    sets = part + 10
+  else if form == 2
+    classes[1] = part + short_at(data, part + 4)
+    sets = part + 6
+  if form == 2
+    set = class_of(data, classes[1], row.shapes[i])
+  if set >= short_at(data, sets) or short_at(data, sets + 2 + set * 2) == 0
+    return 0
+  let list = part + short_at(data, sets + 2 + set * 2)
+  for k in 0..short_at(data, list)
+    let at = list + short_at(data, list + 2 + k * 2)
+    let seen: [int] = []
+    let fits = true
+    if chain
+      let before = short_at(data, at)
+      fits = fit_places(font, row, i, -1, -1, at + 2, before, 0, classes[0], skips, seen)
+      at += 2 + before * 2
+    let count = short_at(data, at)
+    let rules = 0
+    seen = [i]
+    if not chain
+      rules = short_at(data, at + 2)
+      at += 2
+    fits = fits and count > 0 and fit_places(font, row, i, -1, 1, at + 2, count - 1, 0, classes[1], skips, seen)
+    at += 2 + max(count - 1, 0) * 2
+    if chain and fits
+      let after = short_at(data, at)
+      let beyond: [int] = []
+      fits = fit_places(font, row, seen[length(seen) - 1], -1, 1, at + 2, after, 0, classes[2], skips, beyond)
+      at += 2 + after * 2
+      rules = short_at(data, at)
+      at += 2
+    if fits
+      return run_inner(font, all, row, seen, at, rules, moves, deep)
+  return 0
+
+# Whether the shapes from `from` on are those that a rule wants at `count` places, and which they are. `first` is `from` when
+# that one counts too, or -1. `classes` is -1 for lists of shapes that begin at `base`, 0 for shapes, or where the classes are.
+fn fit_places(font: Font, row: Row, from: int, first: int, step: int, wanted: int, count: int, base: int, classes: int, skips: int, seen: [int]) -> bool
+  let data = font.data
+  let at = from
+  for n in 0..count
+    if n > 0 or first < 0
+      at = next_shape(font, row, at, step, skips)
+      if at < 0
+        return false
+    let want = short_at(data, wanted + n * 2)
+    let which = row.shapes[at]
+    if classes < 0
+      if covered_at(data, base + want, which) < 0
+        return false
+    else if classes == 0
+      if which != want
+        return false
+    else if class_of(data, classes, which) != want
+      return false
+    push(seen, at)
+  return true
+
+# Does the rules that a rule uses, for the places in `seen`. Each has the number of a place and that of a rule.
+fn run_inner(font: Font, all: int, row: Row, seen: [int], from: int, count: int, moves: bool, deep: int) -> int
+  if length(seen) == 0
+    return 0
+  let first = seen[0]
+  for n in 0..count
+    let place = short_at(font.data, from + n * 4)
+    if place >= length(seen)
+      continue
+    let before = length(row.shapes)
+    run_rule(font, all, short_at(font.data, from + n * 4 + 2), row, seen[place], moves, deep + 1)
+    let more = length(row.shapes) - before
+    if more != 0
+      for k in place + 1..length(seen)
+        seen[k] = max(seen[k] + more, seen[place])
+  return max(seen[length(seen) - 1] + 1 - first, 1)
+
+fn change_shape(data: text, part: int, row: Row, i: int) -> int
+  let place = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if place < 0
+    return 0
+  if short_at(data, part) == 1
+    row.shapes[i] = (row.shapes[i] + short_at(data, part + 4)) % 65536
+  else if place < short_at(data, part + 4)
+    row.shapes[i] = short_at(data, part + 6 + place * 2)
+  return 1
+
+# Several shapes in the place of one, such as a letter and its dots.
+fn part_shape(data: text, part: int, row: Row, i: int) -> int
+  let place = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if place < 0 or place >= short_at(data, part + 4)
+    return 0
+  let list = part + short_at(data, part + 6 + place * 2)
+  let count = short_at(data, list)
+  if count == 0
+    remove_shape(row, i)
+    return 1
+  row.shapes[i] = short_at(data, list + 2)
+  if row.made[i] == 1 and count > 1
+    row.made[i] = 2
+  for n in 1..count
+    insert(row.shapes, i + n, short_at(data, list + 2 + n * 2))
+    insert(row.of, i + n, row.of[i])
+    insert(row.asks, i + n, row.asks[i])
+    insert(row.joined, i + n, row.joined[i])
+    insert(row.part, i + n, row.part[i])
+    insert(row.parts, i + n, row.parts[i])
+    insert(row.ranks, i + n, row.ranks[i])
+    insert(row.made, i + n, row.made[i])
+  return count
+
+fn remove_shape(row: Row, i: int)
+  remove(row.shapes, i)
+  remove(row.of, i)
+  remove(row.asks, i)
+  remove(row.joined, i)
+  remove(row.part, i)
+  remove(row.parts, i)
+  remove(row.ranks, i)
+  remove(row.made, i)
+
+# One shape in the place of several.
+fn join_shapes(font: Font, part: int, row: Row, i: int, skips: int) -> int
+  let data = font.data
+  let place = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if place < 0 or place >= short_at(data, part + 4)
+    return 0
+  let list = part + short_at(data, part + 6 + place * 2)
+  for k in 0..short_at(data, list)
+    let one = list + short_at(data, list + 2 + k * 2)
+    let count = short_at(data, one + 2)
+    let seen = [i]
+    if count < 1 or not fit_places(font, row, i, -1, 1, one + 4, count - 1, 0, 0, skips, seen)
+      continue
+    let marks = kind_of_shape(font, row.shapes[i]) == a_mark
+    row.shapes[i] = short_at(data, one)
+    if count > 1
+      row.made[i] = 1
+      # The marks in between stay, and remember which part they were on.
+      let number = row.joined[i]
+      if not marks
+        row.next += 1
+        number = row.next
+      let which = 0
+      let last = seen[length(seen) - 1]
+      let old = row.joined[last]
+      let at = i
+      while at < length(row.shapes)
+        if which < count and at == seen[which]
+          which += 1
+        else if at > last and (row.joined[at] == 0 or row.joined[at] != old or row.part[at] == 0)
+          # What comes after it was never on a part of it, and is put onto the last one.
+          break
+        else if at > last
+          row.part[at] += which - 1
+          row.joined[at] = number
+        else if not marks and kind_of_shape(font, row.shapes[at]) == a_mark
+          row.part[at] = which
+          row.joined[at] = number
+        at += 1
+      row.joined[i] = number
+      let gone = count - 1
+      while gone > 0
+        row.of[i] = min(row.of[i], row.of[seen[gone]])
+        remove_shape(row, seen[gone])
+        gone -= 1
+      for n in i + 1..last - count + 2
+        # What was in between comes from the same place now.
+        row.of[n] = row.of[i]
+    return 1
+  return 0
+
+fn move_shape(data: text, part: int, row: Row, i: int) -> int
+  let place = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if place < 0
+    return 0
+  let has = short_at(data, part + 4)
+  let at = part + 6
+  if short_at(data, part) == 2
+    at += 2 + numbers_in(has) * 2 * place
+  move_by(data, has, at, row, i)
+  return 1
+
+# To the right, up, and wider. What else can be there is for text from top to bottom.
+fn move_by(data: text, has: int, from: int, row: Row, i: int)
+  let at = from
+  for k in 0..3
+    if shift_right(has, k) % 2 == 1
+      row.moves[i * 3 + k] += signed_at(data, at)
+      at += 2
+
+fn move_pair(font: Font, part: int, row: Row, i: int, skips: int) -> int
+  let data = font.data
+  let place = covered_at(data, part + short_at(data, part + 2), row.shapes[i])
+  if place < 0
+    return 0
+  let next = next_shape(font, row, i, 1, skips)
+  if next < 0
+    return 0
+  let first = short_at(data, part + 4)
+  let second = short_at(data, part + 6)
+  let at = pair_at(data, part, place, row.shapes[i], row.shapes[next])
+  if at == 0
+    return 0
+  move_by(data, first, at, row, i)
+  move_by(data, second, at + numbers_in(first) * 2, row, next)
+  if second != 0
+    return next - i + 1
+  return next - i
+
+# Letters that hang onto each other, as in Urdu: where one ends, the next one begins, also further down.
+fn chain_shapes(font: Font, part: int, row: Row, i: int, skips: int) -> int
+  let data = font.data
+  let list = part + short_at(data, part + 2)
+  let place = covered_at(data, list, row.shapes[i])
+  let last = next_shape(font, row, i, -1, skips)
+  if place < 0 or last < 0
+    return 0
+  let before = covered_at(data, list, row.shapes[last])
+  let enters = short_at(data, part + 6 + place * 4)
+  if before < 0 or enters == 0 or short_at(data, part + 8 + before * 4) == 0
+    return 0
+  let from = part + short_at(data, part + 8 + before * 4)
+  let to = part + enters
+  if row.back
+    let much = signed_at(data, from + 2) + row.moves[last * 3]
+    row.moves[last * 3 + 2] -= much
+    row.moves[last * 3] -= much
+    row.moves[i * 3 + 2] = signed_at(data, to + 2) + row.moves[i * 3] - width_in(font, row.shapes[i])
+  else
+    let much = signed_at(data, to + 2) + row.moves[i * 3]
+    row.moves[last * 3 + 2] = signed_at(data, from + 2) + row.moves[last * 3] - width_in(font, row.shapes[last])
+    row.moves[i * 3 + 2] -= much
+    row.moves[i * 3] -= much
+  push(row.chains, last)
+  push(row.chains, i)
+  push(row.chains, signed_at(data, from + 4) - signed_at(data, to + 4))
+  push(row.chains, skips % 2)
+  return 1
+
+# Puts a mark onto a shape before it, so that a point of the one is on a point of the other.
+fn put_onto(font: Font, part: int, row: Row, i: int, kind: int, skips: int) -> int
+  let data = font.data
+  let own = part + short_at(data, part + 2)
+  let place = covered_at(data, own, row.shapes[i])
+  if place < 0
+    return 0
+  let to = i - 1
+  if kind == rule_mark_on_mark
+    to = next_shape(font, row, i, -1, bit_and(skips, 4294967281))
+    if to < 0 or kind_of_shape(font, row.shapes[to]) != a_mark and font.defines != 0
+      return 0
+    # Both have to be on the same part of the same shape, unless one was made from several marks.
+    let same = row.joined[i] == row.joined[to] and (row.joined[i] == 0 or row.part[i] == row.part[to])
+    if not same and not (row.joined[i] > 0 and row.part[i] == 0 or row.joined[to] > 0 and row.part[to] == 0)
+      return 0
+  else
+    while to >= 0 and (covered_at(data, own, row.shapes[to]) >= 0 or kind_of_shape(font, row.shapes[to]) == a_mark)
+      to -= 1
+  if to < 0
+    return 0
+  let there = covered_at(data, part + short_at(data, part + 4), row.shapes[to])
+  if there < 0
+    return 0
+  let kinds = short_at(data, part + 6)
+  let points = part + short_at(data, part + 8)
+  let mine = points + short_at(data, points + 4 + place * 4)
+  let others = part + short_at(data, part + 10)
+  let class = short_at(data, points + 2 + place * 4)
+  if kind == rule_mark_on_joined
+    # This one has points for each of its parts.
+    others += short_at(data, others + 2 + there * 2)
+    there = short_at(data, others) - 1
+    if row.joined[i] != 0 and row.joined[i] == row.joined[to] and row.part[i] > 0
+      there = min(there, row.part[i] - 1)
+  let from = short_at(data, others + 2 + (there * kinds + class) * 2)
+  if from == 0
+    return 0
+  row.onto[i] = to
+  for k in 0..2
+    row.moves[i * 3 + k] = signed_at(data, others + from + 2 + k * 2) - signed_at(data, mine + 2 + k * 2)
+  return 1

@@ -1,8 +1,10 @@
 //! Builds the NoirEngine icon into noir.exe on Windows (MSVC toolchain),
-//! and records the commit noir was built from, for kept exam results.
+//! packs the project manager, and records the commit noir was built from, for
+//! kept exam results.
 
 use std::env;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -22,10 +24,11 @@ fn main() {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
     println!("cargo:rustc-env=NOIR_BUILD_COMMIT={commit}");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    pack_manager(&dir.join("../../manager"), &out.join("manager.packed"));
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;
     }
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let (rc, res) = (out.join("noir.rc"), out.join("noir.res"));
     let ico = ico.display().to_string().replace('\\', "/");
     std::fs::write(&rc, format!("1 ICON \"{ico}\"\n")).unwrap();
@@ -44,6 +47,31 @@ fn main() {
     } else {
         println!("cargo:warning=rc.exe failed, so noir.exe gets no icon");
     }
+}
+
+/// Packs what `noir projects` builds its window from into one file: for each
+/// source its name, a zero, its length in 4 bytes and what is in it. Every
+/// exported game carries that, and packed it has a quarter of the size.
+fn pack_manager(manager: &Path, to: &Path) {
+    println!("cargo:rerun-if-changed={}", manager.display());
+    let mut names: Vec<String> = ["manager.na", "desk.na", "projects.na", "art.txt"]
+        .map(String::from)
+        .into();
+    let noice = std::fs::read_dir(manager.join("libraries/noice")).unwrap();
+    for file in noice {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        names.push(format!("libraries/noice/{name}"));
+    }
+    names.sort();
+    let mut packed = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    for name in names {
+        let bytes = std::fs::read(manager.join(&name)).unwrap();
+        let length = u32::try_from(bytes.len()).unwrap().to_le_bytes();
+        for part in [name.as_bytes(), &[0], &length, &bytes] {
+            packed.write_all(part).unwrap();
+        }
+    }
+    std::fs::write(to, packed.finish().unwrap()).unwrap();
 }
 
 // shortcut: looks on PATH and in the newest x64 Windows 10/11 SDK only; an

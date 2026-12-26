@@ -1,0 +1,623 @@
+# In a window that the card draws, boxes, letters, round boxes and lines go straight into the records that the card gets, and not
+# into lists first. Each has 32 bytes in `ui.packed`:
+#
+#   what it is in the 4 highest bits, 3 to 6 for a line and 7 for the gap between two of them, and `reach` below them
+#   its color, as `rgb` gives it
+#   4 numbers: left, top, width and height of a box, left, top, right and bottom of a letter or a round box, or both ends of a line
+#   where it begins on the picture, with 65536 for all of its width and height
+#   where a letter ends on the picture, the size of a round box's corner, or how far a line reaches to each side
+#
+# Most letters are shorter, see `letters_record`. `reach` is how far the corner of a round box reaches on the picture, or the row of dots for a line. Above its 20 bits, a line has how
+# much one dot of the picture is. Entries of `ui.colors` that are
+# `ready_records` have their number in `ui.pack_starts` in `ui.boxes`, which says where they begin, and then which of `ui.pictures`
+# they need, or -1. Between them is 1 when some of these records have letters by fours.
+use draw
+use font
+use kern
+use letters
+use noice
+use system
+use rounds
+use shapes
+use signs
+use strips
+use tools
+
+const ready_records = 1099511627779
+
+const box_record = 0
+const letter_record = 268435456
+const round_record = 536870912
+const line_record = 805306368
+# On top of `line_record`, when a line goes on at its start or its end. And what closes the gap between two lines.
+const meets_before = 268435456
+const meets_next = 536870912
+const gap_record = 1879048192
+
+# Up to four letters of one text. Below the highest bit is where their font begins in `ui.glyphs`, in letters. After the color come where
+# the text stands, which letters they are with 8 bits for each, and how far each one is from the left.
+const letters_record = 2147483648
+
+# A triangle without a picture, with one color but its own alpha at each corner, from 0 to 4095: that of the first one in the lowest
+# 12 bits, that of the second one in the next 12, and that of the third one in 4 more and the highest 8 of the color. Then come the
+# three corners.
+const triangle_record = 3221225472
+
+# So many fonts and sizes in one window have their letters there, with 4 KB each.
+const most_glyph_places = 64
+
+# From here on, a turn is a sharp one: the square of 0.34. Then the way out in `ways_out` is shorter than the root of 0.33.
+const sharp_turn = 0.1156
+
+# Makes room for `count` records with this picture, and gives back where they begin. `ui.packed_end` says how many came.
+fn room_for_records(ui: Ui, count: int, picture: int) -> int
+  let at = ui.packed_end
+  if at + count * 32 > length(ui.packed)
+    let more = bytes(max(length(ui.packed) * 2, at + count * 32 + 32768))
+    copy_over(more, ui.packed, at)
+    ui.packed = more
+  if ui.packing != length(ui.colors) or picture != ui.packed_picture and picture != 0
+    note_picture(ui, picture, at)
+  return at
+
+# Opens another entry, or gives the last one the picture that it had no need for so far.
+fn note_picture(ui: Ui, picture: int, at: int)
+  let which = -1
+  if picture != 0
+    which = find(ui.pictures, picture)
+    if which < 0
+      push(ui.pictures, picture)
+      which = length(ui.pictures) - 1
+  if ui.packing == length(ui.colors) and ui.packed_picture == 0
+    ui.boxes[ui.packing * 4 - 2] = number(which)
+    ui.packed_picture = picture
+    return
+  push(ui.boxes, number(length(ui.pack_starts)))
+  push(ui.boxes, 0.0)
+  push(ui.boxes, number(which))
+  push(ui.boxes, 0.0)
+  push(ui.colors, ready_records)
+  push(ui.pack_starts, at // 32)
+  ui.packing = length(ui.colors)
+  ui.packed_picture = picture
+
+# Where the records of entry `i` end. Those of the next entry that was opened begin there.
+fn end_of_records(ui: Ui, i: int) -> int
+  let next = int(ui.boxes[i * 4]) + 1
+  if next < length(ui.pack_starts)
+    return ui.pack_starts[next]
+  return ui.packed_end // 32
+
+# What `frame` draws, with three boxes and not five. Two of them go over each other, which only looks the same with a solid color.
+fn pack_frame(ui: Ui, left: number, top: number, w: number, h: number, color: int, inside: int)
+  let at = room_for_records(ui, 3, 0)
+  let to = ui.packed
+  # The upright one.
+  put_int32(to, at, box_record)
+  put_int32(to, at + 4, color)
+  put_number(to, at + 8, left)
+  put_number(to, at + 12, top + 2.0)
+  put_number(to, at + 16, w)
+  put_number(to, at + 20, h - 4.0)
+  # The one that lies.
+  put_int32(to, at + 32, box_record)
+  put_int32(to, at + 36, color)
+  put_number(to, at + 40, left + 2.0)
+  put_number(to, at + 44, top)
+  put_number(to, at + 48, w - 4.0)
+  put_number(to, at + 52, h)
+  at += 64
+  if inside >= 0
+    put_int32(to, at, box_record)
+    put_int32(to, at + 4, inside)
+    put_number(to, at + 8, left + 2.0)
+    put_number(to, at + 12, top + 2.0)
+    put_number(to, at + 16, w - 4.0)
+    put_number(to, at + 20, h - 4.0)
+    at += 32
+  ui.packed_end = at
+
+fn pack_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
+  let at = ui.packed_end
+  if ui.packing != length(ui.colors) or at + 32 > length(ui.packed)
+    at = room_for_records(ui, 1, 0)
+  let to = ui.packed
+  put_int32(to, at, box_record)
+  put_int32(to, at + 4, color)
+  put_number(to, at + 8, left)
+  put_number(to, at + 12, top)
+  put_number(to, at + 16, w)
+  put_number(to, at + 20, h)
+  ui.packed_end = at + 32
+
+fn pack_round(ui: Ui, picture: int, left: number, top: number, right: number, bottom: number, u: number, v: number, deep: number, corner: number, color: int)
+  let at = room_for_records(ui, 1, picture)
+  let to = ui.packed
+  put_int32(to, at, round_record + int(deep * 65536.0 + 0.5))
+  put_int32(to, at + 4, color)
+  put_number(to, at + 8, left)
+  put_number(to, at + 12, top)
+  put_number(to, at + 16, right)
+  put_number(to, at + 20, bottom)
+  put_int32(to, at + 24, place_in_word(u, v))
+  put_number(to, at + 28, corner)
+  ui.packed_end = at + 32
+
+# What the records of lines say about their row of dots, as `strip_row` gives it.
+fn note_row(ui: Ui, row: int)
+  let where = row // 1024
+  let each = 65536 // (where // 4096 // 4096)
+  ui.line_head = each * 1048576 + row % 1024 * each
+  ui.line_place = where // 4096 % 4096 * each + each // 2 + (where % 4096 * each + each // 2) * 65536
+
+fn pack_line(ui: Ui, x: number, y: number, to_x: number, to_y: number, color: int)
+  let at = room_for_records(ui, 1, ui.line_picture)
+  put_line_record(ui, at, line_record, x, y, to_x, to_y, ui.line_far, color)
+  ui.packed_end = at + 32
+
+fn put_line_record(ui: Ui, at: int, kind: int, x: number, y: number, to_x: number, to_y: number, far: number, color: int)
+  let to = ui.packed
+  put_int32(to, at, kind + ui.line_head)
+  put_int32(to, at + 4, color)
+  put_number(to, at + 8, x)
+  put_number(to, at + 12, y)
+  put_number(to, at + 16, to_x)
+  put_number(to, at + 20, to_y)
+  put_int32(to, at + 24, ui.line_place)
+  put_number(to, at + 28, far)
+
+# A line through many points, one record for each piece. The card finds out how two pieces meet, from the records before and after.
+# Where the line turns back sharply, the two pieces end straight, and a record of its own closes the gap. A closed line has a piece
+# without a width before the first and after the last one, so that those have neighbors too.
+fn pack_lines(ui: Ui, points: [number], closed: bool, color: int)
+  let count = length(points) // 2
+  if count < 2
+    return
+  let begin = room_for_records(ui, count * 2 + 4, ui.line_picture)
+  let at = begin
+  if closed
+    at += 32
+  let to = ui.packed
+  let head = ui.line_head
+  let place = ui.line_place
+  let far = ui.line_far
+  # The whole turn once more for a closed line, up to where the last piece meets the first one.
+  let pieces = count - 1
+  if closed
+    pieces = count + 1
+  let x = points[0]
+  let y = points[1]
+  let across = 0.0
+  let down = 0.0
+  let square = 0.0
+  for i in 0..pieces
+    let j = (i + 1) % count
+    let to_x = points[j * 2]
+    let to_y = points[j * 2 + 1]
+    let next_across = to_x - x
+    let next_down = to_y - y
+    let next_square = next_across * next_across + next_down * next_down
+    let kind = line_record
+    if i > 0
+      let turn = across * next_across + down * next_down
+      if turn < 0.0 and turn * turn > sharp_turn * square * next_square
+        put_line_record(ui, at, gap_record, x, y, x, y, far, color)
+        at += 32
+      else
+        # The piece before ends in this corner, and this one begins in it.
+        put_int32(to, at - 32, get_int32(to, at - 32) + meets_next)
+        kind = line_record + meets_before
+    let much = far
+    if i == count
+      # Only a neighbor. What it knows about its start belongs to the first piece.
+      much = 0.0
+      if closed and kind != line_record
+        put_int32(to, begin + 32, get_int32(to, begin + 32) + meets_before)
+    put_int32(to, at, kind + head)
+    put_int32(to, at + 4, color)
+    put_number(to, at + 8, x)
+    put_number(to, at + 12, y)
+    put_number(to, at + 16, to_x)
+    put_number(to, at + 20, to_y)
+    put_int32(to, at + 24, place)
+    put_number(to, at + 28, much)
+    at += 32
+    x = to_x
+    y = to_y
+    across = next_across
+    down = next_down
+    square = next_square
+  if closed
+    put_line_record(ui, begin, line_record, points[count * 2 - 2], points[count * 2 - 1], points[0], points[1], 0.0, color)
+  ui.packed_end = at
+
+# A place on a picture, both ways from 0 to 1.
+fn place_in_word(u: number, v: number) -> int
+  return min(int(u * 65536.0 + 0.5), 65535) + min(int(v * 65536.0 + 0.5), 65535) * 65536
+
+# The letters that were added since `ui.runs` had `from` numbers.
+fn pack_runs(ui: Ui, from: int, picture: int, color: int)
+  let count = (length(ui.runs) - from) // 8
+  let at = room_for_records(ui, count, picture)
+  let to = ui.packed
+  for i in 0..count
+    let k = from + i * 8
+    put_int32(to, at + 4, color)
+    put_number(to, at + 8, ui.runs[k])
+    put_number(to, at + 12, ui.runs[k + 1])
+    put_number(to, at + 16, ui.runs[k + 2])
+    put_number(to, at + 20, ui.runs[k + 3])
+    put_int32(to, at + 24, place_in_word(ui.runs[k + 4], ui.runs[k + 5]))
+    if ui.runs[k + 7] < 0.0
+      put_int32(to, at, round_record + int(ui.runs[k + 6] * 65536.0 + 0.5))
+      put_number(to, at + 28, -ui.runs[k + 7])
+    else
+      put_int32(to, at, letter_record)
+      put_int32(to, at + 28, place_in_word(ui.runs[k + 6], ui.runs[k + 7]))
+    at += 32
+  ui.packed_end = at
+  while length(ui.runs) > from
+    pop(ui.runs)
+
+# Back into lists, for everything that draws in another way: a canvas, or a window that the processor draws again.
+fn unpack_records(ui: Ui)
+  if ui.packed_end == 0
+    return
+  let boxes = take ui.boxes
+  let colors = take ui.colors
+  ui.boxes = []
+  ui.colors = []
+  ui.packs = false
+  let from = take ui.packed
+  let starts = take ui.pack_starts
+  let last = ui.packed_end // 32
+  for i, color in colors
+    if color != ready_records
+      for k in 0..4
+        push(ui.boxes, boxes[i * 4 + k])
+      push(ui.colors, color)
+      continue
+    let which = int(boxes[i * 4])
+    let end = last
+    if which + 1 < length(starts)
+      end = starts[which + 1]
+    let picture = 0
+    if boxes[i * 4 + 2] >= 0.0
+      picture = ui.pictures[int(boxes[i * 4 + 2])]
+    for n in starts[which]..end
+      unpack_one(ui, from, n * 32, picture)
+  ui.packed = from
+  ui.pack_starts = []
+  ui.packed_end = 0
+  ui.packing = -1
+
+# Triangles without a picture, from `ui.corners`, when each of them has only one color. Cut lines would be a draw of their own each
+# otherwise, and more than about 14,000 in one frame come out wrong with some drivers.
+fn are_triangles_packed(ui: Ui, from: int) -> bool
+  if not ui.packs or ui.by_corners
+    return false
+  let count = (length(ui.corners) - from) // 24
+  for i in 0..count
+    let k = from + i * 24
+    for part in 2..5
+      if ui.corners[k + part] != ui.corners[k + part + 8] or ui.corners[k + part] != ui.corners[k + part + 16]
+        return false
+  let at = room_for_records(ui, count, 0)
+  let to = ui.packed
+  for i in 0..count
+    let k = from + i * 24
+    let last = int(ui.corners[k + 21] * 4095.0 + 0.5)
+    put_int32(to, at, triangle_record + last % 16 * 16777216 + int(ui.corners[k + 13] * 4095.0 + 0.5) * 4096 + int(ui.corners[k + 5] * 4095.0 + 0.5))
+    let color = int(ui.corners[k + 2] * 255.0 + 0.5) * 65536 + int(ui.corners[k + 3] * 255.0 + 0.5) * 256 + int(ui.corners[k + 4] * 255.0 + 0.5)
+    put_int32(to, at + 4, last // 16 * 16777216 + color)
+    for corner in 0..3
+      put_number(to, at + 8 + corner * 8, ui.corners[k + corner * 8])
+      put_number(to, at + 12 + corner * 8, ui.corners[k + corner * 8 + 1])
+    at += 32
+  ui.packed_end = at
+  while length(ui.corners) > from
+    pop(ui.corners)
+  return true
+
+# The way out of the line in this record, as in `sides_of`.
+fn line_side(from: bytes, at: int, far: number) -> [number]
+  let x = get_number(from, at + 16) - get_number(from, at + 8)
+  let y = get_number(from, at + 20) - get_number(from, at + 12)
+  let long = max(hypot(x, y), 0.000001)
+  return [y / long * far, -x / long * far]
+
+# And where two of them meet, as in `ways_out`.
+fn way_between(from: bytes, one: int, two: int, far: number) -> [number]
+  let a = line_side(from, one, 1.0)
+  let b = line_side(from, two, 1.0)
+  let x = (a[0] + b[0]) / 2.0
+  let y = (a[1] + b[1]) / 2.0
+  let more = min(1.0 / max(x * x + y * y, 0.000001), 3.0) * far
+  return [x * more, y * more]
+
+fn unpack_one(ui: Ui, from: bytes, at: int, picture: int)
+  let what = bit_and(get_int32(from, at), 4294967295)
+  if what >= triangle_record
+    let color = bit_and(get_int32(from, at + 4), 4294967295)
+    let much = [what % 4096, what // 4096 % 4096, what // 16777216 % 16 + color // 16777216 * 16]
+    let first = length(ui.corners)
+    let paint = ink(color % 16777216)
+    for i in 0..3
+      add_corner(ui, get_number(from, at + 8 + i * 8), get_number(from, at + 12 + i * 8), paint, number(much[i]) / 4095.0, 0.0, 0.0)
+    note_shape(ui, first, 0)
+    return
+  if what >= letters_record
+    let first = length(ui.runs)
+    for i in 0..4
+      let c = bit_and(shift_right(get_int32(from, at + 12), i * 8), 255)
+      if c == 0
+        break
+      let letter = (what - letters_record + c) * 32
+      let x = get_number(from, at + 16 + i * 4) + get_number(ui.glyphs, letter + 4)
+      let y = get_number(from, at + 8) + get_number(ui.glyphs, letter + 8)
+      let one = bit_and(get_int32(ui.glyphs, letter + 20), 4294967295)
+      let two = bit_and(get_int32(ui.glyphs, letter + 24), 4294967295)
+      add_letter(ui, x, y, x + get_number(ui.glyphs, letter + 12), y + get_number(ui.glyphs, letter + 16), number(one % 65536) / 65536.0, number(one // 65536) / 65536.0, number(two % 65536) / 65536.0, number(two // 65536) / 65536.0)
+    note_letters(ui, first, picture, bit_and(get_int32(from, at + 4), 4294967295))
+    return
+  let kind = get_int32(from, at) // letter_record
+  let reach = get_int32(from, at) % 1048576
+  let color = bit_and(get_int32(from, at + 4), 4294967295)
+  let a = get_number(from, at + 8)
+  let b = get_number(from, at + 12)
+  let c = get_number(from, at + 16)
+  let d = get_number(from, at + 20)
+  if kind == 0
+    push(ui.boxes, a)
+    push(ui.boxes, b)
+    push(ui.boxes, c)
+    push(ui.boxes, d)
+    push(ui.colors, color)
+    return
+  let place = bit_and(get_int32(from, at + 24), 4294967295)
+  let u = number(place % 65536) / 65536.0
+  let v = number(place // 65536) / 65536.0
+  if kind >= 3
+    let far = get_number(from, at + 28)
+    if far <= 0.0
+      return
+    let side = 65536 // (get_int32(from, at) % letter_record // 1048576)
+    let row = ((side * 4096 + int(u * number(side))) * 4096 + int(v * number(side))) * 1024 + reach * side // 65536
+    let start = line_side(from, at, far)
+    let end = copy(start)
+    if kind == 7
+      start = line_side(from, at - 32, far)
+      end = line_side(from, at + 32, far)
+    else
+      if kind == 4 or kind == 6
+        start = way_between(from, at - 32, at, far)
+      if kind >= 5
+        end = way_between(from, at, at + 32, far)
+    let first = length(ui.strips)
+    add_strip_piece(ui, a, b, c, d, start[0], start[1], end[0], end[1])
+    end_strips(ui, first, picture, row, color)
+    return
+  let begin = length(ui.runs)
+  if kind == 2
+    add_letter(ui, a, b, c, d, u, v, number(reach) / 65536.0, -get_number(from, at + 28))
+    ui.wholes += 1
+  else
+    let end = bit_and(get_int32(from, at + 28), 4294967295)
+    add_letter(ui, a, b, c, d, u, v, number(end % 65536) / 65536.0, number(end // 65536) / 65536.0)
+  note_letters(ui, begin, picture, color)
+
+# Where the letters of ASCII in this font and size are in `ui.glyphs`, or -1. Of each letter, there are 32 bytes: 1 for one that can be
+# seen and 2 for a space, how far it begins from the place of the text and how large it is, both ends on the picture, and the width.
+fn glyphs_of(ui: Ui, font: Font, quarters: int) -> int
+  let key = glyph_key(font, quarters)
+  if key == ui.glyph_key
+    return ui.glyph_at
+  if not contains(ui.glyph_places, key)
+    return -1
+  ui.glyph_key = key
+  ui.glyph_at = ui.glyph_places[key]
+  return ui.glyph_at
+
+# The number of a picture can be an address, which is too large to be multiplied like this. The end of it is different for each picture.
+fn glyph_key(font: Font, quarters: int) -> int
+  return (bit_and(font.texture, 2147483647) * 65536 + quarters) * 65536 + font.renewed % 65536
+
+# Notes the letters that were just drawn, so that they are ready for the next text.
+fn note_ready(ui: Ui, font: Font, what: text, quarters: int)
+  if font.full or font.slants or font.way == 1 or length(what) > 1000 or ui.glyph_scale != ui.scale
+    return
+  let start = glyphs_of(ui, font, quarters)
+  if start < 0
+    if length(ui.glyph_places) >= most_glyph_places
+      return
+    start = ui.glyphs_end
+    if start + 4096 > length(ui.glyphs)
+      let more = bytes(start * 2 + 8192)
+      copy_over(more, ui.glyphs, start)
+      ui.glyphs = more
+    for i in 0..128
+      put_int32(ui.glyphs, start + i * 32, 0)
+    ui.glyphs_end = start + 4096
+    ui.glyph_places[glyph_key(font, quarters)] = start
+  let to = ui.glyphs
+  let part = 1.0 / number(font.side)
+  let dot = one_dot(ui)
+  for i in 0..length(what)
+    let c = what[i]
+    if c < 32 or c >= 128 or get_int32(to, start + c * 32) != 0
+      continue
+    let sign = font.signs[sign_of(font, c)]
+    if sign.quarters != quarters or sign.colored
+      continue
+    # The next time, this text takes fewer records.
+    ui.lively += 1
+    let at = start + c * 32
+    put_int32(to, at, pick_int(sign.w > 0, 1, 2))
+    put_number(to, at + 4, number(sign.left) * dot)
+    put_number(to, at + 8, number(sign.top) * dot)
+    put_number(to, at + 12, number(sign.w) * dot)
+    put_number(to, at + 16, number(sign.h) * dot)
+    let u = number(sign.x)
+    let v = number(sign.y)
+    put_int32(to, at + 20, place_in_word(u * part, v * part))
+    put_int32(to, at + 24, place_in_word((u + number(sign.w)) * part, (v + number(sign.h)) * part))
+    put_number(to, at + 28, sign.wide)
+
+# A line of letters that are all ready. False when there is one that isn't, or when some of it is cut off. Up to four letters share a
+# record, which only says which ones they are and where they go. The card finds the rest in `ui.glyphs`.
+fn is_line_packed(ui: Ui, font: Font, what: text, left: number, y: number, size: number, color: int, quarters: int) -> bool
+  if font.slants or font.way == 1 or ui.glyph_scale != ui.scale
+    return false
+  let start = glyphs_of(ui, font, quarters)
+  if start < 0
+    return false
+  let count = length(what)
+  # Far out of every window, `int` below couldn't hold the place.
+  if not (abs(left) + abs(y) + size * number(count) * 4.0 < 500000.0)
+    return false
+  let begin = room_for_records(ui, count // 4 + 1, font.texture)
+  let at = begin
+  let to = ui.packed
+  let ready = ui.glyphs
+  let strides = font.strides
+  let dot = one_dot(ui)
+  let scale = 1.0 / dot
+  let base = y * scale
+  if base >= 0.0
+    base = number(int(base + 0.5)) * dot
+  else
+    base = round(base) * dot
+  let head = letters_record + start // 32
+  let x = left
+  let before = 0
+  # The letters of this record, with 8 bits for each.
+  let four = 0
+  let unit = 1
+  for i in 0..count
+    let c = what[i]
+    if c < 32 or c >= 128
+      return false
+    let from = start + c * 32
+    let kind = get_int32(ready, from)
+    if kind == 0
+      return false
+    if i > 0
+      let stride = strides[before * 96 + c - 3104]
+      if stride >= 1000.0
+        stride = stride_of(font, before, c)
+      x += stride * size
+    before = c
+    if kind == 1
+      if unit == 1
+        put_int32(to, at, head)
+        put_int32(to, at + 4, color)
+        put_number(to, at + 8, base)
+        at += 16
+      # `round` would take as long as all the rest.
+      let near = x * scale
+      if near >= 0.0
+        near = number(int(near + 0.5))
+      else
+        near = round(near)
+      put_number(to, at, near * dot)
+      at += 4
+      four += c * unit
+      unit *= 256
+      if unit == 4294967296
+        put_int32(to, at - 20, four)
+        four = 0
+        unit = 1
+  if count > 0
+    x += get_number(ready, start + before * 32 + 28) * size
+  if unit > 1
+    # The others are 0, which is no letter.
+    put_int32(to, at // 32 * 32 + 12, four)
+    at = (at + 31) // 32 * 32
+  let cut = length(ui.clip) - 4
+  if cut >= 0
+    let from_x = ui.clip[cut]
+    let from_y = ui.clip[cut + 1]
+    let to_x = ui.clip[cut + 2]
+    let to_y = ui.clip[cut + 3]
+    # Letters are only looked at one by one when the text comes near an edge. None reaches out by twice the size of its font.
+    if left - size * 2.0 < from_x or x + size * 2.0 > to_x or base - size * 2.0 < from_y or base + size * 2.0 > to_y
+      for n in 0..(at - begin) // 8
+        let k = begin + n // 4 * 32
+        let c = bit_and(shift_right(get_int32(to, k + 12), n % 4 * 8), 255)
+        if c == 0
+          continue
+        let letter = start + c * 32
+        let a = get_number(to, k + 16 + n % 4 * 4) + get_number(ready, letter + 4)
+        let b = base + get_number(ready, letter + 8)
+        if a < from_x or b < from_y or a + get_number(ready, letter + 12) > to_x or b + get_number(ready, letter + 16) > to_y
+          return false
+  if at > begin
+    ui.packed_end = at
+    # This entry has records with more than two triangles.
+    ui.boxes[ui.packing * 4 - 3] = 1.0
+  return true
+
+# The same for a window that takes no records: a line of letters that are all ready goes to `ui.runs`. False when one of them isn't.
+fn is_line_ready(ui: Ui, font: Font, what: text, left: number, y: number, size: number, color: int, quarters: int) -> bool
+  if font.slants or font.way == 1 or ui.glyph_scale != ui.scale
+    return false
+  let start = glyphs_of(ui, font, quarters)
+  if start < 0
+    return false
+  let count = length(what)
+  if not (abs(left) + abs(y) + size * number(count) * 4.0 < 500000.0)
+    return false
+  let ready = ui.glyphs
+  let first = length(ui.runs)
+  let close = font.close
+  let kerns = font.kerns >= 0
+  let dot = one_dot(ui)
+  let scale = 1.0 / dot
+  let base = round(y * scale)
+  let part = 1.0 / 65536.0
+  let x = left
+  let before = 0
+  for i in 0..count
+    let c = what[i]
+    let from = start + c * 32
+    let kind = 0
+    if c >= 32 and c < 128
+      kind = get_int32(ready, from)
+    if kind == 0
+      while length(ui.runs) > first
+        pop(ui.runs)
+      return false
+    if kerns and i > 0
+      let near = close[before * 128 + c]
+      if near >= 1000.0
+        near = closer(font, before, c)
+      x += near * size
+    before = c
+    if kind == 1
+      let near = x * scale
+      if near >= 0.0
+        near = number(int(near + 0.5))
+      else
+        near = round(near)
+      let a = near * dot + get_number(ready, from + 4)
+      let b = base * dot + get_number(ready, from + 8)
+      let begins = get_int32(ready, from + 20)
+      let ends = get_int32(ready, from + 24)
+      push(ui.runs, a)
+      push(ui.runs, b)
+      push(ui.runs, a + get_number(ready, from + 12))
+      push(ui.runs, b + get_number(ready, from + 16))
+      push(ui.runs, number(bit_and(begins, 65535)) * part)
+      push(ui.runs, number(bit_and(shift_right(begins, 16), 65535)) * part)
+      push(ui.runs, number(bit_and(ends, 65535)) * part)
+      push(ui.runs, number(bit_and(shift_right(ends, 16), 65535)) * part)
+    x += get_number(ready, from + 28) * size
+  let cut = length(ui.clip) - 4
+  if cut >= 0
+    # No letter reaches out by twice the size of its font.
+    let far = size * 2.0
+    let high = base * dot
+    if left - far < ui.clip[cut] or x + far > ui.clip[cut + 2] or high - far < ui.clip[cut + 1] or high + far > ui.clip[cut + 3]
+      cut_letters(ui, first)
+  note_letters(ui, first, font.texture, color)
+  return true

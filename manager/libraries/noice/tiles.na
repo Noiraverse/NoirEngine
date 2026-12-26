@@ -1,0 +1,258 @@
+# Which parts of a window without a graphics card have to be drawn again. The window is cut into tiles, and each has a number made
+# of everything that is drawn on it, in its order. Where the number is the one of the last frame, the tile looks the same. After
+# a frame in which nearly everything changed, the next ones don't count, because that takes time too.
+use direct
+use dots
+use gpu
+use letters
+use noice
+use system
+use plain
+use reset
+use shapes
+use shrink
+use strips
+use tools
+use window
+
+const tile = 32
+
+# How many frames don't count then.
+const frames_without = 8
+
+# So many letters that follow each other on a line count as one thing.
+const letters_together = 12
+
+# The places to draw, as left, top, width and height in dots, one after another. Empty when the frame looks like the last one.
+fn changed_parts(window: Window, glass: Glass, ui: Ui, back: int, scale: number, left: number, top: number) -> [int]
+  let whole = [0, 0, glass.w, glass.h]
+  if glass.calm > 0
+    glass.calm -= 1
+    glass.known = false
+    return whole
+  let old = take glass.last
+  glass.last = take glass.tiles
+  glass.tiles = old
+  let across = (glass.w + tile - 1) // tile
+  let down = (glass.h + tile - 1) // tile
+  if length(glass.tiles) != across * down
+    glass.tiles = filled(across * down, 0)
+  else
+    for i in 0..length(glass.tiles)
+      glass.tiles[i] = 0
+  let was_known = glass.known and glass.back == back and length(glass.last) == across * down
+  glass.known = count_tiles(window, glass, ui, scale, left, top)
+  glass.back = back
+  if not was_known or not glass.known
+    return whole
+  let out = stretches(glass, across, down, 3)
+  if length(out) > most_stretches * 4
+    # Each part goes through all boxes, so many small ones take longer than a few with something between them.
+    out = stretches(glass, across, down, across)
+  let dots = 0
+  for i in 0..length(out) // 4
+    dots += out[i * 4 + 2] * out[i * 4 + 3]
+  if dots * 10 > glass.w * glass.h * 7
+    glass.calm = frames_without
+    return whole
+  return out
+
+const most_stretches = 12
+
+# The tiles that changed, in stretches from left to right with fewer than `gap` tiles in a row that didn't change. A stretch with the
+# same ends as one above it makes that one higher.
+fn stretches(glass: Glass, across: int, down: int, gap: int) -> [int]
+  let out: [int] = []
+  for y in 0..down
+    let top = y * tile
+    let high = min(top + tile, glass.h) - top
+    let x = 0
+    while x < across
+      if glass.tiles[y * across + x] == glass.last[y * across + x]
+        x += 1
+        continue
+      let end = x + 1
+      let next = end
+      while next < across and next - end < gap
+        if glass.tiles[y * across + next] != glass.last[y * across + next]
+          end = next + 1
+        next += 1
+      let left = x * tile
+      let wide = min(end * tile, glass.w) - left
+      x = end
+      let above = -1
+      for i in max(length(out) // 4 - most_stretches, 0)..length(out) // 4
+        if out[i * 4 + 1] + out[i * 4 + 3] == top and out[i * 4] == left and out[i * 4 + 2] == wide
+          above = i
+      if above >= 0
+        out[above * 4 + 3] += high
+      else
+        push(out, left)
+        push(out, top)
+        push(out, wide)
+        push(out, high)
+  let last = length(out) // 4 - 1
+  # Still too many: one place for all of them, from the first row to the last one.
+  if gap >= across and last >= most_stretches
+    let left = out[0]
+    let right = 0
+    for i in 0..last + 1
+      left = min(left, out[i * 4])
+      right = max(right, out[i * 4] + out[i * 4 + 2])
+    return [left, out[1], right - left, out[last * 4 + 1] + out[last * 4 + 3] - out[1]]
+  return out
+
+fn add_to_number(have: int, more: int) -> int
+  return bit_and(have * 1000003 + bit_and(more, 4294967295) + 7, 1099511627775)
+
+# Adds what has this number to each tile that it touches. A dot more on each side is for soft edges.
+fn count_on_tiles(glass: Glass, left: number, top: number, right: number, bottom: number, what: int)
+  let across = (glass.w + tile - 1) // tile
+  let x = max(sure_int(left) - 1, 0) // tile
+  let x_end = (min(sure_int(right) + 2, glass.w) + tile - 1) // tile
+  let y_end = (min(sure_int(bottom) + 2, glass.h) + tile - 1) // tile
+  for row in max(sure_int(top) - 1, 0) // tile..y_end
+    for i in row * across + x..row * across + x_end
+      glass.tiles[i] = bit_and(glass.tiles[i] * 1000003 + what, 1099511627775)
+
+# A place in 64ths of a dot.
+fn fine(at: number) -> int
+  return sure_int(at * 64.0)
+
+# False when only the whole window can be drawn.
+fn count_tiles(window: Window, glass: Glass, ui: Ui, scale: number, left: number, top: number) -> bool
+  let seen = 0
+  let known = false
+  let stamp = 0
+  for i, color in ui.colors
+    let n = i * 4
+    if color == drawn
+      let paint = 5
+      if ui.boxes[n + 2] >= 0.0
+        if not has_even_colors(ui, int(ui.boxes[n]), int(ui.boxes[n + 1]))
+          return false
+        let there = turned_picture(window, ui, i, scale)
+        if there == 0
+          continue
+        if not contains(glass.looks, there)
+          keep_look(window, glass, there)
+        paint = add_to_number(5, -glass.looks[there].stamp)
+      let first = int(ui.boxes[n])
+      for k in 0..int(ui.boxes[n + 1]) // 3
+        count_corners(glass, ui.corners, (first + k * 3) * 8, paint, scale, left, top)
+      continue
+    if color == lettered
+      let which = ui.pictures[int(ui.boxes[n + 2])]
+      if which != seen or not known
+        # Most texts of a window have their letters in the same picture.
+        let there = picture_for(window, which)
+        if there == 0
+          continue
+        seen = which
+        known = true
+        stamp = part_of(window, glass, which, there).stamp
+      count_letters(glass, ui.runs, int(ui.boxes[n]), int(ui.boxes[n + 1]), add_to_number(stamp, ui.inks[int(ui.boxes[n + 3])]), scale, left, top)
+      continue
+    if color == striped
+      let ink = int(ui.boxes[n + 3])
+      let first = int(ui.boxes[n])
+      let paint = add_to_number(ui.inks[ink], ui.inks[ink + 1] % 1024)
+      for k in first..first + int(ui.boxes[n + 1])
+        count_strip(glass, ui.strips, k * 8, paint, scale, left, top)
+      continue
+    let x = ui.boxes[n] * scale + left
+    let y = ui.boxes[n + 1] * scale + top
+    let x_end = x + ui.boxes[n + 2] * scale
+    let y_end = y + ui.boxes[n + 3] * scale
+    let what = color
+    if color >= pictured
+      let there = picked(window, ui, color - pictured, ui.boxes[n + 2], ui.boxes[n + 3])
+      if there == 0
+        continue
+      if not contains(glass.looks, there)
+        keep_look(window, glass, there)
+      what = -glass.looks[there].stamp
+    what = add_to_number(add_to_number(add_to_number(add_to_number(bit_and(what, 1099511627775), fine(x)), fine(y)), fine(x_end)), fine(y_end))
+    count_on_tiles(glass, x, y, x_end, y_end, what)
+  return true
+
+fn count_letters(glass: Glass, runs: [number], first: int, count: int, paint: int, scale: number, left: number, top: number)
+  let n = first * 8
+  let end = n + count * 8
+  while n < end
+    let what = paint
+    let x = runs[n]
+    let y = runs[n + 1]
+    let x_end = runs[n + 2]
+    let y_end = runs[n + 3]
+    let start = n
+    let stop_at = min(n + letters_together * 8, end)
+    # Not what is far from the first one, such as the next line, or the tiles between them would count too.
+    while n == start or n < stop_at and abs(runs[n + 1] - y) < 24.0 and runs[n] >= x - 24.0 and runs[n] < x_end + 48.0
+      x = min(x, runs[n])
+      y = min(y, runs[n + 1])
+      x_end = max(x_end, runs[n + 2])
+      y_end = max(y_end, runs[n + 3])
+      # Its place, and where it is on the picture. How large it is follows from that for letters, and round pieces have it too.
+      what = add_to_number(what, fine(runs[n]) * 65536 + fine(runs[n + 1]))
+      what = add_to_number(what, fine(runs[n + 2]) * 65536 + fine(runs[n + 3]))
+      what = add_to_number(what, int(runs[n + 4] * 65536.0) * 65536 + int(runs[n + 5] * 65536.0))
+      what = add_to_number(what, int(runs[n + 6] * 65536.0) * 65536 + int(runs[n + 7] * 65536.0))
+      n += 8
+    count_on_tiles(glass, x * scale + left, y * scale + top, x_end * scale + left, y_end * scale + top, what)
+
+fn count_strip(glass: Glass, strips: [number], at: int, paint: int, scale: number, left: number, top: number)
+  let what = paint
+  let x = strips[at]
+  let y = strips[at + 1]
+  let x_end = x
+  let y_end = y
+  for k in 0..4
+    let a = strips[at + k * 2]
+    let b = strips[at + k * 2 + 1]
+    x = min(x, a)
+    x_end = max(x_end, a)
+    y = min(y, b)
+    y_end = max(y_end, b)
+    what = add_to_number(what, fine(a) * 65536 + fine(b))
+  count_on_tiles(glass, x * scale + left, y * scale + top, x_end * scale + left, y_end * scale + top, what)
+
+fn count_corners(glass: Glass, corners: [number], at: int, paint: int, scale: number, left: number, top: number)
+  let what = paint
+  let x = corners[at]
+  let y = corners[at + 1]
+  let x_end = x
+  let y_end = y
+  for k in 0..3
+    let a = corners[at + k * 8]
+    let b = corners[at + k * 8 + 1]
+    x = min(x, a)
+    x_end = max(x_end, a)
+    y = min(y, b)
+    y_end = max(y_end, b)
+    what = add_to_number(what, fine(a) * 65536 + fine(b))
+    for part in at + k * 8 + 2..at + k * 8 + 8
+      what = add_to_number(what, sure_int(corners[part] * 65536.0))
+  count_on_tiles(glass, x * scale + left, y * scale + top, x_end * scale + left, y_end * scale + top, what)
+
+# Whether `show` waits for the screen. Vulkan does that by itself, and Noice counts the time when the processor draws.
+fn set_pace(window: Window, on: bool)
+  window.in_step = on
+  if window.direct
+    set_direct_pace(window.direct, on)
+    window.paces = on and window.by_processor
+    window.frame_time = 16666667
+    if window.paces
+      let times = screen_rate(window)
+      if times >= 20 and times <= 1000
+        window.frame_time = 1000000000 // times
+
+fn wait_for_turn(window: Window)
+  if not window.paces
+    return
+  let now = clock() * 1000
+  if now < window.next_frame_at
+    sleep_exactly(window.next_frame_at - now)
+    window.next_frame_at += window.frame_time
+  else
+    window.next_frame_at = now + window.frame_time

@@ -1,0 +1,159 @@
+# Parts of a window that scroll, and dialogs.
+use fingers
+use edit
+use layout
+use noice
+use widgets
+use write
+
+# The page of `next_frame` has the number -2.
+fn scroll_area(ui: Ui, me: int, offset: number, left: number, top: number, w: number, h: number, inside: number) -> number
+  let out = offset
+  let free = not ui.covered and ui.count >= ui.modal
+  let here = ui.mouse_x >= left and ui.mouse_x < left + w and ui.mouse_y >= top and ui.mouse_y < top + h
+  if free and here and me >= 0
+    ui.turns = ui.turns or inside > h
+  if free and here and inside > h
+    ui.scrolls = true
+  if free and here and ui.wheel != 0.0 and (me >= 0 or not ui.turned)
+    out -= ui.wheel * 48.0
+  if free and here and (me >= 0 or not ui.turned)
+    out -= ui.slide_y
+  if ui.pulls
+    ui.pulls = false
+    if ui.down and ui.mouse_y < top + 12.0
+      out -= 8.0
+    else if ui.down and ui.mouse_y > top + h - 12.0
+      out += 8.0
+    if out != offset
+      ui.soon = 16
+  # The keys went to a widget in it, so show that one.
+  if ui.sought and ui.focus * 3 + 2 < length(ui.last_spots) and ui.last_spots[ui.focus * 3] == number(me)
+    let at = ui.last_spots[ui.focus * 3 + 1]
+    out = min(max(out, at + ui.last_spots[ui.focus * 3 + 2] + 2.0 - h), at - 2.0)
+  # Numbers from 1,000,000 are for areas. Those below are for text boxes, which are widgets.
+  out = scroll_bar(ui, 1000000 + me, free, left + w - 6.0, top, h, out, inside)
+  start_clip(ui, left, top, w, h)
+  push(ui.around, number(me))
+  push(ui.around, top - out)
+  return out
+
+# Gives back how far it is scrolled, after what the mouse did to the bar. There is none when everything fits.
+fn scroll_bar(ui: Ui, me: int, free: bool, left: number, top: number, h: number, offset: number, inside: number) -> number
+  let most = inside - h
+  if most <= 0.0
+    return 0.0
+  let out = clamp(offset, 0.0, most)
+  let long = max(12.0, h * h / inside)
+  let at = top + out / most * (h - long)
+  let over = free and not ui.covered and ui.mouse_x >= left - 2.0 and ui.mouse_x < left + 6.0 and ui.mouse_y >= top and ui.mouse_y < top + h
+  if over
+    ui.wants = by_touch
+  if over and ui.click
+    ui.bar = me
+    ui.grip = long / 2.0
+    if ui.mouse_y >= at and ui.mouse_y < at + long
+      ui.grip = ui.mouse_y - at
+  if ui.bar == me and h > long
+    out = clamp((ui.mouse_y - ui.grip - top) / (h - long) * most, 0.0, most)
+    at = top + out / most * (h - long)
+  let color = ui.quiet
+  if over or ui.bar == me
+    color = ui.front
+  box(ui, left, top, 4.0, h, ui.raised)
+  box(ui, left, at, 4.0, long, color)
+  return out
+
+fn do_pixel_ask(ui: Ui, font: Shapes, title: text, what: text, buttons: [text]) -> int
+  let room = 268.0
+  if ui.w > 0
+    room = clamp(number(ui.w) - 32.0, 1.0, room)
+  let all = 8.0 * number(length(buttons) - 1)
+  for name in buttons
+    all += width_of(font, name) + 20.0
+  # Without room for all buttons next to each other, they go one under the other.
+  let under = all > room
+  let more = 0.0
+  if under
+    more = (6.0 + box_high(font)) * number(length(buttons) - 1)
+  let rows = wrapped(font, what, room)
+  let at = start_dialog(ui, font, title, room + 32.0, 48.0 + taller(font) + box_high(font) + number(length(rows)) * line_high(font) + more)
+  write_wrapped(ui, font, what, rows, length(rows), at[0], at[1], room, ui.quiet)
+  let y = at[1] + number(length(rows)) * line_high(font)
+  let x = at[0] + room - all
+  if under
+    x = at[0]
+  # The buttons are next to each other, so these arrows go through them too.
+  if ui.right
+    ui.step += 1
+  if ui.left
+    ui.step -= 1
+  let out = -1
+  for i, name in buttons
+    let w = width_of(font, name) + 20.0
+    if under
+      w = room
+    if pixel_button(ui, font, name, Look(main=i == 0), x, y + 8.0, w)
+      out = i
+    if under
+      y += 6.0 + box_high(font)
+    else
+      x += w + 8.0
+  if ui.escape
+    out = length(buttons) - 1
+    ui.escape = false
+  ui.answered = out >= 0
+  return out
+
+fn do_start_dialog(ui: Ui, font: Shapes, title: text, wide: number, high: number) -> [number]
+  let w = wide
+  let h = high
+  if ui.w > 0
+    w = max(min(w, number(ui.w)), 33.0)
+  if ui.h > 0
+    h = max(min(h, number(ui.h)), 49.0)
+  ui.dialog = ui.count
+  if ui.modal < 0
+    ui.focus_before = ui.focus
+    ui.id_before = -1
+    if ui.focus >= 0 and ui.focus < length(ui.ids)
+      ui.id_before = ui.ids[ui.focus]
+  # Another dialog than in the last frame, also when it begins at the same widget.
+  let titled = without_digits(title)
+  if ui.modal < 0 or ui.answered or ui.titled != titled
+    ui.titled = titled
+    ui.answered = false
+    ui.form_offset = 0.0
+    ui.moved_x = 0.0
+    ui.moved_y = 0.0
+    ui.grabbed = false
+    focus_on(ui, ui.count)
+    # What opened it doesn't press something in it.
+    ui.click = false
+    ui.ok = false
+    ui.space = false
+    ui.escape = false
+    ui.typed = ""
+    ui.step = 0
+    ui.next = 0
+  let left = max(0.0, floor((number(ui.w) - w) / 2.0))
+  let top = max(0.0, floor((number(ui.h) - h) / 2.0))
+  # The mouse can move it by its title, for example away from what it is about.
+  if ui.click and not ui.covered and inside([left + ui.moved_x, top + ui.moved_y, w, 30.0 + taller(font)], ui.mouse_x, ui.mouse_y)
+    ui.grabbed = true
+    ui.grab_x = ui.mouse_x - ui.moved_x
+    ui.grab_y = ui.mouse_y - ui.moved_y
+  if ui.grabbed and ui.down
+    ui.moved_x = floor(ui.mouse_x - ui.grab_x)
+    ui.moved_y = floor(ui.mouse_y - ui.grab_y)
+  else
+    ui.grabbed = false
+  # All of it stays in the window.
+  ui.moved_x = clamp(ui.moved_x, -left, max(number(ui.w) - w - left, 0.0))
+  ui.moved_y = clamp(ui.moved_y, -top, max(number(ui.h) - h - top, 0.0))
+  left += ui.moved_x
+  top += ui.moved_y
+  box(ui, left + 4.0, top + 4.0, w, h, ui.back)
+  frame(ui, left, top, w, h, ui.quiet, ui.panel)
+  put_text(ui, font, start_of(font, title, w - 32.0), left + 16.0, top + 10.0, 1.0, ui.front)
+  return [left + 16.0, top + 32.0 + taller(font), w - 32.0, h - 48.0 - taller(font)]

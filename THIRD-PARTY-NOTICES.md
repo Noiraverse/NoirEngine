@@ -36,16 +36,16 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 
 | What | Version | License | Used for |
 |---|---|---|---|
-| [Noira](https://github.com/Noiraverse/Noira) | 0.2.22 | Apache-2.0 | The rules of games. Its runtime is in NoirEngine's programs and in every game with rules |
+| [Noira](https://github.com/Noiraverse/Noira) | 0.3.0 | Apache-2.0 | The rules of games. Its runtime is in NoirEngine's programs and in every game with rules |
 
-## Not in the build
+## In the project manager
 
-`noir projects` downloads the first of these on Windows and Macs, and the program that it opens has the letters of the second in it. The license of the letters is in the folder of that program, and on Windows the one of SDL too.
+`noir` carries the source of the window that `noir projects` opens, and that has Noice in it. Noice contains the letters of Ark Pixel, data from Unicode and a few other things. [NOTICES.txt](manager/libraries/noice/NOTICES.txt) names them all, with their licenses, and is in the folder of that program too.
 
 | What | Version | License | Used for |
 |---|---|---|---|
-| [SDL](https://github.com/libsdl-org/SDL) | 3.4.22 | Zlib | The window of the project manager |
-| [Ark Pixel Font](https://github.com/TakWolf/ark-pixel-font) | 2026.11.10 | OFL-1.1 | The letters of the project manager |
+| [Noice](https://github.com/Noiraverse/Noice) | 0.1.0 | Apache-2.0 | The window of the project manager |
+| [Ark Pixel Font](https://github.com/TakWolf/ark-pixel-font) | 2026.11.10 | OFL-1.1 | Its letters |
 
 ## Every crate in the build
 

@@ -1,0 +1,1246 @@
+# Pages for a PDF. What is drawn into the `Ui` of a page goes onto it: texts stay texts in their font,
+# and lines and shapes stay sharp in every size. What `write_font`, `fill` and others would make triangles of waits in
+# `ui.marks` instead. PDF 1.7 is ISO 32000-1.
+use direct
+use plain
+use png
+use records
+use board
+use files
+use font
+use gif
+use gpu
+use icons
+use jpeg
+use laid
+use layout
+use letters
+use lists
+use noice
+use pack
+use reset
+use rich
+use shapes
+use signs
+use svg
+use tables
+use tools
+use window
+
+# A font in the file, with only the letters that are used. A `plain` one keeps the outlines of a .ttf file. The others are for
+# all else, such as icons and the outlines of .otf files: there, each letter is a small drawing, and 255 are the most.
+#   shapes, wides, says     each letter, how wide it is, as parts of a thousand, and which text it stands for
+#   sides                   how far the outline begins from the left, in units of the font
+#   known                   which place a letter of the font has
+#   head, across, most      three tables of the file
+record Face plain=true em=1000 shapes:[text] wides:[number] sides:[int] says:[text] known:{int: int} head="" across="" most=""
+
+# Something on a page that isn't a box or a whole picture.
+#   points      for letters: x and y for each. Otherwise the corners of the shape
+#   letters     which font each letter is in, and which place it has there
+#   clip        left, top, right and bottom of what can be seen of it, or nothing
+#   says        the text, where the letters alone don't say it
+#   back        the second color
+#   strong      for thick letters: how much thicker they are
+record Mark kind=0 color=0 back=0 size=0.0 slants=false closed=false points:[number] letters:[int] clip:[number] says="" picture=0 strong=0.0
+
+const written_mark = 1
+const filled_mark = 2
+const line_mark = 3
+const blend_mark = 4
+const picture_mark = 5
+
+# `fonts` counts the fonts that got a number, and `drawn_ones` has the place of each small drawing by its name. `faces_of` says
+# which face a font has.
+# `links` are the addresses on this page, with four numbers for each in `link_places`.
+record Marks links:[text] link_places:[number] items:[Mark] faces:[Face] faces_of:{int: int} drawn_ones:{text: int} last_drawn=-1 emoji:[text]
+
+# Between the boxes of a page, a color from here on is one of `ui.marks.items`.
+const marked_from = 4398046511104
+
+# How many dots of a window an inch has, and how many points of a PDF.
+const paper_dots = 96.0
+
+const known_papers = "a3 1123 1587 a4 794 1123 a5 559 794 letter 816 1056 legal 816 1344"
+
+fn do_new_paper(ui: Ui, size: text) -> Paper
+  let out = Paper()
+  let words = split(lower(size), " ")
+  let known = split(known_papers, " ")
+  for i in 0..length(known) // 3
+    if length(words) > 0 and known[i * 3] == words[0]
+      out.w = int(known[i * 3 + 1]) else 0
+      out.h = int(known[i * 3 + 2]) else 0
+  if out.w == 0
+    stop("noice.new_paper knows \"a3\", \"a4\", \"a5\", \"letter\" and \"legal\", each also with \" wide\" after it, and not \"" + size + "\"")
+  if length(words) > 1 and words[1] == "wide"
+    let w = out.w
+    out.w = out.h
+    out.h = w
+  # Its own ones, because a page needs other sizes and letters than the window.
+  out.font = copy(font_of(ui))
+  if ui.code_font
+    out.code_font = copy(ui.code_font)
+  out.from_right = ui.from_right
+  out.icons = copy(ui.icons)
+  out.icon_of = copy(ui.icon_of)
+  return out
+
+# Black on white. Nothing is drawn where the paper is empty.
+fn do_paper_theme(ui: Ui)
+  set_theme(ui, Theme(back=rgb(255, 255, 255), panel=rgb(255, 255, 255), raised=rgb(240, 240, 240), edge=rgb(205, 205, 205), rim=rgb(140, 140, 140), quiet=rgb(70, 70, 75), front=rgb(0, 0, 0), main=rgb(35, 95, 185), on_main=rgb(255, 255, 255)))
+
+fn do_fill_page(paper: Paper, ui: Ui, parts: [number]) -> bool
+  if paper.began
+    end_layout(ui)
+    finish(ui)
+    paper.tries += 1
+    if not ui.unsettled or paper.tries >= 8
+      add_paper_page(paper, ui)
+      paper.marks = take ui.marks
+      if paper.lent
+        paper.font = take ui.font
+        paper.code_font = take ui.code_font
+        paper.lent = false
+      paper.began = false
+      paper.tries = 0
+      return false
+  else
+    if paper.marks
+      ui.marks = take paper.marks
+    else
+      ui.marks = Marks()
+    if not ui.themed
+      do_paper_theme(ui)
+    if not ui.font
+      if not paper.font and not paper.lent
+        stop("noice.fill_page needs a font. Give noice.new_paper a `ui` that had a frame of noice.next_frame already, or set `ui.font` before")
+      ui.font = take paper.font
+      if not ui.code_font
+        ui.code_font = take paper.code_font
+      paper.lent = true
+      if length(ui.icons) == 0
+        # The letters have them already.
+        ui.icons = copy(paper.icons)
+        ui.icon_of = copy(paper.icon_of)
+    ui.copy_name = ""
+  if ui.marks
+    ui.marks.items = []
+    ui.marks.links = []
+    ui.marks.link_places = []
+  ui.from_right = ui.from_right or paper.from_right
+  begin(ui, Input(w=paper.w, h=paper.h, x=-1.0, y=-1.0, outside=true))
+  # Nobody types here, so nothing has the keys.
+  ui.focus = -1
+  start_layout(ui, page(ui, paper.margin), parts)
+  paper.began = true
+  return true
+
+# How much of the height is left in the level that is open, or in the one around it when that grows with what is in it.
+fn do_room_left(ui: Ui) -> number
+  let i = length(ui.levels) - 1
+  if i < 0
+    return max(number(ui.h) - ui.y, 0.0)
+  let at = ui.levels[i].top + ui.levels[i].at
+  if ui.levels[i].row
+    at = ui.levels[i].top + ui.levels[i].down
+  # The parts that come after this one, such as a line with the number of the page.
+  let after = 0.0
+  let inner = true
+  while i >= 0
+    let level = ui.levels[i]
+    if not level.row and length(level.parts) > 0
+      let this = level.next
+      if not inner
+        this -= 1
+      if inner and this < length(level.parts) and level.parts[this] > 0.0
+        return level.parts[this]
+      for k in this + 1..length(level.parts)
+        after += level.parts[k] + level.gap
+    if level.h > 0.0
+      return max(level.top + level.h - at - after, 0.0)
+    inner = false
+    i -= 1
+  return 0.0
+
+# What a table needs around its rows to show no scroll bar.
+const table_edges = 14.0
+
+# How many rows of a table still fit under the last widget, with its names above them. At least 1 on an empty page, because
+# a program would never end otherwise.
+fn do_rows_left(ui: Ui, table: Table) -> int
+  let font = font_of(ui)
+  table.counted = ui.frame
+  let out = int((do_room_left(ui) - row_high(font) - table_edges) / rows_high(font, table))
+  return max(out, pick_int(ui.count == 0, 1, 0))
+
+# On paper, a table ends with its last row.
+fn table_high(ui: Ui, table: Table, count: int) -> number
+  let font = font_of(ui)
+  return min(row_high(font) + table_edges + number(count) * rows_high(font, table), max(do_room_left(ui), 1.0))
+
+# Nobody can scroll on paper or make a column wider, so long texts break into lines there. After `rows_left`, and with
+# `lines`, all rows are equally high.
+fn table_on_paper(ui: Ui, table: Table, names: [text], rows: [[text]]) -> bool
+  if table.lines > 1 or table.counted == ui.frame or length(rows) == 0
+    let at = find_place(ui, 0.0, table_high(ui, table, length(rows)), ui.gap)
+    return pixel_table(ui, font_of(ui), table, names, rows, at[0], at[1], at[2], at[3])
+  let font = font_of(ui)
+  paper_columns(font, table, names, rows, ui.levels[length(ui.levels) - 1].w - 12.0)
+  let order = paper_order(table, rows)
+  draw_part(ui, font, table, names, rows, order, 0, find_tops(font, table, rows, order, 0, 1000000.0))
+  return false
+
+fn do_table_from(ui: Ui, table: Table, names: [text], rows: [[text]], from: int) -> int
+  if not ui.marks or length(ui.levels) == 0
+    stop("noice.table_from needs noice.fill_page before it")
+  if ui.levels[length(ui.levels) - 1].row
+    stop("noice.table_from can't stand in a row. Put it into a noice.start_column there")
+  let font = font_of(ui)
+  let begin = max(from, 0)
+  if begin >= length(rows)
+    if begin == 0
+      table_on_paper(ui, table, names, rows)
+    return -1
+  if begin == 0 or length(table.sorted_rows) != length(rows) or length(table.paper_widths) != length(names)
+    paper_columns(font, table, names, rows, ui.levels[length(ui.levels) - 1].w - 12.0)
+    table.sorted_rows = paper_order(table, rows)
+  let order = copy(table.sorted_rows)
+  let room = do_room_left(ui) - row_high(font) - table_edges
+  let count = find_tops(font, table, rows, order, begin, room)
+  if count == 0 and (ui.count == 0 or room > number(ui.h) / 3.0)
+    # It wouldn't fit on any page, so it ends where the page does.
+    count = 1
+    push(table.tops, max(room, rows_high(font, table)))
+  if count > 0
+    draw_part(ui, font, table, names, rows, order, begin, count)
+  if begin + count >= length(rows)
+    return -1
+  return begin + count
+
+# So many rows as a table of their own, with the colors that they have. The table of the program stays as it is, because it can
+# be one that is in a window too.
+fn draw_part(ui: Ui, font: Shapes, table: Table, names: [text], rows: [[text]], order: [int], from: int, count: int)
+  let part = Table(numbers=table.numbers, key=table.key, right=copy(table.right), widths=copy(table.paper_widths))
+  part.colors_of = copy(table.colors_of)
+  part.strong_of = copy(table.strong_of)
+  part.tops = take table.tops
+  table.tops = []
+  let some: [[text]] = []
+  for i in 0..count
+    let which = order[from + i]
+    push(some, copy(rows[which]))
+    if contains(table.colors, which)
+      part.colors[i] = table.colors[which]
+    if contains(table.strong, which)
+      part.strong[i] = table.strong[which]
+    if length(table.tints) > 0
+      for k in 0..length(names)
+        if contains(table.tints, which * 4096 + k)
+          part.tints[i * 4096 + k] = table.tints[which * 4096 + k]
+  let high = row_high(font) + table_edges + part.tops[count]
+  let place = find_place(ui, 0.0, min(high, max(do_room_left(ui), 1.0)), ui.gap)
+  pixel_table(ui, font, part, names, some, place[0], place[1], place[2], place[3])
+
+fn paper_order(table: Table, rows: [[text]]) -> [int]
+  let sorted = Table(sort=table.sort, down=table.down, top=table.top)
+  if length(rows) > 0 and table.sort >= length(rows[0])
+    sorted.sort = -1
+  sort_table(sorted, rows)
+  return take sorted.order
+
+# How wide the columns are on paper: at least as wide as their longest word, so that no number breaks, and what is left goes to
+# those with long texts. With `parts`, they are as the program wants them.
+fn paper_columns(font: Shapes, table: Table, names: [text], rows: [[text]], room: number)
+  let count = length(names)
+  let part = Table(parts=copy(table.parts))
+  if length(table.parts) == count or count == 0
+    fit_columns(font, part, names, rows, room)
+    table.paper_widths = take part.widths
+    return
+  let least: [number] = []
+  let wants: [number] = []
+  let all_least = 0.0
+  let all_wants = 0.0
+  for i, name in names
+    let word = width_of(font, name) + 20.0
+    let whole = word
+    for k in 0..min(length(rows), 1000)
+      let what = cell(rows[k], i)
+      for line in lines(what)
+        whole = max(whole, width_of(font, line) + 20.0)
+      if whole > word
+        for one in split(what)
+          word = max(word, min(width_of(font, one) + 20.0, 200.0))
+    push(least, word)
+    push(wants, whole)
+    all_least += word
+    all_wants += whole
+  if all_least > room
+    # Too many columns even so.
+    fit_columns(font, part, names, rows, room)
+    table.paper_widths = take part.widths
+    return
+  table.paper_widths = []
+  let left = room
+  for i in 0..count
+    let w = 0.0
+    if all_wants <= room
+      w = floor(wants[i] * room / all_wants)
+    else
+      w = floor(least[i] + (wants[i] - least[i]) * (room - all_least) / (all_wants - all_least))
+    push(table.paper_widths, w)
+    left -= w
+  table.paper_widths[count - 1] += left
+
+# Where each row from `from` on begins, as long as they fit into `room`, and gives back how many do.
+fn find_tops(font: Shapes, table: Table, rows: [[text]], order: [int], from: int, room: number) -> int
+  table.tops = [0.0]
+  let top = 0.0
+  let count = 0
+  for i in from..length(rows)
+    let most = 1
+    for k, what in rows[order[i]]
+      # A short text needs no measuring.
+      if k < length(table.paper_widths) and (number(length(what)) * max(font.size, 8.0) > table.paper_widths[k] - 12.0 or contains(what, "\n"))
+        most = max(most, length(wrapped(font, what, table.paper_widths[k] - 12.0)))
+    top += row_high(font) + number(most - 1) * line_high(font)
+    if top > room
+      break
+    push(table.tops, top)
+    count += 1
+  return count
+
+# The lines of a cell on paper. The last one ends with "..." when the row is higher than a page.
+fn paper_lines(font: Shapes, table: Table, what: text, column: int) -> [text]
+  let out = wrapped(font, what, table.widths[column] - 12.0)
+  let most = max(int((table.high - row_high(font)) / line_high(font)) + 1, 1)
+  if length(out) > most
+    while length(out) > most
+      pop(out)
+    out[most - 1] += "..."
+  return out
+
+# The part of a long text of `rich` from the height `from` on that still fits, and gives back where the next page goes on, or
+# -1.0 at the end. No line is cut, and no heading stays alone at the end of a page.
+fn do_rich_from(ui: Ui, what: text, from: number) -> number
+  if not ui.riches
+    ui.riches = Riches()
+  if length(ui.levels) == 0
+    stop("noice.rich_from needs noice.fill_page or noice.start_layout before it")
+  let kept = kept_rich(ui, what, ui.levels[length(ui.levels) - 1].w)
+  let begin = max(from, 0.0)
+  let cut = begin + max(do_room_left(ui), 1.0)
+  if cut >= kept.high
+    cut = kept.high
+  else
+    let limit = cut
+    let font = font_of(ui)
+    let again = true
+    while again
+      again = false
+      let last = -1
+      for i in 0..length(kept.words)
+        let top = kept.spots[i * 4 + 1]
+        if top < cut - 0.01 and top + line_step(font, kept.spots[i * 4 + 3]) > cut + 0.01
+          cut = top
+          again = true
+        else if top < cut - 0.01 and (last < 0 or top >= kept.spots[last * 4 + 1])
+          last = i
+      # A program stays in one piece if that leaves no large hole.
+      for i, kind in kept.pane_kinds
+        let top = kept.panes[i * 4 + 1]
+        if (kind == pane_code and top - begin > (limit - begin) * 0.6 or kind == pane_picture) and top > begin + 0.01 and top < cut - 0.01 and top + kept.panes[i * 4 + 3] > cut + 0.01
+          cut = top
+          again = true
+      # A heading goes along with what is below it.
+      for i in kept.picture_panes
+        if last >= 0 and kept.panes[i * 4 + 1] < cut - 0.01 and kept.panes[i * 4 + 1] > kept.spots[last * 4 + 1]
+          last = -1
+      if not again and last >= 0 and kept.spots[last * 4 + 3] > 1.0
+        cut = kept.spots[last * 4 + 1]
+        again = true
+    if cut <= begin + 0.01
+      # A line higher than what is left, which would never fit.
+      cut = max(limit, begin + line_step(font, 1.0))
+  let high = max(cut - begin, 1.0)
+  let at = find_place(ui, 0.0, high, ui.gap)
+  # Slanted letters reach a little over the side.
+  start_clip(ui, at[0] - 8.0, at[1], at[2] + 16.0, high)
+  show_rich(ui, kept, at[0], at[1] - begin)
+  end_clip(ui)
+  if cut >= kept.high - 0.01
+    return -1.0
+  return cut
+
+# A place that opens an address, which only web pages and mails can be.
+fn mark_link(ui: Ui, address: text, left: number, top: number, w: number, h: number)
+  let place = [left, top, left + w, top + h]
+  let cut = length(ui.clip) - 4
+  if cut >= 0
+    place = [max(left, ui.clip[cut]), max(top, ui.clip[cut + 1]), min(left + w, ui.clip[cut + 2]), min(top + h, ui.clip[cut + 3])]
+  let marks = ui.marks
+  if marks and is_address(address) and place[2] > place[0] and place[3] > place[1]
+    push(marks.links, copy(address))
+    add_four(marks.link_places, place[0], place[1], place[2], place[3])
+
+# Notes something that was drawn, where it is in the order of all.
+fn add_mark(ui: Ui, take mark: Mark)
+  if length(ui.clip) > 0
+    mark.clip = slice(ui.clip, length(ui.clip) - 4, length(ui.clip))
+  if ui.mirror > 0.0
+    for i in 0..length(mark.points) // 2
+      mark.points[i * 2] = ui.mirror - mark.points[i * 2]
+    if length(mark.clip) == 4
+      mark.clip = [ui.mirror - mark.clip[2], mark.clip[1], ui.mirror - mark.clip[0], mark.clip[3]]
+  for k in 0..length(ui.boards)
+    let board = ui.boards[length(ui.boards) - 1 - k]
+    for i in 0..length(mark.points)
+      mark.points[i] = mark.points[i] * board[0] + board[1 + i % 2]
+    for i in 0..length(mark.clip)
+      mark.clip[i] = mark.clip[i] * board[0] + board[1 + i % 2]
+    mark.size *= board[0]
+  if ui.marks
+    push(ui.colors, marked_from + length(ui.marks.items))
+    push(ui.marks.items, mark)
+    for i in 0..4
+      push(ui.boxes, 0.0)
+
+fn mark_shape(ui: Ui, kind: int, points: [number], closed: bool, thick: number, color: int)
+  if length(points) >= 4
+    add_mark(ui, Mark(kind=kind, points=copy(points), closed=closed, size=thick, color=color))
+
+fn mark_blend(ui: Ui, left: number, top: number, w: number, h: number, above: int, below: int)
+  add_mark(ui, Mark(kind=blend_mark, points=[left, top, left + w, top + h], color=above, back=below))
+
+# A part of a picture, as `picture_part` has it: the corners at the top left, the top right and the bottom left of the whole
+# picture, and those of the part.
+fn mark_picture(ui: Ui, which: int, area: [number], left: number, top: number, w: number, h: number, turn: number, color: int)
+  let c = cos(turn * one_degree)
+  let s = sin(turn * one_degree)
+  let x = left + w / 2.0
+  let y = top + h / 2.0
+  let wide = area[2] - area[0]
+  let high = area[3] - area[1]
+  if wide == 0.0 or high == 0.0
+    return
+  let points: [number] = []
+  for corner in [0, 1, 2, 4, 5, 7, 6]
+    let across = number(corner % 2)
+    let down = number(corner // 2 % 2)
+    if corner < 4
+      across = (across - area[0]) / wide
+      down = (down - area[1]) / high
+    let a = (across - 0.5) * w
+    let b = (down - 0.5) * h
+    push(points, x + a * c - b * s)
+    push(points, y + a * s + b * c)
+  add_mark(ui, Mark(kind=picture_mark, picture=which, points=points, color=color))
+
+# A line of text, in place of the letters that `write_font` would draw. `y` is where they stand.
+fn mark_text(ui: Ui, font: Font, what: text, left: number, y: number, size: number, color: int)
+  let mark = Mark(kind=written_mark, color=color, size=size)
+  if is_laid(font, what)
+    let row = laid(font, what)
+    # From left to right, as they are seen, because programs that read a PDF turn them around by themselves.
+    let i = 0
+    while i < length(row.signs)
+      let end = i + 1
+      while end < length(row.signs) and font.signs[row.signs[i]].back and font.signs[row.signs[end]].back and row.lefts[end] < row.lefts[end - 1]
+        end += 1
+      for k in i..end
+        let n = end - 1 - (k - i)
+        add_sign(ui, mark, font, row.signs[n], left + row.lefts[n] * size, y, "")
+        if font.signs[row.signs[n]].mixed
+          mark.says = copy(what)
+      i = end
+  else
+    let x = left
+    let before = -1
+    let i = 0
+    while i < length(what)
+      let c = sign_in(font, what, i)
+      let next = i + bytes_at(what, i)
+      x += closer(font, before, c) * size
+      before = c
+      let which = sign_of(font, c + pick_int(font.slants, slanted_from, 0))
+      if c >= 32
+        add_sign(ui, mark, font, which, x, y, slice(what, i, next))
+      x += font.signs[which].wide * size
+      i = next
+  close_fonts(font)
+  if length(mark.letters) > 0 and not makes_strong(ui, mark)
+    add_mark(ui, mark)
+  if length(font.lacks) > 0
+    give_lacking(ui, font)
+    ui.unsettled = true
+
+# Thick letters are the same ones again, a little further to the right. On paper that is one text with thicker lines, so that
+# nobody finds it twice.
+fn makes_strong(ui: Ui, mark: Mark) -> bool
+  let marks = ui.marks
+  if marks
+    if length(marks.items) == 0
+      return false
+    let last = marks.items[length(marks.items) - 1]
+    if last.kind != written_mark or last.strong > 0.0 or last.color != mark.color or last.size != mark.size or last.slants != mark.slants or last.letters != mark.letters
+      return false
+    let off = mark.points[0] - last.points[0]
+    if off <= 0.0 or off > mark.size * 0.1 or mark.points[1] != last.points[1]
+      return false
+    for i in 0..length(mark.letters) // 2
+      # Small drawings have no lines.
+      if not marks.faces[mark.letters[i * 2]].plain
+        return false
+    last.strong = off
+    return true
+  return false
+
+fn add_sign(ui: Ui, mark: Mark, font: Font, which: int, x: number, y: number, says: text)
+  let sign = font.signs[which]
+  if sign.icon == 0 and sign.from >= 0
+    add_shapes(ui, mark, font, font.others[sign.from], which, x, y, says)
+  else
+    add_shapes(ui, mark, font, font, which, x, y, says)
+
+# `from` is the font that has the outlines.
+fn add_shapes(ui: Ui, mark: Mark, font: Font, from: Font, which: int, x: number, y: number, says: text)
+  let marks = ui.marks
+  if not marks
+    return
+  let sign = font.signs[which]
+  mark.slants = sign.slants
+  let plain = sign.icon == 0 and from.outlines > 0 and from.places > 0 and not from.steps
+  let scale = mark.size / number(from.em)
+  let pen = 0
+  let whole = says
+  if whole == ""
+    whole = join(sign.says, "")
+  for n, shape in sign.outlines
+    if plain and length(layers_of(from, shape)) > 0
+      plain = false
+    let room: [int] = []
+    let picture = picture_in(from, shape, room)
+    if picture != ""
+      # An emoji that is a picture.
+      let at = find(marks.emoji, picture)
+      if at < 0
+        at = length(marks.emoji)
+        push(marks.emoji, picture)
+      let each = mark.size / number(room[4])
+      let left = x + number(pen) * scale + number(room[0]) * each
+      let top = y - number(room[1]) * each
+      let right = left + number(room[2]) * each
+      let bottom = top + number(room[3]) * each
+      add_mark(ui, Mark(kind=picture_mark, picture=-1 - at, points=[left, top, right, top, left, bottom, left, top, right, top, right, bottom, left, bottom], color=mark.color, says=copy(whole)))
+      return
+    pen += width_in(from, shape) + sign.moves[n * 3 + 2]
+  if not plain
+    let id = number_of_font(font)
+    let name = f"{id} {which}"
+    if not contains(marks.drawn_ones, name)
+      marks.drawn_ones[name] = add_drawing(marks, drawing_of_sign(font, from, sign), sign.wide * 1000.0, whole)
+    push(mark.letters, marks.drawn_ones[name] // 256)
+    push(mark.letters, marks.drawn_ones[name] % 256)
+    push(mark.points, x)
+    push(mark.points, y)
+    return
+  let id = number_of_font(from)
+  if not contains(marks.faces_of, id)
+    push(marks.faces, Face(em=from.em, head=slice(from.data, from.heads[0], from.heads[0] + 54), across=slice(from.data, from.heads[1], from.heads[1] + 36), most=slice(from.data, from.heads[2], from.heads[2] + 32)))
+    marks.faces_of[id] = length(marks.faces) - 1
+    plain_letter(marks.faces[length(marks.faces) - 1], from, 0, 0)
+  let at = marks.faces_of[id]
+  let face = marks.faces[at]
+  pen = 0
+  let count = length(sign.outlines)
+  for k in 0..count
+    let n = k
+    if sign.back
+      n = count - 1 - k
+    let shape = sign.outlines[n]
+    let place = plain_letter(face, from, shape, 0)
+    if face.says[place] == ""
+      if says == "" and n < length(sign.says)
+        face.says[place] = copy(sign.says[n])
+      else if n == 0
+        face.says[place] = copy(whole)
+    push(mark.letters, at)
+    push(mark.letters, place)
+    push(mark.points, x + number(pen + sign.moves[n * 3]) * scale)
+    push(mark.points, y - number(sign.moves[n * 3 + 1]) * scale)
+    pen += width_in(from, shape) + sign.moves[n * 3 + 2]
+
+fn number_of_font(font: Font) -> int
+  if font.id == 0
+    font.id = clock() * 1000 + length(font.signs) % 1000 + 1
+  return font.id
+
+# Puts an outline into a face, and gives back its place there. The small programs for coarse screens are left out.
+fn plain_letter(face: Face, font: Font, which: int, deep: int) -> int
+  if contains(face.known, which)
+    return face.known[which]
+  let out = length(face.shapes)
+  face.known[which] = out
+  push(face.shapes, "")
+  push(face.says, "")
+  push(face.wides, number(width_in(font, which)) * 1000.0 / number(font.em))
+  let side = font.widths + which * 4 + 2
+  if which >= font.width_count
+    side = font.widths + font.width_count * 4 + (which - font.width_count) * 2
+  push(face.sides, signed_at(font.data, side))
+  let place = outline_at(font, which)
+  if place[1] <= place[0] or which >= font.glyphs
+    return out
+  let data = ""
+  if font.file != ""
+    data = bytes_of_font(font, place[0], place[1] - place[0])
+  else
+    data = slice(font.data, min(place[0], length(font.data)), min(place[1], length(font.data)))
+  let count = signed_at(data, 0)
+  if count >= 0
+    let ends = 10 + count * 2
+    let steps = ends + 2 + short_at(data, ends)
+    if steps <= length(data)
+      face.shapes[out] = slice(data, 0, ends) + from_bytes([0, 0]) + slice(data, steps, length(data))
+    return out
+  # Made of others, which have new places too.
+  let new = slice(data, 0, min(10, length(data)))
+  let i = 10
+  for part in 0..32
+    let kind = short_at(data, i)
+    let long = 6
+    if bit_and(kind, 1) != 0
+      long = 8
+    if bit_and(kind, 8) != 0
+      long += 2
+    else if bit_and(kind, 64) != 0
+      long += 4
+    else if bit_and(kind, 128) != 0
+      long += 8
+    if i + long > length(data) or deep > 4
+      return out
+    let next = plain_letter(face, font, short_at(data, i + 2), deep + 1)
+    let more = bit_and(kind, 32) != 0 and part < 31
+    let now = kind - bit_and(kind, 256) - bit_and(kind, 32) + pick_int(more, 32, 0)
+    new += two_bytes(now) + two_bytes(next) + slice(data, i + 4, i + long)
+    i += long
+    if not more
+      break
+  face.shapes[out] = new
+  return out
+
+fn two_bytes(n: int) -> text
+  return from_bytes([bit_and(shift_right(n, 8), 255), bit_and(n, 255)])
+
+fn four_bytes(n: int) -> text
+  return two_bytes(shift_right(n, 16)) + two_bytes(n)
+
+# A small drawing as a letter: 256 times its face and its place there.
+fn add_drawing(marks: Marks, shape: text, wide: number, says: text) -> int
+  let at = marks.last_drawn
+  if at < 0 or length(marks.faces[at].shapes) >= 255
+    push(marks.faces, Face(plain=false))
+    at = length(marks.faces) - 1
+    marks.last_drawn = at
+  let face = marks.faces[at]
+  push(face.shapes, shape)
+  push(face.wides, wide)
+  push(face.says, copy(says))
+  return at * 256 + length(face.shapes) - 1
+
+# The steps that draw a sign which is a thousand large, with y going up.
+fn drawing_of_sign(font: Font, from: Font, sign: Sign) -> text
+  let head = short_number_of(sign.wide * 1000.0) + " 0 "
+  let out: [text] = []
+  if sign.icon > 0
+    if not contains(font.icons, sign.icon)
+      return head + "d0"
+    let drawing = font.icons[sign.icon]
+    let high = icon_high * 1000.0
+    let times = high / drawing.h
+    let across = sign.wide * 1000.0 / drawing.w
+    let top = icon_middle * 1000.0 + high / 2.0
+    for part in drawing.parts
+      let lines = copy(part.lines)
+      for i in 0..length(lines) // 2
+        lines[i * 2] *= across
+        lines[i * 2 + 1] = top - lines[i * 2 + 1] * times
+      let color = part.color
+      if drawing.plain or color < 0
+        color = -1
+      push(out, colored_path(lines, color, part.even))
+    return head + "d0 " + join(out, " ")
+  let scale = 1000.0 / number(from.em)
+  let pen = 0
+  for n, which in sign.outlines
+    let m = [scale, 0.0, 0.0, scale, number(pen + sign.moves[n * 3]) * scale, number(sign.moves[n * 3 + 1]) * scale]
+    let layers = layers_of(from, which)
+    for i in 0..length(layers) // 2
+      let part: [number] = []
+      add_outline(from, layers[i * 2], m, part, 0)
+      let color = color_in(from, layers[i * 2 + 1])
+      push(out, colored_path(part, bit_and(color, 16777215), false))
+    if length(layers) == 0
+      let part: [number] = []
+      add_outline(from, which, m, part, 0)
+      push(out, colored_path(part, -1, false))
+    pen += width_in(from, which) + sign.moves[n * 3 + 2]
+  return head + "d0 " + join(out, " ")
+
+# A color of -1 is the one of the text.
+fn colored_path(lines: [number], color: int, even: bool) -> text
+  let out: [text] = []
+  if color >= 0
+    push(out, "q " + color_step(color) + " rg")
+  let x = far_out
+  let y = far_out
+  for i in 0..length(lines) // 4
+    if lines[i * 4] != x or lines[i * 4 + 1] != y
+      push(out, point_text(lines[i * 4], lines[i * 4 + 1]) + " m")
+    x = lines[i * 4 + 2]
+    y = lines[i * 4 + 3]
+    push(out, point_text(x, y) + " l")
+  if length(lines) > 0
+    push(out, either(even, "f*", "f"))
+  if color >= 0
+    push(out, "Q")
+  return join(out, " ")
+
+# The pixel letters: boxes, of which 100 parts are one dot.
+fn mark_pixels(ui: Ui, font: Shapes, what: text, left: number, top: number, size: number, color: int)
+  let marks = ui.marks
+  if not marks
+    return
+  let mark = Mark(kind=written_mark, color=color, size=size * 10.0)
+  let x = left
+  let i = 0
+  while i < length(what)
+    let next = i + bytes_at(what, i)
+    let which = known(font, letter_at(what, i))
+    let name = f"p{font.made} {which}"
+    if not contains(marks.drawn_ones, name)
+      let out = f"{font.widths[which] * 100} 0 d0"
+      let k = font.starts[which]
+      if k >= 0
+        while font.source[k] != 10
+          # The letters stand 13 below the top.
+          let bottom = 13 - (font.source[k + 1] - 35) - (font.source[k + 3] - 35)
+          out += f" {(font.source[k] - 35) * 100} {bottom * 100} {(font.source[k + 2] - 35) * 100} {(font.source[k + 3] - 35) * 100} re"
+          k += 4
+        out += " f"
+      marks.drawn_ones[name] = add_drawing(marks, out, number(font.widths[which]) * 100.0, slice(what, i, next))
+    push(mark.letters, marks.drawn_ones[name] // 256)
+    push(mark.letters, marks.drawn_ones[name] % 256)
+    push(mark.points, x)
+    push(mark.points, top + 13.0 * size)
+    x += number(font.widths[which]) * size
+    i = next
+  if length(mark.letters) > 0
+    add_mark(ui, mark)
+
+# A number with up to 3 digits after the point, and nothing that isn't needed.
+fn short_number_of(x: number) -> text
+  if not abs(x) < 1000000.0
+    return "0"
+  let all = int(floor(abs(x) * 1000.0 + 0.5))
+  let out = text(all // 1000)
+  let rest = all % 1000
+  if rest > 0
+    let digits = slice(text(1000 + rest), 1, 4)
+    while ends_with(digits, "0")
+      digits = slice(digits, 0, length(digits) - 1)
+    out += "." + digits
+  if x < 0.0 and all > 0
+    out = "-" + out
+  return out
+
+fn point_text(x: number, y: number) -> text
+  return short_number_of(x) + " " + short_number_of(y)
+
+fn color_step(color: int) -> text
+  return short_number_of(shade(color, 65536)) + " " + short_number_of(shade(color, 256)) + " " + short_number_of(shade(color, 1))
+
+fn either(yes: bool, a: text, b: text) -> text
+  if yes
+    return a
+  return b
+
+# While the steps of a page are written: the colors that are set, and how much of them can be seen.
+record Steps out:[text] fills=-1 lines=-1 solid=255
+
+fn use_color(paper: Paper, s: Steps, color: int, line: bool)
+  let solid = 255 - color // 16777216 % 256
+  if solid != s.solid
+    paper.solids[solid] = true
+    push(s.out, f"/G{solid} gs")
+    s.solid = solid
+  let plain = color % 16777216
+  if line and s.lines != plain
+    s.lines = plain
+    push(s.out, color_step(color) + " RG")
+  else if not line and s.fills != plain
+    s.fills = plain
+    push(s.out, color_step(color) + " rg")
+
+# Writes down all that is in the Ui of a page, from the lowest to the highest.
+fn add_paper_page(paper: Paper, ui: Ui)
+  paper.wished = copy(ui.wished)
+  let s = Steps()
+  let part = 72.0 / paper_dots
+  # From here on, places are those of the window: dots, with y going down.
+  push(s.out, f"{short_number_of(part)} 0 0 -{short_number_of(part)} 0 {short_number_of(number(paper.h) * part)} cm")
+  # Sharp corners reach as far as in a window.
+  push(s.out, "3 M")
+  for i, color in ui.colors
+    let left = ui.boxes[i * 4]
+    let top = ui.boxes[i * 4 + 1]
+    let w = ui.boxes[i * 4 + 2]
+    let h = ui.boxes[i * 4 + 3]
+    if color >= marked_from
+      if ui.marks
+        write_mark(paper, ui.marks, s, ui.marks.items[color - marked_from])
+    else if color >= pictured
+      place_picture(paper, s, ui.pictures[color - pictured], [left, top, left + w, top, left, top + h])
+    else if color == drawn
+      # Triangles that came in another way.
+      for k in 0..int(top) // 3
+        let at = int(left) * 8 + k * 24
+        let c = ui.corners
+        use_color(paper, s, rgb(int(c[at + 2] * 255.0), int(c[at + 3] * 255.0), int(c[at + 4] * 255.0)), false)
+        push(s.out, point_text(c[at], c[at + 1]) + " m " + point_text(c[at + 8], c[at + 9]) + " l " + point_text(c[at + 16], c[at + 17]) + " l f")
+    else if color < drawn and w > 0.0 and h > 0.0 and alpha_of(color) > 0.0
+      use_color(paper, s, color, false)
+      push(s.out, point_text(left, top) + " " + point_text(w, h) + " re f")
+  push(paper.pages, join(s.out, "\n"))
+  let links: [text] = []
+  let marks = ui.marks
+  if marks
+    for i, address in marks.links
+      let p = slice(marks.link_places, i * 4, i * 4 + 4)
+      push(links, f"<</Type /Annot /Subtype /Link /Border [0 0 0] /Rect [{point_text(p[0] * part, (number(paper.h) - p[3]) * part)} {point_text(p[2] * part, (number(paper.h) - p[1]) * part)}] /A <</S /URI /URI <{plain_hex(web_letters(address))}>>>>>")
+  push(paper.links, join(links, " "))
+
+fn place_picture(paper: Paper, s: Steps, number: int, p: [number])
+  let which = number
+  if which <= wished_from
+    # Its number is only for this page.
+    let file = paper.wished[wished_from - which].file
+    let known = find(paper.files, file)
+    if known < 0
+      known = length(paper.files)
+      push(paper.files, file)
+    which = wished_from - known
+  let at = find(paper.pictures, which)
+  if at < 0
+    at = length(paper.pictures)
+    push(paper.pictures, which)
+    push(paper.sizes, 0.0)
+  # The larger one says how many dots it needs.
+  paper.sizes[at] = max(paper.sizes[at], max(sqrt((p[2] - p[0]) * (p[2] - p[0]) + (p[3] - p[1]) * (p[3] - p[1])), sqrt((p[4] - p[0]) * (p[4] - p[0]) + (p[5] - p[1]) * (p[5] - p[1]))))
+  push(s.out, f"q {point_text(p[2] - p[0], p[3] - p[1])} {point_text(p[0] - p[4], p[1] - p[5])} {point_text(p[4], p[5])} cm /P{at} Do Q")
+
+fn write_mark(paper: Paper, marks: Marks, s: Steps, mark: Mark)
+  if alpha_of(mark.color) <= 0.0 and mark.kind != blend_mark
+    return
+  let p = mark.points
+  let cuts = length(mark.clip) == 4 and sticks_out(mark)
+  if cuts
+    let c = mark.clip
+    if c[2] <= c[0] or c[3] <= c[1]
+      return
+    # What is set inside is forgotten at the end.
+    push(s.out, f"q {point_text(c[0], c[1])} {point_text(c[2] - c[0], c[3] - c[1])} re W n")
+  let fills = s.fills
+  let lines = s.lines
+  let solid = s.solid
+  if mark.kind == written_mark
+    use_color(paper, s, mark.color, false)
+    if mark.strong > 0.0
+      use_color(paper, s, mark.color, true)
+      push(s.out, f"q {short_number_of(mark.strong * 0.8)} w 2 Tr 1 0 0 1 {point_text(mark.strong / 2.0, 0.0)} cm")
+    write_marked(marks, s, mark)
+    if mark.strong > 0.0
+      push(s.out, "Q")
+  else if mark.kind == picture_mark
+    # Only how much of it can be seen, because a PDF can't give a picture another color.
+    use_color(paper, s, mark.color - mark.color % 16777216 + max(s.fills, 0), false)
+    push(s.out, "q " + corners_text(slice(p, 6, 14)) + " h W n")
+    if mark.says != ""
+      push(s.out, f"/Span <</ActualText <{wide_hex(mark.says)}>>> BDC")
+    place_picture(paper, s, mark.picture, p)
+    if mark.says != ""
+      push(s.out, "EMC")
+    push(s.out, "Q")
+  else if mark.kind == blend_mark
+    push(paper.blends, f"<</ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 {short_number_of(p[1])} 0 {short_number_of(p[3])}] /Function <</FunctionType 2 /Domain [0 1] /N 1 /C0 [{color_step(mark.color)}] /C1 [{color_step(mark.back)}]>>>>")
+    use_color(paper, s, mark.color - mark.color % 16777216 + max(s.fills, 0), false)
+    push(s.out, f"q {point_text(p[0], p[1])} {point_text(p[2] - p[0], p[3] - p[1])} re W n /B{length(paper.blends) - 1} sh Q")
+  else if mark.kind == filled_mark
+    use_color(paper, s, mark.color, false)
+    push(s.out, corners_text(p) + " f")
+  else
+    use_color(paper, s, mark.color, true)
+    push(s.out, short_number_of(mark.size) + " w " + corners_text(p) + either(mark.closed, " s", " S"))
+  if cuts
+    push(s.out, "Q")
+    s.fills = fills
+    s.lines = lines
+    s.solid = solid
+
+# Whether a mark reaches over its clip, as far as that is quick to see.
+fn sticks_out(mark: Mark) -> bool
+  if mark.kind == blend_mark or mark.kind == filled_mark or mark.kind == picture_mark or mark.kind == line_mark
+    let more = 0.0
+    if mark.kind == line_mark
+      more = mark.size * 1.5
+    for i, each in mark.points
+      if each - more < mark.clip[i % 2] or each + more > mark.clip[2 + i % 2]
+        return true
+    return false
+  let last = length(mark.points) - 2
+  return mark.points[0] < mark.clip[0] or mark.points[last] + mark.size * 1.5 > mark.clip[2] or mark.points[1] - mark.size * 1.1 < mark.clip[1] or mark.points[1] + mark.size * 0.35 > mark.clip[3]
+
+fn corners_text(p: [number]) -> text
+  let out: [text] = []
+  for i in 0..length(p) // 2
+    push(out, point_text(p[i * 2], p[i * 2 + 1]) + either(i == 0, " m", " l"))
+  return join(out, " ")
+
+fn write_marked(marks: Marks, s: Steps, mark: Mark)
+  if mark.says != ""
+    push(s.out, f"/Span <</ActualText <{wide_hex(mark.says)}>>> BDC")
+  push(s.out, "BT")
+  let i = 0
+  let count = length(mark.letters) // 2
+  while i < count
+    let which = mark.letters[i * 2]
+    let face = marks.faces[which]
+    let y = mark.points[i * 2 + 1]
+    let x = mark.points[i * 2]
+    push(s.out, f"/F{which} {short_number_of(mark.size)} Tf 1 0 {either(mark.slants, "0.2", "0")} -1 {point_text(x, y)} Tm")
+    # Letters on one line go together. Between them is how much closer they are than the font says, in thousandths.
+    let row = "[<"
+    while i < count and mark.letters[i * 2] == which and mark.points[i * 2 + 1] == y
+      let place = mark.letters[i * 2 + 1]
+      let off = x - mark.points[i * 2]
+      if abs(off) > mark.size * 0.002
+        let much = off * 1000.0 / mark.size
+        row += f">{short_number_of(floor(much + 0.5))}<"
+        x -= floor(much + 0.5) * mark.size / 1000.0
+      row += hex_digits(place, pick_int(face.plain, 4, 2))
+      x += face.wides[place] * mark.size / 1000.0
+      i += 1
+    push(s.out, row + ">] TJ")
+  push(s.out, "ET")
+  if mark.says != ""
+    push(s.out, "EMC")
+
+fn hex_digits(n: int, digits: int) -> text
+  let out = ""
+  for i in 0..digits
+    let digit = bit_and(shift_right(n, (digits - 1 - i) * 4), 15)
+    out += from_bytes([digit + pick_int(digit < 10, 48, 55)])
+  return out
+
+# An address with only the letters that a PDF takes there. The others become such as %C3%AA.
+fn web_letters(address: text) -> text
+  let out = ""
+  for i in 0..length(address)
+    if address[i] <= 32 or address[i] >= 127
+      out += "%" + hex_digits(address[i], 2)
+    else
+      out += slice(address, i, i + 1)
+  return out
+
+fn plain_hex(what: text) -> text
+  let out: [text] = []
+  for i in 0..length(what)
+    push(out, hex_digits(byte_at(what, i), 2))
+  return join(out, "")
+
+# A text as a PDF wants it: two bytes for each letter, the highest first.
+fn wide_hex(what: text) -> text
+  let out = ["FEFF"]
+  for code in codes_of(what)
+    push(out, wide_code(code))
+  return join(out, "")
+
+fn wide_code(code: int) -> text
+  if code < 65536
+    return hex_digits(code, 4)
+  return hex_digits(55296 + (code - 65536) // 1024, 4) + hex_digits(56320 + (code - 65536) % 1024, 4)
+
+# The things in the file. Each has a number, from 1 on.
+record PdfBook things:[text]
+
+fn add_thing(book: PdfBook, what: text) -> int
+  push(book.things, what)
+  return length(book.things)
+
+fn add_stream(book: PdfBook, says: text, what: text) -> int
+  let small = packed(what)
+  return add_thing(book, f"<<{says} /Filter /FlateDecode /Length {length(small)}>>\nstream\n{small}\nendstream")
+
+fn do_save_pdf(window: Window, paper: Paper, file: text) or mistake
+  if paper.began
+    fail "can't save " + file + ": the last page isn't done. Call noice.fill_page until it is false"
+  if length(paper.pages) == 0
+    fail "can't save " + file + ": there is no page yet. Fill one with noice.fill_page"
+  let book = PdfBook()
+  # Their places are fixed: the catalog, the list of pages, and what the pages use.
+  for i in 0..3
+    add_thing(book, "")
+  let kids: [text] = []
+  for i, steps in paper.pages
+    let links = ""
+    if paper.links[i] != ""
+      links = " /Annots [" + paper.links[i] + "]"
+    let at = add_stream(book, "", steps)
+    push(kids, f"{add_thing(book, f"<</Type /Page /Parent 2 0 R /MediaBox [0 0 {short_number_of(number(paper.w) * 72.0 / paper_dots)} {short_number_of(number(paper.h) * 72.0 / paper_dots)}] /Resources 3 0 R /Contents {at} 0 R{links}>>")} 0 R")
+  book.things[0] = "<</Type /Catalog /Pages 2 0 R>>"
+  book.things[1] = f"<</Type /Pages /Count {length(kids)} /Kids [{join(kids, " ")}]>>"
+  let fonts: [text] = []
+  if paper.marks
+    for i, face in paper.marks.faces
+      if face.plain
+        push(fonts, f"/F{i} {add_plain_face(book, face, i)} 0 R")
+      else
+        push(fonts, f"/F{i} {add_drawn_face(book, face)} 0 R")
+  let pictures: [text] = []
+  for i, which in paper.pictures
+    let thing = 0
+    let needed = int(paper.sizes[i] * 300.0 / paper_dots) + 1
+    if which <= wished_from
+      thing = add_paper_file(window, book, paper.files[wished_from - which], needed)
+    else if which < 0
+      if paper.marks
+        let emoji = image_in(paper.marks.emoji[-1 - which], 16777216, 0, 0) else Image()
+        thing = add_image(book, emoji, 0)
+    else
+      thing = add_paper_picture(window, book, which, needed)
+    if thing == 0
+      # One that nobody can read any more stays empty.
+      thing = add_thing(book, "<</Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0>>\nstream\n\nendstream")
+    push(pictures, f"/P{i} {thing} 0 R")
+  let solids: [text] = []
+  for solid in 0..256
+    if contains(paper.solids, solid)
+      let much = short_number_of(number(solid) / 255.0)
+      push(solids, f"/G{solid} <</ca {much} /CA {much}>>")
+  let blends: [text] = []
+  for i, each in paper.blends
+    push(blends, f"/B{i} {each}")
+  book.things[2] = f"<</Font <<{join(fonts, " ")}>> /XObject <<{join(pictures, " ")}>> /ExtGState <<{join(solids, " ")}>> /Shading <<{join(blends, " ")}>>>>"
+  let about = add_thing(book, f"<</Title <{wide_hex(paper.title)}> /Producer (Noice)>>")
+  let out = ["%PDF-1.7\n%" + from_bytes([226, 227, 207, 211]) + "\n"]
+  let at = length(out[0])
+  let table = [f"xref\n0 {length(book.things) + 1}\n0000000000 65535 f \n"]
+  for i, thing in book.things
+    push(table, slice(text(10000000000 + at), 1, 11) + " 00000 n \n")
+    let whole = f"{i + 1} 0 obj\n{thing}\nendobj\n"
+    at += length(whole)
+    push(out, whole)
+  push(out, join(table, "") + f"trailer\n<</Size {length(book.things) + 1} /Root 1 0 R /Info {about} 0 R>>\nstartxref\n{at}\n%%EOF\n")
+  try save_whole(file, join(out, ""))
+
+# What each letter of a font means, for searching and copying.
+fn add_meanings(book: PdfBook, face: Face) -> int
+  let digits = pick_int(face.plain, 4, 2)
+  let rows: [text] = []
+  for i, says in face.says
+    if says != ""
+      let codes = ""
+      for code in codes_of(says)
+        codes += wide_code(code)
+      push(rows, f"<{hex_digits(i, digits)}> <{codes}>")
+  let out = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CMapName /Noice def /CMapType 2 def\n1 begincodespacerange <" + hex_digits(0, digits) + "> <" + hex_digits(pick_int(face.plain, 65535, 255), digits) + "> endcodespacerange\n"
+  let i = 0
+  while i < length(rows)
+    # No more than 100 at once.
+    let end = min(i + 100, length(rows))
+    out += f"{end - i} beginbfchar\n{join(slice(rows, i, end), "\n")}\nendbfchar\n"
+    i = end
+  return add_stream(book, "", out + "endcmap CMapName currentdict /CMap defineresource pop end end")
+
+fn add_plain_face(book: PdfBook, face: Face, which: int) -> int
+  let data = font_file(face)
+  let each = 1000.0 / number(face.em)
+  let name = "NOICE" + from_bytes([65 + which % 26]) + f"+Letters{which}"
+  let file = add_stream(book, f"/Length1 {length(data)}", data)
+  let up = number(signed_at(face.across, 4)) * each
+  let down = number(signed_at(face.across, 6)) * each
+  let area: [text] = []
+  for i in 0..4
+    push(area, short_number_of(number(signed_at(face.head, 36 + i * 2)) * each))
+  let about = add_thing(book, f"<</Type /FontDescriptor /FontName /{name} /Flags 4 /FontBBox [{join(area, " ")}] /ItalicAngle 0 /Ascent {short_number_of(up)} /Descent {short_number_of(down)} /CapHeight {short_number_of(up)} /StemV 80 /FontFile2 {file} 0 R>>")
+  let wides: [text] = []
+  for wide in face.wides
+    push(wides, short_number_of(wide))
+  let letters = add_thing(book, f"<</Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor {about} 0 R /DW 1000 /W [0 [{join(wides, " ")}]] /CIDToGIDMap /Identity>>")
+  return add_thing(book, f"<</Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H /DescendantFonts [{letters} 0 R] /ToUnicode {add_meanings(book, face)} 0 R>>")
+
+fn add_drawn_face(book: PdfBook, face: Face) -> int
+  let names: [text] = []
+  let steps: [text] = []
+  let wides: [text] = []
+  for i, shape in face.shapes
+    push(names, f"/L{i}")
+    push(steps, f"/L{i} {add_stream(book, "", shape)} 0 R")
+    push(wides, short_number_of(face.wides[i]))
+  return add_thing(book, f"<</Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs <<{join(steps, " ")}>> /Encoding <</Type /Encoding /Differences [0 {join(names, " ")}]>> /FirstChar 0 /LastChar {length(face.shapes) - 1} /Widths [{join(wides, " ")}] /Resources <<>> /ToUnicode {add_meanings(book, face)} 0 R>>")
+
+# A .ttf file with only the letters of a face.
+fn font_file(face: Face) -> text
+  let count = length(face.shapes)
+  let shapes: [text] = []
+  let places: [text] = []
+  let wides: [text] = []
+  let at = 0
+  for i, shape in face.shapes
+    push(places, four_bytes(at))
+    push(wides, two_bytes(int(face.wides[i] * number(face.em) / 1000.0 + 0.5)) + two_bytes(face.sides[i]))
+    let whole = even_out(shape)
+    push(shapes, whole)
+    at += length(whole)
+  push(places, four_bytes(at))
+  let head = slice(face.head, 0, 8) + four_bytes(0) + slice(face.head, 12, 50) + two_bytes(1) + two_bytes(0)
+  let names = ["glyf", "head", "hhea", "hmtx", "loca", "maxp"]
+  let parts = [join(shapes, ""), head, slice(face.across, 0, 34) + two_bytes(count), join(wides, ""), join(places, ""), slice(face.most, 0, 4) + two_bytes(count) + slice(face.most, 6, length(face.most))]
+  let out = [four_bytes(65536) + two_bytes(6) + two_bytes(64) + two_bytes(2) + two_bytes(32)]
+  let from = 12 + 6 * 16
+  for i, part in parts
+    let whole = even_out(part)
+    let sum = 0
+    for k in 0..length(whole) // 4
+      sum += long_at(whole, k * 4)
+    push(out, names[i] + four_bytes(bit_and(sum, 4294967295)) + four_bytes(from) + four_bytes(length(part)))
+    from += length(whole)
+  for part in parts
+    push(out, even_out(part))
+  return join(out, "")
+
+# Up to a multiple of 4.
+fn even_out(what: text) -> text
+  let more = (4 - length(what) % 4) % 4
+  if more == 0
+    return what
+  return what + from_bytes(filled(more, 0))
+
+# A picture of the window, with about `needed` dots on its longer side, or 0. A .jpg goes in as it is, which loses nothing and
+# is small.
+fn add_paper_file(window: Window, book: PdfBook, file: text, needed: int) -> int
+  let data = read_file(file) else ""
+  if is_jpeg(data)
+    let out = add_jpeg(book, data)
+    if out > 0
+      return out
+  if is_svg(data)
+    let drawing = read_svg(data) else problem
+      return 0
+    let size = svg_size(drawing, needed, needed)
+    return add_image(book, image_of_file(window, file, size[0], size[1]), 0)
+  return add_image(book, image_of_file(window, file, needed, needed), needed)
+
+fn add_paper_picture(window: Window, book: PdfBook, which: int, needed: int) -> int
+  let source = Source()
+  if contains(window.sources, which)
+    source = copy(window.sources[which])
+  if source.file != ""
+    return add_paper_file(window, book, source.file, needed)
+  # One that the program made: a canvas or a painting. Only the graphics card has it.
+  let texture = real(window, which)
+  if window.direct
+    let there = read_direct_canvas(window, texture)
+    if is_painted(window) or direct_how(window, texture) == multiplied
+      take_alpha_out(there)
+    return add_image(book, there, needed)
+  return 0
+
+fn image_of_file(window: Window, file: text, w: int, h: int) -> Image
+  return open_image(file, window.most_dots, w, h) else Image()
+
+# A picture in the book, or 0. With `most`, a larger one gets smaller first.
+fn add_image(book: PdfBook, take image: Image, most: int) -> int
+  if image.w == 0
+    return 0
+  if most > 0 and max(image.w, image.h) > most * 3 // 2
+    let long = max(image.w, image.h)
+    let less_w = max(image.w * most // long, 1)
+    let less_h = max(image.h * most // long, 1)
+    image = image_sized(image, less_w, less_h)
+  let w = image.w
+  let h = image.h
+  let dots = image.dots
+  let solid = is_opaque(image)
+  let mask = ""
+  if not solid
+    let alphas = add_stream(book, picture_head(w, h, 1), rows_of_dots(dots, w, h, 3, 1))
+    mask = f" /SMask {alphas} 0 R"
+  return add_stream(book, picture_head(w, h, 3) + mask, rows_of_dots(dots, w, h, 0, 3))
+
+fn picture_head(w: int, h: int, colors: int) -> text
+  return f"/Type /XObject /Subtype /Image /Width {w} /Height {h} /BitsPerComponent 8 /ColorSpace {either(colors == 3, "/DeviceRGB", "/DeviceGray")} /DecodeParms <</Predictor 15 /Colors {colors} /Columns {w}>>"
+
+# The dots as a .png has them: each says how far it is from its neighbor, in the way that gives the smallest numbers in its row.
+fn rows_of_dots(dots: bytes, w: int, h: int, first: int, colors: int) -> text
+  let long = w * colors
+  let out = bytes(h * (long + 1))
+  let sums = [0, 0, 0]
+  for y in 0..h
+    let row = y * w * 4 + first
+    # From the left, from above, and from the middle of both.
+    for way in 0..3
+      sums[way] = 0
+    for k in 0..long
+      let at = row + k // colors * 4 + k % colors
+      let here = get_byte(dots, at)
+      let left = 0
+      let up = 0
+      if k >= colors
+        left = get_byte(dots, at - 4)
+      if y > 0
+        up = get_byte(dots, at - w * 4)
+      sums[0] += near_zero(here - left)
+      sums[1] += near_zero(here - up)
+      sums[2] += near_zero(here - (left + up) // 2)
+    let best = 0
+    for way in 1..3
+      if sums[way] < sums[best]
+        best = way
+    let to = y * (long + 1)
+    put_byte(out, to, best + 1)
+    for k in 0..long
+      let at = row + k // colors * 4 + k % colors
+      let left = 0
+      let up = 0
+      if k >= colors and best != 1
+        left = get_byte(dots, at - 4)
+      if y > 0 and best != 0
+        up = get_byte(dots, at - w * 4)
+      let there = left + up
+      if best == 2
+        there = there // 2
+      put_byte(out, to + 1 + k, bit_and(get_byte(dots, at) - there, 255))
+  return text_in_bytes(out, h * (long + 1))
+
+fn near_zero(n: int) -> int
+  let away = abs(n)
+  return min(away, 256 - away)
+
+# A .jpg as it is, or 0 when its colors are of a kind that not every reader knows.
+fn add_jpeg(book: PdfBook, data: text) -> int
+  let j = begin_jpeg(1000000000, 0, 0)
+  next_mark(j, data) else problem
+    return 0
+  let kinds = length(j.planes)
+  if kinds != 1 and kinds != 3 or j.adobe == 0
+    return 0
+  let color = either(kinds == 3, "/DeviceRGB", "/DeviceGray")
+  let out = add_thing(book, f"<</Type /XObject /Subtype /Image /Width {j.w} /Height {j.h} /BitsPerComponent 8 /ColorSpace {color} /Filter /DCTDecode /Length {length(data)}>>\nstream\n{data}\nendstream")
+  if j.way < 2 or j.way > 8
+    return out
+  # The camera was held in another way, so a small drawing turns it.
+  let turns = ["-1 0 0 1 1 0", "-1 0 0 -1 1 1", "1 0 0 -1 0 1", "0 -1 -1 0 1 1", "0 -1 1 0 0 1", "0 1 1 0 0 0", "0 1 -1 0 1 0"]
+  let steps = turns[j.way - 2] + " cm /P Do"
+  return add_thing(book, f"<</Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources <</XObject <</P {out} 0 R>>>> /Length {length(steps)}>>\nstream\n{steps}\nendstream")

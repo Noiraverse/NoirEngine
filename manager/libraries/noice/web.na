@@ -1,0 +1,153 @@
+# Asks websites, through the program curl that Windows and most Linux systems have. It runs beside the app, like any other
+# program from jobs.na.
+use noice
+use files
+use jobs
+use desktop
+
+# These lines for the head may go to another server, when a website sends the app there. Any other can hold a key.
+fn may_go_on(head: text) -> bool
+  let known = ["accept", "accept-encoding", "accept-language", "cache-control", "content-type", "user-agent"]
+  return contains(known, lower(trim(slice(head, 0, find(head, ":")))))
+
+# `body` goes along when it isn't empty. With `file`, the answer is saved there.
+fn do_ask_web(window: Window, way: text, address: text, heads: [text], body: text, file: text) -> int or mistake
+  let start = lower(slice(address, 0, min(8, length(address))))
+  if not starts_with(start, "http://") and not starts_with(start, "https://")
+    fail f"an address on the web begins with https:// or http://, and this one is {address}"
+  let kind = upper(way)
+  if not contains(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], kind)
+    fail f"there is no {way}. Write GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS"
+  let lines = ["silent", "show-error", "globoff", "max-redirs = 10", "connect-timeout = 20"]
+  # A server that says nothing for five minutes is given up.
+  push(lines, "speed-limit = 1")
+  push(lines, "speed-time = 300")
+  # A server may not send the app to a file of the person or to something else that curl knows.
+  push(lines, "proto = \"=http,https\"")
+  push(lines, "proto-redir = \"=http,https\"")
+  push(lines, "write-out = \"\\n%{http_code} %{redirect_url} %{content_type}\"")
+  push(lines, "url = " + try web_word(address, "the address"))
+  let follows = true
+  for head in heads
+    if not contains(head, ":")
+      fail f"a line for the head looks like \"Accept: text/html\", and this one is {head}"
+    push(lines, "header = " + try web_word(head, "a line for the head"))
+    if not may_go_on(head)
+      follows = false
+  if follows
+    push(lines, "location")
+  if kind == "HEAD"
+    push(lines, "head")
+  else if kind != "GET" and kind != "POST"
+    # With this, curl would keep a POST when it is sent on to a page.
+    push(lines, f"request = \"{kind}\"")
+  if body != "" or contains(["POST", "PUT", "PATCH"], kind)
+    if kind == "GET" or kind == "HEAD"
+      fail f"{kind} can't send a text"
+    if contains(body, from_bytes([0]))
+      fail "a text for the web can't have a zero in it"
+    push(lines, "data-raw = " + curl_quoted(body))
+  let real = ""
+  let part = ""
+  if file != ""
+    real = behind_link(file)
+    part = new_beside(real) else problem
+      fail "can't save " + file + ": " + problem.message
+    push(lines, "output = " + curl_quoted(part))
+    push(lines, f"max-filesize = {window.most_saved}")
+  # What is asked goes through the input, because everybody on the computer can read the words that a program starts with.
+  let curl = "curl"
+  curl = in_system("curl.exe")
+  let job = do_start_program(window, [curl, "-q", "--config", "-"], "", true) else problem
+    if part != ""
+      end_new(part, real)
+    fail "asking the web needs the program curl: " + problem.message
+  let i = job_place(window, job)
+  window.jobs[i].web = true
+  window.jobs[i].file = real
+  window.jobs[i].part = part
+  window.jobs[i].most = window.most_saved
+  do_tell_program(window, job, join(lines, "\n") + "\n")
+  do_end_telling(window, job)
+  return job
+
+# Whether a file that should be saved got too large. curl only looks at that itself when the server says the size before, or
+# when it is new enough.
+fn too_much_saved(job: Job) -> bool
+  if job.part == "" or job.most <= 0
+    return false
+  let io = open_to_read(job.part)
+  if io == 0
+    return false
+  let size = size_of_open(io)
+  end_reading(io)
+  return size > job.most
+
+# A new line would begin another line of the head, so that a text from a stranger could add some.
+fn web_word(what: text, name: text) -> text or mistake
+  for i in 0..length(what)
+    if what[i] < 32 or what[i] == 127
+      fail f"{name} has a new line or a sign in it that can't be seen"
+  return curl_quoted(what)
+
+fn curl_quoted(what: text) -> text
+  let out = replace(replace(what, "\\", "\\\\"), "\"", "\\\"")
+  return "\"" + replace(replace(replace(out, "\n", "\\n"), "\r", "\\r"), "\t", "\\t") + "\""
+
+fn do_web_answer(window: Window, which: int) -> Answer
+  let i = job_place(window, which)
+  if i < 0 or not window.jobs[i].web
+    return Answer()
+  if window.jobs[i].process != 0
+    if length(window.jobs[i].said) < most_waiting
+      return Answer()
+    let large = Answer(done=true, problem="the answer has more than 16 MB. noice.save_web can put it into a file")
+    kill_job(window.jobs[i], true)
+    forget_web(window, i)
+    return large
+  let said = window.jobs[i].said
+  let out = Answer(done=true)
+  if window.jobs[i].code != 0
+    out.problem = "it was stopped"
+    # 63 is curl's own number for this.
+    if window.jobs[i].part != "" and (window.jobs[i].large or window.jobs[i].code == 63)
+      out.problem = f"the file has more than the {do_format_size(window.jobs[i].most)} of `window.most_saved`"
+      forget_web(window, i)
+      return out
+    # The line looks like: curl: (6) Could not resolve host: nowhere.example
+    let mark = f"curl: ({window.jobs[i].code}) "
+    let at = find(said, mark)
+    if at >= 0
+      out.problem = trim(split(slice(said, at + length(mark), length(said)), "\n")[0])
+    forget_web(window, i)
+    return out
+  let end = length(said)
+  while end > 0 and said[end - 1] != 10
+    end -= 1
+  let last = slice(said, end, length(said))
+  out.status = int(slice(last, 0, min(3, length(last)))) else 0
+  let rest = slice(last, min(4, length(last)), length(last))
+  let space = find(rest, " ")
+  if space >= 0
+    out.moved = slice(rest, 0, space)
+    out.kind = trim(slice(rest, space, length(rest)))
+  out.body = slice(said, 0, max(end - 1, 0))
+  if window.jobs[i].part != ""
+    out.body = ""
+    if out.status >= 200 and out.status < 300
+      let part = window.jobs[i].part
+      window.jobs[i].part = ""
+      take_place(part, window.jobs[i].file) else problem
+        out.problem = "can't save it: " + problem.message
+    else
+      out.problem = f"the server answered {out.status}, so nothing was saved"
+  if out.moved != "" and out.problem == ""
+    out.problem = "the answer is at another address: " + out.moved
+  forget_web(window, i)
+  return out
+
+fn forget_web(window: Window, at: int)
+  drop_part(window.jobs[at])
+  if window.jobs[at].process != 0
+    end_job(window.jobs[at])
+  remove(window.jobs, at)

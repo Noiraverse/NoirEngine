@@ -1,0 +1,244 @@
+# Models in .obj files, and their materials in .mtl files.
+use files
+use noice
+use tools
+use folders
+use shaders
+
+# The corners of a file so far: numbers of places, directions and spots on a picture.
+record Written places:[number] normals:[number] spots:[number]
+
+# One part for each material that has sides. `files` gets the names of the .mtl files.
+fn obj_parts(source: text, files: [text]) -> [ModelPart] or mistake
+  let model = Written()
+  let parts = [ModelPart()]
+  let known: {text: int} = {"": 0}
+  let now = 0
+  let rows = lines(source)
+  let i = 0
+  while i < length(rows)
+    let words = split(rows[i])
+    let first = i + 1
+    i += 1
+    # A backslash at the end goes on in the next line.
+    while length(words) > 0 and ends_with(words[length(words) - 1], "\\")
+      let last = pop(words)
+      if last != "\\"
+        push(words, slice(last, 0, length(last) - 1))
+      if i < length(rows)
+        for word in split(rows[i])
+          push(words, word)
+        i += 1
+    if length(words) == 0
+      continue
+    if words[0] == "usemtl"
+      let name = rest_of(words)
+      if not contains(known, name)
+        known[name] = length(parts)
+        push(parts, ModelPart(material=copy(name)))
+      now = known[name]
+    else if words[0] == "mtllib"
+      push(files, rest_of(words))
+    else
+      add_obj_line(model, parts[now].corners, words) else problem
+        fail "line " + text(first) + " of the mesh: " + problem.message
+  let out: [ModelPart] = []
+  for part in parts
+    if length(part.corners) > 0
+      push(out, copy(part))
+  if length(out) == 0
+    fail "this file has no mesh"
+  return out
+
+# A name can have spaces in it.
+fn rest_of(words: [text]) -> text
+  let out = ""
+  for i in 1..length(words)
+    if i > 1
+      out += " "
+    out += words[i]
+  return out
+
+fn add_obj_line(model: Written, out: [number], words: [text]) or mistake
+  if words[0] == "v"
+    try add_numbers(model.places, words, 3)
+  else if words[0] == "vn"
+    try add_numbers(model.normals, words, 3)
+  else if words[0] == "vt"
+    if length(words) == 2
+      # The second one can be missing.
+      push(model.spots, try number(words[1]))
+      push(model.spots, 0.0)
+    else
+      try add_numbers(model.spots, words, 2)
+  else if words[0] == "f"
+    if length(words) < 4
+      fail "a side needs 3 corners"
+    try add_side(model, out, words)
+
+fn add_numbers(to: [number], words: [text], count: int) or mistake
+  if length(words) <= count
+    fail words[0] + " needs " + text(count) + " numbers"
+  for i in 1..count + 1
+    push(to, try number(words[i]))
+
+# A side with more than 3 corners is a fan of triangles, or is cut into them when it has dents.
+fn add_side(model: Written, out: [number], words: [text]) or mistake
+  let count = length(words) - 1
+  let at: [number] = []
+  for i in 1..count + 1
+    let from = try obj_place(words[i], 0, length(model.places) // 3)
+    for k in 0..3
+      push(at, model.places[from * 3 + k])
+  let order: [int] = []
+  if count > 3
+    order = cut_face(at, count)
+  else
+    order = [0, 1, 2]
+  let i = 0
+  while i < length(order)
+    try add_triangle(model, out, words, at, slice(order, i, i + 3))
+    i += 3
+
+# Each corner is `place/spot/normal`, and the last two can be missing.
+fn add_triangle(model: Written, out: [number], words: [text], places: [number], which: [int]) or mistake
+  let at: [number] = []
+  for i in which
+    for k in 0..3
+      push(at, places[i * 3 + k])
+  let a = [at[3] - at[0], at[4] - at[1], at[5] - at[2]]
+  let b = [at[6] - at[0], at[7] - at[1], at[8] - at[2]]
+  let flat = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  for i in 0..3
+    let corner = words[which[i] + 1]
+    let normal = copy(flat)
+    let from = try obj_place(corner, 2, length(model.normals) // 3)
+    if from >= 0
+      normal = slice(model.normals, from * 3, from * 3 + 3)
+    let u = 0.0
+    let v = 0.0
+    let spot = try obj_place(corner, 1, length(model.spots) // 2)
+    if spot >= 0
+      u = model.spots[spot * 2]
+      # They count from the bottom of the picture.
+      v = 1.0 - model.spots[spot * 2 + 1]
+    corner_of(out, slice(at, i * 3, i * 3 + 3), normal, u, v)
+
+# Which of `count` things a corner names, from 0, or -1 for none. Files count from 1, or from the last one with -1.
+fn obj_place(corner: text, part: int, count: int) -> int or mistake
+  let parts = split(corner, "/")
+  if part > 0 and (part >= length(parts) or parts[part] == "")
+    return -1
+  let out = try int(parts[part])
+  if out < 0
+    out += count
+  else
+    out -= 1
+  if out < 0 or out >= count
+    fail corner + " names something that isn't there"
+  return out
+
+# The corners of the triangles of a side, 3 for each. It looks at the side from the front, where its corners go around to
+# the left, and cuts off one corner after the other that doesn't stick into the rest.
+fn cut_face(at: [number], count: int) -> [int]
+  let normal = [0.0, 0.0, 0.0]
+  for i in 0..count
+    let j = (i + 1) % count
+    for k in 0..3
+      let a = (k + 1) % 3
+      let b = (k + 2) % 3
+      normal[k] += (at[i * 3 + a] - at[j * 3 + a]) * (at[i * 3 + b] + at[j * 3 + b])
+  let axis = 0
+  for k in 1..3
+    if abs(normal[k]) > abs(normal[axis])
+      axis = k
+  let flat: [number] = []
+  for i in 0..count
+    let x = at[i * 3 + (axis + 1) % 3]
+    if normal[axis] < 0.0
+      x = -x
+    push(flat, x)
+    push(flat, at[i * 3 + (axis + 2) % 3])
+  let left: [int] = []
+  for i in 0..count
+    push(left, i)
+  let out: [int] = []
+  let dents = false
+  for i in 0..count
+    dents = dents or turn_at(flat, i, (i + 1) % count, (i + 2) % count) < 0.0
+  let i = 0
+  let tries = 0
+  while dents and length(left) > 3 and tries < length(left)
+    let size = length(left)
+    let a = left[(i + size - 1) % size]
+    let b = left[i % size]
+    let c = left[(i + 1) % size]
+    if can_cut(flat, left, a, b, c)
+      for k in [a, b, c]
+        push(out, k)
+      remove(left, i % size)
+      tries = 0
+    else
+      i += 1
+      tries += 1
+  # What is left has no dents, or crosses itself.
+  for k in 1..length(left) - 1
+    push(out, left[0])
+    push(out, left[k])
+    push(out, left[k + 1])
+  return out
+
+# Above 0 for a turn to the left at `b`.
+fn turn_at(flat: [number], a: int, b: int, c: int) -> number
+  return (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2])
+
+fn can_cut(flat: [number], left: [int], a: int, b: int, c: int) -> bool
+  if turn_at(flat, a, b, c) <= 0.0
+    return false
+  for i in left
+    if i != a and i != b and i != c and turn_at(flat, a, b, i) >= 0.0 and turn_at(flat, b, c, i) >= 0.0 and turn_at(flat, c, a, i) >= 0.0
+      return false
+  return true
+
+fn obj_with_colors(file: text, up: int) -> [ModelPart] or mistake
+  let names: [text] = []
+  let out = try obj_parts(try read_part(file), names)
+  let folder = slice(file, 0, max(last_slash(replace(file, "\\", "/")), -1) + 1)
+  for name in names
+    let path = try file_in(folder, own_name(name), up)
+    let source = read_part(path) else ""
+    try add_colors(out, folder, up, source)
+  return out
+
+# Many programs write where a file was on the computer of whoever made the model. It mostly comes along with it, so only its
+# name counts then.
+fn own_name(where: text) -> text
+  if is_absolute(where)
+    return slice(where, last_slash(replace(where, "\\", "/")) + 1, length(where))
+  return copy(where)
+
+# Kd is the color of a material, from 0 to 1, and map_Kd its picture. What it doesn't know, it leaves out.
+fn add_colors(parts: [ModelPart], folder: text, up: int, source: text) or mistake
+  let name = ""
+  for row in lines(source)
+    let words = split(row)
+    if length(words) < 2
+      continue
+    if words[0] == "newmtl"
+      name = rest_of(words)
+    else if words[0] == "Kd" and length(words) > 3
+      let color = 0
+      for i in 1..4
+        let much = number(words[i]) else 1.0
+        color = color * 256 + int(part(much) * 255.0 + 0.5)
+      for one in parts
+        if one.material == name
+          one.color = color
+    else if words[0] == "map_Kd"
+      for one in parts
+        if one.material == name
+          # Settings such as `-s 1 1 1` come before the name of the file.
+          let picture = rest_of(words)
+          if starts_with(picture, "-")
+            picture = words[length(words) - 1]
+          one.picture = try file_in(folder, own_name(picture), up)

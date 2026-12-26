@@ -1,0 +1,725 @@
+# Music that is unpacked while it plays, so that a long song starts at once and needs little memory.
+#
+# A window calls `next_input` all the time, but it knows no speaker, and the speaker knows no window. So what both need stands at a
+# place in memory that a note of the program names, the tape: the file, the last seconds that were unpacked, and where they are. Whoever
+# comes by unpacks more. Each of the two has a `Music` for that, which finds its place again when the other one went on.
+use lines
+use files
+use font
+use flac
+use gpu
+use mp3
+use noice
+use system
+use sound
+use vorbis
+use window
+
+# Where each number of a tape is. All have 8 bytes.
+#   tape_id       no two tapes have the same one, also when one gets the place of another
+#   tape_data     the whole file, and tape_size how many bytes it has
+#   tape_ring     what was unpacked. Frame n is at n % tape_room, and there are those from tape_low to tape_end
+#   tape_total    how many frames the song has
+#   tape_state    a sum of the three below
+#   tape_seen     when a window came by for the last time
+#   tape_handed   the first frame that lines.na hasn't handed over yet
+# A song that repeats counts its frames on, so tape_low and tape_end can be behind tape_total.
+const tape_id = 0
+const tape_stream = 8
+const tape_data = 16
+const tape_size = 24
+const tape_ring = 32
+const tape_room = 40
+const tape_low = 48
+const tape_end = 56
+const tape_total = 64
+const tape_state = 72
+const tape_seen = 80
+const tape_each = 88
+const tape_rate = 96
+const tape_handed = 104
+const tape_long = 112
+
+const tape_loops = 1
+const tape_held = 2
+const tape_done = 4
+
+# The seconds that are unpacked ahead, and those that a tape keeps. A program can be busy for that long before the music stops.
+# Windows also stops a program for as long as somebody holds the title bar of its window, and Noira can't run anything beside that.
+const seconds_ahead = 60
+const seconds_kept = 66
+
+# How many frames are unpacked at once, and how many fit onto a tape at least.
+const piece_frames = 12288
+const least_room = 65536
+# The most bytes that `load_sound` unpacks, which is about 50 minutes.
+# A film has pages of its picture in between, but not so many in a row. A broken file could.
+const most_empty = 10000
+# "fLaC" as a number.
+const flac_name = 1130450022
+const largest_sound = 536870912
+
+# The most bytes of a file, and of one packet. A real packet has some hundred.
+const largest_music = 1073741824
+const largest_packet = 262144
+
+# A song that is being unpacked.
+#   at       where the next page begins, `first` is the first one with sound, and `whose` the number of the sound in the file
+#   place    the frame that comes next, or -1 while that isn't known after a jump
+#   base     what the file counts for frame 0. A recording of a radio doesn't begin with 0
+record Music
+  id=0
+  tape=0
+  data=0
+  size=0
+  at=0
+  first=0
+  whose=-1
+  packets:[text]
+  next=0
+  open:[text]
+  open_size=0
+  page_end=-1
+  place=0
+  base=0
+  total=0
+  channels=0
+  rate=0
+  # One of these: for .ogg, .mp3 or .flac.
+  v:Vorbis
+  waves:Waves
+  mp3:Mp3
+  flac:Flac
+  # How many frames before the start of the song come next.
+  early=0
+  # How many pages without a packet came one after the other.
+  empty=0
+
+fn tape_get(tape: int, at: int) -> int
+  let out = bytes(8)
+  copy_out(out, tape + at, 8)
+  return address_in(out, 0)
+
+fn tape_put(tape: int, at: int, value: int)
+  let what = bytes(8)
+  put_address(what, 0, value)
+  copy_in(tape + at, what, 8)
+
+fn bytes_from(m: Music, at: int, count: int) -> bytes
+  let out = bytes(max(count, 1))
+  if at >= 0 and count > 0 and at + count <= m.size
+    copy_out(out, m.data + at, count)
+  return out
+
+# A page of an .ogg file: how long it is, the sound that it belongs to, what it counts at its end or -1, its kind, and the sizes of
+# its pieces. `size` is 0 when there is none.
+record Page size=0 whose=0 ends=-1 kind=0 start=0 pieces:[int]
+
+fn page_of(m: Music, at: int) -> Page
+  let out = Page()
+  if at < 0 or at + 27 > m.size
+    return out
+  let head = bytes_from(m, at, 27)
+  if get_int32(head, 0) != 1399285583
+    return out
+  let count = get_byte(head, 26)
+  if at + 27 + count > m.size
+    return out
+  let sizes = bytes_from(m, at + 27, count)
+  let all = 0
+  for i in 0..count
+    push(out.pieces, get_byte(sizes, i))
+    all += out.pieces[i]
+  out.start = at + 27 + count
+  out.size = 27 + count + all
+  out.whose = get_int32(head, 14)
+  out.kind = get_byte(head, 5)
+  # A file that says more than this is broken.
+  let ends = address_in(head, 6)
+  if ends >= 0 and ends < 281474976710656
+    out.ends = ends
+  return out
+
+# Where the next page of any sound begins, from `at` on, or -1. The longest one has 65,307 bytes, so it doesn't look further.
+fn find_page(m: Music, at: int) -> int
+  let last = min(m.size - 27, at + 65532)
+  let i = at
+  # Mostly it is the next byte, so the first pieces are small.
+  let long = 64
+  while i <= last
+    let count = min(long, last + 1 - i)
+    let what = bytes_from(m, i, count + 3)
+    for k in 0..count
+      if get_byte(what, k) == 79 and get_int32(what, k) == 1399285583
+        return i + k
+    i += count
+    long = min(long * 4, 16384)
+  return -1
+
+# Takes the packets of the next page. False at the end of the song.
+fn next_page(m: Music) -> bool
+  while true
+    m.empty += 1
+    if m.empty > most_empty
+      return false
+    let page = page_of(m, m.at)
+    if page.size == 0
+      let found = find_page(m, m.at + 1)
+      if found < 0
+        return false
+      # Something is broken here, so a packet that goes over it is lost.
+      m.open = []
+      m.open_size = 0
+      m.at = found
+      continue
+    let from = m.at
+    m.at += page.size
+    if m.whose >= 0 and page.whose != m.whose
+      continue
+    if bit_and(page.kind, 2) != 0 and m.whose >= 0
+      # The same sound begins again.
+      m.at = from
+      return false
+    if m.whose < 0
+      m.whose = page.whose
+    m.packets = []
+    m.next = 0
+    m.page_end = page.ends
+    let begun = length(m.open) > 0
+    # The end of a packet whose start nobody has.
+    let missed = bit_and(page.kind, 1) != 0 and not begun
+    if bit_and(page.kind, 1) == 0
+      m.open = []
+      m.open_size = 0
+    let start = page.start
+    let size = 0
+    for piece in page.pieces
+      size += piece
+      if piece == 255
+        continue
+      if not missed
+        push(m.packets, whole_packet(m, start, size))
+        m.empty = 0
+      missed = false
+      start += size
+      size = 0
+    if size > 0 and not missed
+      if m.open_size + size <= largest_packet
+        push(m.open, text_in_bytes(bytes_from(m, start, min(size, m.size - start)), max(min(size, m.size - start), 0)))
+      m.open_size += size
+    return true
+  return false
+
+# One that is too large to be real is empty here, and nothing is heard of it.
+fn whole_packet(m: Music, start: int, size: int) -> text
+  let out = ""
+  if m.open_size + size <= largest_packet
+    let there = clamp(m.size - start, 0, size)
+    out = text_in_bytes(bytes_from(m, start, there), there)
+    if length(m.open) > 0
+      push(m.open, out)
+      out = join(m.open, "")
+  m.open = []
+  m.open_size = 0
+  return out
+
+# Reads the start of the song and how long it is.
+fn open_music(data: int, size: int) -> Music or mistake
+  let m = Music(data=data, size=size)
+  # Some programs write the tags of .mp3 files in front of others, too.
+  let start = behind_id3(m)
+  if get_int32(bytes_from(m, start, 4), 0) == flac_name
+    let f = try open_flac(m, start)
+    m.channels = f.channels
+    m.rate = f.rate
+    m.flac = f
+    jump(m, 0)
+    return m
+  if page_of(m, 0).size == 0
+    let d = try open_mp3(m)
+    m.channels = d.channels
+    m.rate = d.rate
+    m.mp3 = d
+    jump(m, 0)
+    return m
+  let head: [text] = []
+  while length(head) < 3
+    if not next_page(m)
+      fail "its start is cut off"
+    for each in m.packets
+      push(head, each)
+    if length(head) > 0 and slice(head[0], min(length(head[0]), 1), min(length(head[0]), 7)) != "vorbis"
+      fail "it isn't an .ogg file with Vorbis"
+  let v = try read_start(head[0], head[2])
+  m.first = m.at
+  m.total = try count_frames(m, v)
+  m.waves = waves_for(v)
+  m.channels = v.channels
+  m.rate = v.rate
+  m.v = v
+  jump(m, 0)
+  return m
+
+# How many frames the song has. The last page says that, and the first one with sound tells where it began to count.
+fn count_frames(m: Music, v: Vorbis) -> int or mistake
+  let last = -1
+  let at = m.size
+  while last < 0 and at > max(m.first, m.size - 4194304)
+    let from = max(at - 65536, m.first)
+    let i = from
+    while i >= 0 and i < at
+      i = find_page(m, i)
+      if i < 0 or i >= at
+        break
+      let page = page_of(m, i)
+      # In a file that is cut off, the last page isn't whole, and what it says doesn't count.
+      if page.whose == m.whose and page.ends > 0 and i + page.size <= m.size
+        last = page.ends
+      i += max(page.size, 1)
+    at = from
+  if last < 0
+    fail "it is empty, or its end is missing"
+  let sum = 0
+  let before = 0
+  while next_page(m)
+    for each in m.packets
+      let size = block_size(v, each)
+      if before > 0 and size > 0
+        sum += (before + size) // 4
+      if size > 0
+        before = size
+    if m.page_end >= 0
+      m.base = max(m.page_end - sum, 0)
+      break
+  # A byte can't be more than one block.
+  let out = min(last - m.base, (m.size - m.first) * v.long)
+  if out < 1
+    fail "it is empty"
+  return out
+
+# How large the block in a packet is, or 0 when it isn't one.
+fn block_size(v: Vorbis, packet: text) -> int
+  let p = Packet(data=packet)
+  if bits(p, 1) != 0
+    return 0
+  let mode = bits(p, bits_of(length(v.wide) - 1))
+  if p.ended or mode >= length(v.wide)
+    return 0
+  if v.wide[mode]
+    return v.long
+  return v.short
+
+# Goes to a page somewhat before a frame. Which frame comes after it is known at its end, and until then `place` is -1.
+fn jump(m: Music, frame: int)
+  if m.flac
+    m.place = go_to_block(m, m.flac, frame)
+    return
+  if m.mp3
+    let d = m.mp3
+    let place = go_to_frame(m, d, (frame + d.skip) // (d.halves * 576)) * d.halves * 576 - d.skip
+    m.place = max(place, 0)
+    m.early = max(-place, 0)
+    return
+  m.empty = 0
+  m.packets = []
+  m.next = 0
+  m.open = []
+  m.open_size = 0
+  m.at = m.first
+  m.place = 0
+  if m.waves
+    m.waves.last = -1
+  # Two blocks before it, and none has more than 8,192.
+  let aim = frame - 16384 + m.base
+  if frame <= 16384
+    return
+  let low = m.first
+  let high = m.size
+  while high - low > 131072
+    let middle = (low + high) // 2
+    let at = own_page(m, middle, high)
+    if at < 0 or page_of(m, at).ends > aim
+      high = middle
+    else
+      low = at
+  let best = -1
+  let at = own_page(m, low, m.size)
+  while at >= 0
+    let page = page_of(m, at)
+    if page.ends > aim
+      break
+    # With two packets that end in it, the second one can be heard.
+    let whole = 0
+    for piece in page.pieces
+      if piece < 255
+        whole += 1
+    if whole > 1 or best < 0
+      best = at
+    at = own_page(m, at + page.size, m.size)
+  if best >= 0
+    m.at = best
+    m.place = -1
+
+# The next page of this song that says where it ends, from `at` on and before `to`, or -1.
+fn own_page(m: Music, at: int, to: int) -> int
+  let i = at
+  for tries in 0..most_empty
+    if i >= to
+      return -1
+    i = find_page(m, i)
+    if i < 0 or i >= to
+      return -1
+    let page = page_of(m, i)
+    if page.whose == m.whose and page.ends >= 0
+      return i
+    i += max(page.size, 1)
+  return -1
+
+# Unpacks up to `room` frames into `out`, and gives back how many. 0 is the end of the song. They begin at `place`, which goes on.
+fn unpack(m: Music, out: bytes, room: int) -> int
+  if m.flac
+    return unpack_flac(m, m.flac, out, room)
+  if m.mp3
+    return unpack_mp3(m, m.mp3, out, room)
+  let v = m.v
+  let waves = m.waves
+  if not v or not waves
+    return 0
+  let done = 0
+  while done + v.long // 2 <= room
+    if m.next >= length(m.packets)
+      if m.place < 0
+        done = 0
+        if m.page_end >= 0 and waves.last >= 0
+          m.place = max(m.page_end - m.base, 0)
+      if not next_page(m)
+        break
+      continue
+    let many = wave_block(v, waves, m.packets[m.next], out, done, room)
+    m.next += 1
+    if m.place >= 0
+      done += many
+  if m.place < 0
+    return 0
+  done = clamp(m.total - m.place, 0, done)
+  m.place += done
+  return done
+
+# The start and the end of the file are cut off here, because what is there isn't part of the sound.
+fn unpack_mp3(m: Music, d: Mp3, out: bytes, room: int) -> int
+  let done = 0
+  let long = d.halves * 576
+  while done + long <= room
+    if not next_mp3(m, d, out, done)
+      break
+    if m.early > 0
+      # Out of the way with what is before the start.
+      let early = min(m.early, long)
+      let each = d.channels * 2
+      for i in 0..(long - early) * each
+        put_byte(out, i, get_byte(out, i + early * each))
+      m.early -= early
+      done = long - early
+    else
+      done += long
+  done = clamp(m.total - m.place, 0, done)
+  m.place += done
+  return done
+
+# How a tape begins. It keeps the file and frees it at the end.
+fn make_tape(m: Music, stream: int, loops: bool) -> int
+  let each = m.channels * 2
+  # A tape always has room for more than what is written at once, also when a broken file says that a second has one frame.
+  let room = max(min(m.rate * seconds_kept, 16777216 // each), least_room)
+  let ring = new_room(room * each)
+  let tape = new_room(tape_long)
+  must(ring != 0 and tape != 0)
+  for i in 0..tape_long // 8
+    tape_put(tape, i * 8, 0)
+  let note = text_of_note("noice.last_music")
+  let last = int(note) else 0
+  set_note("noice.last_music", f"{last + 1}")
+  tape_put(tape, tape_id, last + 1)
+  tape_put(tape, tape_stream, stream)
+  tape_put(tape, tape_data, m.data)
+  tape_put(tape, tape_size, m.size)
+  tape_put(tape, tape_ring, ring)
+  tape_put(tape, tape_room, room)
+  tape_put(tape, tape_total, m.total)
+  tape_put(tape, tape_each, each)
+  tape_put(tape, tape_rate, m.rate)
+  if loops
+    tape_put(tape, tape_state, tape_loops)
+  return tape
+
+fn free_tape(tape: int)
+  end_room(tape_get(tape, tape_ring))
+  end_room(tape_get(tape, tape_data))
+  end_room(tape)
+
+fn tape_is(tape: int, what: int) -> bool
+  return bit_and(tape_get(tape, tape_state), what) != 0
+
+fn tape_set(tape: int, what: int, on: bool)
+  let state = tape_get(tape, tape_state)
+  if bit_and(state, what) != 0
+    state -= what
+  if on
+    state += what
+  tape_put(tape, tape_state, state)
+
+# The tapes that play, for the window.
+fn note_music(speaker: Speaker)
+  let out: [text] = []
+  for playing, voice in speaker.voices
+    if voice.tape != 0
+      push(out, f"{voice.tape}")
+  set_note("noice.music", join(out, " "))
+
+# Which frame is heard now. What waits in the stream comes after it.
+fn heard_frame(tape: int, stream: int) -> int
+  return frame_of_line(stream)
+
+# Hands what is on the tape from `frame` on to its stream. When it isn't there, the tape begins again at `frame`.
+fn play_tape(tape: int, frame: int)
+  let end = tape_get(tape, tape_end)
+  if frame < tape_get(tape, tape_low) or frame > end
+    tape_put(tape, tape_low, frame)
+    tape_put(tape, tape_end, frame)
+    tape_put(tape, tape_handed, frame)
+    tape_set(tape, tape_done, false)
+    return
+  tape_put(tape, tape_handed, frame)
+  hand_over(tape, frame, end - frame)
+
+# Windows reads the tape itself. What waits there is never written over, because a tape has more room than `feed_tape` fills.
+fn hand_over(tape: int, frame: int, count: int)
+  push_tape(tape)
+
+# Puts new frames onto the tape and into its stream.
+fn write_tape(tape: int, what: bytes, from: int, count: int)
+  let room = tape_get(tape, tape_room)
+  let each = tape_get(tape, tape_each)
+  let ring = tape_get(tape, tape_ring)
+  let end = tape_get(tape, tape_end)
+  must(count >= 0 and count <= room)
+  let at = end % room
+  let part = min(count, room - at)
+  if from == 0
+    copy_in(ring + at * each, what, part * each)
+    if count > part
+      copy_in(ring, slice_bytes(what, part * each, (count - part) * each), (count - part) * each)
+  else
+    copy_in(ring + at * each, slice_bytes(what, from * each, part * each), part * each)
+    if count > part
+      copy_in(ring, slice_bytes(what, (from + part) * each, (count - part) * each), (count - part) * each)
+  tape_put(tape, tape_end, end + count)
+  tape_put(tape, tape_low, max(tape_get(tape, tape_low), end + count - room))
+  hand_over(tape, end, count)
+
+fn slice_bytes(what: bytes, from: int, count: int) -> bytes
+  let out = bytes(max(count, 1))
+  for i in 0..count
+    put_byte(out, i, get_byte(what, from + i))
+  return out
+
+# Unpacks more of a tape until `ahead` seconds wait or `longest` microseconds are over. `all` are the songs of whoever calls.
+fn feed_tape(all: [Music], tape: int, ahead: number, longest: int)
+  if not tape_is(tape, tape_held)
+    push_tape(tape)
+  if tape_is(tape, tape_done) or tape_is(tape, tape_held)
+    return
+  let stream = tape_get(tape, tape_stream)
+  let rate = tape_get(tape, tape_rate)
+  let room = tape_get(tape, tape_room)
+  # The rest of the room is for what Windows may still read, and for one more piece.
+  let wanted = min(int(ahead * number(rate)), room - 2 * piece_frames - least_room // 4)
+  let heard = heard_frame(tape, stream)
+  if tape_get(tape, tape_end) - heard >= wanted
+    return
+  let begun = clock()
+  let which = -1
+  for i, each in all
+    if each.id == tape_get(tape, tape_id)
+      which = i
+  if which < 0
+    let m = open_music(tape_get(tape, tape_data), tape_get(tape, tape_size)) else problem
+      tape_set(tape, tape_done, true)
+      return
+    m.id = tape_get(tape, tape_id)
+    push(all, m)
+    which = length(all) - 1
+  let m = all[which]
+  let each = tape_get(tape, tape_each)
+  let out = bytes(piece_frames * each)
+  let loops = tape_is(tape, tape_loops)
+  while tape_get(tape, tape_end) - heard < wanted
+    let end = tape_get(tape, tape_end)
+    let next = end
+    if loops
+      next = end % tape_get(tape, tape_total)
+    if m.place != next
+      jump(m, next)
+    let from = m.place
+    let count = unpack(m, out, piece_frames)
+    if count > 0
+      # Only unpacking tells this for sure, because blocks can be missing.
+      from = m.place - count
+    if count == 0 and next > 0 and loops and m.place >= 0
+      # It ends earlier than its last page says.
+      tape_put(tape, tape_total, next)
+      continue
+    while from + count <= next and count > 0
+      count = unpack(m, out, piece_frames)
+      from = m.place - count
+    if count == 0
+      # The end, or a jump to behind the real end of a broken file.
+      tape_set(tape, tape_done, true)
+      return
+    let skip = clamp(next - from, 0, count)
+    if from > next
+      # The place of a page wasn't known, so there is silence for a moment.
+      let silent = min(from - next, piece_frames)
+      write_tape(tape, bytes(silent * each), 0, silent)
+    write_tape(tape, out, skip, count - skip)
+    if clock() - begun > longest
+      return
+
+# For `next_input`: a bit of each song that plays. Gives back for how many milliseconds the window may wait.
+fn feed_music(window: Window, longest: int) -> int
+  let note = text_of_note("noice.music")
+  if note == ""
+    if length(window.musics) > 0
+      window.musics = []
+    return longest
+  let there: [int] = []
+  for word in split(note, " ")
+    let tape = int(word) else 0
+    if tape == 0
+      continue
+    # A window that moves gets a millisecond in each frame, and one that sleeps in between has more time.
+    let most = 1000
+    if clock() - tape_get(tape, tape_seen) > 100000
+      most = 10000
+    tape_put(tape, tape_seen, clock())
+    push(there, tape_get(tape, tape_id))
+    # More at once when little is left.
+    feed_tape(window.musics, tape, 2.0, 5000)
+    feed_tape(window.musics, tape, number(seconds_ahead), most)
+  let i = 0
+  while i < length(window.musics)
+    if contains(there, window.musics[i].id)
+      i += 1
+    else
+      remove(window.musics, i)
+  if longest < 0
+    return 1000
+  return min(longest, 1000)
+
+# For a program without a window, or one whose window has closed.
+fn feed_alone(speaker: Speaker)
+  for playing, voice in speaker.voices
+    if voice.tape != 0 and clock() - tape_get(voice.tape, tape_seen) > 1000000
+      feed_tape(speaker.musics, voice.tape, number(seconds_ahead), 20000)
+
+fn forget_music(speaker: Speaker, voice: Voice)
+  let id = tape_get(voice.tape, tape_id)
+  for i, each in speaker.musics
+    if each.id == id
+      remove(speaker.musics, i)
+      break
+  free_tape(voice.tape)
+  voice.tape = 0
+
+fn do_play_music(speaker: Speaker, file: text, volume: number, loops: bool) -> int or mistake
+  forget_ended(speaker)
+  let about = bytes(40)
+  if not path_info(file, about)
+    fail "can't read the music " + file + ": there is no such file"
+  if get_int32(about, 0) != 1
+    fail "can't read the music " + file + ": it isn't a file"
+  let size = address_in(about, 8)
+  if size > largest_music
+    fail "can't read the music " + file + ": it is larger than 1 GB"
+  if bytes_in_file(file, 0, 4) == "RIFF"
+    return try play_whole(speaker, file, volume, loops)
+  let count = bytes(8)
+  let data = file_in_room(file, count)
+  if data == 0
+    fail "can't read the music " + file + ": " + trouble()
+  let m = open_music(data, address_in(count, 0)) else problem
+    end_room(data)
+    fail "can't read the music " + file + ": " + problem.message
+  if speaker.device == 0
+    end_room(data)
+    return 0
+  let how = bytes(12)
+  put_int32(how, 0, short_waves)
+  put_int32(how, 4, m.channels)
+  put_int32(how, 8, m.rate)
+  let voice = Voice(how=how, from=-1, loops=loops, volume=max(volume, 0.0), begun=clock())
+  voice.stream = new_line(speaker.device, voice.how, 1.0, 0, 0)
+  if voice.stream == 0
+    end_room(data)
+    return 0
+  voice.tape = make_tape(m, voice.stream, loops)
+  voice.less = room_for_sound(speaker, Sound(loud=1.0), voice.volume)
+  voice.loud = voice.volume * voice.less
+  voice.gain = voice.volume * voice.less * speaker.loudness
+  gain_line(voice.stream, voice.gain)
+  feed_tape(speaker.musics, voice.tape, 0.5, 50000)
+  begin_line(voice.stream, 0)
+  speaker.last += 1
+  speaker.voices[speaker.last] = voice
+  note_music(speaker)
+  return speaker.last
+
+# A .wav file has nothing to unpack.
+fn play_whole(speaker: Speaker, file: text, volume: number, loops: bool) -> int or mistake
+  let sound = try do_load_sound(file)
+  let playing = start_voice(speaker, sound, volume, loops)
+  if playing == 0
+    end_room(sound.data)
+    return 0
+  let voice = speaker.voices[playing]
+  voice.from = -1
+  if voice.own == 0
+    voice.own = sound.data
+  else
+    end_room(sound.data)
+  return playing
+
+# For `load_sound`: a file whose sound `open_music` unpacks, all at once.
+fn load_packed(file: text) -> Sound or mistake
+  let count = bytes(8)
+  let data = file_in_room(file, count)
+  if data == 0
+    fail "can't read the sound " + file + ": " + trouble()
+  let m = open_music(data, address_in(count, 0)) else problem
+    end_room(data)
+    fail "can't read the sound " + file + ": " + problem.message
+  let each = m.channels * 2
+  if m.total * each > largest_sound
+    end_room(data)
+    fail "the sound " + file + " is too long for `load_sound`. `play_music` plays long ones"
+  let out = Sound(data=new_room(m.total * each), how=bytes(12))
+  let what = bytes(piece_frames * each)
+  let done = 0
+  while out.data != 0 and done < m.total
+    # Never more than there is room for, whatever a broken file says about its places.
+    let more = min(unpack(m, what, piece_frames), m.total - done)
+    if more < 1
+      break
+    copy_in(out.data + done * each, what, more * each)
+    done += more
+  end_room(data)
+  if done == 0
+    end_room(out.data)
+    fail "can't read the sound " + file + ": it is empty"
+  put_int32(out.how, 0, short_waves)
+  put_int32(out.how, 4, m.channels)
+  put_int32(out.how, 8, m.rate)
+  out.size = done * each
+  out.seconds = number(done) / number(m.rate)
+  out.loud = loudness_of(out.data, out.size, out.how)
+  return out

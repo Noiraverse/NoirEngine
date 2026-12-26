@@ -64,7 +64,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers libsdl3-0
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers
 
       - name: Links and images in the docs
         if: runner.os == 'Windows'

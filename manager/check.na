@@ -1,28 +1,31 @@
-# Works the project manager in a hidden window as a person would, with events that go through SDL3, and says what came of
-# it. `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
+# Works the project manager in a hidden window as a person would, with messages of its own, and says what came of it.
+# `check.exe FOLDER/ GAMES NOIR` needs an empty folder for its list, and the folders `flappy`, `swarm`, `broken` in GAMES.
 use desk
 
-library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
-  fn sdl_push_event(event: bytes) -> bool = "SDL_PushEvent"
-  fn sdl_get_window_id(window: int) -> int32 = "SDL_GetWindowID"
-  fn sdl_strdup(what: text) -> int = "SDL_strdup"
-  fn sdl_render_read_pixels(renderer: int, part: int) -> int = "SDL_RenderReadPixels"
-  fn sdl_save_bmp(surface: int, file: text) -> bool = "SDL_SaveBMP"
+library "user32.dll"
+  fn post(window: int, what: int32, one: int, two: int) -> bool = "PostMessageW"
+
+library "kernel32.dll"
+  fn new_memory(how: int32, size: int) -> int = "GlobalAlloc"
+  fn open_memory(memory: int) -> int = "GlobalLock"
+  fn close_memory(memory: int) -> int32 = "GlobalUnlock"
+  fn widen(page: int32, how: int32, from: text, count: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+  fn fill_memory(to: int, from: bytes, size: int) = "RtlMoveMemory"
 
 record Check failed=0 done=0
 
 fn main()
   let data = args()[0]
   let games = args()[1]
-  let window = noice.open_window("NoirEngine", 640, 400, 8)
-  let m = load_manager(data, args()[2], "0.0.0")
+  let window = noice.open_window("NoirEngine", 640, 400, 8 + noice.resizable)
+  let m = try load_manager(data, args()[2], "0.0.0")
   let font = manager_shapes()
   let ui = noice.Ui(follow=false)
   let input = noice.Input(x=-1.0, y=-1.0)
   let t = Check()
   same(t, "an empty list", text(length(m.projects)), "0")
   steps(window, m, font, ui, input)
-  picture(window, m, font, ui, input, data + "empty.bmp")
+  picture(window, m, font, ui, input, data + "empty.png")
 
   drop(window, games + "/flappy")
   steps(window, m, font, ui, input)
@@ -43,7 +46,7 @@ fn main()
   type_text(window, games + "/brokenế")
   key(window, 42, 0)
   steps(window, m, font, ui, input)
-  picture(window, m, font, ui, input, data + "import.bmp")
+  picture(window, m, font, ui, input, data + "import.png")
   key(window, 40, 0)
   steps(window, m, font, ui, input)
   same(t, "a folder that was typed", names(m), "broken swarm flappy")
@@ -62,7 +65,7 @@ fn main()
   type_text(window, "aze_2")
   steps(window, m, font, ui, input)
   same(t, "the name", m.name, "maze_2")
-  picture(window, m, font, ui, input, data + "new.bmp")
+  picture(window, m, font, ui, input, data + "new.png")
   key(window, 43, 0)
   key(window, 43, 0)
   key(window, 44, 0)
@@ -81,7 +84,7 @@ fn main()
   while m.projects[m.chosen].result != ""
     steps(window, m, font, ui, input)
   same(t, "Enter runs, and shows what went wrong", text(m.bad) + " " + m.notice, "true broken: scene `main.scene`, line 3: Position: `x` must be a number, got `oops`.")
-  picture(window, m, font, ui, input, data + "error.bmp")
+  picture(window, m, font, ui, input, data + "error.png")
 
   # All pictures, and a game whose folder is gone.
   until_done(window, m, font, ui, input, "picture")
@@ -97,13 +100,13 @@ fn main()
   wheel(window, -3.0)
   steps(window, m, font, ui, input)
   same(t, "the wheel stops at the end", text(m.top), "1")
-  picture(window, m, font, ui, input, data + "scrolled.bmp")
+  picture(window, m, font, ui, input, data + "scrolled.png")
   wheel(window, 1.0)
   steps(window, m, font, ui, input)
   mouse(window, 1025, 200.0, 220.0)
   steps(window, m, font, ui, input)
   same(t, "a click on the third game", m.projects[m.chosen].name, "swarm")
-  picture(window, m, font, ui, input, data + "list.bmp")
+  picture(window, m, font, ui, input, data + "list.png")
 
   # Typing in the list searches it. The arrow down goes back to the list.
   type_text(window, "FLXP")
@@ -112,21 +115,21 @@ fn main()
   key(window, 42, 0)
   steps(window, m, font, ui, input)
   same(t, "a search with a typing mistake taken out", m.search + " " + m.projects[m.chosen].name, "FLP swarm")
-  picture(window, m, font, ui, input, data + "nothing.bmp")
+  picture(window, m, font, ui, input, data + "nothing.png")
   type_text(window, "A")
   key(window, 77, 0)
   type_text(window, "p")
   key(window, 81, 0)
   steps(window, m, font, ui, input)
   same(t, "a search", m.search + " " + m.projects[m.chosen].name + " " + text(ui.focus), "FLAPp flappy 1")
-  picture(window, m, font, ui, input, data + "search.bmp")
+  picture(window, m, font, ui, input, data + "search.png")
   key(window, 41, 0)
   steps(window, m, font, ui, input)
   same(t, "Escape shows all", text(length(rows_of(m))), "6")
   mouse(window, 1025, 300.0, 53.0)
   steps(window, m, font, ui, input)
   same(t, "a click on the order", text(m.by_name) + " " + m.projects[rows_of(m)[0]].name, "true broken")
-  picture(window, m, font, ui, input, data + "by-name.bmp")
+  picture(window, m, font, ui, input, data + "by-name.png")
   mouse(window, 1025, 300.0, 53.0)
   mouse(window, 1025, 200.0, 220.0)
   steps(window, m, font, ui, input)
@@ -135,10 +138,8 @@ fn main()
   steps(window, m, font, ui, input)
   same(t, "Remove", names(m), "maze_2 broken flappy old_maze một thư mục có tên rất dài để xem nó vừa không")
   same(t, "the files stay", text(exists(games + "/swarm/main.scene")), "true")
-  let again = load_manager(data, args()[2], "0.0.0")
+  let again = try load_manager(data, args()[2], "0.0.0")
   same(t, "the saved list", names(again), names(m))
-  same(t, "a link to a folder on Linux and Macs", file_link("/a b"), "file:///a%20b")
-  same(t, "a link to a folder", file_link("C:/a b/ế"), "file:///C:/a%20b/%E1%BA%BF")
   if t.failed > 0
     exit(1)
   print("all " + text(t.done) + " checks passed")
@@ -169,48 +170,53 @@ fn until_done(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui
 
 fn picture(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui, input: noice.Input, file: text)
   draw(window, m, font, ui, input)
-  let from = sdl_render_read_pixels(window.renderer, 0)
-  noice.must(from != 0)
-  noice.must(sdl_save_bmp(from, file))
+  noice.save_window(window, file) else problem
+    print("FAILED: a picture: " + problem.message)
+    exit(1)
+  noice.show(window)
 
-fn new_event(window: noice.Window, kind: int) -> bytes
-  let e = bytes(128)
-  put_int32(e, 0, kind)
-  put_int32(e, 16, sdl_get_window_id(window.handle))
-  return e
+# Sends an event the way that Noice sends its own, as `send_event` in its direct.na does.
+fn send(window: noice.Window, kind: int, which: int, first: int, second: int)
+  noice.must(post(window.handle, 33000, kind + which * 65536, bit_and(first, 4294967295) + shift_left(second, 32)))
 
 # In the size that the program draws in. The button comes up again right after it went down.
 fn mouse(window: noice.Window, kind: int, x: number, y: number)
+  let place = bytes(8)
+  put_number(place, 0, x)
+  put_number(place, 4, y)
   for what in [kind, kind + 1]
-    let e = new_event(window, what)
-    put_byte(e, 24, 1)
-    put_number(e, 28, x * 2.0)
-    put_number(e, 32, y * 2.0)
-    noice.must(sdl_push_event(e))
+    send(window, what, 1, get_int32(place, 0), get_int32(place, 4))
 
 fn wheel(window: noice.Window, turned: number)
-  let e = new_event(window, 1027)
-  put_number(e, 28, turned)
-  noice.must(sdl_push_event(e))
+  let e = bytes(4)
+  put_number(e, 0, turned)
+  send(window, 1027, 0, 0, get_int32(e, 0))
 
 fn key(window: noice.Window, which: int, held: int)
-  let e = new_event(window, 768)
-  put_int32(e, 24, which)
-  put_int32(e, 32, held)
-  noice.must(sdl_push_event(e))
+  send(window, 768, which, held, 0)
 
+# One letter at a time, because an event has room for 8 bytes.
 fn type_text(window: noice.Window, what: text)
-  let e = new_event(window, 771)
-  put_address(e, 24, what)
-  noice.must(sdl_push_event(e))
+  let i = 0
+  while i < length(what)
+    let letters = bytes(8)
+    let count = noice.bytes_at(what, i)
+    for k in 0..count
+      put_byte(letters, k, what[i + k])
+    send(window, 771, 0, get_int32(letters, 0), get_int32(letters, 4))
+    i += count
 
-# The address of a text that stays, because the event is only read later.
-fn put_address(e: bytes, place: int, what: text)
-  let at = sdl_strdup(what)
-  put_int32(e, place, at % 4294967296)
-  put_int32(e, place + 4, at // 4294967296)
-
+# As the Explorer does it: 20 bytes about the drop, and then the file in UTF-16 with two zeros behind it. Windows frees them.
 fn drop(window: noice.Window, file: text)
-  let e = new_event(window, 4096)
-  put_address(e, 40, file)
-  noice.must(sdl_push_event(e))
+  let name = bytes(length(file) * 2 + 2)
+  noice.must(widen(65001, 0, file, length(file), name, length(file)) > 0)
+  let size = 20 + length(name)
+  let all = bytes(size)
+  put_int32(all, 0, 20)
+  put_int32(all, 16, 1)
+  put_bytes(all, 20, name)
+  let memory = new_memory(66, size)
+  noice.must(memory != 0)
+  fill_memory(open_memory(memory), all, size)
+  close_memory(memory)
+  noice.must(post(window.handle, 563, memory, 0))

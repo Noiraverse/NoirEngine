@@ -1,0 +1,785 @@
+# The widgets with a font: buttons, sliders, lists to choose from, tabs, menus, boxes for numbers and colors.
+use fingers
+use act
+use areas
+use chart
+use edit
+use keys
+use laid
+use layout
+use lists
+use moves
+use noice
+use shapes
+use small
+use tools
+use tree
+use turned
+use who
+use write
+
+# How high a button with so many lines in its name is.
+fn name_high(font: Shapes, rows: int) -> number
+  if rows == 1
+    return box_high(font)
+  return box_high(font) + line_high(font) * number(rows - 1)
+
+fn do_pixel_button(ui: Ui, font: Shapes, what: text, look: Look, left: number, top: number, w: number) -> bool
+  if contains(what, "\n")
+    return measured_button(ui, font, what, look, left, top, w, 0.0, length(split(what, "\n")))
+  return measured_button(ui, font, what, look, left, top, w, width_of(font, what), 1)
+
+# The same when its name was measured before: how wide it is and how many lines it has. The width only counts for a single line. The button
+# is as high as its name needs, or as `look` says when that's more.
+fn measured_button(ui: Ui, font: Shapes, what: text, look: Look, left: number, top: number, w: number, wide: number, rows: int) -> bool
+  if look.main and ui.focus == ui.count
+    ui.idle = false
+  let least = name_high(font, rows)
+  let high = max(least, look.high)
+  let me = put_widget(ui, a_button, what, left, top, w, high)
+  if look.off
+    say_off(ui)
+  if hidden(ui)
+    return not look.off and pressed(ui, me)
+  let line = ui.edge
+  let inside = ui.raised
+  let color = ui.front
+  if look.off
+    inside = ui.panel
+    color = ui.quiet
+  else if look.main
+    line = ui.main
+    inside = ui.main
+    color = ui.on_main
+  if ui.focus == me or ui.over == me and not look.off
+    line = ui.quiet
+    if ui.focus == me and not look.main
+      line = ui.main
+  if not look.main and not look.off and is_pushed(ui, me)
+    inside = ui.edge
+  frame(ui, left, top, w, high, line, inside)
+  # Where the first line of the name begins.
+  let first = top + 6.0 + floored((high - least) / 2.0)
+  if rows > 1
+    for i, row in split(what, "\n")
+      let shown = start_of(font, row, max(w - 6.0, 0.0))
+      put_text(ui, font, shown, floored(left + (w - width_of(font, shown)) / 2.0), first + number(i) * line_high(font), 1.0, color)
+  else if look.icon == 0
+    if wide <= max(w - 6.0, 0.0)
+      put_text(ui, font, what, floored(left + (w - wide) / 2.0), first, 1.0, color)
+    else
+      let shown = cut_line(font, what, max(w - 6.0, 0.0))
+      put_text(ui, font, shown, floored(left + (w - width_of(font, shown)) / 2.0), first, 1.0, color)
+  else
+    shape(ui, font, look.icon, left + 10.0, first + 2.0 + floor(taller(font) / 2.0), 1.0, color)
+    put_text(ui, font, what, left + 28.0, first, 1.0, color)
+  if look.main and not look.off and enter_for_main(ui, me)
+    # Enter in a text box of a dialog presses its main button.
+    ui.ok = false
+    ui.did_press = true
+    use_key(ui, false)
+    return true
+  return not look.off and pressed(ui, me)
+
+fn do_pixel_slider(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, left: number, top: number, w: number) -> number
+  let high_of_it = box_high(font)
+  let me = put_widget(ui, a_slider, what, left, top, w, high_of_it)
+  let out = slid(ui, me, value, low, high, left + 4.0, w - 8.0)
+  let line = ui.rim
+  if ui.focus == me
+    line = ui.main
+  else if ui.over == me
+    line = ui.quiet
+  frame(ui, left, top, w, high_of_it, line, ui.panel)
+  let at = way_along(out, low, high)
+  put_text(ui, font, start_of(font, what, w - 20.0), left + 10.0, top + 3.0, 1.0, ui.front)
+  box(ui, left + 4.0, top + high_of_it - 6.0, w - 8.0, 2.0, ui.edge)
+  box(ui, left + 4.0, top + high_of_it - 6.0, at * (w - 8.0), 2.0, ui.main)
+  box(ui, left + 2.0 + at * (w - 8.0), top + high_of_it - 8.0, 4.0, 6.0, ui.main)
+  return out
+
+# How wide a slider from top to bottom is by itself, how high at least without its name, and how high its knob is.
+const tall_wide = 48.0
+const tall_least = 80.0
+const tall_knob = 12.0
+
+fn do_pixel_tall_slider(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, left: number, top: number, w: number, h: number) -> number
+  let me = put_widget(ui, a_slider, what, left, top, w, h)
+  let bottom = top + h - tall_knob / 2.0
+  if what != ""
+    bottom -= line_high(font) + 4.0
+    let shown = start_of(font, what, w)
+    put_text(ui, font, shown, floored(left + (w - width_of(font, shown)) / 2.0), top + h - line_high(font), 1.0, ui.front)
+  let long = max(bottom - top - tall_knob / 2.0, 1.0)
+  let out = slid_up(ui, me, value, low, high, bottom, long, tall_knob)
+  let line = ui.rim
+  if ui.focus == me
+    line = ui.main
+  else if ui.over == me
+    line = ui.quiet
+  let middle = floor(left + w / 2.0)
+  let knob = floor(bottom - way_along(out, low, high) * long)
+  let half = min(floor(w / 2.0), 16.0)
+  box(ui, middle - 1.0, bottom - long, 2.0, long, ui.edge)
+  box(ui, middle - 1.0, knob, 2.0, bottom - knob, ui.main)
+  frame(ui, middle - half, knob - tall_knob / 2.0, half * 2.0, tall_knob, line, ui.panel)
+  box(ui, middle - half + 4.0, knob - 1.0, half * 2.0 - 8.0, 2.0, ui.main)
+  return out
+
+fn do_pixel_edit(ui: Ui, font: Shapes, value: text, left: number, top: number, w: number) -> text
+  let me = put_widget(ui, an_edit, "", left, top, w, box_high(font))
+  return edit_in_box(ui, font, me, value, left, top, w)
+
+# The text box `me`, whose place the Ui knows already.
+fn edit_in_box(ui: Ui, font: Shapes, me: int, value: text, left: number, top: number, w: number) -> text
+  if ui.found_for == me and (ui.focus != me or ui.was_focus != -1)
+    # `mark_next` is for the text area after it.
+    ui.found_for = me + 1
+  let out = edit_text(ui, me, value, false)
+  if ui.found_for == me
+    ui.found_for = -1
+  if ui.tells
+    say_value(ui, out)
+  frame(ui, left, top, w, box_high(font), line_color(ui, me), ui.panel)
+  if ui.over == me
+    ui.pointer = Pointer.text
+  let room = w - 24.0
+  if ui.focus != me
+    let x = left + 10.0
+    # The end of a path says more than its start.
+    let there = end_of(font, out, room)
+    put_text(ui, font, there, x + box_aside(ui, font, out, width_of(font, there), room), top + 6.0, 1.0, ui.front)
+    return out
+  let shown = with_composing(ui, me, out)
+  let wide = width_of(font, shown)
+  let most = max(0.0, wide - room)
+  let begins = start_left(ui, left + 10.0, room)
+  let x = begins + box_aside(ui, font, shown, wide, room)
+  if ui.aside < 0.0
+    ui.aside = most
+  point_at(ui, me, shown, nearest(font, shown, ui.mouse_x - x + ui.aside))
+  let cursor = cursor_in(font, shown, ui.cursor)
+  ui.aside = clamp(clamp(ui.aside, cursor - room, cursor), 0.0, most)
+  start_clip(ui, begins - 1.0, top + 3.0, room + 5.0, 20.0 + taller(font))
+  write_edited(ui, font, shown, 0, x - ui.aside, top + 6.0, begins - 10.0, w, room)
+  end_clip(ui)
+  end_left(ui)
+  end_composing(ui)
+  use_key(ui, true)
+  return out
+
+# `room` is how wide it may be. Without that, it's as wide as its text.
+fn do_pixel_check(ui: Ui, font: Shapes, what: text, value: bool, left: number, top: number, room: number) -> bool
+  let shown = what
+  if 24.0 + width_of(font, what) > room
+    shown = start_of(font, what, max(room - 24.0, 0.0))
+  let me = put_widget(ui, a_check, what, left, top, 24.0 + width_of(font, shown), line_high(font) + 2.0)
+  let middle = top + floor(taller(font) / 2.0)
+  let out = value
+  if pressed(ui, me)
+    out = not value
+  if ui.tells
+    say_value(ui, on_or_off(out))
+  frame(ui, left, middle + 1.0, 16.0, 16.0, line_color(ui, me), ui.panel)
+  if out
+    box(ui, left + 5.0, middle + 6.0, 6.0, 6.0, ui.main)
+  put_text(ui, font, shown, left + 24.0, top + 2.0, 1.0, ui.front)
+  return out
+
+fn on_or_off(value: bool) -> text
+  if value
+    return "on"
+  return "off"
+
+fn say_item(ui: Ui, items: [text], chosen: int)
+  if ui.tells and chosen >= 0 and chosen < length(items)
+    say_value(ui, items[chosen])
+
+fn do_pixel_choice(ui: Ui, font: Shapes, items: [text], chosen: int, left: number, top: number, w: number) -> int
+  let count = length(items)
+  let each_high = row_high(font)
+  let me = put_widget(ui, a_choice, "", left, top, w, each_high * number(count))
+  let out = chosen
+  let under = int(floor((ui.mouse_y - top) / each_high))
+  if ui.over != me or under >= count
+    under = -1
+  if ui.click and under >= 0
+    out = under
+  if ui.focus == me and ui.step != 0 and out + ui.step >= 0 and out + ui.step < count
+    out += ui.step
+    ui.step = 0
+  if ui.focus == me and count > 0
+    if ui.jump != 0 and not ui.ctrl and not ui.alt
+      out = count - 1
+      if ui.jump < 0
+        out = 0
+      use_key(ui, false)
+    let sought = item_sought(items, sought_start(ui, me), out)
+    if sought >= 0
+      out = sought
+      use_typed(ui)
+  say_item(ui, items, out)
+  for i in 0..count
+    let y = top + number(i) * each_high
+    let line = ui.edge
+    if i == out and ui.focus == me
+      line = ui.main
+    else if i == out or i == under
+      line = ui.quiet
+    if i == out
+      frame(ui, left, y, w, each_high, line, ui.raised)
+    else if i == under
+      box(ui, left + 2.0, y + 2.0, w - 4.0, each_high - 4.0, ui.panel)
+    let color = ui.quiet
+    if i == out
+      color = ui.front
+    put_text(ui, font, start_of(font, items[i], w - 20.0), left + 10.0, y + 4.0, 1.0, color)
+  return out
+
+fn do_pixel_tabs(ui: Ui, font: Shapes, names: [text], chosen: int, left: number, top: number) -> int
+  let wide = 0.0
+  for name in names
+    wide += width_of(font, name) + 24.0
+  let me = put_widget(ui, a_tab, "", left, top, wide, box_high(font))
+  let out = chosen
+  let moves = ui.moves_for
+  ui.moves_for = ""
+  ui.drags = false
+  if moves != ""
+    count_moves(ui, moves, length(names))
+  if moves != "" and ui.focus == me and ui.alt and not ui.ctrl and not ui.shift and ui.left != ui.right
+    move_with_keys(ui, moves, chosen, pick_int(ui.right, 1, -1), length(names))
+    ui.left = false
+    ui.right = false
+  if ui.focus == me and ui.left != ui.right
+    if ui.left
+      out -= 1
+    else
+      out += 1
+    out = clamp(out, 0, max(0, length(names) - 1))
+  if ui.focus == me and ui.jump != 0 and not ui.ctrl and not ui.alt and length(names) > 0
+    out = length(names) - 1
+    if ui.jump < 0
+      out = 0
+    use_key(ui, false)
+  push(ui.tab_rows, me)
+  if ui.ctrl and not ui.alt and length(names) > 0 and (ui.next != 0 or ui.key == "PageDown" or ui.key == "PageUp") and turns_pages(ui, me)
+    # Ctrl+Tab and Ctrl+PageDown go to the next page from anywhere in it, and around at the end.
+    let way = ui.next
+    if way == 0
+      way = 1
+      if ui.key == "PageUp"
+        way = -1
+    out = (clamp(out, 0, length(names) - 1) + way + length(names)) % length(names)
+    ui.next = 0
+    use_key(ui, false)
+  let x = left
+  let under = -1
+  for i, name in names
+    let w = width_of(font, name) + 24.0
+    if ui.over == me and ui.mouse_x >= x and ui.mouse_x < x + w
+      under = i
+    x += w
+  if ui.click and under >= 0
+    out = under
+  say_item(ui, names, out)
+  box(ui, left, top + box_high(font) - 2.0, wide, 2.0, ui.edge)
+  x = left
+  for i, name in names
+    let w = width_of(font, name) + 24.0
+    let color = ui.quiet
+    if i == out or i == under
+      color = ui.front
+    let colors = length(ui.colors)
+    let runs = length(ui.runs) // 8
+    put_text(ui, font, name, x + 12.0, top + 5.0, 1.0, color)
+    if i == out
+      let line = ui.quiet
+      if ui.focus == me
+        line = ui.main
+      box(ui, x, top + box_high(font) - 2.0, w, 2.0, line)
+    if moves != ""
+      move_spot(ui, moves, 0, i, [x, top, w, box_high(font)], true, colors, runs, key_of_text(1, names[i]), 0.0)
+    x += w
+  return out
+
+fn do_pixel_progress(ui: Ui, font: Shapes, what: text, done: number, left: number, top: number, w: number)
+  frame(ui, left, top, w, box_high(font), ui.edge, ui.panel)
+  box(ui, left + 4.0, top + box_high(font) - 6.0, w - 8.0, 2.0, ui.edge)
+  let much = part(done)
+  if much != much
+    # 0 of 0 isn't a number.
+    much = 0.0
+  box(ui, left + 4.0, top + box_high(font) - 6.0, much * (w - 8.0), 2.0, ui.main)
+  let percent = text(int(much * 100.0)) + "%"
+  let right = width_of(font, percent)
+  put_text(ui, font, start_of(font, what, w - 28.0 - right), left + 10.0, top + 3.0, 1.0, ui.front)
+  put_text(ui, font, percent, left + w - 10.0 - right, top + 3.0, 1.0, ui.quiet)
+
+fn do_pixel_number(ui: Ui, font: Shapes, what: text, value: number, low: number, high: number, step: number, left: number, top: number, w: number) -> number
+  let me = put_widget(ui, a_number, what, left, top, w, box_high(font))
+  let way = 0.0
+  let over_less = ui.over == me and ui.mouse_x >= left + w - 78.0 and ui.mouse_x < left + w - 54.0
+  let over_more = ui.over == me and ui.mouse_x >= left + w - 24.0
+  if ui.focus == me and ui.left != ui.right
+    way = 1.0
+    if ui.left
+      way = -1.0
+  if over_less or over_more
+    ui.wants = by_press
+  if (over_less or over_more) and (ui.click or ui.held == me and ui.down)
+    let now = clock()
+    if ui.click or now >= ui.repeat_at
+      way = 1.0
+      if over_less
+        way = -1.0
+      # Longer before the second time, so that a click counts once.
+      ui.repeat_at = now + 60000
+      if ui.click
+        ui.held = me
+        ui.repeat_at = now + 400000
+    ui.soon = 30
+  let out = value
+  let typing = ui.number_id == ui.ids[me]
+  if typing and (ui.focus != me or ui.ok or way != 0.0 or ui.leaves)
+    out = number(ui.number_text) else value
+    out = clamp(out, low, high)
+    typing = false
+    ui.number_id = -1
+    ui.ok = false
+  else if typing and ui.escape
+    typing = false
+    ui.number_id = -1
+    ui.escape = false
+  if ui.focus == me and ui.typed != ""
+    let shown = ""
+    if typing
+      shown = ui.number_text
+    for i in 0..length(ui.typed)
+      let c = ui.typed[i]
+      if c == 8
+        # The first one takes back a digit of the number that is there.
+        if not typing
+          shown = text(round(out * 1000.0) / 1000.0)
+        shown = slice(shown, 0, max(length(shown) - 1, 0))
+        typing = true
+      else if is_digit(ui.typed, i) or c == 45 and shown == ""
+        shown += slice(ui.typed, i, i + 1)
+        typing = true
+      else if (c == 46 or c == 44) and not contains(shown, ".")
+        shown += "."
+        typing = true
+    if typing
+      ui.number_id = ui.ids[me]
+      ui.number_text = shown
+  if way != 0.0
+    # From a whole number of steps, so that mistakes of 0.1 don't add up.
+    let from = out
+    out = from + way * step
+    if step > 0.0
+      out = low + round((from - low) / step + way) * step
+    out = clamp(out, low, high)
+  frame(ui, left, top, w, box_high(font), line_color(ui, me), ui.panel)
+  put_text(ui, font, start_of(font, what, w - 96.0), left + 10.0, top + 6.0, 1.0, ui.front)
+  let less = ui.quiet
+  let more = ui.quiet
+  if over_less
+    less = ui.front
+  if over_more
+    more = ui.front
+  put_text(ui, font, "-", left + w - 69.0, top + 6.0, 1.0, less)
+  put_text(ui, font, "+", left + w - max(16.0, width_of(font, "+") + 9.0), top + 6.0, 1.0, more)
+  let shown = text(round(out * 1000.0) / 1000.0)
+  if typing
+    ui.types = true
+    ui.editing = [left, top, w, box_high(font)]
+    shown = ui.number_text
+  if ui.tells
+    say_value(ui, shown)
+  let x = floor(left + w - 39.0 - width_of(font, shown) / 2.0)
+  put_text(ui, font, shown, x, top + 6.0, 1.0, ui.front)
+  if typing
+    box(ui, x + width_of(font, shown) + 1.0, top + 6.0, 1.0, line_high(font) - 2.0, ui.front)
+  return out
+
+fn do_pixel_dropdown(ui: Ui, font: Shapes, items: [text], chosen: int, left: number, top: number, w: number) -> int
+  let me = put_widget(ui, a_dropdown, "", left, top, w, box_high(font))
+  let count = length(items)
+  let each_high = row_high(font)
+  let out = chosen
+  # Alt with the down or up arrow opens it, and so does F4.
+  let opens = ui.focus == me and ui.open != me and (ui.alt and ui.step != 0 or ui.key == "F4" and not ui.ctrl and not ui.alt)
+  if ui.open == me
+    out = work_dropdown(ui, me, items, chosen, each_high)
+  else if count > 0 and not ui.covered and (pressed(ui, me) or opens)
+    if opens
+      ui.step = 0
+      use_key(ui, false)
+    ui.open = me
+    ui.pick = clamp(chosen, 0, count - 1)
+    ui.first = 0
+    empty(ui.cover)
+  else if count > 0 and not ui.covered and ui.focus == me
+    # Closed, it changes right away.
+    let to = list_key(ui, me, items, out, 7)
+    if to >= 0
+      out = to
+  say_item(ui, items, out)
+  frame(ui, left, top, w, box_high(font), line_color(ui, me), ui.raised)
+  if out >= 0 and out < count
+    put_text(ui, font, start_of(font, items[out], w - 38.0), left + 10.0, top + 6.0, 1.0, ui.front)
+  let size = 4.0 + floor(taller(font) / 6.0)
+  point_down(ui, left + w - 15.0 - size, top + floor((box_high(font) - size) / 2.0), size)
+  if ui.open != me
+    return out
+  open_items(ui, font, items, left, top, w)
+  return out
+
+# The items under a dropdown or a text box, or over it where there's more room, with `ui.pick` the one that Enter takes.
+fn open_items(ui: Ui, font: Shapes, items: [text], left: number, top: number, w: number)
+  let count = length(items)
+  let each_high = row_high(font)
+  ui.shown = true
+  # As many as there is room for, below or above.
+  let below = 8.0 * each_high
+  let above = top
+  if ui.h > 0
+    below = number(ui.h) - top - box_high(font)
+  let up = below < min(8.0, number(count)) * each_high + 4.0 and above > below
+  let room = below
+  if up
+    room = above
+  let rows = clamp(int((room - 4.0) / each_high), 1, min(count, 8))
+  let high = number(rows) * each_high + 4.0
+  let y = top + box_high(font)
+  if up
+    y = top - high
+  ui.first = clamp(ui.first, 0, count - rows)
+  if ui.step != 0 or length(ui.cover) == 0 or ui.sought_pick
+    ui.first = clamp(ui.first, ui.pick - rows + 1, max(ui.pick, 0))
+  ui.sought_pick = false
+  ui.step = 0
+  empty(ui.cover)
+  for n in [left, y, w, high]
+    push(ui.cover, n)
+  start_top(ui)
+  frame(ui, left, y, w, high, ui.quiet, ui.back)
+  for i in ui.first..ui.first + rows
+    let line = y + 2.0 + number(i - ui.first) * each_high
+    let color = ui.quiet
+    if i == ui.pick
+      box(ui, left + 2.0, line, w - 4.0, each_high, ui.raised)
+      color = ui.front
+    let shown = start_of(font, items[i], w - 26.0)
+    put_text(ui, font, shown, left + 10.0, line + 4.0, 1.0, color)
+    say_listed(ui, shown, pick_text(i == ui.pick, "chosen", ""))
+  if rows < count
+    let all_of_it = high - 8.0
+    box(ui, left + w - 6.0, y + 4.0 + all_of_it * number(ui.first) / number(count), 2.0, all_of_it * number(rows) / number(count), ui.quiet)
+  end_top(ui)
+
+# What the person did to the open dropdown.
+fn work_dropdown(ui: Ui, me: int, items: [text], chosen: int, each_high: number) -> int
+  let count = length(items)
+  let out = chosen
+  # The mouse is over the button or over the items.
+  let row = -1
+  if length(ui.cover) == 4 and inside(ui.cover, ui.mouse_x, ui.mouse_y)
+    row = min(int(floor((ui.mouse_y - ui.cover[1] - 2.0) / each_high)) + ui.first, count - 1)
+  ui.pick = clamp(ui.pick + ui.step, 0, max(0, count - 1))
+  let to = list_key(ui, me, items, ui.pick, 7)
+  if to >= 0
+    ui.pick = to
+    ui.sought_pick = true
+  if row >= 0
+    ui.scrolls = number(count) * each_high > ui.cover[3]
+    ui.first -= slid_rows(ui, each_high)
+  if row >= 0 and ui.wheel != 0.0
+    ui.first -= int(sign(ui.wheel))
+  else if row >= 0 and (ui.moved or ui.click)
+    ui.pick = max(row, 0)
+  if ui.ok or ui.space or ui.click and row >= 0
+    out = ui.pick
+  if ui.ok or ui.space or ui.click or ui.escape or ui.next != 0 or count == 0
+    ui.open = -1
+  # Whatever closes it does nothing else.
+  ui.ok = false
+  ui.space = false
+  ui.escape = false
+  use_key(ui, false)
+  return out
+
+fn do_pixel_menu(ui: Ui, font: Shapes, name: text, items: [text], left: number, top: number) -> int
+  let w = width_of(font, name) + 20.0
+  let me = put_widget(ui, a_menu, name, left, top, w, box_high(font))
+  let out = -1
+  let near = ui.open >= 0 and ui.open != me and ui.bar_top == top
+  let works = me >= ui.modal and (not ui.covered or near)
+  let first = ui.menus_at != ui.frame
+  ui.menus_at = ui.frame
+  # The down arrow opens it like Enter.
+  let down = ui.focus == me and ui.step > 0 and not ui.alt
+  if works and ui.alt and not ui.ctrl and ui.open != me and length(ui.key) == 1 and name != "" and lower(letter_from(name, 0)) == lower(ui.key)
+    # Alt with the first letter of its name opens it from anywhere.
+    if near
+      empty(ui.top_boxes)
+      ui.top_colors = []
+    open_menu(ui, me, items, true)
+    ui.bar_top = top
+    focus_on(ui, me)
+    use_typed(ui)
+  else if works and first and ui.open < 0 and ui.key == "F10" and not ui.shift and not ui.ctrl and not ui.alt
+    # F10 gives the keys to the first menu.
+    focus_on(ui, me)
+    use_key(ui, false)
+  else if near and (ui.moved and inside([left, top, w, box_high(font)], ui.mouse_x, ui.mouse_y) or ui.right and ui.open == me - 1 or ui.left and ui.open == me + 1)
+    # The one before this has drawn its items in this frame already.
+    empty(ui.top_boxes)
+    ui.top_colors = []
+    open_menu(ui, me, items, ui.left or ui.right)
+    focus_on(ui, me)
+    ui.left = false
+    ui.right = false
+  else if not ui.covered and ui.open < 0 and (pressed(ui, me) or down)
+    open_menu(ui, me, items, ui.ok or ui.space or down or ui.asked_now)
+    ui.bar_top = top
+    if down
+      ui.step = 0
+  if ui.open == me
+    out = menu_items(ui, font, items, left, top + box_high(font))
+  let color = ui.quiet
+  if ui.open == me or ui.over == me or ui.focus == me
+    color = ui.front
+  if ui.open == me
+    box(ui, left, top, w, box_high(font), ui.raised)
+  put_text(ui, font, name, left + 10.0, top + 6.0, 1.0, color)
+  return out
+
+# `follows` is for the menu of the last widget, and not of a place in the window.
+fn do_pixel_context(ui: Ui, font: Shapes, items: [text], left: number, top: number, w: number, h: number, follows: bool) -> int
+  # Numbers below are for widgets and areas that scroll.
+  let me = 2000000 + ui.contexts
+  ui.contexts += 1
+  let row = 0
+  let soft = 0
+  if follows
+    if ui.notes
+      row = context_row(ui, false)
+      soft = context_row(ui, true)
+      push(ui.context_rows, row)
+    ui.context_from = ui.count
+    ui.context_near = length(ui.near)
+    # The rows can change while the menu is open, so it goes with its row.
+    if ui.open >= 2000000 and ui.aims[at_menu].id == -2
+      if is_menu_of(ui, me, row, soft)
+        ui.open = me
+      else if ui.open == me
+        return -1
+  let on = inside([left, top, w, h], ui.mouse_x, ui.mouse_y)
+  let here = ui.right_click and on
+  if on and not ui.covered and ui.count >= ui.modal
+    ui.has_menu = true
+  if ui.open == me and here and not inside(ui.cover, ui.mouse_x, ui.mouse_y) or here and not ui.covered and ui.open < 0 and ui.count >= ui.modal
+    open_menu(ui, me, items, false)
+    ui.aims[at_menu].id = -1
+    ui.bar_top = -1.0
+    ui.menu_x = floor(ui.mouse_x)
+    ui.menu_y = floor(ui.mouse_y)
+  # Shift+F10 and the menu key open it for the widget that has the keys, below its top left corner.
+  let asks = ui.shift and ui.key == "F10" or ui.key == "Application" or ui.key == "Menu"
+  if asks and not ui.ctrl and not ui.alt and not ui.covered and ui.open < 0 and ui.count >= ui.modal and ui.focus >= 0 and ui.focus * 4 + 3 < length(ui.last)
+    let x = ui.last[ui.focus * 4]
+    let y = ui.last[ui.focus * 4 + 1]
+    let wide = ui.last[ui.focus * 4 + 2]
+    let high = ui.last[ui.focus * 4 + 3]
+    if wide > 0.0 and inside([left, top, w, h], x + min(wide, 8.0), y + min(high, 8.0))
+      open_menu(ui, me, items, true)
+      ui.aims[at_menu].id = -1
+      ui.bar_top = -1.0
+      ui.menu_x = floor(x + min(wide, 8.0))
+      ui.menu_y = floor(y + min(high, 20.0))
+      use_key(ui, false)
+  if ui.open != me
+    return -1
+  if follows and ui.aims[at_menu].id != -2
+    # The end of the frame notes all about it.
+    ui.aims[at_menu] = Aimed(id=-3, row=row, row_soft=soft)
+  give_keys(ui)
+  return menu_items(ui, font, items, ui.menu_x, ui.menu_y)
+
+fn do_pixel_item(ui: Ui, font: Shapes, what: text, chosen: bool, left: number, top: number, w: number) -> bool
+  let me = put_widget(ui, an_item, what, left, top, w, row_high(font))
+  if ui.tells and chosen
+    say_value(ui, "chosen")
+  if hidden(ui)
+    return pressed(ui, me)
+  row_back(ui, me, chosen, left, top, w, row_high(font))
+  let color = ui.quiet
+  if chosen or ui.over == me
+    color = ui.front
+  put_text(ui, font, start_of(font, what, w - 20.0), left + 10.0, top + 4.0, 1.0, color)
+  return pressed(ui, me)
+
+fn do_pixel_fold(ui: Ui, font: Shapes, what: text, open: bool, left: number, top: number, w: number) -> bool
+  let me = put_widget(ui, a_fold, what, left, top, w, row_high(font))
+  let out = open
+  if pressed(ui, me)
+    out = not open
+  else if ui.focus == me and ui.left != ui.right
+    out = ui.right
+  if ui.tells
+    say_value(ui, on_or_off(out))
+  if hidden(ui)
+    return out
+  row_back(ui, me, false, left, top, w, row_high(font))
+  fold_mark(ui, font, out, left, top)
+  put_text(ui, font, start_of(font, what, w - 30.0), left + 20.0, top + 4.0, 1.0, ui.front)
+  return out
+
+fn row_back(ui: Ui, me: int, chosen: bool, left: number, top: number, w: number, high: number)
+  if ui.focus == me
+    frame(ui, left, top, w, high, ui.quiet, ui.raised)
+  else if chosen
+    box(ui, left, top, w, high, ui.raised)
+  else if ui.over == me
+    box(ui, left, top, w, high, ui.panel)
+
+# The shades of a hue, and a bar with all hues at the right.
+fn draw_tints(ui: Ui, tint: [number], left: number, top: number, w: number, high: number, line: int, bar_line: int)
+  let wide = w - 26.0
+  frame(ui, left, top, wide, high, line, -1)
+  tint_box(ui, left + 2.0, top + 2.0, wide - 4.0, high - 4.0, from_hue(tint[0], 1.0, 1.0))
+  frame(ui, left + w - 20.0, top, 20.0, high, bar_line, -1)
+  for i in 0..6
+    let each = (high - 4.0) / 6.0
+    blend_box(ui, left + w - 18.0, top + 2.0 + number(i) * each, 16.0, each, from_hue(number(i) / 6.0, 1.0, 1.0), from_hue(number((i + 1) % 6) / 6.0, 1.0, 1.0))
+  # Where it is, in a color that can be seen there.
+  let x = left + 2.0 + tint[1] * (wide - 4.0)
+  let y = top + 2.0 + (1.0 - tint[2]) * (high - 4.0)
+  start_clip(ui, left, top, w, high)
+  circle_line(ui, x, y, 5.0, 3.0, rgb(0, 0, 0))
+  circle_line(ui, x, y, 5.0, 1.0, rgb(255, 255, 255))
+  end_clip(ui)
+  let bar = top + 2.0 + tint[0] * (high - 4.0)
+  box(ui, left + w - 20.0, bar - 2.0, 20.0, 4.0, rgb(0, 0, 0))
+  box(ui, left + w - 19.0, bar - 1.0, 18.0, 2.0, rgb(255, 255, 255))
+
+fn do_pixel_color(ui: Ui, font: Shapes, color: int, left: number, top: number, w: number, h: number) -> int
+  let plain = color % 16777216
+  let me = ui.count
+  let tint = hue_of(plain)
+  if contains(ui.tints, me)
+    let kept = ui.tints[me]
+    if from_hue(kept[0], kept[1], kept[2]) == plain
+      tint = copy(kept)
+  let old = copy(tint)
+  let high = h - 6.0 - box_high(font)
+  let wide = w - 26.0
+  put_widget(ui, a_color, "", left, top, wide, high)
+  if ui.click and ui.over == me
+    ui.held = me
+  if ui.held == me
+    tint[1] = part((ui.mouse_x - left - 2.0) / (wide - 4.0))
+    tint[2] = 1.0 - part((ui.mouse_y - top - 2.0) / (high - 4.0))
+  if ui.focus == me
+    if ui.left != ui.right
+      tint[1] = part(tint[1] + pick(ui.right, 0.05, -0.05))
+    if ui.step != 0
+      # At the edge, the arrow goes on to the next widget.
+      let to = part(tint[2] - number(ui.step) * 0.05)
+      if to != tint[2]
+        ui.step = 0
+      tint[2] = to
+  let bar = put_widget(ui, a_color, "", left + w - 20.0, top, 20.0, high)
+  if ui.click and ui.over == bar
+    ui.held = bar
+  if ui.held == bar
+    tint[0] = part((ui.mouse_y - top - 2.0) / (high - 4.0)) * 0.9999
+  if ui.focus == bar and ui.step != 0
+    let to = clamp(tint[0] + number(ui.step) * 0.02, 0.0, 0.9999)
+    if to != tint[0]
+      ui.step = 0
+    tint[0] = to
+  let out = plain
+  if tint != old
+    out = from_hue(tint[0], tint[1], tint[2])
+  draw_tints(ui, tint, left, top, w, high, line_color(ui, me), line_color(ui, bar))
+  # The text box keeps what the person types until it is a color.
+  let typed = hex_of(out)
+  if ui.hex_of == ui.count and ui.focus == ui.count
+    typed = ui.hex
+  let box_me = ui.count
+  let now = pixel_edit(ui, font, typed, left + 32.0, top + h - box_high(font), w - 32.0)
+  if ui.focus == box_me
+    ui.hex_of = box_me
+    ui.hex = now
+    let read = color_from(now)
+    if now != typed and read >= 0
+      out = read
+      tint = hue_of(read)
+    else if out != plain
+      ui.hex = hex_of(out)
+  else if ui.hex_of == box_me
+    ui.hex_of = -1
+  frame(ui, left, top + h - box_high(font), 26.0, box_high(font), ui.edge, out)
+  ui.tints[me] = tint
+  return color - plain + out
+
+fn pick(yes: bool, a: number, b: number) -> number
+  if yes
+    return a
+  return b
+
+# All strengths of a color from left to right, and all brightnesses from the bottom up.
+fn tint_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
+  for layer in 0..2
+    let from = length(ui.corners)
+    for k in [0, 1, 2, 2, 1, 3]
+      let paint = ink(0)
+      let much = number(k // 2)
+      if layer == 0
+        much = 1.0
+        paint = ink(rgb(255, 255, 255))
+        if k % 2 == 1
+          paint = ink(color)
+      add_corner(ui, left + number(k % 2) * w, top + number(k // 2) * h, paint, much, 0.0, 0.0)
+    end_shape(ui, from, 0)
+
+# A title such as "Loading 5%" stays the same one when only its numbers change.
+fn without_digits(what: text) -> text
+  let out = ""
+  let from = 0
+  for i in 0..length(what)
+    if is_digit(what, i)
+      out += slice(what, from, i)
+      from = i + 1
+  return out + slice(what, from, length(what))
+
+fn do_tip(ui: Ui, font: Shapes, what: text)
+  let me = ui.count - 1
+  if me < 0 or ui.over != me or ui.covered or ui.down
+    return
+  if ui.tip != me
+    ui.tip = me
+    ui.since = clock()
+  let waited = clock() - ui.since
+  if number(waited) < ui.patience * 1000000.0
+    # The program may wait longer than that for something to happen.
+    ui.soon = max(int(ui.patience * 1000.0) - waited // 1000, 1)
+    return
+  let rows = wrapped(font, what, 220.0)
+  let wide = 0.0
+  for row in rows
+    wide = max(wide, width_of(font, row))
+  wide += 16.0
+  let high = number(length(rows)) * line_high(font) + 10.0
+  let x = floor(ui.mouse_x) + 10.0
+  let y = floor(ui.mouse_y) + 16.0
+  if ui.w > 0
+    x = max(0.0, min(x, number(ui.w) - wide))
+  if ui.h > 0 and y + high > number(ui.h)
+    y = max(0.0, floor(ui.mouse_y) - high - 4.0)
+  start_top(ui)
+  frame(ui, x, y, wide, high, ui.quiet, ui.back)
+  write_wrapped(ui, font, what, rows, length(rows), x + 8.0, y + 6.0, wide - 16.0, ui.front)
+  end_top(ui)

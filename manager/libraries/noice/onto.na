@@ -1,0 +1,39 @@
+# When a usual window moves from the processor to the graphics card.
+use direct
+use noice
+use window
+
+# So many frames with a lot in them within ten seconds are enough for a window to move: `some_frames` when nothing happens for a
+# moment, and `many_frames` when something always does. A small program never moves, because the card starts slower and takes
+# more memory. direct.na says which frames count.
+# In the first second of a window, `first_frames` are enough, or two with a very full one, because nobody notices the move there.
+const first_frames = 20
+const some_frames = 30
+const many_frames = 240
+
+# A window with more dots in its pictures than this stays where it is, because all of them have to be copied.
+const most_moved = 100000000
+
+fn note_full_frame(window: Window, now: int)
+  if window.full_frames == 0 or now - window.full_since > 10000000
+    window.full_since = now
+    window.full_frames = 0
+  window.full_frames += 1
+
+# Whether the window waits for a moment without anything new, to move in it.
+fn wants_quiet(window: Window) -> bool
+  return window.full_frames >= some_frames and not window.stays and not window.quiet
+
+# Before the first thing of a frame. Moving takes a quarter of a second, so that comes in the first second of a window, or while
+# nothing happens, or else only when there has been a lot to draw for some time.
+fn move_when_full(window: Window)
+  if window.full_frames < 2 or window.stays
+    return
+  let new = clock() - window.first_drawn < 1000000 and (window.very_full or window.full_frames >= first_frames)
+  if not new and not (window.quiet and window.full_frames >= some_frames) and window.full_frames < many_frames
+    return
+  if window.behind or window.beside != 0 or window.script or length(window.before) > 0 or window.lost
+    return
+  window.stays = true
+  if window.direct
+    move_to_vulkan(window, window.direct)

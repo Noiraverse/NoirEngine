@@ -1,0 +1,781 @@
+# What is on the screen as text, and an `Input` made from a line such as "click Add". So a program can be tried without
+# anyone who sees it or works its mouse.
+use direct
+use tray
+use icons
+use keyboard
+use cells
+use noice
+use system
+use chart
+use edit
+use pixel
+use signs
+use turned
+use who
+use window
+
+# A widget, or a text with -1 as its `kind`. `widget` is its number, and for a text how many widgets came before it. `inner`
+# is for a text in a widget, such as an item of a choice, and `front` for what is in a dialog.
+record Said
+  kind=0
+  name=""
+  value=""
+  left=0.0
+  top=0.0
+  w=0.0
+  h=0.0
+  widget=0
+  off=false
+  keys=false
+  behind=false
+  inner=false
+  front=false
+  listed=false
+  # All of a text that is cut on the screen, or "".
+  whole=""
+
+# In the order of their numbers in who.na.
+const kind_names = "area,button,slider,choice,check,text box,text area,tabs,number box,dropdown,menu,item,fold,table,color picker,divider,chart,reader,letters without a shape,tree,password box,link,date box,time box,shortcut box"
+
+fn say_widget(ui: Ui, kind: int, name: text, left: number, top: number, w: number, h: number)
+  let off = false
+  if ui.awake
+    off = true
+  let called = copy(name)
+  let count = length(ui.said)
+  if called == "" and kind != a_place and count > 0 and ui.said[count - 1].kind < 0 and not ui.said[count - 1].inner
+    # A text box has no name. The text right before it, above it or at its left, usually says what it is for.
+    let last = ui.said[count - 1]
+    let above = last.top < top and last.top + last.h > top - 16.0 and last.left < left + w and last.left + last.w > left
+    let beside = last.top < top + h and last.top + last.h > top and (last.left < left) == (ui.mirrored <= 0.0)
+    if (above or beside) and not in_widget(ui.said, count - 1)
+      called = copy(last.name)
+  push(ui.said, Said(kind=kind, name=called, left=left, top=top, w=w, h=h, widget=ui.count, off=off, front=ui.dialog >= 0))
+
+# Whether a text lies in the widget before it, such as one in a table.
+fn in_widget(said: [Said], which: int) -> bool
+  let what = said[which]
+  for i in 1..which + 1
+    let each = said[which - i]
+    if each.kind >= 0
+      return each.left <= what.left and each.top <= what.top and what.left < each.left + each.w and what.top < each.top + each.h
+  return false
+
+# What the last widget has in it, such as the text of a text box.
+fn say_value(ui: Ui, value: text)
+  let i = length(ui.said) - 1
+  while i >= 0
+    if ui.said[i].kind >= 0
+      ui.said[i].value = copy(value)
+      return
+    i -= 1
+
+# A better name for the last widget.
+fn say_name(ui: Ui, name: text)
+  let i = length(ui.said) - 1
+  if ui.tells and i >= 0 and name != ""
+    ui.said[i].name = copy(name)
+
+# The same for the last widget of this kind, when something else was said after it.
+fn name_last(ui: Ui, kind: int, name: text)
+  let i = length(ui.said) - 1
+  while i >= 0 and ui.said[i].kind != kind
+    i -= 1
+  if ui.tells and i >= 0 and name != ""
+    ui.said[i].name = copy(name)
+
+# The text that was just written is only the start of this one.
+fn say_whole(ui: Ui, what: text, shown: text)
+  let i = length(ui.said) - 1
+  if ui.tells and i >= 0 and shown != what and ui.said[i].kind < 0 and ui.said[i].name == shown
+    ui.said[i].whole = copy(what)
+
+fn say_off(ui: Ui)
+  if ui.tells and length(ui.said) > 0
+    ui.said[length(ui.said) - 1].off = true
+
+# Letters that the font doesn't have. People see an empty box in their place, and a script can't.
+fn note_missing(ui: Ui, font: Shapes, what: text)
+  for letter in codes_of(what)
+    if letter > 32 and is_missing(font, letter) and not contains(ui.missing, letter)
+      push(ui.missing, letter)
+
+fn is_missing(font: Shapes, letter: int) -> bool
+  if font.smooth
+    let smooth = font.smooth
+    let sign = smooth.signs[sign_of(smooth, letter)]
+    return sign.from < 0 and length(sign.outlines) == 1 and sign.outlines[0] == 0
+  return known(font, letter) == 0
+
+fn say_text(ui: Ui, what: text, left: number, top: number, w: number, h: number)
+  if trim(what) == ""
+    return
+  let cut = length(ui.clip) - 4
+  let middle = top + h / 2.0
+  if cut >= 0 and (left >= ui.clip[cut + 2] or left + w <= ui.clip[cut] or middle < ui.clip[cut + 1] or middle > ui.clip[cut + 3])
+    return
+  let inner = false
+  let i = length(ui.said) - 1
+  while i >= 0 and ui.said[i].kind < 0
+    i -= 1
+  if i >= 0
+    # The name of a button isn't said twice.
+    let last = ui.said[i]
+    let x = left + w / 2.0
+    let y = top + h / 2.0
+    inner = x >= last.left and x <= last.left + last.w and y >= last.top and y <= last.top + last.h
+    let whole = last.kind == a_button or last.kind == a_slider or last.kind == a_check or last.kind == an_edit or last.kind == a_password or last.kind == a_date or last.kind == a_time or last.kind == an_area or last.kind == a_number or last.kind == a_dropdown or last.kind == a_shortcut or last.kind == a_menu or last.kind == an_item or last.kind == a_fold
+    if whole and inner
+      return
+    if last.kind == a_place and inner and last.name == ""
+      # A drawing is called by the first text in it, unless the program says its name.
+      ui.said[i].name = copy(what)
+  push(ui.said, Said(kind=-1, name=copy(what), left=left, top=top, w=w, h=h, widget=ui.count, inner=inner, front=ui.dialog >= 0))
+
+# The text that was just written is an item of an open menu or dropdown. `how` is "chosen" for the one that Enter takes,
+# and "shortcut" for the keys at the right of an item.
+fn say_listed(ui: Ui, what: text, how: text)
+  let i = length(ui.said) - 1
+  if ui.tells and i >= 0 and ui.said[i].kind < 0 and ui.said[i].name == what
+    ui.said[i].listed = true
+    ui.said[i].value = copy(how)
+
+fn say_called(ui: Ui, name: text)
+  if not ui.tells
+    return
+  let i = length(ui.said) - 1
+  while i >= 0 and ui.said[i].kind < 0
+    i -= 1
+  if i >= 0
+    ui.said[i].name = copy(name)
+
+# The text that was just written is the name over a column of a table.
+fn say_column(ui: Ui)
+  let i = length(ui.said) - 1
+  if ui.tells and i >= 0 and ui.said[i].kind < 0
+    ui.said[i].value = "column"
+
+fn say_kind(ui: Ui, kind: int)
+  let i = length(ui.said) - 1
+  while i >= 0 and ui.said[i].kind < 0
+    i -= 1
+  if i >= 0
+    ui.said[i].kind = kind
+
+# An empty cell of a table, so that those after it stand under their names.
+fn say_empty(ui: Ui, left: number, top: number, w: number)
+  push(ui.said, Said(kind=-1, left=seen_left(ui, left, w), top=top, w=w, h=16.0, widget=ui.count, inner=true, front=ui.dialog >= 0))
+
+fn say_table(ui: Ui, table: Table, names: [text], count: int)
+  let out = f"{format_int(count)} rows"
+  if table.end_row > table.first_row and table.end_row - table.first_row < count
+    out += f", {table.first_row + 1} to {table.end_row} can be seen"
+  if has_block(table)
+    let block = block_in(table)
+    out += f", {block[2] - block[0]} by {block[3] - block[1]} cells marked"
+  else if length(table.marked) > 1
+    out += f", {length(table.marked)} chosen"
+  if table.sort >= 0 and table.sort < length(names)
+    out += ", sorted by " + names[table.sort]
+    if table.down
+      out += ", the largest first"
+  if table.head >= 0 and table.head < length(names)
+    out += ", the keys are at the name " + names[table.head]
+  say_value(ui, out)
+
+fn say_chart(ui: Ui, series: [Series], left: number, top: number, w: number, h: number)
+  let out: [text] = []
+  for each in series
+    let last = 0.0 / 0.0
+    let low = 1.0 / 0.0
+    let high = -1.0 / 0.0
+    for x in each.values
+      if is_there_a_value(x)
+        last = x
+        low = min(low, x)
+        high = max(high, x)
+    if low <= high
+      push(out, f"{each.name} last {exact_number(last)}, low {exact_number(low)}, high {exact_number(high)}")
+  push(ui.said, Said(kind=a_chart, value=join(out, "; "), left=left, top=top, w=w, h=h, widget=-1, front=ui.dialog >= 0))
+
+# At the end of a frame, when it's known which widget has the keys and where a dialog begins.
+fn end_said(ui: Ui)
+  if length(ui.missing) > 0
+    let all = ""
+    for code in ui.missing
+      all += letter(code)
+    push(ui.said, Said(kind=missing_letters, value=all, widget=-1, front=true))
+  for each in ui.icons
+    if each.fault != ""
+      push(ui.said, Said(kind=missing_letters, value=each.fault, widget=-1, front=true))
+  for each in ui.said
+    if length(ui.icons) > 0 and each.kind != missing_letters
+      each.name = without_icons(ui, each.name)
+      each.value = without_icons(ui, each.value)
+      each.whole = without_icons(ui, each.whole)
+    if contains(each.name, "\n")
+      # As people see it.
+      each.name = replace(replace(each.name, "\r", ""), "\n", " ")
+    each.keys = each.kind >= 0 and each.widget == ui.focus and not (ui.idle and ui.focus == ui.sleeper)
+    each.behind = ui.modal >= 0 and not each.front
+
+# The same as `described`, for a helper and not for a reader: one line for each widget and text, with these parts between
+# tabs. Texts are whole, up to 100,000 bytes, with "\\", "\t", "\n" and "\r" for a backslash, a tab and the ends of lines.
+fn read_lines(ui: Ui) -> text
+  let out: [text] = []
+  for each in ui.said
+    describe_line(ui, out, each, false)
+  # Short messages are drawn at the end of a frame, and a screen reader wants to know them before.
+  for each in ui.messages
+    describe_line(ui, out, each, true)
+  return join(out, "\n")
+
+fn describe_line(ui: Ui, out: [text], each: Said, old: bool)
+  if each.kind == missing_letters
+    return
+  let flags = ""
+  if each.kind >= 0 and each.widget == ui.focus and not (ui.idle and ui.focus == ui.sleeper)
+    flags += "k"
+  if each.off
+    flags += "o"
+  if ui.modal >= 0 and not each.front
+    flags += "b"
+  if each.inner
+    flags += "i"
+  if each.listed
+    flags += "l"
+  if each.w < 0.0
+    flags += "h"
+  let id = -1
+  let cursor = -1
+  let mark = -1
+  if each.kind >= 0
+    if not old and each.widget < length(ui.ids)
+      id = ui.ids[each.widget]
+    else if each.widget < length(ui.last_ids)
+      id = ui.last_ids[each.widget]
+    if each.widget == ui.focus and ui.typing == each.widget
+      cursor = ui.cursor
+      mark = ui.mark
+  out_line(out, [text(each.widget), text(id), text(each.kind), flags, text(int(each.left)), text(int(each.top)), text(int(each.w)), text(int(each.h)), text(cursor), text(mark), plain(each.name), plain(each.value)])
+
+fn out_line(out: [text], parts: [text])
+  push(out, join(parts, "\t"))
+
+fn plain(what: text) -> text
+  let out = what
+  if length(out) > 100000
+    out = slice(out, 0, letter_start(out, 100000))
+  if contains(out, "\\") or contains(out, "\t") or contains(out, "\n") or contains(out, "\r")
+    out = replace(replace(replace(replace(out, "\\", "\\\\"), "\t", "\\t"), "\n", "\\n"), "\r", "\\r")
+  return out
+
+fn said_line(each: Said) -> text
+  let out = "text"
+  if each.kind >= 0
+    out = copy(split(kind_names, ",")[each.kind])
+    if each.kind == missing_letters and starts_with(each.value, "can't")
+      return copy(each.value)
+  if each.name != ""
+    out += " \"" + each.name + "\""
+  if each.value != ""
+    out += " = \"" + short_value(each.value) + "\""
+  out = f"{out} at {int(each.left)},{int(each.top)} {int(each.w)}x{int(each.h)}"
+  if each.keys
+    out += ", has the keys"
+  if each.off
+    out += ", off"
+  return out
+
+# A long text on one line, without most of it.
+fn short_value(value: text) -> text
+  let out = value
+  if length(out) > 80
+    out = slice(out, 0, letter_start(out, 80)) + "..."
+  return replace(replace(out, "\r", ""), "\n", "\\n")
+
+fn described(said: [Said]) -> text
+  let out: [text] = []
+  let away = 0
+  let behind = 0
+  for each in rows_said(said)
+    if each.behind
+      behind += 1
+    else if each.w < 0.0
+      away += 1
+    else
+      push(out, said_line(each))
+  if away > 0
+    push(out, f"({away} more are scrolled out of sight)")
+  if behind > 0
+    push(out, f"({behind} more are behind the dialog)")
+  return join(out, "\n")
+
+# The same, with the cells of a row in a table as one text.
+fn rows_said(said: [Said]) -> [Said]
+  let out: [Said] = []
+  let i = 0
+  while i < length(said)
+    let row = copy(said[i])
+    i += 1
+    if row.kind < 0 and row.w >= 0.0 and not row.behind
+      let empty = row.name == ""
+      while i < length(said) and said[i].kind < 0 and said[i].top == row.top and said[i].left != row.left and not said[i].behind
+        row.name += " | " + said[i].name
+        let end = max(row.left + row.w, said[i].left + said[i].w)
+        row.left = min(row.left, said[i].left)
+        row.w = end - row.left
+        empty = empty and said[i].name == ""
+        i += 1
+      if empty
+        continue
+    push(out, row)
+  return out
+
+# Stands for a text that is no number.
+const none_said = -987654321.5
+
+# Two numbers such as "120,40", or an empty list.
+fn two_numbers(what: text) -> [number]
+  let parts = split(what, ",")
+  if length(parts) != 2
+    return []
+  let out: [number] = []
+  for part_of in parts
+    let n = number(trim(part_of)) else none_said
+    if n == none_said
+      return []
+    push(out, n)
+  return out
+
+# The middle of what `what` names: "Add", "Delete #2" for the second one of several, or a place such as "120,40".
+fn place_said(said: [Said], step: text) -> [number]
+  let what = unquoted(said, step)
+  let place = two_numbers(what)
+  if length(place) == 2
+    return place
+  let name = copy(what)
+  let which = 0
+  # "Invoice #8" can be the whole name, or the eighth one of several.
+  let at = find(what, " #")
+  while at >= 0 and find(slice(what, at + 1, length(what)), " #") >= 0
+    at += 1 + find(slice(what, at + 1, length(what)), " #")
+  if at > 0 and not is_said(said, what)
+    let n = int(slice(what, at + 2, length(what))) else 0
+    if n > 0
+      which = n
+      name = slice(what, 0, at)
+  # First a widget with this name, then a text, then either with this as a part of it.
+  # And last the lines of `show`, such as: button "Save"
+  for round in 0..5
+    let found: [int] = []
+    let all = copy(said)
+    if round == 4
+      all = rows_said(said)
+    for i, each in all
+      if round == 4 and not each.behind and in_line(each, name)
+        push(found, i)
+        continue
+      if round == 4 or each.behind or (each.kind < 0) != (round % 2 == 1)
+        continue
+      if each.name == name or each.whole != "" and each.whole == name or round >= 2 and says(each, name)
+        push(found, i)
+    if length(found) == 0
+      continue
+    if length(found) > 1 and which == 0
+      give_up(f"{length(found)} on the screen say \"{name}\". Write \"{name} #1\" for the first one, and so on.", said)
+    if which > length(found)
+      give_up(f"only {length(found)} on the screen say \"{name}\".", said)
+    let it = all[found[max(which - 1, 0)]]
+    if it.w < 0.0
+      give_up(f"\"{name}\" is scrolled out of sight. Move the mouse over its list and scroll first.", said)
+    if it.off
+      give_up(f"\"{name}\" is turned off.", said)
+    return [it.left + it.w / 2.0, it.top + it.h / 2.0]
+  give_up(f"nothing on the screen says \"{name}\".", said)
+  return [0.0, 0.0]
+
+# A name in quotes, as `show` prints it, without them. When something on the screen has these quotes itself, they stay.
+fn unquoted(said: [Said], what: text) -> text
+  let last = length(what) - 1
+  if last > 1 and what[0] == 34 and what[last] == 34 and not is_said(said, what)
+    let inside = slice(what, 1, last)
+    if not contains(inside, "\"")
+      return inside
+  return copy(what)
+
+fn says(each: Said, what: text) -> bool
+  return contains(each.name, what) or contains(each.value, what) or contains(each.whole, what)
+
+fn is_said(said: [Said], what: text) -> bool
+  for each in said
+    if each.w >= 0.0 and not each.behind and says(each, what)
+      return true
+  for each in rows_said(said)
+    if each.w >= 0.0 and not each.behind and in_line(each, what)
+      return true
+  return false
+
+# Whether `what` is the beginning of this line as `show` writes it, or some of the cells of a row.
+fn in_line(each: Said, what: text) -> bool
+  if each.kind >= 0 and what == split(kind_names, ",")[each.kind]
+    # The only text area has no name to go by.
+    return true
+  return contains(what, "\"") and starts_with(said_line(each), what) or contains(what, " | ") and contains(each.name, what)
+
+fn give_up(what: text, said: [Said])
+  let shown = described(said)
+  if shown == ""
+    shown = "Nothing. A test needs noice.Ui(tells=true), and a frame before its first step."
+  print_error(what + "\nWhat is there:\n" + shown)
+  exit(1)
+
+# The place of a key, by the name that `Input.key` has.
+fn key_number(name: text, said: [Said]) -> int
+  let known = copy(name)
+  if lower(name) == "enter"
+    known = "Return"
+  else if lower(name) == "esc"
+    known = "Escape"
+  let out = place_of_name(known)
+  if out == 0
+    give_up(f"there is no key \"{name}\". Some names are Enter, Escape, Tab, Space, Left, Backspace, F1 and Ctrl+S.", said)
+  return out
+
+# Ctrl, Shift and Alt as long as "down Left Ctrl" and the like hold them, for a click that marks more.
+fn note_down(input: Input)
+  input.ctrl = is_held(input, "Left Ctrl") or is_held(input, "Right Ctrl")
+  input.shift = is_held(input, "Left Shift") or is_held(input, "Right Shift")
+  input.alt = is_held(input, "Left Alt") or is_held(input, "Right Alt")
+
+# Puts one step into `input`, for one frame. An empty one only lets go of what the last one pressed.
+fn act_on(said: [Said], input: Input, step: text)
+  let line = trim(step)
+  let what = line
+  let rest = ""
+  let at = find(line, " ")
+  if at >= 0
+    what = slice(line, 0, at)
+    rest = trim(slice(line, at + 1, length(line)))
+  forget_input(input)
+  if input.tapped >= 0
+    let_up(input, input.tapped)
+    input.tapped = -1
+  note_down(input)
+  input.right_down = false
+  if input.brief or what == "release" and input.down
+    input.brief = false
+    input.down = false
+    input.let_go = true
+  if what == "" or what == "release"
+    return
+  if what == "again"
+    input.let_go = false
+    input.down = true
+    input.click = true
+    input.clicks = 2
+    input.brief = true
+    return
+  if what == "click" or what == "double" or what == "press" or what == "right" or what == "move"
+    let place = place_said(said, rest)
+    input.outside = false
+    input.x = place[0]
+    input.y = place[1]
+    push(input.trail, place[0])
+    push(input.trail, place[1])
+    if what == "right"
+      input.right_click = true
+      input.right_down = true
+    else if what != "move"
+      input.let_go = false
+      input.down = true
+      input.click = true
+      input.clicks = 1
+      input.brief = what != "press"
+      if what == "double"
+        input.clicks = 2
+  else if what == "type"
+    # The spaces at its end count.
+    input.typed = slice(step, find(step, "type") + 5, length(step))
+  else if what == "scroll"
+    let much = number(rest) else 0.0
+    input.wheel = much
+    if much == 0.0 and trim(rest) != "0"
+      give_up("\"scroll\" needs a number, such as \"scroll -3\" to go down.", said)
+  else if what == "key" or what == "down"
+    let held = 0
+    if input.ctrl
+      held += 64
+    if input.shift
+      held += 1
+    if input.alt
+      held += 256
+    let name = copy(rest)
+    while find(name, "+") > 0
+      let first = lower(slice(name, 0, find(name, "+")))
+      name = slice(name, find(name, "+") + 1, length(name))
+      if first == "ctrl"
+        held = bit_or(held, 64)
+      else if first == "shift"
+        held = bit_or(held, 1)
+      else if first == "alt"
+        held = bit_or(held, 256)
+      else
+        give_up(f"\"{rest}\" isn't a key. Ctrl, Shift and Alt go before a \"+\".", said)
+    let which = key_number(name, said)
+    note_held(input, held)
+    input.key = name_of_place(which)
+    input.keys[which] = input.key
+    if what == "key"
+      input.tapped = which
+    if not input.ctrl and not input.alt
+      if length(input.key) == 1
+        input.typed = pick_text(input.shift, input.key, lower(input.key))
+      else if input.key == "Space"
+        input.typed = " "
+    take_key(input, which, held)
+  else if what == "up"
+    let_up(input, key_number(rest, said))
+    note_down(input)
+  else
+    give_up(f"\"{what}\" isn't a step. There are click, double, right, press, move, release, type, key, down, up and scroll, and in a script also drag, drop, wait, skip, show, save, expect, missing, size, tray, window and close.", said)
+
+fn pick_text(yes: bool, a: text, b: text) -> text
+  if yes
+    return copy(a)
+  return copy(b)
+
+# Reads the script that the environment variable NOICE_SCRIPT names. It has one step on each line.
+fn read_script(window: Window)
+  let file = environment("NOICE_SCRIPT")
+  if file == ""
+    return
+  let steps = lines(read_file(file)) else problem
+    print_error("can't read NOICE_SCRIPT: " + problem.message)
+    exit(1)
+  let script = Script(rest=2)
+  for step in steps
+    let line = trim(step)
+    if starts_with(line, "drag ")
+      let ends = split(slice(line, 5, length(line)), " to ")
+      if length(ends) != 2
+        print_error("\"drag\" needs two places, such as \"drag 10,20 to 200,20\"")
+        exit(1)
+      push(script.steps, "press " + ends[0])
+      push(script.steps, "move " + ends[1])
+      push(script.steps, "release")
+    else if line != "" and not starts_with(line, "#")
+      push(script.steps, copy(step))
+      if starts_with(line, "double ")
+        # A person clicks once before the double click, and the widget sees both.
+        push(script.steps, "again")
+  window.script = script
+  # So that `save` can read the picture back.
+  window.kept = true
+
+# The steps of a script, which one comes now, and how many frames to let go by first. `until` is the end of a "wait", `skips`
+# how much of a "skip" is left, and `skipped` how far the clock of Noice is ahead, in microseconds.
+# `acted` is when the last step did something. `target` is the title of the window that the steps are for, or "" for the first one,
+# and `heard` how many frames ago that window asked for its input.
+record Script steps:[text] next=0 rest=0 until=0 skips=0 skipped=0 acted=0 saves="" closed=false frames=0 said:[Said] target="" heard=0
+
+# A step as it is printed. What goes into a box for a password stays out of it.
+fn step_said(said: [Said], step: text) -> text
+  let line = trim(step)
+  for each in said
+    if each.keys and each.kind == a_password
+      if starts_with(line, "type")
+        return "type (hidden)"
+      if starts_with(line, "key ") or starts_with(line, "down ") or starts_with(line, "up ")
+        let key = slice(line, find(line, " ") + 1, length(line))
+        if length(key) == 1 or key == "Space" or starts_with(lower(key), "shift+") and length(key) == 7
+          return slice(line, 0, find(line, " ")) + " (hidden)"
+  return copy(step)
+
+fn step_leaves(window: Window, script: Script, input: Input, step: text) -> bool
+  let parts = split(step, " ")
+  let rest = trim(slice(step, length(parts[0]), length(step)))
+  if contains(["click", "double", "press", "right"], parts[0])
+    if rest == ""
+      return not in_box(window.editing, input.x, input.y)
+    let place = place_said(script.said, rest)
+    return not in_box(window.editing, place[0], place[1])
+  if parts[0] == "key" or parts[0] == "down"
+    let keys = split(rest, "+")
+    let key = keys[length(keys) - 1]
+    if length(key) == 1
+      key = upper(key)
+    return is_for_program(key, starts_with(lower(rest), "ctrl+"))
+  return parts[0] == "close"
+
+# In place of what the person does. False when the script closes the window. `longest` is how many milliseconds without a
+# step make the window not busy, as they do without a person.
+fn next_step(window: Window, script: Script, input: Input, longest: int) -> bool
+  input.tells = true
+  input.skipped = script.skipped
+  # Nothing that really happens counts, but the messages of the system must not pile up.
+  while poll_event(window, window.event)
+    window.busy = true
+  window.busy = true
+  if script.rest > 0
+    script.rest -= 1
+    act_on([], input, "")
+    script.said = []
+    return true
+  if script.skips > 0
+    # In small steps, so that something that happens every second happens each time.
+    let much = min(script.skips, 100000)
+    script.skips -= much
+    script.skipped += much
+    act_on([], input, "")
+    rest_for(window, script, longest)
+    script.said = []
+    return true
+  while clock() >= script.until
+    if script.next >= length(script.steps) and script.target != ""
+      # The first one closes, and the others with it.
+      script.target = ""
+      act_on([], input, "")
+      return true
+    if script.next >= length(script.steps)
+      if script.closed
+        exit(0)
+      script.closed = true
+      script.rest = 2
+      return false
+    let step = script.steps[script.next]
+    if length(window.editing) > 0 and not window.asked_out and step_leaves(window, script, input, trim(step))
+      # As `look_at` does it.
+      window.asked_out = true
+      act_on([], input, "")
+      input.leaves = true
+      script.said = []
+      return true
+    window.asked_out = false
+    script.next += 1
+    if step != "again"
+      print("> " + step_said(script.said, step))
+    let line = trim(step)
+    let what = line
+    let rest = ""
+    let at = find(line, " ")
+    if at >= 0
+      what = slice(line, 0, at)
+      rest = trim(slice(line, at + 1, length(line)))
+    if what == "show"
+      print(described(script.said))
+    else if what == "expect"
+      if not is_said(script.said, unquoted(script.said, rest))
+        give_up(f"nothing on the screen says \"{rest}\".", script.said)
+    else if what == "missing"
+      if is_said(script.said, unquoted(script.said, rest))
+        give_up(f"\"{rest}\" is on the screen.", script.said)
+    else if what == "wait"
+      let much = int(rest) else 0
+      script.until = clock() + much * 1000
+    else if what == "skip"
+      let much = int(rest) else 0
+      script.skips = much * 1000
+      script.rest = 1
+    else if what == "save"
+      script.saves = rest
+      script.rest = 1
+      script.said = []
+      act_on([], input, "")
+      return true
+    else if what == "tray"
+      choose_in_tray(window, script, unquoted(script.said, rest))
+      script.rest = 1
+    else if what == "window"
+      script.target = unquoted([], rest)
+      if script.target == "1"
+        script.target = ""
+      script.heard = 0
+      script.rest = 1
+    else if what == "drop"
+      let parts = split(rest, " ")
+      let place = two_numbers(parts[0])
+      if length(place) != 2 or length(parts) < 2
+        give_up("\"drop\" needs a place and a file, such as \"drop 120,40 cat.png\".", script.said)
+      act_on(script.said, input, "move " + parts[0])
+      window.dropped = trim(slice(rest, length(parts[0]), length(rest)))
+      script.said = []
+      script.rest = 1
+      return true
+    else if what == "size"
+      let size = two_numbers(replace(rest, " ", ","))
+      if length(size) != 2
+        give_up("\"size\" needs two numbers, such as \"size 800 600\".", script.said)
+      let times = scale_of(window)
+      if window.direct
+        resize_client(window.handle, int(size[0] * times + 0.5), int(size[1] * times + 0.5))
+      script.rest = 3
+    else if what == "close"
+      script.rest = 2
+      return false
+    else
+      if what == "double"
+        step = "click " + rest
+      act_on(script.said, input, step)
+      script.acted = clock() + script.skipped
+      script.said = []
+      # One frame to let go, and one that shows what came of it.
+      script.rest = 2
+      if what == "press" or what == "move" or what == "down"
+        script.rest = 0
+      return true
+    if script.rest > 0
+      act_on([], input, "")
+      script.said = []
+      return true
+  act_on([], input, "")
+  script.said = []
+  wait_event(window, window.event, 10)
+  rest_for(window, script, longest)
+  return true
+
+# The first window has nothing to do while the steps are for another one.
+fn step_of_first(window: Window, script: Script, input: Input, longest: int) -> bool
+  if script.target == "" or script.target == title_of(window)
+    script.target = ""
+    return next_step(window, script, input, longest)
+  input.tells = true
+  input.skipped = script.skipped
+  script.heard += 1
+  if script.heard > 5
+    print_error("no window with the title \"" + script.target + "\" is open")
+    exit(1)
+  window.busy = true
+  act_on([], input, "")
+  script.said = []
+  return true
+
+# Another window of a program with a script. Its own only collects what it says and saves its pictures.
+fn step_beside(window: Window, first: Window, script: Script, input: Input) -> bool
+  let own = window.script
+  if not own
+    return true
+  input.tells = true
+  input.skipped = script.skipped
+  own.skipped = script.skipped
+  if script.target == "" or script.target != title_of(window)
+    act_on([], input, "")
+    own.said = []
+    return true
+  script.heard = 0
+  let before = take script.said
+  script.said = take own.said
+  let out = next_step(window, script, input, 0)
+  own.saves = copy(script.saves)
+  own.said = []
+  script.saves = ""
+  script.said = before
+  if not out
+    script.target = ""
+  return out
+
+fn rest_for(window: Window, script: Script, longest: int)
+  if clock() + script.skipped - script.acted >= longest * 1000
+    window.busy = false
+    script.acted = clock() + script.skipped

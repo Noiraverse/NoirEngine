@@ -1,0 +1,207 @@
+# Drawing with the graphics card: the lists of a `Ui` go to the card as they are, with one record of 16 bytes for each box,
+# letter, triangle, piece of a line or picture. The shader in records.hlsl finds the rest in the lists.
+use direct
+use gpu
+use packs
+use letters
+use reset
+use shrink
+use dots
+use noice
+use system
+use strips
+use tools
+use window
+
+# What a record is, in the 4 highest bits of its first number. The others say where its numbers begin.
+const letter_kind = 268435456
+const triangle_kind = 536870912
+const line_kind = 805306368
+const plain_triangle = 1073741824
+const whole_picture = 1342177280
+
+# Where the lists of a frame are put together. It stays, because a new one for each frame would take longer.
+record Stream dots:bytes
+
+# Some records in a row with the same picture.
+# `packed` says that they are in `ui.packed`.
+record Draw first=0 count=0 texture=0 how=0 packed=false corners=6
+
+# How it is read: its colors have their alpha in them, it has no alpha, or its dots are mixed with those beside them.
+const multiplied = 1
+const solid_dots = 2
+const soft_dots = 4
+
+# The records of one `Ui` while they are put together. `at` is where the next one goes, in `stream.dots`.
+# `packed` is where `ui.packed` goes, in places of 16 bytes, and `glyphs` where `ui.glyphs` goes.
+record Batch at=0 count=0 packed=0 glyphs=0 letters=0 texture=0 last=0 last_texture=0 last_how=0 draws:[Draw]
+
+# Puts the lists and then the records into `stream.dots`. Gives back where the records begin, in places of 16 bytes.
+fn fill_stream(window: Window, ui: Ui, stream: Stream, batch: Batch, white: int) -> int
+  let runs_at = length(ui.boxes) // 4
+  let corners_at = runs_at + length(ui.runs) // 4
+  let strips_at = corners_at + length(ui.corners) // 4
+  let start = strips_at + length(ui.strips) // 4
+  let most = length(ui.boxes) // 4 + length(ui.runs) // 8 + length(ui.corners) // 24 + length(ui.strips) // 8
+  let size = (start + most + 1) * 16
+  if length(stream.dots) < size
+    stream.dots = bytes(size + size // 2)
+  let to = stream.dots
+  for i in 0..length(ui.boxes)
+    put_number(to, i * 4, ui.boxes[i])
+  let from = runs_at * 16
+  for i in 0..length(ui.runs)
+    put_number(to, from + i * 4, ui.runs[i])
+  from = corners_at * 16
+  for i in 0..length(ui.corners)
+    put_number(to, from + i * 4, ui.corners[i])
+  from = strips_at * 16
+  for i in 0..length(ui.strips)
+    put_number(to, from + i * 4, ui.strips[i])
+  batch.at = start * 16
+  for i in 0..length(ui.colors)
+    let color = ui.colors[i]
+    if color < drawn
+      open_draw(batch)
+      put_int32(to, batch.at, i)
+      put_int32(to, batch.at + 4, color)
+      batch.at += 16
+      batch.count += 1
+    else if color == lettered
+      let texture = letters_on_card(window, ui, batch, i)
+      if texture == 0
+        continue
+      change_picture(batch, texture, 0)
+      let paint = ui.inks[int(ui.boxes[i * 4 + 3])]
+      let place = letter_kind + runs_at + int(ui.boxes[i * 4]) * 2
+      let count = int(ui.boxes[i * 4 + 1])
+      let at = batch.at
+      for n in 0..count
+        put_int32(to, at + n * 16, place + n * 2)
+        put_int32(to, at + n * 16 + 4, paint)
+      batch.at += count * 16
+      batch.count += count
+    else if color == striped
+      let texture = letters_on_card(window, ui, batch, i)
+      if texture == 0
+        continue
+      change_picture(batch, texture, 0)
+      let which = int(ui.boxes[i * 4 + 3])
+      let row = ui.inks[which + 1]
+      let where = row // 1024
+      let first = int(ui.boxes[i * 4])
+      for n in first..first + int(ui.boxes[i * 4 + 1])
+        put_int32(to, batch.at, line_kind + strips_at + n * 2)
+        put_int32(to, batch.at + 4, ui.inks[which])
+        put_int32(to, batch.at + 8, where // 4096 % 4096 * 65536 + where % 4096)
+        put_int32(to, batch.at + 12, row % 1024 * 65536 + where // 4096 // 4096)
+        batch.at += 16
+        batch.count += 1
+    else if color == ready_records
+      let texture = 0
+      if ui.boxes[i * 4 + 2] >= 0.0
+        texture = letters_on_card(window, ui, batch, i)
+        if texture == 0
+          continue
+      end_draw(batch)
+      let first = ui.pack_starts[int(ui.boxes[i * 4])]
+      push(batch.draws, Draw(first=first, count=end_of_records(ui, i) - first, texture=texture, packed=true, corners=6 + int(ui.boxes[i * 4 + 1]) * 18))
+    else if color == drawn
+      let kind = plain_triangle
+      if ui.boxes[i * 4 + 2] >= 0.0
+        kind = triangle_kind
+        picture_by_corners(window, ui, batch, i)
+      else
+        open_draw(batch)
+      let first = int(ui.boxes[i * 4])
+      for n in 0..int(ui.boxes[i * 4 + 1]) // 3
+        put_int32(to, batch.at, kind + corners_at + (first + n * 3) * 2)
+        batch.at += 16
+        batch.count += 1
+    else
+      whole_on_card(window, ui, batch, i)
+      put_int32(to, batch.at, whole_picture + i)
+      put_int32(to, batch.at + 4, 16777215)
+      batch.at += 16
+      batch.count += 1
+  end_draw(batch)
+  # The records that are ready begin at 32 bytes.
+  batch.at = (batch.at + 31) // 32 * 32
+  batch.packed = batch.at // 16
+  # Never 0, because the shader takes that for records that aren't ready.
+  batch.glyphs = batch.packed + ui.packed_end // 16 + 2
+  for draw in batch.draws
+    if draw.texture == 0
+      draw.texture = white
+  return start
+
+# The whole picture that is entry `i`.
+fn whole_on_card(window: Window, ui: Ui, batch: Batch, i: int)
+  let at = ui.colors[i] - pictured
+  let there = picked(window, ui, at, ui.boxes[i * 4 + 2], ui.boxes[i * 4 + 3])
+  if there != batch.last or batch.count == 0
+    batch.last = there
+    batch.last_texture = texture_in(window, there)
+    batch.last_how = how_read(window, there)
+  change_picture(batch, batch.last_texture, batch.last_how)
+
+# The same for triangles.
+fn picture_by_corners(window: Window, ui: Ui, batch: Batch, i: int)
+  let picture = ui.pictures[int(ui.boxes[i * 4 + 2])]
+  let there = real(window, picture)
+  if there != 0 and contains(window.smaller, picture)
+    let size = size_by_corners(ui, int(ui.boxes[i * 4]))
+    let scale = dots_here(window)
+    there = shrunk(window, picture, there, size[0] * scale, size[1] * scale)
+    window.picks = []
+  batch.last = 0
+  change_picture(batch, texture_in(window, there), how_read(window, there))
+
+# What the card knows a picture by.
+fn texture_in(window: Window, picture: int) -> int
+  if window.direct
+    return picture
+  return 0
+
+fn how_read(window: Window, picture: int) -> int
+  if window.direct
+    return direct_how(window, picture)
+  return 0
+
+# The picture with the letters of entry `i`, as the card knows it. Most entries have the same as the one before.
+fn letters_on_card(window: Window, ui: Ui, batch: Batch, i: int) -> int
+  let which = ui.pictures[int(ui.boxes[i * 4 + 2])]
+  if which != batch.letters
+    batch.letters = which
+    batch.texture = texture_in(window, picture_for(window, which))
+  return batch.texture
+
+# What comes next has no picture.
+fn open_draw(batch: Batch)
+  let last = length(batch.draws) - 1
+  if last < 0 or batch.draws[last].packed
+    push(batch.draws, Draw(first=batch.count))
+
+fn end_draw(batch: Batch)
+  let last = length(batch.draws) - 1
+  if last >= 0 and not batch.draws[last].packed
+    batch.draws[last].count = batch.count - batch.draws[last].first
+
+# What comes next needs this picture. Before it, only what has none may have come, and that goes with any.
+fn change_picture(batch: Batch, texture: int, how: int)
+  let last = length(batch.draws) - 1
+  if last >= 0
+    let draw = batch.draws[last]
+    if draw.packed
+      push(batch.draws, Draw(first=batch.count, texture=texture, how=how))
+      return
+    if draw.texture == 0
+      draw.texture = texture
+      draw.how = how
+      return
+    if draw.texture == texture and draw.how == how
+      return
+    draw.count = batch.count - draw.first
+    push(batch.draws, Draw(first=batch.count, texture=texture, how=how))
+    return
+  push(batch.draws, Draw(texture=texture, how=how))

@@ -1,0 +1,48 @@
+# Numbers that go to a new value little by little.
+use laid
+use noice
+
+# A value on its way. `frame` is the last one in which the program asked for it.
+record Way from=0.0 to=0.0 since=0 frame=0
+
+fn do_smooth(ui: Ui, name: text, to: number, seconds: number) -> number
+  let key = f"{ui.scope} {name}"
+  ui.lively += 1
+  let now = clock() + ui.skipped
+  if not contains(ui.ways, key)
+    ui.ways[key] = Way(from=to, to=to, since=now, frame=ui.frame)
+    return to
+  let way = ui.ways[key]
+  way.frame = ui.frame
+  let done = 1.0
+  if seconds > 0.0
+    done = clamp(number(now - way.since) / (seconds * 1000000.0), 0.0, 1.0)
+  # Fast at first, and slower at the end.
+  let left = 1.0 - done
+  let at = way.to + (way.from - way.to) * left * left * left
+  if to != way.to
+    # From where it is now, also in the middle of its way.
+    way.from = at
+    way.to = to
+    way.since = now
+    left = 1.0
+    if not (seconds > 0.0)
+      at = to
+      way.from = to
+  if way.from == way.to or left <= 0.0
+    way.from = way.to
+    return way.to
+  ui.soon = 1
+  return at
+
+# What nobody asks for any more starts at its value when it comes back.
+fn forget_ways(ui: Ui)
+  if length(ui.ways) == 0
+    return
+  let old: [text] = []
+  for key, way in ui.ways
+    # A layout can need a frame more before its parts are there.
+    if way.frame < ui.frame - 1
+      push(old, key)
+  for key in old
+    remove(ui.ways, key)

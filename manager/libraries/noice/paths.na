@@ -1,0 +1,802 @@
+# Deleting, moving and copying files and folders. Two things never happen here: going through a link to somewhere else, and
+# taking the place of something that is there already.
+#
+# On Linux, folders are opened with "no links", and what is in them is reached from the open folder and not by its path. So
+# nobody can put a link in the place of a folder while this works in it. On Windows, a folder that is held open can't be
+# replaced.
+use noice
+use system
+use files
+use folders
+use gpu
+use window
+
+library "libc.so.6"
+  fn c_openat(at: int32, path: text, how: int32, rights: int32) -> int32 = "openat"
+  fn c_unlinkat(at: int32, path: text, how: int32) -> int32 = "unlinkat"
+  fn c_renameat2(at: int32, from: text, there: int32, to: text, how: int32) -> int32 = "renameat2"
+  fn c_mkdir(path: text, rights: int32) -> int32 = "mkdir"
+  fn c_readlinkat(at: int32, path: text, out: bytes, size: int) -> int = "readlinkat"
+  fn c_make_link(to: text, path: text) -> int32 = "symlink"
+  fn c_sendfile(to: int32, from: int32, place: int, count: int) -> int = "sendfile"
+  fn c_write(to: int32, what: text, count: int) -> int = "write"
+  fn c_fchmod(which: int32, rights: int32) -> int32 = "fchmod"
+  fn c_utimensat(at: int32, path: text, times: bytes, how: int32) -> int32 = "utimensat"
+  fn c_getuid() -> int32 = "getuid"
+  fn c_errno() -> int = "__errno_location"
+  fn c_strerror(which: int32) -> text = "strerror"
+
+library "kernel32.dll"
+  fn from_wide_bytes(page: int32, flags: int32, from: bytes, size: int32, to: bytes, room: int32, other: int, used: int) -> int32 = "WideCharToMultiByte"
+  fn full_path(path: bytes, room: int32, out: bytes, name: int) -> int32 = "GetFullPathNameW"
+  fn handle_info(which: int, out: bytes) -> bool = "GetFileInformationByHandle"
+  fn final_path(which: int, out: bytes, room: int32, how: int32) -> int32 = "GetFinalPathNameByHandleW"
+  fn drive_type(top: bytes) -> int32 = "GetDriveTypeW"
+  fn attributes_of(path: bytes) -> int32 = "GetFileAttributesW"
+  fn set_attributes(path: bytes, what: int32) -> bool = "SetFileAttributesW"
+  fn handle_about(which: int, kind: int32, out: bytes, size: int32) -> bool = "GetFileInformationByHandleEx"
+  fn delete_wide(path: bytes) -> bool = "DeleteFileW"
+  fn remove_wide(path: bytes) -> bool = "RemoveDirectoryW"
+  fn make_wide(path: bytes, rights: int) -> bool = "CreateDirectoryW"
+  fn move_wide(from: bytes, to: bytes, how: int32) -> bool = "MoveFileExW"
+  fn copy_wide(from: bytes, to: bytes, only_new: int32) -> bool = "CopyFileW"
+
+library "shell32.dll"
+  fn shell_file(what: bytes) -> int32 = "SHFileOperationW"
+
+# Paths that begin where the program is.
+const from_here = -100
+# To read a folder, and never through a link: O_DIRECTORY, O_NOFOLLOW and O_CLOEXEC on a 64-bit PC.
+const as_folder = 720896
+# The same for a file, without waiting for what isn't one: O_NOFOLLOW, O_CLOEXEC and O_NONBLOCK.
+const as_file = 657408
+# To write a file that isn't there yet: O_WRONLY, O_CREAT, O_EXCL and O_CLOEXEC.
+const as_new = 524481
+
+# What went wrong in the last call of the system on Linux.
+fn error_number() -> int
+  let out = bytes(4)
+  copy_out(out, c_errno(), 4)
+  return get_int32(out, 0)
+
+fn unless_known() or mistake
+  if platform() != "linux" and platform() != "windows"
+    fail "this only works on Linux and Windows"
+
+# Without slashes at the end, because "link/" is what the link leads to. Not `tidy`, which takes away spaces that belong to
+# the name.
+fn bare(path: text) -> text or mistake
+  let out = copy(path)
+  if platform() == "windows"
+    out = replace(out, "\\", "/")
+  while length(out) > 1 and ends_with(out, "/") and not is_top(out)
+    out = slice(out, 0, length(out) - 1)
+  if out == ""
+    fail "the path is empty"
+  for i in 0..length(out)
+    if out[i] == 0
+      fail "a path can't have a zero in it"
+  if platform() == "windows"
+    if starts_with(out, "//./") or starts_with(out, "//?/")
+      fail "a path of this kind isn't allowed here"
+    # Windows would take "a*" for all that begin with a, and "a." and "a " for "a".
+    for sign in ["*", "?", "\"", "<", ">", "|"]
+      if contains(out, sign)
+        fail f"a path can't have {sign} in it"
+    let name = last_name(out)
+    if contains(name, ":") and not is_top(out)
+      # "C:" is the folder where the program is on that disk, and "a:b" a second text in the file a.
+      fail "a name can't have : in it"
+    if name != "." and name != ".." and (ends_with(name, ".") or ends_with(name, " "))
+      fail f"the name {name} ends with a point or a space, which Windows would leave out"
+    if is_device(name)
+      fail f"{name} is a device on Windows"
+  return out
+
+fn last_name(path: text) -> text
+  return slice(path, last_slash(path) + 1, length(path))
+
+fn text_of_wide(what: bytes, count: int) -> text
+  let letters = bytes(count * 3 + 1)
+  let size = from_wide_bytes(65001, 0, what, count, letters, count * 3, 0, 0)
+  return text_in_bytes(letters, size)
+
+# The whole path. On Linux, the links before the last name are followed, and the last one is not. On Windows, it's only what the
+# text says, and one folder can have several of those, so this is never used to tell whether two are the same.
+fn whole_path(path: text) -> text or mistake
+  if platform() == "windows"
+    let out = bytes(65536)
+    let count = full_path(wide_path(path), 32767, out, 0)
+    if count <= 0 or count >= 32767
+      fail "this is no path"
+    return replace(text_of_wide(out, count), "\\", "/")
+  if is_top(path)
+    return path
+  let folder = "."
+  if last_slash(path) >= 0
+    folder = folder_around(path)
+  if platform() == "linux"
+    let found = real_path(folder, bytes(4096))
+    if found == 0
+      fail "there is no folder " + folder
+    folder = text_at(found)
+  return in_folder(folder, last_name(path))
+
+# Checks a path that will be gone after this. The top of a disk and the person's own folder are never meant. One folder can have
+# many paths, through links, other disks and the network. So this asks the system which folders they are, and doesn't compare
+# texts. What it can't find out is a mistake.
+fn may_go(path: text) -> text or mistake
+  return try may_go_beside(path, home())
+
+# The same with `own` as the person's own folder. It only asks and changes nothing, so paths_test.na can try it with a folder
+# that doesn't matter.
+fn may_go_beside(path: text, own: text) -> text or mistake
+  try unless_known()
+  let out = try bare(path)
+  let name = last_name(out)
+  if name == "." or name == ".."
+    fail "this needs the name of a file or folder, and not . or .."
+  if is_top(out)
+    fail "this is a whole disk"
+  if not is_present(out)
+    fail "it isn't there"
+  if is_top(own)
+    fail "the person's own folder can't be found, so it isn't sure that this is another one"
+  let what = try which_is(out)
+  let around = try folders_above(own)
+  # Some disks make up new numbers each time, such as folders shared with a virtual machine. Then they say nothing.
+  if what != try which_is(out) or around != try folders_above(own)
+    fail "the disk doesn't say for sure what this is"
+  if contains(around, what) or is_around(try real_name(out, false), try real_name(own, true))
+    fail "the person's own folder is in it"
+  return out
+
+fn do_why_kept(path: text, own: text) -> text
+  let folder = own
+  if own == ""
+    folder = home()
+  may_go_beside(path, folder) else problem
+    return problem.message
+  return ""
+
+fn which_is(path: text) -> text or mistake
+  if platform() == "windows"
+    return try which_there(path)
+  if platform() == "linux"
+    return try which_here(path)
+  fail "it can't be found out what this is"
+
+# The one path that the system itself has for something. Of a link, it's the path of the link or of what it leads to.
+fn real_name(path: text, through: bool) -> text or mistake
+  if platform() == "windows"
+    let how = 35651584
+    if through
+      how = 33554432
+    let held = open_itself(path, how)
+    if held == -1
+      fail "Windows doesn't say what this is"
+    let out = path_of_held(held)
+    close_handle(held)
+    if out == ""
+      fail "Windows doesn't say what this is"
+    return replace(out, "\\", "/")
+  if not through
+    return try whole_path(path)
+  if platform() == "linux"
+    let found = real_path(path, bytes(4096))
+    if found == 0
+      fail "there is no folder " + path
+    return text_at(found)
+  return path
+
+# Whether a folder is around another one, or the same, by their paths. Large and small letters count as the same, because it's
+# better to refuse one too many.
+fn is_around(folder: text, inside: text) -> bool
+  return starts_with(lower(inside) + "/", lower(folder) + "/")
+
+# Which file or folder a path is on Linux, by the numbers that the system has for it. A link is itself.
+fn which_here(path: text) -> text or mistake
+  let about = bytes(256)
+  if kind_at(from_here, path, about) == 0
+    fail "it can't be found out what this is"
+  if bit_and(get_int32(about, 8), 8192) != 0
+    # Another disk begins here, such as a stick.
+    fail "this is a whole disk"
+  return who_is(about)
+
+fn who_is(about: bytes) -> text
+  return f"{get_int32(about, 136)} {get_int32(about, 140)} {address_in(about, 32)}"
+
+# The same on Windows. The time when it was made is in it and the number of the disk isn't, because the same disk can have
+# another number in the network.
+fn which_there(path: text) -> text or mistake
+  let held = open_itself(path, 35651584)
+  if held == -1
+    fail "Windows doesn't say what this is"
+  let out = which_held(held) else problem
+    close_handle(held)
+    fail problem.message
+  let whole = path_of_held(held)
+  close_handle(held)
+  if whole == "" or is_top_there(whole)
+    fail "this is a whole disk, or Windows doesn't say what it is"
+  return out
+
+fn which_held(held: int) -> text or mistake
+  let about = bytes(52)
+  if not handle_info(held, about) or get_int32(about, 44) == 0 and get_int32(about, 48) == 0
+    fail "Windows doesn't say what this is"
+  return f"{get_int32(about, 44)} {get_int32(about, 48)} {get_int32(about, 4)} {get_int32(about, 8)}"
+
+# Opens it only to ask what it is. 35651584 is for the thing itself, and 33554432 for what a link leads to.
+fn open_itself(path: text, how: int) -> int
+  return create_file(wide_path(path), 128, 7, 0, 3, how, 0)
+
+# The one path that Windows itself has for something that is open, such as "\\\\?\\C:\\Users", or "".
+fn path_of_held(held: int) -> text
+  let out = bytes(65536)
+  let count = final_path(held, out, 32767, 0)
+  if count <= 0 or count >= 32767
+    return ""
+  return text_of_wide(out, count)
+
+# The top of a disk, or all that a computer in the network shares under one name.
+fn is_top_there(whole: text) -> bool
+  if ends_with(whole, "\\") or not starts_with(whole, "\\\\?\\")
+    return true
+  let rest = slice(whole, 4, length(whole))
+  let parts = length(split(rest, "\\"))
+  if starts_with(rest, "UNC\\")
+    return parts < 4
+  return parts < 2
+
+# A folder and all those around it, up to the top, as `which_here` and `which_there` say which they are. Links on the way there
+# are followed first.
+fn folders_above(folder: text) -> [text] or mistake
+  let out: [text] = []
+  if platform() == "linux"
+    let found = real_path(folder, bytes(4096))
+    if found == 0
+      fail "there is no folder " + folder
+    let at = text_at(found)
+    while true
+      let about = bytes(256)
+      if kind_at(from_here, at, about) == 0
+        fail "it can't be found out what is around " + folder
+      push(out, who_is(about))
+      if is_top(at)
+        return out
+      at = folder_around(at)
+  if platform() == "windows"
+    let held = open_itself(folder, 33554432)
+    if held == -1
+      fail "Windows doesn't say what is around " + folder
+    let at = path_of_held(held)
+    close_handle(held)
+    while at != ""
+      # The top has a slash at its end.
+      let there = open_itself(at, 33554432)
+      if there == -1
+        fail "Windows doesn't say what is around " + folder
+      let which = which_held(there) else problem
+        close_handle(there)
+        fail problem.message
+      close_handle(there)
+      push(out, which)
+      if is_top_there(at)
+        return out
+      let end = length(at) - 1
+      while end > 0 and at[end] != 92
+        end -= 1
+      at = slice(at, 0, end)
+      if is_top_there(at)
+        at += "\\"
+  fail "it can't be found out what is around " + folder
+
+# What a path itself is on Linux, without going through a link: 4 a folder, 8 a file, 10 a link, others for the rest, and 0
+# when it isn't there. With "" as the path, it's what is open as `at`.
+fn kind_at(at: int, path: text, about: bytes) -> int
+  let how = 256
+  if path == ""
+    how = 4096
+  if c_statx(at, path, how, 2047, about) != 0
+    return 0
+  return get_byte(about, 29) // 16
+
+# Whether something has this name, also a link that leads nowhere.
+fn is_present(path: text) -> bool
+  if platform() == "linux"
+    return kind_at(from_here, path, bytes(256)) != 0
+  if platform() == "windows"
+    return attributes_of(wide_path(path)) != -1
+  return exists(path)
+
+# Whether a path is itself a link. On Windows, that also goes for a "junction".
+fn leads_away(path: text) -> bool
+  let plain = bare(path) else ""
+  if plain == ""
+    return false
+  if platform() == "linux"
+    return kind_at(from_here, plain, bytes(256)) == 10
+  if platform() == "windows"
+    let about = attributes_of(wide_path(plain))
+    if about == -1 or bit_and(about, 1024) == 0
+      return false
+    let held = hold(plain)
+    if held == -1
+      # Better a link too much than one that nobody sees.
+      return true
+    let out = held_is_link(held)
+    close_handle(held)
+    return out
+  return false
+
+# Opens a file or folder on Windows, itself and not what it leads to. -1 when that fails. Nobody can delete or rename it then.
+# That only counts for who reads it (1), and not for who only looks at what it is (128).
+fn hold(path: text) -> int
+  return create_file(wide_path(path), 129, 3, 0, 3, 35651584, 0)
+
+# Windows marks each kind of link with this bit, and not what a cloud only keeps somewhere else.
+fn held_is_link(held: int) -> bool
+  let about = bytes(8)
+  if not handle_about(held, 9, about, 8)
+    return true
+  return bit_and(get_int32(about, 0), 1024) != 0 and bit_and(get_int32(about, 4), 536870912) != 0
+
+fn delete_whole(path: text) or mistake
+  let name = may_go(path) else problem
+    fail "can't delete " + path + ": " + problem.message
+  delete_it(name) else problem
+    fail "can't delete " + path + ": " + problem.message
+
+fn delete_it(path: text) or mistake
+  if platform() == "windows"
+    try delete_there(path)
+  else if platform() == "linux"
+    try delete_at(from_here, path)
+
+# `path` is a name in the open folder `at`.
+fn delete_at(at: int, path: text) or mistake
+  # This takes away a file or a link, and never a folder.
+  if c_unlinkat(at, path, 0) == 0
+    return
+  let first = error_number()
+  if first == 2
+    # Somebody else was faster.
+    return
+  # And this an empty folder. 512 is AT_REMOVEDIR.
+  if c_unlinkat(at, path, 512) == 0
+    return
+  let second = error_number()
+  if second == 20
+    # It's no folder, so the first try says why.
+    fail last_name(path) + ": " + c_strerror(first)
+  if second != 39 and second != 17
+    # Something else than what is in it stops this, such as whose it is. So nothing in it may go either.
+    fail last_name(path) + ": " + c_strerror(second)
+  let folder = c_openat(at, path, as_folder, 0)
+  if folder < 0
+    fail last_name(path) + ": " + c_strerror(error_number())
+  empty_out(folder) else problem
+    c_close(folder)
+    fail problem.message
+  c_close(folder)
+  if c_unlinkat(at, path, 512) != 0 and error_number() != 2
+    fail last_name(path) + ": " + c_strerror(error_number())
+
+fn empty_out(folder: int) or mistake
+  for name in try list_folder(f"/proc/self/fd/{folder}")
+    try delete_at(folder, name)
+
+fn delete_there(path: text) or mistake
+  let wide = wide_path(path)
+  let about = attributes_of(wide)
+  if about == -1
+    if last_error() == 2
+      return
+    fail last_name(path) + " can't be read"
+  let folder = bit_and(about, 16) != 0
+  if folder
+    let held = hold(path)
+    if held == -1
+      fail last_name(path) + " can't be opened. Another program may use it"
+    if not held_is_link(held)
+      # Nobody can put a link in its place as long as it's held.
+      empty_there(path) else problem
+        close_handle(held)
+        fail problem.message
+    close_handle(held)
+  if bit_and(about, 1) != 0
+    # Windows doesn't delete what is write-protected.
+    let plain = about - 1
+    if plain == 0
+      plain = 128
+    set_attributes(wide, plain)
+  for i in 0..10
+    if folder and remove_wide(wide) or not folder and delete_wide(wide)
+      return
+    if last_error() == 2
+      return
+    # A virus scanner can have it open for a moment.
+    sleep(10000)
+  if bit_and(about, 1) != 0
+    set_attributes(wide, about)
+  fail last_name(path) + " can't be deleted. Another program may have it open, or this person may not do it"
+
+fn empty_there(path: text) or mistake
+  for name in try list_folder(path)
+    try delete_there(in_folder(path, name))
+
+# Where something may go: a name that is free, in a folder that is there.
+fn may_come(path: text) -> text or mistake
+  let out = try bare(path)
+  let name = last_name(out)
+  if name == "." or name == ".."
+    fail "the new name can't be . or .."
+  let folder = "."
+  if last_slash(out) >= 0
+    folder = folder_around(out)
+  if not is_folder(folder)
+    fail "there is no folder " + folder
+  return out
+
+const is_taken = "something with this name is there already"
+
+fn move_whole(from: text, to: text) or mistake
+  let old = may_go(from) else problem
+    fail "can't move " + from + ": " + problem.message
+  let new = may_come(to) else problem
+    fail "can't move " + from + ": " + problem.message
+  move_it(old, new) else problem
+    fail "can't move " + from + ": " + problem.message
+
+fn move_it(from: text, to: text) or mistake
+  if from == to
+    # Windows would say that all is well.
+    fail is_taken
+  if platform() == "windows"
+    # 8 waits until it's done. Without 1, nothing gets replaced, and without 2, another disk is a mistake.
+    if move_wide(wide_path(from), wide_path(to), 8)
+      return
+    let wrong = last_error()
+    if wrong == 80 or wrong == 183
+      fail is_taken
+    if wrong != 17 and not (wrong == 5 and is_other_disk(from, to))
+      fail "Windows doesn't allow it. Another program may have it open"
+  else if platform() == "linux"
+    # 1 is that nothing gets replaced.
+    if c_renameat2(from_here, from, from_here, to, 1) == 0
+      return
+    let wrong = error_number()
+    if wrong == 17
+      fail is_taken
+    if wrong == 22 or wrong == 38
+      # Some disks don't know the 1. It also comes for a folder that would go into itself, which fails again here.
+      if is_present(to)
+        fail is_taken
+      if rename_path(from, to)
+        return
+      wrong = error_number()
+      if wrong == 22
+        fail "a folder can't go into itself"
+    if wrong != 18
+      fail c_strerror(wrong)
+  # It's another disk.
+  try copy_it(from, to)
+  delete_it(from) else problem
+    fail "it was copied, but the old one is still there, at least a part of it: " + problem.message
+
+# Some versions of Windows only say "not allowed" when a folder should go to another disk.
+fn is_other_disk(from: text, to: text) -> bool
+  let around = "."
+  if last_slash(to) >= 0
+    around = folder_around(to)
+  let old = disk_there(from, 35651584)
+  let new = disk_there(around, 33554432)
+  return is_folder(from) and old != 0 and new != 0 and old != new
+
+fn disk_there(path: text, how: int) -> int
+  let held = open_itself(path, how)
+  if held == -1
+    return 0
+  let about = bytes(52)
+  handle_info(held, about)
+  close_handle(held)
+  return get_int32(about, 28)
+
+fn copy_whole(from: text, to: text) or mistake
+  try unless_known()
+  let old = bare(from) else problem
+    fail "can't copy " + from + ": " + problem.message
+  if not is_present(old)
+    fail "can't copy " + from + ": it isn't there"
+  let new = may_come(to) else problem
+    fail "can't copy " + from + ": " + problem.message
+  if leads_away(old)
+    if is_folder(old)
+      fail "can't copy " + from + ": it's a link to a folder"
+    # The person wants what is in the file, and not a second link to the same one.
+    old = behind_link(old)
+  copy_it(old, new) else problem
+    fail "can't copy " + from + ": " + problem.message
+
+fn copy_it(from: text, to: text) or mistake
+  if is_folder(from) and not leads_away(from)
+    let around = "."
+    if last_slash(to) >= 0
+      around = folder_around(to)
+    let old = ""
+    if platform() == "windows"
+      old = try which_there(from)
+    else if platform() == "linux"
+      let about = bytes(256)
+      if kind_at(from_here, from, about) == 0
+        fail "it can't be found out what this is"
+      old = who_is(about)
+    if contains(try folders_above(around), old)
+      fail "a folder can't go into itself"
+  if is_present(to)
+    fail is_taken
+  if platform() == "windows"
+    try copy_there(from, to)
+  else if platform() == "linux"
+    try copy_at(from_here, from, to)
+
+# `path` is a name in the open folder `at`. What was made of `to` is gone again when this fails.
+fn copy_at(at: int, path: text, to: text) or mistake
+  let about = bytes(256)
+  let kind = kind_at(at, path, about)
+  if kind == 10
+    let name = bytes(4096)
+    let count = c_readlinkat(at, path, name, 4096)
+    if count <= 0 or count >= 4096 or c_make_link(text_in_bytes(name, count), to) != 0
+      fail f"the link {last_name(path)} can't be copied"
+  else if kind == 8
+    try copy_file_at(at, path, to)
+  else if kind == 4
+    let folder = c_openat(at, path, as_folder, 0)
+    if folder < 0
+      fail last_name(path) + ": " + c_strerror(error_number())
+    fill_folder(folder, to, about) else problem
+      c_close(folder)
+      fail problem.message
+    c_close(folder)
+  else
+    fail last_name(path) + " is no file and no folder"
+
+fn fill_folder(folder: int, to: text, about: bytes) or mistake
+  let names = try list_folder(f"/proc/self/fd/{folder}")
+  # Only for this person until everything is in it.
+  if c_mkdir(to, 448) != 0
+    fail last_name(to) + ": " + c_strerror(error_number())
+  for name in names
+    copy_at(folder, name, to + "/" + name) else problem
+      delete_at(from_here, to) else more
+        fail problem.message + ". A part of the copy is still there: " + more.message
+      fail problem.message
+  c_chmod(to, rights_in(about))
+  c_utimensat(from_here, to, times_in(about), 256)
+
+fn copy_file_at(at: int, path: text, to: text) or mistake
+  let from = c_openat(at, path, as_file, 0)
+  if from < 0
+    fail last_name(path) + ": " + c_strerror(error_number())
+  let about = bytes(256)
+  if kind_at(from, "", about) != 8
+    c_close(from)
+    fail last_name(path) + " is no file any more"
+  let new = c_open(to, as_new, 384)
+  if new < 0
+    let wrong = error_number()
+    c_close(from)
+    fail last_name(to) + ": " + c_strerror(wrong)
+  let wrong = 0
+  while wrong == 0
+    let count = c_sendfile(new, from, 0, 1073741824)
+    if count < 0
+      wrong = error_number()
+    else if count == 0
+      break
+  c_close(from)
+  c_fchmod(new, rights_in(about))
+  if c_close(new) != 0 and wrong == 0
+    # A disk in a network can say only now that it's full.
+    wrong = error_number()
+  if wrong != 0
+    c_unlinkat(from_here, to, 0)
+    fail last_name(path) + ": " + c_strerror(wrong)
+  c_utimensat(from_here, to, times_in(about), 256)
+
+# A number of 8 bytes, or an address.
+fn put_long(what: bytes, at: int, value: int)
+  put_int32(what, at, value % 4294967296)
+  put_int32(what, at + 4, value // 4294967296)
+
+# What the owner, the group and others may do. A program that runs as its owner is none any more in a copy.
+fn rights_in(about: bytes) -> int
+  return (get_byte(about, 28) + get_byte(about, 29) * 256) % 512
+
+# When it was read and changed, as `utimensat` wants it.
+fn times_in(about: bytes) -> bytes
+  let out = bytes(32)
+  put_long(out, 0, address_in(about, 64))
+  put_long(out, 8, get_int32(about, 72))
+  put_long(out, 16, address_in(about, 112))
+  put_long(out, 24, get_int32(about, 120))
+  return out
+
+fn copy_there(from: text, to: text) or mistake
+  let about = attributes_of(wide_path(from))
+  if about == -1
+    fail last_name(from) + " can't be read"
+  let held = hold(from)
+  if held == -1
+    fail last_name(from) + " can't be opened. Another program may use it"
+  copy_held(from, to, bit_and(about, 16) != 0, held) else problem
+    close_handle(held)
+    fail problem.message
+  close_handle(held)
+
+fn copy_held(from: text, to: text, folder: bool, held: int) or mistake
+  if held_is_link(held)
+    fail f"{last_name(from)} is a link, and Windows only lets some people make links"
+  if not folder
+    if not copy_wide(wide_path(from), wide_path(to), 1)
+      if last_error() == 80
+        fail is_taken
+      fail last_name(from) + " can't be copied. The disk may be full, or another program has it open"
+    return
+  let names = try list_folder(from)
+  if not make_wide(wide_path(to), 0)
+    fail last_name(to) + " can't be made"
+  for name in names
+    copy_there(in_folder(from, name), in_folder(to, name)) else problem
+      delete_there(to) else more
+        fail problem.message + ". A part of the copy is still there: " + more.message
+      fail problem.message
+
+fn trash_whole(path: text) or mistake
+  let name = may_go(path) else problem
+    fail "can't put " + path + " into the trash: " + problem.message
+  trash_it(name) else problem
+    fail "can't put " + path + " into the trash: " + problem.message
+
+fn trash_it(path: text) or mistake
+  let whole = try whole_path(path)
+  if platform() == "windows"
+    try trash_there(whole)
+  else if platform() == "linux"
+    try trash_here(path, whole)
+
+fn trash_here(path: text, whole: text) or mistake
+  if home() == "/"
+    fail "this person has no folder of their own"
+  let home_trash = environment("XDG_DATA_HOME")
+  if not starts_with(home_trash, "/")
+    home_trash = in_folder(home(), ".local/share")
+  home_trash = in_folder(home_trash, "Trash")
+  if starts_with(whole + "/", home_trash + "/") or starts_with(home_trash, whole + "/")
+    fail "this is the trash itself"
+  if disk_of(folder_around(whole)) == disk_near(home_trash)
+    try trash_into(home_trash, path, whole)
+    return
+  # Each other disk has a trash of its own, in its topmost folder.
+  let top = folder_around(whole)
+  while not is_top(top) and disk_of(folder_around(top)) == disk_of(top)
+    top = folder_around(top)
+  let place = in_folder(top, f".Trash-{c_getuid()}")
+  if starts_with(whole + "/", place + "/")
+    fail "this is the trash itself"
+  let inside = slice(whole, length(top), length(whole))
+  if starts_with(inside, "/")
+    inside = slice(inside, 1, length(inside))
+  try trash_into(place, path, inside)
+
+fn disk_of(path: text) -> int
+  let about = bytes(256)
+  if kind_at(from_here, path, about) == 0
+    return -1
+  return get_int32(about, 136) * 4294967296 + get_int32(about, 140)
+
+# The disk of a folder that may not be there yet.
+fn disk_near(path: text) -> int
+  let folder = copy(path)
+  while not is_folder(folder) and not is_top(folder)
+    folder = folder_around(folder)
+  let found = real_path(folder, bytes(4096))
+  if found != 0
+    folder = text_at(found)
+  return disk_of(folder)
+
+# As the rules of freedesktop.org want it: the thing goes into "files", and a text in "info" says where it was and since when it's
+# here. `was` is that path.
+fn trash_into(trash: text, path: text, was: text) or mistake
+  for folder in [trash, trash + "/files", trash + "/info"]
+    make_folders(folder)
+    # Not a link, and not a folder that somebody else put there to get what others delete.
+    let about = bytes(256)
+    if kind_at(from_here, folder, about) != 4 or get_int32(about, 20) != c_getuid()
+      fail "there is no trash for this person on this disk"
+  let now = date_and_time(time_now())
+  let what = f"[Trash Info]\nPath={as_address(was)}\nDeletionDate={now.year}-{two(now.month)}-{two(now.day)}T{two(now.hour)}:{two(now.minute)}:{two(now.second)}\n"
+  let name = last_name(path)
+  # The name with ".trashinfo" can't have more than 255 bytes.
+  let short = copy(name)
+  if length(name) > 230
+    short = slice(name, 0, whole_letters(slice(name, 0, 230)))
+  for i in 1..10000
+    let new = short
+    if i > 1
+      new = f"{short}.{i}"
+    let info = f"{trash}/info/{new}.trashinfo"
+    let opened = c_open(info, as_new, 384)
+    if opened < 0
+      if error_number() == 17
+        continue
+      fail c_strerror(error_number())
+    let whole = c_write(opened, what, length(what)) == length(what)
+    if c_close(opened) != 0 or not whole
+      c_unlinkat(from_here, info, 0)
+      fail "the disk may be full"
+    if c_renameat2(from_here, path, from_here, f"{trash}/files/{new}", 1) == 0
+      return
+    let wrong = error_number()
+    if wrong == 22 or wrong == 38
+      # A disk that doesn't know "replace nothing".
+      if is_present(f"{trash}/files/{new}")
+        wrong = 17
+      else if rename_path(path, f"{trash}/files/{new}")
+        return
+      else
+        wrong = error_number()
+    c_unlinkat(from_here, info, 0)
+    if wrong == 18
+      fail "it's on another disk than the trash"
+    if wrong != 17
+      fail c_strerror(wrong)
+  fail "the trash has too many with this name"
+
+fn make_folders(path: text)
+  if is_folder(path) or is_top(path)
+    return
+  make_folders(folder_around(path))
+  c_mkdir(path, 448)
+
+# As in an address: everything but plain letters, digits and a few signs as % and two digits.
+fn as_address(what: text) -> text
+  let digits = "0123456789ABCDEF"
+  let out: [int] = []
+  for i in 0..length(what)
+    let c = what[i]
+    if c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 45 or c == 46 or c == 47 or c == 95 or c == 126
+      push(out, c)
+    else
+      push(out, 37)
+      push(out, digits[c // 16])
+      push(out, digits[c % 16])
+  return from_bytes(out)
+
+fn trash_there(whole: text) or mistake
+  if length(whole) < 4 or whole[1] != 58 or drive_type(wide_path(slice(whole, 0, 2) + "\\")) != 3
+    fail "only the disks in this computer have a trash"
+  # Two zeros at the end say that no other path comes.
+  let from = wide_path(replace(whole, "/", "\\") + " ")
+  let end = 0
+  while get_byte(from, end) != 0 or get_byte(from, end + 1) != 0
+    end += 2
+  put_byte(from, end - 2, 0)
+  let kept = keep(from)
+  let what = bytes(56)
+  # To delete, with a way back (64), without a question (16) and without a window that shows how far it is (4). Windows asks
+  # by itself when something is too large for the trash (16384), so that nothing is gone for good without a word.
+  put_int32(what, 8, 3)
+  put_long(what, 16, kept)
+  put_int32(what, 32, 16468)
+  let wrong = shell_file(what)
+  end_room(kept)
+  if get_int32(what, 36) != 0
+    fail "the person stopped it"
+  if wrong != 0
+    fail f"Windows doesn't allow it ({wrong}). Another program may have it open"
+  if is_present(whole)
+    fail "it's still there"

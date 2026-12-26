@@ -1,0 +1,340 @@
+# The small widgets for the menus of games, which stand one below the other, and what all widgets share: their places, the keys
+# that work them and the line around the one that has the keys.
+use fingers
+use act
+use edit
+use layout
+use noice
+use pages
+use pixel
+use places
+use tools
+use turned
+use who
+use widgets
+use write
+
+fn do_button(ui: Ui, label: text) -> bool
+  if length(ui.levels) > 0
+    return laid_button(ui, label, Look())
+  let w = 60.0
+  let h = 14.0
+  let left = ui.x - w / 2.0
+  let top = ui.y
+  # The menu of a game works with Enter right away.
+  ui.idle = false
+  let me = put_widget(ui, a_button, label, left, top, w, h)
+  let color = small_color(ui, ui.focus == me)
+  box(ui, left, top, w, h, color)
+  write_small(ui, label, ui.x, top + h / 2.0, 1.0, w - 4.0, small_front(ui, rgb(255, 255, 255)))
+  outline(ui, me, left, top, w, h)
+  return pressed(ui, me)
+
+# The colors of the small widgets, with and without a theme.
+fn small_color(ui: Ui, chosen: bool) -> int
+  if ui.themed
+    if chosen
+      return ui.edge
+    return ui.raised
+  if chosen
+    return rgb(90, 105, 136)
+  return rgb(58, 68, 102)
+
+fn small_front(ui: Ui, otherwise: int) -> int
+  if ui.themed
+    return ui.front
+  return otherwise
+
+# The key was for a widget, so the program doesn't get it too. A text box leaves the program what it has no use for, such as
+# Ctrl+S, and Enter in a box with one line.
+fn use_key(ui: Ui, writes: bool)
+  if not writes
+    ui.key = ""
+    return
+  if ui.ctrl
+    if length(ui.key) == 1 and contains("ACVXYZ", ui.key)
+      ui.key = ""
+  else if ui.typed != "" or contains(["Space", "Backspace", "Delete", "Left", "Right", "Home", "End"], ui.key)
+    ui.key = ""
+
+# The text of a text box that a program draws itself, with what the person typed, selected, copied or took back. The
+# cursor is at `ui.cursor`, and the other end of what is selected at `ui.mark`.
+fn edited(ui: Ui, me: int, value: text) -> text
+  return edit_text(ui, me, value, false)
+
+fn do_slider(ui: Ui, label: text, value: number, low: number, high: number) -> number
+  if length(ui.levels) > 0
+    after_label(ui, 160.0)
+    let at = find_place(ui, 160.0, box_high(font_of(ui)), ui.gap)
+    return pixel_slider(ui, font_of(ui), label, value, low, high, at[0], at[1], at[2])
+  let w = 80.0
+  let h = 8.0
+  let left = ui.x - w / 2.0
+  write_small(ui, label, ui.x, ui.y + 3.5, 1.0, w + 40.0, small_front(ui, rgb(255, 255, 255)))
+  let top = ui.y + 10.0
+  let me = put_widget(ui, a_slider, label, left, top, w, h)
+  let out = slid(ui, me, value, low, high, left, w)
+  let at = way_along(out, low, high)
+  box(ui, left, top + h / 2.0 - 1.0, w, 2.0, small_color(ui, false))
+  box(ui, left + at * w - h / 4.0, top, h / 2.0, h, small_front(ui, rgb(232, 236, 245)))
+  outline(ui, me, left, top, w, h)
+  return out
+
+fn do_tall_slider(ui: Ui, label: text, value: number, low: number, high: number) -> number
+  let font = font_of(ui)
+  let wide = min(max(tall_wide, width_of(font, label) + 8.0), 120.0)
+  let at = [0.0]
+  if length(ui.levels) == 0
+    stop("noice.tall_slider needs noice.start_layout before it. noice.pixel_tall_slider takes a place of your own")
+  else
+    at = spot_for(ui, wide, 0.0, ui.gap, false, true, wide, tall_least + line_high(font))
+  return pixel_tall_slider(ui, font, label, value, low, high, at[0], at[1], at[2], at[3])
+
+# What the mouse and the arrows did to a slider that goes from `left` over `w`.
+fn slid(ui: Ui, me: int, value: number, low: number, high: number, left: number, w: number) -> number
+  let out = value
+  if ui.click and ui.over == me
+    ui.held = me
+  if ui.held == me
+    out = low + part((ui.mouse_x - left) / w) * (high - low)
+  if ui.focus == me and ui.left != ui.right
+    let way = arrow_way(ui, low, high)
+    if ui.left
+      way = -way
+    out = between(out + way, low, high)
+  return slid_by_keys(ui, me, value, out, low, high)
+
+# The same for one that goes up from `bottom` over `h`. `thick` is how high its knob is. The left and right arrows go to
+# the widgets beside it, so that a gamepad finds the way out.
+fn slid_up(ui: Ui, me: int, value: number, low: number, high: number, bottom: number, h: number, thick: number) -> number
+  let out = value
+  let knob = bottom - way_along(value, low, high) * h
+  if ui.click and ui.over == me
+    ui.held = me
+    ui.grip = 0.0
+    if abs(ui.mouse_y - knob) <= thick / 2.0
+      # Taken where the mouse is, so it doesn't jump.
+      ui.grip = ui.mouse_y - knob
+  if ui.held == me
+    let to = bottom - ui.mouse_y + ui.grip
+    if abs(to - (bottom - knob)) > 0.01
+      out = low + part(to / h) * (high - low)
+  if ui.focus == me and not ui.ctrl and not ui.alt
+    if ui.step != 0
+      out = between(out - number(ui.step) * arrow_way(ui, low, high), low, high)
+      ui.step = 0
+      use_key(ui, false)
+    else if ui.left != ui.right
+      ui.step = pick_int(ui.right, 1, -1)
+      use_key(ui, false)
+  return slid_by_keys(ui, me, value, out, low, high)
+
+# How far an arrow goes.
+fn arrow_way(ui: Ui, low: number, high: number) -> number
+  if ui.stepping > 0.0
+    return ui.stepping
+  if ui.shift
+    return (high - low) / 100.0
+  return (high - low) / 10.0
+
+# What the other keys did, and the steps of `step_next`.
+fn slid_by_keys(ui: Ui, me: int, value: number, now: number, low: number, high: number) -> number
+  let out = now
+  if ui.focus == me and not ui.ctrl and not ui.alt
+    # Home and End go to the ends, and PageUp and PageDown a fifth of the way.
+    if ui.jump != 0
+      out = pick(ui.jump < 0, low, high)
+      use_key(ui, false)
+    else if ui.key == "PageUp" or ui.key == "PageDown"
+      out = between(out + pick(ui.key == "PageUp", 1.0, -1.0) * (high - low) / 5.0, low, high)
+      use_key(ui, false)
+  if ui.stepping > 0.0 and out != value
+    out = between(low + round((out - low) / ui.stepping) * ui.stepping, low, high)
+  ui.stepping = 0.0
+  if ui.tells
+    say_value(ui, text(round(out * 1000.0) / 1000.0))
+  return out
+
+# From 0 at `low` to 1 at `high`.
+fn way_along(value: number, low: number, high: number) -> number
+  if high == low
+    return 0.0
+  return part((value - low) / (high - low))
+
+fn do_choice(ui: Ui, items: [text], chosen: int) -> int
+  if length(ui.levels) > 0
+    let at = find_place(ui, 120.0, row_high(font_of(ui)) * number(length(items)), ui.gap)
+    return pixel_choice(ui, font_of(ui), items, chosen, at[0], at[1], at[2])
+  let w = 80.0
+  let h = 12.0
+  let left = ui.x - w / 2.0
+  let top = ui.y
+  let count = length(items)
+  let me = put_widget(ui, a_choice, "", left, top, w, h * number(count))
+  let out = chosen
+  if count > 0 and ui.click and ui.over == me
+    out = smaller(int((ui.mouse_y - top) / h), count - 1)
+  if ui.focus == me and ui.step != 0 and out + ui.step >= 0 and out + ui.step < count
+    out += ui.step
+    ui.step = 0
+  say_item(ui, items, out)
+  for i in 0..count
+    let color = small_color(ui, i == out)
+    let row = top + number(i) * h
+    box(ui, left, row, w, h, color)
+    write_small(ui, items[i], ui.x, row + h / 2.0, 1.0, w - 4.0, small_front(ui, rgb(255, 255, 255)))
+  outline(ui, me, left, top, w, h * number(count))
+  return out
+
+fn do_label(ui: Ui, what: text, size: number)
+  note_text(ui, what)
+  if length(ui.levels) > 0
+    let font = font_of(ui)
+    if contains(what, "\n")
+      let rows = lines(what)
+      let wide = 0.0
+      for row in rows
+        wide = max(wide, width_of(font, row) * size)
+      let high = line_high(font) * size
+      let at = find_place(ui, wide, high * number(length(rows)), ui.gap)
+      for i, row in rows
+        put_text(ui, font, start_of(font, row, at[2] / size), at[0], at[1] + 1.0 + high * number(i), size, ui.front)
+      return
+    let at = find_place(ui, label_wide(ui, width_of(font, what) * size), line_high(font) * size, ui.gap)
+    let level = ui.levels[length(ui.levels) - 1]
+    if length(level.leads) > 0
+      level.led = level.at
+    let shown = start_of(font, what, at[2] / size)
+    put_line(ui, shown, at[0], at, size, ui.front)
+    say_whole(ui, what, shown)
+    return
+  write_small(ui, what, ui.x, ui.y + 3.5 * size, size, -1.0, small_front(ui, rgb(255, 255, 255)))
+  ui.y += 7.0 * size + ui.gap
+
+# The text of the small widgets, no wider than `room`, or as wide as it is with -1. Without `ui.font`, it has the small
+# capital letters, and the pixel letters when it has one that those don't.
+fn write_small(ui: Ui, what: text, x: number, y: number, size: number, room: number, color: int)
+  if not ui.font and is_plain(what)
+    let count = length(what)
+    let most = count
+    if room >= 0.0
+      most = max(int((room / size + 1.0) / 6.0), 0)
+    if count > most
+      write_centered(ui, slice(what, 0, max(most - 3, 0)) + slice("...", 0, min(most, 3)), x, y, size, color)
+    else
+      write_centered(ui, what, x, y, size, color)
+    return
+  if ui.font
+    small_line(ui, ui.font, what, x, y, size, room, color)
+    return
+  if not ui.letters
+    ui.letters = pixel_letters("")
+  if ui.letters
+    small_line(ui, ui.letters, what, x, y, size, room, color)
+
+fn small_line(ui: Ui, font: Shapes, what: text, x: number, y: number, size: number, room: number, color: int)
+  let much = size
+  if font.smooth and font.size > 12.0
+    # A large font has to fit into the small boxes too.
+    much = size * 12.0 / font.size
+  let shown = copy(what)
+  if room >= 0.0
+    shown = start_of(font, what, room / much)
+  put_text(ui, font, shown, floor(x - width_of(font, shown) * much / 2.0), floor(y + 3.0 * size - 11.0 * much), much, color)
+
+fn is_plain(what: text) -> bool
+  for i in 0..length(what)
+    if what[i] >= 128
+      return false
+  return true
+
+fn do_write_centered(ui: Ui, what: text, x: number, y: number, size: number, color: int)
+  let font = dots()
+  if ui.mirror > 0.0
+    let there = start_left(ui, x, 0.0)
+    do_write_centered(ui, what, there, y, size, color)
+    end_left(ui)
+    return
+  let left = x - number(letters(what) * 6 - 1) * size / 2.0
+  let top = y - 3.5 * size
+  if ui.tells
+    say_text(ui, what, left, top, (x - left) * 2.0, 7.0 * size)
+  for i in 0..length(what)
+    let c = what[i]
+    # The other bytes of a letter that isn't in ASCII.
+    if c >= 128 and c < 192
+      continue
+    let from = 95
+    if c >= 32 and c < 127
+      from = c - 32
+    for row in 0..7
+      let line = font[from * 7 + row] - 48
+      let start = -1
+      for dot in 0..6
+        let lit = dot < 5 and bit_and(shift_right(line, 4 - dot), 1) == 1
+        if lit and start < 0
+          start = dot
+        else if not lit and start >= 0
+          box(ui, left + number(start) * size, top + number(row) * size, number(dot - start) * size, size, color)
+          start = -1
+    left += 6.0 * size
+
+# The same for a widget that has a kind and a text, so that it is recognized in the next frame.
+fn put_widget(ui: Ui, kind: int, what: text, left: number, top: number, w: number, h: number) -> int
+  let place = widget_left(ui, left, w)
+  meet(ui, kind, what, place, top, w, h)
+  note_box(ui, place, top, w, h)
+  ui.boxed_first = ui.count
+  ui.boxed_group = false
+  if ui.over == ui.count
+    ui.wants = wish_of(kind)
+  ui.boxed_colors = length(ui.colors)
+  ui.boxed_runs = length(ui.runs) // 8
+  let from_x = left
+  let from_y = top
+  let wide = w
+  let high = h
+  let at = length(ui.clip) - 4
+  if at >= 0
+    # The mouse only finds what can be seen of it.
+    from_x = max(left, ui.clip[at])
+    from_y = max(top, ui.clip[at + 1])
+    wide = min(left + w, ui.clip[at + 2]) - from_x
+    high = min(top + h, ui.clip[at + 3]) - from_y
+    if wide <= 0.0 or high <= 0.0
+      wide = -1.0
+      high = -1.0
+  push(ui.places, pick(wide < 0.0, from_x, widget_left(ui, from_x, wide)))
+  push(ui.places, from_y)
+  push(ui.places, wide)
+  push(ui.places, high)
+  if ui.tells
+    say_widget(ui, kind, what, seen_left(ui, from_x, wide), from_y, wide, high)
+  let area = length(ui.around) - 2
+  if area >= 0
+    push(ui.spots, ui.around[area])
+    push(ui.spots, top - ui.around[area + 1])
+  else
+    push(ui.spots, -1.0)
+    push(ui.spots, 0.0)
+  push(ui.spots, h)
+  if ui.idle and ui.focus == ui.count and can_sleep(kind)
+    ui.sleeper = ui.count
+    ui.focus = -1
+  ui.y = top + h + ui.gap
+  ui.count += 1
+  return ui.count - 1
+
+# Whether nothing of the last widget can be seen, because it is scrolled away. It needs no drawing then.
+fn hidden(ui: Ui) -> bool
+  return ui.places[length(ui.places) - 1] < 0.0
+
+# A white line around the widget that has the focus.
+fn outline(ui: Ui, me: int, left: number, top: number, w: number, h: number)
+  if ui.focus != me
+    return
+  let white = small_front(ui, rgb(255, 255, 255))
+  box(ui, left - 1.0, top - 1.0, w + 2.0, 1.0, white)
+  box(ui, left - 1.0, top + h, w + 2.0, 1.0, white)
+  box(ui, left - 1.0, top, 1.0, h, white)
+  box(ui, left + w, top, 1.0, h, white)

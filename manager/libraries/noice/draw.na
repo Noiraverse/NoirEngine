@@ -1,0 +1,328 @@
+# Drawing on a window: boxes, pictures and their corners, canvases, paintings, and saving them.
+use direct
+use dots
+use files
+use gif
+use gpu
+use letters
+use noice
+use onto
+use paper
+use png
+use preview
+use reset
+use rows
+use shapes
+use strips
+use shrink
+use tools
+use turned
+use webp
+use window
+use windows
+use act
+
+# What a frame says besides its picture: when the next one has to come, what a script reads, and where the person types.
+fn before_drawing(window: Window, ui: Ui)
+  if ui.soon > 0 and (window.soon == 0 or ui.soon < window.soon)
+    window.soon = ui.soon
+  wish_frame(window, ui.soon)
+  if window.script
+    let script = window.script
+    for each in ui.said
+      push(script.said, copy(each))
+  if window.lost or window.handle == 0
+    return
+  if length(ui.pictures) > 0
+    let next = move_pictures(window, ui)
+    if next > 0 and (window.soon == 0 or next < window.soon)
+      window.soon = next
+    wish_frame(window, next)
+  if ui.types
+    window.types = true
+    tell_line(window, ui)
+  let now = no_typing
+  if ui.types
+    now = types_text
+    if ui.focus >= 0 and ui.focus < length(ui.last_kinds) and ui.last_kinds[ui.focus] % 32 == a_password
+      now = types_secret
+  # One text box in one of several `Ui` is enough.
+  window.asked = larger(window.asked, now)
+
+fn do_draw_boxes(window: Window, ui: Ui)
+  grant_wishes(window, ui)
+  before_drawing(window, ui)
+  if length(ui.editing) > 0
+    window.editing = copy(ui.editing)
+  if window.lost or window.handle == 0
+    return
+  # For the next frame.
+  ui.whole_rounds = window.pass != 0 or window.direct and not window.by_processor
+  if window.pass != 0
+    boxes_over(window, ui)
+    return
+  # For a window beside the first one, when nothing else was drawn yet.
+  let back = window.back
+  let begins = window.beside != 0 and back >= 0
+  # `behind` is true when something was drawn that never came onto the screen.
+  if begins and not window.behind and shows_already(window, ui, back)
+    window.back = -1
+    window.skips = true
+    return
+  if window.direct
+    direct_boxes(window, ui)
+    window.behind = true
+    window.last = none
+  if begins
+    keep_drawn(window, ui, back)
+
+fn do_load_picture(window: Window, file: text, w: int, h: int) -> int or mistake
+  if w < 1 or h < 1
+    fail f"can't make the picture {file} {w} by {h} dots large"
+  let head = bytes_in_file(file, 0, 30)
+  if is_gif(head) or is_webp(head) and webp_moves(head)
+    return try gif_picture(window, file, w, h)
+  let picture = numbered(window, try picture_in_file(window, file, w, h), Source(file=file, w=w, h=h))
+  can_shrink(window, picture, is_jpeg(head), false)
+  return picture
+
+fn do_preview(window: Window, ui: Ui, file: text, left: number, top: number, w: number, h: number) -> bool
+  let area = [0.0, 0.0, number(window.w), number(window.h)]
+  let cuts = length(ui.clip)
+  if cuts > 0
+    area = [ui.clip[cuts - 4], ui.clip[cuts - 3], ui.clip[cuts - 2], ui.clip[cuts - 1]]
+  if w < 1.0 or h < 1.0 or left >= area[2] or top >= area[3] or left + w <= area[0] or top + h <= area[1]
+    return false
+  # As many dots as the screen has there.
+  let scale = scale_of(window)
+  let one = preview_to_show(window, ui, file, int(w * scale + 0.5), int(h * scale + 0.5))
+  if one.picture < 0
+    no_picture(ui, left, top, w, h)
+    return true
+  if one.picture == 0
+    return false
+  let less = min(1.0, min(floor(w * scale + 0.5) / number(one.full_w), floor(h * scale + 0.5) / number(one.full_h)))
+  let wide = floor(number(one.full_w) * less + 0.5) / scale
+  let high = floor(number(one.full_h) * less + 0.5) / scale
+  picture(ui, one.picture, left + floor((w - wide) / 2.0), top + floor((h - high) / 2.0), wide, high)
+  return true
+
+# In the place of a picture that can't be read, so that nobody waits for it: a small frame with a line across.
+fn no_picture(ui: Ui, left: number, top: number, w: number, h: number)
+  let wide = floor(min(min(w, h) * 0.6, 40.0))
+  let high = floor(wide * 0.75)
+  let x = floor(left + (w - wide) / 2.0)
+  let y = floor(top + (h - high) / 2.0)
+  line(ui, x, y + high, x + wide, y, 1.5, ui.quiet)
+  lines_through(ui, [x, y, x + wide, y, x + wide, y + high, x, y + high], true, 1.5, ui.quiet)
+  if ui.tells
+    say_text(ui, "picture that can't be read", left, top, w, h)
+
+fn do_draw_picture(window: Window, which: int, left: number, top: number, w: number, h: number)
+  if window.lost or window.handle == 0
+    return
+  # With all others until something else is drawn, because each trip to the card takes time.
+  if not window.waiting
+    window.waiting = Ui()
+  if window.waiting
+    picture(window.waiting, which, left, top, w, h)
+
+fn do_save_window(window: Window, file: text) or mistake
+  try save_image(try seen_so_far(window), file)
+
+# What was drawn in this frame, or after `show` the frame that can be seen.
+fn seen_so_far(window: Window) -> Image or mistake
+  if window.pass != 0
+    if not window.kept
+      fail "a window for shaders needs `window.kept = true` before the frame"
+  do_look(window)
+  if window.lost
+    fail "the graphics card was reset"
+  let seen = Image()
+  if window.direct
+    seen = read_direct(window)
+  if seen.w == 0
+    fail "can't read the window"
+  if window.scale <= 0.0 and not has_scenes(window)
+    cut_edges(seen, int(number(window.w) * scale_of(window) + 0.5), int(number(window.h) * scale_of(window) + 0.5))
+  return seen
+
+# Leaves only the middle, without the black that a window has around what the program draws.
+fn cut_edges(seen: Image, w: int, h: int)
+  let wide = min(w, seen.w)
+  let high = min(h, seen.h)
+  if wide == seen.w and high == seen.h
+    return
+  let left = (seen.w - wide) // 2
+  let top = (seen.h - high) // 2
+  let dots = bytes(wide * high * 4)
+  for y in 0..high
+    copy_row(dots, y * wide * 4, seen.dots, ((top + y) * seen.w + left) * 4, wide)
+  seen.w = wide
+  seen.h = high
+  seen.dots = dots
+
+fn do_new_canvas(window: Window, w: int, h: int) -> Canvas
+  if w < 1 or h < 1 or w > 16384 or h > 16384
+    stop(f"noice.new_canvas can't make {w} by {h} dots")
+  let out = Canvas(w=w, h=h)
+  if window.direct
+    let made = direct_canvas(window, w, h)
+    out.picture = numbered(window, made, Source(w=w, h=h, canvas=true))
+    if has_scenes(window)
+      # For `picture_of`.
+      out.texture = made
+  if out.picture != 0
+    push(window.canvases, out.picture)
+  return out
+
+fn do_start_canvas(window: Window, canvas: Canvas, view: View, back: int)
+  if window.pass != 0 or length(window.before) > 0
+    stop("noice.start_canvas has to come before noice.start_shaders, and after noice.finish_canvas of the canvas before it")
+  if window.lost or canvas.picture == 0
+    return
+  let color = back
+  if back < 0 and not canvas.used
+    color = faded(0, 0.0)
+  if window.direct
+    let mouse = [0.0, 0.0]
+    if has_scenes(window)
+      mouse = mouse_in_canvas(window, canvas, view)
+    if window.direct
+      start_direct_canvas(window, window.direct, real(window, canvas.picture), color)
+    window.before = [window.w, window.h, window.picture_w, window.picture_h]
+    canvas.used = true
+    if has_scenes(window)
+      window.picture_w = canvas.w
+      window.picture_h = canvas.h
+      open_scene(window, view)
+      put_number(window.known, 152, mouse[0])
+      put_number(window.known, 156, mouse[1])
+      window.w = canvas.w
+      window.h = canvas.h
+
+fn do_finish_canvas(window: Window)
+  if length(window.before) == 0
+    return
+  if window.direct
+    finish_direct_canvas(window, window.direct)
+    if has_scenes(window)
+      window.pass = 0
+      window.parted = false
+      window.w = window.before[0]
+      window.h = window.before[1]
+      window.picture_w = window.before[2]
+      window.picture_h = window.before[3]
+  window.before = []
+
+fn do_save_canvas(window: Window, canvas: Canvas, file: text) or mistake
+  if window.pass != 0 or length(window.before) > 0
+    fail "a canvas can't be saved while something is drawn"
+  do_look(window)
+  if window.lost or canvas.picture == 0
+    fail "the graphics card was reset"
+  let seen = Image()
+  if window.direct
+    seen = read_direct_canvas(window, real(window, canvas.picture))
+  if seen.w == 0
+    fail "can't read the canvas"
+  take_alpha_out(seen)
+  try save_image(seen, file)
+
+fn do_free_canvas(window: Window, canvas: Canvas)
+  if canvas.picture == 0
+    return
+  push(window.gone, Gone(picture=canvas.picture, canvas=true))
+  if window.turn == 0
+    free_gone(window)
+  canvas.picture = 0
+  canvas.texture = 0
+
+fn do_load_painting(window: Window, file: text) -> Painting or mistake
+  return try painting_from(window, try open_image(file, window.most_dots, 0, 0), file)
+
+# `file` is for messages.
+fn painting_from(window: Window, from: Image, file: text) -> Painting or mistake
+  if from.w > 16384 or from.h > 16384
+    fail "the picture " + file + " is larger than 16384 dots"
+  let out = new_painting(window, from.w, from.h)
+  for i in 0..out.w * out.h
+    put_int32(out.dots, i * 4, get_int32(from.dots, i * 4))
+  update_painting(window, out)
+  return out
+
+fn do_forget_picture(window: Window, picture: int)
+  if picture == 0
+    return
+  for each in window.gone
+    if each.picture == picture
+      return
+  push(window.gone, Gone(picture=picture))
+  if window.turn == 0
+    # There was no frame yet.
+    free_gone(window)
+
+fn do_picture(ui: Ui, which: int, left: number, top: number, w: number, h: number)
+  if which <= 0 and which > wished_from
+    return
+  let cuts = length(ui.clip)
+  if cuts > 0 and (left < ui.clip[cuts - 4] or top < ui.clip[cuts - 3] or left + w > ui.clip[cuts - 2] or top + h > ui.clip[cuts - 1] or w < 0.0 or h < 0.0)
+    picture_part(ui, which, [0.0, 0.0, 1.0, 1.0], left, top, w, h, 0.0, rgb(255, 255, 255))
+    return
+  # Only its place, because corners would take 10 times as long.
+  let at = length(ui.pictures) - 1
+  if at < 0 or ui.pictures[at] != which
+    at = find(ui.pictures, which)
+    if at < 0
+      push(ui.pictures, which)
+      at = length(ui.pictures) - 1
+  push(ui.boxes, seen_left(ui, left, w))
+  push(ui.boxes, top)
+  push(ui.boxes, w)
+  push(ui.boxes, h)
+  push(ui.colors, pictured + at)
+
+fn do_picture_part(ui: Ui, which: int, area: [number], left: number, top: number, w: number, h: number, turn: number, color: int)
+  if which <= 0 and which > wished_from
+    return
+  if ui.mirror > 0.0
+    # Only its place, because a picture itself isn't turned around.
+    let x_there = start_left(ui, left, w)
+    do_picture_part(ui, which, area, x_there, top, w, h, turn, color)
+    end_left(ui)
+    return
+  if ui.marks
+    mark_picture(ui, which, area, left, top, w, h, turn, color)
+    return
+  let from = length(ui.corners)
+  let across = w / 2.0
+  let down = h / 2.0
+  let x = left + across
+  let y = top + down
+  let c = 1.0
+  let s = 0.0
+  if turn != 0.0
+    c = cos(turn * one_degree)
+    s = sin(turn * one_degree)
+  let red = shade(color, 65536)
+  let green = shade(color, 256)
+  let blue = shade(color, 1)
+  let alpha = alpha_of(color)
+  picture_corner(ui, x - across * c + down * s, y - across * s - down * c, red, green, blue, alpha, area[0], area[1])
+  for twice in 0..2
+    # The corners at the top right and at the bottom left are in both triangles.
+    let way = number(1 - twice * 2)
+    picture_corner(ui, x + (across * c + down * s) * way, y + (across * s - down * c) * way, red, green, blue, alpha, area[2 - twice * 2], area[1 + twice * 2])
+    picture_corner(ui, x - (across * c + down * s) * way, y - (across * s - down * c) * way, red, green, blue, alpha, area[twice * 2], area[3 - twice * 2])
+  picture_corner(ui, x + across * c - down * s, y + across * s + down * c, red, green, blue, alpha, area[2], area[3])
+  end_shape(ui, from, which)
+
+fn picture_corner(ui: Ui, x: number, y: number, red: number, green: number, blue: number, alpha: number, u: number, v: number)
+  push(ui.corners, x)
+  push(ui.corners, y)
+  push(ui.corners, red)
+  push(ui.corners, green)
+  push(ui.corners, blue)
+  push(ui.corners, alpha)
+  push(ui.corners, u)
+  push(ui.corners, v)

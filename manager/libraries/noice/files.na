@@ -1,0 +1,449 @@
+# Files that others made. A model may only name files in its own folder, and nothing is read or decoded before its size is known.
+use noice
+use system
+use png
+use window
+use gltf
+use gpu
+use webp
+
+library "kernel32.dll"
+  fn to_wide(page: int32, flags: int32, from: text, size: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+  fn replace_file(old: bytes, new: bytes, kept: int, how: int32, first: int, second: int) -> bool = "ReplaceFileW"
+  fn last_error() -> int32 = "GetLastError"
+  fn create_file(path: bytes, how: int32, share: int32, rights: int, when: int32, kind: int32, like: int) -> int = "CreateFileW"
+  fn close_handle(which: int) -> bool = "CloseHandle"
+  fn handle_size(which: int, size: bytes) -> bool = "GetFileSizeEx"
+  fn move_handle(which: int, to: int, now: int, from: int32) -> bool = "SetFilePointerEx"
+  fn read_handle(which: int, to: bytes, count: int32, done: bytes, how: int) -> bool = "ReadFile"
+
+library "libc.so.6"
+  fn real_path(path: text, out: bytes) -> int = "realpath"
+  fn c_readlink(path: text, out: bytes, size: int) -> int = "readlink"
+  fn c_statx(folder: int32, path: text, flags: int32, mask: int32, out: bytes) -> int32 = "statx"
+  fn c_access(path: text, how: int32) -> int32 = "access"
+  fn c_open(path: text, how: int32, rights: int32) -> int32 = "open"
+  fn c_close(which: int32) -> int32 = "close"
+  fn c_chmod(path: text, rights: int32) -> int32 = "chmod"
+  fn c_chown(path: text, owner: int32, group: int32) -> int32 = "chown"
+
+# As many bytes as a file of a model may have.
+const largest_file = 1073741824
+
+# How many bytes a file has, or 0 when it isn't there or has more than 2 GB.
+fn file_size(file: text) -> int
+  let info = bytes(40)
+  if not path_info(file, info)
+    return 0
+  if get_int32(info, 12) != 0
+    return 0
+  return max(get_int32(info, 8), 0)
+
+# Reads a file that a model names. Something without an end, such as /dev/zero, is no file here.
+fn read_part(file: text) -> text or mistake
+  let info = bytes(40)
+  if path_info(file, info)
+    if get_int32(info, 0) != 1
+      fail file + " isn't a file"
+    if get_int32(info, 12) != 0 or get_int32(info, 8) < 0 or get_int32(info, 8) > largest_file
+      fail file + " is larger than 1 GB"
+  return try read_file(file)
+
+# A few bytes in the middle of a file, or "" when they aren't there.
+fn bytes_in_file(file: text, at: int, count: int) -> text
+  let io = open_to_read(file)
+  if io == 0
+    return ""
+  let out = bytes_in_open(io, at, count)
+  end_reading(io)
+  return out
+
+# The same for a file that is open.
+fn bytes_in_open(io: int, at: int, count: int) -> text
+  if count <= 0 or count > 16777216
+    return ""
+  let what = bytes(count)
+  if not read_open(io, at, what, count)
+    return ""
+  return text_in_bytes(what, count)
+
+# In small pieces, because a list has 8 bytes for each number.
+fn text_in_bytes(what: bytes, count: int) -> text
+  let parts: [text] = []
+  let part: [int] = []
+  for i in 0..count
+    push(part, get_byte(what, i))
+    if length(part) == 1024
+      push(parts, from_bytes(part))
+      part = []
+  push(parts, from_bytes(part))
+  return join(parts, "")
+
+# What a file has from the byte `place` on, and the place for the next time. It is made for files that grow, such as logs: only
+# what is new gets read. A letter of which only a part is there yet waits for the next time. When the file is shorter than
+# `place`, somebody began it again, so all of it comes, and `again` is true.
+fn part_from(file: text, place: int) -> Grown or mistake
+  if place <= 0
+    return try whole_file(file, false)
+  let io = open_to_read(file)
+  if io == 0
+    fail "can't open " + file
+  let size = size_of_open(io)
+  if size < 0
+    end_reading(io)
+    fail "can't tell how large " + file + " is"
+  if size < place
+    end_reading(io)
+    return try whole_file(file, true)
+  let parts: [text] = []
+  let at = place
+  while at < size
+    let count = min(size - at, 4194304)
+    let part = bytes_in_open(io, at, count)
+    if part == ""
+      end_reading(io)
+      fail "can't read " + file
+    push(parts, part)
+    at += count
+  end_reading(io)
+  let what = join(parts, "")
+  let end = whole_letters(what)
+  return Grown(text=slice(what, 0, end), place=place + end)
+
+fn whole_file(file: text, again: bool) -> Grown or mistake
+  let what = try read_file(file)
+  let end = whole_letters(what)
+  if end < length(what)
+    return Grown(text=slice(what, 0, end), place=end, again=again)
+  return Grown(text=what, place=end, again=again)
+
+# How many bytes of a text there are without a letter at its end that isn't complete.
+fn whole_letters(what: text) -> int
+  let all = length(what)
+  for back in 1..min(all, 3) + 1
+    let byte = what[all - back]
+    if byte >= 192
+      let needs = 2
+      if byte >= 240
+        needs = 4
+      else if byte >= 224
+        needs = 3
+      if needs > back
+        return all - back
+      return all
+    if byte < 128
+      return all
+  return all
+
+# The parts of a path, without "." and with ".." taken together with the folder before it.
+fn steps_in(path: text) -> [text]
+  let out: [text] = []
+  for step in split(replace(path, "\\", "/"), "/")
+    if step == "" or step == "."
+      continue
+    if step == ".." and length(out) > 0 and out[length(out) - 1] != ".."
+      pop(out)
+    else
+      push(out, copy(step))
+  return out
+
+# How many folders below `wide` a model's folder is, so that ".." may go up as often.
+fn depth_in(folder: text, wide: text) -> int or mistake
+  let all = steps_in(folder)
+  let start = steps_in(wide)
+  let inside = length(all) >= length(start) and starts_with(folder, "/") == starts_with(wide, "/")
+  for i, step in start
+    if inside and all[i] != step
+      inside = false
+  if not inside
+    fail f"the model isn't in the folder {wide}"
+  for i in length(start)..length(all)
+    if all[i] == ".."
+      fail f"the model isn't in the folder {wide}"
+  return length(all) - length(start)
+
+fn is_absolute(where: text) -> bool
+  return starts_with(where, "/") or starts_with(where, "\\") or contains(where, ":")
+
+# The path of a file that a model names. `up` is how many folders above the model's own one are allowed too.
+fn file_in(folder: text, where: text, up: int) -> text or mistake
+  let plain = replace(where, "\\", "/")
+  if is_absolute(plain)
+    fail f"this model names the file {where}, and models may only name files next to them or in folders there"
+  for i in 0..length(plain)
+    if plain[i] < 32
+      fail "this model names a file with a letter that no name can have"
+  let deep = up
+  for step in split(plain, "/")
+    if step == ".."
+      deep -= 1
+      if deep < 0
+        fail f"this model names the file {where}, which is outside of its folder. `noice.load_model_in` and `noice.read_model_in` allow a wider one"
+    else if step != "" and step != "."
+      deep += 1
+      # Windows leaves these out, so ".. " could be the folder above.
+      if ends_with(step, " ") or ends_with(step, ".")
+        fail f"this model names {where}, and no name may end with a space or a full stop"
+      if is_device(step)
+        fail f"this model names {where}, which is a device on Windows and no file"
+  return folder + plain
+
+# Windows opens a device for these names, in every folder and with every ending.
+fn is_device(name: text) -> bool
+  let start = lower(trim(split(name, ".")[0]))
+  if start == "con" or start == "prn" or start == "aux" or start == "nul" or start == "conin$" or start == "conout$"
+    return true
+  # Windows takes the small 1, 2 and 3 as well.
+  start = replace(replace(replace(start, "¹", "1"), "²", "2"), "³", "3")
+  return length(start) == 4 and (starts_with(start, "com") or starts_with(start, "lpt")) and start[3] >= 48 and start[3] <= 57
+
+# Reads the size of a PNG or BMP from its first bytes, and refuses one that would fill the memory. Reading a .jpg checks that by itself.
+fn check_picture(data: text, most: int) or mistake
+  let size = try size_in_head(data)
+  try check_size(size[0], size[1], most)
+
+fn size_in_head(data: text) -> [int] or mistake
+  let w = 0
+  let h = 0
+  if length(data) >= 24 and data[0] == 137 and slice(data, 1, 4) == "PNG"
+    for i in 0..4
+      w = w * 256 + data[16 + i]
+      h = h * 256 + data[20 + i]
+  else if length(data) >= 26 and starts_with(data, "BM")
+    if low_first(data, 14, 4) == 12
+      w = low_first(data, 18, 2)
+      h = low_first(data, 20, 2)
+    else
+      w = low_first(data, 18, 4)
+      h = low_first(data, 22, 4)
+      # Below 0, the first row is the one at the top.
+      if h >= 2147483648
+        h = 4294967296 - h
+  else if length(data) >= 10 and (starts_with(data, "GIF87a") or starts_with(data, "GIF89a"))
+    w = low_first(data, 6, 2)
+    h = low_first(data, 8, 2)
+  else if is_webp(data)
+    return try webp_size(data)
+  else
+    fail "Noice reads .png, .jpg, .gif, .webp, .bmp and .svg pictures, and this is none of them"
+  return [w, h]
+
+# `most` is `window.most_dots`.
+fn check_size(w: int, h: int, most: int) or mistake
+  if w < 1 or h < 1
+    fail "it has no dots"
+  if w > most or h > most or w * h > most
+    fail f"it has {w} by {h} dots, and that is more than the {format_int(most)} of `window.most_dots`"
+
+# The file that a link in the file system leads to.
+fn behind_link(name: text) -> text
+  let file = copy(name)
+  if platform() != "linux"
+    return file
+  let real = bytes(4096)
+  # A link can lead to a file that isn't there yet, and to another link, and in a circle.
+  for i in 0..40
+    let found = real_path(file, real)
+    if found != 0
+      return text_at(found)
+    let count = c_readlink(file, real, 4096)
+    if count <= 0
+      return file
+    let to = ""
+    for k in 0..count
+      to += from_bytes([get_byte(real, k)])
+    let end = length(file)
+    while to[0] != 47 and end > 0 and file[end - 1] != 47
+      end -= 1
+    if to[0] == 47
+      end = 0
+    file = slice(file, 0, end) + to
+  return file
+
+# Who may do what with a file on Linux, or nothing when it isn't there.
+record Rights kind=0 rights=0 owner=0 group=0
+
+fn rights_of(file: text) -> Rights?
+  let about = bytes(256)
+  if platform() == "linux"
+    if c_statx(-100, file, 0, 2047, about) != 0
+      return none
+  let mode = get_byte(about, 28) + get_byte(about, 29) * 256
+  return Rights(kind=mode // 4096, rights=mode % 4096, owner=get_int32(about, 20), group=get_int32(about, 24))
+
+# An empty file next to `file`, for what will take its place. Its name is a new one, so it takes nothing away, and short,
+# because the name of a file can have 255 bytes and no more. Nobody else can read it until it takes the place.
+fn new_beside(file: text) -> text or mistake
+  let end = length(file)
+  while end > 0 and file[end - 1] != 47 and (platform() != "windows" or file[end - 1] != 92)
+    end -= 1
+  let folder = slice(file, 0, end)
+  if folder != "" and not exists(folder)
+    fail "there is no folder " + folder
+  if platform() == "linux"
+    return try private_beside(file, folder)
+  for i in 1..1000
+    let new = f"{folder}.saving{i}"
+    if platform() == "windows"
+      # To write, and only when it isn't there, so that two programs never get the same one.
+      let opened = create_file(wide_path(new), 1073741824, 0, 0, 1, 128, 0)
+      if opened != -1
+        close_handle(opened)
+        return new
+    else if not path_info(new, bytes(40))
+      return new
+  fail "no new file can be made next to it"
+
+fn private_beside(file: text, folder: text) -> text or mistake
+  let where = folder
+  if where == ""
+    where = "."
+  if platform() == "linux"
+    let rights = 438
+    let old = rights_of(file)
+    if old
+      if old.kind == 4
+        fail "it is a folder"
+      if old.kind != 8
+        # Something like a printer or /dev/null isn't a file, and has to stay.
+        return copy(file)
+      if c_access(file, 2) != 0
+        fail "this program may not change it"
+      rights = 384
+    for i in 1..1000
+      let new = f"{folder}.saving{i}"
+      # It makes a new file to write into, and never opens one that is there. A program started by this one doesn't get it.
+      let opened = c_open(new, 524481, rights)
+      if opened >= 0
+        c_close(opened)
+        return new
+    if c_access(where, 2) != 0
+      fail "a new file is made first, and this program may not make one in the folder"
+  fail "no new file can be made next to it. The disk may be full"
+
+# Puts a finished file into the place of another one, which can be there or not. When that fails, the old one is still there.
+fn take_place(new: text, file: text) or mistake
+  if new == file
+    return
+  let there = exists(file)
+  put_over(new, file) else problem
+    if there and not exists(file)
+      # Windows can fail when the old one is gone already.
+      fail problem.message + ". What you saved is in " + new + " now"
+    end_new(new, file)
+    fail problem.message + ". What was in the file before is still there"
+
+fn put_over(new: text, file: text) or mistake
+  if platform() == "windows"
+    try put_over_there(new, file)
+    return
+  if platform() == "linux"
+    let old = rights_of(file)
+    let own = rights_of(new)
+    if old and own
+      let rights = old.rights
+      if old.owner != own.owner and c_chown(new, old.owner, -1) != 0
+        # Only the system can give a file to somebody else. It also may not start with the rights of its new owner then.
+        rights = bit_and(rights, 1023)
+      if old.group != own.group and c_chown(new, -1, old.group) != 0
+        # Another group may do what everybody may, and no more.
+        rights = bit_and(rights, 455) + bit_and(rights, 7) * 8
+      if c_chmod(new, rights) != 0
+        fail "it can't get the rights of the old file"
+  if not rename_path(new, file)
+    fail trouble()
+
+# Windows doesn't allow it while another program reads the old one, as virus scanners do for a moment, so this tries for a
+# tenth of a second.
+fn put_over_there(new: text, file: text) or mistake
+  if is_folder(file)
+    fail "it is a folder"
+  let from = wide_path(new)
+  let to = wide_path(file)
+  for i in 0..10
+    if not exists(file)
+      if rename_path(new, file)
+        return
+    else
+      # This one keeps who may read the file, and whether it's hidden.
+      if replace_file(to, from, 0, 2, 0, 0)
+        return
+      if contains([1, 50], last_error()) and rename_path(new, file)
+        # Some drives in a network can't do that.
+        return
+    sleep(10000)
+  if not exists(file)
+    # Such as a name that Windows doesn't allow.
+    fail trouble()
+  fail "another program has it open, or it's write-protected"
+
+# As Windows wants it: two bytes for each letter, and a zero at the end.
+fn wide_path(path: text) -> bytes
+  let out = bytes(length(path) * 2 + 2)
+  to_wide(65001, 0, path, -1, out, length(path) + 1)
+  return out
+
+fn save_whole(name: text, what: text) or mistake
+  let file = behind_link(name)
+  let new = new_beside(file) else problem
+    fail "can't save " + name + ": " + problem.message
+  write_file(new, what) else problem
+    end_new(new, file)
+    fail "can't save " + name + ". The disk may be full, or the folder can't be changed. What was in the file before is still there"
+  take_place(new, file) else problem
+    fail "can't save " + name + ": " + problem.message
+
+fn end_new(new: text, file: text)
+  if new != file
+    remove_path(new)
+
+fn time_of_file(file: text) -> int
+  let info = bytes(40)
+  if not path_info(file, info)
+    return 0
+  return address_in(info, 24) // 1000000
+
+fn time_now() -> int
+  return world_time() // 1000000
+
+fn date_and_time(when: int) -> Moment
+  let date = bytes(40)
+  if not date_parts(when * 1000000, date)
+    return Moment()
+  # Sunday is 0 there.
+  return Moment(year=get_int32(date, 0), month=get_int32(date, 4), day=get_int32(date, 8), hour=get_int32(date, 12), minute=get_int32(date, 16), second=get_int32(date, 20), weekday=(get_int32(date, 28) + 6) % 7 + 1)
+
+# How far the clock of the person is from the one of the world then, in milliseconds.
+fn clock_shift(when: int) -> int
+  let date = bytes(40)
+  if not date_parts(when * 1000000, date)
+    return 0
+  return get_int32(date, 32) * 1000
+
+# The moment that a clock shows this day, counted from the year 1, and these seconds of it. Around a change of the clock, the
+# time before it counts: of two that look the same, that is the first, and one that is left out comes as much later.
+fn moment_on(day: int, seconds: int) -> int
+  # 719162 days are before 1970.
+  let shown = (day - 719162) * 86400000 + seconds * 1000
+  let before = shown - clock_shift(shown - 86400000)
+  let after = shown - clock_shift(shown + 86400000)
+  if clock_shift(before) != shown - before and clock_shift(after) == shown - after
+    return after
+  return before
+
+# Saves a picture as a PNG. It goes into a new file first, so that the old one stays whole when something goes wrong in between.
+# A link in the file system stays one, and the file that it leads to is the new one.
+fn save_image(image: Image, name: text) or mistake
+  let file = behind_link(name)
+  let new = new_beside(file) else problem
+    fail "can't write " + name + ": " + problem.message
+  write_file(new, png_of(image)) else problem
+    end_new(new, file)
+    fail "can't write " + name + ": " + problem.message
+  take_place(new, file) else problem
+    fail "can't write " + name + ": " + problem.message
+
+# Whether an address is one of the web or of a mail.
+fn is_address(address: text) -> bool
+  let start = lower(slice(address, 0, min(8, length(address))))
+  return starts_with(start, "http://") or starts_with(start, "https://") or starts_with(start, "mailto:")

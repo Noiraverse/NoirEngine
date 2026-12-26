@@ -1,48 +1,22 @@
 //! `noir projects`: opens the project manager, a window with the person's
-//! games. It is a program in Noira, in the `manager` folder. The first time,
-//! this builds it and gets SDL3, which it draws with.
+//! games. It is a program in Noira, in the `manager` folder, and the first
+//! time, this builds it. Its window comes from Noice, which only has Windows
+//! so far.
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 use crate::cache;
 
-macro_rules! sources {
-    ($($name:literal)*) => { [$(($name, include_str!(concat!("../../../manager/", $name)))),*] };
-}
-
-/// What the program is built from, and the license of its letters.
-const SOURCES: [(&str, &str); 10] = sources!(
-    "manager.na" "desk.na" "projects.na" "art.txt" "libraries/noice/noice.na"
-    "libraries/noice/pixel.na" "libraries/noice/window.na" "libraries/noice/tools.na"
-    "libraries/noice/letters.txt" "libraries/noice/letters-license.txt"
-);
-
-/// SDL3 as its makers release it, and the SHA-256 of that file. They have none
-/// for Linux, where it comes from the system.
-const SDL3: Option<(&str, &str)> = if cfg!(windows) {
-    Some((
-        "SDL3-3.4.22-win32-x64.zip",
-        "274a51d063f1e66dc4a529af80e52e5f9de382be3f045b84f0560d76b277f417",
-    ))
-} else if cfg!(target_os = "macos") {
-    Some((
-        "SDL3-3.4.22.dmg",
-        "9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231",
-    ))
-} else {
-    None
-};
-const SDL3_RELEASE: &str = "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22";
+/// What the program is built from, as `build.rs` packs it. The licenses of what
+/// is in Noice are there too.
+const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/manager.packed"));
 
 /// The program's file.
-const PROGRAM: &str = if cfg!(windows) {
-    "projects.exe"
-} else {
-    "projects"
-};
+const PROGRAM: &str = "projects.exe";
 
 pub(crate) fn main(args: &[String]) -> ExitCode {
     let done = match args {
@@ -59,13 +33,13 @@ pub(crate) fn main(args: &[String]) -> ExitCode {
 }
 
 fn open() -> Result<(), String> {
-    if cfg!(all(windows, not(target_arch = "x86_64"))) {
-        return Err("on Windows, `noir projects` only works with an x64 processor so far.".into());
+    if cfg!(not(all(windows, target_arch = "x86_64"))) {
+        return Err("`noir projects` only works on Windows with an x64 processor so far.".into());
     }
     let cache = cache()?;
     let compiler = noir_rules::noira()?;
     let mut hasher = DefaultHasher::new();
-    (SOURCES, SDL3, &compiler).hash(&mut hasher);
+    (PACKED, &compiler).hash(&mut hasher);
     let name = format!("projects-{:016x}", hasher.finish());
     let folder = cache.join(&name);
     let program = folder.join(PROGRAM);
@@ -81,20 +55,9 @@ fn open() -> Result<(), String> {
         let _ = fs::remove_dir_all(&part);
         built?;
     }
-    if SDL3.is_none() {
-        run(Command::new(&program).arg("--can-start")).map_err(|e| {
-            format!(
-                "the project manager needs SDL 3.4 or later from your system. On Ubuntu 26.04, \
-                 `sudo apt install libsdl3-0` installs it.\n{e}"
-            )
-        })?;
-    }
     keep_own_output();
     let noir = std::env::current_exe().map_err(|e| format!("cannot find `noir` itself: {e}."))?;
     let mut command = Command::new(program);
-    // Closing the terminal doesn't close the window.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
         .args(["", &noir.display().to_string(), &crate::version()])
         .stdin(Stdio::null())
@@ -125,54 +88,33 @@ fn keep_own_output() {
     }
 }
 
-/// Puts the program into `folder`, with SDL3 and the licenses next to it.
-fn build(compiler: &Path, folder: &Path) -> Result<(), String> {
+/// Writes the program's sources into `folder`.
+fn unpack(folder: &Path) -> Result<(), String> {
     let wrong = |e: std::io::Error| format!("cannot write to `{}`: {e}.", folder.display());
     fs::create_dir_all(folder.join("libraries/noice")).map_err(wrong)?;
-    for (name, source) in SOURCES {
-        fs::write(folder.join(name), source).map_err(wrong)?;
+    let mut all = Vec::new();
+    flate2::read::DeflateDecoder::new(PACKED)
+        .read_to_end(&mut all)
+        .expect("build.rs packed it");
+    let mut rest = &all[..];
+    while let Some(end) = rest.iter().position(|&b| b == 0) {
+        let name = std::str::from_utf8(&rest[..end]).expect("a file's name");
+        let (length, after) = rest[end + 1..].split_first_chunk().expect("a length");
+        let (bytes, next) = after.split_at(u32::from_le_bytes(*length) as usize);
+        fs::write(folder.join(name), bytes).map_err(wrong)?;
+        rest = next;
     }
-    if let Some((name, sha)) = SDL3 {
-        let url = format!("{SDL3_RELEASE}/{name}");
-        let file = cache()?.join(name);
-        noir_rules::download(&file, sha, &url)
-            .map_err(|e| format!("cannot get SDL3 from {url}, which the window needs: {e}"))?;
-        unpack(&file, folder)?;
-    }
+    Ok(())
+}
+
+/// Puts the program into `folder`, with its sources and the licenses.
+fn build(compiler: &Path, folder: &Path) -> Result<(), String> {
+    unpack(folder)?;
     run(Command::new(compiler)
         .arg("build")
         .arg(folder.join("projects.na"))
-        .args(["--window", "--out"])
+        .args(["--for", "windows", "--window", "--out"])
         .arg(folder.join(PROGRAM)))
-}
-
-/// Puts SDL3 from `file` into `folder`.
-fn unpack(file: &Path, folder: &Path) -> Result<(), String> {
-    let wrong = |e: std::io::Error| format!("cannot write to `{}`: {e}.", folder.display());
-    if cfg!(windows) {
-        // The one of Windows, which can read zip files. Git has another.
-        let system = std::env::var_os("SystemRoot").ok_or("Windows doesn't say where it is.")?;
-        let tar = PathBuf::from(system).join("System32").join("tar.exe");
-        run(Command::new(tar)
-            .arg("-xf")
-            .arg(file)
-            .arg("-C")
-            .arg(folder)
-            .args(["SDL3.dll", "LICENSE.txt"]))?;
-        return fs::rename(folder.join("LICENSE.txt"), folder.join("SDL3-license.txt"))
-            .map_err(wrong);
-    }
-    let disk = folder.join("disk");
-    run(Command::new("hdiutil")
-        .args(["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint"])
-        .arg(&disk)
-        .arg(file))?;
-    let library = "SDL3.xcframework/macos-arm64_x86_64/SDL3.framework/Versions/A/SDL3";
-    let copied = fs::copy(disk.join(library), folder.join("libSDL3.dylib"));
-    run(Command::new("hdiutil")
-        .args(["detach", "-quiet"])
-        .arg(&disk))?;
-    copied.map(|_| ()).map_err(wrong)
 }
 
 /// Runs a program to its end. What it wrote is the mistake when it fails.
@@ -191,11 +133,9 @@ fn run(command: &mut Command) -> Result<(), String> {
     }
 }
 
-#[cfg(all(test, any(not(windows), target_arch = "x86_64")))]
+#[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
-
-    const NOIR: &str = if cfg!(windows) { "noir.exe" } else { "noir" };
 
     #[test]
     fn the_project_manager_builds_and_passes_its_tests() {
@@ -205,21 +145,20 @@ mod tests {
         assert!(folder.join(PROGRAM).exists());
 
         // These two aren't part of `noir`. The second one works a hidden
-        // window, which needs a screen and a release build of `noir`. Without
-        // NOIR_WINDOW it only has to build.
+        // window, which needs Windows with a screen and a release build of
+        // `noir`. Without NOIR_WINDOW it only has to build.
         let manager = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../manager");
-        for name in ["tests", "check"] {
+        for (name, system) in [("tests", std::env::consts::OS), ("check", "windows")] {
             let source = folder.join(format!("{name}.na"));
             fs::copy(manager.join(format!("{name}.na")), &source).unwrap();
             let program = folder.join(format!("{name}.exe"));
             run(Command::new(&compiler)
                 .arg("build")
                 .arg(source)
-                .arg("--out")
+                .args(["--for", system, "--out"])
                 .arg(program))
             .unwrap();
         }
-        run(Command::new(folder.join(PROGRAM)).arg("--can-start")).unwrap();
         let list = folder.join("list");
         fs::create_dir(&list).unwrap();
         let list = format!("{}/", list.display()).replace('\\', "/");
@@ -241,7 +180,7 @@ mod tests {
             let data = folder.join("data");
             fs::create_dir(&data).unwrap();
             let slashes = |path: &Path| path.display().to_string().replace('\\', "/");
-            let noir = repo.join("target/release").join(NOIR);
+            let noir = repo.join("target/release").join("noir.exe");
             let noir = noir.canonicalize().unwrap();
             run(Command::new(folder.join("check.exe")).args([
                 format!("{}/", slashes(&data)),

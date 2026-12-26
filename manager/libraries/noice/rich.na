@@ -1,0 +1,1356 @@
+# Text with headings, lists, links, tables and programs in it, as Markdown writes it. A text is taken apart once and kept, and
+# when it only grew, as while an AI writes it, only its last part is taken apart again.
+use fingers
+use noice
+use marks
+use code
+use edit
+use laid
+use layout
+use order
+use paper
+use files
+use gltf
+use preview
+use turned
+use who
+use act
+use chart
+use signs
+use small
+use tables
+use windows
+use write
+
+# One text, laid out for a width. All places are from its top left corner.
+#   plain       the text without signs, as it's copied
+#   words       the pieces that are drawn, each on one line and in one look
+#   spots       four for each piece: its left, its top, how wide it is and how large its letters are
+#   looks       four for each piece: how it looks, its color as in code.na, its link or -1, and where it begins in `plain`
+#   links       the addresses. `link_places` has four numbers for the first piece of each, and `link_names` what it says
+#   panes       four numbers for each box behind the text, and `pane_kinds` says what it is. `pictures` has the files of those
+#               that are pictures, and `picture_panes` which ones that are
+#   codes       the programs in it, for "Copy". `code_places` has the right and the top of each
+#   blocks      six for each paragraph: where it begins and ends in `plain`, and its first piece and pane and those after its last
+#   block_places    four for each: its left and top, how wide and how high it is
+#   ends        how much there was of all that before the last part, and `at` is where that begins in `value`
+record Rich
+  value=""
+  # Whether it is laid out for a window that is turned around: each line, sign and pane stands at the other side.
+  turned=false
+  room=0.0
+  size=0.0
+  made=0
+  code_made=0
+  area=0
+  frame=0
+  left=0.0
+  top=0.0
+  high=0.0
+  plain=""
+  words:[text]
+  spots:[number]
+  looks:[int]
+  links:[text]
+  link_names:[text]
+  link_places:[number]
+  panes:[number]
+  pane_kinds:[int]
+  pictures:[text]
+  picture_panes:[int]
+  codes:[text]
+  code_places:[number]
+  blocks:[int]
+  block_places:[number]
+  at=0
+  ends:[int]
+  end_high=0.0
+  parting=""
+  folder=""
+  lead=""
+  had_item=false
+  end_item=false
+  words_used=0
+  panes_used=0
+
+# The texts of a frame in their order, and what is marked in them: from byte `from` of the text `first` up to byte `to` of the
+# text `last`. `marking` is while the mouse is held. `pressed` is after a click at `x` and `y`, where nothing else was, and a text
+# that the mouse reaches from there is marked too.
+record Riches all:[Rich] next=0 first=-1 from=0 last=-1 to=0 marking=false pressed=false x=0.0 y=0.0
+
+# A line that isn't broken, because its letters stand in another order.
+const is_whole = 32
+const is_back = 64
+
+# A piece of a program, in the letters of `ui.code_font`.
+const is_program = 128
+
+const pane_code = 0
+const pane_bar = 1
+const pane_line = 2
+const pane_tick = 3
+const pane_ticked = 4
+const pane_dot = 5
+const pane_picture = 6
+
+# Quotes and lists in each other go no deeper.
+const deepest = 8
+
+fn rich_text(ui: Ui, what: text) -> text
+  if length(ui.levels) == 0
+    stop("noice.rich needs noice.start_layout before it")
+  if not ui.riches
+    ui.riches = Riches()
+  let font = font_of(ui)
+  let level = ui.levels[length(ui.levels) - 1]
+  if level.row
+    # As with `words`, nobody knows before how wide the next part is.
+    let at = spot_for(ui, least_wide, line_high(font), ui.gap, true, false, least_wide, 0.0)
+    let kept = kept_rich(ui, what, at[2])
+    if length(level.parts) == 0 and level.line_h <= 0.0
+      level.cross = max(level.cross, kept.high)
+      level.line_need = max(level.line_need, kept.high)
+    return show_rich(ui, kept, at[0], at[1])
+  let kept = kept_rich(ui, what, level.w)
+  let at = find_place(ui, 0.0, max(kept.high, 1.0), ui.gap)
+  return show_rich(ui, kept, at[0], at[1])
+
+fn riches_of(ui: Ui) -> Riches
+  while true
+    if ui.riches
+      return ui.riches
+    stop("noice.rich has nothing to work with")
+
+# The laid out text, from the last frame if it was there.
+fn kept_rich(ui: Ui, what: text, room: number) -> Rich
+  let all = riches_of(ui)
+  let me = all.next
+  all.next += 1
+  let font = font_of(ui)
+  let code_font = code_font_of(ui)
+  let wide = max(floor(room), 1.0)
+  if me < length(all.all) and all.all[me].value != what
+    let there = all.all[me]
+    let grew = starts_with(what, there.value)
+    if not grew
+      let found = -1
+      for i in me + 1..length(all.all)
+        if all.all[i].value == what
+          found = i
+          break
+      if found >= 0
+        # Those before it are gone.
+        for i in me..found
+          remove(all.all, me)
+        shift_marks(all, me, me - found)
+      else
+        insert(all.all, me, Rich())
+        shift_marks(all, me, 1)
+  if me >= length(all.all)
+    push(all.all, Rich())
+  let out = all.all[me]
+  out.area = -1
+  if length(ui.around) >= 2
+    out.area = int(ui.around[length(ui.around) - 2])
+  out.frame = ui.frame
+  if out.folder != ui.picture_folder
+    out.folder = copy(ui.picture_folder)
+    out.made = -1
+  if out.turned != (ui.mirrored > 0.0)
+    out.turned = ui.mirrored > 0.0
+    out.made = -1
+  if out.room == wide and out.size == font.size and out.made == font.made and out.code_made == code_font.made
+    if out.value == what
+      return out
+    if out.value != ""
+      # It grew.
+      cut_rich(out)
+      out.value = copy(what)
+      read_blocks(ui, out)
+      return out
+  start_over(out)
+  out.value = copy(what)
+  out.room = wide
+  out.size = font.size
+  out.made = font.made
+  out.code_made = code_font.made
+  read_blocks(ui, out)
+  return out
+
+# What was marked stays on its text when others come or go before it.
+fn shift_marks(all: Riches, from: int, by: int)
+  if all.first < 0
+    return
+  if by < 0 and (all.first >= from and all.first < from - by or all.last >= from and all.last < from - by)
+    all.first = -1
+    return
+  if all.first >= from
+    all.first += by
+  if all.last >= from
+    all.last += by
+
+# From `begin`: what is marked can be copied from anywhere, also while a text box has the keys and nothing marked itself.
+fn copy_rich(ui: Ui)
+  if not ui.riches
+    return
+  let all = riches_of(ui)
+  if all.next > 0
+    while length(all.all) > all.next
+      pop(all.all)
+    if all.first >= all.next or all.last >= all.next
+      all.first = -1
+  else
+    all.first = -1
+  all.next = 0
+  if ui.click
+    all.first = -1
+    all.marking = false
+    all.pressed = ui.over < 0 and not ui.covered
+    all.x = ui.seen_x
+    all.y = ui.mouse_y
+  if not ui.down
+    all.marking = false
+    all.pressed = false
+  if all.first < 0 or not ui.ctrl or ui.key != "C" or ui.typing >= 0 and ui.typing == ui.focus and ui.cursor != ui.mark
+    return
+  let out = marked_words(ui)
+  if out != ""
+    ui.copied = out
+    ui.key = ""
+
+# What the person marked in texts from `rich`, or "".
+fn marked_words(ui: Ui) -> text
+  if not ui.riches
+    return ""
+  let all = riches_of(ui)
+  let out = ""
+  if all.first < 0
+    return out
+  let area = all.all[all.first].area
+  for i in min(all.first, all.last)..max(all.first, all.last) + 1
+    let each = all.all[i]
+    if each.area != area
+      continue
+    let part = marked_part(all, i, length(each.plain))
+    if part[0] < part[1]
+      if out != ""
+        out += "\n\n"
+      out += slice(each.plain, part[0], part[1])
+  return out
+
+# From where to where text `i` is marked.
+fn marked_part(all: Riches, i: int, count: int) -> [int]
+  let first = all.first
+  let from = all.from
+  let last = all.last
+  let to = all.to
+  if first > last or first == last and from > to
+    first = all.last
+    from = all.to
+    last = all.first
+    to = all.from
+  if first < 0 or i < first or i > last
+    return [0, 0]
+  if i > first
+    from = 0
+  if i < last
+    to = count
+  return [min(from, count), min(to, count)]
+
+fn start_over(out: Rich)
+  out.at = 0
+  out.ends = []
+  cut_rich(out)
+
+# Back to where the last part began.
+fn cut_rich(out: Rich)
+  let ends = copy(out.ends)
+  if length(ends) == 0
+    ends = filled(6, 0)
+    out.end_high = 0.0
+    out.end_item = false
+    out.at = 0
+  out.plain = slice(out.plain, 0, ends[0])
+  while length(out.words) > ends[1]
+    pop(out.words)
+  cut_numbers(out.spots, ends[1] * 4)
+  cut_whole(out.looks, ends[1] * 4)
+  while length(out.links) > ends[2]
+    pop(out.links)
+  while length(out.link_names) > ends[2]
+    pop(out.link_names)
+  cut_numbers(out.link_places, ends[2] * 4)
+  cut_whole(out.pane_kinds, ends[3])
+  while length(out.picture_panes) > 0 and out.picture_panes[length(out.picture_panes) - 1] >= ends[3]
+    pop(out.picture_panes)
+    pop(out.pictures)
+  cut_numbers(out.panes, ends[3] * 4)
+  while length(out.codes) > ends[4]
+    pop(out.codes)
+  cut_numbers(out.code_places, ends[4] * 2)
+  cut_whole(out.blocks, ends[5] * 6)
+  cut_numbers(out.block_places, ends[5] * 4)
+  out.high = out.end_high
+  out.had_item = out.end_item
+  out.words_used = ends[1]
+  out.panes_used = ends[3]
+  out.lead = ""
+  out.parting = ""
+
+fn cut_numbers(items: [number], count: int)
+  while length(items) > count
+    pop(items)
+
+fn cut_whole(items: [int], count: int)
+  while length(items) > count
+    pop(items)
+
+fn keep_end(out: Rich, at: int)
+  out.at = at
+  out.end_high = out.high
+  out.end_item = out.had_item
+  out.ends = [length(out.plain), length(out.words), length(out.links), length(out.pane_kinds), length(out.codes), length(out.blocks) // 6]
+
+fn read_blocks(ui: Ui, out: Rich)
+  rich_blocks(ui, out, out.value, out.at, 0.0, out.room, 0, 0)
+
+# Where the line that begins at `i` ends, before its new line.
+fn line_end(what: text, i: int) -> int
+  let end = i
+  while end < length(what) and what[end] != 10
+    end += 1
+  return end
+
+fn line_from(what: text, i: int, end: int) -> text
+  if end > i and what[end - 1] == 13
+    return slice(what, i, end - 1)
+  return slice(what, i, end)
+
+fn spaces_before(line: text) -> int
+  let out = 0
+  for i in 0..length(line)
+    if line[i] == 9
+      out += 4 - out % 4
+    else if line[i] == 32
+      out += 1
+    else
+      return out
+  return out
+
+# The line without up to `count` spaces.
+fn without_spaces(line: text, count: int) -> text
+  let had = 0
+  for i in 0..length(line)
+    if had >= count or line[i] != 32 and line[i] != 9
+      return slice(line, i, length(line))
+    had += 1
+    if line[i] == 9
+      had += 3
+  return ""
+
+# How many ` or ~ begin a program at the start of the line, or 0.
+fn fence_of(line: text) -> int
+  if length(line) < 3 or line[0] != 96 and line[0] != 126
+    return 0
+  let signs = run_of(line, 0)
+  if signs < 3 or line[0] == 96 and contains(slice(line, signs, length(line)), "`")
+    return 0
+  return signs
+
+fn heading_of(line: text) -> int
+  if length(line) == 0 or line[0] != 35
+    return 0
+  let signs = run_of(line, 0)
+  if signs > 6 or signs < length(line) and line[signs] != 32
+    return 0
+  return signs
+
+fn is_rule(line: text) -> bool
+  if length(line) < 3 or line[0] != 45 and line[0] != 42 and line[0] != 95
+    return false
+  let count = 0
+  for i in 0..length(line)
+    if line[i] == line[0]
+      count += 1
+    else if line[i] != 32
+      return false
+  return count >= 3
+
+# How long what stands before an item of a list is, with its space, or 0 when the line isn't one.
+fn item_of(line: text) -> int
+  let count = length(line)
+  if count == 0
+    return 0
+  let i = 0
+  if line[0] == 45 or line[0] == 42 or line[0] == 43
+    i = 1
+  else
+    while i < count and i < 9 and line[i] >= 48 and line[i] <= 57
+      i += 1
+    if i == 0 or i == count or line[i] != 46 and line[i] != 41
+      return 0
+    i += 1
+  if i == count
+    return i
+  if line[i] != 32 and line[i] != 9
+    return 0
+  return i + 1
+
+# Whether a paragraph ends before this line.
+fn begins_block(line: text) -> bool
+  if line == ""
+    return true
+  let c = line[0]
+  if c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 128
+    return false
+  return c == 62 or fence_of(line) > 0 or heading_of(line) > 0 or is_rule(line) or item_of(line) > 1 and (c < 48 or c > 57 or c == 49)
+
+fn rich_blocks(ui: Ui, out: Rich, what: text, from: int, left: number, room: number, look: int, deep: int)
+  let count = length(what)
+  let i = from
+  let first = deep > 0 or length(out.blocks) == 0
+  # Whether no empty line came since the last paragraph.
+  let close = false
+  let was_item = deep == 0 and out.had_item
+  while i < count
+    let end = line_end(what, i)
+    let whole = line_from(what, i, end)
+    let line = trim(whole)
+    if line == ""
+      close = false
+      i = end + 1
+      continue
+    if deep == 0 and (end < count or not close)
+      # Not for half a line: what is a heading so far may turn out to belong to the paragraph before.
+      keep_end(out, i)
+    let rule = is_rule(line)
+    let item = 0
+    if deep < deepest and not rule
+      item = item_of(line)
+    if not first
+      # Items stand closer to each other than paragraphs.
+      if item > 0 and (was_item or close and deep > 0)
+        out.high += 2.0
+        out.parting = "\n"
+      else
+        out.high += 8.0
+        if heading_of(line) > 0
+          out.high += 6.0
+        out.parting = "\n\n"
+    first = false
+    close = true
+    was_item = item > 0
+    if deep == 0
+      out.had_item = was_item
+    let fence = fence_of(line)
+    let head = heading_of(line)
+    if fence > 0
+      i = read_program(ui, out, what, end + 1, line, spaces_before(whole), fence, left, room)
+    else if head > 0
+      add_heading(ui, out, slice(line, head, length(line)), head, left, room, look)
+      i = end + 1
+    else if rule
+      start_block(out)
+      add_pane(out, pane_line, side(out, left, room), out.high + 3.0, room, 1.0)
+      end_block(out, left, room, 7.0)
+      i = end + 1
+    else if line[0] == 62 and deep < deepest
+      let inner = ""
+      while i < count
+        let stop_at = line_end(what, i)
+        let next = trim(line_from(what, i, stop_at))
+        if next == "" or next[0] != 62 and begins_block(next)
+          break
+        if next[0] == 62
+          next = slice(next, 1, length(next))
+          if next != "" and next[0] == 32
+            next = slice(next, 1, length(next))
+        inner += next + "\n"
+        i = stop_at + 1
+      let top = out.high
+      rich_blocks(ui, out, inner, 0, left + 14.0, max(room - 14.0, 1.0), bit_or(look, is_quiet), deep + 1)
+      # A block of its own, without words.
+      let high = out.high - top
+      out.high = top
+      add_block(out)
+      add_pane(out, pane_bar, side(out, left, 3.0), top, 3.0, high)
+      end_block(out, left, room, high)
+    else if item > 0
+      i = read_item(ui, out, what, i, item, left, room, look, deep)
+    else
+      let ways: [int] = []
+      if contains(line, "|") and end < count
+        ways = columns_of(trim(line_from(what, end + 1, line_end(what, end + 1))))
+      if length(ways) > 0 and length(ways) == length(cells_of(line))
+        i = read_table(ui, out, what, i, ways, left, room, look)
+      else
+        i = read_paragraph(ui, out, what, i, left, room, look)
+
+fn add_heading(ui: Ui, out: Rich, what: text, head: int, left: number, room: number, look: int)
+  let words = trim(what)
+  # Some people close them too.
+  let last = length(words)
+  while last > 0 and words[last - 1] == 35
+    last -= 1
+  if last == 0 or words[last - 1] == 32
+    words = trim(slice(words, 0, last))
+  let sizes = [1.6, 1.35, 1.15]
+  if not font_of(ui).smooth
+    # Pixels only look good at whole sizes.
+    sizes = [2.0, 1.0, 1.0]
+  let size = 1.0
+  if head <= 3
+    size = sizes[head - 1]
+  start_block(out)
+  end_block(out, left, room, lay_words(ui, out, marked_text(words), left, out.high, room, size, bit_or(look, is_bold), 0))
+
+# A new line in a paragraph is only a space, unless two spaces or a \ stand before it.
+fn read_paragraph(ui: Ui, out: Rich, what: text, from: int, left: number, room: number, look: int) -> int
+  let first = line_end(what, from)
+  if has_pictures(ui, trim(line_from(what, from, first)))
+    lay_pictures(ui, out, trim(line_from(what, from, first)), left, room)
+    return first + 1
+  let words = ""
+  let hard = false
+  let i = from
+  while i < length(what)
+    let end = line_end(what, i)
+    let raw = line_from(what, i, end)
+    let next = trim(raw)
+    if next == "" or i > from and (begins_block(next) or has_pictures(ui, next))
+      break
+    if i > from
+      if hard
+        words += "\n"
+      else
+        words += " "
+    hard = ends_with(raw, "  ")
+    if length(next) > 1 and next[length(next) - 1] == 92 and next[length(next) - 2] != 92
+      hard = true
+      next = slice(next, 0, length(next) - 1)
+    words += next
+    i = end + 1
+  start_block(out)
+  end_block(out, left, room, lay_words(ui, out, marked_text(words), left, out.high, room, 1.0, look, 0))
+  return i
+
+# The file that a text means, or "". Only those in `ui.picture_folder` and in the folders there, because the text can come from
+# a stranger.
+fn picture_file(ui: Ui, address: text) -> text
+  if ui.picture_folder == "" or address == ""
+    return ""
+  let folder = ui.picture_folder
+  if not ends_with(folder, "/") and not ends_with(folder, "\\")
+    folder += "/"
+  return file_in(folder, plain_address(address), 0) else ""
+
+# Whether the line has nothing but pictures that are there. All others stay links.
+fn has_pictures(ui: Ui, line: text) -> bool
+  if ui.picture_folder == "" or not starts_with(line, "![")
+    return false
+  let all = pictures_of(line)
+  for i in 0..length(all) // 2
+    let file = picture_file(ui, all[i * 2 + 1])
+    if file == ""
+      return false
+    let size = size_of_picture(file) else [0, 0]
+    if size[0] < 1 or size[1] < 1
+      return false
+  return length(all) > 0
+
+# Pictures next to each other as long as they fit. A copy has their names.
+fn lay_pictures(ui: Ui, out: Rich, line: text, left: number, room: number)
+  let all = pictures_of(line)
+  let x = 0.0
+  let y = 0.0
+  let high = 0.0
+  start_block(out)
+  for i in 0..length(all) // 2
+    let file = picture_file(ui, all[i * 2 + 1])
+    let size = size_of_picture(file) else [1, 1]
+    let less = min(1.0, room / number(size[0]))
+    if ui.marks
+      # On paper it has to fit on one page.
+      less = min(less, number(ui.h) * 0.7 / number(size[1]))
+    let w = max(floor(number(size[0]) * less), 1.0)
+    let h = max(floor(number(size[1]) * less), 1.0)
+    if x > 0.0 and x + w > room
+      x = 0.0
+      y += high + 8.0
+      high = 0.0
+    if i > 0
+      out.plain += " "
+    out.plain += all[i * 2]
+    push(out.pictures, file)
+    push(out.picture_panes, length(out.pane_kinds))
+    add_pane(out, pane_picture, side(out, left + x, w), out.high + y, w, h)
+    x += w + 8.0
+    high = max(high, h)
+  end_block(out, left, room, y + high)
+
+# An item of a list with everything that belongs to it: what stands further to the right than its sign.
+fn read_item(ui: Ui, out: Rich, what: text, from: int, item: int, left: number, room: number, look: int, deep: int) -> int
+  let end = line_end(what, from)
+  let whole = line_from(what, from, end)
+  let before = spaces_before(whole)
+  let line = trim(whole)
+  let sign = trim(slice(line, 0, item))
+  let inner = trim(slice(line, item, length(line)))
+  let i = end + 1
+  let empty_before = false
+  while i < length(what)
+    let stop_at = line_end(what, i)
+    let raw = line_from(what, i, stop_at)
+    let next = trim(raw)
+    if next == ""
+      empty_before = true
+      i = stop_at + 1
+      continue
+    let there = spaces_before(raw)
+    if there < before + 2 and (empty_before or begins_block(next) or item_of(next) > 0)
+      break
+    if empty_before
+      inner += "\n"
+    empty_before = false
+    inner += "\n" + without_spaces(raw, before + item)
+    i = stop_at + 1
+  let font = font_of(ui)
+  let middle = out.high + floor(line_step(font, 1.0) / 2.0)
+  let wide = 16.0
+  if sign[0] >= 48 and sign[0] <= 57
+    wide = max(width_of(font, sign) + 6.0, 20.0)
+    add_rich(out, sign, side(out, left, width_of(font, sign)), out.high, width_of(font, sign), 1.0, is_quiet, 0, -1, length(out.plain))
+    out.lead += sign + " "
+  else if length(inner) >= 3 and inner[0] == 91 and inner[2] == 93 and contains(" xX", slice(inner, 1, 2)) and (length(inner) == 3 or inner[3] == 32)
+    wide = 22.0
+    if inner[1] == 32
+      add_pane(out, pane_tick, side(out, left, 14.0), middle - 7.0, 14.0, 14.0)
+    else
+      add_pane(out, pane_ticked, side(out, left, 14.0), middle - 7.0, 14.0, 14.0)
+    out.lead += "- " + slice(inner, 0, 3) + " "
+    inner = trim(slice(inner, 3, length(inner)))
+  else
+    add_pane(out, pane_dot, side(out, left + 4.0, 4.0), middle - 2.0, 4.0, 4.0)
+    out.lead += "- "
+  if trim(inner) == ""
+    start_block(out)
+    end_block(out, left, room, line_step(font, 1.0))
+  else
+    rich_blocks(ui, out, inner, 0, left + wide, max(room - wide, 1.0), look, deep + 1)
+    if out.lead != ""
+      # There was only a quote without words in it. The sign belongs to this item, and not to what comes next.
+      start_block(out)
+      end_block(out, left, room, line_step(font, 1.0))
+  return i
+
+# The cells of a row. A | in `code` or after a \ is only a sign.
+fn cells_of(line: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  if line != "" and line[0] == 124
+    from = 1
+  let i = from
+  let code = false
+  while i < length(line)
+    let c = line[i]
+    if c == 92
+      i += 2
+      continue
+    if c == 96
+      code = not code
+    if c == 124 and not code
+      push(out, replace(trim(slice(line, from, i)), "\\|", "|"))
+      from = i + 1
+    i += 1
+  if trim(slice(line, min(from, length(line)), length(line))) != ""
+    push(out, replace(trim(slice(line, from, length(line))), "\\|", "|"))
+  return out
+
+# What the line under the names of a table says about each column: 0 for the left, 1 for the middle and 2 for the right. Empty
+# when it's another line.
+fn columns_of(line: text) -> [int]
+  let out: [int] = []
+  if not contains(line, "-")
+    return out
+  for i in 0..length(line)
+    if not contains("|-: ", slice(line, i, i + 1))
+      return out
+  for cell in cells_of(line)
+    let lines = replace(cell, ":", "")
+    if lines == "" or run_of(lines, 0) != length(lines) or lines[0] != 45
+      return []
+    if not ends_with(cell, ":")
+      push(out, 0)
+    else if starts_with(cell, ":")
+      push(out, 1)
+    else
+      push(out, 2)
+  return out
+
+fn read_table(ui: Ui, out: Rich, what: text, from: int, ways: [int], left: number, room: number, look: int) -> int
+  let columns = length(ways)
+  let cells: [Marked] = []
+  let widths = filled(columns, 0.0)
+  let i = from
+  let row = 0
+  while i < length(what)
+    let end = line_end(what, i)
+    let line = trim(line_from(what, i, end))
+    if row != 1
+      if not contains(line, "|")
+        break
+      let parts = cells_of(line)
+      for k in 0..columns
+        let marked = Marked()
+        if k < length(parts)
+          marked = marked_text(parts[k])
+        let how = look
+        if row == 0
+          how = bit_or(look, is_bold)
+        widths[k] = max(widths[k], natural_width(ui, marked, how))
+        push(cells, marked)
+    row += 1
+    i = end + 1
+  share_room(widths, room - 16.0 * number(columns))
+  let wide = 0.0
+  for each in widths
+    wide += each + 16.0
+  for r in 0..length(cells) // columns
+    start_block(out)
+    out.parting = "\n"
+    let x = left
+    let high = 0.0
+    for k in 0..columns
+      if k > 0
+        out.plain += "\t"
+      let how = look
+      if r == 0
+        how = bit_or(look, is_bold)
+      high = max(high, lay_words(ui, out, cells[r * columns + k], x + 8.0, out.high + 4.0, widths[k], 1.0, how, ways[k]))
+      x += widths[k] + 16.0
+    add_pane(out, pane_line, side(out, left, min(wide, room)), out.high + high + 7.0, min(wide, room), 1.0)
+    end_block(out, left, min(wide, room), high + 8.0)
+  return i
+
+# Narrow columns get what they need, and the others share the rest.
+fn share_room(widths: [number], room: number)
+  let left = max(room, 0.0)
+  let open = length(widths)
+  let done = filled(length(widths), false)
+  let again = true
+  while again and open > 0
+    again = false
+    let part = left / number(open)
+    for i in 0..length(widths)
+      if not done[i] and widths[i] <= part
+        done[i] = true
+        left -= widths[i]
+        open -= 1
+        again = true
+  for i in 0..length(widths)
+    if not done[i]
+      widths[i] = max(floor(left / number(open)), 1.0)
+
+# A program, up to the line that closes it, or up to the end while that is still missing.
+fn read_program(ui: Ui, out: Rich, what: text, from: int, first: text, before: int, fence: int, from_left: number, room: number) -> int
+  let info = split(trim(slice(first, fence, length(first))))
+  let name = ""
+  if length(info) > 0
+    name = info[0]
+  let lines: [text] = []
+  let i = from
+  while i < length(what)
+    let end = line_end(what, i)
+    let line = without_spaces(line_from(what, i, end), before)
+    i = end + 1
+    let bare = trim(line)
+    if length(bare) >= fence and bare[0] == first[0] and run_of(bare, 0) == length(bare)
+      break
+    push(lines, line)
+  let font = code_font_of(ui)
+  let grammar = grammar_of(ui, name)
+  let left = side(out, from_left, room)
+  start_block(out)
+  let top = out.high
+  add_pane(out, pane_code, left, top, room, 0.0)
+  let pane = length(out.panes) - 1
+  let y = top + 8.0
+  if name != "" or ui.copy_name != ""
+    if name != ""
+      add_rich(out, start_of(font_of(ui), name, room / 2.0), left + 10.0, top + 5.0, room / 2.0, 1.0, is_quiet, 0, -1, -1)
+    push(out.codes, join(lines, "\n"))
+    push(out.code_places, left + room)
+    push(out.code_places, top)
+    y = top + line_high(font_of(ui)) + 12.0
+  let state = outside
+  let step = line_high(font) + 1.0
+  let nothing: {text: int} = {}
+  for k, each in lines
+    if k > 0
+      out.plain += "\n"
+    let line = replace(each, "\t", "    ")
+    let start = length(out.plain)
+    out.plain += line
+    let colors: [int] = []
+    state = read_line(grammar, line + "\n", 0, length(line) + 1, state, true, nothing, colors)
+    let rows = line_starts(font, line, max(room - 20.0, 1.0))
+    let part = 0
+    for r, begin in rows
+      let end = length(line)
+      if r + 1 < length(rows)
+        end = rows[r + 1]
+      let x = left + 10.0
+      let at = begin
+      while at < end
+        while part < length(colors) and colors[part + 1] <= at
+          part += 3
+        let to = end
+        let color = 0
+        if part < length(colors)
+          if colors[part] <= at
+            color = colors[part + 2]
+            to = min(end, colors[part + 1])
+          else
+            to = min(end, colors[part])
+        let piece = slice(line, at, to)
+        let wide = width_of(font, piece)
+        if trim(piece) != ""
+          add_rich(out, piece, x, y, wide, 1.0, is_program, color, -1, start + at)
+        x += wide
+        at = to
+      y += step
+  out.panes[pane] = y + 7.0 - top
+  end_block(out, from_left, room, y + 7.0 - top)
+  return i
+
+fn start_block(out: Rich)
+  if out.plain != ""
+    out.plain += out.parting
+  out.parting = "\n"
+  add_block(out)
+  out.plain += out.lead
+  out.lead = ""
+
+fn add_block(out: Rich)
+  push(out.blocks, length(out.plain))
+  push(out.blocks, 0)
+  push(out.blocks, out.words_used)
+  push(out.blocks, out.panes_used)
+  push(out.blocks, 0)
+  push(out.blocks, 0)
+
+fn end_block(out: Rich, left: number, room: number, high: number)
+  let at = length(out.blocks) - 6
+  out.blocks[at + 1] = length(out.plain)
+  out.blocks[at + 4] = length(out.words)
+  out.blocks[at + 5] = length(out.pane_kinds)
+  out.words_used = length(out.words)
+  out.panes_used = length(out.pane_kinds)
+  add_four(out.block_places, side(out, left, room), out.high, room, high)
+  out.high += high
+
+fn add_four(items: [number], a: number, b: number, c: number, d: number)
+  push(items, a)
+  push(items, b)
+  push(items, c)
+  push(items, d)
+
+# Where something that begins at `left` stands.
+fn side(out: Rich, left: number, w: number) -> number
+  if out.turned
+    return out.room - left - w
+  return left
+
+fn add_pane(out: Rich, kind: int, left: number, top: number, w: number, h: number)
+  push(out.pane_kinds, kind)
+  add_four(out.panes, left, top, w, h)
+
+fn add_rich(out: Rich, what: text, left: number, top: number, w: number, size: number, look: int, color: int, link: int, start: int)
+  push(out.words, copy(what))
+  add_four(out.spots, left, top, w, size)
+  push(out.looks, look)
+  push(out.looks, color)
+  push(out.looks, link)
+  push(out.looks, start)
+  if link >= 0 and out.link_places[link * 4 + 2] <= 0.0
+    out.link_places[link * 4] = left
+    out.link_places[link * 4 + 1] = top
+    out.link_places[link * 4 + 2] = w
+    out.link_places[link * 4 + 3] = size
+
+fn line_step(font: Shapes, size: number) -> number
+  return ceiling((line_high(font) + 3.0) * size)
+
+fn look_font(ui: Ui, look: int) -> Shapes
+  if bit_and(look, is_code + is_program) != 0
+    return code_font_of(ui)
+  return font_of(ui)
+
+# How wide a piece is in its look.
+fn piece_width(ui: Ui, what: text, look: int, size: number) -> number
+  let out = width_of(look_font(ui, look), what) * size
+  if bit_and(look, is_bold) != 0
+    out += strong_by(font_of(ui)) * size
+  return out
+
+# How wide a text is when nothing breaks it.
+fn natural_width(ui: Ui, marked: Marked, look: int) -> number
+  let out = 0.0
+  let wide = 0.0
+  for i in 0..length(marked.starts)
+    let end = length(marked.what)
+    if i + 1 < length(marked.starts)
+      end = marked.starts[i + 1]
+    let rows = split(slice(marked.what, marked.starts[i], end), "\n")
+    for k, row in rows
+      if k > 0
+        wide = 0.0
+      wide += piece_width(ui, row, bit_or(look, marked.looks[i]), 1.0)
+      out = max(out, wide)
+  return ceiling(out) + 1.0
+
+# Breaks a text into lines and adds their pieces. Gives back how high it is.
+fn lay_words(ui: Ui, out: Rich, marked: Marked, from_left: number, top: number, room: number, size: number, look: int, from_way: int) -> number
+  let left = side(out, from_left, room)
+  let way = pick_int(out.turned, 2 - from_way, from_way)
+  let what = marked.what
+  let base = length(out.plain)
+  let links = length(out.links)
+  out.plain += what
+  for each in marked.addresses
+    push(out.links, copy(each))
+    push(out.link_names, "")
+    add_four(out.link_places, 0.0, 0.0, 0.0, 0.0)
+  for i, link in marked.links
+    if link >= 0
+      let end = length(what)
+      if i + 1 < length(marked.starts)
+        end = marked.starts[i + 1]
+      out.link_names[links + link] += slice(what, marked.starts[i], end)
+  let step = line_step(font_of(ui), size)
+  if what == ""
+    return step
+  if needs_order(what) and font_of(ui).smooth
+    return lay_whole(ui, out, marked, base, links, left, top, room, size, look, way)
+  let starts = rich_lines(ui, marked, room, size, look)
+  let run = 0
+  for row, start in starts
+    let end = length(what)
+    if row + 1 < length(starts)
+      end = starts[row + 1]
+    while end > start and (what[end - 1] == 32 or what[end - 1] == 10)
+      end -= 1
+    let y = top + number(row) * step
+    let x = left
+    let first = length(out.words)
+    let at = start
+    while at < end
+      while run + 1 < length(marked.starts) and marked.starts[run + 1] <= at
+        run += 1
+      let to = end
+      if run + 1 < length(marked.starts)
+        to = min(end, marked.starts[run + 1])
+      let how = bit_or(look, marked.looks[run])
+      let piece = slice(what, at, to)
+      let wide = piece_width(ui, piece, how, size)
+      let link = marked.links[run]
+      if link >= 0
+        link += links
+      add_rich(out, piece, x, y, wide, size, how, 0, link, base + at)
+      x += wide
+      at = to
+    if way > 0
+      let aside = max(left + room - x, 0.0)
+      if way == 1
+        aside = floor(aside / 2.0)
+      for i in first..length(out.words)
+        out.spots[i * 4] += aside
+        let link = out.looks[i * 4 + 2]
+        if link >= 0 and out.link_places[link * 4 + 1] == y
+          out.link_places[link * 4] = out.spots[i * 4]
+  return number(length(starts)) * step
+
+# Where the lines begin. It is as `line_starts`, but goes from one look to the next.
+fn rich_lines(ui: Ui, marked: Marked, room: number, size: number, look: int) -> [int]
+  let what = marked.what
+  let out = [0]
+  let start = 0
+  let space = -1
+  let wide = 0.0
+  let wide_there = 0.0
+  for run, from in marked.starts
+    let end = length(what)
+    if run + 1 < length(marked.starts)
+      end = marked.starts[run + 1]
+    let font = look_font(ui, bit_or(look, marked.looks[run]))
+    let before = -1
+    if bit_and(bit_or(look, marked.looks[run]), is_bold) != 0
+      wide += strong_by(font) * size
+    let i = from
+    while i < end
+      let c = what[i]
+      let next = i + 1
+      if c == 10
+        start = next
+        push(out, start)
+        space = -1
+        wide = 0.0
+        before = -1
+        i = next
+        continue
+      if c >= 128 or next < length(what) and what[next] >= 128
+        c = sign_at(font, what, i)
+        next = i + bytes_at(what, i)
+      let more = letter_width(font, c)
+      if font.smooth
+        more += between_letters(font, before, c)
+      wide += more * size
+      before = c
+      if c == 32
+        space = next
+        wide_there = wide
+      else if wide > room + 0.01 and i > start
+        if space > start
+          start = space
+          wide -= wide_there
+        else
+          start = i
+          wide = more * size
+        push(out, start)
+        space = -1
+      i = next
+  return out
+
+# Hebrew, Arabic and the like: whole lines in one look, with lines under the links, because parts of a line change places.
+fn lay_whole(ui: Ui, out: Rich, marked: Marked, base: int, links: int, left: number, top: number, room: number, size: number, look: int, way: int) -> number
+  let what = marked.what
+  let font = font_of(ui)
+  let starts = line_starts(font, what, room / size)
+  let step = line_step(font, size)
+  for row, start in starts
+    let line = line_at(what, starts, row)
+    go_as(font, what, paragraph_at(what, starts, row))
+    let how = bit_or(look, is_whole)
+    let wide = piece_width(ui, line, how, size)
+    let x = left
+    if from_right(font)
+      how += is_back
+      x = left + max(room - wide, 0.0)
+    if way == 1
+      x = left + max(floor((room - wide) / 2.0), 0.0)
+    else if out.turned and way == 2
+      x = left + max(room - wide, 0.0)
+    let y = top + number(row) * step
+    if line != ""
+      add_rich(out, line, x, y, wide, size, how, 0, -1, base + start)
+    for i, link in marked.links
+      if link < 0
+        continue
+      let end = length(what)
+      if i + 1 < length(marked.starts)
+        end = marked.starts[i + 1]
+      let low = max(marked.starts[i], start)
+      let high = min(end, start + length(line))
+      if low < high
+        let places = marked_in(font, line, low - start, high - start)
+        for k in 0..length(places) // 2
+          add_rich(out, "", x + places[k * 2] * size, y, places[k * 2 + 1] * size, size, look, 0, links + link, -1)
+    any_way(font)
+  return number(length(starts)) * step
+
+# Draws it and gives back the address of the link that was clicked, or "".
+fn show_rich(ui: Ui, kept: Rich, from_left: number, top: number) -> text
+  let out = show_laid(ui, kept, start_left(ui, from_left, kept.room), top)
+  end_left(ui)
+  return out
+
+fn show_laid(ui: Ui, kept: Rich, left: number, top: number) -> text
+  let out = ""
+  kept.left = left
+  kept.top = top
+  let low = 0.0
+  let high = 1000000000.0
+  if ui.h > 0
+    high = number(ui.h)
+  let cut = length(ui.clip) - 4
+  if cut >= 0
+    low = max(low, ui.clip[cut + 1])
+    high = min(high, ui.clip[cut + 3])
+  let seen = top < high and top + kept.high > low
+  let all = riches_of(ui)
+  let me = all.next - 1
+  let font = font_of(ui)
+  if ui.tells and seen
+    for i in 0..length(kept.blocks) // 6
+      let what = slice(kept.plain, kept.blocks[i * 6], kept.blocks[i * 6 + 1])
+      let y = top + kept.block_places[i * 4 + 1]
+      if what != "" and y < high and y + kept.block_places[i * 4 + 3] > low
+        note_missing(ui, font, what)
+        say_text(ui, what, left + kept.block_places[i * 4], y, kept.block_places[i * 4 + 2], kept.block_places[i * 4 + 3])
+  let free = seen and not ui.covered and ui.count >= ui.modal and ui.mouse_y >= max(top, low) and ui.mouse_y < min(top + kept.high, high)
+  if cut >= 0
+    free = free and ui.mouse_x >= ui.clip[cut] and ui.mouse_x < ui.clip[cut + 2]
+  let on_link = -1
+  if free
+    # A link can go on in the next line, which its widget doesn't reach.
+    let x = ui.mouse_x - left
+    let y = ui.mouse_y - top
+    for i in 0..length(kept.words)
+      if kept.looks[i * 4 + 2] >= 0 and x >= kept.spots[i * 4] and x < kept.spots[i * 4] + kept.spots[i * 4 + 2] and y >= kept.spots[i * 4 + 1] and y < kept.spots[i * 4 + 1] + line_step(font, kept.spots[i * 4 + 3])
+        on_link = kept.looks[i * 4 + 2]
+  let lit = -1
+  for i, address in kept.links
+    let at = kept.link_places
+    let widget = put_widget(ui, a_link, kept.link_names[i], left + at[i * 4], top + at[i * 4 + 1], at[i * 4 + 2], line_step(font, max(at[i * 4 + 3], 1.0)))
+    if ui.tells
+      say_value(ui, address)
+    if on_link == i and ui.over < 0
+      ui.over = widget
+      if ui.click
+        ui.focus = widget
+        ui.idle = false
+    if ui.over == widget and not ui.covered
+      lit = i
+      ui.pointer = Pointer.hand
+      # Where it goes, because its text can say anything.
+      tip(ui, font, start_of(font, address, 600.0))
+    if ui.focus == widget and not ui.idle
+      outline(ui, widget, left + at[i * 4] - 1.0, top + at[i * 4 + 1], at[i * 4 + 2] + 2.0, line_step(font, at[i * 4 + 3]) - 1.0)
+    if pressed(ui, widget)
+      out = copy(address)
+  if not seen
+    # The mouse can be below the list, where it goes on.
+    mark_up_to(ui, all, kept, me, top)
+    copy_buttons(ui, kept, font, left, top)
+    return out
+  if free and on_link < 0 and ui.over < 0
+    ui.pointer = Pointer.text
+    ui.wants = by_hold
+    if ui.click
+      all.pressed = false
+      let at = place_in_rich(ui, kept, ui.mouse_x, ui.mouse_y)
+      all.first = me
+      all.last = me
+      all.from = at
+      all.to = at
+      all.marking = true
+      if ui.clicks == 2
+        all.from = word_before(kept.plain, at)
+        all.to = max(word_end(kept.plain, at), all.from)
+        all.marking = false
+      else if ui.clicks > 2
+        for i in 0..length(kept.blocks) // 6
+          if at >= kept.blocks[i * 6] and at <= kept.blocks[i * 6 + 1]
+            all.from = kept.blocks[i * 6]
+            all.to = kept.blocks[i * 6 + 1]
+            break
+        all.marking = false
+  if free and all.pressed and not all.marking and not ui.click and ui.held < 0 and ui.bar < 0 and is_near_text(ui, all.x, all.y)
+    # It began between two texts or beside them.
+    all.first = me
+    all.last = me
+    all.from = place_in_rich(ui, kept, all.x, all.y)
+    all.to = all.from
+    all.marking = true
+  mark_up_to(ui, all, kept, me, top)
+  let marked = marked_part(all, me, length(kept.plain))
+  if all.first >= 0 and all.first < length(all.all) and kept.area != all.all[all.first].area
+    marked = [0, 0]
+  for i in 0..length(kept.blocks) // 6
+    let y = top + kept.block_places[i * 4 + 1]
+    if y >= high or y + kept.block_places[i * 4 + 3] <= low
+      continue
+    for k in kept.blocks[i * 6 + 3]..kept.blocks[i * 6 + 5]
+      if kept.pane_kinds[k] == pane_picture
+        let at = find(kept.picture_panes, k)
+        wish_picture(ui, kept.pictures[at], left + kept.panes[k * 4], top + kept.panes[k * 4 + 1], kept.panes[k * 4 + 2], kept.panes[k * 4 + 3])
+        continue
+      draw_pane(ui, kept.pane_kinds[k], left + kept.panes[k * 4], top + kept.panes[k * 4 + 1], kept.panes[k * 4 + 2], kept.panes[k * 4 + 3])
+    # What is behind comes first, because a slanted letter reaches over the next piece.
+    for front in [false, true]
+      for k in kept.blocks[i * 6 + 2]..kept.blocks[i * 6 + 4]
+        let line = top + kept.spots[k * 4 + 1]
+        if line < high and line + line_step(font, kept.spots[k * 4 + 3]) > low
+          if front
+            draw_piece(ui, kept, k, left, top, lit)
+          else
+            draw_behind(ui, kept, k, left, top, marked)
+  copy_buttons(ui, kept, font, left, top)
+  return out
+
+fn copy_buttons(ui: Ui, kept: Rich, font: Shapes, left: number, top: number)
+  if ui.copy_name == ""
+    return
+  for i, each in kept.codes
+    if copy_button(ui, font, left + kept.code_places[i * 2], top + kept.code_places[i * 2 + 1])
+      ui.copied = copy(each)
+
+fn mark_up_to(ui: Ui, all: Riches, kept: Rich, me: int, top: number)
+  if all.marking and ui.down and all.first >= 0 and all.first < length(all.all) and kept.area == all.all[all.first].area
+    if ui.mouse_y >= top and ui.mouse_y < top + kept.high or me == all.first
+      all.last = me
+      all.to = place_in_rich(ui, kept, ui.mouse_x, ui.mouse_y)
+
+# Whether the mouse was pressed in the list that comes now, and not on something that moves.
+fn is_near_text(ui: Ui, x: number, y: number) -> bool
+  if ui.moves and ui.moves.name != ""
+    return false
+  let cut = length(ui.clip) - 4
+  if cut < 0
+    return true
+  return x >= ui.clip[cut] and x < ui.clip[cut + 2] and y >= ui.clip[cut + 1] and y < ui.clip[cut + 3]
+
+# How far a list goes on in this frame, because the person marks a text and the mouse is above or below the list.
+fn scroll_for_mark(ui: Ui, me: int, top: number, h: number) -> number
+  if not ui.riches
+    return 0.0
+  let all = riches_of(ui)
+  if not all.marking or not ui.down or all.first < 0 or all.first >= length(all.all) or all.all[all.first].area != me
+    return 0.0
+  if ui.mouse_y < top
+    ui.soon = 16
+    return -8.0
+  if ui.mouse_y > top + h
+    ui.soon = 16
+    return 8.0
+  return 0.0
+
+fn word_end(what: text, from: int) -> int
+  let i = from
+  while i < length(what) and in_word(what[i])
+    i += 1
+  return i
+
+# A small button at the top right of a program.
+fn copy_button(ui: Ui, font: Shapes, right: number, top: number) -> bool
+  let wide = width_of(font, ui.copy_name) + 16.0
+  let me = put_widget(ui, a_button, ui.copy_name, right - wide - 2.0, top + 2.0, wide, line_high(font) + 6.0)
+  let out = pressed(ui, me)
+  if hidden(ui)
+    return out
+  let color = ui.quiet
+  if ui.over == me or ui.focus == me and not ui.idle
+    color = ui.front
+  if ui.focus == me and not ui.idle
+    outline(ui, me, right - wide - 1.0, top + 3.0, wide - 2.0, line_high(font) + 4.0)
+  let tells = ui.tells
+  ui.tells = false
+  put_text(ui, font, ui.copy_name, right - wide + 6.0, top + 5.0, 1.0, color)
+  ui.tells = tells
+  return out
+
+fn draw_pane(ui: Ui, kind: int, left: number, top: number, w: number, h: number)
+  if kind == pane_code
+    box(ui, left, top, w, h, ui.panel)
+    frame_of_code(ui, left, top, w, h)
+  else if kind == pane_bar
+    box(ui, left, top, w, h, ui.edge)
+  else if kind == pane_line
+    box(ui, left, top, w, h, ui.edge)
+  else if kind == pane_dot
+    box(ui, left, top, w, h, ui.front)
+  else
+    frame(ui, left, top, w, h, ui.edge, ui.panel)
+    if kind == pane_ticked
+      box(ui, left + 4.0, top + 4.0, w - 8.0, h - 8.0, ui.main)
+
+fn frame_of_code(ui: Ui, left: number, top: number, w: number, h: number)
+  box(ui, left, top, w, 1.0, ui.edge)
+  box(ui, left, top + h - 1.0, w, 1.0, ui.edge)
+  box(ui, left, top, 1.0, h, ui.edge)
+  box(ui, left + w - 1.0, top, 1.0, h, ui.edge)
+
+# Lets a font write a whole line in the direction of its paragraph.
+fn turn_font(font: Shapes, look: int)
+  let smooth = font.smooth
+  if smooth and bit_and(look, is_whole) != 0
+    smooth.way = 0
+    if bit_and(look, is_back) != 0
+      smooth.way = 1
+
+fn draw_behind(ui: Ui, kept: Rich, k: int, left: number, top: number, marked: [int])
+  let look = kept.looks[k * 4]
+  let start = kept.looks[k * 4 + 3]
+  let size = kept.spots[k * 4 + 3]
+  let what = kept.words[k]
+  let x = left + kept.spots[k * 4]
+  let y = top + kept.spots[k * 4 + 1]
+  let high = line_step(font_of(ui), size)
+  if bit_and(look, is_code) != 0
+    box(ui, x - 2.0, y, kept.spots[k * 4 + 2] + 4.0, high - 2.0, ui.raised)
+  if start < 0 or marked[0] >= start + length(what) or marked[1] <= start
+    return
+  let font = look_font(ui, look)
+  turn_font(font, look)
+  let places = marked_in(font, what, max(marked[0] - start, 0), min(marked[1] - start, length(what)))
+  any_way(font)
+  for i in 0..length(places) // 2
+    box(ui, x + places[i * 2] * size, y, places[i * 2 + 1] * size, high, ui.edge)
+
+fn draw_piece(ui: Ui, kept: Rich, k: int, left: number, top: number, lit: int)
+  let look = kept.looks[k * 4]
+  let link = kept.looks[k * 4 + 2]
+  let size = kept.spots[k * 4 + 3]
+  let what = kept.words[k]
+  let x = left + kept.spots[k * 4]
+  let wide = kept.spots[k * 4 + 2]
+  let font = look_font(ui, look)
+  # All stand on the same line, whatever their font.
+  let foot = top + kept.spots[k * 4 + 1] + 1.0 + (13.0 + feet_down(font_of(ui))) * size
+  let color = color_for(ui, kept.looks[k * 4 + 1])
+  if bit_and(look, is_quiet) != 0
+    color = ui.quiet
+  if link >= 0
+    color = color_for(ui, of_value)
+    if ui.marks
+      mark_link(ui, kept.links[link], x, top + kept.spots[k * 4 + 1], wide, line_step(font, size))
+    let line = 1.0
+    if link == lit
+      line = 2.0
+    box(ui, x, floor(foot + 2.0), wide, line, color)
+  let smooth = font.smooth
+  if bit_and(look, is_slanted) != 0
+    if smooth
+      smooth.slants = true
+    else if link < 0
+      color = ui.quiet
+  let tells = ui.tells
+  ui.tells = false
+  if what != ""
+    turn_font(font, look)
+    let line = foot - (13.0 + feet_down(font)) * size
+    put_text(ui, font, what, x, line, size, color)
+    if bit_and(look, is_bold) != 0
+      put_text(ui, font, what, x + strong_by(font) * size, line, size, color)
+    any_way(font)
+  ui.tells = tells
+  if smooth
+    smooth.slants = false
+  if bit_and(look, is_crossed) != 0
+    box(ui, x, floor(foot - 4.0 * size), wide, 1.0, color)
+
+# The byte of the text without signs that is nearest to this place.
+fn place_in_rich(ui: Ui, kept: Rich, at_x: number, at_y: number) -> int
+  let x = at_x - kept.left
+  let y = at_y - kept.top
+  let best = -1
+  let far = 0.0
+  for i in 0..length(kept.words)
+    if kept.looks[i * 4 + 3] < 0
+      continue
+    let top = kept.spots[i * 4 + 1]
+    let step = line_step(font_of(ui), kept.spots[i * 4 + 3])
+    # A line further up or down is always further away than anything in this one.
+    let away = max(max(top - y, y - top - step), 0.0) * 10000.0
+    away += max(max(kept.spots[i * 4] - x, x - kept.spots[i * 4] - kept.spots[i * 4 + 2]), 0.0)
+    if best < 0 or away < far
+      best = i
+      far = away
+  if best < 0
+    return 0
+  let look = kept.looks[best * 4]
+  let font = look_font(ui, look)
+  turn_font(font, look)
+  let out = kept.looks[best * 4 + 3] + nearest(font, kept.words[best], (x - kept.spots[best * 4]) / kept.spots[best * 4 + 3])
+  any_way(font)
+  return out

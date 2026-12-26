@@ -1,0 +1,274 @@
+# Fonts, and writing a line of text with them.
+use reset
+use accents
+use act
+use font
+use gpu
+use kern
+use laid
+use layout
+use letters
+use noice
+use order
+use pixel
+use signs
+use turned
+
+fn do_smooth_letters(window: Window, file: text, size: number, more: text) -> Shapes or mistake
+  let font = font_in(file, 0) else problem
+    if contains(problem.message, file)
+      fail problem.message
+    fail file + ": " + problem.message
+  park_letters(window)
+  font.texture = letters_picture(window, font.side)
+  let out = pixel_letters(more)
+  out.smooth = font
+  out.size = size
+  # Two of them can have the same shapes of the program itself.
+  out.made = clock()
+  return out
+
+fn do_add_font(font: Shapes, file: text) or mistake
+  if not font.smooth
+    fail "`noice.add_font` needs smooth letters, from `noice.smooth_letters` or `noice.system_letters`"
+  let smooth = font.smooth
+  if other_font(smooth, file) < 0
+    fail file + ": this isn't a .ttf or .otf file that Noice can read"
+  push(smooth.added, copy(file))
+  # Letters that came from elsewhere until now, or from nowhere.
+  smooth.signs = []
+  smooth.known_signs = {}
+  smooth.quick = filled(128, -1)
+  smooth.strides = filled(9312, 1000.0)
+  smooth.letters = {}
+  smooth.renewed += 1
+  font.wides = {}
+  font.rows = {}
+
+# How wide a letter is, with its number in Unicode.
+fn letter_width(font: Shapes, letter: int) -> number
+  if font.smooth and letter >= 32
+    return step_of(font.smooth, letter, font.size)
+  return number(font.widths[known(font, letter)])
+
+# How much closer the second letter comes after the first one, as a number below 0, or further away.
+fn between_letters(font: Shapes, before: int, letter: int) -> number
+  if font.smooth
+    return closer(font.smooth, before, letter) * font.size
+  return 0.0
+
+# The same for the widgets, where the feet of the letters are 13 below `top`, in the middle of a box. Those of letters larger
+# than 16 are lower, because the boxes are higher then.
+fn put_text(ui: Ui, font: Shapes, what: text, left: number, top: number, size: number, color: int)
+  if ui.mirror > 0.0
+    # The line begins at the right, and its letters stay as they are.
+    let was = ui.mirror
+    ui.mirror = 0.0
+    flip_clip(ui)
+    put_text(ui, font, what, was - left - width_of(font, what) * size, top, size, color)
+    flip_clip(ui)
+    ui.mirror = was
+    return
+  let from = left - 1.0
+  let end = 0.0
+  let at = length(ui.clip) - 4
+  if at >= 0
+    from = ui.clip[at] - 20.0 * size
+    end = ui.clip[at + 2]
+    # A large font starts above.
+    if top - max(font.size - 13.0, 0.0) * size > ui.clip[at + 3] or top + (20.0 + feet_down(font) + font.size / 3.0) * size < ui.clip[at + 1]
+      return
+  if ui.tells
+    note_missing(ui, font, what)
+    say_text(ui, what, left, top, width_of(font, what) * size, line_high(font) * size)
+  if font.smooth
+    # Where the pixel letters stand too.
+    write_font(ui, font.smooth, what, left, top + (13.0 + feet_down(font)) * size, font.size * size, color)
+    return
+  if at < 0
+    end = 1000000000.0
+  write_pixels(ui, font, what, left, top, size, color, from, end)
+
+# The same as below for a text with nothing but ASCII, as most are, or -1. It asks for nothing that it can look up itself, because a
+# button needs its width three times.
+fn plain_width(font: Font, what: text) -> number
+  if font.way == 1
+    return -1.0
+  let count = length(what)
+  if count == 0
+    return 0.0
+  let before = what[0]
+  if before < 32 or before >= 128
+    return -1.0
+  let out = 0.0
+  let strides = font.strides
+  for i in 1..count
+    let c = what[i]
+    if c < 32 or c >= 128
+      return -1.0
+    let stride = strides[before * 96 + c - 3104]
+    if stride >= 1000.0
+      stride = stride_of(font, before, c)
+    out += stride
+    before = c
+  return out + font.signs[sign_of(font, before)].wide
+
+# How far the letter `c` begins after the one before it. Both are between 32 and 127.
+fn stride_of(font: Font, before: int, c: int) -> number
+  let out = font.signs[sign_of(font, before)].wide + closer(font, before, c)
+  font.strides[before * 96 + c - 3104] = out
+  return out
+
+# How many letters of a text that is too wide fit into the room, or -1 when it has more than ASCII.
+fn plain_end(font: Font, what: text, room: number, size: number) -> int
+  let wide = 0.0
+  for i in 0..length(what)
+    let c = what[i]
+    if c < 32 or c >= 128
+      return -1
+    let which = font.quick[c]
+    if which < 0
+      which = sign_of(font, c)
+    wide += font.signs[which].wide * size
+    if wide > room
+      # The next one can be an accent that belongs to this letter.
+      if i + 1 < length(what) and what[i + 1] >= 128
+        return -1
+      return i
+  return length(what)
+
+fn do_width_of(font: Shapes, what: text) -> number
+  if font.smooth
+    let smooth = font.smooth
+    let plain = plain_width(smooth, what)
+    if plain >= 0.0
+      return plain * font.size
+    if is_laid(smooth, what)
+      return laid(smooth, what).wide * font.size
+    let wide = 0.0
+    let before = -1
+    let at = 0
+    while at < length(what)
+      let c = what[at]
+      let next = at + 1
+      if c >= 128 or next < length(what) and what[next] >= 128
+        c = sign_in(smooth, what, at)
+        next = at + bytes_at(what, at)
+      if c >= 32
+        wide += closer(smooth, before, c) + smooth.signs[sign_of(smooth, c)].wide
+      else
+        # A shape of the program itself.
+        wide += letter_width(font, c) / font.size
+      before = c
+      at = next
+    return wide * font.size
+  let out = 0
+  let i = 0
+  while i < length(what)
+    # Most letters have one byte, and are done here without a call.
+    let c = what[i]
+    let next = i + 1
+    if c >= 128 or next < length(what) and what[next] >= 128
+      c = letter_at(what, i)
+      next = i + bytes_at(what, i)
+    out += font.widths[known(font, c)]
+    i = next
+  return number(out)
+
+fn do_bytes_at(what: text, i: int) -> int
+  let out = 1
+  if what[i] == 13 and i + 1 < length(what) and what[i + 1] == 10
+    # Windows ends a line with these two.
+    return 2
+  while i + out < length(what) and what[i + out] >= 128 and what[i + out] < 192
+    out += 1
+  # 204 and 205 begin an accent. Most letters have none, and this is what takes the least time for them.
+  if i + out < length(what) and what[i + out] // 2 == 102 and what[i] > 32
+    while is_accent(what, i + out)
+      out += 2
+  if what[i] >= 214 and what[i] < 225 and i + out < length(what) and what[i + out] >= 214
+    let more = hung_at(what, i + out)
+    while more > 0
+      out += more
+      more = hung_at(what, i + out)
+      if more == 0 and is_joined(what, i + out)
+        more = 3
+  if i + out < length(what) and what[i + out] >= 226 and what[i] != 10
+    return joined_end(what, i, i + out) - i
+  return out
+
+fn do_letter_at(what: text, i: int) -> int
+  let c = what[i]
+  let out = c
+  if c >= 240
+    out = c - 240
+  else if c >= 224
+    out = c - 224
+  else if c >= 192
+    out = c - 192
+  let next = i + 1
+  while next < length(what) and what[next] >= 128 and what[next] < 192
+    out = out * 64 + what[next] - 128
+    next += 1
+  if out > last_sign
+    return no_sign
+  if next < length(what) and what[next] // 2 == 102 and out > 32
+    while is_accent(what, next)
+      out = with_accent(out, what[next] * 64 + what[next + 1] - 12416)
+      next += 2
+  return out
+
+fn do_end_of(font: Shapes, what: text, room: number) -> text
+  let wide = width_of(font, what)
+  if wide <= room
+    return what
+  let dots_wide = width_of(font, "...")
+  if dots_wide > room
+    return dots_in(font, room)
+  if font.smooth and needs_order(what)
+    return "..." + slice(what, letter_that_fits(font, what, room - dots_wide, false), length(what))
+  wide += dots_wide
+  let i = 0
+  while i < length(what) and wide > room
+    let c = sign_at(font, what, i)
+    wide -= letter_width(font, c)
+    i += bytes_at(what, i)
+    if i < length(what)
+      wide -= between_letters(font, c, sign_at(font, what, i))
+  return "..." + slice(what, i, length(what))
+
+fn do_start_of(font: Shapes, what: text, room: number) -> text
+  if width_of(font, what) <= room
+    return what
+  return cut_line(font, what, room)
+
+# The same for a text that is known to need more room.
+fn cut_line(font: Shapes, what: text, room: number) -> text
+  let wide = width_of(font, "...")
+  if wide > room
+    return dots_in(font, room)
+  if font.smooth
+    let plain = plain_end(font.smooth, what, room - wide, font.size)
+    if plain >= 0
+      return slice(what, 0, plain) + "..."
+    if needs_order(what)
+      return slice(what, 0, letter_that_fits(font, what, room - wide, true)) + "..."
+  let end = 0
+  while end < length(what)
+    let c = what[end]
+    let next = end + 1
+    if c >= 128 or next < length(what) and what[next] >= 128 or c == 13
+      c = sign_at(font, what, end)
+      next = end + bytes_at(what, end)
+    wide += letter_width(font, c)
+    if wide > room
+      break
+    end = next
+  return slice(what, 0, end) + "..."
+
+# Where not even "..." has room.
+fn dots_in(font: Shapes, room: number) -> text
+  for what in ["..", "."]
+    if width_of(font, what) <= room
+      return what
+  return ""

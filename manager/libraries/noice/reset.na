@@ -1,0 +1,200 @@
+# What a window does after the graphics card was reset, for example by a new driver. Everything on the card is gone then, but
+# programs still hold the numbers of their pictures. So each number stays the same, and `window.renewed` has the picture that
+# it stands for now. Windows for shaders have `restart_card` instead.
+use direct
+use png
+use vulkan
+use dots
+use noice
+use system
+use onto
+use plain
+use font
+use gpu
+use shrink
+use tiles
+use preview
+use window
+use windows
+
+# How to make a picture again: from a file, from the letters that were put into it, or empty. `canvas` is for one that the
+# program draws into. For the letters of a font, `drawn_at` is when they were last used, and `parked` whether they are off the
+# graphics card meanwhile.
+record Source file="" w=0 h=0 canvas=false letters:[Dots] drawn_at=0 parked=false
+
+# Gives a new picture its number for the program, which is its own address if no other picture has that number.
+fn numbered(window: Window, picture: int, take source: Source) -> int
+  let number = picture
+  if picture == 0 or contains(window.sources, picture)
+    window.last_number += 1
+    number = window.last_number
+    window.renewed[number] = picture
+  window.sources[number] = source
+  return number
+
+# The picture that a number stands for now, or 0 when it couldn't be made again.
+fn real(window: Window, number: int) -> int
+  if length(window.renewed) == 0
+    return number
+  return get(window.renewed, number, number)
+
+# Letters come back from here, so nobody has to draw them again.
+fn keep_letters(window: Window, take dots: Dots)
+  if not contains(window.sources, dots.texture)
+    return
+  # The first place in the picture is taken again when the font started anew.
+  if dots.x == 0 and dots.y == 0
+    window.sources[dots.texture].letters = []
+  push(window.sources[dots.texture].letters, dots)
+
+fn put_letters(window: Window, picture: int, dots: Dots)
+  if picture == 0
+    return
+  if window.direct
+    if is_painted(window)
+      put_plain_letters(window, picture, dots)
+    else
+      put_dots_in(vulkan_of(window), picture, dots.x, dots.y, dots.w, dots.h, vk_address(dots.dots, dots.dots, 0), dots.w * 4)
+
+fn plain_picture(window: Window, w: int, h: int, canvas: bool) -> int
+  if window.direct
+    return direct_picture(window, w, h, false)
+  return 0
+
+# A picture file with this size.
+fn image_of_size(window: Window, file: text, w: int, h: int) -> Image or mistake
+  return image_sized(try open_image(file, window.most_dots, w, h), w, h)
+
+# The same as a picture for the program, or 0.
+fn picture_from(window: Window, image: Image) -> int
+  let out = 0
+  if window.direct
+    out = direct_image(window, image)
+    if out == 0
+      return 0
+    return numbered(window, out, Source())
+  return 0
+
+fn picture_in_file(window: Window, file: text, w: int, h: int) -> int or mistake
+  let image = try image_of_size(window, file, w, h)
+  if window.direct
+    let there = direct_image(window, image)
+    if there == 0
+      fail "can't put the picture " + file + " on the graphics card"
+    return there
+  fail "the window is closed"
+
+# The picture with the letters of a font, for drawing. One that wasn't used for some time comes back.
+fn letters_there(window: Window, number: int) -> int
+  if contains(window.sources, number)
+    let source = window.sources[number]
+    source.drawn_at = clock()
+    if source.parked
+      source.parked = false
+      window.renewed[number] = made_again(window, source)
+  return real(window, number)
+
+# Nobody says when a program is done with a font, for example with those of other sizes after the person has chosen one. So the
+# pictures of fonts that weren't used for two seconds go off the card when another one comes.
+fn park_letters(window: Window)
+  let old: [int] = []
+  for number, source in window.sources
+    if source.drawn_at > 0 and not source.parked and clock() - source.drawn_at > 2000000
+      push(old, number)
+  for number in old
+    let picture = real(window, number)
+    if picture != 0
+      end_texture(window, picture)
+    window.renewed[number] = 0
+    window.sources[number].parked = true
+
+# A new picture for the letters of a font.
+fn letters_picture(window: Window, side: int) -> int
+  let out = empty_picture(window, side, side)
+  if contains(window.sources, out)
+    window.sources[out].drawn_at = clock()
+  return out
+
+fn made_again(window: Window, source: Source) -> int
+  if source.file != ""
+    # The file may be gone by now.
+    return picture_in_file(window, source.file, source.w, source.h) else plain_picture(window, source.w, source.h, false)
+  if source.w == 0
+    # It came from something that is gone.
+    return 0
+  let out = plain_picture(window, source.w, source.h, source.canvas)
+  for dots in source.letters
+    put_letters(window, out, dots)
+  return out
+
+# With `no_card`, the card is gone and all pictures on it too, so there is nothing to free there.
+fn renew(window: Window, no_card: bool)
+  window.last = none
+  drop_glass(window)
+  if window.direct
+    window.glass = Glass()
+  # These load again by themselves.
+  drop_previews(window)
+  free_gone(window)
+  drop_all_smaller(window, no_card)
+  # The next frame makes these again.
+  for key, picture in window.sheets
+    if not no_card
+      end_texture(window, real(window, picture))
+    remove(window.sources, picture)
+    if contains(window.renewed, picture)
+      remove(window.renewed, picture)
+  window.sheets = {}
+  let old: {int: int} = {}
+  for number, source in window.sources
+    old[number] = real(window, number)
+  for number, before in old
+    if window.sources[number].parked
+      window.renewed[number] = 0
+      continue
+    let picture = made_again(window, window.sources[number])
+    # A picture that still has its first address keeps it, or a new one could get the same number.
+    if not no_card and before != number and before != 0
+      end_texture(window, before)
+    window.renewed[number] = picture
+
+# After the card was lost, the processor draws, and all pictures come again.
+fn try_again(window: Window) -> bool
+  if window.direct
+    if not window.direct.renews
+      return false
+    window.direct.renews = false
+    renew(window, true)
+    window.was_reset = true
+    window.busy = true
+    return true
+  return false
+
+# Frees a picture of a window without shaders.
+fn end_picture(window: Window, number: int)
+  let picture = real(window, number)
+  drop_smaller(window, number)
+  if contains(window.smaller, number)
+    remove(window.smaller, number)
+  if picture != 0
+    end_texture(window, picture)
+  if contains(window.renewed, number)
+    remove(window.renewed, number)
+  if contains(window.sources, number)
+    remove(window.sources, number)
+  if contains(window.moving, number)
+    remove(window.moving, number)
+
+# A picture that the program freed. The boxes of a frame are only drawn at its end, so it stays until then.
+record Gone picture=0 canvas=false
+
+fn free_gone(window: Window)
+  if length(window.gone) == 0
+    return
+  for each in window.gone
+    if each.canvas
+      let at = find(window.canvases, each.picture)
+      if at >= 0
+        remove(window.canvases, at)
+    end_picture(window, each.picture)
+  window.gone = []

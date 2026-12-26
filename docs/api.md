@@ -16,7 +16,7 @@ For a game without Rust, start with [Games in Noira](noira.md).
 | `noir check [GAME] [--speed]` | Lists mistakes in a game's rules and scene. `--speed` also says how each loop runs. |
 | `noir test [GAME]` | Plays its replays and says which reach their [goals](noira-check.md#check-by-playing). |
 | `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira-check.md#games-from-before-00224)). |
-| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Linux needs SDL 3.4. |
+| `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Only for Windows so far. |
 | `noir mcp` | Offers most of these as MCP tools. `noir_launch` takes `scene`. |
 | `noir exam` | Prints the scores. |
 

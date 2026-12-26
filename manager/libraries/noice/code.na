@@ -1,0 +1,373 @@
+# Text areas for programs, settings and logs: the colors of the words, the numbers of the lines, and what Enter and Tab do there.
+use noice
+use edit
+use layout
+use laid
+use write
+
+# What languages.txt says about a language, each part after a "|": the ends of its files, what begins a comment up to the end of the line, what begins
+# and what ends a longer one, the signs around a text on one line, those around one on several, what one step to the right is,
+# the words of the language, and those that are values or types.
+#   starts    for each byte whether a word (1), a number (2) or something longer (3) can begin with it
+#   quotes    what a text begins and ends with. Those from `long` on can go over several lines
+record Grammar line="" open="" close="" quotes:[text] long=0 step="  " words:{text: int} starts:[int]
+
+# What has a color of its own. 0 is the usual one.
+const of_word = 1
+const of_value = 2
+const of_text = 3
+const of_comment = 4
+const of_figure = 5
+const of_error = 6
+const of_warning = 7
+
+# Where a line of the text area begins: outside of everything, in one of the two kinds of comments, or from 3 on in a text with
+# the quotes at that place.
+const outside = 0
+const in_short = 1
+const in_long = 2
+const in_quotes = 3
+
+# The language with this name, such as "py" or "C:/work/main.py", or one without any colors.
+fn grammar_of(ui: Ui, name: text) -> Grammar
+  let which = name
+  for i in 0..length(name)
+    if name[i] == 46
+      which = slice(name, i + 1, length(name))
+  if not contains(ui.grammars, which)
+    ui.grammars[which] = read_grammar(which)
+  return ui.grammars[which]
+
+fn read_grammar(which: text) -> Grammar
+  let out = Grammar()
+  for row in split(embed("languages.txt"), "\n")
+    let parts = split(row, "|")
+    if length(parts) < 9 or not contains(split(parts[0], " "), lower(which))
+      continue
+    out.line = parts[1]
+    out.open = parts[2]
+    out.close = parts[3]
+    out.step = parts[6]
+    for quote in split(parts[4], " ")
+      if quote != ""
+        push(out.quotes, quote)
+    out.long = length(out.quotes)
+    for quote in split(parts[5], " ")
+      if quote != ""
+        push(out.quotes, quote)
+    for word in split(parts[7], " ")
+      out.words[word] = of_word
+    for word in split(parts[8], " ")
+      out.words[word] = of_value
+  if lower(which) == "log" or lower(which) == "txt"
+    for word in ["ERROR", "FATAL", "CRITICAL", "PANIC", "Error", "error", "failed", "FAILED"]
+      out.words[word] = of_error
+    for word in ["WARN", "WARNING", "Warning", "warning"]
+      out.words[word] = of_warning
+    for word in ["INFO", "DEBUG", "TRACE", "NOTICE"]
+      out.words[word] = of_comment
+  for c in 0..256
+    if c >= 128 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or c == 95
+      push(out.starts, 1)
+    else if c >= 48 and c <= 57
+      push(out.starts, 2)
+    else
+      push(out.starts, 0)
+  # A word such as #include or @media.
+  for word, _ in out.words
+    if word != "" and out.starts[word[0]] == 0
+      out.starts[word[0]] = 1
+  for what in [out.line, out.open]
+    if what != ""
+      out.starts[what[0]] = 3
+  for quote in out.quotes
+    out.starts[quote[0]] = 3
+  return out
+
+fn reads_at(what: text, i: int, part: text) -> bool
+  let count = length(part)
+  if count == 0 or i + count > length(what)
+    return false
+  for k in 0..count
+    if what[i + k] != part[k]
+      return false
+  return true
+
+# Goes through a line from byte `from` to `to`, which begins in `state`, and gives back the state after it. With `wants`, `out`
+# gets three numbers for each part with a color: where it begins and ends, and what it is.
+fn read_line(grammar: Grammar, what: text, from: int, to: int, state: int, wants: bool, extra: {text: int}, out: [int]) -> int
+  let now = state
+  let i = from
+  let start = from
+  while i < to
+    if now == outside
+      let c = what[i]
+      let kind = grammar.starts[c]
+      if kind == 0
+        i += 1
+        continue
+      start = i
+      if kind == 3
+        if reads_at(what, i, grammar.open)
+          now = in_long
+          i += length(grammar.open)
+          continue
+        if reads_at(what, i, grammar.line)
+          now = in_short
+          continue
+        # The longest one, because """ begins with " too.
+        let best = -1
+        for k, quote in grammar.quotes
+          if reads_at(what, i, quote) and (best < 0 or length(quote) > length(grammar.quotes[best]))
+            best = k
+        if best >= 0
+          now = in_quotes + best
+          i += length(grammar.quotes[best])
+          continue
+        i += 1
+        continue
+      i += 1
+      if kind == 2
+        while i < to and (grammar.starts[what[i]] == 2 or grammar.starts[what[i]] == 1 and what[i] < 128 or what[i] == 46 and i + 1 < to and grammar.starts[what[i + 1]] == 2)
+          i += 1
+        if wants
+          color_part(out, start, i, of_figure)
+        continue
+      while i < to and (grammar.starts[what[i]] == 1 or grammar.starts[what[i]] == 2 or c == 64 and what[i] == 45)
+        i += 1
+      if wants
+        let word = slice(what, start, i)
+        if contains(extra, word)
+          color_part(out, start, i, -1 - extra[word])
+        else if contains(grammar.words, word)
+          color_part(out, start, i, grammar.words[word])
+      continue
+    # Inside of something: up to its end, or to that of the line.
+    let ended = false
+    let kind = of_comment
+    if now == in_short
+      while i < to and what[i] != 10
+        i += 1
+      ended = i < to
+    else if now == in_long
+      while i < to and not ended
+        if what[i] == grammar.close[0] and reads_at(what, i, grammar.close)
+          i += length(grammar.close)
+          ended = true
+        else
+          i += 1
+    else
+      kind = of_text
+      let quote = grammar.quotes[now - in_quotes]
+      let short = now - in_quotes < grammar.long
+      while i < to and not ended
+        if what[i] == 92 and i + 1 < to and what[i + 1] != 10 and what[i + 1] != 13
+          i += 2
+        else if what[i] == quote[0] and reads_at(what, i, quote)
+          i += length(quote)
+          ended = true
+        else if short and what[i] == 10
+          ended = true
+        else
+          i += 1
+    if wants
+      color_part(out, start, min(i, to), kind)
+    if ended
+      now = outside
+  return now
+
+fn color_part(out: [int], from: int, to: int, kind: int)
+  push(out, from)
+  push(out, to)
+  push(out, kind)
+
+fn color_for(ui: Ui, kind: int) -> int
+  if kind < 0
+    return -1 - kind
+  # Light letters on a dark panel, or dark ones on a light one.
+  let panel = ui.panel % 16777216
+  let dark = panel // 65536 * 3 + panel // 256 % 256 * 6 + panel % 256 < 1280
+  if kind == of_comment
+    return ui.quiet
+  if dark
+    return [ui.front, rgb(198, 146, 233), rgb(120, 180, 240), rgb(158, 206, 130), 0, rgb(236, 170, 110), rgb(248, 112, 112), rgb(236, 200, 96)][kind]
+  return [ui.front, rgb(128, 48, 160), rgb(20, 88, 168), rgb(44, 108, 36), 0, rgb(156, 76, 8), rgb(184, 28, 28), rgb(128, 92, 0)][kind]
+
+# Finds out how each line begins, for those that changed since the last time. `states` has -1 where nobody knows.
+fn find_states(kept: Broken, grammar: Grammar, language: text, upto: int)
+  let count = length(kept.starts)
+  if kept.language != language or length(kept.states) != count
+    kept.language = copy(language)
+    kept.states = filled_with(count, -1)
+    kept.states[0] = outside
+    kept.fresh = 0
+    kept.settled = count
+  let nothing: [int] = []
+  let extra: {text: int} = {}
+  while kept.fresh < min(upto, count - 1)
+    let i = kept.fresh
+    let next = read_line(grammar, kept.value, kept.starts[i], kept.starts[i + 1], kept.states[i], false, extra, nothing)
+    kept.fresh = i + 1
+    if i + 1 >= kept.settled and kept.states[i + 1] == next
+      # From here on, all is as before the change.
+      kept.fresh = count
+      return
+    kept.states[i + 1] = next
+
+fn filled_with(count: int, value: int) -> [int]
+  let out: [int] = []
+  for i in 0..count
+    push(out, value)
+  return out
+
+# How many lines a text has, without those that only break because the text area isn't wider.
+fn ends_in(what: text, from: int, to: int) -> int
+  let out = 0
+  for i in from..to
+    if what[i] == 10
+      out += 1
+  return out
+
+# The number of the line that row `row` is in. It counts from the row of the last time, which is seldom far away.
+fn line_number(kept: Broken, row: int) -> int
+  while kept.row < row
+    kept.row += 1
+    if kept.value[kept.starts[kept.row] - 1] == 10
+      kept.line += 1
+  while kept.row > row
+    if kept.value[kept.starts[kept.row] - 1] == 10
+      kept.line -= 1
+    kept.row -= 1
+  return kept.line
+
+# How many lines the text of a text area has. It's only counted when the text is new, and `lines_of` keeps the number right.
+fn line_count(ui: Ui, id: int, what: text) -> int
+  for each in ui.broken
+    if each.id == id and each.ends >= 0 and (each.value == what or abs(length(each.value) - length(what)) < 1000)
+      return each.ends + 1
+  return ends_in(what, 0, length(what)) + 1
+
+fn code_font_of(ui: Ui) -> Shapes
+  if ui.code_font
+    return ui.code_font
+  return font_of(ui)
+
+# A text area with a language has numbers and colors, so there always is one, if only this.
+fn language_name(name: text) -> text
+  if name == ""
+    return "-"
+  return name
+
+# How wide the numbers of the lines are, with the room at both sides.
+fn numbers_wide(font: Shapes, lines: int) -> number
+  let digits = 2
+  let most = 100
+  while lines >= most
+    most *= 10
+    digits += 1
+  return number(digits) * letter_width(font, 48) + 12.0
+
+# One line with its colors.
+fn put_code(ui: Ui, font: Shapes, kept: Broken, grammar: Grammar, row: int, line: text, x: number, y: number, room: number)
+  let start = kept.starts[row]
+  let parts: [int] = []
+  if kept.states[row] >= 0
+    read_line(grammar, kept.value, start, start + length(line), kept.states[row], true, ui.word_colors, parts)
+  let smooth = font.smooth
+  if length(parts) == 0 or smooth and is_laid(smooth, line)
+    # Letters that go from right to left, or join, are only right as a whole.
+    put_tabbed(ui, font, line, x, y, room, ui.front)
+    return
+  let left = 0.0
+  let i = 0
+  let k = 0
+  while i <= length(line)
+    let end = part_end(line, i)
+    let at = i
+    while at < end
+      while k < length(parts) and parts[k + 1] - start <= at
+        k += 3
+      let to = end
+      let color = ui.front
+      if k < length(parts)
+        if parts[k] - start <= at
+          to = min(end, parts[k + 1] - start)
+          color = color_for(ui, parts[k + 2])
+        else
+          to = min(end, parts[k] - start)
+      put_text(ui, font, slice(line, at, to), x + left + width_of(font, slice(line, i, at)), y, 1.0, color)
+      at = to
+    left = after_tab(font, left + width_of(font, slice(line, i, end)))
+    i = end + 1
+
+# What the person typed, as code needs it: Enter begins the next line as far to the right as this one, and Tab moves all lines
+# that are marked. Gives back where the marked lines begin then, or -1.
+fn type_code(ui: Ui, value: text, grammar: Grammar) -> int
+  let low = letter_start(value, min(ui.cursor, ui.mark))
+  let high = letter_start(value, max(ui.cursor, ui.mark))
+  let from = paragraph_from(value, low)
+  if ui.ok and not ui.ctrl
+    let end = from
+    while end < low and (value[end] == 32 or value[end] == 9)
+      end += 1
+    ui.ok = false
+    ui.typed += "\n" + slice(value, from, end)
+    return -1
+  if ui.next == 0 or ui.ctrl or ui.alt
+    return -1
+  let back = ui.next < 0
+  let many = false
+  for i in low..high
+    if value[i] == 10
+      many = true
+  if back and not many
+    return -1
+  let step = step_of_text(value, grammar)
+  ui.next = 0
+  if not many
+    ui.typed += step
+    return -1
+  let to = high
+  if value[to - 1] == 10
+    to -= 1
+  while to < length(value) and value[to] != 10
+    to += 1
+  let lines: [text] = []
+  for line in split(slice(value, from, to), "\n")
+    if back
+      let gone = 0
+      while gone < length(line) and gone < length(step) and line[gone] == 32
+        gone += 1
+      if gone == 0 and length(line) > 0 and line[0] == 9
+        gone = 1
+      push(lines, slice(line, gone, length(line)))
+    else if line == "" or line == "\r"
+      push(lines, copy(line))
+    else
+      push(lines, step + line)
+  let new = join(lines, "\n")
+  if new == slice(value, from, to)
+    return -1
+  ui.mark = from
+  ui.cursor = to
+  ui.typed = new
+  return from
+
+# How far this text moves its lines to the right: with tabs, or as its language does, if the line that is moved least fits that.
+fn step_of_text(value: text, grammar: Grammar) -> text
+  let new = true
+  let least = 1000
+  for i in 0..min(length(value), 20000)
+    if new and value[i] == 9
+      return "\t"
+    if new and value[i] == 32
+      let count = 0
+      while i + count < length(value) and value[i + count] == 32
+        count += 1
+      # One space is seldom meant.
+      if count > 1 and i + count < length(value) and value[i + count] != 10
+        least = min(least, count)
+    new = value[i] == 10
+  if least == 1000 or least >= length(grammar.step) and grammar.step != "\t"
+    return grammar.step
+  return slice("        ", 0, min(least, 8))

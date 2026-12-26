@@ -1,0 +1,620 @@
+# Hindi, Bengali, Tamil and the other languages of India. A vowel can stand before the letter that it is spoken after, an r at
+# the start of a syllable goes over its end, and letters without a vowel between them become one. A font has the shapes, and
+# what is here puts the signs of each syllable in the order that fonts want. Microsoft's "Creating and supporting OpenType fonts
+# for Indic scripts" describes it.
+use font
+use rules
+use order
+use laid
+
+# What a sign is in its syllable.
+const in_other = 0
+const in_letter = 1
+const in_ra = 2
+const in_vowel = 3
+const in_sign = 4
+const in_nukta = 5
+const in_virama = 6
+const in_mark = 7
+const in_holder = 8
+const in_reph = 9
+const in_symbol = 10
+const in_medial = 11
+const in_joiner = 12
+const in_parter = 13
+
+# Where it goes, from the start of a syllable to its end.
+const at_reph = 1
+const at_first_vowel = 2
+const at_before = 3
+const at_base = 4
+const at_after_base = 5
+const at_before_under = 7
+const at_under = 8
+const at_after_under = 9
+const at_before_behind = 10
+const at_behind = 11
+const at_after_behind = 12
+const at_marks = 13
+const at_last = 14
+
+# Features that are only for some shapes of a syllable.
+const for_reph = 1
+const for_pref = 2
+const for_under = 4
+const for_above = 8
+const for_half = 16
+const for_behind = 32
+const for_start = 64
+
+# The languages in the order of their signs in Unicode.
+const devanagari = 0
+const bengali = 1
+const gurmukhi = 2
+const gujarati = 3
+const oriya = 4
+const tamil = 5
+const telugu = 6
+const kannada = 7
+const malayalam = 8
+const sinhala = 9
+
+# The new name of each in a font, and the old one, whose fonts want the signs in another order.
+fn india_names(script: int) -> text
+  return ["dev2 deva", "bng2 beng", "gur2 guru", "gjr2 gujr", "ory2 orya", "tml2 taml", "tel2 telu", "knd2 knda", "mlm2 mlym", "sinh"][script]
+
+fn india_shapes(font: Font, codes: [int], of: [int], script: int) -> Row
+  let names = india_names(script)
+  let old = script != sinhala and not has_name(font, slice(names, 0, 4))
+  let out = Row()
+  let all = parted(font, codes, of, script)
+  let from = 0
+  while from < length(all.shapes)
+    let to = syllable_end(all.parts, from)
+    let row = Row()
+    for i in from..to
+      add_shape(row, all.shapes[i], all.of[from])
+      row.parts[i - from] = all.parts[i]
+      row.ranks[i - from] = all.ranks[i]
+    shape_syllable(font, row, script, names, old, from == 0)
+    out.next += 1
+    for i, which in row.shapes
+      if row.made[i] == 0 and (row.parts[i] == in_joiner or row.parts[i] == in_parter)
+        # Nobody sees these.
+        continue
+      add_shape(out, which, row.of[i])
+      let last = length(out.shapes) - 1
+      if row.joined[i] > 0
+        out.joined[last] = row.joined[i] + out.next * 1000
+      out.part[last] = row.part[i]
+    from = to
+  out.next = (out.next + 1) * 1000
+  run_features(font, false, names, ["calt", "clig", "rclt"], out, 0)
+  move_shapes(font, names, out)
+  out.joins = filled(length(out.shapes), false)
+  return out
+
+fn has_name(font: Font, name: text) -> bool
+  let data = font.data
+  if font.changes == 0
+    return false
+  let list = font.changes + short_at(data, font.changes + 4)
+  for i in 0..short_at(data, list)
+    if slice(data, min(list + 2 + i * 6, length(data)), min(list + 6 + i * 6, length(data))) == name
+      return true
+  return false
+
+# The signs as shapes, with what each is. A vowel with two parts, one before and one after the letter, becomes two.
+fn parted(font: Font, codes: [int], of: [int], script: int) -> Row
+  let row = Row()
+  for i, code in codes
+    let last = length(row.shapes) - 1
+    if i > 0 and code % 128 == 60 and code < 2816
+      # A dot under a letter, which can be one with it.
+      let whole = with_dot(codes[i - 1])
+      if whole != 0 and outline_of(font, whole) != 0
+        row.shapes[last] = outline_of(font, whole)
+        continue
+    for each in parts_of_sign(code)
+      add_shape(row, outline_of(font, each), of[i])
+      let at = length(row.shapes) - 1
+      row.parts[at] = part_in(each, script)
+      row.ranks[at] = rank_in(each, row.parts[at], script)
+  return row
+
+fn with_dot(code: int) -> int
+  if code == 2344
+    return 2345
+  if code == 2352
+    return 2353
+  if code == 2355
+    return 2356
+  if code == 2479
+    return 2527
+  return 0
+
+# Three numbers for each sign of several parts: itself and its first two parts, which can have parts again.
+fn parts_of_sign(code: int) -> [int]
+  let pairs = [2392, 2325, 2364, 2393, 2326, 2364, 2394, 2327, 2364, 2395, 2332, 2364, 2396, 2337, 2364, 2397, 2338, 2364, 2398, 2347, 2364, 2399, 2351, 2364, 2507, 2503, 2494, 2508, 2503, 2519, 2611, 2610, 2620, 2614, 2616, 2620, 2649, 2582, 2620, 2650, 2583, 2620, 2651, 2588, 2620, 2654, 2603, 2620, 2888, 2887, 2902, 2891, 2887, 2878, 2892, 2887, 2903, 2908, 2849, 2876, 2909, 2850, 2876, 3018, 3014, 3006, 3019, 3015, 3006, 3020, 3014, 3031, 3144, 3142, 3158, 3264, 3263, 3285, 3271, 3270, 3285, 3272, 3270, 3286, 3274, 3270, 3266, 3275, 3274, 3285, 3402, 3398, 3390, 3403, 3399, 3390, 3404, 3398, 3415, 3546, 3545, 3530, 3548, 3545, 3535, 3549, 3548, 3530, 3550, 3545, 3551]
+  for i in 0..length(pairs) // 3
+    if pairs[i * 3] == code
+      let out = parts_of_sign(pairs[i * 3 + 1])
+      push(out, pairs[i * 3 + 2])
+      return out
+  return [code]
+
+fn part_in(code: int, script: int) -> int
+  if code == 8205
+    return in_joiner
+  if code == 8204
+    return in_parter
+  if script != tamil and code % 128 == 48 and code < 3456 or code == 2544 or code == 3515
+    return in_ra
+  let part = about(code, about_part)
+  if part == is_consonant or part == is_dead
+    return in_letter
+  if code == 2674 or code == 2675
+    return in_letter
+  if part == is_vowel
+    return in_vowel
+  if part == is_vowel_sign
+    return in_sign
+  if part == is_nukta
+    return in_nukta
+  if part == is_virama or part == is_killer
+    return in_virama
+  if part == is_sign
+    return in_mark
+  if part == is_holder
+    return in_holder
+  if part == is_reph
+    return in_reph
+  if part == is_symbol
+    return in_symbol
+  if part == is_medial
+    return in_medial
+  return in_other
+
+# Where a sign goes before the font has a say. For vowels, that depends on the language and on which side of a letter they are.
+fn rank_in(code: int, part: int, script: int) -> int
+  if part == in_letter or part == in_ra or part == in_vowel or part == in_holder
+    return at_base
+  if part == in_mark
+    return at_marks
+  if part != in_sign
+    return at_last
+  let side = about(code, about_side)
+  if side == 1
+    return at_first_vowel
+  if script == telugu
+    if side == 4 and code > 3138
+      return at_after_under
+    return at_before_under
+  if script == kannada
+    if side == 4 and code >= 3267 and code <= 3286
+      return at_after_under
+    return at_before_under
+  if side == 4
+    if script == devanagari
+      return at_after_under
+    return at_after_behind
+  if side == 3
+    if script == devanagari or script == bengali or script == oriya
+      return at_after_under
+    return at_after_behind
+  if script == gurmukhi
+    return at_after_behind
+  if script == oriya
+    return at_after_base
+  return at_after_under
+
+# Where the syllable ends that begins at `from`: letters with a virama between them, vowel signs, and marks.
+fn syllable_end(parts: [int], from: int) -> int
+  let count = length(parts)
+  let i = from
+  let first = parts[i]
+  if first == in_other
+    return i + 1
+  if first == in_symbol
+    i += 1
+    return skip_marks(parts, skip_one(parts, i, in_nukta))
+  if first == in_reph
+    i += 1
+  let letters = i < count and (is_letter(parts[i]) or parts[i] == in_vowel or parts[i] == in_holder)
+  if letters
+    i += 1
+    i = skip_one(parts, i, in_joiner)
+    i = skip_one(parts, skip_one(parts, i, in_nukta), in_nukta)
+  # Each round is a virama with another letter behind it.
+  while i < count
+    let next = i
+    if parts[next] == in_joiner or parts[next] == in_parter
+      next += 1
+    if next >= count or parts[next] != in_virama
+      break
+    next += 1
+    while next < count and (parts[next] == in_joiner or parts[next] == in_nukta)
+      next += 1
+    if next < count and (is_letter(parts[next]) or parts[next] == in_vowel and parts[next - 1] == in_virama and first == in_ra and next == from + 2)
+      i = next + 1
+      i = skip_one(parts, i, in_joiner)
+      i = skip_one(parts, skip_one(parts, i, in_nukta), in_nukta)
+      continue
+    # The last one has no letter behind it.
+    i = skip_one(parts, next, in_parter)
+    return max(skip_marks(parts, i), from + 1)
+  i = skip_one(parts, i, in_medial)
+  for round in 0..4
+    let next = i
+    while next < count and (parts[next] == in_joiner or parts[next] == in_parter)
+      next += 1
+    if next >= count or parts[next] != in_sign
+      break
+    i = skip_one(parts, skip_one(parts, next + 1, in_nukta), in_virama)
+  return max(skip_marks(parts, i), from + 1)
+
+fn is_letter(part: int) -> bool
+  return part == in_letter or part == in_ra
+
+fn skip_one(parts: [int], i: int, part: int) -> int
+  if i < length(parts) and parts[i] == part
+    return i + 1
+  return i
+
+fn skip_marks(parts: [int], from: int) -> int
+  let i = from
+  let next = from
+  if next < length(parts) and (parts[next] == in_joiner or parts[next] == in_parter)
+    next += 1
+  while next < length(parts) and parts[next] == in_mark
+    next += 1
+    i = next
+  if i > from
+    i = skip_one(parts, i, in_parter)
+  return i
+
+fn can_be_base(part: int) -> bool
+  return part == in_letter or part == in_ra or part == in_vowel or part == in_holder or part == in_medial
+
+# Whether a feature makes one shape of these.
+fn would_join(font: Font, names: text, feature: text, shapes: [int]) -> bool
+  let row = Row()
+  for which in shapes
+    add_shape(row, which, 0)
+  run_features(font, false, names, [feature], row, 0)
+  return length(row.shapes) < length(shapes)
+
+fn shape_syllable(font: Font, row: Row, script: int, names: text, old: bool, first: bool)
+  let virama = virama_of(font, script)
+  let vowel = false
+  for part in row.parts
+    vowel = vowel or can_be_base(part)
+  run_features(font, false, names, ["ccmp", "locl"], row, 0)
+  if vowel or length(row.parts) > 1
+    order_first(font, row, script, names, old)
+  run_features(font, false, names, ["nukt"], row, 0)
+  run_features(font, false, names, ["akhn"], row, 0)
+  run_features(font, false, names, ["rphf"], row, for_reph)
+  run_features(font, false, names, ["rkrf"], row, 0)
+  run_features(font, false, names, ["pref"], row, for_pref)
+  run_features(font, false, names, ["blwf"], row, for_under)
+  run_features(font, false, names, ["abvf"], row, for_above)
+  run_features(font, false, names, ["half"], row, for_half)
+  run_features(font, false, names, ["pstf"], row, for_behind)
+  run_features(font, false, names, ["vatu"], row, 0)
+  run_features(font, false, names, ["cjct"], row, 0)
+  if length(row.shapes) > 1
+    # A virama that was in a shape and came out of it again counts as one.
+    for i, which in row.shapes
+      if row.made[i] == 2 and which == virama
+        row.parts[i] = in_virama
+        row.made[i] = 0
+    order_last(row, script, first)
+  run_features(font, false, names, ["init"], row, for_start)
+  run_features(font, false, names, ["pres", "abvs", "blws", "psts", "haln"], row, 0)
+
+fn virama_of(font: Font, script: int) -> int
+  if script == sinhala
+    return outline_of(font, 3530)
+  return outline_of(font, 2304 + script * 128 + 77)
+
+# Which place letters take after the main one, which the font says: under it, or behind it.
+fn rank_letters(font: Font, row: Row, script: int, names: text)
+  let virama = virama_of(font, script)
+  for i, part in row.parts
+    if part != in_letter and part != in_ra
+      continue
+    let which = row.shapes[i]
+    if would_join(font, names, "blwf", [virama, which]) or would_join(font, names, "blwf", [which, virama]) or would_join(font, names, "vatu", [virama, which]) or would_join(font, names, "vatu", [which, virama])
+      row.ranks[i] = at_under
+    else if would_join(font, names, "pstf", [virama, which]) or would_join(font, names, "pstf", [which, virama]) or would_join(font, names, "pref", [virama, which]) or would_join(font, names, "pref", [which, virama])
+      row.ranks[i] = at_behind
+
+fn order_first(font: Font, row: Row, script: int, names: text, old: bool)
+  rank_letters(font, row, script, names)
+  let end = length(row.shapes)
+  let parts = row.parts
+  # An r with a virama at the start goes over the end of the syllable.
+  let limit = 0
+  let base = end
+  let reph = false
+  let explicit = script == telugu or script == sinhala
+  if script == malayalam
+    if parts[0] == in_reph
+      limit = 1
+      reph = true
+  else if end >= 3 and row.parts[0] == in_ra and row.parts[1] == in_virama and (row.parts[2] == in_joiner) == explicit
+    if would_join(font, names, "rphf", [row.shapes[0], row.shapes[1]]) or explicit and would_join(font, names, "rphf", slice(row.shapes, 0, 3))
+      limit = 2
+      reph = true
+  if reph
+    while limit < end and (row.parts[limit] == in_joiner or row.parts[limit] == in_parter)
+      limit += 1
+    base = 0
+  let under = false
+  let i = end
+  while i > limit
+    i -= 1
+    if can_be_base(row.parts[i])
+      base = i
+      if row.ranks[i] != at_under and (row.ranks[i] != at_behind or under)
+        break
+      if row.ranks[i] == at_under
+        under = true
+    else if i > 0 and row.parts[i] == in_joiner and row.parts[i - 1] == in_virama
+      # It wants half a letter there.
+      break
+  if reph and base == 0 and limit <= 2
+    reph = false
+  if old
+    move_old_virama(row, base)
+  for k in 0..min(base, end)
+    row.ranks[k] = min(row.ranks[k], at_before)
+  if base < end
+    row.ranks[base] = at_base
+  if reph
+    row.ranks[0] = at_reph
+  let last = 0
+  for k in 0..end
+    let part = row.parts[k]
+    if part == in_joiner or part == in_parter or part == in_nukta or part == in_medial or part == in_virama
+      # These go with what is before them, but a virama doesn't go with a vowel that moves to the front.
+      row.ranks[k] = last
+      if part == in_virama and last == at_first_vowel
+        let n = k
+        while n > 0
+          if row.ranks[n - 1] != at_first_vowel
+            row.ranks[k] = row.ranks[n - 1]
+            break
+          n -= 1
+    else if row.ranks[k] != at_marks
+      last = row.ranks[k]
+  last = base
+  for k in base + 1..end
+    if can_be_base(row.parts[k])
+      for n in last + 1..k
+        if row.ranks[n] < at_marks
+          row.ranks[n] = row.ranks[k]
+      last = k
+    else if row.parts[k] == in_sign
+      last = k
+  sort_ranks(row)
+  base = end
+  for k in 0..end
+    if row.ranks[k] == at_base
+      base = k
+      break
+  turn_vowels(row, base)
+  for k in 0..end
+    if row.ranks[k] == at_reph
+      row.asks[k] = for_reph
+    else if k < base
+      row.asks[k] = for_half
+      if not old and script != telugu and script != kannada
+        row.asks[k] += for_under
+    else if k > base
+      row.asks[k] = for_under + for_above + for_behind
+  for k in base + 1..end - 1
+    if would_join(font, names, "pref", [row.shapes[k], row.shapes[k + 1]])
+      row.asks[k] += for_pref
+      row.asks[k + 1] += for_pref
+      break
+  # What parts two letters keeps the first one whole.
+  for k in 1..end
+    if row.parts[k] == in_parter
+      let n = k
+      while n > 0
+        n -= 1
+        row.asks[n] = row.asks[n] - bit_and(row.asks[n], for_half)
+        if can_be_base(row.parts[n])
+          break
+
+# In fonts of the old kind, the virama comes after the last letter.
+fn move_old_virama(row: Row, base: int)
+  let end = length(row.shapes)
+  for i in base + 1..end
+    if row.parts[i] == in_virama
+      let to = end - 1
+      while to > i and not can_be_base(row.parts[to]) and row.parts[to] != in_virama
+        to -= 1
+      if to > i and row.parts[to] != in_virama
+        move_to(row, i, to)
+      return
+
+fn move_to(row: Row, from: int, to: int)
+  move_one(row.shapes, from, to)
+  move_one(row.of, from, to)
+  move_one(row.asks, from, to)
+  move_one(row.joined, from, to)
+  move_one(row.part, from, to)
+  move_one(row.parts, from, to)
+  move_one(row.ranks, from, to)
+  insert(row.made, to, remove(row.made, from))
+
+fn move_one(list: [int], from: int, to: int)
+  insert(list, to, remove(list, from))
+
+fn sort_ranks(row: Row)
+  for i in 1..length(row.shapes)
+    let to = i
+    while to > 0 and row.ranks[to - 1] > row.ranks[i]
+      to -= 1
+    if to < i
+      move_to(row, i, to)
+
+# Several vowels at the front come in the other order, each with what belongs to it.
+fn turn_vowels(row: Row, base: int)
+  let first = -1
+  let last = -1
+  for i in 0..base
+    if row.ranks[i] == at_first_vowel
+      if first < 0
+        first = i
+      last = i
+  if first < 0 or first == last
+    return
+  # From the last vowel on, each group goes to the front.
+  let to = first
+  let i = last
+  while i >= to
+    let from = i
+    while from > to and row.parts[from] != in_sign
+      from -= 1
+    let count = i - from + 1
+    for k in 0..count
+      move_to(row, from + k, to + k)
+    to += count
+    i = last
+
+fn is_plain_virama(row: Row, i: int) -> bool
+  return row.parts[i] == in_virama and row.made[i] == 0
+
+fn is_joiner_at(row: Row, i: int) -> bool
+  return row.made[i] == 0 and (row.parts[i] == in_joiner or row.parts[i] == in_parter)
+
+# After the font made its half letters and others under them: vowels at the front go right before the letter that they belong
+# to, and the r at the start goes to its place.
+fn order_last(row: Row, script: int, first: bool)
+  let end = length(row.shapes)
+  let base = 0
+  let pref = false
+  for ask in row.asks
+    pref = pref or bit_and(ask, for_pref) != 0
+  while base < end and row.ranks[base] < at_base
+    base += 1
+  if base < end
+    if pref
+      for i in base + 1..end
+        if bit_and(row.asks[i], for_pref) != 0
+          if row.made[i] != 1
+            # The font didn't use it, so that's the main letter.
+            base = i
+            while base < end and is_plain_virama(row, base)
+              base += 1
+            if base < end
+              row.ranks[base] = at_base
+            pref = false
+          break
+    if script == malayalam and base < end
+      let i = base + 1
+      while i < end
+        while i < end and is_joiner_at(row, i)
+          i += 1
+        if i == end or not is_plain_virama(row, i)
+          break
+        i += 1
+        while i < end and is_joiner_at(row, i)
+          i += 1
+        if i < end and can_be_base(row.parts[i]) and row.ranks[i] == at_under
+          base = i
+          row.ranks[base] = at_base
+    if base < end and base > 0 and row.ranks[base] > at_base
+      base -= 1
+  if base == end and base > 0 and row.parts[base - 1] == in_joiner
+    base -= 1
+  if base < end
+    while base > 0 and row.made[base] == 0 and (row.parts[base] == in_nukta or row.parts[base] == in_virama)
+      base -= 1
+  if end > 1 and base > 0
+    let to = base - 1
+    if base == end
+      to = max(base - 2, 0)
+    if script != malayalam and script != tamil
+      while true
+        while to > 0 and not (row.made[to] == 0 and (row.parts[to] == in_sign or row.parts[to] == in_virama))
+          to -= 1
+        if is_plain_virama(row, to) and row.ranks[to] != at_first_vowel
+          if to + 1 < end and row.parts[to + 1] == in_joiner and row.made[to + 1] == 0 and to > 0
+            to -= 1
+            continue
+        else
+          to = 0
+        break
+    if to > 0 and row.ranks[to] != at_first_vowel
+      let i = to
+      while i > 0
+        if row.ranks[i - 1] == at_first_vowel
+          if i - 1 < base and base <= to
+            base -= 1
+          move_to(row, i - 1, to)
+          to -= 1
+        i -= 1
+  if end > 1 and row.ranks[0] == at_reph and (row.parts[0] == in_reph) != (row.made[0] == 1)
+    let to = place_of_reph(row, script, base)
+    move_to(row, 0, to)
+    if base > 0 and base <= to
+      base -= 1
+  if pref
+    for i in base + 1..end
+      if bit_and(row.asks[i], for_pref) != 0
+        if row.made[i] == 1
+          let to = base
+          if script != malayalam and script != tamil
+            while to > 0 and not (row.made[to - 1] == 0 and (row.parts[to - 1] == in_sign or row.parts[to - 1] == in_virama))
+              to -= 1
+          if to > 0 and is_plain_virama(row, to - 1) and is_joiner_at(row, to)
+            to += 1
+          move_to(row, i, to)
+        break
+  if row.ranks[0] == at_first_vowel and first
+    row.asks[0] = bit_or(row.asks[0], for_start)
+
+fn place_of_reph(row: Row, script: int, base: int) -> int
+  let end = length(row.shapes)
+  let place = at_before_behind
+  if script == bengali
+    place = at_after_under
+  else if script == gurmukhi
+    place = at_before_under
+  else if script == oriya or script == malayalam or script == sinhala
+    place = at_after_base
+  else if script == tamil or script == telugu or script == kannada
+    place = at_after_behind
+  # Behind the first virama that is still seen.
+  let to = 1
+  while to < base and not is_plain_virama(row, to)
+    to += 1
+  if to < base
+    if to + 1 < base and is_joiner_at(row, to + 1)
+      to += 1
+    return to
+  if place == at_after_base
+    to = base
+    while to + 1 < end and row.ranks[to + 1] <= at_after_base
+      to += 1
+    if to < end
+      return to
+  if place == at_after_under
+    to = base
+    while to + 1 < end and row.ranks[to + 1] != at_behind and row.ranks[to + 1] != at_after_behind and row.ranks[to + 1] != at_marks
+      to += 1
+    if to < end
+      return to
+  to = end - 1
+  while to > 0 and row.ranks[to] == at_marks
+    to -= 1
+  if is_plain_virama(row, to)
+    for i in base + 1..to
+      if row.parts[i] == in_sign
+        to -= 1
+  return to

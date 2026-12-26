@@ -1,0 +1,129 @@
+# A text box that suggests what the person could mean. The list under it is the one of a dropdown, but the keys go on
+# writing, and everything around it works as before.
+use fingers
+use act
+use dates
+use edit
+use keys
+use layout
+use noice
+use small
+use who
+use widgets
+
+fn do_suggest(ui: Ui, font: Shapes, value: text, items: [text], left: number, top: number, w: number) -> text
+  let me = put_widget(ui, an_edit, "", left, top, w, box_high(font))
+  let was_open = ui.open == me
+  let picks = false
+  if was_open and ui.focus != me
+    ui.open = -1
+  else if was_open
+    picks = work_offers(ui, font, items, found_items(items, seen_text(ui, me, value), ui.offers_all))
+  else if opens_box(ui, me, false)
+    # Asked for with the keys, it has everything, as a dropdown does.
+    ui.open = me
+    ui.offers_all = true
+    ui.pick = find(items, value)
+    ui.sought_pick = true
+    ui.step = 0
+    ui.ok = false
+    empty(ui.cover)
+    use_key(ui, false)
+  let typed = ui.typed != "" and not picks
+  let out = edit_in_box(ui, font, me, value, left, top, w)
+  let seen = seen_text(ui, me, out)
+  if ui.focus == me and (typed or ui.composing != "") and seen != ui.offers_for
+    ui.open = me
+    ui.offers_all = false
+    ui.pick = -1
+    ui.first = 0
+    empty(ui.cover)
+  if ui.focus == me
+    ui.offers_for = copy(seen)
+  if ui.open != me
+    return out
+  let found = found_items(items, seen, ui.offers_all)
+  if length(found) == 0 or not ui.offers_all and (trim(seen) == "" or length(found) == 1 and items[found[0]] == out)
+    ui.open = -1
+    return out
+  let names: [text] = []
+  for i in found
+    push(names, items[i])
+  ui.offers = true
+  ui.pick = min(ui.pick, length(names) - 1)
+  open_items(ui, font, names, left, top, w)
+  if inside(ui.cover, ui.mouse_x, ui.mouse_y)
+    ui.pointer = Pointer.arrow
+  return out
+
+# The text with the letters that an input method still works on, because the person sees them there: Vietnamese words are
+# often underlined until a space.
+fn seen_text(ui: Ui, me: int, value: text) -> text
+  if ui.focus != me or ui.composing == ""
+    return value
+  let low = min(ui.cursor, ui.mark)
+  let high = max(ui.cursor, ui.mark)
+  return slice(value, 0, low) + ui.composing + slice(value, high, length(value))
+
+# The places of those that have the text in them. Those that begin with it come first.
+fn found_items(items: [text], value: text, all: bool) -> [int]
+  let first: [int] = []
+  let later: [int] = []
+  let wanted = ""
+  if not all
+    wanted = lower(without_accents(trim(value)))
+  for i in 0..length(items)
+    if wanted == ""
+      push(first, i)
+      continue
+    let at = find(lower(without_accents(items[i])), wanted)
+    if at == 0
+      push(first, i)
+    else if at > 0
+      push(later, i)
+  for i in later
+    push(first, i)
+  return first
+
+# What the person did to the open list. True when one was taken: it is what the text box gets as typed, so that Ctrl+Z takes it
+# back in one step.
+fn work_offers(ui: Ui, font: Shapes, items: [text], found: [int]) -> bool
+  let count = length(found)
+  if count == 0
+    ui.open = -1
+    return false
+  let over = length(ui.cover) == 4 and inside(ui.cover, ui.mouse_x, ui.mouse_y)
+  let row = -1
+  if over
+    row = clamp(int(floor((ui.mouse_y - ui.cover[1] - 2.0) / row_high(font))) + ui.first, 0, count - 1)
+  if ui.step != 0
+    # Up from the first one is back at what was typed.
+    ui.pick = clamp(ui.pick + ui.step, -1, count - 1)
+    ui.sought_pick = true
+    ui.step = 0
+    use_key(ui, false)
+  else if ui.key == "PageDown" or ui.key == "PageUp"
+    ui.pick = clamp(ui.pick + pick_int(ui.key == "PageDown", 7, -7), 0, count - 1)
+    ui.sought_pick = true
+    use_key(ui, false)
+  if over
+    ui.scrolls = number(count) * row_high(font) > ui.cover[3]
+    ui.first -= slid_rows(ui, row_high(font))
+  if over and ui.wheel != 0.0
+    ui.first -= int(sign(ui.wheel))
+    ui.wheel = 0.0
+  else if over and (ui.moved or ui.click)
+    ui.pick = row
+  let takes = ui.pick >= 0 and ui.pick < count and (ui.ok or ui.next != 0 or over and ui.click)
+  if takes
+    ui.cursor = length(ui.wrote)
+    ui.mark = 0
+    ui.typed = copy(items[found[ui.pick]])
+    ui.did_press = true
+    ui.ok = false
+    ui.click = false
+    use_key(ui, false)
+  if takes or ui.escape or ui.ok or ui.next != 0
+    ui.open = -1
+    ui.escape = false
+  return takes

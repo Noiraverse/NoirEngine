@@ -1,0 +1,289 @@
+# The loops over the dots of one row, for drawing with the processor. Everything else in dots.na happens once for a letter or a
+# row, and these run for each dot, so they only have what they need. `at` and `start` are places in the bytes, and a dot has 4.
+
+fn paint_plain(to: bytes, at: int, count: int, color: int)
+  for i in 0..count
+    put_int32(to, at + i * 4, color)
+
+# A narrow box, two dots at a time. `row` is how many bytes a row of the window has.
+fn paint_narrow(to: bytes, at: int, wide: int, high: int, row: int, color: int)
+  # The two dots side by side can be more than the largest int, and are meant to be.
+  let two = wrapping_mul(color, 4294967297)
+  let begin = at
+  for y in 0..high
+    let place = begin
+    let stop = begin + wide // 2 * 8
+    while place < stop
+      put_address(to, place, two)
+      place += 8
+    if wide % 2 == 1
+      put_int32(to, place, color)
+    begin += row
+
+# A color over what is there. `much` goes from 0 to 256.
+fn blend_row(to: bytes, at: int, count: int, color: int, much: int)
+  if much >= 256
+    paint_plain(to, at, count, color)
+    return
+  if much <= 0
+    return
+  let c_rb = bit_and(color, 16711935) * much
+  let c_g = bit_and(color, 65280) * much
+  let rest = 256 - much
+  for i in 0..count
+    let d = get_int32(to, at + i * 4)
+    let rb = bit_and((bit_and(d, 16711935) * rest + c_rb + 8388736) // 256, 16711935)
+    let g = bit_and((bit_and(d, 65280) * rest + c_g + 32768) // 256, 65280)
+    put_int32(to, at + i * 4, rb + g)
+
+fn copy_row(to: bytes, at: int, from: bytes, start: int, count: int)
+  for i in 0..count
+    put_int32(to, at + i * 4, get_int32(from, start + i * 4))
+
+# A picture over what is there. Its colors have their alpha in them already.
+fn mix_row(to: bytes, at: int, from: bytes, start: int, count: int)
+  for i in 0..count
+    let s = get_int32(from, start + i * 4)
+    let a = bit_and(s // 16777216, 255)
+    # So that nothing of what was there is left at 255.
+    let left = 256 - a - a // 128
+    if left == 0
+      put_int32(to, at + i * 4, s)
+    else if left < 256
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * left + 8388736) // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * left + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, bit_and(s, 16777215) + rb + g)
+
+# The same with only a part of it, from 0 to 256.
+fn mix_thin_row(to: bytes, at: int, from: bytes, start: int, count: int, much: int)
+  for i in 0..count
+    let s = get_int32(from, start + i * 4)
+    let a = bit_and(s // 16777216, 255)
+    let left = 256 - (a + a // 128) * much // 256
+    if left < 256
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * left + 8388736) // 256, 16711935) + bit_and(bit_and(s, 16711935) * much // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * left + 32768) // 256, 65280) + bit_and(bit_and(s, 65280) * much // 256, 65280)
+      put_int32(to, at + i * 4, rb + g)
+
+# A color where the picture is, which only says how much of it.
+fn color_row(to: bytes, at: int, from: bytes, start: int, count: int, color: int)
+  let c_rb = bit_and(color, 16711935)
+  let c_g = bit_and(color, 65280)
+  for i in 0..count
+    let much = bit_and(get_int32(from, start + i * 4) // 16777216, 255)
+    let a = much + much // 128
+    if a == 256
+      put_int32(to, at + i * 4, color)
+    else if a > 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + c_rb * a + 8388736) // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * (256 - a) + c_g * a + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, rb + g)
+
+fn color_thin_row(to: bytes, at: int, from: bytes, start: int, count: int, color: int, much: int)
+  let c_rb = bit_and(color, 16711935)
+  let c_g = bit_and(color, 65280)
+  for i in 0..count
+    let a = bit_and(get_int32(from, start + i * 4) // 16777216, 255) * much // 255
+    if a > 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + c_rb * a + 8388736) // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * (256 - a) + c_g * a + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, rb + g)
+
+# A row of a picture with another size. `first` is the row's first dot, and `place` and `step` count in 65536ths of a dot.
+fn pick_row(to: bytes, from: bytes, first: int, place: int, step: int, count: int, last: int)
+  for i in 0..count
+    let x = min(max((place + i * step) // 65536, 0), last)
+    put_int32(to, i * 4, get_int32(from, (first + x) * 4))
+
+# A row of a turned picture. `x` and `y` are where its first dot is on the picture, and `by_x` and `by_y` what comes for each more,
+# in 65536ths of a dot.
+fn turned_row(to: bytes, from: bytes, w: int, h: int, x: int, y: int, by_x: int, by_y: int, count: int)
+  for i in 0..count
+    let column = min(max((x + i * by_x) // 65536, 0), w - 1)
+    let row = min(max((y + i * by_y) // 65536, 0), h - 1)
+    put_int32(to, i * 4, get_int32(from, (row * w + column) * 4))
+
+# The same, but each dot is mixed from the four around its place.
+fn smooth_turned_row(to: bytes, from: bytes, w: int, h: int, x: int, y: int, by_x: int, by_y: int, count: int)
+  for i in 0..count
+    let across = x + i * by_x - 32768
+    let down = y + i * by_y - 32768
+    let left = min(max(across // 65536, 0), w - 1)
+    let right = min(max(across // 65536 + 1, 0), w - 1)
+    let top = min(max(down // 65536, 0), h - 1) * w
+    let bottom = min(max(down // 65536 + 1, 0), h - 1) * w
+    let a = get_int32(from, (top + left) * 4)
+    let b = get_int32(from, (top + right) * 4)
+    let c = get_int32(from, (bottom + left) * 4)
+    let d = get_int32(from, (bottom + right) * 4)
+    if a == b and a == c and a == d
+      put_int32(to, i * 4, a)
+    else
+      let more_right = bit_and(across // 256, 255)
+      let more_down = bit_and(down // 256, 255)
+      let of_d = more_right * more_down // 256
+      let of_b = more_right - of_d
+      let of_c = more_down - of_d
+      let of_a = 256 - of_b - of_c - of_d
+      let rb = bit_and(a, 16711935) * of_a + bit_and(b, 16711935) * of_b + bit_and(c, 16711935) * of_c + bit_and(d, 16711935) * of_d
+      let ag = bit_and(a // 256, 16711935) * of_a + bit_and(b // 256, 16711935) * of_b + bit_and(c // 256, 16711935) * of_c + bit_and(d // 256, 16711935) * of_d
+      put_int32(to, i * 4, bit_and((rb + 8388736) // 256, 16711935) + bit_and(ag + 8388736, 4278255360))
+
+# Multiplies each part of the color of a row, whose colors have their alpha in them, with this many 256ths.
+fn tint_row(to: bytes, count: int, red: int, green: int, blue: int, alpha: int)
+  for i in 0..count
+    let d = get_int32(to, i * 4)
+    let r = bit_and(d // 65536, 255) * red // 256
+    let g = bit_and(d // 256, 255) * green // 256
+    let b = bit_and(d, 255) * blue // 256
+    let a = bit_and(d // 16777216, 255) * alpha // 256
+    put_int32(to, i * 4, a * 16777216 + r * 65536 + g * 256 + b)
+
+# The same and `color_row` at once. The caller knows that no place is outside of the picture.
+fn color_picked_row(to: bytes, at: int, from: bytes, first: int, place: int, step: int, count: int, color: int)
+  let c_rb = bit_and(color, 16711935)
+  let c_g = bit_and(color, 65280)
+  for i in 0..count
+    let solid = bit_and(get_int32(from, (first + (place + i * step) // 65536) * 4) // 16777216, 255)
+    let a = solid + solid // 128
+    if a == 256
+      put_int32(to, at + i * 4, color)
+    else if a > 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + c_rb * a + 8388736) // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * (256 - a) + c_g * a + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, rb + g)
+
+# A line. `place` says how far across it the first dot is, in 65536ths of a dot, and `total` how thick the line is with both of
+# its soft edges, which are one dot each.
+fn line_row(to: bytes, at: int, count: int, place: int, step: int, total: int, color: int, much: int)
+  let c_rb = bit_and(color, 16711935)
+  let c_g = bit_and(color, 65280)
+  for i in 0..count
+    let p = place + i * step
+    let a = min(min(p, total - p), 65536) // 256 * much // 256
+    if a > 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + c_rb * a + 8388736) // 256, 16711935)
+      let g = bit_and((bit_and(d, 65280) * (256 - a) + c_g * a + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, rb + g)
+
+# The rows of a line from `row` to `row_end`, with a few dots in each. Its left side is at `side` in row 0 and moves by `by_row`, and it
+# is `long` wide in each row, all in 1048576ths of a dot. `step` and `total` are the same as above, and `w` is how wide the window is.
+fn steep_rows(to: bytes, w: int, row: int, row_end: int, left: int, right: int, side: int, by_row: int, long: int, step: int, total: int, color: int, much: int)
+  # Red and blue where they are, and green above them, so that one multiplication does all three.
+  let c_apart = bit_and(color, 16711935) + bit_and(color, 65280) * 16777216
+  let from = side + row * by_row
+  let line = row * w * 4
+  for y in row..row_end
+    let x = (from + 524287) // 1048576
+    if x < left
+      x = left
+    let end = (from + long + 524287) // 1048576
+    if end > right
+      end = right
+    # How far across the line the dot is.
+    let p = (x * 1048576 + 524288 - from) * step // 1048576
+    let at = line + x * 4
+    let stop = line + end * 4
+    while at < stop
+      let a = p
+      if total - p < a
+        a = total - p
+      if a >= 256
+        if a > 65536
+          a = 65536
+        a = a // 256
+        if much < 256
+          a = a * much // 256
+        if a >= 256
+          put_int32(to, at, color)
+        else
+          let d = get_int32(to, at)
+          let apart = bit_and(d, 16711935) + bit_and(d, 65280) * 16777216
+          let mixed = (apart * 256 + (c_apart - apart) * a + 549764202624) // 256
+          put_int32(to, at, bit_and(mixed, 16711935) + bit_and(mixed // 16777216, 65280))
+      p += step
+      at += 4
+    from += by_row
+    line += w * 4
+
+# Colors that change along the row, each in 65536ths of what a byte has.
+fn shade_row(to: bytes, at: int, count: int, red: int, by_red: int, green: int, by_green: int, blue: int, by_blue: int, alpha: int, by_alpha: int)
+  for i in 0..count
+    let much = min(max((alpha + i * by_alpha + 32768) // 65536, 0), 255)
+    let a = much + much // 128
+    if a > 0
+      let d = get_int32(to, at + i * 4)
+      let r = min(max((red + i * by_red + 32768) // 65536, 0), 255)
+      let g = min(max((green + i * by_green + 32768) // 65536, 0), 255)
+      let b = min(max((blue + i * by_blue + 32768) // 65536, 0), 255)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + (r * 65536 + b) * a + 8388736) // 256, 16711935)
+      let green_part = bit_and((bit_and(d, 65280) * (256 - a) + g * 256 * a + 32768) // 256, 65280)
+      put_int32(to, at + i * 4, rb + green_part)
+
+# Red, green, blue and alpha with a byte each, as Noice makes letters, with the alpha put into the colors and blue first.
+fn clear_row(to: bytes, at: int, from: bytes, start: int, count: int)
+  for i in 0..count
+    let s = get_int32(from, start + i * 4)
+    let a = bit_and(s // 16777216, 255)
+    let m = a + a // 128
+    let r = bit_and(s, 255) * m // 256
+    let g = bit_and(s // 256, 255) * m // 256
+    let b = bit_and(s // 65536, 255) * m // 256
+    put_int32(to, at + i * 4, a * 16777216 + r * 65536 + g * 256 + b)
+
+# A canvas on white: what shines through gets lighter. Its colors have their alpha in them.
+fn white_row(to: bytes, from: bytes, count: int)
+  for i in 0..count
+    let s = get_int32(from, i * 4)
+    let more = 255 - bit_and(s // 16777216, 255)
+    put_int32(to, i * 4, bit_and(s, 16777215) + more * 65793)
+
+# The other way around: `to` was drawn on black and `white` on white, and `to` gets its alpha from how much they differ.
+fn alpha_row(to: bytes, white: bytes, count: int)
+  for i in 0..count
+    let s = bit_and(get_int32(to, i * 4), 16777215)
+    let more = bit_and(get_int32(white, i * 4) // 256, 255) - bit_and(s // 256, 255)
+    # No part of a color may be larger than its alpha.
+    let most = max(max(bit_and(s // 65536, 255), bit_and(s // 256, 255)), bit_and(s, 255))
+    put_int32(to, i * 4, s + min(max(255 - more, most), 255) * 16777216)
+
+fn solid_row(to: bytes, count: int)
+  for i in 0..count
+    put_int32(to, i * 4, bit_and(get_int32(to, i * 4), 16777215) + 4278190080)
+
+# As `tint_row`, with a tint that changes along the row, each part in 65536ths of a 256th.
+fn tint_changing_row(to: bytes, count: int, red: int, by_red: int, green: int, by_green: int, blue: int, by_blue: int, alpha: int, by_alpha: int)
+  for i in 0..count
+    let d = get_int32(to, i * 4)
+    let much = min(max((alpha + i * by_alpha) // 65536, 0), 256)
+    let r = bit_and(d // 65536, 255) * min(max((red + i * by_red) // 65536, 0), 256) // 256 * much // 256
+    let g = bit_and(d // 256, 255) * min(max((green + i * by_green) // 65536, 0), 256) // 256 * much // 256
+    let b = bit_and(d, 255) * min(max((blue + i * by_blue) // 65536, 0), 256) // 256 * much // 256
+    put_int32(to, i * 4, bit_and(d // 16777216, 255) * much // 256 * 16777216 + r * 65536 + g * 256 + b)
+
+# From blue, green, red and alpha to red, green, blue and alpha, for the card. With `divides`, the colors lose the alpha that is in
+# them. Without see-through dots, neither is needed.
+fn card_row(dots: bytes, count: int, divides: bool)
+  for i in 0..count
+    let s = get_int32(dots, i * 4)
+    let a = bit_and(s // 16777216, 255)
+    let r = bit_and(s // 65536, 255)
+    let g = bit_and(s // 256, 255)
+    let b = bit_and(s, 255)
+    if divides and a > 0 and a < 255
+      r = min((r * 255 + a // 2) // a, 255)
+      g = min((g * 255 + a // 2) // a, 255)
+      b = min((b * 255 + a // 2) // a, 255)
+    put_int32(dots, i * 4, a * 16777216 + b * 65536 + g * 256 + r)
+
+fn is_solid(dots: bytes) -> bool
+  for i in 0..length(dots) // 4
+    if get_byte(dots, i * 4 + 3) != 255
+      return false
+  return true

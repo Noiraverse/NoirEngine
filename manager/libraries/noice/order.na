@@ -1,0 +1,354 @@
+# In which order the letters of a line are shown. Hebrew and Arabic go from right to left, and the numbers and Latin words in them
+# from left to right. This is the way of Unicode's "Bidirectional Algorithm", with the signs that keep a part to itself, but without
+# the older ones for nesting, which Unicode doesn't recommend any more.
+
+# What a sign is for the order. `of_left` and the next two are letters, `of_number` and `of_arabic_number` are digits, and the
+# rest goes with what is around it.
+const of_left = 0
+const of_right = 1
+const of_arabic = 2
+const of_number = 3
+const of_plus = 4
+const of_percent = 5
+const of_arabic_number = 6
+const of_comma = 7
+const of_mark = 8
+const of_nothing = 9
+const of_line = 10
+const of_tab = 11
+const of_space = 12
+const of_other = 13
+
+# Which number of a sign `about` gives back.
+const about_order = 3
+const about_joining = 4
+const about_part = 5
+const about_side = 6
+const about_rank = 7
+
+# What `about_joining` says about a letter of Arabic: whether it joins those on both sides, only the one before it, or none.
+const joins_both = 1
+const joins_before = 2
+const joins_past = 3
+const joins_always = 4
+const joins_after = 5
+
+# What `about_part` says about a sign of the languages of India.
+const is_consonant = 1
+const is_vowel = 2
+const is_vowel_sign = 3
+const is_nukta = 4
+const is_virama = 5
+const is_sign = 6
+const is_holder = 7
+const is_reph = 8
+const is_dead = 9
+const is_symbol = 10
+const is_medial = 11
+const is_killer = 12
+
+# What signs.txt says about a sign. It has 8 letters for each group of signs in a row that are the same: the first one of them
+# with 3 digits, and then a digit for each thing.
+fn about(code: int, which: int) -> int
+  let table = embed("signs.txt")
+  let low = 0
+  let high = length(table) // 8 - 1
+  while low < high
+    let middle = (low + high + 1) // 2
+    if sign_digits(table, middle * 8) <= code
+      low = middle
+    else
+      high = middle - 1
+  return table[low * 8 + which] - 48
+
+fn sign_digits(table: text, at: int) -> int
+  return (table[at] - 48) * 4096 + (table[at + 1] - 48) * 64 + table[at + 2] - 48
+
+# The sign that looks like this one in a mirror, from mirrors.txt, such as ) for (, and 1 when it opens something, or 2 when it closes it.
+fn mirrored(code: int) -> [int]
+  let table = embed("mirrors.txt")
+  let low = 0
+  let high = length(table) // 7 - 1
+  while low <= high
+    let middle = (low + high) // 2
+    let there = sign_digits(table, middle * 7)
+    if there == code
+      return [sign_digits(table, middle * 7 + 3), table[middle * 7 + 6] - 48]
+    if there < code
+      low = middle + 1
+    else
+      high = middle - 1
+  return [code, 0]
+
+# Whether a text has something that isn't simply one letter after the other. Their first bytes are 214 to 223 for Hebrew and
+# Arabic, and 224 with 164 to 187 behind it for the languages of India, Thai and Lao. Others from right to left begin with 239 or 240.
+fn needs_order(what: text) -> bool
+  for i in 0..length(what)
+    let c = what[i]
+    if c >= 214 and i + 1 < length(what)
+      if c < 224
+        return true
+      let next = what[i + 1]
+      if c == 224 and next >= 164 and next < 188 or c == 239 and next >= 172 and next < 188 or c == 240 and next == 144
+        return true
+  return false
+
+# The signs that keep a part of a text to itself, such as a phone number in Arabic. The first three begin it: from left to right,
+# from right to left, or as its first letter says. The last one ends it.
+const begins_left = 8294
+const begins_right = 8295
+const begins_any = 8296
+const ends_part = 8297
+
+# More parts in each other than this are only signs.
+const most_parts = 60
+
+# How deep each sign is: even from left to right, and odd from right to left. `way` is 1 when the
+# text goes from right to left, 0 when it doesn't, and -1 when its first letter says that.
+fn depths_of(codes: [int], way: int) -> [int]
+  let kinds: [int] = []
+  for code in codes
+    push(kinds, about(code, about_order))
+  let base = way
+  if base < 0
+    base = first_way(codes, kinds, 0, length(codes))
+  let out = filled(length(codes), base)
+  let first = copy(kinds)
+  settle_part(codes, kinds, out, 0, length(codes), base, 0)
+  # Spaces at the end stay at the end, and tabs where they are.
+  let ends = true
+  let i = length(codes) - 1
+  while i >= 0
+    if first[i] == of_tab or first[i] == of_line
+      ends = true
+    else if first[i] != of_space and first[i] != of_nothing and not keeps_part(codes[i])
+      ends = false
+    if ends
+      out[i] = base
+    i -= 1
+  return out
+
+fn keeps_part(code: int) -> bool
+  return code >= begins_left and code <= ends_part
+
+# Which way the first letter goes that isn't in a part of its own.
+fn first_way(codes: [int], kinds: [int], from: int, end: int) -> int
+  let i = from
+  while i < end
+    if keeps_part(codes[i]) and codes[i] != ends_part
+      i = part_ends(codes, i, end)
+    else if kinds[i] <= of_arabic
+      return min(kinds[i], 1)
+    i += 1
+  return 0
+
+# Where the part ends that begins at `from`.
+fn part_ends(codes: [int], from: int, end: int) -> int
+  let open = 0
+  for i in from..end
+    if codes[i] == ends_part
+      open -= 1
+      if open == 0
+        return i
+    else if keeps_part(codes[i])
+      open += 1
+  return end
+
+# The signs from `from` to `end`, which are `depth` deep. What is between two signs that keep it to itself is one sign here that
+# has no way of its own, and comes on its own then.
+fn settle_part(codes: [int], kinds: [int], out: [int], from: int, end: int, depth: int, parts: int)
+  # Where the signs are that count here.
+  let seen: [int] = []
+  let inner: [int] = []
+  let i = from
+  while i < end
+    if keeps_part(codes[i])
+      kinds[i] = of_other
+      push(seen, i)
+      if codes[i] != ends_part and parts < most_parts
+        let to = part_ends(codes, i, end)
+        push(inner, i)
+        push(inner, to)
+        i = to
+        continue
+    else if kinds[i] != of_nothing
+      push(seen, i)
+    i += 1
+  let base = depth % 2
+  settle_weak(kinds, seen, base)
+  settle_pairs(codes, kinds, seen, base)
+  settle_rest(kinds, seen, base)
+  let before = depth
+  let next = 0
+  i = from
+  while i < end
+    if kinds[i] != of_nothing
+      before = depth
+      if kinds[i] == of_right
+        before += 1 - base
+      else if kinds[i] != of_left
+        before += 2 - base
+      else if base == 1
+        before += 1
+    out[i] = before
+    if next < length(inner) and inner[next] == i
+      let way = codes[i] - begins_left
+      if codes[i] == begins_any
+        way = first_way(codes, kinds, i + 1, inner[next + 1])
+      let deep = before + 1
+      if deep % 2 != way
+        deep += 1
+      settle_part(codes, kinds, out, i + 1, inner[next + 1], deep, parts + 1)
+      i = inner[next + 1]
+      next += 2
+      continue
+    i += 1
+
+# Marks, digits, and what belongs to digits.
+fn settle_weak(kinds: [int], seen: [int], base: int)
+  let before = base
+  let letter = base
+  for i in seen
+    if kinds[i] == of_mark
+      kinds[i] = before
+    before = kinds[i]
+  for i in seen
+    if kinds[i] <= of_arabic
+      letter = kinds[i]
+    else if kinds[i] == of_number and letter == of_arabic
+      kinds[i] = of_arabic_number
+  for i in seen
+    if kinds[i] == of_arabic
+      kinds[i] = of_right
+  for n in 1..length(seen) - 1
+    let kind = kinds[seen[n]]
+    let one = kinds[seen[n - 1]]
+    if one == kinds[seen[n + 1]] and (one == of_number and (kind == of_plus or kind == of_comma) or one == of_arabic_number and kind == of_comma)
+      kinds[seen[n]] = one
+  let n = 0
+  while n < length(seen)
+    let end = n + 1
+    if kinds[seen[n]] == of_percent
+      while end < length(seen) and kinds[seen[end]] == of_percent
+        end += 1
+      let becomes = of_other
+      if n > 0 and kinds[seen[n - 1]] == of_number or end < length(seen) and kinds[seen[end]] == of_number
+        becomes = of_number
+      for k in n..end
+        kinds[seen[k]] = becomes
+    n = end
+  letter = base
+  for i in seen
+    if kinds[i] == of_plus or kinds[i] == of_comma
+      kinds[i] = of_other
+    else if kinds[i] <= of_right
+      letter = kinds[i]
+    else if kinds[i] == of_number and letter == of_left
+      kinds[i] = of_left
+
+# Which way a sign goes when it is next to one that has no way of its own, or -1. Digits count as from right to left.
+fn way_of(kind: int) -> int
+  if kind == of_number or kind == of_arabic_number
+    return of_right
+  if kind <= of_right
+    return kind
+  return -1
+
+# Brackets go the way of what is in them.
+fn settle_pairs(codes: [int], kinds: [int], seen: [int], base: int)
+  let open: [int] = []
+  let wanted: [int] = []
+  # Where each pair begins and ends, sorted by where it begins.
+  let pairs: [int] = []
+  for n, i in seen
+    if kinds[i] != of_other or codes[i] == 60 or codes[i] == 62
+      continue
+    let other = mirrored(codes[i])
+    if other[1] == 1
+      if length(open) == 63
+        break
+      push(open, n)
+      push(wanted, other[0])
+    else if other[1] == 2
+      let k = length(open) - 1
+      while k >= 0
+        if wanted[k] == codes[i]
+          push(pairs, open[k] * 1000000 + n)
+          while length(open) > k
+            pop(open)
+            pop(wanted)
+          break
+        k -= 1
+  sort(pairs)
+  for pair in pairs
+    let from = pair // 1000000
+    let to = pair % 1000000
+    let same = false
+    let other = false
+    for n in from + 1..to
+      let way = way_of(kinds[seen[n]])
+      if way == base
+        same = true
+      else if way >= 0
+        other = true
+    let becomes = -1
+    if same
+      becomes = base
+    else if other
+      # What is before it decides.
+      let before = base
+      let n = from - 1
+      while n >= 0
+        let way = way_of(kinds[seen[n]])
+        if way >= 0
+          before = way
+          break
+        n -= 1
+      becomes = before
+    if becomes >= 0
+      kinds[seen[from]] = becomes
+      kinds[seen[to]] = becomes
+
+# Everything else goes the way of what is on both sides of it, or that of the whole text.
+fn settle_rest(kinds: [int], seen: [int], base: int)
+  let n = 0
+  let before = base
+  while n < length(seen)
+    let way = way_of(kinds[seen[n]])
+    if way >= 0
+      before = way
+      n += 1
+      continue
+    let end = n
+    while end < length(seen) and way_of(kinds[seen[end]]) < 0
+      end += 1
+    let after = base
+    if end < length(seen)
+      after = way_of(kinds[seen[end]])
+    let becomes = base
+    if before == after
+      becomes = before
+    for k in n..end
+      kinds[seen[k]] = becomes
+    n = end
+
+# The places of the signs from left to right, as they are shown.
+fn shown_order(depths: [int]) -> [int]
+  let out: [int] = []
+  let most = 0
+  for i, depth in depths
+    push(out, i)
+    most = max(most, depth)
+  while most > 0
+    let i = 0
+    while i < length(out)
+      let end = i
+      while end < length(out) and depths[out[end]] >= most
+        end += 1
+      for k in 0..(end - i) // 2
+        let one = out[i + k]
+        out[i + k] = out[end - 1 - k]
+        out[end - 1 - k] = one
+      i = max(end, i + 1)
+    most -= 1
+  return out

@@ -1,0 +1,502 @@
+# What the dialogs for files do behind the scenes.
+use noice
+use system
+use gpu
+use window
+use lists
+use files
+use layout
+use write
+use paths
+
+library "kernel32.dll"
+  fn from_wide(page: int32, flags: int32, from: int, size: int32, to: bytes, room: int32, other: int, used: int) -> int32 = "WideCharToMultiByte"
+  fn find_first(path: bytes, level: int32, found: int, search: int32, filter: int, flags: int32) -> int = "FindFirstFileExW"
+  fn find_next(which: int, found: int) -> bool = "FindNextFileW"
+  fn find_close(which: int) -> bool = "FindClose"
+
+# What the dialog is for.
+const to_open = 0
+const to_save = 1
+const to_choose = 2
+
+# With / everywhere and none at the end, except for the top of a disk.
+fn tidy(path: text) -> text
+  let out = trim(path)
+  if platform() == "windows"
+    out = replace(out, "\\", "/")
+  while length(out) > 1 and ends_with(out, "/") and not is_top(out)
+    out = slice(out, 0, length(out) - 1)
+  if length(out) == 2 and ends_with(out, ":") and platform() == "windows"
+    out += "/"
+  return out
+
+fn is_top(path: text) -> bool
+  return path == "/" or length(path) == 3 and ends_with(path, ":/")
+
+fn in_folder(folder: text, name: text) -> text
+  if ends_with(folder, "/")
+    return folder + name
+  return folder + "/" + name
+
+# The folder around it. The top of a disk stays.
+fn folder_around(path: text) -> text
+  if is_top(path)
+    return path
+  let end = last_slash(path)
+  if end < 0
+    return path
+  # "/a" and "C:/a" keep the slash of the top.
+  if is_top(slice(path, 0, end + 1))
+    return slice(path, 0, end + 1)
+  return slice(path, 0, end)
+
+fn last_slash(path: text) -> int
+  let i = length(path) - 1
+  while i >= 0
+    if path[i] == 47
+      return i
+    i -= 1
+  return -1
+
+fn home() -> text
+  let out = tidy(own_folder(0))
+  if out == ""
+    out = tidy(environment("HOME"))
+  if out == "" or not is_folder(out)
+    return "/"
+  return out
+
+# Where "Go to" leads: the person's own folders, and all disks on Windows.
+fn known_places(names: [text], paths: [text])
+  for i, name in ["Home", "Desktop", "Documents", "Downloads"]
+    let path = tidy(own_folder([0, 1, 2, 3][i]))
+    if path != "" and is_folder(path)
+      push(names, name)
+      push(paths, path)
+  if platform() == "windows"
+    for i in 0..26
+      let disk = slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", i, i + 1) + ":/"
+      if exists(disk)
+        push(names, disk)
+        push(paths, disk)
+  else
+    push(names, "/")
+    push(paths, "/")
+
+# What `read_folder` gives. Windows says everything about all files at once, which is much faster than asking for each one.
+fn entries_in(folder: text) -> [FolderEntry] or mistake
+  if platform() == "windows"
+    let out: [FolderEntry] = []
+    if windows_entries(folder, out)
+      return in_order(out)
+  # Not on Windows, or a folder that it couldn't read, for which this says why.
+  let out: [FolderEntry] = []
+  let info = bytes(40)
+  let about = bytes(256)
+  for name in try list_folder(folder)
+    let entry = FolderEntry(name=name, hidden=starts_with(name, "."))
+    if platform() == "linux"
+      entry.link = kind_at(from_here, in_folder(folder, name), about) == 10
+    if add_info(entry, in_folder(folder, name), info) or leads_nowhere(entry, in_folder(folder, name), info)
+      push(out, entry)
+  return in_order(out)
+
+# A link with nothing at its other end, and not one to something that is no file and no folder.
+fn leads_nowhere(entry: FolderEntry, path: text, info: bytes) -> bool
+  return entry.link and not path_info(path, info)
+
+# False when there is nothing at the end of a link, or something that is no file and no folder.
+fn add_info(entry: FolderEntry, path: text, info: bytes) -> bool
+  if not path_info(path, info)
+    return false
+  let kind = get_int32(info, 0)
+  entry.folder = kind == 2
+  if kind == 1
+    entry.size = address_in(info, 8)
+  entry.time = address_in(info, 24) // 1000000
+  return kind == 1 or kind == 2
+
+fn windows_entries(folder: text, out: [FolderEntry]) -> bool
+  # What Windows says about one: its kind at 0, when it changed at 20, its size at 28 and 32, the kind of link at 36, and its
+  # name at 44.
+  let place = new_room(592)
+  must(place != 0)
+  let found = bytes(44)
+  let name = bytes(1024)
+  let info = bytes(40)
+  # Without the short names, and many at once.
+  let which = find_first(wide_path(in_folder(folder, "*")), 1, place, 0, 0, 2)
+  if which == -1
+    end_room(place)
+    return false
+  let more = true
+  while more
+    copy_out(found, place, 44)
+    # The zero at the end isn't a part of the name.
+    let count = from_wide(65001, 0, place + 44, -1, name, 1024, 0, 0) - 1
+    let entry = FolderEntry(name=text_in_bytes(name, count))
+    if entry.name != "." and entry.name != ".."
+      let about = get_int32(found, 0)
+      entry.hidden = starts_with(entry.name, ".") or bit_and(about, 2) != 0
+      # All kinds of links have this bit, and not what a cloud only keeps somewhere else.
+      entry.link = bit_and(about, 1024) != 0 and bit_and(get_int32(found, 36), 536870912) != 0
+      if bit_and(about, 1024) != 0 and get_int32(found, 36) == -1610612724
+        # A link has nothing about what it leads to.
+        if add_info(entry, in_folder(folder, entry.name), info) or leads_nowhere(entry, in_folder(folder, entry.name), info)
+          push(out, entry)
+      else
+        entry.folder = bit_and(about, 16) != 0
+        if not entry.folder
+          entry.size = half_at(found, 28) * 4294967296 + half_at(found, 32)
+        # Windows counts in 10,000ths of a millisecond from the year 1601 on.
+        entry.time = (half_at(found, 24) * 4294967296 + half_at(found, 20)) // 10000 - 11644473600000
+        push(out, entry)
+    more = find_next(which, place)
+  # 18 is that there are no more.
+  let whole = last_error() == 18
+  find_close(which)
+  end_room(place)
+  return whole
+
+# Four bytes as a number that is never below 0.
+fn half_at(what: bytes, at: int) -> int
+  return bit_and(get_int32(what, at), 4294967295)
+
+fn in_order(all: [FolderEntry]) -> [FolderEntry]
+  let names: [text] = []
+  let places: {text: int} = {}
+  for i, each in all
+    # The name itself comes last, for "A.txt" and "a.txt" in the same folder.
+    let key = sort_key(each.name) + "\n" + each.name
+    push(names, key)
+    places[key] = i
+  sort(names)
+  let out: [FolderEntry] = []
+  for name in names
+    push(out, copy(all[places[name]]))
+  return out
+
+# Whether a name has an end such as .txt: up to 4 letters and digits, and not only digits, as in "Version 1.2".
+fn has_any_end(name: text) -> bool
+  let at = length(name) - 1
+  let letters = false
+  while at > 0 and name[at] != 46
+    # A letter, large or small.
+    let c = bit_or(name[at], 32)
+    if c >= 97 and c <= 122
+      letters = true
+    else if not is_digit(name, at)
+      return false
+    at -= 1
+  return at > 0 and letters and length(name) - at <= 5
+
+fn has_end(name: text, ends: [text]) -> bool
+  if length(ends) == 0
+    return true
+  for end in ends
+    if ends_with(lower(name), lower(end))
+      return true
+  return false
+
+# Reads a folder into the rows of the table, the folders in it first. `from` is marked, so that going up shows where the
+# person was.
+fn list_it(files: Files, ends: [text], goal: int, folder: text, from: text)
+  files.said = ""
+  let found = entries_in(folder) else problem
+    files.said = f"This folder can't be read: {problem.message}"
+    return
+  files.folder = folder
+  files.path = folder
+  files.rows = []
+  let others: [[text]] = []
+  let date = bytes(40)
+  for each in found
+    if each.hidden or each.link and not exists(in_folder(folder, each.name))
+      continue
+    if each.folder
+      push(files.rows, [each.name + "/", "", date_of(each.time * 1000000, date)])
+    else if goal != to_choose and has_end(each.name, ends)
+      push(others, [each.name, size_text(each.size), date_of(each.time * 1000000, date)])
+  let count = length(files.rows)
+  for row in others
+    push(files.rows, copy(row))
+  if files.table
+    let grid = files.table
+    grid.top = count
+    grid.chosen = -1
+    grid.marked = []
+    grid.offset = 0.0
+    for i in 0..count
+      if from != "" and files.rows[i][0] == from + "/"
+        grid.chosen = i
+        grid.marked = [i]
+        grid.finds = true
+  if length(files.rows) == 0
+    files.said = "Nothing to choose is in this folder"
+
+fn two(n: int) -> text
+  if n < 10
+    return f"0{n}"
+  return f"{n}"
+
+fn date_of(when: int, date: bytes) -> text
+  if not date_parts(when, date)
+    return ""
+  return f"{get_int32(date, 0)}-{two(get_int32(date, 4))}-{two(get_int32(date, 8))} {two(get_int32(date, 12))}:{two(get_int32(date, 16))}"
+
+# A size for a person. Tables sort these by how large they are.
+fn size_text(size: int) -> text
+  if size < 1024
+    return f"{size} B"
+  let units = ["KB", "MB", "GB", "TB"]
+  let at = 0
+  let unit = 1024
+  while at < 3 and size >= unit * 1024
+    unit *= 1024
+    at += 1
+  # Tenths, and none for large ones.
+  let tenths = size * 10 // unit
+  if tenths >= 100
+    return f"{tenths // 10} {units[at]}"
+  return f"{tenths // 10}.{tenths % 10} {units[at]}"
+
+# Why a name can't be one, or "".
+fn wrong_name(name: text) -> text
+  if name == ""
+    return "It needs a name"
+  if name == "." or name == ".." or contains(name, "/")
+    return "This can't be a name"
+  if platform() == "windows"
+    for sign in ["\\", ":", "*", "?", "\"", "<", ">", "|"]
+      if contains(name, sign)
+        return f"A name can't have {sign} in it"
+    if ends_with(name, ".")
+      return "A name can't end with a point"
+  return ""
+
+# The marked rows that are files, with their whole paths.
+fn marked_files(files: Files) -> [text]
+  let out: [text] = []
+  if files.table
+    let grid = files.table
+    for i in grid.marked
+      if i >= grid.top
+        push(out, in_folder(files.folder, files.rows[i][0]))
+  return out
+
+# The folder that is marked, or "".
+fn marked_folder(files: Files) -> text
+  if files.table
+    let grid = files.table
+    let i = grid.chosen
+    if i >= 0 and i < grid.top
+      let name = files.rows[i][0]
+      return in_folder(files.folder, slice(name, 0, length(name) - 1))
+  return ""
+
+fn finish_files(files: Files, chosen: [text]) -> int
+  files.files = copy(chosen)
+  files.file = chosen[0]
+  files.shown = false
+  return 0
+
+# The button at the bottom, Enter, or a double click on a file. Gives back 0 when something was chosen.
+fn choose_files(files: Files, ends: [text], goal: int) -> int
+  let folder = marked_folder(files)
+  if goal == to_choose
+    if folder == ""
+      folder = files.folder
+    return finish_files(files, [folder])
+  if goal == to_open
+    let chosen = marked_files(files)
+    if length(chosen) > 0
+      return finish_files(files, chosen)
+    if folder != ""
+      list_it(files, ends, goal, folder, "")
+    else
+      files.said = "Choose a file first"
+    return -1
+  let name = trim(files.name)
+  let wrong = wrong_name(name)
+  if wrong != ""
+    files.said = wrong
+    return -1
+  if not has_end(name, ends) and not has_any_end(name)
+    name += ends[0]
+  files.name = name
+  let path = in_folder(files.folder, name)
+  if is_folder(path)
+    files.said = "A folder has this name"
+    return -1
+  if exists(path)
+    files.replaces = true
+    files.asked = true
+    return -1
+  return finish_files(files, [path])
+
+fn make_folder(files: Files, ends: [text], goal: int)
+  let name = trim(files.new_name)
+  let wrong = wrong_name(name)
+  if wrong != ""
+    files.said = wrong
+    return
+  let path = in_folder(files.folder, name)
+  if exists(path)
+    files.said = "This name is taken"
+    return
+  if not make_path(path)
+    files.said = "The folder can't be made here"
+    return
+  files.makes = false
+  files.fresh = true
+  list_it(files, ends, goal, files.folder, name)
+
+fn file_dialog(ui: Ui, files: Files, title: text, ends: [text], goal: int) -> int
+  if not files.shown
+    ui.answered = true
+    files.shown = true
+    files.fresh = true
+    files.replaces = false
+    files.makes = false
+    # The name gets what the size and the date leave.
+    let room = 560.0
+    if ui.w > 0
+      room = min(room, number(ui.w))
+    files.table = Table(sort=0, several=goal == to_open and files.several, widths=[max(room - 258.0, 60.0), 76.0, 138.0])
+    let folder = tidy(files.folder)
+    if folder == "" or not is_folder(folder)
+      folder = home()
+    list_it(files, ends, goal, folder, "")
+  if ui.answered
+    # Another dialog was in front of it.
+    files.fresh = true
+  if files.replaces
+    let first = ui.count
+    let answer = ask(ui, "Replace the file?", files.name + " is there already. What is in it now would be lost.", ["Replace", "Cancel"])
+    if files.asked
+      # Enter once too often must not lose a file, so the keys begin on Cancel.
+      files.asked = false
+      focus_on(ui, first + 1)
+    if answer >= 0
+      files.replaces = false
+      files.fresh = true
+    if answer == 0
+      return finish_files(files, [in_folder(files.folder, files.name)])
+    return -1
+  let named = goal == to_save or files.makes
+  let font = font_of(ui)
+  let high = box_high(font)
+  let parts = [high, 0.0, line_high(font), high]
+  if named
+    parts = [high, 0.0, high, line_high(font), high]
+  let out = -1
+  start_layout(ui, start_dialog(ui, font_of(ui), title, 560.0, 400.0), parts)
+  start_row(ui, [0.0, 50.0, 60.0])
+  let me = ui.count
+  files.path = edit(ui, files.path, "Folder")
+  if ui.ok and ui.focus == me
+    ui.ok = false
+    go_to(files, ends, goal, tidy(files.path))
+  if button(ui, "Up")
+    go_up(files, ends, goal)
+  if files.fresh and not named
+    # The keys go to the table right away.
+    focus_next(ui)
+  let names: [text] = []
+  let paths: [text] = []
+  # Only when it is open or opens now, because it looks at the disks.
+  if ui.open == ui.count or ui.over == ui.count or ui.focus == ui.count
+    known_places(names, paths)
+  let place = menu(ui, "Go to", names)
+  if place >= 0
+    go_to(files, ends, goal, paths[place])
+  end_row(ui)
+  if files.fresh and not named
+    focus_next(ui)
+  let grid_me = ui.count
+  if files.table
+    let grid = files.table
+    let before = grid.chosen
+    let opened = table(ui, grid, ["Name", "Size", "Changed"], files.rows)
+    let now = grid.chosen
+    if goal == to_save and now != before and now >= grid.top
+      files.name = files.rows[now][0]
+    if opened
+      ui.ok = false
+      if now < grid.top
+        list_it(files, ends, goal, marked_folder(files), "")
+      else
+        if goal == to_save
+          # It can be the one that was marked already, with another name typed since.
+          files.name = files.rows[now][0]
+        out = choose_files(files, ends, goal)
+    else if ui.focus == grid_me and ui.key == "Backspace"
+      go_up(files, ends, goal)
+  if named
+    if files.fresh
+      focus_next(ui)
+    let box_me = ui.count
+    if files.makes
+      start_row(ui, [0.0, 80.0, 80.0])
+      if files.fresh
+        focus_next(ui)
+      files.new_name = edit(ui, files.new_name, "Name of the folder")
+      let enter = ui.ok and ui.focus == box_me
+      if enter
+        ui.ok = false
+      if button(ui, "Make it") or enter
+        make_folder(files, ends, goal)
+      if button(ui, "Back") or ui.escape
+        ui.escape = false
+        files.makes = false
+      end_row(ui)
+    else
+      files.name = edit(ui, files.name, "Name of the file")
+      if ui.ok and ui.focus == box_me
+        ui.ok = false
+        out = choose_files(files, ends, goal)
+  files.fresh = false
+  let said = files.said
+  if said == "" and goal == to_choose
+    said = marked_folder(files)
+    if said == ""
+      said = files.folder
+  words_line(ui, said)
+  start_row(ui, [110.0, 0.0, 80.0, 80.0])
+  if goal == to_open
+    skip(ui)
+  else if button(ui, "New folder") and not files.makes
+    files.makes = true
+    files.fresh = true
+    files.new_name = ""
+  skip(ui)
+  if main_button(ui, ["Open", "Save", "Choose"][goal]) and out < 0
+    out = choose_files(files, ends, goal)
+  if button(ui, "Cancel") or ui.escape
+    ui.escape = false
+    files.shown = false
+    out = 1
+  end_row(ui)
+  end_layout(ui)
+  if out >= 0
+    ui.answered = true
+  return out
+
+# One line, which is cut when it is too long.
+fn words_line(ui: Ui, what: text)
+  let at = next_place(ui, 0.0, line_high(font_of(ui)))
+  put_text(ui, font_of(ui), start_of(font_of(ui), what, at[2]), at[0], at[1] + 1.0, 1.0, ui.quiet)
+
+fn go_to(files: Files, ends: [text], goal: int, path: text)
+  if is_folder(path)
+    list_it(files, ends, goal, path, "")
+  else if goal == to_open and exists(path)
+    files.said = "This is a file. Go to its folder and choose it there"
+  else
+    files.said = "There is no folder with this name"
+
+fn go_up(files: Files, ends: [text], goal: int)
+  let to = folder_around(files.folder)
+  if to != files.folder
+    list_it(files, ends, goal, to, slice(files.folder, last_slash(files.folder) + 1, length(files.folder)))

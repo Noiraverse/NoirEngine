@@ -1,0 +1,112 @@
+# Gamepads: those of the Xbox and all others that Windows knows as one, through XInput.
+#
+# XInput has no messages, so the program has to ask. It asks often while a gamepad is there and the window has the keys. Otherwise it
+# looks every few seconds for a new one, which takes next to nothing. `xinput1_4.dll` is loaded after the first picture, because most programs
+# never need it.
+use direct
+use noice
+use vulkan
+use window
+
+# `ask` is the address of the function that tells the state, and `next_look` when to look for new ones, in milliseconds.
+record Pads ask=0 loaded=false first=0 next_look=0 state:bytes all:[Pad]
+
+record Pad there=false buttons=0 axes:[int]
+
+# How long the program may wait while a gamepad is there, in milliseconds.
+const pad_pace = 8
+const pad_search = 3000
+
+# The bits of XInput for the buttons, in the order of `pad_names`.
+fn pad_bits() -> [int]
+  return [4096, 8192, 16384, 32768, 32, 1024, 16, 64, 128, 256, 512, 1, 2, 4, 8]
+
+fn look_at_pads(d: Direct)
+  let pads = d.pads
+  if not pads or d.stays_hidden
+    return
+  let now = clock() // 1000
+  if pads.first == 0
+    pads.first = now
+  if not d.shown or now - pads.first < 500
+    return
+  if not pads.loaded
+    load_pads(pads)
+  if pads.ask == 0
+    return
+  let searches = now >= pads.next_look
+  if searches
+    pads.next_look = now + pad_search
+  for i, pad in pads.all
+    if not pad.there and not searches
+      continue
+    let there = call_place(pads.ask, [i, vk_address(pads.state, pads.state, 0)]) == 0
+    if not there
+      if pad.there
+        pad.there = false
+        pad.buttons = 0
+        pad.axes = filled(6, 0)
+        note(d, pad_lost)
+      continue
+    pad.there = true
+    let buttons = 0
+    let axes = filled(6, 0)
+    if d.focused
+      buttons = get_byte(pads.state, 4) + get_byte(pads.state, 5) * 256
+      axes = pad_axes(pads.state)
+    # A window without the keys gets nothing, so all is let go of.
+    for k, bit in pad_bits()
+      let down = bit_and(buttons, bit) != 0
+      if down != (bit_and(pad.buttons, bit) != 0)
+        let e = add_event(d, pick_int(down, pad_down, pad_up))
+        put_byte(e, 20, k)
+        later(d, e, "")
+    for k, value in axes
+      if value != pad.axes[k]
+        let e = add_event(d, stick_moved)
+        put_byte(e, 20, k)
+        put_byte(e, 24, bit_and(value, 255))
+        put_byte(e, 25, bit_and(shift_right(value, 8), 255))
+        later(d, e, "")
+    pad.buttons = buttons
+    pad.axes = axes
+
+fn load_pads(pads: Pads)
+  pads.loaded = true
+  let library = vk_load_library("xinput1_4.dll")
+  if library == 0
+    return
+  # The function with the number 100 also tells the button in the middle. It has no name.
+  let finds = vk_function_in(vk_load_library("kernel32.dll"), "GetProcAddress")
+  pads.ask = call_place(finds, [library, 100])
+  if pads.ask == 0
+    pads.ask = vk_function_in(library, "XInputGetState")
+  pads.state = bytes(32)
+  for i in 0..4
+    push(pads.all, Pad(axes=filled(6, 0)))
+
+# Both sticks and then the triggers, from -32768 to 32767, down is above 0, and triggers begin at 0.
+fn pad_axes(state: bytes) -> [int]
+  let out: [int] = []
+  for k in 0..4
+    let value = signed_half(get_byte(state, 8 + k * 2) + get_byte(state, 9 + k * 2) * 256)
+    if k % 2 == 1
+      value = min(0 - value, 32767)
+    push(out, value)
+  push(out, get_byte(state, 6) * 32767 // 255)
+  push(out, get_byte(state, 7) * 32767 // 255)
+  return out
+
+# How long the window may wait for a message, at most `longest` milliseconds, or without an end below 0.
+fn pad_wait(d: Direct, longest: int) -> int
+  let pads = d.pads
+  if not pads or d.stays_hidden or pads.loaded and pads.ask == 0
+    return longest
+  let most = pad_search
+  if d.focused
+    for pad in pads.all
+      if pad.there
+        most = pad_pace
+  if longest < 0
+    return most
+  return min(longest, most)

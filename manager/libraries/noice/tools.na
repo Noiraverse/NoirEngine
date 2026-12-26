@@ -1,4 +1,5 @@
 # Small helpers for the other files.
+use noice
 
 # Keeps the memory of the list for the next frame.
 fn empty(items: [number])
@@ -13,6 +14,7 @@ fn last_letter(what: text) -> int
     i -= 1
   return i
 
+# How many bytes the first letter has.
 fn first_end(what: text) -> int
   let i = smaller(1, length(what))
   while i < length(what) and what[i] >= 128 and what[i] < 192
@@ -38,3 +40,134 @@ fn larger(a: int, b: int) -> int
   if a > b
     return a
   return b
+
+fn round_up(x: number) -> number
+  return -floor(-x)
+
+fn pick_int(yes: bool, a: int, b: int) -> int
+  if yes
+    return a
+  return b
+
+fn do_format_number(x: number, digits: int) -> text
+  if x != x or abs(x) > 1000000000000000.0
+    return text(x)
+  let many = clamp(digits, 0, 6)
+  let times = 1
+  for i in 0..many
+    times *= 10
+  # The part before the point on its own, because both together have more digits than fit.
+  let whole = int(abs(x))
+  let rest = int(round((abs(x) - number(whole)) * number(times)))
+  if rest >= times
+    whole += 1
+    rest = 0
+  let out = format_int(whole)
+  if many > 0
+    let shown = text(rest)
+    while length(shown) < many
+      shown = "0" + shown
+    out += "." + shown
+  if x < 0.0 and (whole > 0 or rest > 0)
+    return "-" + out
+  return out
+
+fn do_format_int(n: int) -> text
+  let whole = text(n)
+  let sign_of = ""
+  if n < 0
+    sign_of = "-"
+    whole = slice(whole, 1, length(whole))
+  let out = ""
+  while length(whole) > 3
+    out = "," + slice(whole, length(whole) - 3, length(whole)) + out
+    whole = slice(whole, 0, length(whole) - 3)
+  return sign_of + whole + out
+
+fn do_format_cents(cents: int) -> text
+  let much = abs(cents)
+  let rest = text(much % 100)
+  if length(rest) < 2
+    rest = "0" + rest
+  let out = format_int(much // 100) + "." + rest
+  if cents < 0
+    return "-" + out
+  return out
+
+fn do_read_cents(what: text) -> int or mistake
+  # A sign for the money can be on either side, also between the minus and the number.
+  # Excel and LibreOffice write other spaces, which stay together.
+  let left = without_money(replace(replace(what, from_bytes([194, 160]), " "), from_bytes([226, 128, 175]), " "))
+  let below = starts_with(left, "-")
+  if below or starts_with(left, "+")
+    left = without_money(slice(left, 1, length(left)))
+  let whole = left
+  let rest = ""
+  # The last comma or point begins the cents, when there are fewer than three digits after it.
+  let last = -1
+  for i in 0..length(left)
+    if left[i] == 44 or left[i] == 46
+      last = i
+  let between = 0
+  if last >= 0 and length(left) - last <= 3
+    whole = slice(left, 0, last)
+    rest = slice(left, last + 1, length(left))
+    # That one can't be between thousands too: "1,234,56".
+    between = 90 - left[last]
+  else if last >= 0
+    between = left[last]
+  let groups = [whole]
+  if contains(whole, " ") and (last < 0 or length(rest) > 0)
+    between = 32
+  if between == 32
+    groups = split(whole, " ")
+  else if between == 44
+    groups = split(whole, ",")
+  else if between == 46
+    groups = split(whole, ".")
+  if length(groups) > 1
+    if length(groups[0]) == 0 or length(groups[0]) > 3 or groups[0][0] == 48
+      fail not_money(what)
+    for i in 1..length(groups)
+      if length(groups[i]) != 3
+        fail not_money(what)
+  let digits = join(groups, "")
+  if length(digits) + length(rest) == 0 or length(digits) > 15
+    fail not_money(what)
+  while length(rest) < 2
+    rest += "0"
+  let out = 0
+  digits += rest
+  for i in 0..length(digits)
+    let c = digits[i]
+    if c < 48 or c > 57
+      fail not_money(what)
+    out = out * 10 + c - 48
+  if below
+    return -out
+  return out
+
+fn without_money(what: text) -> text
+  let out = trim(what)
+  for sign in ["$", "€", "£", "¥", "₫", "đ", "₹", "₩", "zł", "kr", "EUR", "USD", "VND"]
+    if starts_with(out, sign)
+      return trim(slice(out, length(sign), length(out)))
+    if ends_with(out, sign)
+      return trim(slice(out, 0, length(out) - length(sign)))
+  return out
+
+fn not_money(what: text) -> text
+  return f"\"{what}\" isn't an amount of money, such as 1234.50"
+
+fn do_format_size(count: int) -> text
+  if count < 1024
+    return f"{count} B"
+  let much = number(count)
+  let unit = 0
+  while much >= 1024.0 and unit < 4
+    much /= 1024.0
+    unit += 1
+  let digits = 0
+  if much < 10.0
+    digits = 1
+  return format_number(much, digits) + " " + ["B", "KB", "MB", "GB", "TB"][unit]

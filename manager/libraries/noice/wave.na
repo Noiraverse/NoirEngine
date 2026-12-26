@@ -1,0 +1,209 @@
+# Reads .wav files: whole numbers with 8 to 32 bits, floats, and the four small kinds that Windows has always had: A-law, µ-law and
+# the two of ADPCM.
+use files
+use gltf
+use noice
+use sound
+use tools
+
+# What the head of a .wav says: `kind` of its numbers, how many channels, numbers for a second and bits, and how many bytes belong
+# together. The data is from `from` to `end`. `real` is how many frames the file says it has, and `about` the rest of its head.
+record Wave kind=0 channels=0 rate=0 bits=0 block=0 from=0 end=0 real=0 about=""
+
+fn read_wave(data: text) -> Sound or mistake
+  let w = try wave_head(data)
+  if w.kind == 2 or w.kind == 17
+    return try wave_of_blocks(data, w)
+  let size = w.bits // 8
+  let count = (w.end - w.from) // max(size, 1)
+  count -= count % w.channels
+  let form = short_waves
+  let out = bytes(0)
+  if w.kind == 1 and w.bits == 8
+    form = small_waves
+    out = bytes(count)
+    for i in 0..count
+      put_byte(out, i, data[w.from + i])
+  else if w.kind == 1 and w.bits == 16
+    out = bytes(count * 2)
+    for i in 0..count * 2
+      put_byte(out, i, data[w.from + i])
+  else if w.kind == 1 and (w.bits == 24 or w.bits == 32) or w.kind == 3 and w.bits == 32
+    form = pick_int(w.kind == 3, float_waves, long_waves)
+    out = bytes(count * 4)
+    let skip = 4 - size
+    for i in 0..count
+      for k in 0..size
+        put_byte(out, i * 4 + skip + k, data[w.from + i * size + k])
+  else if (w.kind == 6 or w.kind == 7) and w.bits == 8
+    let known: [int] = []
+    for i in 0..256
+      push(known, small_law(i, w.kind == 6))
+    out = bytes(count * 2)
+    for i in 0..count
+      put_short(out, i, known[data[w.from + i]])
+  else
+    fail f"its numbers are of kind {w.kind} with {w.bits} bits"
+  return sound_of(out, form, w)
+
+fn sound_of(out: bytes, form: int, w: Wave) -> Sound
+  let how = bytes(12)
+  put_int32(how, 0, form)
+  put_int32(how, 4, w.channels)
+  put_int32(how, 8, w.rate)
+  let size = length(out)
+  return Sound(data=keep(out), size=size, how=how)
+
+fn put_short(out: bytes, which: int, n: int)
+  put_byte(out, which * 2, bit_and(n, 255))
+  put_byte(out, which * 2 + 1, bit_and(shift_right(n, 8), 255))
+
+fn wave_head(data: text) -> Wave or mistake
+  if length(data) < 12 or slice(data, 0, 4) != "RIFF" or slice(data, 8, 12) != "WAVE"
+    fail "it doesn't begin like a .wav"
+  let out = Wave()
+  let at = 12
+  while at + 8 <= length(data) and out.end == 0
+    let name = slice(data, at, at + 4)
+    let size = low_first(data, at + 4, 4)
+    let from = at + 8
+    # A program that was stopped while it wrote the file leaves a wrong size there.
+    let end = min(from + size, length(data))
+    if name == "fmt " and end - from >= 14
+      out.about = slice(data, from, end)
+      out.kind = low_first(data, from, 2)
+      out.channels = low_first(data, from + 2, 2)
+      out.rate = low_first(data, from + 4, 4)
+      out.block = low_first(data, from + 12, 2)
+      if end - from >= 16
+        out.bits = low_first(data, from + 14, 2)
+      if out.kind == 65534 and end - from >= 26
+        # A longer head, which says the kind behind its places in the room.
+        out.kind = low_first(data, from + 24, 2)
+    else if name == "fact" and end - from >= 4
+      out.real = low_first(data, from, 4)
+    else if name == "data"
+      out.from = from
+      out.end = end
+    at = from + size + size % 2
+  if out.channels < 1 or out.end == 0
+    fail "its head is damaged"
+  return out
+
+# One number of A-law or µ-law, with 8 bits, as 16.
+fn small_law(n: int, a: bool) -> int
+  if a
+    let turned = bit_xor(n, 85)
+    let step = turned // 16 % 8
+    let much = turned % 16 * 16 + 8
+    if step > 0
+      much = shift_left(much + 256, step - 1)
+    if turned >= 128
+      return much
+    return -much
+  let turned = 255 - n
+  let much = shift_left(turned % 16 * 8 + 132, turned // 16 % 8) - 132
+  if turned >= 128
+    return -much
+  return much
+
+fn wave_of_blocks(data: text, w: Wave) -> Sound or mistake
+  let head = pick_int(w.kind == 2, 7, 4) * w.channels
+  if w.block <= head or w.channels > 2 or w.bits != 4 and w.bits != 0
+    fail "its head is damaged"
+  let frames = (w.block - head) * 2 // w.channels + pick_int(w.kind == 2, 2, 1)
+  let blocks = (w.end - w.from) // w.block
+  let ways: [int] = []
+  if w.kind == 2
+    if length(w.about) < 22
+      fail "its head is damaged"
+    let count = low_first(w.about, 20, 2)
+    if length(w.about) < 22 + count * 4 or count == 0
+      fail "its head is damaged"
+    for i in 0..count * 2
+      push(ways, signed(low_first(w.about, 22 + i * 2, 2)))
+  let out = bytes(blocks * frames * w.channels * 2)
+  for i in 0..blocks
+    if w.kind == 2
+      try first_adpcm(data, w.from + i * w.block, w, frames, ways, out, i * frames)
+    else
+      other_adpcm(data, w.from + i * w.block, w, frames, out, i * frames)
+  let real = blocks * frames
+  if w.real > 0 and w.real < real
+    real = w.real
+  let sound = sound_of(out, short_waves, w)
+  sound.size = real * w.channels * 2
+  return sound
+
+fn signed(n: int) -> int
+  if n >= 32768
+    return n - 65536
+  return n
+
+fn adpcm_half(data: text, at: int, which: int) -> int
+  return shift_right(data[at + which // 2], 4 - which % 2 * 4) % 16
+
+# Each number is a guess from the two before it, and how far off that is, in steps that grow and shrink.
+fn first_adpcm(data: text, at: int, w: Wave, frames: int, ways: [int], out: bytes, to: int) or mistake
+  let n = w.channels
+  let grows = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230]
+  let way = [0, 0]
+  let step = [0, 0]
+  let last = [0, 0]
+  let before = [0, 0]
+  for c in 0..n
+    way[c] = data[at + c] * 2
+    if way[c] >= length(ways)
+      fail "its data is damaged"
+    step[c] = signed(low_first(data, at + n + c * 2, 2))
+    last[c] = signed(low_first(data, at + n * 3 + c * 2, 2))
+    before[c] = signed(low_first(data, at + n * 5 + c * 2, 2))
+    put_short(out, to * n + c, before[c])
+    put_short(out, (to + 1) * n + c, last[c])
+  for i in 0..(frames - 2) * n
+    let c = i % n
+    let half = adpcm_half(data, at + n * 7, i)
+    let off = half
+    if half >= 8
+      off -= 16
+    # Towards 0, as this kind was once written down.
+    let guess = last[c] * ways[way[c]] + before[c] * ways[way[c] + 1]
+    if guess < 0
+      guess = -(-guess // 256)
+    else
+      guess = guess // 256
+    let here = clamp(guess + off * step[c], -32768, 32767)
+    before[c] = last[c]
+    last[c] = here
+    step[c] = max(step[c] * grows[half] // 256, 16)
+    put_short(out, to * n + n * 2 + i, here)
+
+# The same idea with a fixed row of steps. The halves of 8 numbers of one channel come together.
+fn other_adpcm(data: text, at: int, w: Wave, frames: int, out: bytes, to: int)
+  let n = w.channels
+  let moves = [-1, -1, -1, -1, 2, 4, 6, 8]
+  let steps = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767]
+  for c in 0..n
+    let here = signed(low_first(data, at + c * 4, 2))
+    let which = clamp(data[at + c * 4 + 2], 0, 88)
+    put_short(out, to * n + c, here)
+    for i in 0..frames - 1
+      let place = at + n * 4 + (i // 8 * n + c) * 4 + i % 8 // 2
+      if place >= at + w.block
+        break
+      let half = data[place] % 16
+      if i % 2 == 1
+        half = data[place] // 16
+      let step = steps[which]
+      let off = step // 8
+      if bit_and(half, 1) != 0
+        off += step // 4
+      if bit_and(half, 2) != 0
+        off += step // 2
+      if bit_and(half, 4) != 0
+        off += step
+      if half >= 8
+        off = -off
+      here = clamp(here + off, -32768, 32767)
+      which = clamp(which + moves[half % 8], 0, 88)
+      put_short(out, (to + 1 + i) * n + c, here)

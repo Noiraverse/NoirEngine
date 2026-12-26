@@ -1,0 +1,1228 @@
+# Turns what the shader compiler of Windows makes, D3DCompile, into SPIR-V, which Vulkan takes.
+#
+# A compiled shader works on numbered places with four parts each: `r` for what it works out, `v` for what comes in, and `o` for what
+# goes out. Here every part of a place is a variable of its own with 32 bits, and each instruction reads the parts that it needs, does
+# one thing for each, and writes them back. That makes long code, but the driver of the card turns those variables into
+# registers anyway.
+
+# What is made so far, as words of SPIR-V. The parts are in the order that a file has them in. `known` has the numbers of all
+# types, constants and variables by a name for each.
+record Spirv
+  last=0
+  marks:[int]
+  kinds:[int]
+  variables:[int]
+  code:[int]
+  seen:[int]
+  known:{text: int}
+  # Whether the compiled code is for the corners, and what can't be translated.
+  corners=false
+  why=""
+  # What the shader said about its places: how many a list has, and which binding a picture or a sampler has.
+  sizes:{text: int}
+  # The ifs, loops and switches that are open. In `dead` code, which nothing can reach, only their ends count, and `deep` is how
+  # many of them began in there.
+  open:[Fork]
+  dead=false
+  deep=0
+  depth=false
+  early=false
+  # Whether one draw is for many meshes, each with its own values.
+  many=false
+
+# An if, a loop or a switch. `out` is the label after it, `other` that of the else or of the next round, and `reached` says that
+# something goes to `out`. `cases` has the label of each case by its place in the code.
+record Fork kind="" out=0 other=0 turned=false reached=false cases:{int: int}
+
+# One value of an instruction. `parts` says which of its four parts stand for x, y, z and w, `mask` which ones are written, and `by`
+# has what is added to a place while the shader runs.
+record Operand kind=0 parts:[int] mask=0 at:[int] by:{int: Operand} words:[int] minus=false plain=false
+
+# The compiled shader, and where the next word is read.
+record Tokens words:[int] at=0
+
+# Something that goes into a shader or comes out of it.
+record Passed name="" index=0 kind=0 place=0 mask=0 used=0
+
+# Where the number of the mesh goes from the corners to the dots, when one draw is for many of them.
+const place_of_many = 15
+
+const in_registers = 0
+const in_input = 1
+const in_output = 2
+const in_lists = 3
+const in_words = 4
+const in_values = 8
+const in_table = 9
+const in_depth = 12
+const in_nothing = 13
+
+fn shader_steps() -> [text]
+  return split("add and break breakc call callc case continue continuec cut default deriv_rtx deriv_rty discard div dp2 dp3 dp4 else emit emitcut endif endloop endswitch eq exp frc ftoi ftou ge iadd if ieq ige ilt imad imax imin imul ine ineg ishl ishr itof label ld ld_ms log loop lt mad min max custom mov movc mul ne nop not or resinfo ret retc round_ne round_ni round_pi round_z rsq sample sample_c sample_c_lz sample_l sample_d sample_b sqrt switch sincos udiv ult uge umul umad umax umin ushr utof xor dcl_resource dcl_values dcl_sampler dcl_range dcl_topology dcl_primitive dcl_most dcl_input dcl_input dcl_input dcl_input_ps dcl_input_ps dcl_input_ps dcl_output dcl_output dcl_output dcl_temps dcl_list dcl_flags reserved lod gather4 sample_pos sample_info reserved hs_decls hs_control hs_fork hs_join emit_stream cut_stream emitcut_stream interface_call bufinfo deriv_rtx_coarse deriv_rtx_fine deriv_rty_coarse deriv_rty_fine gather4_c gather4_po gather4_po_c rcp f32tof16 f16tof32 uaddc usubb countbits firstbit_hi firstbit_lo firstbit_shi ubfe ibfe bfi bfrev swapc")
+
+# The instructions that do the same for each part: its name, the kind of the result, how many values it takes, their kind, and the
+# number of what does it in SPIR-V. Numbers after 1000 are in GLSL.std.450, which every Vulkan has. f is a float, u a whole number, and b
+# a yes or no, which Direct3D writes as all bits or none.
+fn plain_steps() -> [text]
+  return split("add f 2 f 129,mul f 2 f 133,div f 2 f 136,min f 2 f 1079,max f 2 f 1080,sqrt f 1 f 1031,rsq f 1 f 1032,exp f 1 f 1029,log f 1 f 1030,frc f 1 f 1010,round_ne f 1 f 1002,round_ni f 1 f 1008,round_pi f 1 f 1009,round_z f 1 f 1003,iadd u 2 u 128,and u 2 u 199,or u 2 u 197,xor u 2 u 198,not u 1 u 200,ineg u 1 u 126,imax u 2 u 1042,imin u 2 u 1039,umax u 2 u 1041,umin u 2 u 1038,itof f 1 u 111,utof f 1 u 112,eq b 2 f 180,ne b 2 f 183,lt b 2 f 184,ge b 2 f 190,ieq b 2 u 170,ine b 2 u 171,ilt b 2 u 177,ige b 2 u 175,ult b 2 u 176,uge b 2 u 174,countbits u 1 u 205,bfrev u 1 u 204,firstbit_lo u 1 u 1073,deriv_rtx f 1 f 207,deriv_rty f 1 f 208,deriv_rtx_coarse f 1 f 207,deriv_rty_coarse f 1 f 208,deriv_rtx_fine f 1 f 210,deriv_rty_fine f 1 f 211", ",")
+
+# SPIR-V for a compiled shader, as words. `links` has the numbers of what goes from the corners to the dots, so the shader for the
+# corners has to come first, and both get the same `links`. `begins` is the name of its first function. With `many`, the values are in a long
+# list, 256 bytes for each mesh, and the number of the copy says which ones a mesh gets.
+fn spirv_from(compiled: bytes, links: {text: int}, begins: text, many: bool) -> [int] or mistake
+  let words: [int] = []
+  for i in 0..length(compiled) // 4
+    push(words, bit_and(get_int32(compiled, i * 4), 4294967295))
+  if length(words) < 8 or words[0] != 1128421444
+    fail "the shader compiler gave something else than a shader"
+  let inside: [Passed] = []
+  let leaving: [Passed] = []
+  let code = 0
+  for i in 0..words[7]
+    let at = words[8 + i] // 4
+    let name = tag_text(words[at])
+    if name == "ISGN" or name == "ISG1"
+      inside = passed_in(compiled, at * 4 + 8, name == "ISG1")
+    else if name == "OSGN" or name == "OSG1"
+      leaving = passed_in(compiled, at * 4 + 8, name == "OSG1")
+    else if name == "SHEX" or name == "SHDR"
+      code = at + 2
+  if code == 0
+    fail "the shader compiler gave no code"
+  # The number 1 is GLSL.std.450, and 2 is its first function.
+  let s = Spirv(last=2, corners=shift_right(words[code], 16) == 1, many=many)
+  let wide = bit_and(words[code], 255)
+  if wide != 81
+    fail "the shader was compiled in another way than Noice needs"
+  if s.corners
+    links["vs"] = 0
+  let t = Tokens(words=slice(words, code + 2, code + words[code + 1]))
+  let steps = shader_steps()
+  let plain: {text: [text]} = {}
+  for line in plain_steps()
+    let parts = split(line)
+    plain[parts[0]] = parts
+  take_inputs(s, inside, links)
+  while t.at < length(t.words) and s.why == ""
+    let start = t.at
+    let token = t.words[t.at]
+    let which = bit_and(token, 2047)
+    let size = bit_and(shift_right(token, 24), 127)
+    let name = "another kind of step"
+    if which < length(steps)
+      name = steps[which]
+    if name == "custom"
+      size = t.words[start + 1]
+      # The only one that counts is a list of constants.
+      if shift_right(token, 11) == 3
+        make_table(s, slice(t.words, start + 2, start + size))
+    else if which == 161
+      declare(s, t, "dcl_raw", token)
+    else if starts_with(name, "dcl_")
+      declare(s, t, name, token)
+    else if which == 165
+      take_code(s, t, "ld_raw", token, plain, leaving, links)
+    else
+      take_code(s, t, name, token, plain, leaving, links)
+    if size == 0
+      s.why = "a step without a size"
+    t.at = start + size
+  if s.why != ""
+    fail "Noice can't use this in a shader yet: " + s.why
+  return spirv_file(s, begins)
+
+fn tag_text(word: int) -> text
+  return from_bytes([bit_and(word, 255), bit_and(shift_right(word, 8), 255), bit_and(shift_right(word, 16), 255), bit_and(shift_right(word, 24), 255)])
+
+# The list of what goes in or out.
+fn passed_in(all: bytes, from: int, new: bool) -> [Passed]
+  let out: [Passed] = []
+  let step = pick_int(new, 32, 24)
+  let skip = pick_int(new, 4, 0)
+  for i in 0..get_int32(all, from)
+    let at = from + 8 + i * step + skip
+    let letters: [int] = []
+    let k = from + get_int32(all, at)
+    while get_byte(all, k) != 0
+      push(letters, get_byte(all, k))
+      k += 1
+    push(out, Passed(name=lower(from_bytes(letters)), index=get_int32(all, at + 4), kind=get_int32(all, at + 12), place=get_int32(all, at + 16), mask=get_byte(all, at + 20), used=get_byte(all, at + 21)))
+  return out
+
+# The whole file from its parts.
+fn spirv_file(s: Spirv, begins: text) -> [int]
+  let out = [119734787, 65536, 0, s.last + 1, 0]
+  add_words(out, 17, [1])
+  if contains(s.known, "queries")
+    add_words(out, 17, [50])
+  if contains(s.known, "samples")
+    add_words(out, 17, [35])
+  if contains(s.known, "fine")
+    add_words(out, 17, [51])
+  let library_name = [1]
+  push_all(library_name, words_of("GLSL.std.450"))
+  add_words(out, 11, library_name)
+  add_words(out, 14, [0, 1])
+  let entry = [pick_int(s.corners, 0, 4), 2]
+  push_all(entry, words_of(begins))
+  push_all(entry, s.seen)
+  add_words(out, 15, entry)
+  if not s.corners
+    add_words(out, 16, [2, 7])
+    if s.early
+      add_words(out, 16, [2, 9])
+    if s.depth
+      add_words(out, 16, [2, 12])
+  let nothing = kind_of(s, "void")
+  let main_kind = number_named(s, "main()")
+  let begin = number_named(s, "begin")
+  add_words(s.kinds, 33, [main_kind, nothing])
+  out[3] = s.last + 1
+  push_all(out, s.marks)
+  push_all(out, s.kinds)
+  add_words(out, 54, [nothing, 2, 0, main_kind])
+  add_words(out, 248, [begin])
+  push_all(out, s.variables)
+  push_all(out, s.code)
+  add_words(out, 56, [])
+  return out
+
+fn words_of(what: text) -> [int]
+  let out: [int] = []
+  for i in 0..length(what) // 4 + 1
+    let word = 0
+    for k in 0..4
+      if i * 4 + k < length(what)
+        word += shift_left(what[i * 4 + k], k * 8)
+    push(out, word)
+  return out
+
+fn add_words(to: [int], which: int, words: [int])
+  push(to, shift_left(length(words) + 1, 16) + which)
+  push_all(to, words)
+
+fn new_number(s: Spirv) -> int
+  s.last += 1
+  return s.last
+
+fn number_named(s: Spirv, name: text) -> int
+  if not contains(s.known, name)
+    s.known[name] = new_number(s)
+  return s.known[name]
+
+# A type by its name: f, u, s or b for a float, a whole number, one that may be below 0 or a yes or no, and with 2, 3 or 4 after it
+# for so many. `to` and a letter before it is an address: i for what comes in, o for what goes out, v for a variable, w for the
+# values, p for pictures, and c for a constant list.
+fn kind_of(s: Spirv, name: text) -> int
+  if contains(s.known, name)
+    return s.known[name]
+  if name == "void" or name == "b"
+    let out = number_named(s, name)
+    add_words(s.kinds, pick_int(name == "b", 20, 19), [out])
+    return out
+  if name == "u" or name == "s"
+    let out = number_named(s, name)
+    add_words(s.kinds, 21, [out, 32, pick_int(name == "s", 1, 0)])
+    return out
+  if name == "f"
+    let out = number_named(s, name)
+    add_words(s.kinds, 22, [out, 32])
+    return out
+  if starts_with(name, "to")
+    let what = kind_of(s, slice(name, 4, length(name)))
+    let out = number_named(s, name)
+    add_words(s.kinds, 32, [out, get({"i": 1, "o": 3, "v": 7, "w": 2, "p": 0, "c": 6}, slice(name, 2, 3), 7), what])
+    return out
+  if name == "image"
+    let dot = kind_of(s, "f")
+    let out = number_named(s, name)
+    add_words(s.kinds, 25, [out, dot, 1, 0, 0, 0, 1, 0])
+    return out
+  if name == "sampler"
+    let out = number_named(s, name)
+    add_words(s.kinds, 26, [out])
+    return out
+  if name == "both"
+    let image = kind_of(s, "image")
+    let out = number_named(s, name)
+    add_words(s.kinds, 27, [out, image])
+    return out
+  if name == "pair"
+    let one = kind_of(s, "u")
+    let out = number_named(s, name)
+    add_words(s.kinds, 30, [out, one, one])
+    return out
+  let one = kind_of(s, slice(name, 0, 1))
+  let out = number_named(s, name)
+  add_words(s.kinds, 23, [out, one, name[1] - 48])
+  return out
+
+fn whole(s: Spirv, n: int) -> int
+  let name = f"whole {n}"
+  if contains(s.known, name)
+    return s.known[name]
+  let kind = kind_of(s, "u")
+  let out = number_named(s, name)
+  add_words(s.kinds, 43, [kind, out, n])
+  return out
+
+# A constant float from its bits.
+fn float_bits(s: Spirv, bits: int) -> int
+  let name = f"float {bits}"
+  if contains(s.known, name)
+    return s.known[name]
+  let kind = kind_of(s, "f")
+  let out = number_named(s, name)
+  add_words(s.kinds, 43, [kind, out, bits])
+  return out
+
+# One step that gives something of this kind.
+fn worked_out(s: Spirv, which: int, kind: text, values: [int]) -> int
+  let kind_number = kind_of(s, kind)
+  let out = new_number(s)
+  let words = [kind_number, out]
+  if which >= 1000
+    push(words, 1, which - 1000)
+  push_all(words, values)
+  add_words(s.code, pick_int(which >= 1000, 12, which), words)
+  return out
+
+fn as_kind(s: Spirv, value: int, from: text, to: text) -> int
+  if from == to
+    return value
+  if from == "b"
+    return worked_out(s, 169, "u", [value, whole(s, 4294967295), whole(s, 0)])
+  return worked_out(s, 124, to, [value])
+
+# A variable for one part of a place, or for a list of them.
+fn variable_of(s: Spirv, name: text) -> int
+  if contains(s.known, name)
+    return s.known[name]
+  let kind = kind_of(s, "tov u")
+  let out = number_named(s, name)
+  add_words(s.variables, 59, [kind, out, 7])
+  return out
+
+fn list_kind(s: Spirv, count: int) -> int
+  let name = f"list {count}"
+  if contains(s.known, name)
+    return s.known[name]
+  let one = kind_of(s, "u")
+  let size = whole(s, count)
+  let out = number_named(s, name)
+  add_words(s.kinds, 28, [out, one, size])
+  return out
+
+# The constants of a shader that it looks up by a number.
+fn make_table(s: Spirv, words: [int])
+  let list = list_kind(s, length(words))
+  let all = number_named(s, "table values")
+  let made = [list, all]
+  for word in words
+    push(made, whole(s, word))
+  add_words(s.kinds, 44, made)
+  let place = number_named(s, "toc table")
+  add_words(s.kinds, 32, [place, 6, list])
+  add_words(s.kinds, 59, [place, number_named(s, "table"), 6, all])
+  s.sizes["table"] = length(words) // 4
+
+# What goes from one shader to the next has a number, which is the same in both.
+fn link_of(s: Spirv, one: Passed, links: {text: int}, gives: bool) -> int
+  let name = f"{one.name}{one.index}"
+  if not contains(links, name)
+    if not gives and contains(links, "vs")
+      s.why = f"ps takes {upper(one.name)}{one.index}, which vs doesn't give"
+    # Every card has room for 16 of them, and most have 32.
+    links[name] = pick_int(one.name == "texcoord" and one.index < 16, one.index, 16 + length(links))
+  return links[name]
+
+# A variable for something that goes in or out, with its kind of number and how many it has.
+fn passed_variable(s: Spirv, one: Passed, way: text, place: int, built_in: int) -> int
+  let count = 1
+  while shift_right(one.mask, count) > 0
+    count += 1
+  let kind = kind_letter(one)
+  if built_in == 0 or built_in == 15
+    count = 4
+  if count > 1
+    kind += text(count)
+  let kind_number = kind_of(s, "to" + way + " " + kind)
+  let out = number_named(s, f"{way} {one.name}{one.index}")
+  add_words(s.kinds, 59, [kind_number, out, pick_int(way == "i", 1, 3)])
+  push(s.seen, out)
+  if built_in >= 0
+    add_words(s.marks, 71, [out, 11, built_in])
+  else
+    add_words(s.marks, 71, [out, 30, place])
+  s.sizes[f"{way} {one.name}{one.index}"] = count
+  return out
+
+fn kind_letter(one: Passed) -> text
+  if one.kind == 3
+    return "f"
+  return "u"
+
+# Reads all that comes in at once, because it never changes.
+fn take_inputs(s: Spirv, inside: [Passed], links: {text: int})
+  if s.many
+    let number_of = 0
+    if s.corners
+      number_of = worked_out(s, 61, "u", [passed_variable(s, Passed(name="mesh", kind=1, mask=1), "i", 0, 43)])
+      add_words(s.code, 62, [passed_variable(s, Passed(name="mesh", kind=1, mask=1), "o", place_of_many, -1), number_of])
+    else
+      let from = passed_variable(s, Passed(name="mesh", kind=1, mask=1), "i", place_of_many, -1)
+      add_words(s.marks, 71, [from, 14])
+      number_of = worked_out(s, 61, "u", [from])
+    s.known["first value"] = worked_out(s, 132, "u", [number_of, whole(s, 16)])
+  for one in inside
+    if one.used == 0
+      continue
+    let built_in = -1
+    let name = one.name
+    if name == "sv_position" and not s.corners
+      built_in = 15
+    else if name == "sv_vertexid"
+      built_in = 42
+    else if name == "sv_instanceid" and s.corners and s.many
+      # Each of them is drawn once.
+      s.known[f"v{one.place}.0"] = whole(s, 0)
+      continue
+    else if name == "sv_instanceid" and s.corners
+      built_in = 43
+    else if name == "sv_isfrontface"
+      built_in = 17
+    else if name == "sv_sampleindex"
+      built_in = 18
+      number_named(s, "samples")
+    else if starts_with(name, "sv_")
+      s.why = upper(name)
+      return
+    let place = one.index
+    if built_in < 0 and not s.corners
+      place = link_of(s, one, links, false)
+    else if built_in < 0 and name != "texcoord"
+      s.why = upper(name) + " as something that vs takes"
+      return
+    if built_in == 17
+      let kind = kind_of(s, "toi b")
+      let out = number_named(s, "i front")
+      add_words(s.kinds, 59, [kind, out, 1])
+      push(s.seen, out)
+      add_words(s.marks, 71, [out, 11, 17])
+      s.known[f"v{one.place}.0"] = as_kind(s, worked_out(s, 61, "b", [out]), "b", "u")
+      continue
+    let from = passed_variable(s, one, "i", place, built_in)
+    let letter = kind_letter(one)
+    if not s.corners and (letter == "u" or built_in == 18)
+      # Whole numbers aren't mixed between the corners.
+      add_words(s.marks, 71, [from, 14])
+    let count = s.sizes[f"i {one.name}{one.index}"]
+    for c in 0..4
+      if bit_and(shift_right(one.used, c), 1) == 0
+        continue
+      if built_in < 0
+        s.sizes[f"into {one.place}.{c}"] = from
+      let at = from
+      if count > 1
+        at = worked_out(s, 65, "toi " + letter, [from, whole(s, c)])
+      let value = worked_out(s, 61, letter, [at])
+      if built_in == 15 and c == 3
+        # Vulkan gives 1 / w here.
+        value = worked_out(s, 136, "f", [float_bits(s, 1065353216), value])
+      s.known[f"v{one.place}.{c}"] = as_kind(s, value, letter, "u")
+
+fn output_at(s: Spirv, leaving: [Passed], links: {text: int}, place: int, part: int, value: int)
+  for one in leaving
+    if one.place != place or bit_and(shift_right(one.mask, part), 1) == 0
+      continue
+    let key = f"o {one.name}{one.index}"
+    if not contains(s.known, key)
+      let built_in = -1
+      let number_of = one.index
+      if one.name == "sv_position"
+        built_in = 0
+      else if one.name == "sv_depth"
+        built_in = 22
+        s.depth = true
+      else if starts_with(one.name, "sv_") and one.name != "sv_target"
+        s.why = upper(one.name)
+        return
+      else if s.corners
+        number_of = link_of(s, one, links, true)
+      passed_variable(s, one, "o", number_of, built_in)
+    let letter = kind_letter(one)
+    let at = s.known[key]
+    if s.sizes[key] > 1
+      at = worked_out(s, 65, "too " + letter, [at, whole(s, part)])
+    add_words(s.code, 62, [at, as_kind(s, value, "u", letter)])
+    return
+
+fn next_word(t: Tokens) -> int
+  t.at += 1
+  return t.words[t.at - 1]
+
+fn next_operand(t: Tokens) -> Operand
+  let token = next_word(t)
+  let out = Operand(kind=bit_and(shift_right(token, 12), 255), parts=[0, 0, 0, 0], mask=1)
+  let count = bit_and(token, 3)
+  let chosen = bit_and(shift_right(token, 4), 255)
+  if count == 2
+    let how = bit_and(shift_right(token, 2), 3)
+    if how == 0
+      out.mask = bit_and(chosen, 15)
+      out.parts = [0, 1, 2, 3]
+    else if how == 1
+      for i in 0..4
+        out.parts[i] = bit_and(shift_right(chosen, i * 2), 3)
+    else
+      let one = bit_and(chosen, 3)
+      out.parts = [one, one, one, one]
+  let more = shift_right(token, 31) == 1
+  while more
+    let word = next_word(t)
+    more = shift_right(word, 31) == 1
+    if bit_and(word, 63) == 1
+      out.minus = bit_and(shift_right(word, 6), 1) == 1
+      out.plain = bit_and(shift_right(word, 7), 1) == 1
+  if out.kind == in_words
+    for i in 0..pick_int(count == 2, 4, 1)
+      push(out.words, next_word(t))
+    if count == 2
+      out.parts = [0, 1, 2, 3]
+    return out
+  for i in 0..bit_and(shift_right(token, 20), 3)
+    let how = bit_and(shift_right(token, 22 + i * 3), 7)
+    let at = 0
+    if how == 0 or how == 3
+      at = next_word(t)
+    else if how == 1 or how == 4
+      next_word(t)
+      at = next_word(t)
+    push(out.at, at)
+    if how >= 2
+      out.by[i] = next_operand(t)
+  return out
+
+# The number of a place in a list, which the shader may work out itself. Beyond the end it is the last one, because the card could
+# read anything there.
+fn place_number(s: Spirv, one: Operand, which: int, count: int) -> int
+  if not contains(one.by, which)
+    return whole(s, one.at[which])
+  let moved = read_bits(s, one.by[which], 0)
+  if one.at[which] != 0
+    moved = worked_out(s, 128, "u", [moved, whole(s, one.at[which])])
+  return worked_out(s, 1038, "u", [moved, whole(s, max(count - 1, 0))])
+
+# One part of a value as it is, without its sign being changed.
+fn read_bits(s: Spirv, one: Operand, which: int) -> int
+  let part = one.parts[which]
+  if one.kind == in_words
+    return whole(s, one.words[part])
+  if one.kind == in_registers
+    return worked_out(s, 61, "u", [variable_of(s, f"r{one.at[0]}.{part}")])
+  if one.kind == in_input
+    let name = f"v{one.at[0]}.{part}"
+    if length(one.by) > 0 or not contains(s.known, name)
+      s.why = "a place among the inputs that is worked out"
+      return whole(s, 0)
+    return s.known[name]
+  if one.kind == in_values
+    let count = get(s.sizes, "values", 0)
+    if count == 0
+      s.why = "other values than those of Noice"
+      return whole(s, 0)
+    let place = place_number(s, one, 2, count)
+    if s.many
+      place = worked_out(s, 128, "u", [s.known["first value"], place])
+    let at = worked_out(s, 65, "tow u", [s.known["values"], whole(s, 0), place, whole(s, part)])
+    return worked_out(s, 61, "u", [at])
+  if one.kind == in_table or one.kind == in_lists
+    return worked_out(s, 61, "u", [list_place(s, one, part)])
+  s.why = f"a value of the kind {one.kind}"
+  return whole(s, 0)
+
+# The address of a part in a list of the shader.
+fn list_place(s: Spirv, one: Operand, part: int) -> int
+  let name = "table"
+  let kind = "toc u"
+  let which = 0
+  if one.kind == in_lists
+    name = f"x{one.at[0]}"
+    kind = "tov u"
+    which = 1
+  if not contains(s.known, name)
+    s.why = "a list that the shader didn't name"
+    return whole(s, 0)
+  let at = place_number(s, one, which, s.sizes[name])
+  if contains(one.by, which)
+    at = worked_out(s, 128, "u", [worked_out(s, 132, "u", [at, whole(s, 4)]), whole(s, part)])
+  else
+    at = whole(s, one.at[which] * 4 + part)
+  return worked_out(s, 65, kind, [s.known[name], at])
+
+# One part of a value as a float or as a whole number.
+fn part_as(s: Spirv, one: Operand, which: int, kind: text) -> int
+  if kind == "f" and one.kind == in_words
+    # As a constant, and with its sign already changed.
+    let bits = one.words[one.parts[which]]
+    if one.plain
+      bits = bit_and(bits, 2147483647)
+    if one.minus
+      bits = bit_xor(bits, 2147483648)
+    return float_bits(s, bits)
+  let out = as_kind(s, read_bits(s, one, which), "u", kind)
+  if one.plain
+    out = worked_out(s, pick_int(kind == "f", 1004, 1005), kind, [out])
+  if one.minus
+    out = worked_out(s, pick_int(kind == "f", 127, 126), kind, [out])
+  return out
+
+fn is_written(one: Operand, part: int) -> bool
+  return one.kind != in_nothing and bit_and(shift_right(one.mask, part), 1) == 1
+
+# Writes the parts that an instruction worked out. Those must all be ready before the first is written, because it may read the place
+# that it writes to.
+fn write_parts(s: Spirv, to: Operand, values: [int], kind: text, held: bool, leaving: [Passed], links: {text: int})
+  for c in 0..4
+    if not is_written(to, c)
+      continue
+    let value = values[c]
+    if held
+      value = worked_out(s, 1081, "f", [as_kind(s, value, kind, "f"), float_bits(s, 0), float_bits(s, 1065353216)])
+      value = as_kind(s, value, "f", "u")
+    else
+      value = as_kind(s, value, kind, "u")
+    if to.kind == in_registers
+      add_words(s.code, 62, [variable_of(s, f"r{to.at[0]}.{c}"), value])
+    else if to.kind == in_lists
+      add_words(s.code, 62, [list_place(s, to, c), value])
+    else if to.kind == in_output and length(to.by) == 0
+      output_at(s, leaving, links, to.at[0], c, value)
+    else if to.kind == in_depth
+      output_at(s, leaving, links, -1, 0, value)
+    else
+      s.why = f"writing to a place of the kind {to.kind}"
+
+# What the shader says about itself before its code.
+fn declare(s: Spirv, t: Tokens, name: text, token: int)
+  t.at += 1
+  if name == "dcl_flags"
+    s.early = bit_and(shift_right(token, 13), 1) == 1
+    return
+  if name == "dcl_list"
+    let which = next_word(t)
+    let count = next_word(t)
+    let list = list_kind(s, count * 4)
+    let place = number_named(s, f"tov list {count}")
+    if not contains(s.sizes, f"made {count}")
+      s.sizes[f"made {count}"] = 1
+      add_words(s.kinds, 32, [place, 7, list])
+    add_words(s.variables, 59, [place, number_named(s, f"x{which}"), 7])
+    s.sizes[f"x{which}"] = count
+    return
+  if name == "dcl_range"
+    s.why = "a place among the inputs that is worked out"
+    return
+  if name == "dcl_input_ps"
+    let way = bit_and(shift_right(token, 11), 15)
+    let one = next_operand(t)
+    let part = 0
+    while part < 3 and not is_written(one, part)
+      part += 1
+    # Those that go straight across the window, however far away the corners are.
+    if one.kind == in_input and (way == 4 or way == 5 or way == 7) and contains(s.sizes, f"into {one.at[0]}.{part}")
+      let from = s.sizes[f"into {one.at[0]}.{part}"]
+      if not contains(s.sizes, f"straight {from}")
+        s.sizes[f"straight {from}"] = 1
+        add_words(s.marks, 71, [from, 13])
+    return
+  if name != "dcl_raw" and name != "dcl_values" and name != "dcl_resource" and name != "dcl_sampler"
+    return
+  let one = next_operand(t)
+  if length(one.at) < 3
+    s.why = "a resource without a place"
+    return
+  let which = one.at[0]
+  let from = one.at[1]
+  if name == "dcl_values"
+    let count = next_word(t)
+    let room = next_word(t)
+    if from != 0 or room != pick_int(s.corners, 1, 3)
+      s.why = "other values than those of Noice"
+      return
+    let four = kind_of(s, "u4")
+    let list = number_named(s, "values list")
+    if s.many
+      add_words(s.kinds, 29, [list, four])
+      bound(s, "values", list, 3, 1, 0, 2)
+    else
+      add_words(s.kinds, 28, [list, four, whole(s, count)])
+      bound(s, "values", list, 2, pick_int(s.corners, 1, 3), 0, 2)
+    add_words(s.marks, 71, [list, 6, 16])
+    s.sizes["values"] = count
+    return
+  if name == "dcl_raw"
+    let room = next_word(t)
+    if not s.corners or from != 0 or room != 0
+      s.why = "another buffer than copies"
+      return
+    let one_word = kind_of(s, "u")
+    let list = number_named(s, "copies list")
+    add_words(s.kinds, 29, [list, one_word])
+    add_words(s.marks, 71, [list, 6, 4])
+    bound(s, "copies", list, 3, 0, 0, 2)
+    return
+  let shape = bit_and(shift_right(token, 11), 31)
+  if name == "dcl_resource"
+    # What its numbers are, of which there is one kind for pictures.
+    next_word(t)
+  let room = next_word(t)
+  if s.corners or room != 2 or from > 7
+    s.why = "other pictures than picture0 to picture3"
+    return
+  if name == "dcl_resource" and shape != 3 or name == "dcl_sampler" and bit_and(shape, 15) != 0
+    s.why = "another kind of picture or sampler"
+    return
+  let kind = "image"
+  if name == "dcl_sampler"
+    kind = "sampler"
+  let kind_number = kind_of(s, "top " + kind)
+  let out = number_named(s, f"{kind} {which}")
+  add_words(s.kinds, 59, [kind_number, out, 0])
+  add_words(s.marks, 71, [out, 34, 2])
+  add_words(s.marks, 71, [out, 33, from])
+
+# A list in memory that the program fills.
+fn bound(s: Spirv, name: text, list: int, mark: int, room: int, place: int, way: int)
+  let block = number_named(s, name + " block")
+  let address = number_named(s, name + " address")
+  let out = number_named(s, name)
+  add_words(s.kinds, 30, [block, list])
+  add_words(s.kinds, 32, [address, way, block])
+  add_words(s.kinds, 59, [address, out, way])
+  add_words(s.marks, 71, [block, mark])
+  add_words(s.marks, 72, [block, 0, 35, 0])
+  add_words(s.marks, 72, [block, 0, 24])
+  add_words(s.marks, 71, [out, 34, room])
+  add_words(s.marks, 71, [out, 33, place])
+
+fn jump_to(s: Spirv, label: int)
+  add_words(s.code, 249, [label])
+
+fn begin_at(s: Spirv, label: int)
+  add_words(s.code, 248, [label])
+  s.dead = false
+
+# After an if, a loop or a switch. When nothing gets there, what follows is dead too.
+fn after_fork(s: Spirv, one: Fork)
+  add_words(s.code, 248, [one.out])
+  s.dead = not one.reached
+  if s.dead
+    add_words(s.code, 255, [])
+
+# Whether a value is anything but 0, or with `empty`, whether it is 0.
+fn asked(s: Spirv, one: Operand, empty: bool) -> int
+  return worked_out(s, pick_int(empty, 170, 171), "b", [read_bits(s, one, 0), whole(s, 0)])
+
+# Leaves the innermost loop or switch, or goes to the next round of the innermost loop.
+fn leave(s: Spirv, next_round: bool)
+  let i = length(s.open) - 1
+  while i >= 0
+    if s.open[i].kind == "loop" and next_round
+      jump_to(s, s.open[i].other)
+      return
+    if s.open[i].kind != "if" and not next_round
+      s.open[i].reached = true
+      jump_to(s, s.open[i].out)
+      return
+    i -= 1
+  s.why = "a break outside of a loop"
+
+# The steps that decide what comes next. False when it is another one.
+fn is_fork_taken(s: Spirv, t: Tokens, name: text, empty: bool, start: int) -> bool
+  if name == "if"
+    let what = asked(s, next_operand(t), empty)
+    let fork = Fork(kind="if", out=new_number(s), other=new_number(s))
+    let yes = new_number(s)
+    add_words(s.code, 247, [fork.out, 0])
+    add_words(s.code, 250, [what, yes, fork.other])
+    begin_at(s, yes)
+    push(s.open, fork)
+    return true
+  if name == "else" or name == "endif"
+    let fork = pop(s.open)
+    if not s.dead
+      jump_to(s, fork.out)
+      fork.reached = true
+    if name == "else"
+      begin_at(s, fork.other)
+      fork.turned = true
+      push(s.open, fork)
+      return true
+    if not fork.turned
+      begin_at(s, fork.other)
+      jump_to(s, fork.out)
+      fork.reached = true
+    after_fork(s, fork)
+    return true
+  if name == "loop"
+    let head = new_number(s)
+    let body = new_number(s)
+    let fork = Fork(kind="loop", out=new_number(s), other=new_number(s), cases={0: head})
+    jump_to(s, head)
+    begin_at(s, head)
+    add_words(s.code, 246, [fork.out, fork.other, 0])
+    jump_to(s, body)
+    begin_at(s, body)
+    push(s.open, fork)
+    return true
+  if name == "endloop"
+    let fork = pop(s.open)
+    if not s.dead
+      jump_to(s, fork.other)
+    begin_at(s, fork.other)
+    jump_to(s, fork.cases[0])
+    after_fork(s, fork)
+    return true
+  if name == "switch"
+    let what = read_bits(s, next_operand(t), 0)
+    let fork = Fork(kind="switch", out=new_number(s))
+    let all = cases_of(s, t, start, fork)
+    add_words(s.code, 247, [fork.out, 0])
+    let words = [what]
+    push_all(words, all)
+    add_words(s.code, 251, words)
+    s.dead = true
+    push(s.open, fork)
+    return true
+  if name == "case" or name == "default"
+    let label = s.open[length(s.open) - 1].cases[start]
+    if s.open[length(s.open) - 1].other != label
+      if not s.dead
+        jump_to(s, label)
+      begin_at(s, label)
+      s.open[length(s.open) - 1].other = label
+    return true
+  if name == "endswitch"
+    let fork = pop(s.open)
+    if not s.dead
+      jump_to(s, fork.out)
+      fork.reached = true
+    after_fork(s, fork)
+    return true
+  if name == "break" or name == "continue"
+    leave(s, name == "continue")
+    s.dead = true
+    return true
+  if name == "ret"
+    add_words(s.code, 253, [])
+    s.dead = true
+    return true
+  if name == "breakc" or name == "continuec" or name == "retc" or name == "discard"
+    let what = asked(s, next_operand(t), empty)
+    let yes = new_number(s)
+    let after = new_number(s)
+    add_words(s.code, 247, [after, 0])
+    add_words(s.code, 250, [what, yes, after])
+    begin_at(s, yes)
+    if name == "retc"
+      add_words(s.code, 253, [])
+    else if name == "discard"
+      add_words(s.code, 252, [])
+    else
+      leave(s, name == "continuec")
+    begin_at(s, after)
+    return true
+  return false
+
+# SPIR-V wants all cases of a switch at its start: the label of the default one, and then each number with its label.
+fn cases_of(s: Spirv, t: Tokens, start: int, fork: Fork) -> [int]
+  let out = [fork.out]
+  let has_default = false
+  let at = start + bit_and(shift_right(t.words[start], 24), 127)
+  let deep = 0
+  let label = 0
+  while at < length(t.words)
+    let which = bit_and(t.words[at], 2047)
+    let size = bit_and(shift_right(t.words[at], 24), 127)
+    # The numbers of these steps are their places in `shader_steps`.
+    if which == 23 and deep == 0
+      break
+    if (which == 6 or which == 10) and deep == 0
+      if label == 0
+        label = new_number(s)
+      fork.cases[at] = label
+      if which == 10
+        out[0] = label
+        has_default = true
+      else
+        push(out, t.words[at + 2], label)
+    else
+      label = 0
+      if which == 31 or which == 48 or which == 76
+        deep += 1
+      else if which == 21 or which == 22 or which == 23
+        deep -= 1
+    at += max(size, 1)
+  if not has_default
+    fork.reached = true
+  return out
+
+fn take_code(s: Spirv, t: Tokens, name: text, token: int, plain: {text: [text]}, leaving: [Passed], links: {text: int})
+  let start = t.at
+  if s.dead
+    let begins = name == "if" or name == "loop" or name == "switch"
+    let ends = name == "endif" or name == "endloop" or name == "endswitch"
+    if begins
+      s.deep += 1
+      return
+    if ends and s.deep > 0
+      s.deep -= 1
+      return
+    if s.deep > 0 or not ends and name != "else" and name != "case" and name != "default"
+      return
+  t.at += 1
+  # Places beside the one that a picture is read at.
+  let moved = [0, 0]
+  let more = shift_right(token, 31) == 1
+  while more
+    let word = next_word(t)
+    more = shift_right(word, 31) == 1
+    if bit_and(word, 63) == 1
+      for i in 0..2
+        let n = bit_and(shift_right(word, 9 + i * 4), 15)
+        moved[i] = pick_int(n > 7, n - 16, n)
+  if name == "nop" or is_fork_taken(s, t, name, bit_and(shift_right(token, 18), 1) == 0, start)
+    return
+  let held = bit_and(shift_right(token, 13), 1) == 1
+  let to = next_operand(t)
+  let values = [0, 0, 0, 0]
+  if contains(plain, name)
+    let how = plain[name]
+    if ends_with(name, "_fine")
+      number_named(s, "fine")
+    let which = int(how[4]) else 0
+    let from: [Operand] = []
+    let count = int(how[2]) else 0
+    for i in 0..count
+      push(from, next_operand(t))
+    for c in 0..4
+      if is_written(to, c)
+        let given: [int] = []
+        for one in from
+          push(given, part_as(s, one, c, how[3]))
+        values[c] = worked_out(s, which, how[1], given)
+    write_parts(s, to, values, how[1], held, leaving, links)
+    return
+  if name == "mov" or name == "movc"
+    let test = Operand()
+    if name == "movc"
+      test = next_operand(t)
+    let a = next_operand(t)
+    let b = Operand()
+    if name == "movc"
+      b = next_operand(t)
+    let kind = "u"
+    if held or a.minus or a.plain or b.minus or b.plain
+      kind = "f"
+    for c in 0..4
+      if is_written(to, c)
+        values[c] = part_as(s, a, c, kind)
+        if name == "movc"
+          let yes = worked_out(s, 171, "b", [read_bits(s, test, c), whole(s, 0)])
+          values[c] = worked_out(s, 169, kind, [yes, values[c], part_as(s, b, c, kind)])
+    write_parts(s, to, values, kind, held, leaving, links)
+    return
+  if name == "swapc"
+    let second = next_operand(t)
+    let test = next_operand(t)
+    let a = next_operand(t)
+    let b = next_operand(t)
+    let others = [0, 0, 0, 0]
+    for c in 0..4
+      if is_written(to, c) or is_written(second, c)
+        let yes = worked_out(s, 171, "b", [read_bits(s, test, c), whole(s, 0)])
+        let one = part_as(s, a, c, "f")
+        let two = part_as(s, b, c, "f")
+        values[c] = worked_out(s, 169, "f", [yes, two, one])
+        others[c] = worked_out(s, 169, "f", [yes, one, two])
+    write_parts(s, to, values, "f", held, leaving, links)
+    write_parts(s, second, others, "f", held, leaving, links)
+    return
+  if name == "dp2" or name == "dp3" or name == "dp4"
+    let a = next_operand(t)
+    let b = next_operand(t)
+    let sum = 0
+    for i in 0..name[2] - 48
+      let one = worked_out(s, 133, "f", [part_as(s, a, i, "f"), part_as(s, b, i, "f")])
+      sum = pick_int(i == 0, one, sum)
+      if i > 0
+        sum = worked_out(s, 129, "f", [sum, one])
+    write_parts(s, to, [sum, sum, sum, sum], "f", held, leaving, links)
+    return
+  if name == "mad" or name == "imad" or name == "umad"
+    let kind = "u"
+    if name == "mad"
+      kind = "f"
+    let a = next_operand(t)
+    let b = next_operand(t)
+    let c = next_operand(t)
+    for i in 0..4
+      if is_written(to, i)
+        let product = worked_out(s, pick_int(kind == "f", 133, 132), kind, [part_as(s, a, i, kind), part_as(s, b, i, kind)])
+        values[i] = worked_out(s, pick_int(kind == "f", 129, 128), kind, [product, part_as(s, c, i, kind)])
+    write_parts(s, to, values, kind, held, leaving, links)
+    return
+  if name == "ishl" or name == "ishr" or name == "ushr"
+    let a = next_operand(t)
+    let b = next_operand(t)
+    let which = 194
+    if name == "ishl"
+      which = 196
+    else if name == "ishr"
+      which = 195
+    for c in 0..4
+      if is_written(to, c)
+        values[c] = worked_out(s, which, "u", [part_as(s, a, c, "u"), low_five(s, b, c)])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "ftoi" or name == "ftou"
+    let a = next_operand(t)
+    # From the lowest whole number to the highest, because the card may give anything beyond those.
+    let least = pick_int(name == "ftoi", 3472883712, 0)
+    let most = pick_int(name == "ftoi", 1325400063, 1333788671)
+    for c in 0..4
+      if is_written(to, c)
+        let inside = worked_out(s, 1081, "f", [part_as(s, a, c, "f"), float_bits(s, least), float_bits(s, most)])
+        values[c] = worked_out(s, pick_int(name == "ftoi", 110, 109), "u", [inside])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "rcp"
+    let a = next_operand(t)
+    for c in 0..4
+      if is_written(to, c)
+        values[c] = worked_out(s, 136, "f", [float_bits(s, 1065353216), part_as(s, a, c, "f")])
+    write_parts(s, to, values, "f", held, leaving, links)
+    return
+  if name == "f16tof32" or name == "f32tof16"
+    let a = next_operand(t)
+    for c in 0..4
+      if is_written(to, c) and name == "f16tof32"
+        let two = worked_out(s, 1062, "f2", [part_as(s, a, c, "u")])
+        values[c] = as_kind(s, worked_out(s, 81, "f", [two, 0]), "f", "u")
+      else if is_written(to, c)
+        let two = worked_out(s, 80, "f2", [part_as(s, a, c, "f"), float_bits(s, 0)])
+        values[c] = worked_out(s, 1058, "u", [two])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "firstbit_hi" or name == "firstbit_shi"
+    let a = next_operand(t)
+    for c in 0..4
+      if is_written(to, c)
+        # Direct3D counts from the other end.
+        let found = worked_out(s, pick_int(name == "firstbit_hi", 1075, 1074), "u", [part_as(s, a, c, "u")])
+        let empty = worked_out(s, 170, "b", [found, whole(s, 4294967295)])
+        values[c] = worked_out(s, 169, "u", [empty, found, worked_out(s, 130, "u", [whole(s, 31), found])])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "ubfe" or name == "ibfe" or name == "bfi"
+    let count = next_operand(t)
+    let from = next_operand(t)
+    let a = next_operand(t)
+    let b = Operand()
+    if name == "bfi"
+      b = next_operand(t)
+    for c in 0..4
+      if is_written(to, c)
+        let where_from = low_five(s, from, c)
+        let how_many = low_five(s, count, c)
+        # No more than there are.
+        how_many = worked_out(s, 1038, "u", [how_many, worked_out(s, 130, "u", [whole(s, 32), where_from])])
+        if name == "bfi"
+          values[c] = worked_out(s, 201, "u", [part_as(s, b, c, "u"), part_as(s, a, c, "u"), where_from, how_many])
+        else
+          values[c] = worked_out(s, pick_int(name == "ubfe", 203, 202), "u", [part_as(s, a, c, "u"), where_from, how_many])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "sincos" or name == "imul" or name == "umul" or name == "udiv" or name == "uaddc" or name == "usubb"
+    take_double_step(s, t, name, to, held, leaving, links)
+    return
+  if name == "ld_raw" or name == "bufinfo"
+    let from = Operand()
+    if name == "ld_raw"
+      from = next_operand(t)
+    let buffer = next_operand(t)
+    if not contains(s.known, "copies")
+      s.why = "another buffer than copies"
+      return
+    let all = s.known["copies"]
+    if name == "bufinfo"
+      let size = worked_out(s, 132, "u", [worked_out(s, 68, "u", [all, 0]), whole(s, 4)])
+      write_parts(s, to, [size, size, size, size], "u", false, leaving, links)
+      return
+    let first = worked_out(s, 194, "u", [read_bits(s, from, 0), whole(s, 2)])
+    for c in 0..4
+      if is_written(to, c)
+        let at = first
+        if buffer.parts[c] > 0
+          at = worked_out(s, 128, "u", [first, whole(s, buffer.parts[c])])
+        values[c] = worked_out(s, 61, "u", [worked_out(s, 65, "tow u", [all, whole(s, 0), at])])
+    write_parts(s, to, values, "u", false, leaving, links)
+    return
+  if name == "ld" or name == "lod" or name == "gather4" or name == "resinfo" or starts_with(name, "sample")
+    take_picture_step(s, t, name, token, to, moved, leaving, links)
+    return
+  s.why = name
+
+# How far to move bits, of which Direct3D only takes the lowest five.
+fn low_five(s: Spirv, one: Operand, which: int) -> int
+  if one.kind == in_words
+    return whole(s, bit_and(one.words[one.parts[which]], 31))
+  return worked_out(s, 199, "u", [part_as(s, one, which, "u"), whole(s, 31)])
+
+# Those that write to two places.
+fn take_double_step(s: Spirv, t: Tokens, name: text, first: Operand, held: bool, leaving: [Passed], links: {text: int})
+  let second = next_operand(t)
+  let a = next_operand(t)
+  let one = [0, 0, 0, 0]
+  let two = [0, 0, 0, 0]
+  let kind = "u"
+  if name == "sincos"
+    kind = "f"
+    for c in 0..4
+      if is_written(first, c)
+        one[c] = worked_out(s, 1013, "f", [part_as(s, a, c, "f")])
+      if is_written(second, c)
+        two[c] = worked_out(s, 1014, "f", [part_as(s, a, c, "f")])
+  else
+    let b = next_operand(t)
+    for c in 0..4
+      if not is_written(first, c) and not is_written(second, c)
+        continue
+      let x = part_as(s, a, c, "u")
+      let y = part_as(s, b, c, "u")
+      if name == "udiv"
+        # Nothing but ones after a division by 0.
+        let empty = worked_out(s, 170, "b", [y, whole(s, 0)])
+        let by = worked_out(s, 169, "u", [empty, whole(s, 1), y])
+        one[c] = worked_out(s, 169, "u", [empty, whole(s, 4294967295), worked_out(s, 134, "u", [x, by])])
+        two[c] = worked_out(s, 169, "u", [empty, whole(s, 4294967295), worked_out(s, 137, "u", [x, by])])
+      else if name == "uaddc" or name == "usubb"
+        let both = worked_out(s, pick_int(name == "uaddc", 149, 150), "pair", [x, y])
+        one[c] = worked_out(s, 81, "u", [both, 0])
+        two[c] = worked_out(s, 81, "u", [both, 1])
+      else
+        two[c] = worked_out(s, 132, "u", [x, y])
+        if is_written(first, c)
+          let both = worked_out(s, pick_int(name == "umul", 151, 152), "pair", [x, y])
+          one[c] = worked_out(s, 81, "u", [both, 1])
+  write_parts(s, first, one, kind, held, leaving, links)
+  write_parts(s, second, two, kind, held, leaving, links)
+
+fn two_floats(s: Spirv, one: Operand) -> int
+  return worked_out(s, 80, "f2", [part_as(s, one, 0, "f"), part_as(s, one, 1, "f")])
+
+# The steps that read a picture or ask about it.
+fn take_picture_step(s: Spirv, t: Tokens, name: text, token: int, to: Operand, moved: [int], leaving: [Passed], links: {text: int})
+  let at = next_operand(t)
+  let picture = next_operand(t)
+  let key = "image 0"
+  if length(picture.at) > 0
+    key = f"image {picture.at[0]}"
+  if not contains(s.known, key) or length(picture.by) > 0
+    s.why = "other pictures than picture0 to picture3"
+    return
+  let image = worked_out(s, 61, "image", [s.known[key]])
+  let values = [0, 0, 0, 0]
+  # Where to read, moved by so many dots.
+  let bits = 0
+  let more: [int] = []
+  if moved[0] != 0 or moved[1] != 0
+    bits = 8
+    push(more, two_whole(s, moved))
+  if name == "resinfo"
+    number_named(s, "queries")
+    let how = bit_and(shift_right(token, 11), 3)
+    let size = worked_out(s, 103, "u2", [image, read_bits(s, at, 0)])
+    let about = [worked_out(s, 81, "u", [size, 0]), worked_out(s, 81, "u", [size, 1]), whole(s, 0), worked_out(s, 106, "u", [image])]
+    let kind = "u"
+    if how != 2
+      kind = "f"
+      for i in 0..4
+        about[i] = worked_out(s, 112, "f", [about[i]])
+        if how == 1 and i < 2
+          about[i] = worked_out(s, 136, "f", [float_bits(s, 1065353216), about[i]])
+    for c in 0..4
+      values[c] = about[picture.parts[c]]
+    write_parts(s, to, values, kind, false, leaving, links)
+    return
+  let out = 0
+  if name == "ld"
+    let place = worked_out(s, 80, "u2", [read_bits(s, at, 0), read_bits(s, at, 1)])
+    let words = [image, place, 2 + bits, read_bits(s, at, 3)]
+    push_all(words, more)
+    out = worked_out(s, 95, "f4", words)
+  else
+    let sampler = next_operand(t)
+    let sampler_key = f"sampler {sampler.at[0]}"
+    if not contains(s.known, sampler_key) or length(sampler.by) > 0
+      s.why = "another sampler than smooth"
+      return
+    let both = worked_out(s, 86, "both", [image, worked_out(s, 61, "sampler", [s.known[sampler_key]])])
+    let words = [both, two_floats(s, at)]
+    if name == "lod"
+      number_named(s, "queries")
+      let two = worked_out(s, 105, "f2", words)
+      let about = [worked_out(s, 81, "f", [two, 0]), worked_out(s, 81, "f", [two, 1]), float_bits(s, 0), float_bits(s, 0)]
+      for c in 0..4
+        values[c] = about[picture.parts[c]]
+      write_parts(s, to, values, "f", false, leaving, links)
+      return
+    if name == "gather4"
+      push(words, whole(s, sampler.parts[0]))
+      if bits > 0
+        push(words, bits)
+        push_all(words, more)
+      out = worked_out(s, 96, "f4", words)
+    else if name == "sample"
+      if bits > 0
+        push(words, bits)
+        push_all(words, more)
+      out = worked_out(s, 87, "f4", words)
+    else if name == "sample_b"
+      push(words, 1 + bits, part_as(s, next_operand(t), 0, "f"))
+      push_all(words, more)
+      out = worked_out(s, 87, "f4", words)
+    else if name == "sample_l"
+      push(words, 2 + bits, part_as(s, next_operand(t), 0, "f"))
+      push_all(words, more)
+      out = worked_out(s, 88, "f4", words)
+    else if name == "sample_d"
+      let x = next_operand(t)
+      let y = next_operand(t)
+      push(words, 4 + bits, two_floats(s, x), two_floats(s, y))
+      push_all(words, more)
+      out = worked_out(s, 88, "f4", words)
+    else
+      s.why = name
+      return
+  for c in 0..4
+    if is_written(to, c)
+      values[c] = worked_out(s, 81, "f", [out, picture.parts[c]])
+  write_parts(s, to, values, "f", bit_and(shift_right(token, 13), 1) == 1, leaving, links)
+
+# Two constants in one, which may be below 0.
+fn two_whole(s: Spirv, both: [int]) -> int
+  let name = f"two {both[0]} {both[1]}"
+  if contains(s.known, name)
+    return s.known[name]
+  let parts = [kind_of(s, "s2"), 0]
+  for each in both
+    let one = number_named(s, f"signed {each}")
+    if not contains(s.sizes, f"signed {each}")
+      s.sizes[f"signed {each}"] = 1
+      add_words(s.kinds, 43, [kind_of(s, "s"), one, bit_and(each, 4294967295)])
+    push(parts, one)
+  parts[1] = number_named(s, name)
+  add_words(s.kinds, 44, parts)
+  return parts[1]

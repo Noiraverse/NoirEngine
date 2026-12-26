@@ -1,0 +1,371 @@
+# Reads .gif pictures, and lets those that have several frames move by themselves while something draws them. A .webp that moves
+# is kept in the same way, and webp.na reads it.
+use noice
+use files
+use gpu
+use png
+use reset
+use shrink
+use webp
+use windows
+
+# The next part of the file is at `at`, and the first one after the head at `first`. `dots` is what can be seen now, with red,
+# green, blue and alpha. `how`, `x`, `y`, `w` and `h` say what becomes of the last frame before the next one comes, and
+# `before` has what was under it. `rest` is how long the last frame stays, in microseconds, and `plays` how often all of it is
+# shown, where 0 is for ever. `next` is when the next frame comes, and `played` how often it went by.
+record Gif
+  data=""
+  at=0
+  first=0
+  wide=0
+  high=0
+  colors:[int]
+  dots:bytes
+  before:bytes
+  how=0
+  slow=0
+  x=0
+  y=0
+  w=0
+  h=0
+  rest=0
+  plays=1
+  most=0
+  next=0
+  played=0
+  done=false
+
+fn is_gif(data: text) -> bool
+  return length(data) >= 6 and (starts_with(data, "GIF87a") or starts_with(data, "GIF89a"))
+
+fn begin_gif(data: text, most: int) -> Gif or mistake
+  if is_webp(data)
+    return try begin_webp(data, most)
+  if length(data) < 13
+    fail "the .gif ends too early"
+  let out = Gif(wide=low_first(data, 6, 2), high=low_first(data, 8, 2), most=most)
+  try check_size(out.wide, out.high, most)
+  let at = 13
+  if data[10] >= 128
+    let count = shift_left(2, data[10] % 8)
+    out.colors = colors_at(data, at, count)
+    at += count * 3
+  out.at = at
+  out.first = at
+  out.dots = bytes(out.wide * out.high * 4)
+  out.data = data
+  return out
+
+fn colors_at(data: text, at: int, count: int) -> [int]
+  let out: [int] = []
+  for i in 0..count
+    let k = at + i * 3
+    if k + 3 > length(data)
+      break
+    push(out, 4278190080 + data[k + 2] * 65536 + data[k + 1] * 256 + data[k])
+  return out
+
+# The end of a row of parts with up to 255 bytes each, or the end of the file.
+fn after_parts(data: text, from: int) -> int
+  let at = from
+  while at < length(data)
+    let size = data[at]
+    at += size + 1
+    if size == 0
+      return at
+  return length(data)
+
+# Whether there is a second frame.
+fn gif_moves(g: Gif) -> bool
+  if is_webp(g.data)
+    return webp_frames(g)
+  let data = g.data
+  let at = g.first
+  let frames = 0
+  while at + 1 < length(data)
+    if data[at] == 33
+      at = after_parts(data, at + 2)
+    else if data[at] == 44 and at + 10 < length(data)
+      frames += 1
+      if frames == 2
+        return true
+      let more = 0
+      if data[at + 9] >= 128
+        more = shift_left(2, data[at + 9] % 8) * 3
+      at = after_parts(data, at + 11 + more)
+    else
+      return false
+  return false
+
+# Puts the next frame into `dots`. False at the end.
+fn next_gif_frame(g: Gif) -> bool or mistake
+  if is_webp(g.data)
+    return try next_webp_frame(g)
+  let data = g.data
+  let how = 0
+  let rest = 0
+  let clear = -1
+  while g.at + 1 < length(data)
+    let kind = data[g.at]
+    if kind == 33
+      let at = g.at + 3
+      if data[g.at + 1] == 249 and at + 4 <= length(data)
+        how = data[at] // 4 % 8
+        rest = low_first(data, at + 1, 2)
+        if data[at] % 2 == 1
+          clear = data[at + 3]
+      else if data[g.at + 1] == 255 and at + 15 <= length(data) and slice(data, at, at + 8) == "NETSCAPE" and data[at + 12] == 1
+        let more = low_first(data, at + 13, 2)
+        g.plays = 0
+        if more > 0
+          # It says how often it is shown again.
+          g.plays = more + 1
+      g.at = after_parts(data, g.at + 2)
+    else if kind == 44 and g.at + 11 < length(data)
+      clean_gif(g)
+      if rest < 2
+        # Browsers don't believe that anyone wants it so fast.
+        rest = 10
+      g.rest = rest * 10000
+      try draw_gif_frame(g, how, clear)
+      return true
+    else
+      break
+  return false
+
+# What becomes of the last frame: it stays, or its place is empty again, or shows what was there before.
+fn clean_gif(g: Gif)
+  if g.how == 2
+    for y in g.y..g.y + g.h
+      for x in g.x..g.x + g.w
+        put_int32(g.dots, (y * g.wide + x) * 4, 0)
+  else if g.how == 3 and length(g.before) == length(g.dots)
+    g.dots = copy(g.before)
+
+fn draw_gif_frame(g: Gif, how: int, clear: int) or mistake
+  let data = g.data
+  let left = low_first(data, g.at + 1, 2)
+  let top = low_first(data, g.at + 3, 2)
+  let w = low_first(data, g.at + 5, 2)
+  let h = low_first(data, g.at + 7, 2)
+  let flags = data[g.at + 9]
+  let at = g.at + 10
+  let colors = copy(g.colors)
+  if flags >= 128
+    let count = shift_left(2, flags % 8)
+    colors = colors_at(data, at, count)
+    at += count * 3
+  g.how = how
+  g.x = min(left, g.wide)
+  g.y = min(top, g.high)
+  g.w = min(left + w, g.wide) - g.x
+  g.h = min(top + h, g.high) - g.y
+  if how == 3
+    g.before = copy(g.dots)
+  g.at = length(data)
+  if at < length(data)
+    g.at = after_parts(data, at + 1)
+  if w == 0 or h == 0
+    return
+  try check_size(w, h, g.most)
+  let out = bytes(w * h)
+  let count = unpack_gif(data, at, out)
+  let mixed_rows = bit_and(flags, 64) != 0
+  for row in 0..h
+    if row * w >= count
+      break
+    let y = top + row
+    if mixed_rows
+      y = top + gif_row(row, h)
+    if y >= g.high
+      continue
+    let from = row * w
+    let to = (y * g.wide + left) * 4
+    for x in 0..min(g.w, count - from)
+      let which = get_byte(out, from + x)
+      if which != clear and which < length(colors)
+        put_int32(g.dots, to + x * 4, colors[which])
+
+# The rows of some files come in four turns: each 8th, those between them, and so on.
+fn gif_row(row: int, h: int) -> int
+  let left = row
+  for turn in 0..4
+    let from = [0, 4, 2, 1][turn]
+    let step = [8, 8, 4, 2][turn]
+    let count = max((h - from + step - 1) // step, 0)
+    if left < count
+      return from + left * step
+    left -= count
+  return h
+
+# Unpacks the colors of a frame, and gives back how many there were. Each code stands for something that came before: where it
+# begins in `out`, and how long it is.
+fn unpack_gif(data: text, from: int, out: bytes) -> int
+  let total = length(out)
+  if from >= length(data) or data[from] < 1 or data[from] > 11
+    return 0
+  let small = data[from]
+  let clear = shift_left(1, small)
+  let starts = filled(4096, 0)
+  let sizes = filled(4096, 0)
+  let next = clear + 2
+  let width = small + 1
+  let limit = clear * 2
+  let last_at = 0
+  let last_size = 0
+  let at = from + 1
+  let part_end = at
+  let held = 0
+  let bits = 0
+  let n = 0
+  while n < total
+    while bits < width
+      if at == part_end
+        if at >= length(data) or data[at] == 0
+          return n
+        part_end = min(at + 1 + data[at], length(data))
+        at += 1
+        if at >= part_end
+          return n
+      held += shift_left(data[at], bits)
+      bits += 8
+      at += 1
+    let code = held % limit
+    held = held // limit
+    bits -= width
+    if code == clear
+      next = clear + 2
+      width = small + 1
+      limit = clear * 2
+      last_size = 0
+      continue
+    if code == clear + 1
+      return n
+    if last_size > 0 and next < 4096
+      # The last one and the first color of this one.
+      starts[next] = last_at
+      sizes[next] = last_size + 1
+      next += 1
+    if code >= next
+      return n
+    last_at = n
+    if code < clear
+      put_byte(out, n, code)
+      n += 1
+      last_size = 1
+    else
+      let source = starts[code]
+      last_size = min(sizes[code], total - n)
+      for i in 0..last_size
+        put_byte(out, n + i, get_byte(out, source + i))
+      n += last_size
+    if next == limit and width < 12
+      width += 1
+      limit *= 2
+  return n
+
+# The first frame.
+fn gif_image(data: text, most: int) -> Image or mistake
+  if is_webp(data) and not webp_moves(data)
+    let size = try webp_size(data)
+    return Image(w=size[0], h=size[1], dots=try webp_dots(data, 12, length(data), size[0], size[1], most))
+  let g = try begin_gif(data, most)
+  try first_gif_frame(g)
+  return Image(w=g.wide, h=g.high, dots=take g.dots)
+
+fn first_gif_frame(g: Gif) or mistake
+  if not try next_gif_frame(g)
+    fail "there is no picture in it"
+
+# A picture that moves when the file has several frames. Those have the size of the file, whatever `w` and `h` are.
+fn gif_picture(window: Window, file: text, w: int, h: int) -> int or mistake
+  let data = try read_file(file)
+  let g = begin_gif(data, window.most_dots) else problem
+    fail "can't read the picture " + file + ": " + problem.message
+  first_gif_frame(g) else problem
+    fail "can't read the picture " + file + ": " + problem.message
+  let moves = g.wide * g.high <= most_moving and gif_moves(g)
+  let image = Image(w=g.wide, h=g.high, dots=copy(g.dots))
+  if not moves
+    image = image_sized(image, w, h)
+  let out = picture_from(window, image)
+  if out == 0
+    fail "can't put the picture " + file + " on the graphics card"
+  if moves
+    window.sources[out] = Source(file=file, w=g.wide, h=g.high)
+  else
+    window.sources[out] = Source(file=file, w=w, h=h)
+  can_shrink(window, out, false, moves and (w != g.wide or h != g.high))
+  if moves
+    window.moving[out] = g
+  return out
+
+# How long a new frame of a moving picture may take, in millionths of a second.
+const most_time = 60000
+
+# Each frame goes to the graphics card whole, so larger ones than 2048 by 2048 stand still.
+const most_moving = 4194304
+
+# Brings the pictures of this frame to where they are by now, and gives back in how many milliseconds the next one changes, or 0.
+fn move_pictures(window: Window, ui: Ui) -> int
+  let soon = 0
+  let now = clock() + ui.skipped
+  for which in ui.pictures
+    if contains(window.moving, which)
+      let left = move_picture(window, which, window.moving[which], now)
+      if left > 0 and (soon == 0 or left < soon)
+        soon = left
+  return soon
+
+fn move_picture(window: Window, which: int, g: Gif, now: int) -> int
+  if g.done
+    return 0
+  # What nobody saw for a while goes on where it was.
+  if g.next == 0 or now - g.next > 500000
+    if g.next == 0
+      g.next = now + g.rest
+    else
+      g.next = now
+  let changed = false
+  let start = clock()
+  while g.next <= now and not g.done
+    if changed and clock() - start > 20000
+      # Too late for the rest, so they come later.
+      g.next = now
+      break
+    if not go_on_gif(g)
+      break
+    changed = true
+    g.next += g.rest
+  if changed
+    let painting = Painting(w=g.wide, h=g.high, picture=which)
+    painting.dots = take g.dots
+    hand_painting(window, painting, [0, 0, g.wide, g.high])
+    g.dots = take painting.dots
+    let took = clock() - start
+    # Large ones take no more than a fifth of the time, and those that would hold up the app stop after a few frames.
+    g.next = max(g.next, now + took * 5)
+    if took > most_time
+      g.slow += 1
+      g.done = g.done or g.slow >= 3
+    else
+      g.slow = 0
+  if g.done
+    return 0
+  return max((g.next - now + 999) // 1000, 1)
+
+# The next frame, or the first one again. False when it stays as it is from now on.
+fn go_on_gif(g: Gif) -> bool
+  let there = next_gif_frame(g) else false
+  if there
+    return true
+  g.played += 1
+  if g.plays > 0 and g.played >= g.plays
+    g.done = true
+    return false
+  g.at = g.first
+  g.how = 0
+  g.dots = bytes(g.wide * g.high * 4)
+  there = next_gif_frame(g) else false
+  g.done = not there
+  return there

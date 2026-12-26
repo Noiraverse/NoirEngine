@@ -1,0 +1,187 @@
+# The keys that lists share: finding an item by its first letters, as Windows does.
+use noice
+use small
+use tables
+use who
+
+# How long the letters of one word may be apart, in millionths of a second.
+const letters_wait = 1000000
+
+# What the person has typed so far to find an item in the widget `me`, in small letters, or "" when this frame has no
+# letter for it. Letters that follow each other within a second make one word. A space only counts inside a word, because
+# Space alone presses things.
+fn sought_start(ui: Ui, me: int) -> text
+  if ui.typed == "" or ui.ctrl or ui.alt
+    if ui.key != ""
+      # Another key ends the word.
+      ui.seeks = ""
+    return ""
+  for i in 0..length(ui.typed)
+    # Backspace, Delete, Tab or a new line: that isn't a name.
+    if ui.typed[i] < 32 or ui.typed[i] == 127
+      return ""
+  let now = clock()
+  if ui.seeks_in != me or now - ui.seeks_at > letters_wait
+    ui.seeks = ""
+  if ui.seeks == "" and trim(ui.typed) == ""
+    return ""
+  ui.seeks += lower(ui.typed)
+  ui.seeks_in = me
+  ui.seeks_at = now
+  return copy(ui.seeks)
+
+# Whether the search begins after the item that is chosen: with one letter, also when it's typed again and again, so that
+# it goes through all items with this letter. A longer word can also be the chosen item itself.
+fn seeks_onward(start: text) -> bool
+  let first = letter_from(start, 0)
+  let at = length(first)
+  while at < length(start)
+    let next = letter_from(start, at)
+    if next != first
+      return false
+    at += length(next)
+  return true
+
+# The letter that begins at byte `at`, with all of its bytes.
+fn letter_from(what: text, at: int) -> text
+  let end = at + 1
+  while end < length(what) and what[end] >= 128 and what[end] < 192
+    end += 1
+  return slice(what, at, end)
+
+# The item that the typed letters mean, or -1: the next one after `chosen` that begins with them, going around.
+fn item_sought(items: [text], start: text, chosen: int) -> int
+  let count = length(items)
+  if start == "" or count == 0
+    return -1
+  let word = copy(start)
+  let from = max(chosen, 0)
+  if seeks_onward(start)
+    word = letter_from(start, 0)
+    from = chosen + 1
+  for k in 0..count
+    let i = (from + k) % count
+    if items[i] != "-" and starts_with(lower(items[i]), word)
+      return i
+  return -1
+
+# The widget that had the keys used what was typed, so no other gets it.
+fn use_typed(ui: Ui)
+  ui.typed = ""
+  use_key(ui, false)
+
+# Whether Enter is for the main button `me` of a dialog: the keys are at a widget of the dialog that has no use for Enter
+# itself, and the program didn't ask for it with `entered`.
+fn enter_for_main(ui: Ui, me: int) -> bool
+  if not ui.ok or ui.heard_enter or ui.did_press or ui.dialog < 0 or me < ui.dialog or ui.covered or ui.focus < ui.dialog or ui.focus == me
+    return false
+  let kind = -1
+  if ui.focus < length(ui.kinds)
+    kind = ui.kinds[ui.focus] % 32
+  else if ui.focus < length(ui.last_kinds)
+    kind = ui.last_kinds[ui.focus] % 32
+  return kind == an_edit or kind == a_password or kind == a_date or kind == a_time or kind == a_choice or kind == a_slider
+
+# Whether Ctrl+Tab is for this row of tabs: the last one before the widget that has the keys, or else the first one.
+fn turns_pages(ui: Ui, me: int) -> bool
+  if ui.covered or me < ui.modal
+    return false
+  let best = -1
+  for row in ui.tab_rows_before
+    if row >= ui.modal and (best < 0 or row <= ui.focus)
+      best = row
+  return best == me
+
+# Where Home, End, PageUp, PageDown or typed letters take a list from `chosen`, or -1 when none of them came. `page` is how
+# many items PageDown goes on.
+fn list_key(ui: Ui, me: int, items: [text], chosen: int, page: int) -> int
+  let count = length(items)
+  let start = sought_start(ui, me)
+  if count == 0 or ui.ctrl or ui.alt
+    return -1
+  let out = -1
+  if ui.jump > 0
+    out = count - 1
+  else if ui.jump < 0
+    out = 0
+  else if ui.key == "PageDown"
+    out = min(max(chosen, 0) + page, count - 1)
+  else if ui.key == "PageUp"
+    out = max(chosen - page, 0)
+  if out >= 0
+    use_key(ui, false)
+    return out
+  out = item_sought(items, start, chosen)
+  if out >= 0
+    use_typed(ui)
+  return out
+
+# The keys at the names over the columns. The up arrow goes there from the first row, the left and right arrows choose a
+# name, Enter and Space sort by it as a click does, and the down arrow goes back to the rows.
+fn head_keys(ui: Ui, table: Table, me: int, names: int, count: int)
+  if ui.focus != me or table.edits or table.editing or names == 0 or ui.covered or ui.click
+    table.head = -1
+    return
+  if table.head < 0
+    if ui.step < 0 and not ui.shift and not ui.ctrl and not ui.alt and count > 0 and not table.fixed and place_in(table, table.chosen) == 0
+      table.head = clamp(table.sort, 0, names - 1)
+      ui.step = 0
+      use_key(ui, false)
+    return
+  table.head = min(table.head, names - 1)
+  if ui.step != 0
+    # Down is at the rows again, and up leaves the table.
+    table.head = -1
+    if ui.step > 0
+      ui.step = 0
+      use_key(ui, false)
+    return
+  if ui.left != ui.right
+    if ui.left
+      table.head = max(table.head - 1, 0)
+    else
+      table.head = min(table.head + 1, names - 1)
+    use_key(ui, false)
+  else if ui.ok or ui.space
+    table.down = table.sort == table.head and not table.down
+    table.sort = table.head
+    table.sorts = true
+    ui.ok = false
+    ui.space = false
+    use_key(ui, false)
+  else if ui.jump != 0 or ui.key == "PageDown" or ui.key == "PageUp" or ui.typed != ""
+    # These are for the rows.
+    table.head = -1
+
+# The keys of a frame, kept away from the widgets while a menu for a right click is open. Such a menu comes after the
+# widgets that it belongs to, and the keys are for it alone.
+record Kept ok=false space=false escape=false left=false right=false step=0 jump=0 next=0 typed="" key=""
+
+fn keep_keys(ui: Ui)
+  ui.kept_keys = Kept(ok=ui.ok, space=ui.space, escape=ui.escape, left=ui.left, right=ui.right, step=ui.step, jump=ui.jump, next=ui.next, typed=ui.typed, key=ui.key)
+  ui.ok = false
+  ui.space = false
+  ui.escape = false
+  ui.left = false
+  ui.right = false
+  ui.step = 0
+  ui.jump = 0
+  ui.next = 0
+  ui.typed = ""
+  ui.key = ""
+
+fn give_keys(ui: Ui)
+  let kept = ui.kept_keys
+  if not kept
+    return
+  ui.ok = kept.ok
+  ui.space = kept.space
+  ui.escape = kept.escape
+  ui.left = kept.left
+  ui.right = kept.right
+  ui.step = kept.step
+  ui.jump = kept.jump
+  ui.next = kept.next
+  ui.typed = kept.typed
+  ui.key = kept.key
+  ui.kept_keys = none

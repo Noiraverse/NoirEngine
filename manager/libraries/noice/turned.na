@@ -1,0 +1,83 @@
+# Windows from right to left, for Arabic and Hebrew. All widgets work out their places as always, from left to right, and only what
+# they draw is put at the other side: a box, a line of text or a picture, each as a whole. The mouse and the arrow keys are turned
+# around in `begin`, so a widget doesn't notice anything. What has to stay as it is stands between `start_left` and `end_left`,
+# such as a chart, a code box or a line that a person types in, and works with the places of the window itself.
+use noice
+
+# Gives back where something is in the window that begins at `left` for the widgets.
+fn start_left(ui: Ui, left: number, w: number) -> number
+  if ui.mirrored <= 0.0
+    return left
+  ui.lefts += 1
+  if ui.lefts > 1
+    return left
+  turn_state(ui, 0.0, ui.seen_x)
+  return ui.mirrored - left - w
+
+fn end_left(ui: Ui)
+  if ui.mirrored <= 0.0
+    return
+  if ui.lefts == 0
+    stop("noice.end_unturned comes after noice.start_unturned")
+  ui.lefts -= 1
+  if ui.lefts == 0
+    turn_state(ui, ui.mirrored, turned_mouse(ui, ui.seen_x))
+
+fn turn_state(ui: Ui, mirror: number, mouse: number)
+  ui.mirror = mirror
+  ui.mouse_x = mouse
+  ui.wheel_x = -ui.wheel_x
+  ui.slide_x = -ui.slide_x
+  let left = ui.left
+  ui.left = ui.right
+  ui.right = left
+  for i in 0..length(ui.trail) // 2
+    ui.trail[i * 2] = turned_mouse(ui, ui.trail[i * 2])
+  turn_place(ui, ui.cover)
+  flip_clip(ui)
+
+# A dot belongs to what begins at it and not to what ends there, and this has to stay so on the other side.
+# The small number is a power of 2, so that nothing gets rounded.
+fn turned_mouse(ui: Ui, x: number) -> number
+  return ui.mirrored - x - 0.0078125
+
+fn flip_clip(ui: Ui)
+  let at = length(ui.clip) - 4
+  if at >= 0
+    let left = ui.clip[at]
+    ui.clip[at] = ui.mirrored - ui.clip[at + 2]
+    ui.clip[at + 2] = ui.mirrored - left
+
+fn turn_place(ui: Ui, place: [number])
+  if length(place) == 4 and place[2] >= 0.0
+    place[0] = ui.mirrored - place[0] - place[2]
+
+# Where something is for the widgets that begins at `left` for what is drawn now, and where in the window.
+fn widget_left(ui: Ui, left: number, w: number) -> number
+  if ui.lefts > 0 and length(ui.boards) == 0
+    return ui.mirrored - left - w
+  return left
+
+fn seen_left(ui: Ui, left: number, w: number) -> number
+  if ui.mirror > 0.0
+    return ui.mirror - left - w
+  return left
+
+# In `begin`, when the size of the window is known.
+fn turn_window(ui: Ui, x: number) -> number
+  ui.seen_x = x
+  ui.lefts = 0
+  ui.mirrored = 0.0
+  ui.mirror = 0.0
+  if not ui.from_right or ui.w <= 0
+    return x
+  ui.mirrored = number(ui.w)
+  ui.mirror = ui.mirrored
+  let left = ui.left
+  ui.left = ui.right
+  ui.right = left
+  ui.wheel_x = -ui.wheel_x
+  ui.slide_x = -ui.slide_x
+  for i in 0..length(ui.trail) // 2
+    ui.trail[i * 2] = turned_mouse(ui, ui.trail[i * 2])
+  return turned_mouse(ui, x)

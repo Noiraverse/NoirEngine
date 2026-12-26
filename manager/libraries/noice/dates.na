@@ -1,0 +1,842 @@
+# Boxes for a date and for a time of day. A date is always the text "2026-12-24" for the program, and a time "14:30" or
+# "14:30:05", whatever the person sees and types. An empty text is no date. What was typed counts only when it is a whole
+# date in the order that the program asked for, so "03/04" or "3/4/26" is never taken for something.
+use noice
+use edit
+use act
+use turned
+use who
+use tools
+use areas
+use files
+use laid
+use layout
+use small
+use tree
+use write
+
+const english_months = "January,February,March,April,May,June,July,August,September,October,November,December"
+const english_days = "Mo,Tu,We,Th,Fr,Sa,Su"
+const last_day = 3652058
+const whole_day = 86400
+
+fn days_in(year: int, month: int) -> int
+  if month == 2
+    if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+      return 29
+    return 28
+  if month == 4 or month == 6 or month == 9 or month == 11
+    return 30
+  return 31
+
+# Days since 1 January of the year 1, which is day 0 and a Monday in today's calendar.
+fn day_number(year: int, month: int, day: int) -> int
+  let y = year - 1
+  let out = y * 365 + y // 4 - y // 100 + y // 400
+  for m in 1..month
+    out += days_in(year, m)
+  return out + day - 1
+
+# Year, month and day of a day number.
+fn date_at(n: int) -> [int]
+  let year = clamp(n // 366 + 1, 1, 9999)
+  while year < 9999 and day_number(year + 1, 1, 1) <= n
+    year += 1
+  let month = 1
+  let rest = n - day_number(year, 1, 1)
+  while month < 12 and rest >= days_in(year, month)
+    rest -= days_in(year, month)
+    month += 1
+  return [year, month, rest + 1]
+
+fn digits(n: int, count: int) -> text
+  let out = text(n)
+  while length(out) < count
+    out = "0" + out
+  return out
+
+fn date_text(n: int) -> text
+  let p = date_at(n)
+  return digits(p[0], 4) + "-" + digits(p[1], 2) + "-" + digits(p[2], 2)
+
+# The groups of digits in a text, when nothing but one of `signs` stands between two of them. Otherwise nothing.
+fn groups_of(what: text, signs: text) -> [text]
+  let out: [text] = []
+  let now = ""
+  for i in 0..length(what)
+    let c = what[i]
+    if c >= 48 and c <= 57
+      now += slice(what, i, i + 1)
+    else if now != "" and contains(signs, slice(what, i, i + 1)) and i + 1 < length(what)
+      push(out, now)
+      now = ""
+    else
+      return []
+  if now == ""
+    return []
+  push(out, now)
+  return out
+
+# The number of a real day from its year, month and day as texts, or -1.
+fn day_from(year: text, month: text, day: text) -> int
+  if length(year) != 4 or length(month) < 1 or length(month) > 2 or length(day) < 1 or length(day) > 2
+    return -1
+  let y = int(year) else 0
+  let m = int(month) else 0
+  let d = int(day) else 0
+  if y < 1 or m < 1 or m > 12 or d < 1 or d > days_in(y, m)
+    return -1
+  return day_number(y, m, d)
+
+# The day number of "2026-12-24", or -1 for anything else.
+fn day_of(value: text) -> int
+  if length(value) != 10
+    return -1
+  let parts = groups_of(value, "-")
+  if length(parts) != 3 or length(parts[1]) != 2 or length(parts[2]) != 2
+    return -1
+  return day_from(parts[0], parts[1], parts[2])
+
+fn order_of_dates(dates: Dates) -> text
+  if dates.order == "dmy" or dates.order == "mdy"
+    return dates.order
+  return "ymd"
+
+fn sign_of_dates(dates: Dates) -> text
+  if dates.sign == "/" or dates.sign == "." or dates.sign == "-" or dates.sign == " "
+    return dates.sign
+  return "-"
+
+# The day that a person typed, in the order of `dates`, or -1. Any of / - . and a space may stand between the parts, but the
+# year has four digits and is where the order says, so nothing is taken for another date.
+fn typed_day(dates: Dates, typed: text) -> int
+  let parts = groups_of(trim(typed), "/-. ")
+  if length(parts) != 3
+    return -1
+  let order = order_of_dates(dates)
+  if order == "dmy"
+    return day_from(parts[2], parts[1], parts[0])
+  if order == "mdy"
+    return day_from(parts[2], parts[0], parts[1])
+  return day_from(parts[0], parts[1], parts[2])
+
+# A day as the person reads it.
+fn shown_day(dates: Dates, n: int) -> text
+  if n < 0
+    return ""
+  let p = date_at(n)
+  let sign = sign_of_dates(dates)
+  let order = order_of_dates(dates)
+  if order == "dmy"
+    return digits(p[2], 2) + sign + digits(p[1], 2) + sign + digits(p[0], 4)
+  if order == "mdy"
+    return digits(p[1], 2) + sign + digits(p[2], 2) + sign + digits(p[0], 4)
+  return digits(p[0], 4) + sign + digits(p[1], 2) + sign + digits(p[2], 2)
+
+# How a date is written, for the empty box and for `describe`: "DD/MM/YYYY".
+fn pattern_of(dates: Dates) -> text
+  let sign = sign_of_dates(dates)
+  let order = order_of_dates(dates)
+  if order == "dmy"
+    return "DD" + sign + "MM" + sign + "YYYY"
+  if order == "mdy"
+    return "MM" + sign + "DD" + sign + "YYYY"
+  return "YYYY" + sign + "MM" + sign + "DD"
+
+# The first and the last day that can be chosen.
+fn first_of(dates: Dates) -> int
+  return max(day_of(dates.first), 0)
+
+fn last_of(dates: Dates) -> int
+  let out = day_of(dates.last)
+  if out < 0
+    return last_day
+  return max(out, first_of(dates))
+
+# The same day some months later or earlier. The 31st becomes the last day of a shorter month.
+fn months_on(n: int, months: int) -> int
+  let p = date_at(n)
+  let month = p[0] * 12 + p[1] - 1 + months
+  let year = month // 12
+  if year < 1
+    return 0
+  if year > 9999
+    return last_day
+  let m = month % 12 + 1
+  return day_number(year, m, min(p[2], days_in(year, m)))
+
+# Whether that many months from a day are still a year from 1 to 9999.
+fn month_in_calendar(n: int, months: int) -> bool
+  let p = date_at(n)
+  let year = (p[0] * 12 + p[1] - 1 + months) // 12
+  return year >= 1 and year <= 9999
+
+fn date_or_none(n: int) -> text
+  if n < 0
+    return ""
+  return date_text(n)
+
+fn time_or_none(times: Times, n: int) -> text
+  if n < 0
+    return ""
+  return time_text(times, n)
+
+fn days_later(value: text, days: int) -> text
+  let n = day_of(value)
+  if n < 0 or n + days < 0 or n + days > last_day
+    return ""
+  return date_text(n + days)
+
+fn months_later(value: text, months: int) -> text
+  let n = day_of(value)
+  if n < 0 or not month_in_calendar(n, months)
+    return ""
+  return date_text(months_on(n, months))
+
+fn days_from_to(from: text, to: text) -> int
+  let a = day_of(from)
+  let b = day_of(to)
+  if a < 0 or b < 0
+    return 0
+  return b - a
+
+fn moment_from(date: text, time: text) -> int
+  let day = day_of(date)
+  let seconds = seconds_of(time)
+  # A moment has 64 bits for billionths of a second, which are enough for the years 1678 to 2261.
+  if day < 612512 or day > 825812 or seconds < 0
+    return 0
+  return moment_on(day, seconds)
+
+fn weekday_number(value: text) -> int
+  let n = day_of(value)
+  if n < 0
+    return 0
+  return n % 7 + 1
+
+fn name_of_month(dates: Dates, month: int) -> text
+  if length(dates.months) == 12
+    return dates.months[month - 1]
+  return split(english_months, ",")[month - 1]
+
+# The short names of the seven days, from the first day of the week on.
+fn names_of_days(dates: Dates) -> [text]
+  let names = split(english_days, ",")
+  if length(dates.days) == 7
+    names = copy(dates.days)
+  if not dates.sunday
+    return names
+  let out = [names[6]]
+  for i in 0..6
+    push(out, names[i])
+  return out
+
+fn today_number() -> int
+  let m = date_and_time(time_now())
+  if m.year < 1
+    return 0
+  return day_number(m.year, m.month, m.day)
+
+# Where the box above or below a widget goes: below when there is room, and never out of the window at the right.
+fn place_under(ui: Ui, left: number, top: number, high: number, wide: number, tall: number) -> [number]
+  let x = left
+  let y = top + high
+  if ui.w > 0
+    x = max(0.0, min(x, number(ui.w) - wide))
+  if ui.h > 0 and y + tall > number(ui.h) and top - tall >= 0.0
+    y = top - tall
+  return [x, y, wide, tall]
+
+# Nothing else gets the keys and the mouse that were for the open box.
+fn keys_were_mine(ui: Ui)
+  ui.ok = false
+  ui.space = false
+  ui.escape = false
+  ui.left = false
+  ui.right = false
+  ui.step = 0
+  ui.jump = 0
+  ui.typed = ""
+  use_key(ui, false)
+
+# Whether the box opens: a click on its arrow, Alt with the down arrow, F4, or the button of a gamepad, which has no keys to type.
+fn opens_box(ui: Ui, me: int, on_arrow: bool) -> bool
+  if ui.covered or ui.open == me
+    return false
+  if on_arrow and ui.click
+    return true
+  if ui.focus != me
+    return false
+  return ui.alt and ui.step != 0 or ui.key == "F4" and not ui.ctrl and not ui.alt or ui.ok and ui.key == ""
+
+# The text of the box while somebody types in it. `shown` is what the value looks like.
+fn draft_of(ui: Ui, me: int, value: text, shown: text) -> text
+  let id = ui.ids[me]
+  if ui.focus == me and (ui.date_for != id or ui.date_from != value)
+    ui.date_for = id
+    ui.date_draft = copy(shown)
+    ui.date_from = copy(value)
+    ui.date_new = true
+  if ui.focus != me and ui.date_for == id and ui.open != me
+    ui.date_for = -1
+  if ui.date_for == id
+    return ui.date_draft
+  return shown
+
+# What the person typed into the box. When the keys have just come to it, all of it is marked, so that typing begins anew.
+fn typed_in(ui: Ui, me: int, draft: text) -> text
+  let out = edit_text(ui, me, draft, false)
+  if ui.date_new and out == draft
+    ui.mark = 0
+    ui.cursor = length(out)
+  ui.date_new = false
+  ui.date_draft = copy(out)
+  return out
+
+# The box itself: its frame, the text with the cursor, and the arrow at its right.
+fn draw_typed(ui: Ui, font: Shapes, me: int, shown: text, hint: text, wrong: bool, on_arrow: bool, left: number, top: number, w: number)
+  let tells = ui.tells
+  ui.tells = false
+  let was = ui.wrong
+  if wrong
+    ui.wrong = me
+  frame(ui, left, top, w, box_high(font), line_color(ui, me), ui.panel)
+  ui.wrong = was
+  let size = 4.0 + floor(taller(font) / 6.0)
+  point_down(ui, left + w - 15.0 - size, top + floor((box_high(font) - size) / 2.0), size)
+  let room = w - 44.0
+  if ui.over == me and not on_arrow
+    ui.pointer = Pointer.text
+  if ui.focus != me or ui.open == me
+    if shown == ""
+      put_text(ui, font, start_of(font, hint, room), left + 12.0, top + 6.0, 1.0, ui.quiet)
+    else
+      put_text(ui, font, start_of(font, shown, room), left + 10.0, top + 6.0, 1.0, ui.front)
+  else
+    let all = with_composing(ui, me, shown)
+    if all == ""
+      put_text(ui, font, start_of(font, hint, room), left + 12.0, top + 6.0, 1.0, ui.quiet)
+    let begins = start_left(ui, left + 10.0, room)
+    let x = begins + box_aside(ui, font, "", width_of(font, all), room)
+    let most = max(0.0, width_of(font, all) - room)
+    if ui.aside < 0.0
+      ui.aside = most
+    if not on_arrow or ui.held == me and not ui.click
+      point_at(ui, me, all, nearest(font, all, ui.mouse_x - x + ui.aside))
+    let cursor = cursor_in(font, all, ui.cursor)
+    ui.aside = clamp(clamp(ui.aside, cursor - room, cursor), 0.0, most)
+    start_clip(ui, begins - 1.0, top + 3.0, room + 5.0, 20.0 + taller(font))
+    write_edited(ui, font, all, 0, x - ui.aside, top + 6.0, begins - 10.0, w, room)
+    end_clip(ui)
+    end_left(ui)
+    end_composing(ui)
+    use_key(ui, true)
+  ui.tells = tells
+
+# Something in the open box that `describe` names and a script can click.
+fn say_part(ui: Ui, kind: int, name: text, value: text, left: number, top: number, w: number, h: number)
+  if ui.tells
+    push(ui.said, Said(kind=kind, name=copy(name), value=copy(value), left=seen_left(ui, left, w), top=top, w=w, h=h, widget=-1, front=ui.dialog >= 0))
+
+fn date_box(ui: Ui, font: Shapes, value: text, dates: Dates, left: number, top: number, w: number) -> text
+  let high = box_high(font)
+  let me = put_widget(ui, a_date, "", left, top, w, high)
+  let out = value
+  let on_arrow = ui.over == me and ui.mouse_x >= left + w - 30.0
+  let low = first_of(dates)
+  let most = last_of(dates)
+  let wrong = false
+  if ui.open == me
+    out = work_calendar(ui, font, me, value, dates, left, top, w)
+    if out != value
+      ui.date_for = -1
+  else if opens_box(ui, me, on_arrow)
+    let from = day_of(value)
+    if from < 0
+      from = today_number()
+    ui.date_pick = clamp(from, low, most)
+    ui.open = me
+    ui.did_press = true
+    empty(ui.cover)
+    focus_on(ui, me)
+    keys_were_mine(ui)
+  let shown = draft_of(ui, me, out, shown_day(dates, day_of(out)))
+  if ui.focus == me and ui.open != me and ui.date_for == ui.ids[me]
+    shown = typed_in(ui, me, shown)
+    let read = typed_day(dates, shown)
+    if trim(shown) == ""
+      out = ""
+    else if read >= low and read <= most
+      out = date_text(read)
+    else
+      wrong = true
+    ui.date_from = copy(out)
+  if ui.tells
+    if wrong
+      say_value(ui, "not a date: " + shown)
+    else if out == ""
+      say_value(ui, "empty, written as " + pattern_of(dates))
+    else
+      say_value(ui, shown)
+    say_name(ui, dates.hint)
+  let hint = dates.hint
+  if hint == ""
+    hint = pattern_of(dates)
+  if not hidden(ui) or ui.open == me
+    draw_typed(ui, font, me, shown, hint, wrong, on_arrow, left, top, w)
+  if ui.open == me
+    draw_calendar(ui, font, me, out, dates, left, top)
+  return out
+
+# How large a calendar is, and where its parts are: `cell` wide for each day, and lines of `row`.
+record Month x=0.0 y=0.0 cell=0.0 row=0.0 wide=0.0 tall=0.0
+
+fn month_at(ui: Ui, font: Shapes, left: number, top: number) -> Month
+  let m = Month()
+  m.cell = max(30.0, width_of(font, "00") + 14.0)
+  m.row = row_high(font) + 2.0
+  m.wide = m.cell * 7.0 + 8.0
+  m.tall = m.row * 8.0 + 8.0
+  let at = place_under(ui, left, top, box_high(font), m.wide, m.tall)
+  m.x = at[0]
+  m.y = at[1]
+  return m
+
+# Which place in its six weeks the first day of a month has, from 0 to 6.
+fn first_place(dates: Dates, n: int) -> int
+  let p = date_at(n)
+  let weekday = day_number(p[0], p[1], 1) % 7
+  if dates.sunday
+    return (weekday + 1) % 7
+  return weekday
+
+# The four arrows in the first line: a year back, a month back, a month on, a year on. Each is `cell` wide.
+fn arrow_left(m: Month, which: int) -> number
+  if which < 2
+    return m.x + 4.0 + number(which) * m.cell
+  return m.x + 4.0 + number(which + 3) * m.cell
+
+# What the person did to the open calendar. Gives back the new date when one was chosen.
+fn work_calendar(ui: Ui, font: Shapes, me: int, value: text, dates: Dates, left: number, top: number, w: number) -> text
+  let m = month_at(ui, font, left, top)
+  let low = first_of(dates)
+  let most = last_of(dates)
+  let pick = ui.date_pick
+  let chooses = ui.ok or ui.space
+  let closes = ui.escape or ui.next != 0
+  let over = inside([m.x, m.y, m.wide, m.tall], ui.mouse_x, ui.mouse_y)
+  if ui.left
+    pick -= 1
+  if ui.right
+    pick += 1
+  pick += ui.step * 7
+  let months = 0
+  if ui.key == "PageUp" or ui.key == "PageDown"
+    months = pick_int(ui.shift or ui.ctrl, 12, 1) * pick_int(ui.key == "PageUp", -1, 1)
+  if over and ui.wheel != 0.0
+    months -= int(sign(ui.wheel))
+    ui.wheel = 0.0
+  if ui.click and over
+    let line = int(floor((ui.mouse_y - m.y - 4.0) / m.row))
+    if line == 0
+      let steps = [-12, -1, 1, 12]
+      for which in 0..4
+        let x = arrow_left(m, which)
+        if ui.mouse_x >= x and ui.mouse_x < x + m.cell
+          months = steps[which]
+    else if line >= 2
+      let p = date_at(pick)
+      let column = int(floor((ui.mouse_x - m.x - 4.0) / m.cell))
+      let day = (line - 2) * 7 + column - first_place(dates, pick) + 1
+      if column >= 0 and column < 7 and day >= 1 and day <= days_in(p[0], p[1])
+        let under = day_number(p[0], p[1], day)
+        if under >= low and under <= most
+          pick = under
+          chooses = true
+  else if ui.click
+    closes = true
+  if months != 0
+    pick = months_on(pick, months)
+  if ui.jump != 0
+    let p = date_at(pick)
+    pick = day_number(p[0], p[1], pick_int(ui.jump < 0, 1, days_in(p[0], p[1])))
+  ui.date_pick = clamp(pick, low, most)
+  let out = value
+  if chooses
+    out = date_text(ui.date_pick)
+  if chooses or closes
+    ui.open = -1
+  ui.did_press = true
+  let next = ui.next
+  keys_were_mine(ui)
+  ui.next = next
+  return out
+
+fn draw_calendar(ui: Ui, font: Shapes, me: int, value: text, dates: Dates, left: number, top: number)
+  let m = month_at(ui, font, left, top)
+  let low = first_of(dates)
+  let most = last_of(dates)
+  let pick = ui.date_pick
+  let p = date_at(pick)
+  let chosen = day_of(value)
+  let today = today_number()
+  ui.shown = true
+  empty(ui.cover)
+  for n in [m.x, m.y, m.wide, m.tall]
+    push(ui.cover, n)
+  let tells = ui.tells
+  ui.tells = false
+  start_top(ui)
+  frame(ui, m.x, m.y, m.wide, m.tall, ui.quiet, ui.back)
+  let signs = ["<<", "<", ">", ">>"]
+  let names = ["Year before", "Month before", "Next month", "Next year"]
+  let steps = [-12, -1, 1, 12]
+  let y = m.y + 4.0
+  for which in 0..4
+    let x = arrow_left(m, which)
+    let there = months_on(pick, steps[which])
+    let color = ui.front
+    if there == pick or which < 2 and pick <= low or which >= 2 and pick >= most
+      color = ui.rim
+    put_text(ui, font, signs[which], x + floor((m.cell - width_of(font, signs[which])) / 2.0), y + 4.0, 1.0, color)
+    if tells
+      ui.tells = true
+      say_part(ui, a_button, names[which], "", x, y, m.cell, m.row)
+      ui.tells = false
+  let title = start_of(font, name_of_month(dates, p[1]) + " " + text(p[0]), m.cell * 3.0)
+  put_text(ui, font, title, m.x + 4.0 + m.cell * 2.0 + floor((m.cell * 3.0 - width_of(font, title)) / 2.0), y + 4.0, 1.0, ui.front)
+  ui.tells = tells
+  say_part(ui, -1, name_of_month(dates, p[1]) + " " + text(p[0]), "", m.x + 4.0 + m.cell * 2.0, y, m.cell * 3.0, m.row)
+  ui.tells = false
+  y += m.row
+  let days = names_of_days(dates)
+  for i in 0..7
+    let name = start_of(font, days[i], m.cell - 2.0)
+    put_text(ui, font, name, m.x + 4.0 + number(i) * m.cell + floor((m.cell - width_of(font, name)) / 2.0), y + 4.0, 1.0, ui.quiet)
+  y += m.row
+  let first = day_number(p[0], p[1], 1)
+  let place = first_place(dates, pick)
+  for day in 1..days_in(p[0], p[1]) + 1
+    let n = first + day - 1
+    let at = place + day - 1
+    let x = m.x + 4.0 + number(at % 7) * m.cell
+    let line = y + number(at // 7) * m.row
+    let color = ui.front
+    if n < low or n > most
+      color = ui.rim
+    else if n == chosen
+      color = ui.main
+    if n == pick
+      box(ui, x + 1.0, line + 1.0, m.cell - 2.0, m.row - 2.0, ui.raised)
+    let name = text(day)
+    put_text(ui, font, name, x + floor((m.cell - width_of(font, name)) / 2.0), line + 4.0, 1.0, color)
+    if n == today
+      box(ui, x + 5.0, line + m.row - 4.0, m.cell - 10.0, 1.0, color)
+    if tells and n >= low and n <= most
+      let about: [text] = []
+      if n == pick
+        push(about, "under the keys")
+      if n == chosen
+        push(about, "chosen")
+      if n == today
+        push(about, "today")
+      ui.tells = true
+      say_part(ui, an_item, shown_day(dates, n), join(about, ", "), x, line, m.cell, m.row)
+      ui.tells = false
+  end_top(ui)
+  ui.tells = tells
+
+# Times of day.
+
+# Seconds since midnight of "14:30" or "14:30:05", or -1.
+fn seconds_of(value: text) -> int
+  let parts = groups_of(value, ":")
+  if length(parts) < 2 or length(parts) > 3 or length(value) != length(parts) * 3 - 1
+    return -1
+  return seconds_from(parts, 23)
+
+fn seconds_from(parts: [text], most_hours: int) -> int
+  let h = int(parts[0]) else -1
+  let m = int(parts[1]) else -1
+  let s = 0
+  if length(parts) == 3
+    s = int(parts[2]) else -1
+    if length(parts[2]) != 2
+      return -1
+  if length(parts[0]) > 2 or length(parts[1]) != 2 or h < 0 or h > most_hours or m < 0 or m > 59 or s < 0 or s > 59
+    return -1
+  return h * 3600 + m * 60 + s
+
+fn time_text(times: Times, n: int) -> text
+  let out = digits(n // 3600, 2) + ":" + digits(n // 60 % 60, 2)
+  if times.seconds
+    out += ":" + digits(n % 60, 2)
+  return out
+
+fn halves_of(times: Times) -> [text]
+  let out = ["AM", "PM"]
+  if times.am != ""
+    out[0] = copy(times.am)
+  if times.pm != ""
+    out[1] = copy(times.pm)
+  return out
+
+# A time as the person reads it: "14:30", or "2:30 PM" with `half`.
+fn shown_time(times: Times, n: int) -> text
+  if n < 0
+    return ""
+  if not times.half
+    return time_text(times, n)
+  let hour = n // 3600 % 12
+  if hour == 0
+    hour = 12
+  let out = text(hour) + ":" + digits(n // 60 % 60, 2)
+  if times.seconds
+    out += ":" + digits(n % 60, 2)
+  return out + " " + halves_of(times)[n // 43200]
+
+# The time that a person typed, or -1. With `half`, it has to say which half of the day, so "2:30" alone is no time there.
+fn typed_time(times: Times, typed: text) -> int
+  let what = lower(trim(typed))
+  let half = -1
+  if times.half
+    let names = halves_of(times)
+    let ends = [lower(names[0]), lower(names[1]), "am", "pm", "a", "p"]
+    for i, end in ends
+      if half < 0 and length(what) > length(end) and ends_with(what, end)
+        half = i % 2
+        what = trim(slice(what, 0, length(what) - length(end)))
+    if half < 0
+      return -1
+  let parts = groups_of(what, ":.")
+  if length(parts) < 2 or length(parts) > 3 or length(parts) == 3 and not times.seconds
+    return -1
+  if not times.half
+    return seconds_from(parts, 23)
+  let out = seconds_from(parts, 12)
+  if out < 3600
+    return -1
+  return out % 43200 + half * 43200
+
+fn pattern_of_time(times: Times) -> text
+  let out = "HH:MM"
+  if times.half
+    out = "H:MM"
+  if times.seconds
+    out += ":SS"
+  if times.half
+    let names = halves_of(times)
+    out += " " + names[0] + " or " + names[1]
+  return out
+
+fn first_time(times: Times) -> int
+  return max(seconds_of(times.first), 0)
+
+fn last_time(times: Times) -> int
+  let out = seconds_of(times.last)
+  if out < 0
+    return whole_day - 1
+  return max(out, first_time(times))
+
+# The parts of a time that the open box changes: hours, minutes, perhaps seconds, and perhaps the half of the day.
+fn parts_of_time(times: Times) -> [int]
+  let out = [3600, max(times.step, 1) * 60]
+  if times.seconds
+    push(out, 1)
+  if times.half
+    push(out, 43200)
+  return out
+
+record Dial x=0.0 y=0.0 cell=0.0 row=0.0 wide=0.0 tall=0.0
+
+fn dial_at(ui: Ui, font: Shapes, times: Times, left: number, top: number) -> Dial
+  let d = Dial()
+  d.cell = max(44.0, width_of(font, "00") + 24.0)
+  d.row = row_high(font) + 2.0
+  d.wide = d.cell * number(length(parts_of_time(times))) + 8.0
+  d.tall = d.row * 3.0 + 8.0
+  let at = place_under(ui, left, top, box_high(font), d.wide, d.tall)
+  d.x = at[0]
+  d.y = at[1]
+  return d
+
+# One step of a part, up or down. Each part goes around by itself, as on a clock with wheels: after 59 minutes comes 0 in the
+# same hour. All of it stays between the first and the last time.
+fn stepped(times: Times, n: int, part: int, up: int) -> int
+  let low = first_time(times)
+  let most = last_time(times)
+  let out = n + part * up
+  if part == 43200
+    out = (n + 43200) % whole_day
+  else if part < 3600 and part > 1
+    # Minutes stop at whole steps: from 14:32 with steps of 5 up to 14:35, and down to 14:30.
+    let minutes = n // 60
+    let size = part // 60
+    if up > 0
+      minutes = (minutes // size + 1) * size
+    else
+      minutes = (minutes + size - 1) // size * size - size
+    out = n // 3600 * 3600 + (minutes % 60 + 60) % 60 * 60 + n % 60
+  else if part == 1
+    out = n // 60 * 60 + (n % 60 + up + 60) % 60
+  out = (out % whole_day + whole_day) % whole_day
+  if out < low or out > most
+    if low == 0 and most == whole_day - 1
+      return out
+    if part == 43200
+      return n
+    return pick_int(up > 0, most, low)
+  return out
+
+fn work_dial(ui: Ui, font: Shapes, me: int, value: text, times: Times, left: number, top: number) -> text
+  let d = dial_at(ui, font, times, left, top)
+  let parts = parts_of_time(times)
+  let n = ui.date_pick
+  let closes = ui.ok or ui.space or ui.next != 0
+  let over = inside([d.x, d.y, d.wide, d.tall], ui.mouse_x, ui.mouse_y)
+  if ui.left
+    ui.date_part -= 1
+  if ui.right
+    ui.date_part += 1
+  ui.date_part = clamp(ui.date_part, 0, length(parts) - 1)
+  let up = -ui.step
+  if ui.key == "PageUp"
+    up = 1
+  if ui.key == "PageDown"
+    up = -1
+  if over
+    let column = clamp(int(floor((ui.mouse_x - d.x - 4.0) / d.cell)), 0, length(parts) - 1)
+    let line = int(floor((ui.mouse_y - d.y - 4.0) / d.row))
+    if ui.wheel != 0.0
+      ui.date_part = column
+      up = int(sign(ui.wheel))
+      ui.wheel = 0.0
+    if ui.click
+      ui.date_part = column
+      if line == 0
+        up = 1
+      if line >= 2
+        up = -1
+  else if ui.click
+    closes = true
+  if up != 0
+    n = stepped(times, n, parts[ui.date_part], up)
+  let out = time_text(times, n)
+  ui.date_pick = n
+  if ui.escape
+    # As it was before.
+    out = copy(ui.date_was)
+    closes = true
+  if closes
+    ui.open = -1
+  if out != value
+    ui.date_for = -1
+  ui.did_press = true
+  let next = ui.next
+  keys_were_mine(ui)
+  ui.next = next
+  return out
+
+fn draw_dial(ui: Ui, font: Shapes, me: int, times: Times, left: number, top: number)
+  let d = dial_at(ui, font, times, left, top)
+  let parts = parts_of_time(times)
+  let n = ui.date_pick
+  ui.shown = true
+  empty(ui.cover)
+  for each in [d.x, d.y, d.wide, d.tall]
+    push(ui.cover, each)
+  let tells = ui.tells
+  ui.tells = false
+  start_top(ui)
+  frame(ui, d.x, d.y, d.wide, d.tall, ui.quiet, ui.back)
+  for i, part in parts
+    let x = d.x + 4.0 + number(i) * d.cell
+    let y = d.y + 4.0
+    let name = "Hours"
+    let now = text(n // 3600)
+    if times.half
+      now = text((n // 3600 + 11) % 12 + 1)
+    if part == 43200
+      name = "Half of the day"
+      now = halves_of(times)[n // 43200]
+    else if part == 1
+      name = "Seconds"
+      now = digits(n % 60, 2)
+    else if part < 3600
+      name = "Minutes"
+      now = digits(n // 60 % 60, 2)
+    if i == ui.date_part
+      box(ui, x + 1.0, y + d.row, d.cell - 2.0, d.row, ui.raised)
+    let size = 4.0 + floor(taller(font) / 6.0)
+    let middle = x + floor(d.cell / 2.0)
+    for k in 0..int(size)
+      box(ui, middle - number(k) - 1.0, y + floor((d.row - size) / 2.0) + number(k), number(k) * 2.0 + 1.0, 1.0, ui.quiet)
+    point_down(ui, middle - size, y + d.row * 2.0 + floor((d.row - size) / 2.0), size)
+    let shown = start_of(font, now, d.cell - 4.0)
+    put_text(ui, font, shown, x + floor((d.cell - width_of(font, shown)) / 2.0), y + d.row + 4.0, 1.0, ui.front)
+    if tells
+      ui.tells = true
+      say_part(ui, a_button, name + " up", "", x, y, d.cell, d.row)
+      say_part(ui, -1, name, now, x, y + d.row, d.cell, d.row)
+      say_part(ui, a_button, name + " down", "", x, y + d.row * 2.0, d.cell, d.row)
+      ui.tells = false
+  end_top(ui)
+  ui.tells = tells
+
+# Two of them with their labels fit where one box for a text does.
+fn time_wide(font: Shapes, times: Times) -> number
+  let longest = shown_time(times, 23 * 3600 + 59 * 60 + 59)
+  return ceiling(max(width_of(font, longest) + 60.0, 100.0))
+
+fn time_box(ui: Ui, font: Shapes, value: text, times: Times, left: number, top: number, w: number) -> text
+  let high = box_high(font)
+  let me = put_widget(ui, a_time, "", left, top, w, high)
+  let out = value
+  let on_arrow = ui.over == me and ui.mouse_x >= left + w - 30.0
+  let low = first_time(times)
+  let most = last_time(times)
+  let wrong = false
+  if ui.open == me
+    out = work_dial(ui, font, me, value, times, left, top)
+  else if opens_box(ui, me, on_arrow)
+    let from = seconds_of(value)
+    if from < 0
+      let m = date_and_time(time_now())
+      from = m.hour * 3600 + m.minute * 60
+    ui.date_pick = clamp(from, low, most)
+    ui.date_was = copy(value)
+    ui.date_part = 0
+    ui.open = me
+    ui.did_press = true
+    empty(ui.cover)
+    focus_on(ui, me)
+    keys_were_mine(ui)
+    out = time_text(times, ui.date_pick)
+    ui.date_for = -1
+  let shown = draft_of(ui, me, out, shown_time(times, seconds_of(out)))
+  if ui.focus == me and ui.open != me and ui.date_for == ui.ids[me]
+    shown = typed_in(ui, me, shown)
+    let read = typed_time(times, shown)
+    if trim(shown) == ""
+      out = ""
+    else if read >= low and read <= most
+      out = time_text(times, read)
+    else
+      wrong = true
+    ui.date_from = copy(out)
+  if ui.tells
+    if wrong
+      say_value(ui, "not a time: " + shown)
+    else if out == ""
+      say_value(ui, "empty, written as " + pattern_of_time(times))
+    else
+      say_value(ui, shown)
+    say_name(ui, times.hint)
+  let hint = times.hint
+  if hint == ""
+    hint = pattern_of_time(times)
+  if not hidden(ui) or ui.open == me
+    draw_typed(ui, font, me, shown, hint, wrong, on_arrow, left, top, w)
+  if ui.open == me
+    draw_dial(ui, font, me, times, left, top)
+  return out

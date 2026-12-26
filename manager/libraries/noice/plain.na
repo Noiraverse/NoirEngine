@@ -1,0 +1,324 @@
+# Windows without a graphics card. dots.na makes the picture of the window, and Windows copies it onto the screen.
+# The pictures of the program are in the memory of the program, in `looks` of the window's `Glass`, with their alpha in the colors.
+use direct
+use dots
+use noice
+use png
+use records
+use reset
+use rows
+use shrink
+use tiles
+use tools
+use vulkan
+use window
+use windows
+
+library "user32.dll"
+  fn w_paper(window: int) -> int = "GetDC"
+  fn w_end_paper(window: int, paper: int) -> int32 = "ReleaseDC"
+
+library "gdi32.dll"
+  fn w_put_dots(paper: int, x: int32, y: int32, w: int32, h: int32, from_x: int32, from_y: int32, first: int32, rows: int32, dots: int, about: bytes, colors: int32) -> int32 = "SetDIBitsToDevice"
+  fn w_about_paper(paper: int, which: int32) -> int32 = "GetDeviceCaps"
+
+# So many copies of one picture in different sizes stay from one frame to the next.
+const most_fits = 8
+
+# What stays while the program draws into a canvas: the picture of the window, and the canvas as it looks on white. `solid` says
+# that nothing shines through the canvas, so that it looks the same on black and on white.
+record Easel glass:Glass white:bytes solid=false
+
+fn is_painted(window: Window) -> bool
+  if window.direct
+    return not window.direct.vulkan
+  return false
+
+fn glass_of(window: Window) -> Glass
+  if window.glass
+    return window.glass
+  stop("this window is closed")
+  return glass_of(window)
+
+fn plain_look(window: Window, w: int, h: int) -> int
+  let d = window.direct
+  if not d
+    return 0
+  d.last_picture += 1
+  let glass = glass_of(window)
+  glass.stamps += 1
+  # The dots of letters are only in `parts`, so there is no memory for them here before something comes.
+  glass.looks[d.last_picture] = Copied(w=w, h=h, mode=1, stamp=glass.stamps)
+  return d.last_picture
+
+# Puts red, green, blue and alpha into a part of a picture. `all_w` is how many dots a row has in `dots`, and `start` the first byte.
+fn put_plain_dots(window: Window, picture: int, dots: bytes, start: int, all_w: int, part: [int]) -> bool
+  let glass = glass_of(window)
+  if not contains(glass.looks, picture)
+    return false
+  let look = glass.looks[picture]
+  if part[0] < 0 or part[1] < 0 or part[0] + part[2] > look.w or part[1] + part[3] > look.h
+    return false
+  if length(look.dots) == 0
+    look.dots = bytes(look.w * look.h * 4)
+  for row in 0..part[3]
+    clear_row(look.dots, ((part[1] + row) * look.w + part[0]) * 4, dots, start + row * all_w * 4, part[2])
+  # One without see-through dots is only copied, which is faster. Looking at all of them only pays when all of them are new.
+  look.mode = 1
+  if part[2] == look.w and part[3] == look.h and is_solid(look.dots)
+    look.mode = 0
+  plain_changed(window, picture)
+  return true
+
+# New letters, or pieces of round shapes, which are drawn from `parts`.
+fn put_plain_letters(window: Window, picture: int, dots: Dots)
+  let glass = glass_of(window)
+  if not contains(glass.looks, picture)
+    return
+  if not contains(glass.parts, picture)
+    let w = glass.looks[picture].w
+    let h = glass.looks[picture].h
+    glass.stamps += 1
+    glass.parts[picture] = Stamps(w=w, h=h, dots=bytes(w * h * 4), stamp=glass.stamps)
+  letters_changed(window, picture, dots)
+
+# Other dots are in the picture now, so its copies are old, and what shows it has to be drawn again.
+fn plain_changed(window: Window, picture: int)
+  let glass = glass_of(window)
+  glass.stamps += 1
+  glass.looks[picture].stamp = glass.stamps
+  drop_fits(glass, picture)
+
+fn drop_fits(glass: Glass, picture: int)
+  for each in copy(glass.looks[picture].fits)
+    remove(glass.looks, each)
+  for each in copy(glass.looks[picture].halves)
+    remove(glass.looks, each)
+  glass.looks[picture].fits = []
+  glass.looks[picture].halves = []
+
+fn drop_plain(window: Window, picture: int)
+  let glass = glass_of(window)
+  if contains(glass.looks, picture)
+    drop_fits(glass, picture)
+    remove(glass.looks, picture)
+  if contains(glass.parts, picture)
+    remove(glass.parts, picture)
+
+# As `direct_shrunk`: the picture to draw when `there` is so large on the screen. The processor doesn't mix dots while it draws, so a
+# smaller one gets a copy with exactly this size, which is made from the smallest half, quarter and so on that isn't smaller.
+fn plain_shrunk(window: Window, there: int, wide: number, high: number, soft: bool) -> int
+  let glass = glass_of(window)
+  if not contains(glass.looks, there) or length(glass.looks[there].dots) == 0
+    return there
+  let share = max(abs(wide) / number(glass.looks[there].w), abs(high) / number(glass.looks[there].h))
+  glass.looks[there].smooth = soft and share > 1.002
+  if share > 0.998 or share <= 0.0
+    return there
+  let w = max(int(abs(wide) + 0.5), 1)
+  let h = max(int(abs(high) + 0.5), 1)
+  for each in glass.looks[there].fits
+    if glass.looks[each].w == w and glass.looks[each].h == h
+      return each
+  let from = there
+  let level = 0
+  while share <= 0.501 and (glass.looks[from].w > 1 or glass.looks[from].h > 1)
+    share *= 2.0
+    if length(glass.looks[there].halves) == level
+      let half = resized(window, glass, from, (glass.looks[from].w + 1) // 2, (glass.looks[from].h + 1) // 2)
+      push(glass.looks[there].halves, half)
+    from = glass.looks[there].halves[level]
+    level += 1
+  if glass.looks[from].w == w and glass.looks[from].h == h
+    return from
+  let out = resized(window, glass, from, w, h)
+  push(glass.looks[there].fits, out)
+  return out
+
+# A copy with another size, each dot mixed from the four around its place.
+fn resized(window: Window, glass: Glass, from: int, w: int, h: int) -> int
+  let old = glass.looks[from]
+  let dots = bytes(w * h * 4)
+  let row = bytes(w * 4)
+  let step = old.w * 65536 // w
+  let down = old.h * 65536 // h
+  for y in 0..h
+    smooth_turned_row(row, old.dots, old.w, old.h, step // 2, down // 2 + y * down, step, 0, w)
+    copy_row(dots, y * w * 4, row, 0, w)
+  let mode = old.mode
+  let out = plain_look(window, w, h)
+  glass.looks[out].dots = dots
+  glass.looks[out].mode = mode
+  glass.looks[out].smooth = true
+  return out
+
+fn plain_boxes(window: Window, ui: Ui)
+  if window.direct
+    if window.direct.easel
+      paint_canvas(window, window.direct.easel, ui)
+      return
+  let begun = clock()
+  draw_own(window, ui)
+  if window.direct
+    window.direct.spent += clock() - begun
+
+# Everything of `ui` into the canvas, first on black and then on white. How much both differ says how much shines through.
+fn paint_canvas(window: Window, easel: Easel, ui: Ui)
+  let glass = glass_of(window)
+  if window.back >= 0
+    fill_easel(glass, easel, window.back)
+    window.back = -1
+  ready_to_draw(window, ui)
+  draw_every(window, glass, ui, 1.0, 0.0, 0.0)
+  if not easel.solid
+    let black = take glass.dots
+    glass.dots = take easel.white
+    glass.address = vk_address(glass.dots, glass.dots, 0)
+    draw_every(window, glass, ui, 1.0, 0.0, 0.0)
+    easel.white = take glass.dots
+    glass.dots = black
+    glass.address = vk_address(glass.dots, glass.dots, 0)
+
+fn fill_easel(glass: Glass, easel: Easel, color: int)
+  let much = alpha_of(color)
+  let on_black = 0
+  let on_white = 0
+  for size in [65536, 256, 1]
+    let part = shade(color, size) * much * 255.0
+    on_black += int(part + 0.5) * size
+    on_white += int(part + (1.0 - much) * 255.0 + 0.5) * size
+  let count = glass.w * glass.h
+  easel.solid = much >= 1.0
+  paint_plain(glass.dots, 0, count, on_black)
+  if easel.solid
+    easel.white = bytes(4)
+  else
+    easel.white = bytes(count * 4)
+    paint_plain(easel.white, 0, count, on_white)
+
+fn start_plain_canvas(window: Window, d: Direct, picture: int, back: int)
+  let before = glass_of(window)
+  if not contains(before.looks, picture)
+    return
+  let look = before.looks[picture]
+  let w = look.w
+  let h = look.h
+  let solid = look.mode == 0
+  let dots = take look.dots
+  look.dots = bytes(4)
+  if length(dots) != w * h * 4
+    dots = bytes(w * h * 4)
+  let glass = Glass(w=w, h=h, right=w, bottom=h, row=bytes(w * 4), spans=bytes(h * 8), stamps=before.stamps)
+  glass.dots = dots
+  glass.address = vk_address(glass.dots, glass.dots, 0)
+  glass.looks = take before.looks
+  glass.parts = take before.parts
+  before.looks = {}
+  before.parts = {}
+  let easel = Easel(solid=solid, white=bytes(4))
+  if back >= 0
+    fill_easel(glass, easel, back)
+  else if not solid
+    easel.white = bytes(w * h * 4)
+    white_row(easel.white, glass.dots, w * h)
+  easel.glass = take window.glass
+  window.glass = glass
+  d.easel = easel
+  d.canvas = picture
+
+fn finish_plain_canvas(window: Window, d: Direct)
+  let easel = take d.easel
+  d.easel = none
+  if easel
+    if window.back >= 0
+      fill_easel(glass_of(window), easel, window.back)
+      window.back = -1
+    let glass = glass_of(window)
+    let dots = take glass.dots
+    if easel.solid
+      solid_row(dots, glass.w * glass.h)
+    else
+      alpha_row(dots, easel.white, glass.w * glass.h)
+    let looks = take glass.looks
+    let parts = take glass.parts
+    let stamps = glass.stamps
+    window.glass = take easel.glass
+    let first = glass_of(window)
+    first.looks = looks
+    first.parts = parts
+    first.stamps = stamps
+    first.looks[d.canvas].dots = dots
+    first.looks[d.canvas].mode = pick_int(easel.solid, 0, 1)
+    plain_changed(window, d.canvas)
+  d.canvas = 0
+
+# Red, green, blue and alpha of a part of a picture with the alpha in the colors, or 0.
+fn red_first(take image: Image, blue_first: bool, solid: bool) -> Image
+  for i in 0..image.w * image.h
+    let dot = get_int32(image.dots, i * 4)
+    if blue_first
+      dot = bit_or(bit_and(dot, 4278255360), bit_or(shift_left(bit_and(dot, 255), 16), bit_and(shift_right(dot, 16), 255)))
+    if solid
+      dot = bit_or(dot, 4278190080)
+    put_int32(image.dots, i * 4, dot)
+  return image
+
+fn read_plain(window: Window) -> Image
+  if window.back >= 0
+    draw_own(window, Ui())
+  let glass = glass_of(window)
+  if glass.w == 0
+    return Image()
+  return red_first(Image(w=glass.w, h=glass.h, dots=copy(glass.dots)), true, true)
+
+fn read_plain_canvas(window: Window, picture: int) -> Image
+  let glass = glass_of(window)
+  if not contains(glass.looks, picture)
+    return Image()
+  let look = glass.looks[picture]
+  if length(look.dots) != look.w * look.h * 4
+    return Image()
+  return red_first(Image(w=look.w, h=look.h, dots=copy(look.dots)), true, false)
+
+# What changed in this frame, for `show`. Several lists can be drawn one over the other before that.
+fn note_parts(d: Direct, glass: Glass)
+  if length(d.parts) == 0
+    d.parts = copy(glass.parts_to_draw)
+  else if length(glass.parts_to_draw) > 0
+    d.parts = [0, 0, glass.w, glass.h]
+
+fn show_plain(window: Window, d: Direct)
+  if window.back >= 0
+    # Nothing was drawn since `clear`.
+    draw_own(window, Ui())
+  let glass = glass_of(window)
+  if length(d.parts) > 0 and not d.small
+    let paper = w_paper(window.handle)
+    if paper != 0
+      let about = bytes(40)
+      put_int32(about, 0, 40)
+      put_int32(about, 4, glass.w)
+      put_int32(about, 12, 1 + 32 * 65536)
+      for k in 0..length(d.parts) // 4
+        let x = d.parts[k * 4]
+        let y = d.parts[k * 4 + 1]
+        let w = d.parts[k * 4 + 2]
+        let h = d.parts[k * 4 + 3]
+        # Below 0, the first row is the top one. Each part begins at its own first row.
+        put_int32(about, 8, -h)
+        w_put_dots(paper, x, y, w, h, x, 0, 0, h, glass.address + y * glass.w * 4, about, 0)
+      w_end_paper(window.handle, paper)
+    d.parts = []
+  for picture, look in glass.looks
+    if length(look.fits) > most_fits
+      push(d.too_many, picture)
+  for picture in d.too_many
+    drop_fits(glass, picture)
+  d.too_many = []
+
+# How many times in a second the screen shows a new picture.
+fn screen_rate(window: Window) -> int
+  let paper = w_paper(window.handle)
+  let out = w_about_paper(paper, 116)
+  w_end_paper(window.handle, paper)
+  return out

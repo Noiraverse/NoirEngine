@@ -1,0 +1,185 @@
+# What a program keeps for the next time: values that it sets, and where its window was. They are in a file with one line for each.
+use direct
+use tools
+use noice
+use system
+use files
+use folders
+use gpu
+use window
+use windows
+
+# The value with the place of the window. No program can set it, because of the brackets.
+const of_window = "(window)"
+
+fn do_app_folder(app: text) -> text or mistake
+  let name = trim(app)
+  for sign in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|", "\n", "\r", "\t"]
+    name = replace(name, sign, "-")
+  # Windows takes none at the end, and one with only dots would be another folder.
+  while ends_with(name, ".") or ends_with(name, " ")
+    name = slice(name, 0, length(name) - 1)
+  if name == ""
+    fail "an app needs a name for its folder"
+  let out = folder_of_app(name)
+  if out == ""
+    fail "can't make a folder for " + name + ": " + trouble()
+  return tidy(out)
+
+fn do_open_settings(window: Window, app: text) -> Settings
+  if window.script
+    return settings_in(window, "")
+  let folder = do_app_folder(app) else problem
+    let out = settings_in(window, "")
+    out.problem = problem.message
+    return out
+  return settings_in(window, folder + "/settings.txt")
+
+fn settings_in(window: Window, file: text) -> Settings
+  let out = Settings(file=file)
+  if window.script
+    # Trying a program changes nothing that the person has.
+    out.file = ""
+  if out.file != "" and exists(out.file)
+    load_settings(out) else problem
+      # It may only be locked for now, and writing would lose what is in it.
+      out.problem = problem.message
+      out.file = ""
+  window.settings = out
+  return out
+
+fn load_settings(settings: Settings) or mistake
+  settings.values = try settings_on_disk(settings.file)
+
+fn settings_on_disk(file: text) -> {text: text} or mistake
+  let out: {text: text} = {}
+  for line in split(replace(try read_file(file), "\r\n", "\n"), "\n")
+    let at = find(line, " = ")
+    if at > 0 and not starts_with(line, "#")
+      out[plain_again(slice(line, 0, at))] = plain_again(slice(line, at + 3, length(line)))
+  return out
+
+fn written_settings(settings: Settings) -> text
+  let out = ["# What the program keeps for the next time."]
+  for name, value in settings.values
+    push(out, replace(in_a_line(name), "=", "\\e") + " = " + in_a_line(value))
+  return join(out, "\n") + "\n"
+
+fn in_a_line(what: text) -> text
+  return replace(replace(replace(replace(what, "\\", "\\\\"), "\n", "\\n"), "\r", "\\r"), "#", "\\h")
+
+fn plain_again(what: text) -> text
+  if find(what, "\\") < 0
+    return what
+  let parts: [text] = []
+  let from = 0
+  let i = 0
+  while i < length(what)
+    if what[i] == 92 and i + 1 < length(what)
+      push(parts, slice(what, from, i))
+      let kind = what[i + 1]
+      if kind == 110
+        push(parts, "\n")
+      else if kind == 114
+        push(parts, "\r")
+      else if kind == 101
+        push(parts, "=")
+      else if kind == 104
+        push(parts, "#")
+      else
+        push(parts, "\\")
+      i += 2
+      from = i
+    else
+      i += 1
+  push(parts, slice(what, from, length(what)))
+  return join(parts, "")
+
+fn change_setting(settings: Settings, name: text, value: text)
+  if contains(settings.values, name) and settings.values[name] == value
+    return
+  settings.values[name] = value
+  settings.own[name] = value
+  settings.changed = true
+  settings.changed_at = clock()
+  if settings.ended
+    write_settings(settings)
+
+fn write_settings(settings: Settings)
+  settings.changed = false
+  if settings.file == ""
+    return
+  settings.problem = ""
+  if exists(settings.file)
+    # A second copy of the program may have saved something since, so only what this one changed is new.
+    let there = settings_on_disk(settings.file) else problem
+      settings.problem = problem.message
+      return
+    for name, value in settings.own
+      there[name] = value
+    settings.values = there
+  save_whole(settings.file, written_settings(settings)) else problem
+    settings.problem = problem.message
+    return
+  settings.own = {}
+
+# Once a frame: saves what changed half a second ago or earlier, so a slider doesn't write a file for each step.
+fn watch_settings(window: Window)
+  if window.settings
+    let settings = window.settings
+    let now = clock()
+    let place = window_place(window)
+    if length(place) == 4 and place != settings.place
+      settings.place = copy(place)
+      settings.placed_at = now
+      settings.moved = true
+    else if settings.moved and length(place) == 4 and now - settings.placed_at > 300000
+      # A window that is on its way to fill the screen has other sizes for a moment.
+      settings.moved = false
+      note_window(window, settings)
+    if settings.changed and now - settings.changed_at > 500000
+      write_settings(settings)
+
+fn end_settings(window: Window)
+  if window.settings
+    let settings = window.settings
+    let place = window_place(window)
+    if length(place) == 4
+      settings.place = copy(place)
+    note_window(window, settings)
+    if settings.changed
+      write_settings(settings)
+    settings.ended = true
+
+# Left, top, width and height of a window that people can move, or nothing while it fills the screen or is hidden.
+fn window_place(window: Window) -> [int]
+  if window.direct
+    return direct_window_place(window, window.direct)
+  return []
+
+fn note_window(window: Window, settings: Settings)
+  let p = settings.place
+  if length(p) != 4
+    return
+  let full = false
+  if window.direct
+    full = is_direct_large(window)
+  change_setting(settings, of_window, f"{p[0]} {p[1]} {p[2]} {p[3]} {full}")
+
+# Left, top, width and height of the last time, and 1 when the window filled the screen. Nothing when there was none.
+fn kept_place(window: Window) -> [int]
+  if window.settings
+    let settings = window.settings
+    let parts = split(get(settings.values, of_window, ""), " ")
+    if length(parts) != 5
+      return []
+    let out: [int] = []
+    for i in 0..4
+      let each = int(parts[i]) else -100000
+      push(out, each)
+    if out[2] < 1 or out[3] < 1 or out[2] > 20000 or out[3] > 20000
+      return []
+    settings.place = copy(out)
+    push(out, pick_int(parts[4] == "true", 1, 0))
+    return out
+  return []

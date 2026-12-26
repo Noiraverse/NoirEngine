@@ -2,23 +2,13 @@
 use noice
 use manager
 
-library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
-  fn sdl_get_pref_path(company: text, program: text) -> text = "SDL_GetPrefPath"
-  fn sdl_get_user_folder(which: int32) -> text = "SDL_GetUserFolder"
-  fn sdl_open_url(link: text) -> bool = "SDL_OpenURL"
-  fn sdl_get_current_time(now: bytes) -> bool = "SDL_GetCurrentTime"
-  fn sdl_time_to_date_time(time: int, date: bytes, here: bool) -> bool = "SDL_TimeToDateTime"
-
 # `data` is where the list is kept, or "" for the usual folder of this person. `noir` is the program to use, or "" for the
 # one on PATH.
-fn load_manager(data: text, noir: text, version: text) -> Manager
+fn load_manager(data: text, noir: text, version: text) -> Manager or mistake
   let folder = data
   if folder == ""
-    let place = sdl_get_pref_path("NoirMoon", "NoirEngine")
-    noice.must(place != "")
-    folder = clean_path(place) + "/"
-  let home = sdl_get_user_folder(0)
-  noice.must(home != "")
+    folder = try own_folder()
+  let home = environment("USERPROFILE")
   let path = environment("PATH")
   let engine = noir
   if engine == ""
@@ -26,6 +16,13 @@ fn load_manager(data: text, noir: text, version: text) -> Manager
   let m = new_manager(folder, clean_path(home), engine, find_on(path, "cargo" + ending()))
   m.version = version
   return m
+
+# Where the list was from the start, so that everyone finds theirs again.
+fn own_folder() -> text or mistake
+  let folder = clean_path(try noice.app_folder("NoirMoon")) + "/NoirEngine"
+  if not is_folder(folder)
+    try create_folder(folder)
+  return folder + "/"
 
 fn ending() -> text
   if platform() == "windows"
@@ -51,7 +48,7 @@ fn turn(window: noice.Window, m: Manager, font: noice.Shapes, ui: noice.Ui, inpu
   fill_in(window, m)
   paint(window, m, font, ui, input)
   if m.open != ""
-    if not sdl_open_url(file_link(m.open))
+    if not noice.open_file(m.open)
       say(m, "Can't open that folder.", true)
     m.open = ""
   return true
@@ -78,54 +75,26 @@ fn fill_in(window: noice.Window, m: Manager)
     if p.found and p.when == ""
       p.when = in_words(p.changed)
     if p.found and p.shown == 0 and exists(p.picture)
-      p.shown = noice.load_picture(window, p.picture, 64, 36)
+      # A picture that nobody can read counts as none.
+      p.shown = noice.load_picture(window, p.picture, 64, 36) else 0
 
-# A time from changed_at() for people. SDL3, Linux and Macs count nanoseconds from 1970. Windows counts from 1601, in steps
-# of 100 nanoseconds.
+# A time from changed_at() for people. Windows counts from 1601, in steps of 100 nanoseconds, and Noice from 1970 in
+# milliseconds.
 # shortcut: "today" stays until the file changes or the program starts again.
 fn in_words(changed: int) -> text
-  let now = bytes(8)
-  noice.must(sdl_get_current_time(now))
-  let now_is = shift_left(get_int32(now, 4), 32) + bit_and(get_int32(now, 0), 4294967295)
-  let then_is = changed
-  if platform() == "windows"
-    then_is = (changed - 116444736000000000) * 100
-  let then_on = day_of(then_is)
-  let time = two(then_on[3]) + ":" + two(then_on[4])
-  let day = 86400000000000
-  if same_day(then_on, day_of(now_is))
+  let then_on = noice.moment_of(changed // 10000 - 11644473600000)
+  let now = noice.moment_now()
+  let time = two(then_on.hour) + ":" + two(then_on.minute)
+  if same_day(then_on, noice.moment_of(now))
     return "today, " + time
-  if same_day(then_on, day_of(now_is - day))
+  if same_day(then_on, noice.moment_of(now - 86400000))
     return "yesterday, " + time
-  return text(then_on[0]) + "-" + two(then_on[1]) + "-" + two(then_on[2])
+  return text(then_on.year) + "-" + two(then_on.month) + "-" + two(then_on.day)
 
-# Year, month, day, hour and minute on this computer's clock.
-fn day_of(time: int) -> [int]
-  let at = bytes(40)
-  noice.must(sdl_time_to_date_time(time, at, true))
-  let out: [int] = []
-  for i in 0..5
-    push(out, get_int32(at, i * 4))
-  return out
-
-fn same_day(a: [int], b: [int]) -> bool
-  return a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
+fn same_day(a: noice.Moment, b: noice.Moment) -> bool
+  return a.year == b.year and a.month == b.month and a.day == b.day
 
 fn two(n: int) -> text
   if n < 10
     return "0" + text(n)
   return text(n)
-
-# The address of a folder, as file:///C:/a%20b or file:///home/a%20b.
-fn file_link(path: text) -> text
-  let digits = "0123456789ABCDEF"
-  let out = "file://"
-  if not starts_with(path, "/")
-    out += "/"
-  for i in 0..length(path)
-    let c = path[i]
-    if small_letter(c) >= 97 and small_letter(c) <= 122 or c >= 45 and c <= 58 or c == 95
-      out += slice(path, i, i + 1)
-    else
-      out += "%" + slice(digits, c // 16, c // 16 + 1) + slice(digits, c % 16, c % 16 + 1)
-  return out

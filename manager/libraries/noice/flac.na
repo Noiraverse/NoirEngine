@@ -1,0 +1,427 @@
+# Unpacks .flac files, which keep every number of the sound. Written after RFC 9639.
+use mp3
+use music
+use noice
+
+# After so many broken blocks in a row, a song ends.
+const most_broken = 200
+
+# What a .flac file needs to be unpacked.
+#   first      where its first frame begins, and `at` where the next one does
+#   deep       how many bits each number has
+#   even       how many frames of sound each block has, or 0 when they differ
+#   most       the most of them in one block
+#   largest    the most bytes of one block
+#   x          the block that was unpacked last, for each channel. `long` frames, and `used` of them were given away
+#   sums       for the sum at the end of a block that tells whether it is broken
+record Flac first=0 at=0 channels=0 rate=0 deep=0 even=0 most=0 largest=0 x:[[int]] long=0 used=0 sums:[int]
+
+# The start of a block. `size` is 0 when there is none, `first` is its first frame of the sound, and `data` where its numbers begin.
+record FlacHead size=0 first=0 pairing=0 deep=0 data=0
+
+# Reads what stands before the sound.
+fn open_flac(m: Music, start: int) -> Flac or mistake
+  let d = Flac()
+  let at = start + 4
+  let last = false
+  while not last
+    if at + 4 > m.size
+      fail "its start is cut off"
+    let head = bytes_from(m, at, 4)
+    last = get_byte(head, 0) >= 128
+    let size = high_bytes(head, 1, 3)
+    if get_byte(head, 0) % 128 == 0 and size >= 34 and at + 38 <= m.size
+      let b = Mp3Bits(data=bytes_from(m, at + 4, 18), size=18)
+      take_bits(b, 16)
+      d.most = take_bits(b, 16)
+      take_bits(b, 24)
+      take_bits(b, 24)
+      d.rate = take_bits(b, 20)
+      d.channels = take_bits(b, 3) + 1
+      d.deep = take_bits(b, 5) + 1
+      m.total = take_bits(b, 4) * 4294967296 + take_bits(b, 32)
+    at += 4 + size
+  if d.rate == 0 or d.most < 16 or d.deep < 4
+    fail "it doesn't say what is in it"
+  d.first = at
+  # No block needs more than the numbers as they are.
+  d.largest = d.most * d.channels * (d.deep + 1) // 8 + 100
+  for i in 0..256
+    let n = i * 256
+    for k in 0..8
+      n *= 2
+      if n >= 65536
+        n = bit_xor(n - 65536, 32773)
+    push(d.sums, n)
+  for c in 0..d.channels
+    push(d.x, filled(d.most, 0))
+  let block = next_flac_head(m, d, d.first, m.size)
+  if block < 0
+    fail "there is no sound in it"
+  d.first = block
+  if get_byte(bytes_from(m, block, 2), 1) % 2 == 0
+    d.even = flac_head(m, d, block).size
+  if m.total == 0
+    # A program that wrote it while it recorded may not know, so the last block tells.
+    let from = max(m.size - d.largest * 2, d.first)
+    while from >= d.first
+      from = next_flac_head(m, d, from, m.size)
+      if from < 0
+        break
+      let head = flac_head(m, d, from)
+      m.total = max(m.total, head.first + head.size)
+      from += 1
+  # A block has 11 bytes at least.
+  m.total = min(m.total, (m.size // 11 + 1) * d.most)
+  d.at = d.first
+  return d
+
+fn high_bytes(what: bytes, at: int, count: int) -> int
+  let out = 0
+  for i in 0..count
+    out = out * 256 + get_byte(what, at + i)
+  return out
+
+# The start of a block at this place of the file, if there is one that fits to this sound.
+fn flac_head(m: Music, d: Flac, at: int) -> FlacHead
+  let nothing = FlacHead()
+  let count = min(16, m.size - at)
+  if at < 0 or count < 6
+    return nothing
+  let h = bytes(16)
+  let have = bytes_from(m, at, count)
+  for i in 0..count
+    put_byte(h, i, get_byte(have, i))
+  if get_byte(h, 0) != 255 or get_byte(h, 1) // 2 != 124 or get_byte(h, 3) % 2 == 1
+    return nothing
+  let out = FlacHead(pairing=get_byte(h, 3) // 16, deep=d.deep)
+  let channels = 2
+  if out.pairing < 8
+    channels = out.pairing + 1
+  if out.pairing > 10 or channels != d.channels
+    return nothing
+  # How many bits a number has, or 0 for what the start of the file says.
+  let bits = [0, 8, 12, 0, 16, 20, 24, 32][get_byte(h, 3) // 2 % 8]
+  if bits != 0 and bits != d.deep
+    return nothing
+  # Its number is written like a letter of UTF-8, with up to 7 bytes.
+  let place = 4
+  let number_at = get_byte(h, 4)
+  let more = 0
+  while more < 8 and shift_right(number_at, 7 - more) % 2 == 1
+    more += 1
+  if more == 1 or more == 8
+    return nothing
+  let which = number_at
+  if more > 0
+    which = number_at % shift_left(1, 7 - more)
+    if more == 7
+      which = 0
+  place += 1
+  for i in 1..more
+    let byte = get_byte(h, place)
+    if byte // 64 != 2
+      return nothing
+    which = which * 64 + byte % 64
+    place += 1
+  let size = get_byte(h, 2) // 16
+  if size == 0
+    return nothing
+  else if size == 1
+    out.size = 192
+  else if size < 6
+    out.size = 576 * shift_left(1, size - 2)
+  else if size == 6
+    out.size = get_byte(h, place) + 1
+    place += 1
+  else if size == 7
+    out.size = high_bytes(h, place, 2) + 1
+    place += 2
+  else
+    out.size = shift_left(256, size - 8)
+  let rate = get_byte(h, 2) % 16
+  if rate == 12
+    place += 1
+  else if rate == 13 or rate == 14
+    place += 2
+  else if rate == 15
+    return nothing
+  # A sum of all that, so that it isn't found by chance in the middle of a block.
+  let sum = 0
+  for i in 0..place
+    sum = bit_xor(sum, get_byte(h, i))
+    for k in 0..8
+      sum *= 2
+      if sum >= 256
+        sum = bit_xor(sum - 256, 7)
+  if place >= count or sum != get_byte(h, place)
+    return nothing
+  if get_byte(h, 1) % 2 == 1
+    out.first = which
+  else if d.even > 0
+    out.first = which * d.even
+  else
+    out.first = which * out.size
+  if out.size > d.most or m.total > 0 and out.first >= m.total
+    out.size = 0
+  out.data = at + place + 1
+  return out
+
+# Where the next block begins, from `from` on and before `end`, or -1.
+fn next_flac_head(m: Music, d: Flac, from: int, end: int) -> int
+  let at = from
+  while at < end
+    let count = min(65537, end + 1 - at)
+    count = min(count, m.size - at)
+    let what = bytes_from(m, at, count)
+    for i in 0..count - 1
+      if get_byte(what, i) == 255 and get_byte(what, i + 1) // 2 == 124 and flac_head(m, d, at + i).size > 0
+        return at + i
+    at += 65536
+  return -1
+
+# Goes to the block that has this frame, and gives back where the block begins.
+fn go_to_block(m: Music, d: Flac, frame: int) -> int
+  d.long = 0
+  d.used = 0
+  # The one at `low` begins at or before the frame, and all from `high` on begin behind it.
+  let low = d.first
+  let place = flac_head(m, d, low).first
+  let high = m.size
+  while high - low > 1
+    let middle = (low + high) // 2
+    let at = next_flac_head(m, d, middle, high)
+    if at < 0
+      high = middle
+      continue
+    let head = flac_head(m, d, at)
+    if head.first <= frame and head.first >= place
+      low = at
+      place = head.first
+    else
+      high = middle
+  d.at = low
+  return place
+
+# The next frames of the sound, up to `room`, as 16 bits. Gives back how many. `place` of the song goes to where they begin.
+fn unpack_flac(m: Music, d: Flac, out: bytes, room: int) -> int
+  let broken = 0
+  while d.used >= d.long
+    let at = next_flac_head(m, d, d.at, m.size)
+    if at < 0
+      return 0
+    let head = flac_head(m, d, at)
+    d.used = 0
+    d.long = 0
+    let size = read_flac_block(m, d, head, at)
+    if size == 0
+      # It is broken, so the search goes on behind its start. The tape is silent where it was.
+      d.at = at + 2
+      broken += 1
+      if broken > most_broken
+        return 0
+      continue
+    d.at = at + size
+    d.long = head.size
+    # Blocks can be missing, but a broken one never leads back.
+    m.place = max(m.place, head.first)
+  let count = min(d.long - d.used, room)
+  let step = d.channels * 2
+  let less = d.deep - 16
+  for c in 0..d.channels
+    let x = d.x[c]
+    let to = c * 2
+    for i in d.used..d.used + count
+      let value = x[i]
+      if less > 0
+        value = min(shift_right(value + shift_left(1, less - 1), less), 32767)
+      else if less < 0
+        value = shift_left(value, -less)
+      put_byte(out, to, value % 256)
+      put_byte(out, to + 1, value // 256 % 256)
+      to += step
+  d.used += count
+  count = clamp(m.total - m.place, 0, count)
+  m.place += count
+  return count
+
+# Unpacks a block into `x`. Gives back how many bytes it has, or 0 when it is broken.
+fn read_flac_block(m: Music, d: Flac, head: FlacHead, at: int) -> int
+  let size = min(d.largest, m.size - at)
+  let b = Mp3Bits(data=bytes_from(m, at, size), size=size, at=head.data - at)
+  for c in 0..d.channels
+    let deep = d.deep
+    # The difference between two channels needs a bit more.
+    if head.pairing == 8 and c == 1 or head.pairing == 9 and c == 0 or head.pairing == 10 and c == 1
+      deep += 1
+    if not read_channel(b, d.x[c], head.size, deep) or b.at - b.have // 8 > size
+      return 0
+  let ends = (bit_place(b) + 7) // 8
+  if ends + 2 > size
+    return 0
+  let sum = 0
+  for i in 0..ends
+    sum = bit_xor(sum % 256 * 256, d.sums[bit_xor(sum // 256, get_byte(b.data, i))])
+  if sum != get_byte(b.data, ends) * 256 + get_byte(b.data, ends + 1)
+    return 0
+  if head.pairing >= 8
+    let x = d.x[0]
+    let y = d.x[1]
+    for i in 0..head.size
+      let a = x[i]
+      let s = y[i]
+      if head.pairing == 8
+        y[i] = a - s
+      else if head.pairing == 9
+        x[i] = a + s
+      else
+        # The lowest bit of the sum was left out, and it is that of the difference.
+        let right = a - shift_right(s, 1)
+        x[i] = right + s
+        y[i] = right
+  return ends + 2
+
+fn signed_bits(b: Mp3Bits, n: int) -> int
+  let out = take_bits(b, n)
+  if out >= shift_left(1, n - 1)
+    return out - shift_left(1, n)
+  return out
+
+# The numbers of one channel. False when something in it can't be.
+fn read_channel(b: Mp3Bits, x: [int], size: int, all: int) -> bool
+  if take_bits(b, 1) == 1
+    return false
+  let kind = take_bits(b, 6)
+  let zeros = 0
+  if take_bits(b, 1) == 1
+    # So many of the lowest bits are always 0.
+    zeros = 1
+    while take_bits(b, 1) == 0
+      zeros += 1
+      if zeros >= all
+        return false
+  let deep = all - zeros
+  if deep < 1
+    return false
+  if kind == 0
+    let value = signed_bits(b, deep)
+    for i in 0..size
+      x[i] = value
+  else if kind == 1
+    for i in 0..size
+      x[i] = signed_bits(b, deep)
+  else if kind >= 8 and kind <= 12
+    let order = kind - 8
+    if order > size
+      return false
+    for i in 0..order
+      x[i] = signed_bits(b, deep)
+    if not read_distances(b, x, size, order)
+      return false
+    guess_simply(x, size, order)
+  else if kind >= 32
+    let order = kind - 31
+    if order > size
+      return false
+    for i in 0..order
+      x[i] = signed_bits(b, deep)
+    let fine = take_bits(b, 4) + 1
+    let shift = signed_bits(b, 5)
+    if fine == 16 or shift < 0
+      return false
+    let by: [int] = []
+    for i in 0..order
+      push(by, signed_bits(b, fine))
+    if not read_distances(b, x, size, order)
+      return false
+    guess(x, size, by, shift)
+  else
+    return false
+  if zeros > 0
+    for i in 0..size
+      x[i] = shift_left(clamp(x[i], -shift_left(1, deep), shift_left(1, deep)), zeros)
+  return true
+
+# How far each number is from the one that was guessed. Most are small, so they have codes with few bits.
+fn read_distances(b: Mp3Bits, x: [int], size: int, order: int) -> bool
+  let kind = take_bits(b, 2)
+  if kind > 1
+    return false
+  let wide = 4 + kind
+  let parts = shift_left(1, take_bits(b, 4))
+  let each = size // parts
+  if size % parts != 0 or each < order
+    return false
+  let i = order
+  for part in 0..parts
+    let end = (part + 1) * each
+    let low = take_bits(b, wide)
+    if low == shift_left(1, wide) - 1
+      # As they are.
+      let deep = take_bits(b, 5)
+      while i < end
+        x[i] = 0
+        if deep > 0
+          x[i] = signed_bits(b, deep)
+        i += 1
+      continue
+    let one = shift_left(1, low)
+    while i < end
+      # So many zeros, a 1, and `low` bits.
+      let high = 0
+      let word = next_bits(b, 32)
+      while word == 0
+        high += 32
+        drop(b, 32)
+        if b.at > b.size + 8
+          return false
+        word = next_bits(b, 32)
+      let top = 31
+      if word < 65536
+        top = 15
+      if word < shift_left(1, top - 7)
+        top -= 8
+      if word < shift_left(1, top - 3)
+        top -= 4
+      while shift_right(word, top) == 0
+        top -= 1
+      high += 31 - top
+      drop(b, 32 - top)
+      let value = high * one
+      if low > 0
+        value += next_bits(b, low)
+        drop(b, low)
+      # Even ones are above 0, and odd ones below.
+      if value % 2 == 1
+        value = -1 - value // 2
+      else
+        value = value // 2
+      x[i] = value
+      i += 1
+  return true
+
+# Further than this, no sound goes. A broken file could, and then the numbers would become too large to count.
+const flac_most = 8589934592
+
+fn guess_simply(x: [int], size: int, order: int)
+  if order == 0
+    return
+  for i in order..size
+    let value = x[i]
+    if order == 1
+      value += x[i - 1]
+    else if order == 2
+      value += 2 * x[i - 1] - x[i - 2]
+    else if order == 3
+      value += 3 * (x[i - 1] - x[i - 2]) + x[i - 3]
+    else
+      value += 4 * (x[i - 1] + x[i - 3]) - 6 * x[i - 2] - x[i - 4]
+    x[i] = clamp(value, -flac_most, flac_most)
+
+fn guess(x: [int], size: int, by: [int], shift: int)
+  let order = length(by)
+  for i in order..size
+    let sum = 0
+    for k in 0..order
+      sum += by[k] * x[i - 1 - k]
+    x[i] = clamp(x[i] + shift_right(sum, shift), -flac_most, flac_most)

@@ -4,14 +4,10 @@ use desk
 
 fn main()
   let given = args()
-  # `noir projects` asks this first. Without SDL3 the program doesn't get here.
-  if length(given) == 1 and given[0] == "--can-start"
-    return
   while length(given) < 3
     push(given, "")
-  # 32 lets the person change the size of the window.
-  let window = noice.open_window("NoirEngine", 640, 400, 32)
-  let m = load_manager(given[0], given[1], given[2])
+  let window = noice.open_window("NoirEngine", 640, 400, noice.resizable)
+  let m = try load_manager(given[0], given[1], given[2])
   let font = manager_shapes()
   let ui = noice.Ui(follow=false)
   let input = noice.Input(x=-1.0, y=-1.0)
@@ -21,4 +17,4 @@ fn main()
     if length(m.jobs) > 0
       longest = 100
     open = turn(window, m, font, ui, input, longest)
-  noice.close_window()
+  noice.close_window(window)

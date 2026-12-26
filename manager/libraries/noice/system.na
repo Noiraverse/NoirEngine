@@ -1,0 +1,494 @@
+# The small things that Noice needs from the system: memory, files, folders and the time. Windows does them itself, and on Linux the
+# C library does. Noice opens no windows on Linux for now, so there is only what works without one.
+use direct
+use files
+use folders
+use gpu
+use jobs
+use lines
+use noice
+use paths
+use vulkan
+use window
+
+library "libc.so.6"
+  fn c_copy_in(to: int, from: bytes, size: int) -> int = "memmove"
+  fn c_copy_out(to: bytes, from: int, size: int) -> int = "memmove"
+  fn c_copy_across(to: int, from: int, size: int) -> int = "memmove"
+  fn c_copy_over(to: bytes, from: bytes, size: int) -> int = "memmove"
+  fn c_compare(a: bytes, b: bytes, size: int) -> int32 = "memcmp"
+  fn c_fill_dots(to: int, color: int32, count: int) -> int = "wmemset"
+  fn c_fill_own(to: bytes, color: int32, count: int) -> int = "wmemset"
+  fn c_new_room(size: int) -> int = "malloc"
+  fn c_end_room(place: int) = "free"
+  fn c_wait(time: bytes, left: int) -> int32 = "nanosleep"
+  fn c_about_path(folder: int32, path: text, flags: int32, mask: int32, out: bytes) -> int32 = "statx"
+  fn c_rename(from: text, to: text) -> int32 = "rename"
+  fn c_remove(path: text) -> int32 = "remove"
+  fn c_size(which: int32, at: int, from: int32) -> int = "lseek"
+  fn c_read_at(which: int32, to: bytes, count: int, at: int) -> int = "pread"
+  fn c_read_in(which: int32, to: int, count: int, at: int) -> int = "pread"
+  fn c_now(which: int32, out: bytes) -> int32 = "clock_gettime"
+  fn c_local_parts(time: bytes, out: bytes) -> int = "localtime_r"
+  fn c_setenv(name: text, value: text, over: int32) -> int32 = "setenv"
+
+library "msvcrt.dll"
+  fn n_copy_over(to: bytes, from: bytes, size: int) -> int = "memmove"
+  fn n_compare(a: bytes, b: bytes, size: int) -> int32 = "memcmp"
+
+library "kernel32.dll"
+  fn w_heap() -> int = "GetProcessHeap"
+  fn w_new_place(heap: int, how: int32, size: int) -> int = "HeapAlloc"
+  fn w_end_place(heap: int, how: int32, place: int) -> bool = "HeapFree"
+  fn w_about_path(path: bytes, kind: int32, out: bytes) -> bool = "GetFileAttributesExW"
+  fn w_read(which: int, to: int, count: int32, done: bytes, how: int) -> bool = "ReadFile"
+  fn w_write(which: int, from: int, count: int32, done: bytes, how: int) -> bool = "WriteFile"
+  fn w_now(out: bytes) = "GetSystemTimePreciseAsFileTime"
+  fn w_time_parts(time: bytes, out: bytes) -> bool = "FileTimeToSystemTime"
+  fn w_parts_time(parts: bytes, out: bytes) -> bool = "SystemTimeToFileTime"
+  fn w_zone_in(year: int32, zone: int, out: bytes) -> bool = "GetTimeZoneInformationForYear"
+  fn w_local_parts(zone: bytes, parts: bytes, out: bytes) -> bool = "SystemTimeToTzSpecificLocalTime"
+  fn w_folder_now(room: int32, out: bytes) -> int32 = "GetCurrentDirectoryW"
+  fn w_languages(how: int32, count: bytes, out: bytes, room: bytes) -> bool = "GetUserPreferredUILanguages"
+  fn w_trouble(how: int32, from: int, which: int32, language: int32, out: bytes, room: int32, more: int) -> int32 = "FormatMessageW"
+
+library "shell32.dll"
+  fn w_known_folder(which: bytes, how: int32, who: int, out: bytes) -> int32 = "SHGetKnownFolderPath"
+  fn w_open(window: int, how: int, what: bytes, words: int, folder: int, shows: int32) -> int = "ShellExecuteW"
+
+library "ole32.dll"
+  fn w_end_text(what: int) = "CoTaskMemFree"
+
+fn copy_in(to: int, from: bytes, size: int)
+  if platform() == "windows"
+    vk_copy_in(to, from, size)
+  else
+    c_copy_in(to, from, size)
+
+fn copy_out(to: bytes, from: int, size: int)
+  if platform() == "windows"
+    vk_copy_out(to, from, size)
+  else
+    c_copy_out(to, from, size)
+
+fn copy_across(to: int, from: int, size: int)
+  if platform() == "windows"
+    vk_copy(to, from, size)
+  else
+    c_copy_across(to, from, size)
+
+fn copy_over(to: bytes, from: bytes, size: int)
+  if platform() == "windows"
+    n_copy_over(to, from, size)
+  else
+    c_copy_over(to, from, size)
+
+fn is_equal(a: bytes, b: bytes, size: int) -> bool
+  if platform() == "windows"
+    return n_compare(a, b, size) == 0
+  return c_compare(a, b, size) == 0
+
+# One color for `count` dots from the dot `at` on. `address` is where `dots` begins. Windows itself only fills with single bytes, so
+# there the first dots are copied, then twice as many, and so on. The source never gets too large for the quickest cache.
+fn fill_dots(dots: bytes, address: int, at: int, count: int, color: int)
+  if platform() == "windows"
+    let done = min(count, 16)
+    paint_plain(dots, at * 4, done, color)
+    let start = address + at * 4
+    while done < count
+      let more = min(min(done, count - done), 2048)
+      vk_copy(start + done * 4, start, more * 4)
+      done += more
+  else
+    c_fill_dots(address + at * 4, color, count)
+
+# The same for all of them.
+fn fill_own(dots: bytes, color: int, count: int)
+  if platform() == "windows"
+    fill_dots(dots, vk_address(dots, dots, 0), 0, count, color)
+  else
+    c_fill_own(dots, color, count)
+
+# Memory that stays where it is until `end_room`. It is 0 when there is none left.
+fn new_room(size: int) -> int
+  if platform() == "windows"
+    return w_new_place(w_heap(), 0, max(size, 1))
+  return c_new_room(size)
+
+fn end_room(place: int)
+  if platform() == "windows"
+    if place != 0
+      w_end_place(w_heap(), 0, place)
+  else
+    c_end_room(place)
+
+# A copy that stays where it is, for the addresses in what the system gets.
+fn keep(what: bytes) -> int
+  let out = new_room(length(what))
+  must(out != 0)
+  copy_in(out, what, length(what))
+  return out
+
+# Waits so many billionths of a second. Windows' usual clock only goes off every 15 milliseconds.
+fn sleep_exactly(time: int)
+  if platform() == "windows"
+    let clock_there = w_timer(0, 0, 2, 2031619)
+    let when = bytes(8)
+    # Below 0, it is from now on, in 10 millionths of a second.
+    put_address(when, 0, -max(time // 100, 1))
+    if clock_there != 0 and w_set_timer(clock_there, when, 0, 0, 0, 0) != 0
+      wait_for_one(clock_there, -1)
+    else
+      w_sleep(max(time // 1000000, 1))
+    if clock_there != 0
+      w_close(clock_there)
+  else
+    let when = bytes(16)
+    put_address(when, 0, time // 1000000000)
+    put_address(when, 8, time % 1000000000)
+    c_wait(when, 0)
+
+# What is at the end of a path, in 40 bytes: its kind at 0, which is 1 for a file, 2 for a folder and 3 for something else, the size at
+# 8, and when it was made, changed and read at 16, 24 and 32, in billionths of a second since 1970. False when nothing is there.
+fn path_info(path: text, info: bytes) -> bool
+  if platform() == "windows"
+    # Its kind at 0, the times at 4, 12 and 20, and the size at 28.
+    let about = bytes(52)
+    let way = wide_path(path)
+    if path == "" or not w_about_path(way, 0, about)
+      return false
+    let kind = get_int32(about, 0)
+    let size_at = 28
+    if bit_and(kind, 1024) != 0
+      # A link says nothing about what it leads to, so that is opened, without reading it.
+      let opened = create_file(way, 0, 7, 0, 3, 33554432, 0)
+      if opened != -1
+        let there = handle_info(opened, about)
+        close_handle(opened)
+        if there
+          kind = get_int32(about, 0)
+          size_at = 32
+      else if contains([2, 3, 1921], last_error())
+        # Nothing is there. Other links are only kept from being opened, such as the names of programs from Microsoft's shop.
+        return false
+    put_int32(info, 0, 1)
+    if bit_and(kind, 16) != 0
+      put_int32(info, 0, 2)
+    else if bit_and(kind, 64) != 0
+      put_int32(info, 0, 3)
+    put_address(info, 8, 0)
+    if get_int32(info, 0) == 1
+      put_address(info, 8, half_at(about, size_at) * 4294967296 + half_at(about, size_at + 4))
+    put_address(info, 16, since_1970(about, 4))
+    put_address(info, 24, since_1970(about, 20))
+    put_address(info, 32, since_1970(about, 12))
+    return true
+  # What kind of file it is at 28, the size at 40, and the times at 64, 96 and 112, in seconds and what is left of one.
+  let about = bytes(256)
+  if path == "" or c_about_path(from_here, path, 0, 4095, about) != 0
+    return false
+  let kind = get_byte(about, 29) // 16
+  put_int32(info, 0, 3)
+  put_address(info, 8, 0)
+  if kind == 8
+    put_int32(info, 0, 1)
+    put_address(info, 8, address_in(about, 40))
+  else if kind == 4
+    put_int32(info, 0, 2)
+  for i, at in [96, 112, 64]
+    put_address(info, 16 + i * 8, address_in(about, at) * 1000000000 + get_int32(about, at + 8))
+  return true
+
+# Windows counts in 10,000ths of a millisecond from the year 1601 on.
+fn since_1970(about: bytes, at: int) -> int
+  return (half_at(about, at + 4) * 4294967296 + half_at(about, at) - 116444736000000000) * 100
+
+# Gives a file or a folder another name, and takes the place of a file that has it already.
+fn rename_path(from: text, to: text) -> bool
+  if platform() == "windows"
+    return move_wide(wide_path(from), wide_path(to), 1)
+  return c_rename(from, to) == 0
+
+# Deletes a file or an empty folder. It is fine when nothing is there.
+fn remove_path(path: text) -> bool
+  if platform() == "windows"
+    let way = wide_path(path)
+    let kind = attributes_of(way)
+    if kind == -1
+      return contains([2, 3], last_error())
+    if bit_and(kind, 16) != 0
+      return remove_wide(way)
+    return delete_wide(way)
+  # 2 is for one that isn't there.
+  return c_remove(path) == 0 or error_number() == 2
+
+# Makes a folder, and those that it is in. It is fine when it is there.
+fn make_path(path: text) -> bool
+  if platform() == "windows"
+    let way = wide_path(path)
+    if path == "" or make_wide(way, 0)
+      return path != ""
+    if last_error() == 183
+      return is_folder(path)
+    if last_error() != 3
+      return false
+    let end = length(path) - 1
+    while end > 0 and path[end] != 47 and path[end] != 92
+      end -= 1
+    return end > 0 and make_path(slice(path, 0, end)) and make_wide(way, 0)
+  # 448 is for the person alone, as with other programs that make such folders. 17 is for one that is there, and 2 for one whose
+  # own folder isn't.
+  if path == "" or c_mkdir(path, 448) == 0
+    return path != ""
+  if error_number() == 17
+    return is_folder(path)
+  if error_number() != 2
+    return false
+  let end = length(path) - 1
+  while end > 0 and path[end] != 47
+    end -= 1
+  return end > 0 and make_path(slice(path, 0, end)) and c_mkdir(path, 448) == 0
+
+# What went wrong in the call right before, in the words of the system.
+fn trouble() -> text
+  if platform() == "windows"
+    let which = last_error()
+    let out = bytes(1024)
+    let count = w_trouble(4863, 0, which, 0, out, 512, 0)
+    if count <= 0
+      return f"Windows says {which}"
+    return trim(from_wide_text(out, count))
+  return c_strerror(error_number())
+
+# So many letters of Windows, with two bytes each.
+fn from_wide_text(what: bytes, count: int) -> text
+  if count <= 0
+    return ""
+  let out = bytes(count * 3)
+  return text_in_bytes(out, from_wide_bytes(65001, 0, what, count, out, count * 3, 0, 0))
+
+# The same up to the zero at its end.
+fn wide_text_at(place: int) -> text
+  let out = bytes(w_length(place) * 3 + 1)
+  return text_in_bytes(out, from_wide(65001, 0, place, -1, out, length(out), 0, 0) - 1)
+
+# Opens a file to read parts of it, while other programs may do everything with it. 0 when it can't be opened.
+fn open_to_read(file: text) -> int
+  if platform() == "windows"
+    let out = create_file(wide_path(file), -2147483648, 7, 0, 3, 128, 0)
+    if out == -1
+      return 0
+    return out
+  return max(c_open(file, 524288, 0), 0)
+
+fn end_reading(io: int)
+  if platform() == "windows"
+    close_handle(io)
+  else
+    c_close(io)
+
+# How large an open file is, or -1.
+fn size_of_open(io: int) -> int
+  if platform() == "windows"
+    let size = bytes(8)
+    if not handle_size(io, size)
+      return -1
+    return address_in(size, 0)
+  return c_size(io, 0, 2)
+
+# Whether `what` has the `count` bytes from `at` on now.
+fn read_open(io: int, at: int, what: bytes, count: int) -> bool
+  if platform() == "windows"
+    let done = bytes(4)
+    return move_handle(io, at, 0, 0) and read_handle(io, what, count, done, 0) and get_int32(done, 0) == count
+  return c_read_at(io, what, count, at) == count
+
+# A whole file in memory, with a zero behind it, until `end_room`. 0 when it can't be read.
+fn file_in_room(file: text, size: bytes) -> int
+  if platform() == "windows"
+    let io = open_to_read(file)
+    if io == 0
+      return 0
+    let count = size_of_open(io)
+    let out = 0
+    if count >= 0 and count < 2147483647
+      out = new_room(count + 1)
+    if out != 0
+      let done = bytes(4)
+      if w_read(io, out, count, done, 0) and get_int32(done, 0) == count
+        copy_in(out + count, bytes(1), 1)
+        put_address(size, 0, count)
+      else
+        end_room(out)
+        out = 0
+    close_handle(io)
+    return out
+  let io = open_to_read(file)
+  if io == 0
+    return 0
+  let count = size_of_open(io)
+  let out = 0
+  if count >= 0
+    out = new_room(count + 1)
+  if out != 0
+    if c_read_in(io, out, count, 0) == count
+      copy_in(out + count, bytes(1), 1)
+      put_address(size, 0, count)
+    else
+      end_room(out)
+      out = 0
+  c_close(io)
+  return out
+
+# Billionths of a second since 1970.
+fn world_time() -> int
+  let out = bytes(16)
+  if platform() == "windows"
+    w_now(out)
+    return since_1970(out, 0)
+  c_now(0, out)
+  return address_in(out, 0) * 1000000000 + address_in(out, 8)
+
+# The year, the month, the day, the hour, the minute, the second, the day of the week and how many seconds the clock of the person is
+# before that of the world, for such a time. Each has 4 bytes, Sunday is 0, and between the second and the day is something else.
+fn date_parts(time: int, date: bytes) -> bool
+  if platform() == "windows"
+    let whole = floor_part(time, 1000000000)
+    let when = bytes(8)
+    put_address(when, 0, whole * 10000000 + 116444736000000000)
+    let world = bytes(16)
+    let here = bytes(16)
+    # Countries change when their clocks go forward, so the rules are those of that year.
+    let zone = bytes(172)
+    if not w_time_parts(when, world) or not w_zone_in(two_bytes_at(world, 0), 0, zone) or not w_local_parts(zone, world, here)
+      return false
+    # In both there are the year, the month, the day of the week, the day, the hour, the minute and the second, with two bytes each.
+    for i, at in [0, 2, 6, 8, 10, 12]
+      put_int32(date, i * 4, two_bytes_at(here, at))
+    put_int32(date, 28, two_bytes_at(here, 4))
+    let there = bytes(8)
+    if not w_parts_time(here, there)
+      return false
+    put_int32(date, 32, since_1970(there, 0) // 1000000000 - whole)
+    return true
+  let when = bytes(8)
+  put_address(when, 0, floor_part(time, 1000000000))
+  # The second, the minute, the hour, the day, the month from 0 on, the year from 1900 on, and the day of the week.
+  let here = bytes(64)
+  if c_local_parts(when, here) == 0
+    return false
+  put_int32(date, 0, get_int32(here, 20) + 1900)
+  put_int32(date, 4, get_int32(here, 16) + 1)
+  for i, at in [12, 8, 4, 0]
+    put_int32(date, 8 + i * 4, get_int32(here, at))
+  put_int32(date, 28, get_int32(here, 24))
+  put_int32(date, 32, address_in(here, 40))
+  return true
+
+# `a` divided by `b` without the rest, and down for what is below 0 too.
+fn floor_part(a: int, b: int) -> int
+  let out = a // b
+  if out * b > a
+    out -= 1
+  return out
+
+fn two_bytes_at(what: bytes, at: int) -> int
+  return get_byte(what, at) + get_byte(what, at + 1) * 256
+
+# The person's own folders: 0 is the one with everything, 1 the desktop, 2 the documents and 3 the downloads. "" when there is none.
+fn own_folder(which: int) -> text
+  if platform() == "windows"
+    let names = [[1584170383, 1197477410, 871038618, 1936832023], [-1262498758, 1112333100, -377542224, 1103529882], [-36463920, 1185883023, -2056473427, -949419192], [927851152, 1164251711, -1002871663, 2068209298]]
+    return windows_folder(names[which])
+  # shortcut: only the usual names, and not those that the desktop has in the language of the person.
+  let home = environment("HOME")
+  if which == 0 or home == ""
+    return home
+  let out = home + "/" + ["Desktop", "Documents", "Downloads"][which - 1]
+  if is_folder(out)
+    return out
+  return ""
+
+# The name of the folder in four parts, as Windows has it.
+fn windows_folder(parts: [int]) -> text
+  let name = bytes(16)
+  for i, part in parts
+    put_int32(name, i * 4, part)
+  let place = bytes(8)
+  let wrong = w_known_folder(name, 0, 0, place)
+  let out = ""
+  if wrong == 0
+    out = wide_text_at(address_in(place, 0))
+  w_end_text(address_in(place, 0))
+  return out
+
+# The folder where an app keeps its own files. It makes it, and gives "" when that fails.
+fn folder_of_app(name: text) -> text
+  if platform() == "windows"
+    let out = windows_folder([1052149211, 1291216377, -270320992, 1033859685])
+    if out == "" or not make_path(out + "/" + name)
+      return ""
+    return out + "/" + name
+  let all = environment("XDG_DATA_HOME")
+  if all == ""
+    all = environment("HOME") + "/.local/share"
+  if not make_path(all + "/" + name)
+    return ""
+  return all + "/" + name
+
+# With a / or \ at its end.
+fn folder_now() -> text
+  if platform() == "windows"
+    let out = bytes(65536)
+    let count = w_folder_now(32768, out)
+    let now = from_wide_text(out, count)
+    if not ends_with(now, "\\")
+      now += "\\"
+    return now
+  let here = bytes(4097)
+  if real_path(".", here) == 0
+    return ""
+  let count = 0
+  while get_byte(here, count) != 0
+    count += 1
+  let now = text_in_bytes(here, count)
+  if not ends_with(now, "/")
+    now += "/"
+  return now
+
+# What the person speaks, such as "ja_JP" or "vi", or "" when the system doesn't say.
+fn language_now() -> text
+  if platform() == "windows"
+    let count = bytes(4)
+    let room = bytes(4)
+    put_int32(room, 0, 1024)
+    let out = bytes(2048)
+    # With names such as ja-JP, and a zero behind each.
+    if not w_languages(8, count, out, room)
+      return ""
+    let end = 0
+    while end < 1024 and two_bytes_at(out, end * 2) != 0
+      end += 1
+    return replace(from_wide_text(out, end), "-", "_")
+  for name in ["LC_ALL", "LC_MESSAGES", "LANG"]
+    let said = environment(name)
+    if said != ""
+      # Such as vi_VN.UTF-8. The other two are for programs, and not a language.
+      let out = split(split(said, ".")[0], "@")[0]
+      if out == "C" or out == "POSIX"
+        return ""
+      return out
+  return ""
+
+# Opens an address, a file or a folder with the program that the system has for it.
+fn open_outside(address: text) -> bool
+  if platform() == "windows"
+    return w_open(0, 0, wide_path(address), 0, 0, 1) > 32
+  return false
+
+# Changes a variable of this program, which `environment` gives from then on.
+fn set_variable(name: text, value: text)
+  if platform() == "windows"
+    set_note_of_process(name, value)
+  else
+    c_setenv(name, value, 1)

@@ -1,0 +1,241 @@
+# An icon next to the clock, with a menu. The system only tells a function of the program about clicks on the icon. So the icon belongs to a
+# list box that nobody sees, and the message that the system sends is the one to mark an entry. Each kind of click has a number, and
+# marks the entry with that number, where it stays until Noice looks.
+use act
+use desktop
+use direct
+use jobs
+use noice
+use png
+use svg
+use tools
+use vulkan
+use window
+use windows
+
+# `picked` is the entry that was chosen since the program asked the last time, or -1. `failed` is true where the system has no
+# place for such icons. `held` counts the frames for which a choice waits while somebody types into a cell or a number box, and
+# `asks` whether the next frame should come at once for it.
+record Tray handle=0 menu=0 icon=0 looked=0 items:[text] file="" tip="" picked=-1 failed=false held=0 asks=false
+
+const can_check = 2
+
+# How often it looks for a chosen entry, in milliseconds.
+const tray_wait = 100
+
+fn do_tray_menu(window: Window, file: text, tip: text, items: [text]) -> int
+  if not window.tray
+    window.tray = Tray()
+  let tray = window.tray
+  if not tray or window.handle == 0
+    return -1
+  if window.script
+    # The script chooses an entry by its name.
+    tray.items = copy(items)
+    tray.tip = copy(tip)
+  else if window.direct
+    update_own_tray(window, window.direct, tray, file, tip, items)
+  if tray.picked >= 0 and length(window.editing) > 0 and tray.held < 2
+    # What is in the box goes to the program first, as before a click: one frame ends the box, and in the next one the program
+    # has its text.
+    tray.held += 1
+    tray.asks = true
+    return -1
+  let out = tray.picked
+  tray.picked = -1
+  tray.held = 0
+  return out
+
+# Whether something was chosen.
+fn look_at_tray(window: Window, tray: Tray) -> bool
+  if window.direct
+    return look_at_own_tray(tray)
+  return false
+
+# Waits for the next event, for an entry of the menu, or for what another program says.
+fn wait_and_look(window: Window, event: bytes, longest: int) -> bool
+  let each = tray_wait
+  if window.direct
+    # A click ends the wait by itself there.
+    each = 5000
+  if has_jobs(window)
+    each = job_wait
+  let until = clock() + longest * 1000
+  while true
+    let left = each
+    if longest >= 0
+      left = max((until - clock()) // 1000, 0)
+    if wait_event(window, event, min(left, each))
+      return true
+    let chosen = false
+    let tray = window.tray
+    if tray
+      chosen = look_at_tray(window, tray)
+    if chosen or hear_jobs(window) or longest >= 0 and clock() >= until
+      return false
+
+# Whether a frame has to come now for a choice that waits.
+fn tray_goes_on(window: Window, input: Input) -> bool
+  let tray = window.tray
+  if not tray or not tray.asks
+    return false
+  tray.asks = false
+  input.leaves = tray.held == 1
+  return true
+
+fn close_tray(window: Window)
+  let tray = window.tray
+  if tray and tray.handle != 0
+    if window.direct
+      end_own_tray(window.direct, tray)
+  window.tray = none
+
+fn has_tray(window: Window) -> bool
+  let tray = window.tray
+  if not tray
+    return false
+  return window.script or tray.handle != 0
+
+fn do_hide_window(window: Window) -> bool
+  if window.handle == 0 or not has_tray(window)
+    return false
+  window.closes = false
+  if window.direct
+    show_direct_window(window, false)
+    window.hidden = true
+  if window.script
+    window.hidden = true
+  return window.hidden
+
+fn do_show_window(window: Window)
+  if window.handle == 0
+    return
+  window.hidden = false
+  if window.direct
+    show_direct_window(window, true)
+
+# For a script: `tray Open`.
+fn choose_in_tray(window: Window, script: Script, name: text)
+  let tray = window.tray
+  if tray
+    let at = find(tray.items, name)
+    if at >= 0 and name != "-"
+      tray.picked = at
+      return
+    give_up("the menu next to the clock has no \"" + name + "\". It has: " + join(tray.items, ", "), script.said)
+  give_up("the program has no icon next to the clock.", script.said)
+
+# The messages of a list box: add an entry, mark one, and ask whether one is marked. The last two are clicks, when the left
+# or the right button goes up.
+const box_add = 384
+const box_mark = 389
+const box_marked = 391
+const left_click = 514
+const right_click = 517
+
+fn is_tray_clicked(box: int) -> bool
+  return w_say(box, box_marked, left_click, 0) > 0 or w_say(box, box_marked, right_click, 0) > 0
+
+fn update_own_tray(window: Window, d: Direct, tray: Tray, file: text, tip: text, items: [text])
+  if tray.failed
+    return
+  if tray.handle == 0
+    # A window without edges, which is never shown, with a list in which several entries can be marked.
+    tray.handle = w_create(128, wide("LISTBOX"), wide(""), 2147483648 + 8, 0, 0, 10, 10, 0, 0, w_program(0), 0)
+    let empty = bytes(8)
+    for i in 0..1100
+      w_say(tray.handle, box_add, 0, vk_address(empty, empty, 0))
+    # Also from a system that has fewer rights than this program.
+    w_let_in(tray.handle, box_mark, 1, 0)
+    d.tray = tray.handle
+    tray.file = copy(file)
+    tray.tip = copy(tip)
+    tray.icon = tray_icon(window, file)
+    if not tell_shell(0, about_tray(tray))
+      tray.failed = true
+      end_own_tray(d, tray)
+      return
+  else if tray.file != file or tray.tip != tip
+    let old = tray.icon
+    if tray.file != file
+      tray.icon = tray_icon(window, file)
+    tray.file = copy(file)
+    tray.tip = copy(tip)
+    tell_shell(1, about_tray(tray))
+    if old != tray.icon and old != 0
+      w_end_icon(old)
+  if tray.items != items
+    if tray.picked >= 0
+      tray.picked = find(items, tray.items[tray.picked])
+    tray.items = copy(items)
+  look_at_own_tray(tray)
+
+fn tray_icon(window: Window, file: text) -> int
+  let side = direct_icon_side(false)
+  if file == ""
+    return 0
+  let image = image_of_size(window, file, side, side) else Image()
+  if image.w == 0
+    return 0
+  return made_icon(image.dots, side)
+
+# What the system wants to know about the icon.
+fn about_tray(tray: Tray) -> bytes
+  let out = bytes(976)
+  put_int32(out, 0, 976)
+  put_address(out, 8, tray.handle)
+  # The number of the icon comes along with the message, where 1 means to mark the entry.
+  put_int32(out, 16, 1)
+  put_int32(out, 20, 1 + 2 + 4)
+  put_int32(out, 24, box_mark)
+  let icon = tray.icon
+  if icon == 0
+    icon = known_icon(0, 32512)
+  put_address(out, 32, icon)
+  put_wide(out, 40, 128, tray.tip)
+  return out
+
+fn look_at_own_tray(tray: Tray) -> bool
+  if tray.handle == 0
+    return false
+  if is_tray_clicked(tray.handle)
+    for which in [left_click, right_click]
+      w_say(tray.handle, box_mark, 0, which)
+    choose_in_own_tray(tray)
+    for which in [left_click, right_click]
+      w_say(tray.handle, box_mark, 0, which)
+  if clock() - tray.looked > 5000000
+    # The bar with the icons can start again, and then it has forgotten this one.
+    tray.looked = clock()
+    if not tell_shell(1, about_tray(tray))
+      tell_shell(0, about_tray(tray))
+  return tray.picked >= 0
+
+# Shows the menu where the mouse is, and waits for a choice.
+fn choose_in_own_tray(tray: Tray)
+  let menu = w_new_menu()
+  for i, item in tray.items
+    if item == "-"
+      w_add_entry(menu, 2048, 0, wide(""))
+    else
+      # One & would put a line under the next letter.
+      w_add_entry(menu, 0, i + 1, wide(replace(item, "&", "&&")))
+  let spot = bytes(8)
+  w_mouse(spot)
+  # Only a menu of the window in front goes away when the person clicks somewhere else.
+  w_front(tray.handle)
+  let chosen = w_choose(menu, 256 + 32 + 2, get_int32(spot, 0), get_int32(spot, 4), 0, tray.handle, 0)
+  w_end_menu(menu)
+  if chosen > 0
+    tray.picked = chosen - 1
+
+fn end_own_tray(d: Direct, tray: Tray)
+  if tray.handle == 0
+    return
+  tell_shell(2, about_tray(tray))
+  w_destroy(tray.handle)
+  if tray.icon != 0
+    w_end_icon(tray.icon)
+  tray.handle = 0
+  tray.icon = 0
+  d.tray = 0

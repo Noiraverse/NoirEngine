@@ -1,0 +1,103 @@
+# Ctrl+Z and Ctrl+Y for the cells of a table with `undo`. The rows belong to the program, so taking something back is one more
+# change that the program gets in `changes`.
+use cells
+use keys
+use lists
+use noice
+use tables
+use tools
+
+# Cells that changed together, such as by pasting a block, with the texts that were there. `before` and `after` say what their
+# rows looked like, because the program can have changed the rows meanwhile, and then nothing may go into them.
+record CellStep cells:[CellChange] olds:[text] before:[int] after:[int]
+
+# How many steps and how many cells of them stay.
+const most_steps = 500
+const most_cells_kept = 200000
+
+# A number for what is in a row. With a `key`, only that and the cell itself count. 0 for a row that isn't there.
+fn look_of(table: Table, rows: [[text]], row: int, column: int) -> int
+  if row >= length(rows)
+    return 0
+  if table.key >= 0
+    return key_of_text(key_of_text(1, cell(rows[row], table.key)), cell(rows[row], column))
+  let out = 1
+  for each in rows[row]
+    out = key_of_text(out, each)
+  return out
+
+# At the end of a frame: the changes that the program gets now.
+fn keep_step(table: Table, rows: [[text]])
+  if not table.undo or length(table.changes) == 0
+    return
+  if table.takes_back
+    table.takes_back = false
+    return
+  if not table.step_goes_on
+    while length(table.steps) > table.step_at
+      pop(table.steps)
+    push(table.steps, CellStep())
+    table.step_at += 1
+  let step = table.steps[length(table.steps) - 1]
+  for each in table.changes
+    push(step.cells, copy(each))
+    push(step.olds, "")
+    if each.row < length(rows)
+      step.olds[length(step.olds) - 1] = copy(cell(rows[each.row], each.column))
+    push(step.before, look_of(table, rows, each.row, each.column))
+  # Pasting many cells takes several frames.
+  table.step_goes_on = is_working(table)
+  let kept = 0
+  for each in table.steps
+    kept += length(each.cells)
+  while length(table.steps) > 1 and (kept > most_cells_kept or length(table.steps) > most_steps)
+    kept -= length(table.steps[0].cells)
+    remove(table.steps, 0)
+    table.step_at -= 1
+
+# At the start of the next one, when the program has put them into its rows.
+fn see_step(table: Table, rows: [[text]])
+  if table.step_at < 1 or table.step_at > length(table.steps)
+    return
+  let step = table.steps[table.step_at - 1]
+  for i in length(step.after)..length(step.cells)
+    push(step.after, look_of(table, rows, step.cells[i].row, step.cells[i].column))
+
+# Takes the last step back, or does it once more.
+fn take_step(ui: Ui, table: Table, rows: [[text]], again: bool)
+  let at = table.step_at
+  if again
+    at += 1
+  if at < 1 or at > length(table.steps)
+    return
+  let step = table.steps[at - 1]
+  for i, each in step.cells
+    let looks = step.after[i]
+    if again
+      looks = step.before[i]
+    if looks != 0 and look_of(table, rows, each.row, each.column) != looks
+      # These are other rows now.
+      table.steps = []
+      table.step_at = 0
+      return
+  if again
+    table.step_at += 1
+    for each in step.cells
+      push(table.changes, copy(each))
+  else
+    table.step_at -= 1
+    for i in 0..length(step.cells)
+      let k = length(step.cells) - 1 - i
+      push(table.changes, CellChange(row=step.cells[k].row, column=step.cells[k].column, text=copy(step.olds[k])))
+  table.takes_back = true
+  table.step_goes_on = false
+  let first = step.cells[0]
+  let last = step.cells[length(step.cells) - 1]
+  if first.row < length(rows)
+    table.chosen = first.row
+    table.column = first.column
+    table.next_column = first.column
+    drop_block(table)
+    if last.row != first.row or last.column != first.column
+      block_to(table, place_in(table, min(last.row, length(rows) - 1)), last.column)
+    table.shows = true

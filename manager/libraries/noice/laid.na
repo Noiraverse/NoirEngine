@@ -1,0 +1,522 @@
+# Texts that aren't simply one letter after the other: Hebrew and Arabic go from right to left, the letters of Arabic join, and
+# those of Hindi change places. Such a text is laid out as a whole, and that is kept for the next frame.
+use noice
+use font
+use signs
+use rules
+use order
+use kern
+use letters
+use india
+use shapes
+
+# A text with the places of its letters, for a font that is 1 large.
+#   signs, lefts   what is drawn, as a place in `font.signs`, and where
+#   starts         where each letter begins in the text, counted in bytes, and the end of the text
+#   froms, tos     where the cursor is before and after each letter. In Hebrew, before it is at its right side
+record Laid signs:[int] lefts:[number] starts:[int] froms:[number] tos:[number] wide=0.0
+
+# While a text is laid out: its signs, which letter each belongs to, and how deep it is.
+record Laying codes:[int] of:[int] depths:[int]
+
+# What features a shape of Arabic asks for: those for a letter alone, and at the end, in the middle and at the start of a word.
+const alone = 1
+const at_end = 2
+const in_middle = 4
+const at_start = 8
+
+# Which way of writing a sign belongs to. The languages of India have 128 signs each from 2304 on, and their number is 100 more
+# for each. 0 is for all where a letter is a letter.
+const hebrew = 1
+const arabic = 2
+const thai = 3
+const lao = 4
+const indian = 100
+
+fn script_of(code: int) -> int
+  if code >= 1424 and code < 1536 or code >= 64285 and code < 64336
+    return hebrew
+  if code >= 1536 and code < 2304 or code >= 64336 and code < 65024 or code >= 65136 and code < 65279
+    return arabic
+  if code >= 2304 and code < 3584
+    return indian + (code - 2304) // 128
+  if code >= 3584 and code < 3712
+    return thai
+  if code >= 3712 and code < 3840
+    return lao
+  return 0
+
+# Whether a text isn't simply one letter after the other. In a line from right to left, no text is.
+fn is_laid(font: Font, what: text) -> bool
+  return font.way == 1 or needs_order(what)
+
+fn laid(font: Font, what: text) -> Laid
+  if font.way < 0
+    return laid_as(font, what, what)
+  return laid_as(font, what, f"{font.way}{what}")
+
+fn laid_as(font: Font, what: text, name: text) -> Laid
+  if contains(font.laid, name)
+    return font.laid[name]
+  if length(font.laid) > 5000
+    font.laid = {}
+  font.laid[name] = lay_out(font, what)
+  return font.laid[name]
+
+fn lay_out(font: Font, what: text) -> Laid
+  let out = Laid()
+  let text_of = Laying()
+  let i = 0
+  while i < length(what)
+    let next = i + bytes_at(what, i)
+    for code in codes_of(slice(what, i, next))
+      push(text_of.codes, code)
+      push(text_of.of, length(out.starts))
+    push(out.starts, i)
+    i = next
+  out.froms = filled(length(out.starts), 0.0)
+  out.tos = filled(length(out.starts), 0.0)
+  push(out.starts, length(what))
+  text_of.depths = depths_of(text_of.codes, font.way)
+  # Parts of one depth, from left to right as they are shown.
+  let begins: [int] = []
+  let depths: [int] = []
+  for k, depth in text_of.depths
+    if k == 0 or depth != text_of.depths[k - 1]
+      push(begins, k)
+      push(depths, depth)
+  push(begins, length(text_of.codes))
+  for part in shown_order(depths)
+    lay_part(font, text_of, out, begins[part], begins[part + 1], depths[part] % 2 == 1)
+  return out
+
+# Lays out signs that all go the same way, behind those that are there.
+fn lay_part(font: Font, all: Laying, out: Laid, from: int, to: int, back: bool)
+  # Where the ways of writing change. A mark, and what joins or parts letters, goes with what is before it.
+  let begins: [int] = []
+  let scripts: [int] = []
+  for i in from..to
+    let code = all.codes[i]
+    let script = script_of(code)
+    if i > from and script != scripts[length(scripts) - 1] and (code == 8204 or code == 8205 or script == 0 and about(code, about_order) == of_mark)
+      continue
+    if script == arabic and (about(code, about_order) == of_arabic_number or about(code, about_order) == of_number)
+      script = 0
+    if i == from or script != scripts[length(scripts) - 1]
+      push(begins, i)
+      push(scripts, script)
+  push(begins, to)
+  for k in 0..length(scripts)
+    let n = k
+    if back
+      n = length(scripts) - 1 - k
+    if scripts[n] == 0
+      lay_letters(font, all, out, begins[n], begins[n + 1], back)
+    else
+      lay_joined(font, all, out, begins[n], begins[n + 1], back, scripts[n])
+
+# Letters that each stand alone. From right to left, that's what is between words, with brackets the other way around.
+fn lay_letters(font: Font, all: Laying, out: Laid, from: int, to: int, back: bool)
+  let before = -1
+  let i = from
+  if back
+    i = to - 1
+  while i >= from and i < to
+    # All signs of the letter.
+    let low = i
+    let high = i + 1
+    while low > from and all.of[low - 1] == all.of[i]
+      low -= 1
+    while high < to and all.of[high] == all.of[i]
+      high += 1
+    # Tabs and new lines are as wide as a space.
+    let which = max(all.codes[low], 32)
+    if back
+      which = mirrored(which)[0]
+    let says = sign_text(which)
+    if high - low > 1
+      let what = ""
+      for k in low..high
+        what += sign_text(all.codes[k])
+      which = sign_in(font, what, 0)
+      says = what
+    let sign = sign_of(font, which)
+    if length(font.signs[sign].says) == 0
+      push(font.signs[sign].says, says)
+    out.wide += closer(font, before, which)
+    before = which
+    push(out.signs, sign)
+    push(out.lefts, out.wide)
+    let start = out.wide
+    out.wide += font.signs[sign].wide
+    note_letter(out, all.of[low], start, out.wide, back)
+    i = high
+    if back
+      i = low - 1
+
+fn note_letter(out: Laid, which: int, left: number, right: number, back: bool)
+  if back
+    out.froms[which] = right
+    out.tos[which] = left
+  else
+    out.froms[which] = left
+    out.tos[which] = right
+
+# A sign as text.
+fn sign_text(code: int) -> text
+  if code < 128
+    return from_bytes([code])
+  if code < 2048
+    return from_bytes([192 + code // 64, 128 + code % 64])
+  if code < 65536
+    return from_bytes([224 + code // 4096, 128 + code // 64 % 64, 128 + code % 64])
+  return from_bytes([240 + code // 262144, 128 + code // 4096 % 64, 128 + code // 64 % 64, 128 + code % 64])
+
+# Letters that join, or have marks. One font has to have them all.
+fn lay_joined(font: Font, all: Laying, out: Laid, from: int, to: int, back: bool, script: int)
+  let which = font_for(font, slice(all.codes, from, to))
+  if which >= 0
+    lay_shapes(font, font.others[which], which, all, out, from, to, back, script)
+  else
+    lay_shapes(font, font, -1, all, out, from, to, back, script)
+
+# The place in `font.others` of the first font that has all of these signs, or -1 for the font itself.
+fn font_for(font: Font, codes: [int]) -> int
+  if has_all(font, codes)
+    return -1
+  let best = -1
+  for file in fonts_for(font, codes[0], false)
+    let at = other_font(font, file)
+    if at < 0
+      continue
+    if has_all(font.others[at], codes)
+      return at
+    if best < 0 and outline_of(font.others[at], codes[0]) > 0
+      best = at
+  if outline_of(font, codes[0]) > 0
+    return -1
+  return best
+
+fn has_all(font: Font, codes: [int]) -> bool
+  for code in codes
+    if not is_unseen(code) and outline_of(font, code) == 0
+      return false
+  return true
+
+# `from_font` has the shapes, and `which` is its place in `font.others`.
+fn lay_shapes(font: Font, from_font: Font, which: int, all: Laying, out: Laid, from: int, to: int, back: bool, script: int)
+  let row = shapes_for(from_font, slice(all.codes, from, to), slice(all.of, from, to), script)
+  let count = length(row.shapes)
+  let em = number(from_font.em)
+  # Where each shape is, and how far it goes. Marks are where their letters are.
+  let xs = filled(count, 0)
+  let ys = filled(count, 0)
+  let wides = filled(count, 0)
+  let pen = 0
+  for i in 0..count
+    wides[i] = width_in(from_font, row.shapes[i]) + row.moves[i * 3 + 2]
+    if script < indian and (row.onto[i] >= 0 or kind_of_shape(from_font, row.shapes[i]) == a_mark)
+      wides[i] = 0
+    if back
+      pen -= wides[i]
+    xs[i] = pen + row.moves[i * 3]
+    ys[i] = row.moves[i * 3 + 1]
+    if not back
+      pen += wides[i]
+  hang_chains(row, ys)
+  for i in 0..count
+    let onto = row.onto[i]
+    if onto >= 0
+      xs[i] = xs[onto] + row.moves[i * 3]
+      ys[i] = ys[onto] + row.moves[i * 3 + 1]
+  let start = out.wide
+  if back
+    start -= number(pen) / em
+  # What is drawn as one picture: letters that join, so that there is no seam.
+  let i = 0
+  let at = 0
+  while i < count
+    let end = i + 1
+    while end < count and (row.of[end] == row.of[end - 1] or row.onto[end] >= 0 or row.joins[end])
+      end += 1
+    let left = xs[i]
+    for k in i..end
+      left = min(left, xs[k])
+    let sign = piece_of(font, from_font, which, row, xs, ys, i, end, left)
+    if length(font.signs[sign].says) == 0
+      let one = font.signs[sign]
+      one.back = back
+      one.mixed = script >= indian
+      for k in i..end
+        let says = ""
+        if k == i or row.of[k] != row.of[k - 1]
+          # Up to the next letter that has a shape of its own.
+          let next = k + 1
+          while next < count and row.of[next] == row.of[k]
+            next += 1
+          let last = all.of[to - 1] + 1
+          if next < count
+            last = max(row.of[next], row.of[k] + 1)
+          for n in from..to
+            if all.of[n] >= row.of[k] and all.of[n] < last
+              says += sign_text(all.codes[n])
+        push(one.says, says)
+    push(out.signs, sign)
+    push(out.lefts, start + number(left) / em)
+    i = end
+  # The cursor. Letters that became one shape share its room.
+  i = 0
+  while i < count
+    let end = i
+    let wide = 0
+    while end < count and row.of[end] == row.of[i]
+      wide += wides[end]
+      end += 1
+    let last = all.of[to - 1] + 1
+    if end < count
+      last = max(row.of[end], row.of[i] + 1)
+    let share = number(wide) / em / number(last - row.of[i])
+    for k in row.of[i]..last
+      let a = start + number(at) / em + number(k - row.of[i]) * share
+      if back
+        a = start - number(at) / em - number(k - row.of[i] + 1) * share
+      note_letter(out, k, a, a + share, back)
+    at += wide
+    i = end
+  out.wide += number(at) / em
+
+# In Urdu, words go down to the left, and the last letter stands on the line.
+fn hang_chains(row: Row, ys: [int])
+  let count = length(row.chains) // 4
+  for k in 0..count
+    if row.chains[k * 4 + 3] == 0
+      ys[row.chains[k * 4 + 1]] += ys[row.chains[k * 4]] + row.chains[k * 4 + 2]
+  for n in 0..count
+    let k = count - 1 - n
+    if row.chains[k * 4 + 3] == 1
+      ys[row.chains[k * 4]] += ys[row.chains[k * 4 + 1]] - row.chains[k * 4 + 2]
+
+# Some shapes as one sign. The same ones in another word are the same sign.
+fn piece_of(font: Font, from_font: Font, which: int, row: Row, xs: [int], ys: [int], from: int, to: int, left: int) -> int
+  let sign = Sign(from=which)
+  let key = text(which)
+  for i in from..to
+    push(sign.outlines, row.shapes[i])
+    push(sign.moves, xs[i] - left)
+    push(sign.moves, ys[i])
+    # Each of them counts from where the sign begins.
+    push(sign.moves, -width_in(from_font, row.shapes[i]))
+    key += f" {row.shapes[i]},{xs[i] - left},{ys[i]}"
+  if contains(font.pieces, key)
+    return font.pieces[key]
+  push(font.signs, sign)
+  font.pieces[key] = length(font.signs) - 1
+  return length(font.signs) - 1
+
+# The shapes for signs of one way of writing, with what the font says about them.
+fn shapes_for(font: Font, codes: [int], of: [int], script: int) -> Row
+  if script >= indian
+    return india_shapes(font, codes, of, script - indian)
+  if script == thai or script == lao
+    return thai_shapes(font, codes, of, script)
+  let row = Row(back=true)
+  let forms = filled(length(codes), 0)
+  if script == arabic
+    forms = forms_of(codes)
+  for i in ranked(codes)
+    if codes[i] == 8204 or codes[i] == 8205
+      continue
+    add_shape(row, outline_of(font, codes[i]), of[i])
+    row.asks[length(row.asks) - 1] = forms[i]
+  let name = "hebr"
+  if script == arabic
+    name = "arab"
+  run_features(font, false, name, ["ccmp", "locl"], row, 0)
+  if script == arabic
+    run_features(font, false, name, ["isol"], row, alone)
+    run_features(font, false, name, ["fina"], row, at_end)
+    run_features(font, false, name, ["medi"], row, in_middle)
+    run_features(font, false, name, ["init"], row, at_start)
+    run_features(font, false, name, ["rlig"], row, 0)
+    run_features(font, false, name, ["rclt", "calt"], row, 0)
+    run_features(font, false, name, ["liga", "clig", "mset"], row, 0)
+  else
+    run_features(font, false, name, ["rlig", "calt", "clig", "liga", "rclt"], row, 0)
+  move_shapes(font, name, row)
+  for i, ask in row.asks
+    push(row.joins, i > 0 and (ask == at_end or ask == in_middle))
+  return row
+
+# Vowels and tones stand over and under letters. The vowel am becomes a ring over its letter, under the tone, and an a.
+fn thai_shapes(font: Font, codes: [int], of: [int], script: int) -> Row
+  let signs: [int] = []
+  let row = Row()
+  for i, code in codes
+    let sign = code
+    if code % 128 == 51 and i > 0 and outline_of(font, code + 26) > 0 and outline_of(font, code - 1) > 0
+      let at = length(signs)
+      while at > 1 and signs[at - 1] % 128 >= 72 and signs[at - 1] % 128 < 76
+        at -= 1
+      insert(signs, at, code + 26)
+      insert(row.of, at, row.of[at - 1])
+      sign = code - 1
+    push(signs, sign)
+    push(row.of, of[i])
+  let from = take row.of
+  for i, sign in signs
+    add_shape(row, outline_of(font, sign), from[i])
+  let name = "thai"
+  if script == lao
+    name = "lao"
+  run_features(font, false, name, ["ccmp", "locl", "rlig", "liga", "clig", "calt"], row, 0)
+  move_shapes(font, name, row)
+  row.joins = filled(length(row.shapes), false)
+  return row
+
+fn move_shapes(font: Font, name: text, row: Row)
+  row.moves = filled(length(row.shapes) * 3, 0)
+  row.onto = filled(length(row.shapes), -1)
+  run_features(font, true, name, ["kern", "dist", "curs", "mark", "mkmk", "abvm", "blwm"], row, 0)
+
+# The places of the signs with the marks of each letter in the order that fonts want.
+fn ranked(codes: [int]) -> [int]
+  let out: [int] = []
+  for i, code in codes
+    let rank = about(code, about_rank)
+    let at = length(out)
+    if rank > 0
+      while at > 0 and about(codes[out[at - 1]], about_rank) > rank
+        at -= 1
+    insert(out, at, i)
+  return out
+
+# How each letter of Arabic looks, from those next to it.
+fn forms_of(codes: [int]) -> [int]
+  let out = filled(length(codes), 0)
+  let last = -1
+  let before = 0
+  for i, code in codes
+    let kind = about(code, about_joining)
+    if kind == joins_past
+      continue
+    if last >= 0 and (before == joins_both or before == joins_always or before == joins_after) and (kind == joins_both or kind == joins_before or kind == joins_always)
+      # The one before it goes on to this one.
+      if out[last] == alone
+        out[last] = at_start
+      else if out[last] == at_end
+        out[last] = in_middle
+      out[i] = at_end
+    else if kind != 0
+      out[i] = alone
+    last = i
+    before = kind
+  return out
+
+# Draws a text that is laid out, like `write_font`.
+fn write_laid(ui: Ui, font: Font, what: text, left: number, y: number, size: number, color: int, quarters: int)
+  let scale = 1.0 / one_dot(ui)
+  let base = round(y * scale)
+  let part = 1.0 / number(font.side)
+  let first = length(ui.runs)
+  let paint = color
+  let row = laid(font, what)
+  let new = false
+  for i, which in row.signs
+    let sign = font.signs[which]
+    if sign.quarters != quarters
+      fit_sign(ui, font, which, quarters)
+      new = true
+    if sign.w == 0
+      continue
+    let now = color
+    if sign.colored
+      now = color // 16777216 * 16777216 + 16777215
+    if now != paint
+      end_letters(ui, first, font.texture, paint)
+      first = length(ui.runs)
+      paint = now
+    let a = round((left + row.lefts[i] * size) * scale) + number(sign.left)
+    let b = base + number(sign.top)
+    let w = number(sign.w)
+    let h = number(sign.h)
+    let u = number(sign.x)
+    let v = number(sign.y)
+    add_letter(ui, a / scale, b / scale, (a + w) / scale, (b + h) / scale, u * part, v * part, (u + w) * part, (v + h) * part)
+  if new
+    close_fonts(font)
+  end_letters(ui, first, font.texture, paint)
+
+# Where the cursor is before byte `i` of a line.
+fn cursor_in(font: Shapes, what: text, i: int) -> number
+  let smooth = font.smooth
+  if smooth and is_laid(smooth, what)
+    let row = laid(smooth, what)
+    let last = length(row.starts) - 1
+    for k in 0..last
+      if row.starts[k + 1] > i
+        return row.froms[k] * font.size
+    if last == 0
+      return 0.0
+    return row.tos[last - 1] * font.size
+  return width_of(font, slice(what, 0, i))
+
+# The parts of a line that are marked from byte `from` to `to`: where each begins, and how wide it is.
+fn marked_in(font: Shapes, what: text, from: int, to: int) -> [number]
+  let smooth = font.smooth
+  if not smooth or not is_laid(smooth, what)
+    return [width_of(font, slice(what, 0, from)), width_of(font, slice(what, from, to))]
+  let out: [number] = []
+  let row = laid(smooth, what)
+  for k in 0..length(row.froms)
+    if row.starts[k] >= from and row.starts[k] < to
+      let left = min(row.froms[k], row.tos[k]) * font.size
+      let wide = abs(row.froms[k] - row.tos[k]) * font.size
+      let last = length(out) - 2
+      if last >= 0 and abs(out[last] + out[last + 1] - left) < 0.01
+        out[last + 1] += wide
+      else if last >= 0 and abs(left + wide - out[last]) < 0.01
+        out[last] = left
+        out[last + 1] += wide
+      else
+        push(out, left)
+        push(out, wide)
+  return out
+
+# Which byte of a line is the nearest to `x`.
+fn nearest_laid(font: Shapes, row: Laid, x: number) -> int
+  let last = length(row.starts) - 1
+  let best = 0
+  let far = 1000000000.0
+  # Only where the cursor can be. Next to where letters turn around, two of them end and begin at the same place.
+  for k in 0..last
+    let from = abs(row.froms[k] * font.size - x)
+    if from < far
+      far = from
+      best = row.starts[k]
+  if last > 0 and abs(row.tos[last - 1] * font.size - x) < far
+    best = row.starts[last]
+  return best
+
+# The most that has room at the start of a text, or with `start` false at its end: where that ends, or where it begins.
+fn letter_that_fits(font: Shapes, what: text, room: number, start: bool) -> int
+  let places: [int] = []
+  let i = 0
+  while i < length(what)
+    push(places, i)
+    i += bytes_at(what, i)
+  push(places, length(what))
+  let low = 0
+  let high = length(places) - 1
+  while low < high
+    let middle = (low + high) // 2
+    if start
+      middle = (low + high + 1) // 2
+      if width_of(font, slice(what, 0, places[middle])) <= room
+        low = middle
+      else
+        high = middle - 1
+    else if width_of(font, slice(what, places[middle], length(what))) <= room
+      high = middle
+    else
+      low = middle + 1
+  return places[low]

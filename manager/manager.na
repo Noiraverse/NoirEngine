@@ -303,7 +303,10 @@ fn launch_game(m: Manager, p: Project)
   if p.result != "" and clock() - m.launched < 2000000
     return
   let result = m.data + "run-" + text(number_of(p.path)) + ".json"
-  delete_file(result)
+  if exists(result)
+    delete_file(result) else problem
+      say(m, problem.message, true)
+      return
   let program = m.noir
   let given = ["run", "--scene", p.path, "--result", result]
   if p.rust

@@ -1,0 +1,367 @@
+# The outlines in most .otf files. Each letter is a small program that draws lines and bends, and shares parts with others.
+# Adobe's "The Type 2 Charstring Format" and "The Compact Font Format Specification" describe it.
+use font
+use files
+
+# Where the letters, the parts that all of them share, and the parts of each group of letters begin. `chosen` is where the
+# file says which group a letter is in, or 0 for a font with only one group. A list of parts at 0 is empty.
+record Outlines letters=0 shared=0 own:[int] chosen=0
+
+# While a letter is drawn. `stack` are the numbers that the next step works with, `m` is as in `add_outline`, and `left` is
+# how many steps a letter may still take, so that a broken file comes to an end.
+record Pen x=0.0 y=0.0 from_x=0.0 from_y=0.0 stems=0 left=100000 done=false stack:[number] m:[number]
+
+# A list in the file: how many things are in it, how wide each place is, and then the places.
+fn count_in(data: text, at: int) -> int
+  if at <= 0
+    return 0
+  return short_at(data, at)
+
+# Where thing `i` of a list begins. The one after the last is the end of the list.
+fn thing_at(data: text, at: int, i: int) -> int
+  let count = count_in(data, at)
+  if count == 0
+    return at + 2
+  let wide = byte_at(data, at + 2)
+  return at + 2 + (count + 1) * wide + wide_at(data, at + 3 + i * wide, wide)
+
+fn wide_at(data: text, at: int, wide: int) -> int
+  let out = 0
+  for i in 0..min(wide, 4)
+    out = out * 256 + byte_at(data, at + i)
+  return out
+
+# The numbers after the name `which` in a list of names and numbers. Names of two bytes are 1200 and more.
+fn numbers_of(data: text, from: int, to: int, which: int) -> [int]
+  let out: [int] = []
+  let i = from
+  while i < min(to, length(data))
+    let b = byte_at(data, i)
+    i += 1
+    if b <= 21
+      let name = b
+      if b == 12
+        name = 1200 + byte_at(data, i)
+        i += 1
+      if name == which
+        return out
+      out = []
+    else if b == 28
+      push(out, signed_at(data, i))
+      i += 2
+    else if b == 29
+      let n = long_at(data, i)
+      if n >= 2147483648
+        n -= 4294967296
+      push(out, n)
+      i += 4
+    else if b == 30
+      # A number with a point. None of the names that matter here has one.
+      while i < to and byte_at(data, i) % 16 != 15 and byte_at(data, i) // 16 != 15
+        i += 1
+      i += 1
+      push(out, 0)
+    else if b >= 32 and b <= 246
+      push(out, b - 139)
+    else if b >= 247 and b <= 250
+      push(out, (b - 247) * 256 + byte_at(data, i) + 108)
+      i += 1
+    else if b >= 251 and b <= 254
+      push(out, -(b - 251) * 256 - byte_at(data, i) - 108)
+      i += 1
+  return []
+
+# Where the letters begin and end in the outlines of a large file, which are at `at` and have `size` bytes.
+fn find_gap(file: text, at: int, size: int, gap: [int])
+  let data = bytes_in_file(file, at, min(size, 65536))
+  let names = byte_at(data, 2)
+  let tops = thing_at(data, names, count_in(data, names))
+  let found = numbers_of(data, thing_at(data, tops, 0), thing_at(data, tops, 1), 17)
+  if length(found) == 0 or found[0] <= 0
+    return
+  let head = bytes_in_file(file, at + found[0], 3)
+  let count = short_at(head, 0)
+  let wide = byte_at(head, 2)
+  let places = found[0] + 2 + (count + 1) * wide
+  let last = bytes_in_file(file, at + found[0] + 3 + count * wide, wide)
+  if count == 0 or last == ""
+    return
+  gap[0] = places + 1
+  gap[1] = clamp(places + wide_at(last, 0, wide), gap[0], size)
+
+# Where something is after the letters were taken out.
+fn past(gap: [int], at: int) -> int
+  if at >= gap[1]
+    return at - gap[1] + gap[0]
+  return at
+
+fn read_outlines(data: text, at: int, gap: [int]) -> Outlines or mistake
+  let names = at + byte_at(data, at + 2)
+  let tops = thing_at(data, names, count_in(data, names))
+  let texts = thing_at(data, tops, count_in(data, tops))
+  let out = Outlines(shared=thing_at(data, texts, count_in(data, texts)))
+  let top = thing_at(data, tops, 0)
+  let top_end = thing_at(data, tops, 1)
+  let letters = numbers_of(data, top, top_end, 17)
+  if length(letters) == 0
+    fail "the outlines in this font are broken"
+  out.letters = at + letters[0]
+  let groups = numbers_of(data, top, top_end, 1236)
+  if length(groups) == 0
+    push(out.own, own_parts(data, at, top, top_end, gap))
+    return out
+  let list = at + past(gap, groups[0])
+  for i in 0..min(count_in(data, list), 256)
+    push(out.own, own_parts(data, at, thing_at(data, list, i), thing_at(data, list, i + 1), gap))
+  let chosen = numbers_of(data, top, top_end, 1237)
+  if length(chosen) > 0
+    out.chosen = at + past(gap, chosen[0])
+  return out
+
+# The parts that only the letters of one group share.
+fn own_parts(data: text, at: int, from: int, to: int, gap: [int]) -> int
+  let where = numbers_of(data, from, to, 18)
+  if length(where) < 2
+    return 0
+  let start = at + past(gap, where[1])
+  let parts = numbers_of(data, start, start + where[0], 19)
+  if length(parts) == 0
+    return 0
+  return start + parts[0]
+
+fn group_of(data: text, o: Outlines, which: int) -> int
+  if o.chosen == 0
+    return 0
+  if byte_at(data, o.chosen) == 0
+    return byte_at(data, o.chosen + 1 + which)
+  # Ranges: the first letter of each, and its group.
+  let low = 0
+  let high = short_at(data, o.chosen + 1)
+  while low + 1 < high
+    let middle = (low + high) // 2
+    if short_at(data, o.chosen + 3 + middle * 3) <= which
+      low = middle
+    else
+      high = middle
+  return byte_at(data, o.chosen + 5 + low * 3)
+
+# Adds the lines of a letter, like `add_outline`.
+fn draw_steps(font: Font, o: Outlines, which: int, m: [number], lines: [number])
+  let data = font.data
+  if which >= count_in(data, o.letters)
+    return
+  let own = 0
+  let group = group_of(data, o, which)
+  if group < length(o.own)
+    own = o.own[group]
+  let pen = Pen(m=copy(m))
+  let from = thing_at(data, o.letters, which)
+  let to = thing_at(data, o.letters, which + 1)
+  if font.file == ""
+    take_steps(data, data, o, own, from, to, pen, lines, 0)
+  else
+    let steps = bytes_of_font(font, from + font.far, to - from)
+    take_steps(data, steps, o, own, 0, length(steps), pen, lines, 0)
+  close_ring(pen, lines)
+
+# `steps` is the text that has this part from `from` to `to`, and `data` has the parts that letters share.
+fn take_steps(data: text, steps: text, o: Outlines, own: int, from: int, to: int, pen: Pen, lines: [number], deep: int)
+  let i = from
+  while i < min(to, length(steps)) and not pen.done
+    pen.left -= 1
+    if pen.left < 0
+      pen.done = true
+      return
+    let b = steps[i]
+    i += 1
+    if b >= 32 or b == 28
+      let value = 0.0
+      if b == 28
+        value = number(signed_at(steps, i))
+        i += 2
+      else if b <= 246
+        value = number(b - 139)
+      else if b <= 250
+        value = number((b - 247) * 256 + byte_at(steps, i) + 108)
+        i += 1
+      else if b <= 254
+        value = number(-(b - 251) * 256 - byte_at(steps, i) - 108)
+        i += 1
+      else
+        value = number(signed_at(steps, i)) + number(short_at(steps, i + 2)) / 65536.0
+        i += 4
+      if length(pen.stack) < 513
+        push(pen.stack, value)
+      continue
+    if b == 10 or b == 29
+      let list = own
+      if b == 29
+        list = o.shared
+      let count = count_in(data, list)
+      let part = -1
+      if length(pen.stack) > 0
+        part = int(pop(pen.stack)) + 107
+        if count >= 33900
+          part += 32768 - 107
+        else if count >= 1240
+          part += 1131 - 107
+      if part >= 0 and part < count and deep < 10
+        take_steps(data, data, o, own, thing_at(data, list, part), thing_at(data, list, part + 1), pen, lines, deep + 1)
+      continue
+    if b == 11
+      return
+    if b == 14
+      pen.done = true
+      return
+    if b == 1 or b == 3 or b == 18 or b == 23
+      pen.stems += length(pen.stack) // 2
+    else if b == 19 or b == 20
+      # Numbers that are left over are stems too. A bit for each stem follows.
+      pen.stems += length(pen.stack) // 2
+      i += (pen.stems + 7) // 8
+    else if b == 12
+      bend_flat(pen, lines, byte_at(steps, i))
+      i += 1
+    else
+      draw_step(pen, lines, b)
+    pen.stack = []
+
+# The number `i` of the step, and 0 for one that is missing.
+fn given(pen: Pen, i: int) -> number
+  if i < 0 or i >= length(pen.stack)
+    return 0.0
+  return pen.stack[i]
+
+fn draw_step(pen: Pen, lines: [number], step: int)
+  let count = length(pen.stack)
+  let i = 0
+  # The first step of a letter can have its width before the other numbers.
+  if step == 21
+    move_pen(pen, lines, given(pen, count - 2), given(pen, count - 1))
+  else if step == 22
+    move_pen(pen, lines, given(pen, count - 1), 0.0)
+  else if step == 4
+    move_pen(pen, lines, 0.0, given(pen, count - 1))
+  else if step == 5 or step == 25
+    let last = count
+    if step == 25
+      last = count - 6
+    while i + 2 <= last
+      line_by(pen, lines, given(pen, i), given(pen, i + 1))
+      i += 2
+    if step == 25
+      bend_from(pen, lines, i)
+  else if step == 6 or step == 7
+    while i < count
+      # Across and up in turn.
+      if (i % 2 == 0) == (step == 6)
+        line_by(pen, lines, given(pen, i), 0.0)
+      else
+        line_by(pen, lines, 0.0, given(pen, i))
+      i += 1
+  else if step == 8 or step == 24
+    while i + 6 <= count
+      bend_from(pen, lines, i)
+      i += 6
+    if step == 24
+      line_by(pen, lines, given(pen, i), given(pen, i + 1))
+  else if step == 26 or step == 27
+    # Bends that begin and end going the same way. An odd number in front is how far the first one goes aside.
+    let aside = 0.0
+    if count % 4 == 1
+      aside = given(pen, 0)
+      i = 1
+    while i + 4 <= count
+      if step == 26
+        bend_by(pen, lines, aside, given(pen, i), given(pen, i + 1), given(pen, i + 2), 0.0, given(pen, i + 3))
+      else
+        bend_by(pen, lines, given(pen, i), aside, given(pen, i + 1), given(pen, i + 2), given(pen, i + 3), 0.0)
+      aside = 0.0
+      i += 4
+  else if step == 30 or step == 31
+    # Bends that begin across and end up, and the other way around, in turn.
+    let across = step == 31
+    while i + 4 <= count
+      let more = 0.0
+      if count - i == 5
+        more = given(pen, i + 4)
+      if across
+        bend_by(pen, lines, given(pen, i), 0.0, given(pen, i + 1), given(pen, i + 2), more, given(pen, i + 3))
+      else
+        bend_by(pen, lines, 0.0, given(pen, i), given(pen, i + 1), given(pen, i + 2), given(pen, i + 3), more)
+      across = not across
+      i += 4
+
+# Two bends that are almost a straight line.
+fn bend_flat(pen: Pen, lines: [number], step: int)
+  let n: [number] = []
+  for i in 0..13
+    push(n, given(pen, i))
+  if step == 35
+    bend_from(pen, lines, 0)
+    bend_from(pen, lines, 6)
+  else if step == 34
+    bend_by(pen, lines, n[0], 0.0, n[1], n[2], n[3], 0.0)
+    bend_by(pen, lines, n[4], 0.0, n[5], -n[2], n[6], 0.0)
+  else if step == 36
+    bend_by(pen, lines, n[0], n[1], n[2], n[3], n[4], 0.0)
+    bend_by(pen, lines, n[5], 0.0, n[6], n[7], n[8], -(n[1] + n[3] + n[7]))
+  else if step == 37
+    let x = n[0] + n[2] + n[4] + n[6] + n[8]
+    let y = n[1] + n[3] + n[5] + n[7] + n[9]
+    bend_from(pen, lines, 0)
+    # The last number goes along the longer way, and the other way it comes back to where it began.
+    if abs(x) > abs(y)
+      bend_by(pen, lines, n[6], n[7], n[8], n[9], n[10], -y)
+    else
+      bend_by(pen, lines, n[6], n[7], n[8], n[9], -x, n[10])
+
+fn move_pen(pen: Pen, lines: [number], x: number, y: number)
+  close_ring(pen, lines)
+  pen.x += x
+  pen.y += y
+  pen.from_x = pen.x
+  pen.from_y = pen.y
+
+fn close_ring(pen: Pen, lines: [number])
+  if pen.x != pen.from_x or pen.y != pen.from_y
+    let x = pen.x
+    let y = pen.y
+    line_by(pen, lines, pen.from_x - x, pen.from_y - y)
+    pen.x = x
+    pen.y = y
+
+fn line_by(pen: Pen, lines: [number], x: number, y: number)
+  add_moved(pen, lines, pen.x, pen.y, pen.x + x, pen.y + y)
+  pen.x += x
+  pen.y += y
+
+fn add_moved(pen: Pen, lines: [number], x: number, y: number, to_x: number, to_y: number)
+  let m = pen.m
+  add_line(lines, m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5], m[0] * to_x + m[2] * to_y + m[4], m[1] * to_x + m[3] * to_y + m[5])
+
+fn bend_from(pen: Pen, lines: [number], i: int)
+  bend_by(pen, lines, given(pen, i), given(pen, i + 1), given(pen, i + 2), given(pen, i + 3), given(pen, i + 4), given(pen, i + 5))
+
+# A bend with two points that pull it. Each number is how far it is from the point before.
+fn bend_by(pen: Pen, lines: [number], a_x: number, a_y: number, b_x: number, b_y: number, c_x: number, c_y: number)
+  let x = pen.x
+  let y = pen.y
+  let one_x = x + a_x
+  let one_y = y + a_y
+  let two_x = one_x + b_x
+  let two_y = one_y + b_y
+  let to_x = two_x + c_x
+  let to_y = two_y + c_y
+  let from_x = x
+  let from_y = y
+  for i in 1..17
+    let t = number(i) / 16.0
+    let s = 1.0 - t
+    let next_x = s * s * s * x + 3.0 * s * s * t * one_x + 3.0 * s * t * t * two_x + t * t * t * to_x
+    let next_y = s * s * s * y + 3.0 * s * s * t * one_y + 3.0 * s * t * t * two_y + t * t * t * to_y
+    add_moved(pen, lines, from_x, from_y, next_x, next_y)
+    from_x = next_x
+    from_y = next_y
+  pen.x = to_x
+  pen.y = to_y
