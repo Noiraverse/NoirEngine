@@ -2629,6 +2629,12 @@ fn follow_screen(window: Window, on: bool)
 # a program that knows it from the start can say so before that frame. The card takes a part of a second to start.
 fn start_with_card(window: Window)
   window.full_frames = many_frames
+  move_when_full(window)
+
+# Tells a new `Ui` whether the graphics card draws this window. `draw_boxes` does that for the frames after it. Before the first frame, it
+# saves a lot of memory for a `Ui` with thousands of boxes, because those for the card take much less room.
+fn fit_to_card(ui: Ui, window: Window)
+  ui.whole_rounds = window.pass != 0 or window.direct and not window.by_processor
 
 # Makes the inside of the window exactly this large, in dots of the screen.
 fn resize_window(window: Window, w: int, h: int)

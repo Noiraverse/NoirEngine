@@ -407,6 +407,11 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
       looks.pictures = {}
       noice.restart_card(window)
     load_pictures(w, looks, window)
+    if not drawn
+      # The rules have put their things in by now.
+      if draws_a_lot(w)
+        noice.start_with_card(window)
+      noice.fit_to_card(ui, window)
     noice.begin(ui, input)
     now = looks.setups[w.level]
     look_at(w, looks, number(window.w), number(window.h), now)
@@ -423,9 +428,6 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
     draw_world(w, looks, ui, window, now.back, g.engine[0].menu, g.engine[0].emitters)
     draw_fades(w, looks, ui)
     noice.finish(ui)
-    # The rules have put their things in by now.
-    if not drawn and draws_a_lot(w)
-      noice.start_with_card(window)
     drawn = true
     noice.clear(window, now.back)
     noice.draw_boxes(window, ui)

@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.371
+
+- A game with many sprites is prepared for the graphics card before its first frame, not after it. That frame takes about 2 MB less memory with 20,000 sprites.
+- `noir` contains Noice 0.1.34.
+
 ## v0.0.370
 
 - `noir` contains Noira 0.3.21. After a change in the rules, a game starts sooner because building it takes 15 to 20% less time and a third less memory.

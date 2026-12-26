@@ -6,6 +6,7 @@ use direct
 use files
 use desktop
 use sound
+use starts
 use tags
 use vulkan
 use web
@@ -35,24 +36,30 @@ const job_most = 1048576
 const most_waiting = 16777216
 
 fn do_start_program(window: Window, words: [text], folder: text, talks: bool) -> int or mistake
-  if platform() != "windows"
-    fail "Noice can't start other programs on Linux yet"
   if length(words) == 0 or words[0] == ""
     fail "there is no program to start"
   if folder != "" and not is_folder(folder)
     fail f"there is no folder {folder}"
-  let program = copy(words[0])
-  program = place_on_windows(words[0])
+  let program = ""
+  if platform() == "windows"
+    program = place_on_windows(words[0])
+  else
+    program = place_on_linux(words[0])
   if program == ""
     fail f"can't start {words[0]}: there is no program with this name in the PATH"
-  try check_words(program, words)
+  if platform() == "windows"
+    try check_words(program, words)
   if window.direct
-    let line = quoted_line(program, words)
-    if is_cmd(program) and length(words) > 1
-      line = cmd_line(words[2])
     let own = Job(id=window.last_job + 1, direct=true)
-    start_directly(own, line, folder, talks) else problem
-      fail f"can't start {words[0]}: {problem.message}"
+    if platform() == "windows"
+      let line = quoted_line(program, words)
+      if is_cmd(program) and length(words) > 1
+        line = cmd_line(words[2])
+      start_directly(own, line, folder, talks) else problem
+        fail f"can't start {words[0]}: {problem.message}"
+    else
+      start_on_linux(own, program, words, folder, talks) else problem
+        fail f"can't start {words[0]}: {problem.message}"
     window.last_job += 1
     push(window.jobs, own)
     return window.last_job
@@ -215,6 +222,8 @@ fn windows_problem(code: int) -> text
 
 # The next bytes that a program said, at most as many as `to` has. 0 means that there is nothing now, or nothing any more.
 fn read_job(job: Job, to: bytes) -> int
+  if platform() != "windows"
+    return read_on_linux(job, to)
   let count = bytes(4)
   # Reading would wait when there is nothing.
   if not pipe_has(job.output, 0, 0, 0, count, 0) or get_int32(count, 0) == 0
@@ -226,6 +235,8 @@ fn read_job(job: Job, to: bytes) -> int
 
 # How many bytes the program took, 0 when it isn't ready, or -1 when it reads nothing any more.
 fn write_job(job: Job, what: text) -> int
+  if platform() != "windows"
+    return write_on_linux(job, what)
   let count = bytes(4)
   let size = min(length(what), 4096)
   if not write_pipe(job.input, slice(what, 0, size), size, count, 0)
@@ -244,6 +255,7 @@ fn job_group(handle: int) -> int
 
 fn kill_job(job: Job, now: bool)
   if platform() != "windows"
+    stop_on_linux(job, now)
     return
   if job.group != 0 and terminate_job(job.group, 1)
     return
@@ -264,13 +276,15 @@ fn hear_jobs(window: Window) -> bool
   return out
 
 fn hear_job(job: Job) -> bool
-  if platform() != "windows"
-    return false
   send_job(job)
   let new = false
   # Asked before the last look at the output, because what comes after that belongs to a program that still ran.
   let code = bytes(4)
-  let ended = wait_for_one(job.process, 0) == 0
+  let ended = false
+  if platform() == "windows"
+    ended = wait_for_one(job.process, 0) == 0
+  else
+    ended = has_ended_on_linux(job, code)
   if not ended and not job.large and too_much_saved(job)
     job.large = true
     kill_job(job, true)
@@ -293,7 +307,7 @@ fn hear_job(job: Job) -> bool
   if ended and count <= 0
     job.said += clean_letters(job.rest)
     job.rest = ""
-    if not code_of_process(job.handle, code)
+    if platform() == "windows" and not code_of_process(job.handle, code)
       # Nobody knows how it ended, and 0 would say that all went well.
       put_int32(code, 0, 1)
     job.code = get_int32(code, 0)
@@ -308,8 +322,6 @@ fn clean_letters(what: text) -> text
 
 # The other program reads when it wants to, so what doesn't fit waits.
 fn send_job(job: Job)
-  if platform() != "windows"
-    return
   while job.input != 0 and length(job.sends) > 0
     let count = min(length(job.sends), job_part)
     let done = write_job(job, slice(job.sends, 0, count))
@@ -320,20 +332,24 @@ fn send_job(job: Job)
     else
       job.sends = ""
   if job.closes and job.input != 0
-    close_handle(job.input)
+    if platform() == "windows"
+      close_handle(job.input)
+    else
+      c_close(job.input)
     job.input = 0
 
 fn end_job(job: Job)
-  if platform() != "windows"
-    return
-  close_if_there(job.output)
-  close_if_there(job.input)
-  if job.group != 0
-    close_handle(job.group)
-    job.group = 0
-  if job.handle != 0
-    close_handle(job.handle)
-    job.handle = 0
+  if platform() == "windows"
+    close_if_there(job.output)
+    close_if_there(job.input)
+    if job.group != 0
+      close_handle(job.group)
+      job.group = 0
+    if job.handle != 0
+      close_handle(job.handle)
+  else
+    end_on_linux(job)
+  job.handle = 0
   job.process = 0
   job.input = 0
   job.output = 0

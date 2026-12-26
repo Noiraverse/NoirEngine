@@ -57,7 +57,8 @@ fn do_ask_web(window: Window, way: text, address: text, heads: [text], body: tex
     push(lines, f"max-filesize = {window.most_saved}")
   # What is asked goes through the input, because everybody on the computer can read the words that a program starts with.
   let curl = "curl"
-  curl = in_system("curl.exe")
+  if platform() == "windows"
+    curl = in_system("curl.exe")
   let job = do_start_program(window, [curl, "-q", "--config", "-"], "", true) else problem
     if part != ""
       end_new(part, real)

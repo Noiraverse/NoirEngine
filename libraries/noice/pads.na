@@ -1,15 +1,18 @@
-# Gamepads: those of the Xbox and all others that Windows knows as one, through XInput.
+# Gamepads: those of the Xbox and all others that Windows knows as one, through XInput. On Linux, sticks.na
+# asks the system in its place.
 #
 # XInput has no messages, so the program has to ask. It asks often while a gamepad is there and the window has the keys. Otherwise it
 # looks every few seconds for a new one, which takes next to nothing. `xinput1_4.dll` is loaded after the first picture, because most programs
 # never need it.
 use direct
 use noice
+use sticks
 use vulkan
 use window
 
 # `ask` is the address of the function that tells the state, and `next_look` when to look for new ones, in milliseconds.
-record Pads ask=0 loaded=false first=0 next_look=0 state:bytes all:[Pad]
+# On Linux, `sticks` are the gamepads, and `no_sticks` the names of the devices that are something else.
+record Pads sticks:[Stick] no_sticks:[text] ask=0 loaded=false first=0 next_look=0 state:bytes all:[Pad]
 
 record Pad there=false buttons=0 axes:[int]
 
@@ -37,10 +40,16 @@ fn look_at_pads(d: Direct)
   let searches = now >= pads.next_look
   if searches
     pads.next_look = now + pad_search
+    if platform() != "windows"
+      search_sticks(pads)
   for i, pad in pads.all
     if not pad.there and not searches
       continue
-    let there = call_place(pads.ask, [i, vk_address(pads.state, pads.state, 0)]) == 0
+    let there = false
+    if platform() == "windows"
+      there = call_place(pads.ask, [i, vk_address(pads.state, pads.state, 0)]) == 0
+    else
+      there = state_of_stick(pads, i, pads.state)
     if not there
       if pad.there
         pad.there = false
@@ -73,6 +82,14 @@ fn look_at_pads(d: Direct)
 
 fn load_pads(pads: Pads)
   pads.loaded = true
+  if platform() != "windows"
+    pads.state = bytes(32)
+    if is_folder("/dev/input")
+      pads.ask = 1
+      for i in 0..4
+        push(pads.all, Pad(axes=filled(6, 0)))
+        push(pads.sticks, Stick())
+    return
   let library = vk_load_library("xinput1_4.dll")
   if library == 0
     return

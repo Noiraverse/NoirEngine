@@ -1,0 +1,144 @@
+# Gamepads on Linux, for pads.na. The system has a file in /dev/input for each device, and it says which buttons and sticks are there and
+# how they are now. The person at the computer may read those of gamepads, but not those of the keyboard and the mouse.
+use direct
+use files
+use noice
+use pads
+use system
+use tools
+
+library "libc.so.6"
+  fn c_ask_device(which: int32, what: int, out: bytes) -> int32 = "ioctl"
+
+# A gamepad: its open file, which axes the right stick and the triggers have, and whether its buttons are named after their place.
+record Stick file=-1 name="" axes:[int] ranges:[int] by_place=false hat=false
+
+# The numbers of Linux for the buttons, in the order of `pad_names`. The four of the cross can also be an axis.
+const buttons_of_linux = "304 305 307 308 314 316 315 317 318 310 311 544 545 546 547"
+
+# What to ask a device: `which`, with so many bytes for the answer.
+fn device_question(which: int, size: int) -> int
+  return 2147483648 + size * 65536 + 69 * 256 + which
+
+fn is_bit_on(bits: bytes, n: int) -> bool
+  return bit_and(get_byte(bits, n // 8), shift_left(1, n % 8)) != 0
+
+# Looks for gamepads that are new and gives them a free place.
+fn search_sticks(pads: Pads)
+  let names = list_folder("/dev/input") else []
+  let i = 0
+  while i < length(pads.no_sticks)
+    if contains(names, pads.no_sticks[i])
+      i += 1
+    else
+      remove(pads.no_sticks, i)
+  for name in names
+    if not starts_with(name, "event") or contains(pads.no_sticks, name)
+      continue
+    let free = -1
+    let known = false
+    for k, stick in pads.sticks
+      if stick.file < 0 and free < 0
+        free = k
+      if stick.file >= 0 and stick.name == name
+        known = true
+    if known or free < 0
+      continue
+    # Without waiting, and not for programs that this one starts.
+    let file = c_open("/dev/input/" + name, 524288 + 2048, 0)
+    if file < 0
+      # Maybe the system lets the person read it a moment later.
+      continue
+    let stick = as_stick(file, name)
+    if stick
+      pads.sticks[free] = stick
+    else
+      c_close(file)
+      push(pads.no_sticks, copy(name))
+
+# Nothing when the device is no gamepad.
+fn as_stick(file: int, name: text) -> Stick?
+  let keys = bytes(96)
+  let axes = bytes(8)
+  # 32 and what follows tell what a device has: 1 are keys, and 3 are axes.
+  if c_ask_device(file, device_question(33, 96), keys) < 0 or not is_bit_on(keys, 304)
+    return none
+  if c_ask_device(file, device_question(35, 8), axes) < 0 or not is_bit_on(axes, 0) or not is_bit_on(axes, 1)
+    return none
+  let out = Stick(file=file, name=copy(name), hat=is_bit_on(axes, 16) and is_bit_on(axes, 17))
+  # Both sticks, and then the triggers. Some have the right stick where others have the triggers.
+  out.axes = [0, 1, 3, 4, 2, 5]
+  if not is_bit_on(axes, 3) or not is_bit_on(axes, 4)
+    out.axes = [0, 1, 2, 5, 10, 9]
+  let about = bytes(24)
+  for k in 0..6
+    if not is_bit_on(axes, out.axes[k]) or c_ask_device(file, device_question(64 + out.axes[k], 24), about) < 0 or get_int32(about, 8) <= get_int32(about, 4)
+      out.axes[k] = -1
+      push_all(out.ranges, [0, 1])
+    else
+      push_all(out.ranges, [get_int32(about, 4), get_int32(about, 8)])
+  # Those of Sony and Nintendo say where a button is. All others say which letter is on it, as the Xbox has them.
+  let maker = bytes(8)
+  c_ask_device(file, device_question(2, 8), maker)
+  let who = get_byte(maker, 2) + get_byte(maker, 3) * 256
+  out.by_place = who == 1356 or who == 1406
+  return out
+
+# How a gamepad is now, in the form of XInput. False when it is gone.
+fn state_of_stick(pads: Pads, which: int, state: bytes) -> bool
+  let stick = pads.sticks[which]
+  if stick.file < 0
+    return false
+  let keys = bytes(96)
+  if c_ask_device(stick.file, device_question(24, 96), keys) < 0
+    c_close(stick.file)
+    pads.sticks[which] = Stick()
+    return false
+  let buttons = 0
+  let bits = pad_bits()
+  for i, word in split(buttons_of_linux, " ")
+    let n = int(word) else 0
+    if stick.by_place and (n == 307 or n == 308)
+      # The upper one is the first of the two, and the left one the second.
+      n = 615 - n
+    if is_bit_on(keys, n)
+      buttons = bit_or(buttons, bits[i])
+  if stick.hat
+    for k in 0..2
+      let value = value_of_axis(stick, 16 + k)
+      # The bits of XInput are up, down, left and right.
+      if value < 0
+        buttons = bit_or(buttons, pick_int(k == 0, 4, 1))
+      if value > 0
+        buttons = bit_or(buttons, pick_int(k == 0, 8, 2))
+  put_byte(state, 4, bit_and(buttons, 255))
+  put_byte(state, 5, shift_right(buttons, 8))
+  for k in 0..4
+    let value = 0
+    if stick.axes[k] >= 0
+      value = part_of_axis(stick, k, 65535) - 32768
+    if k % 2 == 1
+      # Up is more there.
+      value = min(0 - value, 32767)
+    put_byte(state, 8 + k * 2, bit_and(value, 255))
+    put_byte(state, 9 + k * 2, bit_and(shift_right(value, 8), 255))
+  for k in 0..2
+    let value = 0
+    if stick.axes[4 + k] >= 0
+      value = part_of_axis(stick, 4 + k, 255)
+    else if is_bit_on(keys, 312 + k)
+      value = 255
+    put_byte(state, 6 + k, value)
+  return true
+
+fn value_of_axis(stick: Stick, axis: int) -> int
+  let about = bytes(24)
+  if c_ask_device(stick.file, device_question(64 + axis, 24), about) < 0
+    return 0
+  return get_int32(about, 0)
+
+# Where an axis is between its ends, from 0 to `most`.
+fn part_of_axis(stick: Stick, k: int, most: int) -> int
+  let low = stick.ranges[k * 2]
+  let high = stick.ranges[k * 2 + 1]
+  return clamp((value_of_axis(stick, stick.axes[k]) - low) * most // (high - low), 0, most)

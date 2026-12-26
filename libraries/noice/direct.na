@@ -647,6 +647,8 @@ fn direct_event(window: Window, d: Direct, event: bytes) -> bool
       look_at_others(d)
   else if length(d.waiting) == 0
     look_at_wayland(window, d)
+    if length(d.waiting) == 0
+      look_at_pads(d)
   if length(d.waiting) == 0
     return false
   let next = remove(d.waiting, 0)
@@ -675,7 +677,7 @@ fn direct_wait(window: Window, d: Direct, event: bytes, longest: int) -> bool
         time = (until - clock() + 999) // 1000
         if time <= 0
           return false
-      if wait_wayland(window, d, time)
+      if wait_wayland(window, d, pad_wait(d, time))
         return false
       continue
     if d.tray != 0 and is_tray_clicked(d.tray)

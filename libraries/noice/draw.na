@@ -59,7 +59,7 @@ fn do_draw_boxes(window: Window, ui: Ui)
   if window.lost or window.handle == 0
     return
   # For the next frame.
-  ui.whole_rounds = window.pass != 0 or window.direct and not window.by_processor
+  fit_to_card(ui, window)
   if window.pass != 0
     boxes_over(window, ui)
     return

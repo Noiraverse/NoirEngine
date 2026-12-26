@@ -1,0 +1,169 @@
+# Starting other programs on Linux, for jobs.na. The C library does it. Each program gets a group of its own, so that what it starts
+# itself ends with it.
+use card
+use copies
+use files
+use jobs
+use noice
+use paths
+use system
+use vulkan
+use wayland
+
+library "libc.so.6"
+  fn c_start(number: bytes, path: text, ends: bytes, how: bytes, words: bytes, around: int) -> int32 = "posix_spawn"
+  fn c_new_ends(ends: bytes) -> int32 = "posix_spawn_file_actions_init"
+  fn c_end_ends(ends: bytes) -> int32 = "posix_spawn_file_actions_destroy"
+  fn c_put_end(ends: bytes, from: int32, to: int32) -> int32 = "posix_spawn_file_actions_adddup2"
+  fn c_open_end(ends: bytes, to: int32, path: text, how: int32, rights: int32) -> int32 = "posix_spawn_file_actions_addopen"
+  fn c_begin_in(ends: bytes, folder: text) -> int32 = "posix_spawn_file_actions_addchdir_np"
+  fn c_close_from(ends: bytes, first: int32) -> int32 = "posix_spawn_file_actions_addclosefrom_np"
+  fn c_new_way(way: bytes) -> int32 = "posix_spawnattr_init"
+  fn c_end_way(way: bytes) -> int32 = "posix_spawnattr_destroy"
+  fn c_set_way(way: bytes, what: int32) -> int32 = "posix_spawnattr_setflags"
+  fn c_usual_signals(way: bytes, which: bytes) -> int32 = "posix_spawnattr_setsigdefault"
+  fn c_look_after(kind: int32, number: int32, about: bytes, how: int32) -> int32 = "waitid"
+  fn c_signal_to(number: int32, signal: int32) -> int32 = "kill"
+  fn c_change_open(which: int32, what: int32, value: int) -> int32 = "fcntl"
+  fn c_write_some(to: int32, what: text, count: int) -> int = "write"
+  fn c_may_use(path: text, how: int32) -> int32 = "access"
+
+# The whole path of a program, or "" when it isn't there. A bare name is only looked for in the PATH.
+fn place_on_linux(name: text) -> text
+  if starts_with(name, "/")
+    return copy(name)
+  if contains(name, "/")
+    return folder_now() + name
+  for folder in split(environment("PATH"), ":")
+    # Not in the folder where the app was started.
+    if not starts_with(folder, "/")
+      continue
+    let path = folder + "/" + name
+    let about = bytes(40)
+    if path_info(path, about) and get_int32(about, 0) == 1 and c_may_use(path, 1) == 0
+      return path
+  return ""
+
+# A pipe. The app reads or writes the end `own` without waiting, and the other program only gets the other one.
+fn two_ends_on_linux(own: int) -> [int] or mistake
+  let ends = bytes(8)
+  # 524288 is for not handing it down.
+  if c_new_pipe(ends, 524288) != 0
+    fail linux_problem(error_number())
+  c_change_open(get_int32(ends, own * 4), 4, 2048)
+  return [get_int32(ends, 0), get_int32(ends, 4)]
+
+fn start_on_linux(job: Job, program: text, words: [text], folder: text, talks: bool) or mistake
+  let zero = from_bytes([0])
+  for word in words
+    if contains(word, zero)
+      fail "its words can't have a zero in them"
+  let said = try two_ends_on_linux(0)
+  let reads = [-1, -1]
+  let ends = bytes(256)
+  let way = bytes(1024)
+  c_new_ends(ends)
+  c_new_way(way)
+  if talks
+    reads = two_ends_on_linux(1) else [-1, -1]
+    c_put_end(ends, reads[0], 0)
+  else
+    c_open_end(ends, 0, "/dev/null", 0, 0)
+  c_put_end(ends, said[1], 1)
+  c_put_end(ends, said[1], 2)
+  c_close_from(ends, 3)
+  if folder != ""
+    c_begin_in(ends, folder)
+  # Its own group, and the usual signals: 2, 4 and 8. Number 13 is the one that `write_on_linux` turns off.
+  let signals = bytes(128)
+  put_int32(signals, 0, 4096)
+  c_usual_signals(way, signals)
+  c_set_way(way, 14)
+  # The words one behind the other, and the address of each.
+  let all = join(words, zero) + zero
+  let what = bytes(length(all))
+  for i in 0..length(all)
+    put_byte(what, i, all[i])
+  let list = bytes(8 * length(words) + 8)
+  let at = vk_address(what, what, 0)
+  for i, word in words
+    put_address(list, i * 8, at)
+    at += length(word) + 1
+  # `environ` in the C library has what the app itself was told, with all changes since.
+  let around = bytes(8)
+  vk_copy_out(around, c_function_in(0, "environ"), 8)
+  let number = bytes(4)
+  let code = c_start(number, program, ends, way, list, address_in(around, 0))
+  c_end_ends(ends)
+  c_end_way(way)
+  c_close(said[1])
+  if reads[0] >= 0
+    c_close(reads[0])
+  if code != 0
+    c_close(said[0])
+    if reads[1] >= 0
+      c_close(reads[1])
+    fail linux_problem(code)
+  job.process = get_int32(number, 0)
+  job.handle = job.process
+  job.output = said[0]
+  job.input = max(reads[1], 0)
+
+fn linux_problem(code: int) -> text
+  if code == 2
+    return "there is no such program"
+  if code == 13 or code == 1
+    return "Linux doesn't allow it"
+  if code == 8
+    return "it is no program for this computer"
+  if code == 7
+    return "its words are too long for Linux"
+  if code == 23 or code == 24
+    return "too many files are open"
+  return f"Linux gave the number {code}"
+
+# Whether it has ended, with the code in `out`, which is below 0 when a signal ended it. The system keeps its number until
+# `end_on_linux`, so no other program can get it meanwhile.
+fn has_ended_on_linux(job: Job, out: bytes) -> bool
+  let about = bytes(128)
+  # 1 is one program, and the rest is: when it has ended, without waiting, and without letting go of it.
+  if c_look_after(1, job.handle, about, 16777216 + 5) != 0
+    put_int32(out, 0, 1)
+    return true
+  if get_int32(about, 16) == 0
+    return false
+  let code = get_int32(about, 24)
+  if get_int32(about, 8) != 1
+    code = 0 - code
+  put_int32(out, 0, code)
+  return true
+
+fn read_on_linux(job: Job, to: bytes) -> int
+  return max(c_read_some(job.output, to, job_part), 0)
+
+# As `write_job`.
+fn write_on_linux(job: Job, what: text) -> int
+  # Without the signal that would end the app when the program reads nothing any more.
+  let was = c_on_signal(13, 1)
+  let done = c_write_some(job.input, what, length(what))
+  let why = error_number()
+  c_on_signal(13, was)
+  if done >= 0
+    return done
+  if contains([4, 11], why)
+    return 0
+  return -1
+
+# 9 ends it at once, and 15 asks it.
+fn stop_on_linux(job: Job, now: bool)
+  if job.process > 0
+    c_signal_to(0 - job.process, pick_int(now, 9, 15))
+
+fn end_on_linux(job: Job)
+  if job.output != 0
+    c_close(job.output)
+  if job.input != 0
+    c_close(job.input)
+  if job.handle != 0
+    # Now its number is free, if it has ended.
+    c_look_after(1, job.handle, bytes(128), 5)
