@@ -29,7 +29,8 @@ fn read_columns() -> [Column]
 # Memory is never given back in Noira, and a game plays for hours. So what is only needed for a moment here is used
 # again. `text` is where the text of a state is, with `room` bytes for it. `begin` and `end` are the free memory when
 # something started that is only needed for a moment.
-record Scratch text=0 room=0 begin=0 end=0
+# With `hashes`, lines aren't kept, and only go into `hash`.
+record Scratch text=0 room=0 begin=0 end=0 hashes=false hash=0
 
 fn start_scratch(s: Scratch)
   s.begin = load(globals())
@@ -56,6 +57,12 @@ fn address_of_first(list: int) -> int
 
 fn add_line(s: Scratch, line: text)
   let size = length(line)
+  if s.hashes
+    let hash = s.hash
+    for i in 0..size
+      hash = hash_byte(hash, line[i])
+    s.hash = hash_byte(hash, 10)
+    return
   let done = load(s.text)
   while done + size + 1 > s.room
     # Twice itself is a text with twice the room, which begins with the same.

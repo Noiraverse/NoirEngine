@@ -195,7 +195,7 @@ fn measure(noir: text, results: text) or mistake
     measure_game(b, "bench " + game, "bench/noira/" + game, 1800)
   set_variable(wide("NOIR_BENCH_STATS"), wide("steps"))
   set_variable(wide("NOIR_BENCH_SIZE"), wide("1920x1080"))
-  for game in ["pong", "asteroids", "crypt", "lights", "menu", "kart", "scene3d", "shards", "range"]
+  for game in ["pong", "asteroids", "crypt", "lights", "menu", "kart", "slimes", "scene3d", "shards", "range"]
     try measure_window(b, game, "examples/" + game, place)
   for game in ["pyramid", "pile", "sprites"]
     try measure_window(b, "bench " + game, "bench/engine/" + game, place)

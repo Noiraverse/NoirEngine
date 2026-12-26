@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.372
+
+- A game with thousands of things needs much less memory when it ends, and at each checkpoint of a recording. The hash of its state used to be made from one long text of all things. Now each line goes into the hash at once, and nothing keeps it. On a Ryzen 7 with an RTX 4070 Ti SUPER, that text took 20,000 bouncing squares from 79 to 128 MB just before the end. The hashes stay the same.
+
 ## v0.0.371
 
 - A game with many sprites is prepared for the graphics card before its first frame, not after it. That frame takes about 2 MB less memory with 20,000 sprites.

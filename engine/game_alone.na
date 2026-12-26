@@ -35,20 +35,23 @@ fn world_text(w: World, g: Game, s: Scratch) -> text
     s.room = length(first)
     s.text = address(first)
   store(s.text, 0)
+  write_state(w, g, s)
+  return text_at(s.text)
+
+fn write_state(w: World, g: Game, s: Scratch)
   add_line(s, "frame " + text(w.frame))
   add_line(s, "seed " + unsigned_text(w.seed))
   # The second number is the step that all of NoirEngine's chance has.
   add_line(s, "rng " + hash_shown(w.random) + " " + hash_shown(random_step()))
   write_things(w, g, s)
-  return text_at(s.text)
 
-# FNV-1a with 64 bits.
+# FNV-1a with 64 bits, of what `world_text` gives. Nothing keeps that text, because it has several MB with thousands of things.
 fn state_hash(w: World, g: Game, s: Scratch) -> int
-  let whole = world_text(w, g, s)
-  let hash = -3750763034362895 * 1000 - 579
-  for i in 0..length(whole)
-    hash = hash_byte(hash, whole[i])
-  return hash
+  s.hash = -3750763034362895 * 1000 - 579
+  s.hashes = true
+  write_state(w, g, s)
+  s.hashes = false
+  return s.hash
 
 # How each kind of value is written.
 

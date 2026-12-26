@@ -289,8 +289,8 @@ fn end_play(w: World, g: Game, p: Play)
   if p.recording != ""
     write_file(p.recording, recorded(w, p))
     say_event(p, "{\"event\":\"recorded\",\"file\":" + json_text(p.recording) + "}")
-  let whole = whole_text(w, g)
   if p.dump
+    let whole = whole_text(w, g)
     print(slice(whole, 0, length(whole) - 1))
   let hash = hash_shown(state_hash(w, g, g.engine[0].scratch[0]))
   if not p.testing
