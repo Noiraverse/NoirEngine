@@ -1,0 +1,215 @@
+# The graphics card on Linux, for vulkan.na.
+#
+# A program has to start without Vulkan too, so nothing is linked to it. Linux gives the address of each function, and a few lines of
+# machine code call it, because Noira can't. They run as the comparison of `bsearch`, a function of C that calls what it is given.
+#
+# Vulkan can't show a picture in a window that wayland.na opened itself, because it only knows windows of the library for Wayland. So the
+# card draws into a picture of its own, and copies it to memory that the desktop reads.
+use direct
+use dots
+use gpu
+use tools
+use system
+use vulkan
+use wayland
+use window
+
+library "libc.so.6"
+  fn c_open_library(name: text, how: int32) -> int = "dlopen"
+  fn c_function_in(library_place: int, name: text) -> int = "dlsym"
+  fn c_protect(place: int, size: int, rights: int32) -> int32 = "mprotect"
+  fn c_search(key: int, all: int, count: int, size: int, how: int) -> int = "bsearch"
+
+# For PCs: puts the values 1 to 6 where a function looks for them and the rest on the stack, and keeps what comes back. The function is the
+# first number in the block, the result the second, and the values come after them.
+fn pc_code() -> [int]
+  return [4196274163, 4220078163, 8958975, 3019833344, 128, 7910399, 3019833344, 112, 6861823, 3019833344, 96, 5813247, 3019833344, 80, 4764671, 3019833344, 64, 276532040, 410225480, 542346056, 676039496, 809732940, 944474956, 335527985, 138643784, 1355055944, 3277570097]
+
+# The same for ARM, with eight values before the stack.
+fn arm_code() -> [int]
+  return [2847833085, 2432697341, 4177529843, 2852127731, 3506521087, 2839883370, 2835361770, 2839948906, 2835427306, 2840014442, 2835492842, 2840079978, 2835558378, 2839610976, 2839678562, 2839746148, 2839813734, 4181721705, 3594453280, 4177528416, 2432779263, 1384120320, 4181724147, 2831318013, 3596551104]
+
+# Where the machine code is, or 0.
+fn made_caller() -> int
+  # Byte 18 of a program says which processor it is for: 62 for PCs, and 183 for ARM with 64 bits.
+  let head = bytes(24)
+  let own = c_open("/proc/self/exe", 524288, 0)
+  if own < 0
+    return 0
+  c_read_at(own, head, 20, 0)
+  c_close(own)
+  let code = pc_code()
+  if get_byte(head, 18) == 183
+    code = arm_code()
+  else if get_byte(head, 18) != 62
+    return 0
+  # 3 is to read and write, 34 is memory without a file, and 5 is to read and run.
+  let place = c_map(0, 4096, 3, 34, -1, 0)
+  if place == -1
+    return 0
+  let all = bytes(length(code) * 4)
+  for i, n in code
+    put_int32(all, i * 4, n)
+  vk_copy_in(place, all, length(all))
+  if c_protect(place, 4096, 5) != 0
+    c_unmap(place, 4096)
+    return 0
+  return place
+
+# Calls the function at this address. The result goes to where `DispCallFunc` puts it on Windows.
+fn call_on_linux(v: Vulkan, function: int, values: [int])
+  put_address(v.calls, 0, function)
+  for i, value in values
+    put_address(v.calls, 16 + i * 8, value)
+  c_search(v.calls_base, v.calls_base, 1, 8, v.caller)
+  put_address(v.result, 8, address_in(v.calls, 8))
+
+# As `call_again` in scenes.na, whose values lie 24 bytes apart.
+fn call_often(v: Vulkan, function: int, values: bytes, count: int)
+  put_address(v.calls, 0, function)
+  for i in 0..count
+    put_address(v.calls, 16 + i * 8, address_in(values, 168 + i * 24))
+  c_search(v.calls_base, v.calls_base, 1, 8, v.caller)
+
+# The address of the function that finds all others, or 0. `v.why` says what is missing.
+fn first_function(v: Vulkan) -> int
+  v.caller = made_caller()
+  if v.caller == 0
+    v.why = "Linux didn't let the program call the graphics card"
+    return 0
+  # 2 finds everything at once.
+  let library_place = c_open_library("libvulkan.so.1", 2)
+  if library_place == 0
+    v.why = "there is no libvulkan.so.1"
+    return 0
+  let out = c_function_in(library_place, "vkGetInstanceProcAddr")
+  if out == 0
+    v.why = "libvulkan.so.1 has no vkGetInstanceProcAddr"
+  return out
+
+# As `has_images`, for a window of this size.
+fn has_own_image(v: Vulkan) -> bool
+  if not v.stale and length(v.images) > 0
+    return true
+  let w = v.wide
+  let h = v.high
+  if w < 1 or h < 1
+    return false
+  vk(v, device_idle, [v.device])
+  drop_images(v)
+  let more = 0
+  if v.window_light != 0
+    more = block_of(v, 32, [0, 1000147000, 16, 2, 24, block_of(v, 8, [0, v.form, 4, v.window_light])])
+  # It is drawn into and copied from, and 8 allows views of another form.
+  let image = make(v, create_image, block_of(v, 88, [0, 14, 8, more, 16, pick_int(more != 0, 8, 0), 20, 1, 24, v.form, 28, w, 32, h, 36, 1, 40, 1, 44, 1, 48, 1, 52, 0, 56, 17]))
+  if image == 0
+    return false
+  let needs = space(v, 24)
+  vk(v, image_needs, [v.device, image, needs])
+  let memory = memory_for(v, place_at(v, needs), number_at(v, needs + 16), [1, 0])
+  v.image_memory = memory
+  push(v.images, image)
+  # Memory that is quick to read comes first.
+  if memory == 0 or vk(v, bind_image, [v.device, image, memory, 0]) != 0 or not made_room(v, v.image_rooms[0], w * h * 4, 2, [14, 6])
+    return false
+  see_images(v, w, h)
+  return true
+
+fn drop_own_image(v: Vulkan)
+  for image in v.images
+    vk(v, destroy_image, [v.device, image, 0])
+  vk(v, free_memory, [v.device, v.image_memory, 0])
+  v.image_memory = 0
+  drop_room(v, v.image_rooms[0])
+
+# The last command of a frame.
+fn copy_own_image(v: Vulkan, commands: int, image: int)
+  vk(v, cmd_copy_out, [commands, v.images[image], for_copies, v.image_rooms[0].buffer, 1, block_of(v, 56, [16, 1, 28, 1, 44, v.w, 48, v.h, 52, 1])])
+
+# Waits for the card and gives the picture to the desktop. False when the desktop still reads all pictures that it got.
+# shortcut: the program waits for the card in each frame, and the picture goes through the memory of the processor. Handing over the
+# picture itself, as a dma-buf, saves both.
+fn present_own(window: Window, d: Direct, v: Vulkan) -> bool
+  if not is_slot_free(v, v.slots[v.slot], -1)
+    return false
+  let glass = Glass(w=v.w, h=v.h, address=v.image_rooms[0].place, back=d.back)
+  d.parts = [0, 0, v.w, v.h]
+  d.skipped = false
+  show_wayland(window, d, glass)
+  d.parts = []
+  return not d.skipped
+
+# The compiler for shaders that a program brings as text in HLSL. Windows has one, and on Linux it is a library that not everyone has:
+# shaderc, from the people who make Vulkan.
+fn compiled_on_linux(v: Vulkan, source: text, start: text, form: text) -> Part
+  if not has_function(source, start)
+    # It says nothing about that and makes an empty shader. This is what Windows says.
+    return Part(mistakes="error X3501: '" + start + "': entrypoint not found")
+  let place = c_open_library("libshaderc_shared.so.1", 2)
+  if place == 0
+    place = c_open_library("libshaderc.so.1", 2)
+  if place == 0
+    return Part(mistakes="Shaders as text need the library shaderc on Linux, and it isn't installed. Shaders as SPIR-V work without it.")
+  let compiler = ask_shaderc(v, place, "compiler_initialize", [])
+  let how = ask_shaderc(v, place, "compile_options_initialize", [])
+  # 1 is HLSL.
+  ask_shaderc(v, place, "compile_options_set_source_language", [how, 1])
+  ask_shaderc(v, place, "compile_options_set_auto_combined_image_sampler", [how, 1])
+  ask_shaderc(v, place, "compile_options_set_suppress_warnings", [how])
+  let all = bytes(length(source) + 1)
+  for i in 0..length(source)
+    put_byte(all, i, source[i])
+  # 0 is for corners and 1 for dots.
+  let kind = pick_int(starts_with(form, "vs"), 0, 1)
+  let made = ask_shaderc(v, place, "compile_into_spv", [compiler, vk_address(all, all, 0), length(source), kind, letters_at(v, "shader"), letters_at(v, start), how])
+  let out = Part(start=start)
+  let size = ask_shaderc(v, place, "result_get_length", [made])
+  if made == 0
+    out.mistakes = "The shader can't be compiled."
+  else if ask_shaderc(v, place, "result_get_compilation_status", [made]) != 0 or size == 0
+    out.mistakes = shaderc_mistakes(text_at(ask_shaderc(v, place, "result_get_error_message", [made])))
+  else
+    let code = bytes(size)
+    vk_copy_out(code, ask_shaderc(v, place, "result_get_bytes", [made]), size)
+    out.code = keep(code)
+    out.size = size
+  if made != 0
+    ask_shaderc(v, place, "result_release", [made])
+  ask_shaderc(v, place, "compile_options_release", [how])
+  ask_shaderc(v, place, "compiler_release", [compiler])
+  return out
+
+fn ask_shaderc(v: Vulkan, place: int, name: text, values: [int]) -> int
+  let function = c_function_in(place, "shaderc_" + name)
+  if function == 0
+    return 0
+  call_on_linux(v, function, values)
+  return address_in(v.result, 8)
+
+# From "shader:3: error: 'x' : unknown variable" to the words that `readable` in gpu.na gives on Windows.
+fn shaderc_mistakes(said: text) -> text
+  let out: [text] = []
+  for line in lines(said)
+    let end = find(line, ": error: ")
+    if end < 0
+      continue
+    let what = slice(line, end + 9, length(line))
+    let parts = split(slice(line, 0, end), ":")
+    if length(parts) > 1
+      push(out, "Line " + parts[length(parts) - 1] + ": " + what)
+    else
+      push(out, what)
+  if length(out) == 0
+    return trim(said)
+  return join(out, "\n")
+
+# Whether the name stands before a bracket somewhere, and isn't the end of a longer one.
+fn has_function(source: text, name: text) -> bool
+  let parts = split(source, name)
+  for i in 1..length(parts)
+    let before = 32
+    if parts[i - 1] != ""
+      before = parts[i - 1][length(parts[i - 1]) - 1]
+    if starts_with(trim(parts[i]), "(") and (before == 32 or before == 10 or before == 9 or before == 13)
+      return true
+  return false

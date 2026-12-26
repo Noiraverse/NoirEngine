@@ -454,8 +454,6 @@ fn take_stick(input: Input, axis: int, value: int)
     input.pull_right = way
 
 fn clipboard() -> text
-  if platform() != "windows"
-    return ""
   return direct_clipboard()
 
 # A letter from its number in Unicode, or "" for keys such as Enter and the arrows.

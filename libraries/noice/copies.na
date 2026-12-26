@@ -1,0 +1,315 @@
+# Copy and paste on Linux, and files that are dropped on a window.
+#
+# On Wayland, a copy stays in the program that made it, which hands it over each time that somebody pastes. What the program copied is
+# in a file in memory. The functions for it know no window, so two variables of the program say what there is:
+#   NOICE_COPY    what can be pasted: "own", the file and its kind, or the socket of a window, the number of the offer and the names
+#                 of the text and of the picture in it, with | between them
+#   NOICE_COPIES  what the window with the keyboard has to tell the desktop: the file and its kind
+use desktop
+use direct
+use draw
+use files
+use gpu
+use noice
+use paths
+use png
+use system
+use tools
+use vulkan
+use wayland
+use window
+
+library "libc.so.6"
+  fn c_new_pipe(ends: bytes, how: int32) -> int32 = "pipe2"
+  fn c_read_some(from: int32, to: bytes, count: int) -> int = "read"
+  fn c_write_at(to: int32, from: bytes, count: int, at: int) -> int = "pwrite"
+  fn c_send_file(to: int32, from: int32, at: bytes, count: int) -> int = "sendfile"
+  fn c_own_number() -> int32 = "getpid"
+  fn c_on_signal(which: int32, what: int) -> int = "signal"
+
+# Something that another program offers, with the names of its kinds.
+record Offer id=0 kinds:[text]
+
+# What this program offers: its number for the desktop, or 0, and the file that has it.
+record Offered source=0 file=-1 picture=false
+
+const text_kinds = "text/plain;charset=utf-8 UTF8_STRING text/plain TEXT STRING"
+const picture_kinds = "image/png image/bmp image/jpeg image/webp image/gif"
+
+# The kind that tells the other windows of this program that the copy is their own.
+fn own_kind() -> text
+  return f"application/x-noice-{c_own_number()}"
+
+fn file_number(what: text) -> int
+  let out = int(what) else -1
+  return out
+
+fn first_kind(offer: Offer, wanted: text) -> text
+  for kind in split(wanted, " ")
+    if contains(offer.kinds, kind)
+      return kind
+  return ""
+
+# Copying.
+
+# Keeps it until a window can tell the desktop, which is in the next moment. False without a desktop.
+fn keep_copy(what: text, picture: bool) -> bool
+  if desktop_socket() == ""
+    return false
+  let file = c_new_file("noice", 1)
+  if file < 0
+    return false
+  let all = bytes(length(what))
+  for i in 0..length(what)
+    put_byte(all, i, what[i])
+  if c_write_at(file, all, length(what), 0) != length(what)
+    # The memory is full.
+    c_close(file)
+    return false
+  let kind = "text"
+  if picture
+    kind = "picture"
+  let waits = split(c_variable("NOICE_COPIES"), "|")
+  if length(waits) == 2
+    c_close(file_number(waits[0]))
+  set_variable("NOICE_COPIES", f"{file}|{kind}")
+  set_variable("NOICE_COPY", f"own|{file}|{kind}")
+  return true
+
+# The desktop only takes a copy from the window that has the keyboard, with the number of the last key or click.
+fn offer_copy(d: Direct, y: Wayland)
+  if y.copying == 0 or y.last_serial == 0 or not d.focused
+    return
+  let waits = split(c_variable("NOICE_COPIES"), "|")
+  if length(waits) != 2
+    return
+  set_variable("NOICE_COPIES", "")
+  let source = new_thing(y, Thing.source)
+  let out = Offered(source=source, file=file_number(waits[0]), picture=waits[1] == "picture")
+  say(y, y.copies, 0, [source])
+  if out.picture
+    say_with(y, source, 0, [], "image/png", [])
+  else
+    for kind in split(text_kinds, " ")
+      say_with(y, source, 0, [], kind, [])
+  say_with(y, source, 0, [], own_kind(), [])
+  say(y, y.copying, 1, [source, y.last_serial])
+  push(y.offered, out)
+
+# What the desktop says about a copy of this program.
+fn hear_source(y: Wayland, id: int, what: int)
+  if what == 1 and length(y.files) > 0
+    let to = remove(y.files, 0)
+    for out in y.offered
+      if out.source == id
+        hand_over_copy(out.file, to)
+    c_close(to)
+  else if what == 2
+    # Something else was copied since.
+    for i, out in y.offered
+      if out.source == id
+        say(y, id, 1, [])
+        y.things[id] = Thing.nothing
+        forget_copy(out.file)
+        remove(y.offered, i)
+        break
+
+fn forget_copy(file: int)
+  c_close(file)
+  if starts_with(c_variable("NOICE_COPY"), f"own|{file}|")
+    set_variable("NOICE_COPY", "")
+
+# shortcut: the window stands still while the other program takes a long copy, for two seconds at most when that one doesn't read.
+fn hand_over_copy(file: int, to: int)
+  # Or the program would end when the other one stops reading. 13 is that signal, and 1 leaves it out.
+  let was = c_on_signal(13, 1)
+  let at = bytes(8)
+  while is_ready(to, 4, 2000)
+    # A pipe that is ready takes at least so many bytes.
+    if c_send_file(to, file, at, 4096) <= 0
+      break
+  c_on_signal(13, was)
+
+# When a window closes, what it offered goes with it.
+fn close_copies(y: Wayland)
+  for out in y.offered
+    forget_copy(out.file)
+  y.offered = []
+  if starts_with(c_variable("NOICE_COPY"), f"{y.socket}|")
+    set_variable("NOICE_COPY", "")
+
+# Pasting.
+
+# The kinds of an offer come one by one, before the desktop says what the offer is for.
+fn hear_offer(y: Wayland, id: int, kind: text)
+  for offer in y.offers
+    if offer.id == id
+      push(offer.kinds, kind)
+
+fn drop_offer(y: Wayland, id: int)
+  for i, offer in y.offers
+    if offer.id == id
+      say(y, id, 2, [])
+      y.things[id] = Thing.nothing
+      remove(y.offers, i)
+      return
+
+# What the desktop says about copies of others, and about something that is dragged over the window.
+fn hear_copying(window: Window, d: Direct, y: Wayland, what: int, at: int)
+  if what == 0
+    let id = half_at(y.heard, at)
+    y.things[id] = Thing.offer
+    push(y.offers, Offer(id=id))
+  else if what == 5
+    let old = y.pasted
+    y.pasted = half_at(y.heard, at)
+    if old != 0 and old != y.pasted
+      drop_offer(y, old)
+    note_offer(y)
+  else if what == 1
+    y.dragged = 0
+    y.drag_serial = half_at(y.heard, at)
+    let id = half_at(y.heard, at + 16)
+    for offer in y.offers
+      if offer.id == id and contains(offer.kinds, "text/uri-list") and half_at(y.heard, at + 4) == y.surface
+        y.dragged = id
+    if y.dragged == 0
+      if id != 0
+        drop_offer(y, id)
+      return
+    say_with(y, y.dragged, 0, [y.drag_serial], "text/uri-list", [])
+    if y.copies_version >= 3
+      # 1 is to copy.
+      say(y, y.dragged, 4, [1, 1])
+    note(d, drop_begins)
+    drag_to(window, d, y, at + 8)
+  else if y.dragged == 0
+    return
+  else if what == 3
+    drag_to(window, d, y, at + 4)
+  else if what == 2
+    drop_offer(y, y.dragged)
+    y.dragged = 0
+    note(d, drop_ends)
+  else if what == 4
+    let said = received(y.socket, y.dragged, "text/uri-list")
+    if y.copies_version >= 3
+      say(y, y.dragged, 3, [])
+    drop_offer(y, y.dragged)
+    y.dragged = 0
+    for each in split(said, "\n")
+      let path = path_of_address(trim(each))
+      if path != ""
+        let e = add_event(d, file_dropped)
+        put_mouse(window, d, y, e, 20)
+        later(d, e, path)
+    note(d, drop_ends)
+
+fn drag_to(window: Window, d: Direct, y: Wayland, at: int)
+  y.x = heard_place(y, at)
+  y.y = heard_place(y, at + 4)
+  let e = add_event(d, drop_moves)
+  put_mouse(window, d, y, e, 20)
+  later(d, e, "")
+
+# "" for a comment, and for a file on another computer.
+fn path_of_address(said: text) -> text
+  let out: [int] = []
+  let at = 7
+  if starts_with(said, "file://localhost/")
+    at = 16
+  else if not starts_with(said, "file:///")
+    return ""
+  while at < length(said)
+    if said[at] == 37 and at + 2 < length(said)
+      push(out, digit_of(said[at + 1]) * 16 + digit_of(said[at + 2]))
+      at += 3
+    else
+      push(out, said[at])
+      at += 1
+  return from_bytes(out)
+
+fn digit_of(c: int) -> int
+  if c >= 48 and c <= 57
+    return c - 48
+  if c >= 65 and c <= 70
+    return c - 55
+  if c >= 97 and c <= 102
+    return c - 87
+  return 0
+
+fn note_offer(y: Wayland)
+  let said = ""
+  for offer in y.offers
+    if offer.id == y.pasted
+      if contains(offer.kinds, own_kind())
+        # `keep_copy` said it already, and the desktop would only send it around.
+        return
+      said = f"{y.socket}|{offer.id}|{first_kind(offer, text_kinds)}|{first_kind(offer, picture_kinds)}"
+  if said != "" or not starts_with(c_variable("NOICE_COPY"), "own|")
+    set_variable("NOICE_COPY", said)
+
+# What another program hands over. Only the socket is needed, so the function for the text doesn't have to know the window.
+fn received(socket: int, offer: int, kind: text) -> text
+  let ends = bytes(8)
+  # So that programs that this one starts don't keep it open.
+  if c_new_pipe(ends, 524288) != 0
+    return ""
+  let from = get_int32(ends, 0)
+  let to = get_int32(ends, 4)
+  let y = Wayland(socket=socket, asks=bytes(4096))
+  say_with(y, offer, 1, [], kind, [])
+  send_said(y, to)
+  c_close(to)
+  let parts: [text] = []
+  let some = bytes(65536)
+  while is_ready(from, 1, 3000)
+    let count = c_read_some(from, some, 65536)
+    if count <= 0
+      break
+    push(parts, text_in_bytes(some, count))
+  c_close(from)
+  return join(parts, "")
+
+fn own_copy(file: int) -> text
+  let count = c_size(file, 0, 2)
+  if count <= 0
+    return ""
+  let all = bytes(count)
+  let at = 0
+  while at < count
+    let some = c_read_at(file, all, count, 0)
+    if some < count
+      return ""
+    at += some
+  return text_in_bytes(all, count)
+
+# The text that can be pasted, or the file of the picture.
+fn what_was_copied(picture: bool) -> text
+  let parts = split(c_variable("NOICE_COPY"), "|")
+  if length(parts) == 3
+    if (parts[2] == "picture") != picture
+      return ""
+    return own_copy(file_number(parts[1]))
+  if length(parts) != 4
+    return ""
+  let kind = parts[pick_int(picture, 3, 2)]
+  if kind == ""
+    return ""
+  return received(file_number(parts[0]), file_number(parts[1]), kind)
+
+fn is_picture_there() -> bool
+  let parts = split(c_variable("NOICE_COPY"), "|")
+  if length(parts) == 3
+    return parts[2] == "picture"
+  return length(parts) == 4 and parts[3] != ""
+
+fn pasted_painting(window: Window) -> Painting or mistake
+  let file = what_was_copied(true)
+  if file == ""
+    fail no_copied_picture
+  check_picture(file, window.most_dots) else problem
+    fail "can't take the picture from the clipboard: " + problem.message
+  let image = image_in(file, window.most_dots, 0, 0) else problem
+    fail "can't take the picture from the clipboard: " + problem.message
+  return try painting_from(window, image, "from the clipboard")

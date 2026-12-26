@@ -56,11 +56,11 @@ fn ask_object(object: int, which: int) -> int
 record Part code=0 size=0 start="" mistakes=""
 
 fn compiled(window: Window, source: text, start: text, form: text) -> Part
-  if platform() != "windows"
-    return own_part(source, start, form)
   let own = own_part(source, start, form)
   if own.size > 0
     return own
+  if platform() != "windows"
+    return compiled_on_linux(vulkan_of(window), source, start, form)
   vulkan_of(window).by_compiler += 1
   let code = bytes(8)
   let mistakes = bytes(8)
@@ -100,9 +100,9 @@ fn shader_name(source: text, start: text, form: text) -> text
 #   glslc -x hlsl -w -fshader-stage=vert -fentry-point=vs -fauto-combined-image-sampler -o records-vs.spv -
 # It gets the text that `compiled` has as `source`, and the names here become those that `shader_name` gives then.
 fn own_code(name: text) -> text
-  if name == "vs-182595516595965-77277144797823.spv"
+  if name == "vs-87175230094866-217922384425090.spv"
     return embed("records-vs.spv")
-  if name == "ps-96228184430771-263760457157705.spv"
+  if name == "ps-79737865153096-122666610216140.spv"
     return embed("records-ps.spv")
   if name == "vs-69061389239664-20171059399509.spv"
     return embed("model-vs.spv")

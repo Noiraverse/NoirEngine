@@ -5,6 +5,9 @@
 # What happens becomes an event of 128 bytes, which window.na, act.na and all widgets read. Noira can't
 # give Windows a function to call. So the window has the usual one of Windows, and what a program has to know comes from the
 # messages, or is asked for in every frame, such as the size and who has the keys.
+use card
+use copies
+use methods
 use dots
 use gpu
 use fingers
@@ -128,8 +131,9 @@ library "dwmapi.dll"
   fn w_look(window: int, which: int32, value: bytes, size: int32) -> int32 = "DwmSetWindowAttribute"
 
 # Some boxes of a frame, ready for the card: the sets with their lists and values, and what to draw. `inside` is the part of the window that
-# they can reach. In a window with shaders, a layer can have `calls` instead.
-record Layer sets:[int] values=0 draws:[Draw] inside:[int] calls:[Call]
+# they can reach, and `order` is the memory with the order of their corners, and where it begins there. In a window with shaders, a layer can
+# have `calls` instead.
+record Layer sets:[int] values=0 order:[int] draws:[Draw] inside:[int] calls:[Call]
 
 # `waiting` has events that weren't asked for yet, and `said` keeps the letters or the file of the last one, because an event only has
 # their address. `edge` is the edge of the window that the mouse pulls, from `from` and `from_mouse`. `dots` is where the lists of a
@@ -298,9 +302,19 @@ fn open_direct(title: text, w: int, h: int, flags: int, plain: bool, scenes: boo
   if platform() != "windows"
     let made = open_wayland(title, w, h, flags, d)
     if made
-      made.stays = true
-      made.by_processor = true
-      made.glass = Glass()
+      let own = made.direct
+      if own
+        if not plain and environment("NOICE_DIRECT") == "vulkan"
+          start_card(own, made.handle)
+        else if not scenes
+          say_who(own, "the processor")
+        own.tries_move = environment("NOICE_DIRECT") == "move"
+      # shortcut: a window only moves to the card when it is told to, because the picture comes back through the memory of the
+      # processor, which takes longer than drawing most windows.
+      made.stays = environment("NOICE_DIRECT") != "move"
+      if is_painted(made)
+        made.by_processor = true
+        made.glass = Glass()
       set_pace(made, true)
       read_script(made)
     return made
@@ -386,9 +400,10 @@ fn say_who(d: Direct, who: text)
 
 # Whether the window can draw with Vulkan from now on.
 fn start_card(d: Direct, handle: int) -> bool
-  if platform() != "windows"
-    return false
-  let v = start_vulkan(w_program(0), handle, environment("NOICE_DIRECT_PROCESSOR") == "1", d.scenes)
+  let program = 0
+  if platform() == "windows"
+    program = w_program(0)
+  let v = start_vulkan(program, handle, environment("NOICE_DIRECT_PROCESSOR") == "1", d.scenes)
   if not v.ready
     d.why = v.why
     say_who(d, "the processor, because " + v.why)
@@ -397,6 +412,9 @@ fn start_card(d: Direct, handle: int) -> bool
   say_who(d, "Vulkan on " + v.card_name)
   let dot = bytes(4)
   put_int32(dot, 0, 4294967295)
+  if platform() != "windows"
+    v.wide = d.w
+    v.high = d.h
   v.can_wait = environment("NOICE_DIRECT_WAITS") != "chain" and knows_screen(d, handle)
   v.last_texture = d.last_picture
   d.white = made_texture(v, 1, 1, false)
@@ -1181,6 +1199,7 @@ fn tell_direct_typing(window: Window, now: int)
     return
   window.typing = now
   if platform() != "windows"
+    want_method(window, now == types_text)
     return
   # 16 brings the usual one back.
   w_methods(window.handle, 0, pick_int(now == types_text, 16, 0))
@@ -1188,6 +1207,8 @@ fn tell_direct_typing(window: Window, now: int)
 # Windows shows the word that isn't done itself, at this line.
 fn tell_direct_line(window: Window, d: Direct, ui: Ui)
   if platform() != "windows"
+    let at = direct_place(window, d)
+    place_method(window, ui.line[4] * at[2] + at[0], ui.line[1] * at[2] + at[1], ui.line[3] * at[2])
     return
   let method = w_method(window.handle)
   if method == 0
@@ -1201,6 +1222,8 @@ fn tell_direct_line(window: Window, d: Direct, ui: Ui)
   w_method_ends(window.handle, method)
 
 fn direct_clipboard() -> text
+  if platform() != "windows"
+    return replace(what_was_copied(false), "\r\n", "\n")
   if w_open_clipboard(0) == 0
     return ""
   # 13 is a text with two bytes for each letter.
@@ -1219,7 +1242,7 @@ fn direct_clipboard() -> text
 
 fn put_on_clipboard(what: text) -> bool
   if platform() != "windows"
-    return false
+    return keep_copy(replace(what, "\r\n", "\n"), false)
   let all = wide(replace(replace(what, "\r\n", "\n"), "\n", "\r\n"))
   let room = w_room(2, length(all))
   if room == 0 or w_open_clipboard(0) == 0
@@ -1740,7 +1763,8 @@ fn add_layer(window: Window, ui: Ui)
   let values = (size + 255) // 256 * 256
   let room = v.slots[v.slot].rooms[0]
   # Memory of the card itself that the program can write to comes first.
-  let at = take_room(v, room, values + length(batch.draws) * 256, 48, [7, 6])
+  let order = values + length(batch.draws) * 256
+  let at = take_room(v, room, order + order_size, lists_and_order, [7, 6])
   if at < 0
     lose_direct(v)
     return
@@ -1764,7 +1788,15 @@ fn add_layer(window: Window, ui: Ui)
     put_int32(known, k + 20, pick_int(draw.packed, batch.packed, start))
     put_int32(known, k + 24, bit_and(draw.how, 3))
     put_int32(known, k + 28, pick_int(draw.packed, batch.glyphs, 0))
+    put_number(known, k + 32, number(d.w) / 2.0)
+    put_number(known, k + 36, number(d.h) / 2.0)
+    put_number(known, k + 40, number(pick_int(v.samples > 1, 1, 0)))
   vk_copy_in(to + values, known, length(known))
+  # Each letter has four corners, and its two triangles share two of them.
+  let corners = bytes(order_size)
+  for i in 0..order_size // 4
+    put_int32(corners, i * 4, [65536, 131074, 196609][i % 3] + i // 3 * 262148)
+  vk_copy_in(to + order, corners, order_size)
   let sets = sets_for(v, at)
   if length(sets) != 2
     lose_direct(v)
@@ -1774,7 +1806,7 @@ fn add_layer(window: Window, ui: Ui)
   if d.canvas == 0
     right = min(int(place[0] + number(window.w) * place[2] + 0.99), d.w)
     bottom = min(int(place[1] + number(window.h) * place[2] + 0.99), d.h)
-  push(d.layers, Layer(sets=sets, values=at + values, draws=take batch.draws, inside=[int(place[0]), int(place[1]), right, bottom]))
+  push(d.layers, Layer(sets=sets, values=at + values, order=[room.buffer, at + order], draws=take batch.draws, inside=[int(place[0]), int(place[1]), right, bottom]))
 
 fn lose_direct(v: Vulkan)
   # A new driver, a card that was taken out, or no memory. `show_direct` goes on without it.
@@ -1827,6 +1859,7 @@ fn draw_layers(d: Direct, v: Vulkan, commands: int, w: int, h: int)
     let y = clamp(layer.inside[1], 0, h)
     let inside = block_of(v, 16, [0, x, 4, y, 8, max(min(layer.inside[2], w) - x, 0), 12, max(min(layer.inside[3], h) - y, 0)])
     vk(v, cmd_scissor, [commands, 0, 1, inside])
+    vk(v, cmd_order, [commands, layer.order[0], layer.order[1], 0])
     let seen = 0
     let seen_whole = 0
     for i, draw in layer.draws
@@ -1852,7 +1885,7 @@ fn draw_layers(d: Direct, v: Vulkan, commands: int, w: int, h: int)
         vk(v, cmd_sets, [commands, 0, v.layout, 1, count, block_of(v, 24, [0, layer.sets[1], 8, set, 16, whole]), 1, block_of(v, 4, [0, layer.values + i * 256])])
       seen = set
       seen_whole = whole
-      vk(v, cmd_draw, [commands, draw.corners, draw.count, 0, 0])
+      vk(v, cmd_draw_order, [commands, draw.corners, draw.count, 0, 0, 0])
 
 fn picture_set(d: Direct, v: Vulkan, which: int, soft: bool) -> int
   let texture = which
@@ -1974,6 +2007,8 @@ fn show_direct(window: Window)
     start_drawing(v, commands, pick_int(v.began, v.rest_pass, v.pass), v.frames[image], v.w, v.h, back_bits(d.back))
     draw_layers(d, v, commands, v.w, v.h)
     vk(v, cmd_end_pass, [commands])
+    if platform() != "windows"
+      copy_own_image(v, commands, image)
     mark_time(v)
   v.taken = -1
   v.began = false
@@ -1985,11 +2020,16 @@ fn show_direct(window: Window)
   d.old_spares = take d.spares
   d.spares = []
   let good = true
-  if image >= 0 or v.recorded
+  if platform() != "windows" and image >= 0
+    good = submit(v, -1)
+  else if image >= 0 or v.recorded
     good = submit(v, image)
   else
     forget_commands(v)
-  if good and image >= 0
+  if platform() != "windows" and good and image >= 0
+    if not present_own(window, d, v)
+      image = -1
+  else if good and image >= 0
     present(v, image)
   if v.lost or not good
     lose_vulkan(window, d)

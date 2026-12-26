@@ -397,6 +397,11 @@ record Ui
   word_colors:{text: int}
   grammars:{text: Grammar}
   wrote=""
+  # The text of a text area before and after the last typing, and how many bytes at their start and end are the same.
+  changed=""
+  changed_to=""
+  changed_from=0
+  changed_tail=0
   # The histories of the text boxes by the names from `history_next`, with "" for a text box without one. `given` is the name
   # for the text box `given_for`, and `history` the one that the keys work on.
   kept:{text: History}
@@ -3289,8 +3294,6 @@ fn hurry(window: Window)
 
 # Puts a text on the clipboard. False when that didn't work, for example without a window.
 fn copy_text(what: text) -> bool
-  if platform() != "windows"
-    return false
   # A text for C ends at a 0.
   return put_on_clipboard(replace(what, from_bytes([0]), ""))
 

@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.366
+
+- `noir` contains Noice 0.1.27, which draws the frames of widgets in one step on the graphics card. All sample pictures stay the same.
+
 ## v0.0.365
 
 - A game that has 150 sprites or more in its first frame is drawn by the graphics card from that frame on. Before, the processor drew it for the first part of a second, with longer frames, and then the game stood still for a moment while the card started. The window of such a game opens about 0.2 seconds later. Smaller games start as before.

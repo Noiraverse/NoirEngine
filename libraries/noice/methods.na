@@ -1,0 +1,96 @@
+# Input methods on Linux, such as those for Vietnamese, Chinese and Japanese. The desktop stands between them and the program: it
+# hears whether somebody types a text and where the cursor is, and sends the word that isn't done yet and the letters that are.
+use direct
+use folders
+use secret
+use tools
+use wayland
+use window
+
+# What an input method said since its last "done", which is when it counts.
+record Method
+  # Its number, or 0 when the desktop knows no input methods.
+  id=0
+  # Whether the keys go to this window, whether a text box wants them, and whether the desktop was told.
+  there=false
+  wanted=true
+  told=false
+  # The place of the cursor in the units of the window.
+  place:[int]
+  word=""
+  word_at=-1
+  letters=""
+  shown=""
+
+fn method_of(y: Wayland) -> Method
+  if y.method
+    return y.method
+  y.method = Method()
+  return method_of(y)
+
+fn hear_method(d: Direct, y: Wayland, what: int, at: int)
+  let m = method_of(y)
+  if what == 0
+    m.there = half_at(y.heard, at) == y.surface
+    tell_method(y)
+  else if what == 1
+    # The word stays in the text box, as window.na does it for every system.
+    m.there = false
+    m.told = false
+    m.word = ""
+    m.letters = ""
+    m.shown = ""
+  else if what == 2
+    m.word = heard_text(y, at)
+    m.word_at = get_int32(y.heard, at + 4 + (half_at(y.heard, at) + 3) // 4 * 4)
+  else if what == 3
+    m.letters = heard_text(y, at)
+  else if what == 5
+    if m.letters != ""
+      later(d, add_event(d, letters_typed), m.letters)
+      m.shown = ""
+    if m.word != m.shown or m.word != ""
+      let e = add_event(d, letters_composing)
+      # It comes in bytes, and the event counts letters.
+      if m.word_at >= 0
+        put_int32(e, 32, letters_before(m.word, m.word_at))
+      else
+        put_int32(e, 32, -1)
+      later(d, e, m.word)
+    m.shown = m.word
+    m.word = ""
+    m.word_at = -1
+    m.letters = ""
+
+# 1 begins and 2 ends, 5 says that it is a usual text, 6 where the cursor is, and 7 that this is all.
+fn tell_method(y: Wayland)
+  let m = method_of(y)
+  if m.id == 0 or not m.there or m.wanted == m.told
+    return
+  m.told = m.wanted
+  if m.wanted
+    say(y, m.id, 1, [])
+    say(y, m.id, 5, [0, 0])
+    if length(m.place) == 4
+      say(y, m.id, 6, m.place)
+  else
+    say(y, m.id, 2, [])
+  say(y, m.id, 7, [])
+
+fn want_method(window: Window, wanted: bool)
+  let y = wayland_of(window)
+  method_of(y).wanted = wanted
+  tell_method(y)
+
+# Where the list of words should open. `x`, `top` and `high` are in dots of the screen.
+fn place_method(window: Window, x: number, top: number, high: number)
+  let y = wayland_of(window)
+  let m = method_of(y)
+  let much = 120.0 / number(y.scale)
+  let place = [int(x * much), int(top * much), 1, max(int(high * much), 1)]
+  if place == m.place
+    return
+  m.place = place
+  if m.id != 0 and m.told
+    say(y, m.id, 6, place)
+    say(y, m.id, 7, [])

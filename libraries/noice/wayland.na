@@ -6,12 +6,14 @@
 # Each window has a connection of its own.
 use arrows
 use bar
+use copies
 use direct
 use dots
 use fingers
 use gpu
 use keyboard
 use keymap
+use methods
 use noice
 use paths
 use plain
@@ -34,7 +36,7 @@ library "libc.so.6"
   fn c_variable(name: text) -> text = "getenv"
 
 # What a number stands for.
-enum Thing nothing registry answer frame base surface role toplevel shared picture seat pointer keyboard output fraction edges other
+enum Thing nothing registry answer frame base surface role toplevel shared picture seat pointer keyboard output fraction edges copying offer source method other
 
 # One picture of the window in memory that the desktop reads too. `stale` has the parts in which it is older than the window's own
 # picture, with four numbers each, and `free` says that the desktop doesn't need it any more.
@@ -71,6 +73,19 @@ record Wayland
   decorations=0
   shapes=0
   parts_of_window=0
+  copies=0
+  copies_version=0
+  # Copy and paste: the way to say it, what others offer, which of that can be pasted or is dragged, and what this window offers.
+  copying=0
+  offers:[Offer]
+  pasted=0
+  dragged=0
+  drag_serial=0
+  offered:[Offered]
+  methods=0
+  method:Method
+  # The number of the last key or click.
+  last_serial=0
   screens:[Screen]
   # The window: its surface, its roles, and how large it is before the scale counts, in 120ths.
   surface=0
@@ -388,6 +403,15 @@ fn hear(window: Window, d: Direct, y: Wayland, id: int, what: int, at: int, size
       hear_mouse(window, d, y, what, at)
     Thing.keyboard
       hear_keyboard(window, d, y, what, at)
+    Thing.copying
+      hear_copying(window, d, y, what, at)
+    Thing.offer
+      if what == 0
+        hear_offer(y, id, heard_text(y, at))
+    Thing.source
+      hear_source(y, id, what)
+    Thing.method
+      hear_method(d, y, what, at)
     Thing.shared, Thing.nothing, Thing.other
       return
 
@@ -409,6 +433,11 @@ fn know_part(y: Wayland, name: int, kind: text, version: int)
     push(y.screens, Screen(id=id, name=name))
   else if kind == "wl_subcompositor"
     y.parts_of_window = take_part(y, name, kind, 1, Thing.other)
+  else if kind == "wl_data_device_manager"
+    y.copies_version = min(version, 3)
+    y.copies = take_part(y, name, kind, y.copies_version, Thing.other)
+  else if kind == "zwp_text_input_manager_v3"
+    y.methods = take_part(y, name, kind, 1, Thing.other)
   else if kind == "wp_viewporter"
     y.viewporter = take_part(y, name, kind, 1, Thing.other)
   else if kind == "wp_fractional_scale_manager_v1"
@@ -508,6 +537,12 @@ fn is_surface_made(window: Window, d: Direct, y: Wayland, title: text) -> bool
   if y.compositor_version < 4
     # shortcut: desktops from before 2016 can't be told which dots changed.
     return false
+  if y.copies != 0 and y.seat != 0
+    y.copying = new_thing(y, Thing.copying)
+    say(y, y.copies, 1, [y.copying, y.seat])
+  if y.methods != 0 and y.seat != 0
+    method_of(y).id = new_thing(y, Thing.method)
+    say(y, y.methods, 1, [method_of(y).id, y.seat])
   y.surface = new_thing(y, Thing.surface)
   say(y, y.compositor, 0, [y.surface])
   if y.viewporter == 0
@@ -561,6 +596,8 @@ fn resize_wayland(d: Direct, y: Wayland, w: int, h: int)
     d.h = high
     d.skipped = true
     if d.vulkan
+      d.vulkan.wide = wide
+      d.vulkan.high = high
       d.vulkan.stale = true
     note(d, 518)
 
@@ -796,6 +833,7 @@ fn rate_wayland(window: Window) -> int
 fn close_wayland(y: Wayland)
   if y.socket < 0
     return
+  close_copies(y)
   close_bar(y)
   while length(y.arrows) > 0
     let old = remove(y.arrows, 0)
@@ -816,6 +854,7 @@ fn close_wayland(y: Wayland)
 # Puts what happened into `d.waiting`.
 fn look_at_wayland(window: Window, d: Direct)
   let y = wayland_of(window)
+  offer_copy(d, y)
   hear_desktop(window, d, y)
   if y.again_key != 0 and clock() >= y.again_at and length(d.waiting) == 0
     # Only one at a time, so that a slow program doesn't get many at once.
@@ -825,6 +864,7 @@ fn look_at_wayland(window: Window, d: Direct)
 # Waits for so many milliseconds at most, or without an end below 0. A window beside this one ends it too.
 fn wait_wayland(window: Window, d: Direct, longest: int) -> bool
   let y = wayland_of(window)
+  offer_copy(d, y)
   send_said(y, -1)
   let time = longest
   if y.again_key != 0
@@ -931,6 +971,7 @@ fn hear_mouse(window: Window, d: Direct, y: Wayland, what: int, at: int)
   else if what == 3
     # 272 is the left button, and then come the right one, the middle and the two at the side.
     let button = get_int32(y.heard, at + 8) - 272
+    y.last_serial = half_at(y.heard, at)
     if button < 0 or button > 4
       return
     let which = [1, 3, 2, 4, 5][button]
@@ -1034,6 +1075,7 @@ fn hear_keyboard(window: Window, d: Direct, y: Wayland, what: int, at: int)
         y.keymap = Keymap(source=all)
     c_close(file)
   else if what == 1
+    y.last_serial = half_at(y.heard, at)
     if not d.focused
       d.focused = true
       note(d, keys_came)
@@ -1045,6 +1087,7 @@ fn hear_keyboard(window: Window, d: Direct, y: Wayland, what: int, at: int)
       note(d, keys_left)
   else if what == 3
     let key = get_int32(y.heard, at + 8)
+    y.last_serial = half_at(y.heard, at)
     if get_int32(y.heard, at + 12) == 1
       press_key(d, y, key, false)
       if y.again_first > 0 and does_repeat(place_of_key(key))

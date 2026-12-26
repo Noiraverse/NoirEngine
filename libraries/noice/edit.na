@@ -319,7 +319,15 @@ fn with_typed(ui: Ui, history: History, value: text, typed: text, many: bool) ->
   history.run = -1
   if one
     history.run = ui.cursor
-  return before + after
+  if many
+    # `lines_of` doesn't have to look for what changed.
+    ui.changed = value
+    ui.changed_from = same
+    ui.changed_tail = length(after)
+  before += after
+  if many
+    ui.changed_to = before
+  return before
 
 # How the lines of a text end: like the one before `at`, or else the first one after it.
 fn line_end_of(value: text, at: int) -> text
@@ -752,12 +760,16 @@ fn break_lines(font: Shapes, what: text, room: number, out: [int], from: int, to
         # A space at the end of a line doesn't need room.
         space = next
       else if wide > room and i > start
-        start = i
-        if space > 0
+        if space > 0 and space < i
           start = space
-        push(out, start)
+          push(out, start)
+          wide = width_of(font, slice(what, start, next))
+        if wide > room and i > start
+          # The word alone is wider than a line.
+          start = i
+          push(out, start)
+          wide = width_of(font, slice(what, start, next))
         space = -1
-        wide = width_of(font, slice(what, start, next))
     i = next
   return -1
 
@@ -878,8 +890,14 @@ fn lines_of(ui: Ui, font: Shapes, id: int, what: text, room: number) -> Broken
   let tail = 0
   if at >= 0 and ui.broken[at].value != what
     let before = ui.broken[at].value
-    first = same_start(before, what)
-    tail = same_end(before, what, first)
+    if ui.changed_to == what and ui.changed == before
+      first = ui.changed_from
+      tail = ui.changed_tail
+      ui.changed = ""
+      ui.changed_to = ""
+    else
+      first = same_start(before, what)
+      tail = same_end(before, what, first)
     # They have less than a quarter at their start and end in common.
     if (first + tail) * 4 < min(length(before), length(what))
       ui.broken[at].id = -1
@@ -940,28 +958,58 @@ fn same_end(a: text, b: text, start: int) -> int
     same += 1
   return same
 
+# After which a word begins.
+fn is_space(c: int) -> bool
+  return c == 32 or c == 9
+
+# Whether every letter there is as wide alone as next to others.
+fn is_measured_alone(what: text, from: int, to: int) -> bool
+  for i in from..min(to, length(what))
+    if what[i] >= 214
+      return false
+  return true
+
 # Keeps the lines before and after what changed. The first `first` and the last `tail` bytes are the same as before.
 fn break_again(font: Shapes, old: Broken, what: text, first: int, tail: int)
   let before = old.value
-  # From the start of the paragraph on, because a shorter word can go back to the line before.
+  # From the line before on, because a shorter word can go back to it. Where that one begins, only what is before the change says. Letters
+  # that depend on those next to them are measured from the start of the paragraph on.
   let keep = line_of(old.starts, first)
-  while keep > 0 and (old.starts[keep] > first or before[old.starts[keep] - 1] != 10)
+  let row = keep
+  while keep > 0 and before[old.starts[keep] - 1] != 10
     keep -= 1
+  if is_measured_alone(before, old.starts[keep], first)
+    # Not from a line that begins with a word that is still going on in the next one, because the end of that word may have put it there.
+    row = max(row - 1, keep)
+    while row > keep and is_space(before[old.starts[row] - 1]) and not is_space(before[old.starts[row + 1] - 1])
+      row -= 1
+    keep = row
   if old.row > keep
     line_number(old, keep)
   # Where the states before the change weren't all known, none after it can say that the rest is right.
   let all = old.fresh >= length(old.states) - 1
   let states = slice(old.states, 0, min(keep + 1, length(old.states)))
-  let out = slice(old.starts, 0, keep + 1)
+  # Most people write at the end of a text, and then most of the list stays as it is.
+  let starts = take old.starts
+  let rest = slice(starts, keep + 1, length(starts))
+  let from = starts[keep]
+  let out: [int] = []
+  if length(rest) > keep
+    out = slice(starts, 0, keep + 1)
+  else
+    while length(starts) > keep + 1
+      pop(starts)
+    out = take starts
   # One more, so that the new line before the first kept line is there in both.
   let to = length(what) - tail + 1
-  let end = break_lines(font, what, old.room, out, old.starts[keep], to)
+  let end = break_lines(font, what, old.room, out, from, to)
   if end >= 0
     let less = length(what) - length(before)
-    let next = line_of(old.starts, end - less)
+    let next = line_of(rest, end - less)
     old.settled = length(out)
-    for i in next..length(old.starts)
-      push(out, old.starts[i] + less)
+    for i in next..length(rest)
+      push(out, rest[i] + less)
+    next += keep + 1
     if length(old.states) > 0
       while length(states) < old.settled
         push(states, -1)

@@ -26,6 +26,9 @@ use tools
 const ready_records = 1099511627779
 
 const box_record = 0
+const frame_record = 1
+# A color that can't be seen.
+const nothing_inside = 4278190080
 const letter_record = 268435456
 const round_record = 536870912
 # A letter that shows all of a picture, and not a part of the one with the letters.
@@ -94,34 +97,20 @@ fn end_of_records(ui: Ui, i: int) -> int
     return ui.pack_starts[next]
   return ui.packed_end // 32
 
-# What `frame` draws, with three boxes and not five. Two of them go over each other, which only looks the same with a solid color.
+# What `frame` draws, in one record and not as five boxes. The first number of a box says that it's a frame. The color of what is
+# inside comes after the four numbers.
 fn pack_frame(ui: Ui, left: number, top: number, w: number, h: number, color: int, inside: int)
-  let at = room_for_records(ui, 3, 0)
+  let at = room_for_records(ui, 1, 0)
   let to = ui.packed
-  # The upright one.
-  put_int32(to, at, box_record)
+  put_int32(to, at, frame_record)
   put_int32(to, at + 4, color)
   put_number(to, at + 8, left)
-  put_number(to, at + 12, top + 2.0)
+  put_number(to, at + 12, top)
   put_number(to, at + 16, w)
-  put_number(to, at + 20, h - 4.0)
-  # The one that lies.
-  put_int32(to, at + 32, box_record)
-  put_int32(to, at + 36, color)
-  put_number(to, at + 40, left + 2.0)
-  put_number(to, at + 44, top)
-  put_number(to, at + 48, w - 4.0)
-  put_number(to, at + 52, h)
-  at += 64
-  if inside >= 0
-    put_int32(to, at, box_record)
-    put_int32(to, at + 4, inside)
-    put_number(to, at + 8, left + 2.0)
-    put_number(to, at + 12, top + 2.0)
-    put_number(to, at + 16, w - 4.0)
-    put_number(to, at + 20, h - 4.0)
-    at += 32
-  ui.packed_end = at
+  put_number(to, at + 20, h)
+  put_int32(to, at + 24, pick_int(inside < 0, nothing_inside, inside))
+  put_int32(to, at + 28, 0)
+  ui.packed_end = at + 32
 
 fn pack_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
   let at = ui.packed_end
@@ -407,6 +396,17 @@ fn unpack_one(ui: Ui, from: bytes, at: int, picture: int)
   let b = get_number(from, at + 12)
   let c = get_number(from, at + 16)
   let d = get_number(from, at + 20)
+  if kind == 0 and reach != 0
+    push(ui.boxes, a + 2.0, b, c - 4.0, 2.0)
+    push(ui.boxes, a + 2.0, b + d - 2.0, c - 4.0, 2.0)
+    push(ui.boxes, a, b + 2.0, 2.0, d - 4.0)
+    push(ui.boxes, a + c - 2.0, b + 2.0, 2.0, d - 4.0)
+    push(ui.colors, color, color, color, color)
+    let inside = bit_and(get_int32(from, at + 24), 4294967295)
+    if inside < nothing_inside
+      push(ui.boxes, a + 2.0, b + 2.0, c - 4.0, d - 4.0)
+      push(ui.colors, inside)
+    return
   if kind == 0
     push(ui.boxes, a)
     push(ui.boxes, b)

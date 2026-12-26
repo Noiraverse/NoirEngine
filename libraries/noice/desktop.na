@@ -1,4 +1,5 @@
 # Pictures on the clipboard, and messages that the system shows.
+use copies
 use draw
 use files
 use gpu
@@ -32,7 +33,7 @@ library "shell32.dll"
 
 fn do_picture_copied(window: Window) -> bool
   if platform() != "windows"
-    return window.script and length(window.copied) > 0
+    return window.script and length(window.copied) > 0 or not window.script and is_picture_there()
   if window.script and length(window.copied) > 0
     return true
   return is_on_clipboard(clipboard_kind("PNG")) or is_on_clipboard(8)
@@ -63,7 +64,7 @@ fn painting_in(window: Window, data: int, size: int) -> [Painting] or mistake
 # Windows turns pictures from other programs into kinds that it knows. Browsers also put a PNG file there.
 fn copied_on_windows(window: Window) -> Painting or mistake
   if platform() != "windows"
-    fail no_copied_picture
+    return try pasted_painting(window)
   let own = own_handle(window)
   if own == 0 or not wait_for_clipboard(own)
     fail "another program has the clipboard open"
@@ -163,7 +164,7 @@ fn do_copy_painting(window: Window, painting: Painting) -> bool
 # As dots in the way that Windows programs read them, with how much can be seen of each one.
 fn copy_for_windows(window: Window, painting: Painting) -> bool
   if platform() != "windows"
-    return false
+    return keep_copy(png_of(Image(w=painting.w, h=painting.h, dots=copy(painting.dots))), true)
   let own = own_handle(window)
   if own == 0
     return false

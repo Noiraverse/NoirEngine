@@ -4,6 +4,7 @@
 # A program has to start on a PC without Vulkan too, so nothing here is linked to it. Windows gives the address of each function,
 # and `DispCallFunc`, a part of Windows, calls it.
 
+use card
 use scenes
 
 library "kernel32.dll"
@@ -127,6 +128,11 @@ const for_shaders = 5
 const for_copies = 6
 const for_changes = 7
 
+# What the memory of a frame holds: values, lists and the order of corners.
+const lists_and_order = 112
+# The six corners of up to four letters, with 2 bytes for each.
+const order_size = 48
+
 const no_family = 4294967295
 const one_as_bits = 1065353216
 const thousand_as_bits = 1148846080
@@ -206,6 +212,12 @@ record Vulkan
   missed=false
   swapchain=0
   images:[int]
+  # On Linux: what calls the functions, the size of the window, and the memory of its picture and of the copy that the desktop gets.
+  caller=0
+  wide=0
+  high=0
+  image_memory=0
+  image_rooms:[Memory]
   views:[int]
   frames:[int]
   done:[int]
@@ -270,17 +282,18 @@ record Vulkan
 # Calls one of Vulkan's functions. Each value takes 8 bytes, which is right for whole numbers of 32 bits too, and none of the
 # functions here takes any other. What comes back is the result of Vulkan: 0 is for success, and mistakes are below 0.
 fn vk(v: Vulkan, which: int, values: [int]) -> int
-  if platform() != "windows"
-    return -13
   if v.lost and not v.ends
     # Drivers don't check much, and could end the program over what couldn't be made any more.
     return -4
-  for i, value in values
-    let at = 160 + i * 24 + 8
-    put_int32(v.calls, at, bit_and(value, 4294967295))
-    put_int32(v.calls, at + 4, bit_and(shift_right(value, 32), 4294967295))
-  if vk_call(0, v.functions[which], 4, 20, length(values), v.calls_base, v.calls_base + 32, v.result) != 0
-    return -13
+  if platform() != "windows"
+    call_on_linux(v, v.functions[which], values)
+  else
+    for i, value in values
+      let at = 160 + i * 24 + 8
+      put_int32(v.calls, at, bit_and(value, 4294967295))
+      put_int32(v.calls, at + 4, bit_and(shift_right(value, 32), 4294967295))
+    if vk_call(0, v.functions[which], 4, 20, length(values), v.calls_base, v.calls_base + 32, v.result) != 0
+      return -13
   let out = bit_and(get_int32(v.result, 8), 4294967295)
   if out >= 2147483648
     out -= 4294967296
@@ -360,35 +373,40 @@ fn ready_for_calls(place: bytes, base: int, count: int)
 fn start_vulkan(program: int, window: int, processor: bool, scenes: bool) -> Vulkan
   let v = Vulkan(scenes=scenes, scratch=bytes(65536), calls=bytes(640), result=bytes(24), life=clock() + 1, plates=PlateParts())
   v.base = vk_address(v.scratch, v.scratch, 0)
-  if platform() != "windows"
-    v.why = "Noice only draws with the processor on Linux for now"
-    return v
   v.calls_base = vk_address(v.calls, v.calls, 0)
-  ready_for_calls(v.calls, v.calls_base, 16)
-  let library_place = vk_load_library("vulkan-1.dll")
-  if library_place == 0
-    v.why = "there is no vulkan-1.dll"
-    return v
-  let find_function = vk_function_in(library_place, "vkGetInstanceProcAddr")
-  if find_function == 0
-    v.why = "vulkan-1.dll has no vkGetInstanceProcAddr"
-    return v
+  let find_function = 0
+  if platform() != "windows"
+    v.image_rooms = [Memory()]
+    find_function = first_function(v)
+    if find_function == 0
+      return v
+  else
+    ready_for_calls(v.calls, v.calls_base, 16)
+    let library_place = vk_load_library("vulkan-1.dll")
+    if library_place == 0
+      v.why = "there is no vulkan-1.dll"
+      return v
+    find_function = vk_function_in(library_place, "vkGetInstanceProcAddr")
+    if find_function == 0
+      v.why = "vulkan-1.dll has no vkGetInstanceProcAddr"
+      return v
   push(v.functions, ask_place(v, find_function, [0, letters_at(v, "vkCreateInstance")]))
   if not is_instance_made(v)
     return v
   for i, name in vulkan_names()
     if i > 0
       let place = ask_place(v, find_function, [v.instance, letters_at(v, name)])
-      if place == 0
+      if place == 0 and (platform() == "windows" or not ends_with(name, "KHR"))
         v.why = "Vulkan has no " + name
         return v
       push(v.functions, place)
-  let about = block_of(v, 40, [0, 1000009000, 24, program, 32, window])
-  let out = space(v, 8)
-  if vk(v, create_surface, [v.instance, about, 0, out]) != 0
-    v.why = "Vulkan can't draw into this window"
-    return v
-  v.surface = place_at(v, out)
+  if platform() == "windows"
+    let about = block_of(v, 40, [0, 1000009000, 24, program, 32, window])
+    let out = space(v, 8)
+    if vk(v, create_surface, [v.instance, about, 0, out]) != 0
+      v.why = "Vulkan can't draw into this window"
+      return v
+    v.surface = place_at(v, out)
   if not is_card_found(v, processor) or not is_device_made(v)
     return v
   v.ready = are_parts_made(v)
@@ -397,9 +415,14 @@ fn start_vulkan(program: int, window: int, processor: bool, scenes: bool) -> Vul
 fn is_instance_made(v: Vulkan) -> bool
   # Shaders need Vulkan 1.1, which can draw with the top at the bottom, as Direct3D counts.
   let app = block_of(v, 48, [0, 0, 16, letters_at(v, "Noice"), 32, letters_at(v, "Noice"), 44, pick_int(v.scenes, 4198400, 4194304)])
-  let names = block_of(v, 16, [0, letters_at(v, "VK_KHR_surface"), 8, letters_at(v, "VK_KHR_win32_surface")])
+  let about = 0
+  if platform() != "windows"
+    about = block_of(v, 64, [0, 1, 24, app])
+  else
+    let names = block_of(v, 16, [0, letters_at(v, "VK_KHR_surface"), 8, letters_at(v, "VK_KHR_win32_surface")])
+    about = block_of(v, 64, [0, 1, 24, app, 48, 2, 56, names])
   let out = space(v, 8)
-  let result = vk(v, create_instance, [block_of(v, 64, [0, 1, 24, app, 48, 2, 56, names]), 0, out])
+  let result = vk(v, create_instance, [about, 0, out])
   if result != 0
     v.why = f"Vulkan didn't start and gave {result}"
     return false
@@ -431,8 +454,9 @@ fn is_card_found(v: Vulkan, processor: bool) -> bool
     let queues = space(v, 16 * 24)
     vk(v, about_queues, [card, queue_count, queues])
     for k in 0..number_at(v, queue_count)
-      let works = space(v, 4)
-      vk(v, surface_works, [card, k, v.surface, works])
+      let works = block_of(v, 4, [0, 1])
+      if platform() == "windows"
+        vk(v, surface_works, [card, k, v.surface, works])
       if bit_and(number_at(v, queues + k * 24), 1) == 1 and number_at(v, works) == 1
         best = rank
         v.clock_step = 0.0
@@ -453,16 +477,25 @@ fn is_card_found(v: Vulkan, processor: bool) -> bool
 
 fn is_device_made(v: Vulkan) -> bool
   let queue = block_of(v, 40, [0, 2, 20, v.family, 24, 1, 32, block_of(v, 4, [0, one_as_bits])])
-  let names = block_of(v, 24, [0, letters_at(v, "VK_KHR_swapchain"), 8, letters_at(v, "VK_KHR_image_format_list"), 16, letters_at(v, "VK_KHR_swapchain_mutable_format")])
+  let names = 0
+  if platform() == "windows"
+    names = block_of(v, 24, [0, letters_at(v, "VK_KHR_swapchain"), 8, letters_at(v, "VK_KHR_image_format_list"), 16, letters_at(v, "VK_KHR_swapchain_mutable_format")])
+  else
+    names = block_of(v, 8, [0, letters_at(v, "VK_KHR_image_format_list")])
   let out = space(v, 8)
   # The other two only make some pictures quicker, and old drivers don't know them. -7 says so.
   let known = pick_int(v.scenes, 3, 1)
+  # The one that a window can't do without.
+  let least = 1
+  if platform() != "windows"
+    known = pick_int(v.scenes, 1, 0)
+    least = 0
   let result = -7
-  while result == -7 and known > 0
+  while result == -7 and known >= least
     result = vk(v, create_device, [v.card, block_of(v, 72, [0, 3, 20, 1, 24, queue, 48, known, 56, names]), 0, out])
     if result == -7
       known -= 1
-  v.lists_forms = known > 1
+  v.lists_forms = known > least
   v.window_light = 0
   if result != 0
     v.why = f"the graphics card didn't start and gave {result}"
@@ -475,6 +508,12 @@ fn is_device_made(v: Vulkan) -> bool
   vk(v, about_memory, [v.card, about])
   for i in 0..number_at(v, about)
     push(v.memory_kinds, number_at(v, about + 4 + i * 8))
+  if platform() != "windows"
+    # Every card can draw into these.
+    v.form = window_colors
+    if v.lists_forms
+      v.window_light = window_light_colors
+    return true
   # Blue, green, red and alpha with a byte each, as they are. Every card on Windows has it, or else the other order.
   let count = block_of(v, 4, [0, 64])
   let forms = space(v, 512)
@@ -508,13 +547,19 @@ fn are_parts_made(v: Vulkan) -> bool
 
 # The passes, and the pipeline that goes with them.
 fn are_passes_made(v: Vulkan) -> bool
-  v.pass = made_pass(v, false, 1000001002)
+  v.pass = made_pass(v, false, after_window())
   v.read_pass = made_pass(v, false, for_copies)
   v.canvas_pass = made_pass(v, true, for_shaders)
   if v.scenes
     v.fresh_pass = made_pass(v, false, for_shaders)
-    v.rest_pass = made_scene_pass(v, true, 1000001002)
+    v.rest_pass = made_scene_pass(v, true, after_window())
   return v.pass != 0 and v.read_pass != 0 and v.canvas_pass != 0 and is_pipeline_made(v)
+
+# What the picture of the window is for once it is drawn. Windows shows it, and on Linux it is copied.
+fn after_window() -> int
+  if platform() != "windows"
+    return for_copies
+  return 1000001002
 
 fn is_slot_added(v: Vulkan) -> bool
   let slot = Slot(rooms=[Memory(), Memory()])
@@ -994,6 +1039,8 @@ fn drop_texture(v: Vulkan, which: int)
 
 # Pictures for a window of this size. False while it has none, as when it is hidden in the taskbar.
 fn has_images(v: Vulkan) -> bool
+  if platform() != "windows"
+    return has_own_image(v)
   if not v.stale and v.swapchain != 0
     return true
   let about = space(v, 52)
@@ -1041,6 +1088,11 @@ fn has_images(v: Vulkan) -> bool
   vk(v, swapchain_images, [v.device, v.swapchain, there, images])
   for i in 0..number_at(v, there)
     push(v.images, place_at(v, images + i * 8))
+  see_images(v, w, h)
+  return true
+
+# The views of the pictures of the window, and what goes with them.
+fn see_images(v: Vulkan, w: int, h: int)
   if v.scenes
     v.fine = made_fine(v, w, h)
     v.depth = made_depth(v, w, h)
@@ -1053,7 +1105,6 @@ fn has_images(v: Vulkan) -> bool
   v.w = w
   v.h = h
   v.stale = false
-  return true
 
 fn renew_swapchain(v: Vulkan, about: [int], pace: int)
   let before = v.swapchain
@@ -1088,6 +1139,8 @@ fn drop_images(v: Vulkan)
     vk(v, destroy_view, [v.device, each, 0])
   for each in v.done
     vk(v, destroy_semaphore, [v.device, each, 0])
+  if platform() != "windows"
+    drop_own_image(v)
   drop_plane(v, v.fine)
   drop_plane(v, v.depth)
   v.frames = []
@@ -1107,6 +1160,9 @@ fn next_picture(v: Vulkan) -> int
   for i in 0..2
     if not has_images(v)
       return -1
+    if platform() != "windows"
+      # There is only one, and `present_own` waited until it was copied.
+      return 0
     let which = space(v, 4)
     let longest = 100000000
     if v.hidden
@@ -1176,7 +1232,7 @@ fn sets_for(v: Vulkan, at: int) -> [int]
     slot.old_sets = slot.old_sets or length(slot.list_sets) > 0
     slot.list_sets = {}
     slot.value_set = new_set(v, slot, v.value_layout)
-    let numbers = block_of(v, 24, [0, buffer, 8, 0, 16, 32])
+    let numbers = block_of(v, 24, [0, buffer, 8, 0, 16, 48])
     if slot.value_set == 0
       slot.set_room = 0
       return []

@@ -109,7 +109,7 @@ fn made_scene_pass(v: Vulkan, keeps: bool, then: int) -> int
   else
     target[2] = pick_int(keeps, 0, 1)
     target[4] = pick_int(keeps, for_shaders, for_anything)
-    if keeps and then == 1000001002
+    if keeps and then == after_window()
       # A pass of plates.na drew into this picture of the window just before.
       target[4] = for_drawing
     all = [target, depth]
@@ -378,7 +378,7 @@ fn put_values(v: Vulkan, values: bytes) -> int
   commands_of(v)
   let slot = v.slots[v.slot]
   let room = slot.rooms[0]
-  let at = take_room(v, room, scene_room, 48, [7, 6])
+  let at = take_room(v, room, scene_room, lists_and_order, [7, 6])
   if at < 0
     v.lost = true
     return -1
@@ -422,6 +422,7 @@ fn put_values_in(often: Often, values: [int])
 
 fn call_again(v: Vulkan, often: Often)
   if platform() != "windows"
+    call_often(v, v.functions[often.which], often.all, often.count)
     return
   vk_call(0, v.functions[often.which], 4, 20, often.count, often.base, often.base + 32, v.result)
 

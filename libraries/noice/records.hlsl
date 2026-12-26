@@ -7,6 +7,8 @@ cbuffer Frame : register(VALUES)
   // and 2 when it has none. The last one is where the table of letters
   // begins, for records that have the rest in them, or 0.
   uint4 from;
+  // Half of the size that is drawn into, in its own dots, and 1 when each dot is drawn from several samples.
+  float4 dots;
 };
 
 // Four numbers at each place. A record has what it is and where its numbers begin, its color, and two more for a line.
@@ -23,9 +25,11 @@ struct Dot
   float4 position : SV_Position;
   float2 at : TEXCOORD0;
   float4 color : TEXCOORD1;
-  // 1 for what has no picture, 2 for a round box, 3 for all of `whole0`, and the second one is how the picture is read.
+  // 1 for what has no picture, 2 for a round box, 3 for all of `whole0`, 4 for a frame. The second one is how the picture is read, or of a frame, 1 when
+  // its edges may cover a part of a dot.
   nointerpolation float2 how : TEXCOORD2;
   // Of a round box: its size, that of a corner, and how far a corner reaches on the picture. Then where the corner begins there.
+  // Of a frame: the edges of what is inside, in dots, and the color of that in `at` and here.
   nointerpolation float4 round : TEXCOORD3;
   nointerpolation float2 edge : TEXCOORD4;
 };
@@ -48,7 +52,13 @@ float2 way_out(uint place)
   return float2(along.y, -along.x) / max(length(along), 0.000001);
 }
 
-// A record of `ui.packed`, as packs.na writes it.
+// A place in dots, as cards round it for the edges of a triangle.
+float2 in_dots(float2 spot)
+{
+  return floor((spot * area.xy + area.zw + 1) * dots.xy * 256 + 0.5) / 256;
+}
+
+// A record of `ui.packed`, as packs.na writes it. Each four corners are two triangles, and up to four of those are for letters.
 Dot ready(uint i, uint n)
 {
   uint4 what = lists.Load4((from.y + (from.x + n) * 2) * 16);
@@ -57,7 +67,7 @@ Dot ready(uint i, uint n)
   if (kind >= 12)
   {
     // A triangle with one color, and 12 bits of alpha for each corner.
-    if (i >= 3)
+    if (i >= 4)
       return (Dot)0;
     float2 at = asfloat(i == 0 ? what.zw : i == 1 ? rest.xy : rest.zw);
     uint much = i == 0 ? what.x & 4095 : i == 1 ? what.x >> 12 & 4095 : (what.x >> 24 & 15) + (what.y >> 24) * 16;
@@ -70,20 +80,19 @@ Dot ready(uint i, uint n)
   if (kind >= 8)
   {
     // One of up to four letters. In the table are where it begins from its place in the record, its size, and both ends on the picture.
-    uint which = what.w >> i / 6 * 8 & 255;
+    uint which = what.w >> i / 4 * 8 & 255;
     uint letter = (from.w + ((what.x & 0x7fffffff) + which) * 2) * 16;
-    float2 start = float2(asfloat(rest)[i / 6], asfloat(what.z)) + asfloat(lists.Load2(letter + 4));
+    float2 start = float2(asfloat(rest)[i / 4], asfloat(what.z)) + asfloat(lists.Load2(letter + 4));
     what.zw = asuint(start);
     rest.xy = asuint(start + (which ? asfloat(lists.Load2(letter + 12)) : 0));
     rest.zw = lists.Load2(letter + 20);
     what.x = 0;
     kind = 1;
   }
-  else if (i >= 6)
+  else if (i >= 4)
     // The others have only two triangles.
     return (Dot)0;
-  i %= 6;
-  uint corner = i < 3 ? i : i == 3 ? 2 : i == 4 ? 1 : 3;
+  uint corner = i & 3;
   float2 way = float2(corner & 1, corner >> 1);
   float2 a = asfloat(what.zw);
   float2 b = asfloat(rest.xy);
@@ -95,7 +104,18 @@ Dot ready(uint i, uint n)
   d.color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, 1 - (what.y >> 24) / 255.0);
   d.at = way;
   if (kind == 0)
+  {
     spot = float2(corner & 1 ? a.x + b.x : a.x, corner >> 1 ? a.y + b.y : a.y);
+    if (what.x & 1)
+    {
+      // A frame, 2 wide and with open corners.
+      d.how.x = 4;
+      d.round = float4(in_dots(a + 2), in_dots(a + b - 2));
+      d.at = (rest.z >> uint2(16, 8) & 255) / 255.0;
+      d.edge = float2((rest.z & 255) / 255.0, 1 - (rest.z >> 24) / 255.0);
+      d.how.y = dots.z;
+    }
+  }
   else if (kind == 1 && what.x & 1)
     d.how = float2(3, from.z);
   else if (kind == 1)
@@ -141,7 +161,7 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
   uint kind = what.x >> 28;
   uint place = what.x & 0xfffffff;
   // The corners of its two triangles: left top, right top, left bottom, right bottom.
-  uint corner = i < 3 ? i : i == 3 ? 2 : i == 4 ? 1 : 3;
+  uint corner = i;
   float2 way = float2(corner & 1, corner >> 1);
   // The first byte says how much of the color is missing.
   float4 color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, 1 - (what.y >> 24) / 255.0);
@@ -169,7 +189,7 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
   }
   else if (kind == 2 || kind == 4)
   {
-    // A triangle, with a color at each corner. The second half of the six is nothing.
+    // A triangle, with a color at each corner. The second one is nothing.
     uint k = place + min(i, 2) * 2;
     float4 a = four(k);
     float4 b = four(k + 1);
@@ -201,6 +221,19 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
 
 float4 ps(Dot d) : SV_Target
 {
+  // Most of a window is boxes without a picture.
+  if (d.how.x == 1)
+    return d.color;
+  if (d.how.x == 4)
+  {
+    // How much of this dot is between the upper and lower edge of what is inside, and between the left and right one.
+    float4 far = float4(d.position.xy - d.round.xy, d.round.zw - d.position.xy);
+    float2 between = d.how.y ? min(saturate(far.xy + 0.5), saturate(far.zw + 0.5)) : (far.xy >= 0 && far.zw > 0);
+    float inside = between.x * between.y;
+    float edge = (max(between.x, between.y) - inside) * d.color.a;
+    inside *= d.edge.y;
+    return float4((d.color.rgb * edge + float3(d.at, d.edge.x) * inside) / max(edge + inside, 0.0001), edge + inside);
+  }
   float2 at = d.at;
   if (d.how.x == 2)
     // The four corners are the same, and between them it stays as at their end.
@@ -210,7 +243,9 @@ float4 ps(Dot d) : SV_Target
     color = whole0.SampleLevel(whole_smooth, at, 0);
   else
     color = picture0.SampleLevel(smooth, at, 0);
-  color.a = d.how.y > 1.5 ? 1 : color.a;
-  color.rgb /= d.how.y == 1 ? max(color.a, 0.001) : 1;
-  return d.how.x == 1 ? d.color : d.color * color;
+  if (d.how.y > 1.5)
+    color.a = 1;
+  else if (d.how.y == 1)
+    color.rgb /= max(color.a, 0.001);
+  return d.color * color;
 }
