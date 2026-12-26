@@ -2,15 +2,15 @@
 
 This page is enough for a small game. Everything else is in parts, so [read only what you need](#where-the-rest-is).
 
-A game is a folder with two text files. `main.scene` says what is there, and `main.na` holds the rules, in the small language [Noira](https://github.com/Noiraverse/Noira). There is nothing to compile.
+A game is a folder with two text files. `main.scene` says what is there, and `main.na` holds the rules, in the small language [Noira](https://github.com/Noiraverse/Noira). `noir` does the rest.
 
 ```sh
-noir new mygame --noira      # a folder with both files
+noir new mygame              # a folder with both files
 noir check mygame            # lists every mistake, with its place
-noir run --scene mygame      # plays it; saving a file changes the running game
+noir run --scene mygame      # plays it; saving a file starts it again with the change
 ```
 
-The first run downloads Noira's compiler, about 2 MB.
+`noir` has Noira's compiler inside, so there is nothing else to install.
 
 ## A whole game
 
@@ -97,7 +97,7 @@ on tick
 
 - `on start` runs once, `on tick` every frame before motion and physics, 60 times a second, and `on late` after physics.
 - Rules can read and change any engine component. Fields have the names they have in a scene file, such as `crate.Body.kind = "fixed"`. `x y`, `vx vy` and `w h` belong to `Position`, `Velocity` and `Sprite`. For those fields of other components, write the component too, as in `crate.Transform.x`.
-- `component Enemy hp=3` declares a component of the game's own. The scene can then use it, and saves, replays and `query` include it.
+- `component Enemy hp=3` declares a component of the game's own. The scene can then use it, and saves and replays include it.
 - There are no global variables. Everything that a game remembers is in components, where saves and replays find it. Put `component Game wave=1` on a thing such as `[game]`.
 
 ## Lines and names

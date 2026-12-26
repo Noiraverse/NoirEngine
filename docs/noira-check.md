@@ -32,7 +32,6 @@ mygame/tests/win.replay: failed. The goal `plate.finished` wasn't reached: it is
 - Each goal is a line in the recording, such as `goal plate.finished`, so you can also add or change it there.
 - Only the goals count when a recording has some. A small change to the game often makes it play a bit differently from then on, and `noir test` just mentions that. Without a goal, everything has to be the same as when it was recorded.
 - `noir run --headless --scene mygame --replay mygame/tests/win.replay` checks both, and adds the options for screenshots and `--dump` when you want to see why.
-- `noir run --headless --scene mygame --debug --frames 60 --screenshot 60:shot.png` saves a picture with an outline around everything that can be touched, and its name. In a window, F3 shows the same and how long each part of a step takes. [The guide](guide.md#the-debug-view) says what the colors mean.
 - You can write a recording by hand, too. `input 30 jump` presses `jump` in frame 30, and `input 40 jump:up` lets go.
 - `click 5 play` presses the button of a menu that has the id `play`, wherever it is.
 - `wait count(all Enemy) == 0` waits until something is true, and is written like a goal. The frames of the lines after it count from that moment. So the recording still fits when the game gets a bit slower or faster. `frames` is the most that the game may take:
@@ -54,17 +53,13 @@ The exit code of `noir test` is 0 when all pass, 1 when one fails and 2 when the
 
 ## While you edit
 
-Save any of the files and the running game picks it up. What play has changed stays, such as a score or a position. What is still at its starting value follows the file, so a new `speed=60` works at once.
-
-If a file has a mistake, the game goes on with the version it had, and the log says where the mistake is and often how to fix it:
+Save any of the files, and `noir run` builds the game again and starts it from the beginning. If a file has a mistake, the game that is open stays, and the log says where the mistake is and often how to fix it:
 
 ```text
 main.na:15:21: `bird` has no field `impulze`. Did you mean `impulse`?
 ```
 
-Some mistakes only show during play, such as an index past the end of a list. The rules undo what they did in that event, and the game stops with the message on screen until you save a fix. Without a window, `noir run` ends with exit code 2.
-
-A run whose files changed can't be recorded, because no replay could play it again from the start.
+Some mistakes only show during play, such as an index past the end of a list. The game then ends with exit code 2 and says what was wrong.
 
 ## More than one file
 
@@ -78,30 +73,19 @@ A library made for programs also works in a game if it only has functions that s
 
 ## Exporting
 
-`noir export` makes a game that others can play, for desktop, web and Android:
+`noir export` makes a game that others can play on Windows:
 
 ```sh
 noir export examples/flappy --out flappy-dist
 ```
 
-For desktop, this takes less than a second and needs no Rust: the game is a copy of `noir` with your scene, your files and the finished rules in `main.rules` next to it. It only plays that game, and has none of the other commands. Keep them together. With a `noir` from a release, a web export needs no Rust either. It downloads the player for web pages once, about 15 MB, and puts the rules in `main.rules` and the game's other files in `main.files` beside the page. Android exports and games with Rust code need Rust and NoirEngine's source, and so does a web export with a `noir` that you built yourself.
+The folder has the game as one program, and its pictures, models, sounds and maps next to it. Keep them together. Scenes and rules are in the program. It plays exactly as with `noir run`, frame for frame, because both are built the same way. Exports for the web and Android ended with v0.0.355.
 
-Exported rules play exactly like in `noir run`, frame for frame. Both use the same machine code.
+[A benchmark](../bench/languages/README.md) compares rules in Noira with C, C++, Zig and more, without an engine.
 
-[A benchmark](../bench/noira/README.md) plays the same games in Noira and in Rust. Exported Noira rules are 1.7 to 3 times faster than ordinary Rust there, and slower than Rust tuned by hand. [Another one](../bench/languages/README.md) compares Noira with C, C++, Zig and more, without an engine.
+## Noira's version
 
-Two things differ from `noir run`:
-
-- After a mistake that only shows during play, what the rules changed earlier in that event stays changed.
-- A game can also have Rust code in `src/main.rs`. Its scene and rules can't use components which that code adds. Declare them in `main.na` instead, and the Rust code can still read them.
-
-## Noira's compiler
-
-The first time you run a game in Noira, `noir` downloads Noira's compiler, about 2 MB. After that you don't need the internet. It keeps the compiler where [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, keeps its own: in `%LOCALAPPDATA%\noi` on Windows. If you use both, each version is downloaded once. On other systems, which are paused, there is nothing to download: set the environment variable `NOIRA_COMPILER` to the path of a Noira that you built.
-
-If the game's folder has a `noi.txt`, its line `noira VERSION` has to name the Noira that your NoirEngine uses. If it names another one, `noir` says which two they are and stops.
-
-Noira is young and its syntax will change, so a game may need edits after an update. [`noir fix`](#games-from-before-00224) makes the ones that 0.0.224 needs.
+`noir` has one version of Noira inside. If the game's folder has a `noi.txt` from [Noi](https://github.com/Noiraverse/Noi), Noira's package manager, its line `noira VERSION` doesn't change which one is used.
 
 ## Games from before 0.0.224
 
@@ -128,4 +112,4 @@ It can't know what you want below zero, so it lists the lines with a `%` or `//`
 
 ## The sample games
 
-All eleven sample games are in `examples/`, from `examples/pong` to the 3D shooter `examples/arena`. The Rust version of each is in `games/`. Ten of them match the recording of the Rust version, hash for hash. Ring (`arena`) has its own recording, because `hypot` in Noira can differ from the engine's in the last digit.
+All eleven sample games are in `examples/`, from `examples/pong` to the 3D shooter `examples/arena`. Each has a recording of a whole game or a part of one, which `noir test` plays.

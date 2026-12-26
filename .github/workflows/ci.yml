@@ -21,7 +21,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Noira builds itself from its source, starting from an old release. What comes out has to be what noira.txt names.
+  noira:
+    name: Noira's compiler
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+
+      - name: Look for it
+        id: kept
+        uses: actions/cache@v5
+        with:
+          path: compiler
+          key: noira-${{ hashFiles('noira.txt') }}
+
+      - name: Build it
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          git init -q --object-format=sha256 noira
+          cd noira
+          git config core.autocrlf false
+          git fetch -q --depth 1 https://github.com/Noiraverse/Noira "$(sed -n 's/^  commit //p' ../noira.txt | tr -d '\r')"
+          git checkout -q FETCH_HEAD
+          cmd //c bootstrap.bat
+          mkdir ../compiler
+          cp build/bootstrap/stage2.exe ../compiler/noira.exe
+          build/bootstrap/stage2.exe build compiler/main.na --out ../compiler/noira --for linux
+
+      - name: Compare it
+        run: |
+          echo "$(sed -n 's/^  windows //p' noira.txt | tr -d '\r')  compiler/noira.exe" | sha256sum -c -
+          echo "$(sed -n 's/^  linux //p' noira.txt | tr -d '\r')  compiler/noira" | sha256sum -c -
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noira
+          path: compiler
+          if-no-files-found: error
+
   test:
+    needs: noira
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -41,23 +90,17 @@ jobs:
           git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
           git checkout -q FETCH_HEAD
 
-      # The version and the SHA-256 of both files are in noira.txt.
-      - name: Get Noira's compiler
-        run: |
-          version=$(sed -n 's/^noira //p' noira.txt)
-          release=https://github.com/Noiraverse/Noira/releases/download/compiler-v$version
-          mkdir -p build
-          curl -fsSL -o build/noira.exe "$release/noira.exe"
-          curl -fsSL -o build/noira "$release/noira"
-          echo "$(sed -n 's/^  windows //p' noira.txt)  build/noira.exe" | sha256sum -c -
-          echo "$(sed -n 's/^  linux //p' noira.txt)  build/noira" | sha256sum -c -
-          chmod +x build/noira
+      - uses: actions/download-artifact@v8
+        with:
+          name: noira
+          path: build
 
       - name: Tests
         env:
           # Windows runners can show the window of the project manager.
           NOIR_WINDOW: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
+          chmod +x build/noira
           export NOIRA="$PWD/build/noira"
           if [ "$RUNNER_OS" = Windows ]; then NOIRA="$(cygpath -m "$PWD")/build/noira.exe"; fi
           "$NOIRA" run tests/run.na

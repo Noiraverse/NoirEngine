@@ -21,7 +21,7 @@ Camera2d target=hero follow=0.2 zoom=2 left=0 top=0 right=640 bottom=180
 | `shake` | jolts the view by up to this many units, then fades | 0 |
 | `fade` | how fast `shake` drops, in units a second | 8 |
 
-A game shakes the screen with `world.get_mut::<Camera2d>(cam).unwrap().shake = 4.0`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite. For a HUD, anchor it to the screen instead (below).
+Rules shake the screen with `camera.shake = 4`. The shake comes from a hash of the camera's frame count, not the world's random numbers, so it replays exactly and adding one leaves the game's other randomness alone. `ox`, `oy` and `tick` hold the shake's state. Text moves with the camera like any sprite. For a HUD, anchor it to the screen instead (below).
 
 ## HUD and screen shape
 
@@ -68,7 +68,7 @@ List items="EASY|NORMAL|HARD" w=80 h=12 selected=0
 
 A [`Field`](noira-screen.md#typing) is a box to type in. It has `text`, `hint`, `most` 16, `w` 100, `h` 14, `size` 1 and `entered`. For texts of several lines there is [`Paragraph`](noira-screen.md#longer-texts), with `width`, `align`, `speed`, `shown` and `done`.
 
-One widget has the focus, at first the earliest in the file, and it draws with a white outline. Up and Down (or the pad's d-pad) move the focus, stepping through a list's rows on the way. Left and Right move a slider by `step`. Enter, Space or PadA press a button. The mouse focuses whatever it is over: a click presses a button or picks a list row, and holding the button down on a slider drags it. These are the actions `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_ok` and `ui_click`. Every scene gets those keys unless it binds the actions itself, so a menu that game code adds works too, and players can rebind them like any action. Rebinding a game action to one of their keys leaves the menu its keys.
+One widget has the focus, at first the earliest in the file, and it draws with a white outline. Up and Down (or the pad's d-pad) move the focus, stepping through a list's rows on the way. Left and Right move a slider by `step`. Enter, Space or PadA press a button. The mouse focuses whatever it is over: a click presses a button or picks a list row, and holding the button down on a slider drags it. These are the actions `ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_ok` and `ui_click`. Every scene gets those keys unless it binds the actions itself, and players can rebind them like any action. Rebinding a game action to one of their keys leaves the menu its keys.
 
 A game reads the results from the components. `Button.pressed` is true for the one frame the button was pressed, and `clicks` counts every press. A slider has `value` and a list has `selected`. Every widget also has `focus`, `off` and `hidden`. `focus` is true on the one with the focus, and setting it to true moves the focus there, in the scene or while the game runs. A widget with `off=true` is drawn darker and does nothing, and one with `hidden=true` isn't there at all. A menu with several pages gives each part a `Page on="title pause"`, and one thing a `Pages now=title` that says which page is open ([an example](noira-screen.md#menus)). In a level whose camera moves, give each widget an `Anchor` in place of a `Position`. The menu then stays on the screen, over everything, and the mouse finds it there: `Anchor x=0.5 y=0.5 dy=-20` is 20 units above the middle.
 
@@ -148,7 +148,7 @@ Emitter rate=60 life=0.8 speed=50 angle=-90 spread=60 gravity=120 start=#ffd060 
 | `on` | set to `false` to stop making new ones | true |
 | `seed` | changes the random spread | 1 |
 
-Particles draw over sprites and under text. They live inside the emitter rather than as entities, so 100,000 cost about 10 ms a frame to update and draw. A game turns an emitter off with `world.get_mut::<Emitter>(e).unwrap().on = false`, and live particles finish their lives.
+Particles draw over sprites and under text. They live inside the emitter rather than as entities. `sparks.on = false` in rules turns an emitter off, and live particles finish their lives.
 
 ## Tilemaps
 
@@ -160,7 +160,7 @@ Position x=0 y=0
 Tilemap file=levels/one.txt tile=8 legend="=#5b6ea8 ^#e05a5a" solid="="
 ```
 
-- `file`: the map, relative to the scene file. Each line is a row and each character a tile. Put maps in `levels/`, because `noir export` copies that folder.
+- `file`: the map, relative to the scene file. Each line is a row and each character a tile. `noir export` takes it along.
 - `tile`: tile size in world units (default 8).
 - `legend`: a character followed by its color, one entry per character. A character missing from the legend, such as `.` or a space, is empty.
 - `solid`: the characters that block movement.
@@ -196,11 +196,11 @@ Sprite w=6 h=6 color=#e0a050
 
 Of two things that touch, the higher `restitution` and the lower `friction` count. Tiles have 0 and 0.5, so an object with `friction=0` slides along walls and floors. A contact names the map, not the tile.
 
-Without physics, `noir_core::tilemap::solid(world, x, y, w, h)` says whether the box centred at (x, y) touches a solid tile, and `tilemap::hits(world, x, y, w, h, "^")` checks for any of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
+Without physics, rules ask `touches_tile(hero, map, "^")` whether a box touches one of the given characters, for example spikes. A box resting exactly on a tile does not count as touching it.
 
 ## What touches what
 
-`Touches` on a thing with a `Body` and a `Collider` says what it touches, in 2D and 3D. A tilemap with a `Body` can have one too. The engine fills in every field after physics, so rules in Noira and in Rust only read them:
+`Touches` on a thing with a `Body` and a `Collider` says what it touches, in 2D and 3D. A tilemap with a `Body` can have one too. The engine fills in every field after physics, so rules only read them:
 
 ```
 [coin]
@@ -226,7 +226,7 @@ Put `Touches` on the many, such as each coin or enemy, rather than on the player
 
 ## Finding a way
 
-`Seek` walks an entity to another one, around solid tiles, by setting its `Velocity`. It needs no code:
+`Seek` walks an entity to another one, around solid tiles, by setting its `Velocity`. It needs no rules:
 
 ```
 [ghost]
@@ -246,7 +246,7 @@ The entity's `Collider` size, or its `Sprite` size without one, decides which ga
 
 When a touch sends the player back to the start, make sure that the seeker isn't waiting there. With `stop=0` it follows, and the player can be sent back forever. Destroy the seeker, move it away too, or ignore touches for a second.
 
-From code, `noir_core::nav::path(world, from, to, size)` returns the points to walk through, or `None` when there is no way, and `nav::clear(world, from, to, size)` says whether a straight line is free. With a size of `[0.0, 0.0]` that is a line of sight. Both look only at the solid tiles of tilemaps. Bodies and sprites don't block a path. In 3D, `Seek` [leads a `Walker`](api-3d.md#finding-a-way-in-3d).
+Only the solid tiles of tilemaps block a way. Bodies and sprites don't. In 3D, `Seek` [leads a `Walker`](api-3d.md#finding-a-way-in-3d).
 
 ## Attaching entities
 
@@ -269,4 +269,4 @@ Sprite w=4 h=10
 | `yaw`, `pitch`, `roll` | the same in 3D, where the parent has a `Transform` | 0 |
 | `turn` | `false` follows without turning, for a health bar or a name | `true` |
 
-The child keeps a normal `Position` (or `Transform`) in world units, set after everything has moved. A place that the scene gives it there does nothing, and `noir check` says so. Only `scale` counts. Move it by changing its `Parent` offset, because a change to its `Position` is overwritten. A child can be a parent too. Despawning a parent despawns its children, and removing the `Parent` component lets a child go. A child with a `Body` should be `kinematic`.
+The child keeps a normal `Position` (or `Transform`) in world units, set after everything has moved. A place that the scene gives it there does nothing, and `noir check` says so. Only `scale` counts. Move it by changing its `Parent` offset, because a change to its `Position` is overwritten. A child can be a parent too. Despawning a parent despawns its children,. A child with a `Body` should be `kinematic`.

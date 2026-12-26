@@ -1,5 +1,7 @@
 # NoirEngine vs other engines
 
+**These numbers are from the engine in Rust, which ended with v0.0.355.** The one in Noira hasn't been measured next to other engines yet. [bench/engine](../bench/engine/README.md) compares it with the last one in Rust.
+
 Six engines ran the same small tests on one Windows PC: NoirEngine, Godot, Bevy, Fyrox, Unity and Unreal. It was on 21 and 22 December 2026, with NoirEngine 0.0.99, and 0.0.107 for the sprites. NoirEngine hasn't been measured there again since. The raw numbers, engine versions and machine specs are in [bench/results.json](bench/results.json). `python tools/bench_charts.py` redraws every chart from that file.
 
 ## Summary

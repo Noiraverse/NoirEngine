@@ -40,7 +40,7 @@ Skeleton clip=walk speed=1 looping=true
 
 To play them by name from rules, and to know when one is over, use [`Clips`](noira-time.md#animations-by-name) instead of a `Skeleton`.
 
-A system can switch clips by changing `clip` and setting `time` back to 0. It plays the translation, rotation and scale of joints and parts, and how much of each morph target there is, with steps, straight lines or curves between the keys. A mesh can have up to 1,024 morph targets. One that no animation of the file blends keeps the shape it starts with.
+Rules can switch clips by changing `clip` and setting `time` back to 0. It plays the translation, rotation and scale of joints and parts, and how much of each morph target there is, with steps, straight lines or curves between the keys. A mesh can have up to 1,024 morph targets. One that no animation of the file blends keeps the shape it starts with.
 
 ## Materials
 
@@ -53,7 +53,7 @@ A `color` with alpha below 255 (`#0000ff60`) makes the whole mesh see-through. S
 `Sky` draws a sky behind the meshes and lights them with it: the shaded share of each surface (the sun's `ambient`) takes the color of the sky it faces, so tops pick up the sky and undersides the ground. Without a `Sky` that light is white and the background is the scene's `clear` color.
 
 - `Sky top=#3a6fb0 horizon=#b8cce0 ground=#4a4038` is a gradient (these are the defaults).
-- `Sky file=images/sky.png` uses an equirectangular PNG (twice as wide as tall, straight up at the top row) for both the background and the light. The path is relative to the scene.
+- `Sky file=images/sky.png`, a picture of the whole sky, doesn't work yet. `noir check` says so.
 
 ## Post effects
 
@@ -77,13 +77,13 @@ A point light with `shadows=true` looks six ways and a spot one way, and each wa
 
 A window of any shape shows everything the scene's `view` shape would: a wider one shows more at the sides, a taller one more above and below.
 
-The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Solid meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, take about 9 ms a frame with shadows on the exam machine. Meshes outside the camera's view are skipped before they reach the GPU, except models with a skeleton.
+The first `Camera3d` and the first `Sun` count; without a `Sun` the default light is used. A `Mesh` without a `Transform` sits at the origin. Solid meshes are drawn with one draw call per shape, so 100,000 cubes, each its own entity, still draw fast. Meshes outside the camera's view are skipped before they reach the GPU, except models with a skeleton.
 
 `Lod distance=20 shape=cube` (or `file=models/rock_low.glb`) next to a `Mesh` draws that cheaper mesh instead once the camera is more than `distance` away.
 
 ## Physics
 
-Give a 3D entity `Body` and `Collider3d` and it falls, stacks and collides, on Rapier 3D with the same cross-platform determinism as 2D. Units are meters and gravity is 9.81 m/s² down.
+Give a 3D entity `Body` and `Collider3d` and it falls, stacks and collides, with the same numbers on every computer. Units are meters and gravity is 9.81 m/s² down.
 
 ```
 [floor]
@@ -97,35 +97,13 @@ Body
 Collider3d
 ```
 
-`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), `shape=ball` with `r` (default 0.5), or `shape=capsule` with `r` (0.3) and the whole height `h` (1.8), plus `restitution`, `friction`, `density` and `sensor`. As in 2D, the higher `restitution` and the lower `friction` of two that touch count. Moving bodies write their position and rotation back to `Transform` every frame, and a game that sets a body's `Transform` moves it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
+`Collider3d` takes `shape=box` with `w`, `h`, `d` (default 1 each), `shape=ball` with `r` (default 0.5), or `shape=capsule` with `r` (0.3) and the whole height `h` (1.8), plus `restitution`, `friction`, `density` and `sensor`. As in 2D, the higher `restitution` and the lower `friction` of two that touch count. Moving bodies write their position and rotation back to `Transform` every frame, and rules that set a body's `Transform` move it there. The collider sets the physical size and the mesh's `scale` the drawn size, so keep them matching: a 40 m floor box needs a separate `plane` mesh with `scale=40`, since `scale` is uniform.
 
-A `Velocity3d x=0 y=0 z=-5` starts a body moving, in meters a second. Setting it from code changes a dynamic body's speed, and every frame it holds the body's real one. A kinematic body moves by it. Bodies work without one.
-
-From code, in `noir_physics::space3d`:
-
-- `push(world, e, [x, y, z])` kicks a dynamic body with an impulse in kilogram meters per second, so a heavy body gains less speed. Call it each frame with a small impulse for a steady force. It returns `false` if `e` isn't a dynamic 3D body.
-- `velocity(world, e)` is the speed of any 3D body, with or without a `Velocity3d`.
-- `raycast(world, from, dir, max, skip)` returns the nearest collider as a `Hit3d` (`entity`, `point`, `normal`, `distance`). `skip` is an entity to look past, usually the one that shoots. Sensors don't count.
-- `ballcast(world, from, r, dir, max, skip)` does the same with a ball of radius `r`.
-
-3D touches are in the same `noir_physics::Contacts` resource as the 2D ones, and a `Collider3d` with `sensor=true` reports them without pushing anything:
-
-```rust
-use noir_core::prelude::*;
-use noir_physics::{Contacts, space3d};
-
-fn jump_pad(world: &mut World) {
-    let Some(pad) = find(world, "pad") else { return };
-    let on = world.resource::<Contacts>().map_or(Vec::new(), |c| c.started_with(pad));
-    for e in on {
-        space3d::push(world, e, [0.0, 6.0, 0.0]);
-    }
-}
-```
+A `Velocity3d x=0 y=0 z=-5` starts a body moving, in meters a second. Setting it in rules changes a dynamic body's speed, and every frame it holds the body's real one. A kinematic body moves by it. Bodies work without one.
 
 To fix one 3D entity to another, such as a gun to a hand, use [`Parent`](api-2d.md#attaching-entities). To let the two move against each other, use a joint.
 
-From rules in Noira, and without code of your own, [`Touches`](noira-touch.md#what-touches-what-in-3d) says what a 3D thing touches.
+[`Touches`](noira-touch.md#what-touches-what-in-3d) says what a 3D thing touches.
 
 ### Joints
 
@@ -183,31 +161,24 @@ Walker speed=4 jump=6
 | `turn` | 720 | Degrees a second it turns to face where it goes, 0 for never. Models should look along +Z, as glTF asks |
 | `eyes` | 0 | Above 0, holds the `FirstPerson` camera this far above its center |
 | `forward`, `back`, `left`, `right`, `leap` | `up`, `down`, `left`, `right`, `jump` | Input actions. Empty turns one off |
-| `go_x`, `go_z` | 0 | A direction in the world to walk, for code to set |
+| `go_x`, `go_z` | 0 | A direction in the world to walk, for rules to set |
 
 Forward is away from the camera, so an `Orbit` camera that follows the player works as it is. The left stick walks it too. A jump still works a few frames after leaving a ledge, and a press just before landing counts. For first person, set `eyes=0.7` on the walker, and give the camera `FirstPerson speed=0` so the keys don't move it twice.
 
-For characters that code walks, empty the actions and set `go_x` and `go_z` each frame. `grounded()` says whether it stands on something:
+For characters that rules walk, empty the actions and set `go_x` and `go_z` in each frame:
 
-```rust
-use noir_core::prelude::*;
-use noir_core::space::Transform;
-use noir_physics::walker::Walker;
-
-fn guard(world: &mut World) {
-    let (Some(guard), Some(player)) = (find(world, "guard"), find(world, "player")) else { return };
-    let (Some(&a), Some(&b)) = (world.get::<Transform>(guard), world.get::<Transform>(player)) else { return };
-    if let Some(w) = world.get_mut::<Walker>(guard) {
-        (w.go_x, w.go_z) = (b.x - a.x, b.z - a.z);
-    }
-}
+```noira
+on tick
+  for guard in all Guard
+    guard.go_x = player.Transform.x - guard.Transform.x
+    guard.go_z = player.Transform.z - guard.Transform.z
 ```
 
 A walker is kinematic, so nothing pushes it. Jumping off a moving platform leaves the platform's speed behind.
 
 ### Finding a way in 3D
 
-`Seek` walks a `Walker` to another thing: around walls, up ramps and stairs, over bridges, and never over an edge that it can't get back from. It needs no code:
+`Seek` walks a `Walker` to another thing: around walls, up ramps and stairs, over bridges, and never over an edge that it can't get back from. It needs no rules:
 
 ```
 [guard]
@@ -235,8 +206,6 @@ on tick
 - It walks and doesn't jump. A gap has to be a bit wider than the walker, about 10% or more.
 - A search takes from 0.01 ms on open ground to about 10 ms in a large maze. With many seekers in a maze, raise `every`.
 
-From code, `noir_physics::nav3d::way(world, walker, [x, y, z])` returns the points to walk through, and whether they lead the whole way.
-
 ## Moving the camera
 
 Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions. Bind the actions with `bind` lines as usual.
@@ -246,14 +215,14 @@ Add `Orbit` or `FirstPerson` next to a `Camera3d` and it moves with held actions
 
 With a `Mouse` in the scene, both turn with the mouse as well. [More about it](noira-screen.md#looking-around-with-the-mouse).
 
-A game can also set `Camera3d` fields itself every frame.
+Rules can also set the fields of `Camera3d` in every frame.
 
 ## glTF models
 
 `Mesh file=models/ship.glb` draws a glTF 2.0 model: a `.glb`, or a `.gltf` with its buffers embedded or in files beside it. Every triangle mesh in the file's default scene is drawn, with the node transforms applied and each material's base color times any vertex colors. A PNG, JPEG, WebP or KTX2 base color texture is sampled per pixel, with mipmaps and the wrap and filter modes the file asks for, so a low-poly model keeps its texture detail and pixel art stays sharp. A mesh without normals gets flat faces.
 
-Materials can be `doubleSided`, cut out by alpha (`MASK`) or see-through (`BLEND`). Cut-out parts, such as leaves and fences, cast a shadow with the same holes. In a file with a skin, a mesh without one follows its node, so a sword under a hand joint moves with the hand. Saving the model file while the game runs swaps it in; after editing a texture or `.bin` beside it, save the model too.
+Materials can be `doubleSided`, cut out by alpha (`MASK`) or see-through (`BLEND`). Cut-out parts, such as leaves and fences, cast a shadow with the same holes. In a file with a skin, a mesh without one follows its node, so a sword under a hand joint moves with the hand.
 
-The loader reads `KHR_texture_transform`, `KHR_mesh_quantization`, `KHR_node_visibility` and `EXT_mesh_gpu_instancing`. Glass (`KHR_materials_transmission`) is see-through and tinted by its color. `KHR_materials_unlit` models show their colors without lighting, and `KHR_materials_emissive_strength` makes glowing parts brighter. Files packed by Draco or meshoptimizer load as they are, and so do KTX2 textures packed by Basis Universal. A file that requires an extension the engine doesn't know is an error naming it, and `noir check` lists models and pictures in them that can't be read. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` copies the `models/` folder.
+The loader reads `KHR_texture_transform`, `KHR_mesh_quantization`, `KHR_node_visibility` and `EXT_mesh_gpu_instancing`. Glass (`KHR_materials_transmission`) is see-through and tinted by its color. `KHR_materials_unlit` models show their colors without lighting, and `KHR_materials_emissive_strength` makes glowing parts brighter. Files packed by Draco or meshoptimizer load as they are, and so do KTX2 textures packed by Basis Universal. A file that requires an extension the engine doesn't know is an error naming it, and `noir check` lists models and pictures in them that can't be read. `color` tints the whole model, so leave it white to keep the file's colors. The path is relative to the scene file, a missing file is an error when the scene loads, and `noir export` takes the model along.
 
-Normal, metallic-roughness, occlusion and emissive textures are used too. A glowing part doesn't light what's around it, but it blooms with `Post`. They can lie on the mesh in two different ways (UV sets or texture transforms), and one that needs a third is left out. [The Khronos sample models](gltf-models.md) shows what else a file may have and how it looks here.
+Pictures for bumps, metal, shade and glow aren't drawn yet, only the numbers beside them. Neither is a sky from a picture. [The Khronos sample models](gltf-models.md) shows what else a file may have.

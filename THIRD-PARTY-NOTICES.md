@@ -4,7 +4,7 @@ NoirEngine is Apache-2.0. `noir` and the games it makes contain these, each unde
 
 | What | Version | License | Used for |
 |---|---|---|---|
-| [Noira](https://github.com/Noiraverse/Noira) | 0.3.8 | Apache-2.0 | Its compiler is in `noir`, and its runtime in every game |
+| [Noira](https://github.com/Noiraverse/Noira) | 0.3.10 | Apache-2.0 | Its compiler is in `noir`, and its runtime in every game |
 | [Noice](https://github.com/Noiraverse/Noice) | 0.1.5 | Apache-2.0 | Windows, drawing, sound, pictures and models |
 | [Ark Pixel Font](https://github.com/TakWolf/ark-pixel-font) | 2026.11.10 | OFL-1.1 | The letters of the project manager |
 

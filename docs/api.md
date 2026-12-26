@@ -1,26 +1,24 @@
 # NoirEngine API guide for agents
 
-For a game without Rust, start with [Games in Noira](noira.md).
+Start with [Games in Noira](noira.md). This page has the commands, the format of scenes and every field of the basic components.
 
 ## Running
 
 | Command | What it does |
 |---|---|
-| `noir new NAME` | Creates a game crate in folder `NAME`: `main.scene`, `src/main.rs` and `Cargo.toml`. It never overwrites anything. |
-| `noir export GAME [--web \| --android] [--out DIR]` | Release-builds the game into `DIR` (default `GAME/dist`): its executable and every file and folder beside `main.scene` (scenes, images, sounds, fonts, models, levels). It leaves out `src`, `target`, `build`, `Cargo.*`, `tests/`, `scripts/`, `tools/`, `golden/`, dotfiles, and all replays, exam goals, `.rs`, `.md` and script files. A game whose rules are all in Noira is copied and not built, so it needs no Rust, and with a `noir` from a release that goes for `--web` too. Otherwise `--web` and `--android` build the game's code into the browser player or an APK. |
-| `noir run --scene PATH` | Plays a scene in a window. `PATH` can be a file or a folder with `main.scene`. Saving the file reloads it. Saving an image or a sound in `sounds/` swaps it in as the game runs. A game crate plays without its Rust code; use `cargo run --release -- run` in its folder for all of it. |
-| `noir run --scene PATH --headless --frames N` | Runs N fixed 60 Hz steps with no window and prints the state hash. |
-| `noir run ... --screenshot FRAME:out.png` | Headless only. A 640x360 PNG after FRAME frames. `--debug` adds outlines. |
-| `noir run ... --control 127.0.0.1:0` | Accepts JSON commands over TCP, one per line. See [the guide](guide.md#driving-a-game-from-an-agent). |
-| `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks state hashes. |
+| `noir new NAME` | Makes a game in the folder `NAME`: `main.scene` and `main.na`. It never overwrites anything. |
+| `noir run --scene PATH` | Plays a game in a window. `PATH` can be a file or a folder with `main.scene`. When you save one of its files, the game starts again with the change. |
+| `noir run --scene PATH --headless --frames N` | Runs N steps of 1/60 second with no window and prints the hash of the state. `--dump` prints the whole state. |
+| `noir run ... --screenshot FRAME:out.png` | Saves a picture after FRAME frames. With `--headless` the window stays hidden. |
+| `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks the hashes. |
 | `noir check [GAME] [--speed]` | Lists mistakes in a game's rules and scene. `--speed` also says how each loop runs. |
 | `noir test [GAME]` | Plays its replays and says which reach their [goals](noira-check.md#check-by-playing). |
+| `noir export GAME [--out DIR]` | Builds the game for its players into `DIR` (default `GAME/dist`), with every file it needs: images, sounds, fonts, models and maps. It leaves out rules, scenes, `src`, `target`, `build`, `tests`, `scripts`, `tools`, files that begin with a dot, replays, `.md` files and scripts. |
 | `noir fix [GAME]` | Updates Noira files from before 0.0.224 ([more](noira-check.md#games-from-before-00224)). |
 | `noir projects` | A window for people to make, import, run and remove their games ([more](../manager/README.md)). Only for Windows so far. |
-| `noir mcp` | Offers most of these as MCP tools. `noir_launch` takes `scene`. |
-| `noir exam` | Prints the scores. |
+| `noir licenses` | Prints the licenses of what `noir` and exported games contain. |
 
-Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay diverges or misses a goal, 2 for bad input (the reason names the line and the fix) and 3 when no window or GPU is available.
+Every run writes `noir-result.json`. Exit codes are 0 for pass, 1 when a replay plays differently or misses a goal, 2 for a mistake in the words or the game (the reason names the line and the fix) and 3 when no window can be opened.
 
 ## Scene files
 
@@ -42,7 +40,7 @@ Sprite w=4 h=28 color=#ffffff
 - World y grows downward, and (0,0) is the top-left of the view.
 - Lines starting with `#` are comments. A `#` later in a line is part of the value, as in `color=#ffffff`, so a comment can't follow a setting or component on its line.
 - Every file a scene names (images, models, fonts, tilemaps, includes, and the files inside a `.gltf`) must be inside the scene's folder: a relative path with no `..`, drive or leading `/`. Anything else is an error when the scene loads, so a downloaded scene can't read other files on the disk.
-- `include enemy.scene`, as an entity's first line, copies the first entity of that file (a prefab). Component lines after it override only the fields they name: `Sprite color=#00ff00` keeps the prefab's size. Prefabs can include prefabs. Paths are relative to the scene, `noir export` copies every top-level `.scene` file, and saving a prefab reloads the scenes that include it.
+- `include enemy.scene`, as an entity's first line, copies the first entity of that file (a prefab). Component lines after it override only the fields they name: `Sprite color=#00ff00` keeps the prefab's size. Prefabs can include prefabs. Paths are relative to the scene.
 
 ## Built-in components
 
@@ -59,7 +57,7 @@ Text uses the built-in 5x7 pixel font, centered on the entity's `Position`. Each
 
 Each entity also gets a `Name` with its id.
 
-`Image` draws a `Sprite` with a PNG instead of a flat color: `Image file=images/ship.png`. The sprite's `w` and `h` set the size and its `color` tints the image (white keeps it as is). Pixels stay sharp (nearest filtering). A scene's images share one texture atlas, so sprites with different images still draw in one batch. For a sprite sheet of equal cells, add `cols` and `rows`; `cell` picks one, counting left to right, then top to bottom, from 0. Paths are relative to the scene file. A missing or broken file is an error when the scene loads, and so is an image over 4096 pixels on a side, the largest every browser GPU can hold. Put images in `images/`, because `noir export` copies that folder.
+`Image` draws a `Sprite` with a PNG instead of a flat color: `Image file=images/ship.png`. The sprite's `w` and `h` set the size and its `color` tints the image (white keeps it as is). Pixels stay sharp (nearest filtering). A scene's images share one texture atlas, so sprites with different images still draw in one batch. For a sprite sheet of equal cells, add `cols` and `rows`; `cell` picks one, counting left to right, then top to bottom, from 0. Paths are relative to the scene file. A missing or broken file is an error when the scene loads. Put images in `images/`, because `noir export` copies that folder.
 
 `Animation` steps an `Image` through sheet cells: `Animation first=4 count=4 every=6` shows cells 4, 5, 6 and 7 for 6 frames each, then starts over. With `looping=false` it stops on the last cell. A game restarts one by setting its `tick` to 0, or plays another by changing `first` and `count`.
 
@@ -75,7 +73,7 @@ A follow camera (`Camera2d`), 2D lights (`Light2d`), particle emitters (`Emitter
 
 | Component | Fields | Default |
 |---|---|---|
-| `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by your code, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
+| `Body` | `kind`: `dynamic` (falls, gets pushed), `fixed` (walls, floors) or `kinematic` (moved only by its `Velocity` or your rules, pushes others); `fixed_rotation`: `true` or `false` | `dynamic`, `false` |
 | `Collider` | `shape`: `box` (needs `w`, `h`) or `ball` (needs `r`); `restitution` (bounce, 0 to 1), `friction`, `density`, `sensor` (reports contacts but doesn't push) | `box`, 0, 0.5, 1, `false` |
 | `Joint` | ties this body to the body with scene id `to`. `kind`: `revolute` (hinge), `prismatic` (slides along `ax`, `ay`) or `fixed` (weld); `x`, `y`: the pivot on this body, from its center; `tx`, `ty`: the pivot on `to` (by default, wherever that point starts); `min` < `max` limits the angle in degrees or the slide in units. Jointed bodies don't collide | `revolute`; `to` is required |
 | `HitSound` | `sound` (a sound name), `volume` (0 to 1). Plays when the entity starts touching something solid, panned by where it is on the screen | volume 1 |
@@ -83,19 +81,19 @@ A follow camera (`Camera2d`), 2D lights (`Light2d`), particle emitters (`Emitter
 An entity needs `Position`, `Body` and `Collider` to take part, and leaves the simulation when it loses one. Sizes and `density` must be above 0, and `restitution` and `friction` can't be negative. An `Angle` turns the collider and the sprite, so a fixed box with `Angle deg=30` is a ramp. Each frame a scene runs these systems in order:
 
 1. `input` and `steer` read the keys and set `Move` velocities.
-2. The game's own systems.
+2. `on tick` of the game's rules.
 3. `seek` steers every [`Seek`](api-2d.md#finding-a-way), then `clamp` applies `Clamp` limits.
 4. `motion` moves entities that have a `Velocity` and no `Body`.
 5. `physics` steps the physics world and writes `Position`, `Velocity` and `Angle` (radians) back to dynamic bodies.
 6. [`touches`](api-2d.md#what-touches-what) fills in each `Touches`, then `hit_sounds` plays each new solid contact's `HitSound`.
 7. `bounce` runs the arcade pieces below, then `attach` puts every [`Parent`](api-2d.md#attaching-entities)'s child in its place.
-8. The game's late systems, then `attach` again.
+8. `on late` of the game's rules, then `attach` again.
 
-Setting a body's `Position`, `Angle` or `Velocity` in your own system teleports, turns or kicks it. [`Group` and `OneWay`](noira-touch.md#what-passes-through-what) say what passes through it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. A `gravity X Y` line at the top of the scene changes it, and a `noir_physics::Gravity([x, y])` resource in Rust wins over that line. The `noir_physics::Contacts` resource lists this frame's contacts as they start and stop, including those that stop because an entity was despawned. A sensor reports kinematic bodies too. `contacts.started_with(e)` gives the entities that just touched `e`. `noir_physics::query::raycast(world, from, dir, max)` and `boxcast(world, from, w, h, dir, max)` return the nearest non-sensor collider as a `Hit` (`entity`, `point`, `normal`, `distance`), as of the last physics step.
+Setting a body's `Position`, `Angle` or `Velocity` in rules teleports, turns or kicks it. [`Group` and `OneWay`](noira-touch.md#what-passes-through-what) say what passes through it. Edits to its `Body` or `Collider` take effect on the next step, and removing its `Joint` lets it go. Gravity is 600 units/s² downward. A `gravity X Y` line at the top of the scene changes it. The solver takes four small steps in each frame, and its bodies have the same numbers on every computer. [`Touches`](api-2d.md#what-touches-what) says what a thing touches, and a sensor notices kinematic bodies too.
 
 ## Arcade pieces
 
-These components make ball-and-paddle games with little or no code (`noir_physics::arcade`):
+These components make ball-and-paddle games with few or no rules:
 
 | Component | Fields | What it does |
 |---|---|---|
@@ -103,60 +101,17 @@ These components make ball-and-paddle games with little or no code (`noir_physic
 | `Paddle` | `angle` 55 | Sends a `Bouncer` back off at up to `angle` degrees, more the further from the middle it hits, and multiplies its speed by `grow` up to `max`. A wide paddle sends it up or down, a tall one left or right. |
 | `Scorer` | `counter` (an entity id), `add` 1, `despawn` false, `reset` false, `serve_x` 1, `serve_y` 0 | When a `Bouncer` touches it: adds `add` to that `Counter`, removes itself if `despawn` (a brick), and if `reset` (a goal) puts the ball home heading (`serve_x`, `serve_y`). |
 | `Counter` | `value` 0, `label`, `end_at` (-1: never), `end_text` | Shows `label` and `value` in its entity's `Text`. When `value` reaches `end_at` (a change that would step past it stops there), the text becomes `end_text` and every `Bouncer` stops: game over. |
-| `Again` | `action` fire, `text`, `wait` 45, `ticks` | Shows `text` in its entity's `Text` once a game has been over for `wait` frames, then waits for `action` (or any of several, with spaces between). Your code asks `arcade::play_again(world)` while the game is over and resets when it returns true. |
+| `Again` | `action` fire, `text`, `wait` 45, `ticks` | Shows `text` in its entity's `Text` once a game has been over for `wait` frames, then waits for `action` (or any of several, with spaces between). Rules ask `play_again()` while the game is over and reset when it's true. |
 | `Clamp` | `min_x`, `max_x`, `min_y`, `max_y` | Keeps a moving entity's center inside the limits. |
 
-Pong uses all six and has 61 lines of its own code.
-
-Games that keep score in their own code call `arcade::count(world, "score", 10.0)` to add to a `Counter` (it returns the new value) and `arcade::set_count(world, "lives", 3.0)` to set one. Both update its text. `arcade::stop(world, "banner", "GAME OVER")` stops everything that moves and shows the text. `arcade::serve(world, 120.0, 1.0, 0.3)` starts every ball from home, and `arcade::clear::<Rock>(world)` removes every entity with a `Rock`.
+Pong uses all six. Rules change a `Counter` with `add(score, 10)` and `set(lives, 3)`, and end the game with `stop(banner, "GAME OVER")`.
 
 ## Input
 
-A scene binds keys to actions with `bind jump Space W`, systems read them from the `Input` resource, and players can rebind them. See [api-input.md](api-input.md).
+A scene binds keys to actions with `bind jump Space W`, rules read them with `held` and `pressed`, and players can change them. See [api-input.md](api-input.md).
 
 ## Sound
 
-Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV or Ogg Vorbis files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` or `sounds/laser.ogg` is the sound `laser`. Ogg keeps music small. A broken file stops the run with an error naming it. An unknown sound name logs a `sound_error` event once, with the known names.
+Built-in sounds need no files: `blip`, `hit`, `coin`, `jump`, `explosion` and `tone`. Put WAV or Ogg Vorbis files in a `sounds/` folder next to the scene to add your own; `sounds/laser.wav` or `sounds/laser.ogg` is the sound `laser`. Ogg keeps music small. A broken file stops the run with an error naming it.
 
-[`Music` and `Volumes`](api-world.md#music-and-volume) play looping tracks and set the volume. From Rust, `noir_core::audio::play(world, "coin", volume, pan)` plays an effect, and `play_pitched` takes a pitch too. Headless runs are silent, but the result file lists every sound under `sounds` with its frame, volume, pan, bus and any pitch, the same on every run. Tests compare that list.
-
-## Game crates
-
-A game is a small Rust crate, or a folder with rules in [Noira](noira.md), which `noir new pong --noira` writes. `noir new pong` writes the crate:
-
-```rust
-fn main() -> std::process::ExitCode {
-    noir_cli::GameDef::new()
-        .scene(concat!(env!("CARGO_MANIFEST_DIR"), "/main.scene"))
-        .component::<Score>()          // usable in main.scene
-        .system("serve", serve)        // after input, before movement and physics
-        .late_system("goals", goals)   // after physics: sees this frame's contacts
-        .run()
-}
-
-fn serve(world: &mut World) {}
-fn goals(world: &mut World) {}
-```
-
-Start game files with `use noir_core::prelude::*;`. It brings in `World`, `Entity`, the built-in components, `Input`, `Move`, `find`, `set_text` (sets the text of the entity with a scene id), `play` and `scene_component!`.
-
-`scene_component!` declares a component that scene files can use, with a default for each field. Fields can be `f32`, `u32`, `bool` or `String`:
-
-```rust
-scene_component! {
-    #[derive(Copy)]
-    struct Score { left: u32 = 0, right: u32 = 0 }
-}
-```
-
-A scene then writes `Score` or `Score left=2`, saving writes every field back, and an unknown field or a bad value is an error with its line number. Register it with `.component::<Score>()`.
-
-The game's binary is the whole `noir` tool with the game built in. `cargo run --release -- run` plays it in a window; `-- run --headless --replay r.replay`, `-- exam` and `-- mcp` work the same as with `noir`. Without `--scene` it plays `main.scene` from the executable's folder if there is one, otherwise the scene given to `GameDef::scene`. Started with no arguments, as with a double-click, it plays in a window, and on Windows it closes the console window it was given. To share a game, `noir export GAME` puts the executable, its scenes and its assets in one folder. `noir run --scene pong` still plays the scene alone, without the game's systems.
-
-A game inside the engine's `games/` folder joins the engine workspace and shares its build cache, so the first build takes seconds. A game anywhere else is its own workspace and points at the engine checkout that made it; its first build compiles the engine too.
-
-For `noir exam`, a game in `games/NAME` adds two files. `exam.replay` is a recording that plays the game to its goal, with checkpoints. `exam.goal` lists lines that must appear in the final `--dump`, such as `Score side=left value=3`. The exam builds the game, plays the replay headless, and passes when the checkpoints match and every goal line is there.
-
-## World
-
-A system is a `fn(&mut World)`. `world.spawn()`, `insert(e, c)`, `get::<T>(e)`, `get_mut`, `remove`, `despawn(e)`, `entities_with::<T>()` (sorted), `query::<T>()`, `join_mut::<A, B>(|e, a, b| ...)` (fast), `defer(|w| ...)`, resources and `world.rng`, the seeded random generator every game must use, are in [api-world.md](api-world.md), with loading and saving scenes from Rust. So are `change_scene`, which switches levels and leaves entities that have a `Keep` component, and `spawn_prefab`, which adds a scene file's entities to the running game.
+[`Music` and `Volumes`](noira-levels.md) play looping tracks and set the volume. Rules play an effect with `play("coin", 0.4)`. A run without a window is silent.

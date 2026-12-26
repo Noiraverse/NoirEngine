@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.357
+
+- The README and the docs describe the engine in Noira: what works, what is gone for now, and how to build and test it.
+- `noir` contains Noira 0.3.10, which builds a game with a window about three times as fast as 0.3.8.
+- GitHub builds that version of Noira from its source, and `noira.txt` says what has to come out.
+- `bench/engine` measures the memory of the game itself, and how long a change in the rules takes to show in a window.
+
 ## v0.0.356
 
 - NoirEngine has no Rust in it any more. The engine, the tool `noir` and the tests are written in Noira, and Noice opens the window and draws. The last version with Rust is v0.0.355, and git keeps it.
@@ -1158,7 +1165,7 @@ Rechecked on v0.0.142 with each finding's own repro: these already hold. A scene
 
 Most of the gaps in the [feature tables](docs/feature-comparison.md) are filled. State hashes and replays don't change.
 
-- `change_scene` switches levels while a game runs, and `spawn_prefab` adds what a scene file describes. `Keep` carries an entity, such as the player, from one level to the next. One replay covers the whole game ([docs](docs/api-world.md#levels-and-prefabs)).
+- `change_scene` switches levels while a game runs, and `spawn_prefab` adds what a scene file describes. `Keep` carries an entity, such as the player, from one level to the next. One replay covers the whole game (docs).
 - `Parent` fixes an entity to another one, in 2D and 3D ([docs](docs/api-2d.md#attaching-entities)).
 - Touch controls on the web, on Android and on Windows touch screens. They are made from the game's `bind` lines, or placed with `TouchPad` and `TouchButton` ([docs](docs/api-input.md#touch)). Not tried on a real phone yet.
 - `Seek` walks an entity around walls to a target, and `nav::path` finds the way for your own code ([docs](docs/api-2d.md#finding-a-way)).
@@ -1262,7 +1269,7 @@ Every game now has a picture in the README. No code changes.
 Twelve agents each built a game from the docs at v0.0.120. All 12 games worked, and the agents reported where the docs led them wrong. This release fixes those places, and a new exam item keeps the docs honest.
 
 - The example scene in `docs/api.md` loads. Its comments were at the ends of lines, which scene files don't allow, and the docs now say so (TEST-5).
-- A new page, [api-world.md](docs/api-world.md), lists the `World` calls with their signatures: spawning, components, queries, deferred changes and resources. It also covers `world.rng`, `FIXED_DT`, the cross-platform `math` functions, and loading and saving scenes from Rust. `docs/api.md` is shorter and links to it. Its "Not yet" list is gone, because Ogg sounds and rotated sprites both work.
+- A new page, api-world.md, lists the `World` calls with their signatures: spawning, components, queries, deferred changes and resources. It also covers `world.rng`, `FIXED_DT`, the cross-platform `math` functions, and loading and saving scenes from Rust. `docs/api.md` is shorter and links to it. Its "Not yet" list is gone, because Ogg sounds and rotated sprites both work.
 - The control channel's `query` reads any component a scene can use, built-in or the game's own. The reply gives each entity's scene `id` and its fields as a scene file names them (CRITIC-10). `press` in the guide lists the real key names, not only the sample's.
 - `noir run --scene` on a game crate says that it plays the scene without the game's Rust code. If the scene uses the game's own components, the error names `cargo run --release -- run` (NEW-7). `noir new` and the README now show that command for playing a new game.
 - `noir export` leaves development files behind: `tests/`, `scripts/` and `tools/` at the top, and replays, exam goals, `.rs`, `.md` and script files anywhere. The docs list what an export holds.

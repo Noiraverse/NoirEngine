@@ -13,7 +13,7 @@ It takes about five minutes. The windows open on a desktop of their own, so none
 It measures, five times each:
 
 - how long `noir check`, `new` and `export` take, and one frame of a game whose rules just changed
-- how long a frame of each sample game takes without a window, and how much memory the game has
+- how long a frame of each sample game takes without a window, and how much memory the game has. Up to v0.0.357 this had a hash of the state every 60 frames in it, which is slow for games with thousands of things
 - the same for a pyramid of 210 boxes, 500 balls between two walls, 300 crates and balls in 3D, and 20,000 squares that bounce
 - some of these in a window of 1920x1080, without waiting for the screen: the time from the start to the end of the first frame, how long a frame takes, and the memory
 

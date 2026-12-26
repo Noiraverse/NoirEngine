@@ -1,6 +1,8 @@
 # The Khronos sample models
 
-Khronos, who write the glTF standard, keep [157 models](https://github.com/KhronosGroup/glTF-Sample-Assets) that show what a glTF file can hold. NoirEngine 0.0.249 loaded all of them, and each picture was put next to the one from Khronos. All 157 open. Most look as they should. This page lists the rest, so that you know what to expect from a model before you use it.
+Khronos, who write the glTF standard, keep [157 models](https://github.com/KhronosGroup/glTF-Sample-Assets) that show what a glTF file can hold. NoirEngine 0.0.249, whose engine was still in Rust, loaded all of them, and each picture was put next to the one from Khronos. The engine in Noira reads the same files, but not every kind has been tried with it, and it leaves out the pictures for bumps, metal, shade and glow.
+
+All 157 opened then. Most look as they should. This page lists the rest, so that you know what to expect from a model before you use it.
 
 | What a file has | What NoirEngine does | Models |
 |---|---|---|

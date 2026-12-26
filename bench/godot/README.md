@@ -2,14 +2,16 @@
 
 Godot's developers keep [a set of benchmarks](https://github.com/godotengine/godot-benchmarks) to see when Godot gets slower. `run.py` plays 17 of its scenes in Godot 4.8 and in NoirEngine, in turns, and prints the times next to each other.
 
+**The numbers here are from the engine in Rust, which ended with v0.0.355.** The scenes without a window need times that the new engine doesn't give yet.
+
 ```
-cargo build --release
+noira run engine/build.na
 python bench/godot/run.py                  # everything, about half an hour
 python bench/godot/run.py --only physics   # the scenes with this in their name
 python bench/godot/run.py --steps-only     # without a window, for a computer without a graphics card
 ```
 
-It needs Python and nothing else. The first run downloads Godot and the benchmarks from GitHub, about 250 MB, into `target/bench/godot`. Close other programs first and leave the windows alone. `--json FILE` saves every number.
+It needs Python and nothing else. The first run downloads Godot and the benchmarks from GitHub, about 250 MB, into `build/godot`. Close other programs first and leave the windows alone. `--json FILE` saves every number.
 
 ## How it's done
 

@@ -181,6 +181,8 @@ fn measure(noir: text, results: text) or mistake
     try write_file(f"{place}/changed/main.na", source + f"\n# {clock()}\n")
     try write_file(f"{place}/changed/main.scene", try read_file("examples/pong/main.scene"))
     note_time(b, "play one frame after a change in the rules", [noir, "run", "--headless", "--frames", "1", "--scene", place + "/changed"])
+    try write_file(f"{place}/changed/main.na", source + f"\n# {clock()}\n")
+    note_time(b, "show one frame in a window after a change in the rules", [noir, "run", "--frames", "1", "--scene", place + "/changed"])
     note_time(b, "noir export pong", [noir, "export", "examples/pong", "--out", place + "/pong"])
   note(b, "size: pong as a player gets it", "MB", number(try size_of_folder(place + "/pong")) / 1048576.0)
   let games = try list_folder("examples")
@@ -213,15 +215,32 @@ fn measure(noir: text, results: text) or mistake
 # A game without a window: how long a frame takes, and how much memory all of it takes. The start is taken off.
 fn measure_game(b: Bench, name: text, folder: text, frames: int)
   print(name)
-  play(b, [b.noir, "run", "--headless", "--frames", "1", "--scene", folder])
+  # Since v0.0.356 a game is a program of its own, and `noir built` says where it is.
+  let made = play(b, [b.noir, "built", folder])
+  let program = [copy(b.noir), "run", "--scene", folder]
+  if made.code == 0
+    program = [replace(split(trim(made.said), "\n")[0], "/", "\\")]
+  let short = copy(program)
+  let long = copy(program)
+  # A hash of the whole state every 60 frames would be most of the time.
+  for word in ["--headless", "--checkpoint-every", "1000000", "--frames"]
+    push(short, copy(word))
+    push(long, copy(word))
+  push(short, "1")
+  push(long, text(frames + 1))
+  let hashed = copy(long)
+  hashed[length(hashed) - 3] = text(max(frames // 300, 1))
+  play(b, short)
   for round in 0..5
-    let one = play(b, [b.noir, "run", "--headless", "--frames", "1", "--scene", folder])
-    let all = play(b, [b.noir, "run", "--headless", "--frames", text(frames + 1), "--scene", folder])
+    let one = play(b, short)
+    let all = play(b, long)
     if one.code != 0 or all.code != 0
       print_error(f"{name} ended with {one.code} and {all.code}: {slice(all.said, max(length(all.said) - 400, 0), length(all.said))}")
       return
     note(b, name + ": a frame without a window", "ms", max(all.time - one.time, 0.0) / number(frames))
     note(b, name + ": memory without a window", "MB", all.memory)
+    if name == "bench sprites"
+      note(b, "bench sprites: 300 hashes of the state", "ms", play(b, hashed).time - all.time)
     if name == "pong"
       note(b, "pong: start and one frame without a window", "ms", one.time)
 

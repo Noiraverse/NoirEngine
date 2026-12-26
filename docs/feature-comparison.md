@@ -1,6 +1,6 @@
 # Features next to other engines
 
-What NoirEngine v0.0.245 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
+What NoirEngine v0.0.356 has and doesn't have, beside eight engines people already use. For speed, memory and build times, see [engine-comparison.md](engine-comparison.md).
 
 **How to read the tables**
 
@@ -11,13 +11,13 @@ What NoirEngine v0.0.245 has and doesn't have, beside eight engines people alrea
 | 🧩 | Needs an add-on from the community |
 | ❌ | Not built in, or not mentioned in the sources below |
 
-NoirEngine's column was checked against its code on 2026-12-23 and [known issues](known-issues.md). The others come from their official docs and source packages, read on 2026-12-22 and [listed at the end](#sources). They weren't tested by hand.
+NoirEngine's column was checked against its code on 2026-12-26 and [known issues](known-issues.md). The others come from their official docs and source packages, read on 2026-12-22 and [listed at the end](#sources). They weren't tested by hand.
 
 ## At a glance
 
 | Engine | Good for | Cost and license | You write | Visual editor |
 |---|---|---|---|---|
-| **NoirEngine 0.0.245** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Text scenes, with rules in Noira or Rust | None, by design |
+| **NoirEngine 0.0.356** | Small 2D and 3D games written by AI agents | Free, Apache-2.0 | Text scenes, with rules in Noira | None, by design |
 | **Godot 4.8** | 2D and 3D games of most sizes | Free, MIT | GDScript, C#, C++ | Yes |
 | **Bevy 0.20** | Rust programmers who want full control | Free, MIT or Apache-2.0 | Rust | No |
 | **Fyrox 1.0** | Rust games made with an editor | Free, MIT | Rust | Yes |
@@ -46,11 +46,12 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
 | Loads 3D models | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ❌ |
-| Realistic (PBR) materials | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Realistic (PBR) materials | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Skinned character animation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 | Bounced light (global illumination) | ❌ | ✅ | 🟡 | 🟡 | ✅ | ✅ | ❌ | ❌ | ❌ |
 | 3D physics | ✅ | ✅ | 🧩 | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
 
+- **NoirEngine:** materials have a color picture, metal and roughness, but no pictures for bumps, metal or glow.
 - **Bevy and Fyrox:** both use light baked in advance. Bevy also has a ray-traced option, Solari.
 - **GameMaker:** 3D works, but you build the meshes and shaders yourself.
 - **Phaser:** 4.3 has a small retro 3D world made of built-in shapes, with no model files or physics.
@@ -63,12 +64,12 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 | Spawn a saved object (prefab) while playing | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Attach objects to each other | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ |
 | Menus and UI | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Gamepad | 🟡 | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Touch | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Gamepad | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Touch | ❌ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Pathfinding | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| Online multiplayer | 🟡 | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
+| Online multiplayer | ❌ | ✅ | ❌ | 🟡 | ✅ | ✅ | ✅ | 🟡 | ❌ |
 
-- **NoirEngine:** the UI has buttons, sliders and lists. Gamepads work on desktop and not yet in web games. Levels, prefabs, contacts, tweens, timers, pausing, saved progress and music work from the scene and from rules in Noira, without Rust. Pathfinding works around the solid tiles of tilemaps in 2D, and around and over everything fixed in 3D. Moving things don't block a way. Touch controls are made from a game's key bindings; they were tested in the Android emulator and in a browser that imitates a phone, not yet on a real one. Online play is for two computers that share one screen's view. There's no matchmaking or server, and web and Android games can't join.
+- **NoirEngine:** the UI has buttons, sliders, lists and text fields. Pathfinding works on tiles in 2D and for characters in 3D.
 - **Fyrox:** its input guide covers the keyboard and mouse only; gamepad and touch arrive as raw system events. It calls its own networking "quite basic".
 - **GameMaker:** child objects share their parent's code and collisions, but don't move with it.
 - **Defold:** it has sockets and HTTP. Keeping players in sync is up to you.
@@ -80,13 +81,13 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 |---|---|---|---|---|---|---|---|---|---|
 | Windows | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Linux | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| macOS | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Web | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
-| Android | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| macOS | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| Web | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ |
+| Android | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | iPhone and iPad | ❌ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Consoles | ❌ | 🟡 | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-- **NoirEngine:** CI builds and tests it on Linux without a window, and compares its state hashes with those from Windows. macOS did the same up to v0.0.216. Macs are paused, so there are no new downloads for them. The windowed and GPU checks run only on Windows so far. Web exports were tested in Chrome. In the Android emulator, exports draw the same images, fonts and models as the desktop and take touches. Android stays 🟡 because nobody has heard its sound yet.
+- **NoirEngine:** on Linux, games only play without a window. Exports for the web and Android ended with v0.0.355.
 - **Godot:** console versions go through partner companies for now. The Godot Foundation expects to offer its own tools in 2027.
 - **Fyrox:** its docs say iOS might compile but hasn't been tested.
 - **Unreal:** web export is new in 5.9 and experimental. It needs a source build and a C++ project.
@@ -98,13 +99,13 @@ NoirEngine's column was checked against its code on 2026-12-23 and [known issues
 | | NoirEngine | Godot | Bevy | Fyrox | Unity | Unreal | GameMaker | Defold | Phaser |
 |---|---|---|---|---|---|---|---|---|---|
 | Runs without a window | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Official MCP server | ✅ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |
+| Official MCP server | ❌ | ❌ | ❌ | ❌ | 🟡 | 🟡 | ✅ | ❌ | 🟡 |
 | Replays a recorded game and checks it plays out the same | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Profiler | 🟡 | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Profiler | ❌ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 
 MCP is the standard way for an AI agent to use another program.
 
-- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows, Linux and the web. Its profiler times each system, but not the GPU. A debug view shows colliders, names and times over the game.
+- **NoirEngine:** its replays store a fingerprint of the whole game state at regular points and compare it on playback, and physics gives the same result on Windows and Linux.
 - **Bevy and Defold:** neither has an official MCP server, but both let an outside program inspect a running game and send it input.
 - **Unity and Unreal:** the MCP servers are in beta (Unity) and experimental (Unreal), and work through the editor.
 - **GameMaker:** the new command-line tool connects to MCP and has Claude Code built in.
@@ -113,7 +114,7 @@ MCP is the standard way for an AI agent to use another program.
 
 ## What this means
 
-NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same or still reaches its goal. The everyday tools for building a game are there now: levels, prefabs, contacts, tweens, timers, saved progress and touch. Online play has started, for two computers. It is still behind on bounced light, bigger online games, iPhones and consoles.
+NoirEngine is ahead on one thing: an agent can play a game, record it, and later check that it still plays out the same or still reaches its goal. The everyday tools for building a game are there now: levels, prefabs, contacts, tweens, timers, and saved progress. It is behind on bounced light, online games, phones, the web and consoles.
 
 If you're choosing an engine today for a game you plan to sell, one of the other eight is the safer pick.
 
