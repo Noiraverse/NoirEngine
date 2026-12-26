@@ -21,6 +21,8 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "must be dynamic, fixed or kinematic, got `" + word + "`."
   if part == "Joint" and field == "kind" and word != "revolute" and word != "prismatic" and word != "fixed"
     return near + "must be revolute, prismatic or fixed, got `" + word + "`."
+  if part == "Joint3d" and field == "kind" and word != "revolute" and word != "ball" and word != "prismatic" and word != "fixed"
+    return near + "must be revolute, ball, prismatic or fixed, got `" + word + "`."
   if (part == "Music" and field == "volume" or part == "Volumes") and n > 1.5
     return near + "goes from 0 to 1, got " + text(n) + "."
   if part == "Music" and field == "fade" and n < 0.0
@@ -50,7 +52,7 @@ fn has_limits(part: text, field: text) -> bool
     return field == "seconds"
   if part == "Tween"
     return field == "seconds" or field == "grow" or field == "fade" or field == "ease"
-  if part == "Body" or part == "Joint" or part == "Light"
+  if part == "Body" or part == "Joint" or part == "Joint3d" or part == "Light"
     return field == "kind"
   if part == "Mesh" or part == "Lod" or part == "Sky"
     return field == "file"
@@ -68,7 +70,14 @@ fn body_shown(kind: text) -> text
     return "Kinematic"
   return "Dynamic"
 
+fn capsule_or(shape: text, size: number, usual: number) -> number
+  if shape == "capsule"
+    return size
+  return usual
+
 fn joint_shown(kind: text) -> text
+  if kind == "ball"
+    return "Ball"
   if kind == "prismatic"
     return "Prismatic"
   if kind == "fixed"

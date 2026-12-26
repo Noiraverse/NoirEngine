@@ -86,6 +86,10 @@ record Solids
   senses:[bool]
   sleeps:[bool]
   stirred:[bool]
+  # Whether a joint holds it, and the bodies of all joints.
+  swings:[bool]
+  held_a:[int]
+  held_b:[int]
   leans:[int]
   one_awake:[bool]
   grounded:[bool]
@@ -166,7 +170,7 @@ fn room_for_solid(p: Solids)
     return
   for list in [p.at, p.thing, p.kind, p.shape, p.leans, p.order]
     push(list, 0)
-  for list in [p.turns, p.owner_new, p.senses, p.sleeps, p.stirred, p.one_awake, p.grounded]
+  for list in [p.turns, p.owner_new, p.senses, p.sleeps, p.stirred, p.swings, p.one_awake, p.grounded]
     push(list, false)
   for list in [p.x, p.y, p.z, p.vx, p.vy, p.vz, p.wx, p.wy, p.wz, p.dx, p.dy, p.dz, p.ax, p.ay, p.az, p.half_x, p.half_y, p.half_z, p.round]
     push(list, 0.0)
@@ -201,11 +205,12 @@ fn room_for_meeting(p: Solids)
     push(p.rows, 0.0)
 
 # One frame of `long` seconds. The contacts go into `f`.
-fn step_solids(w: World, p: Solids, f: Physics, long: number)
+fn step_solids(w: World, p: Solids, joints: [Holds], f: Physics, long: number)
   p.stepped = long > 0.0 and w.over[0] == 0
   if not p.stepped
     return
   take_solids(w, p, long)
+  hold_solids(w, p, joints)
   start_contacts(w, p, f)
   if are_solids_still(p)
     for n in 0..p.old_pairs
@@ -216,9 +221,11 @@ fn step_solids(w: World, p: Solids, f: Physics, long: number)
   stir_solids(w, p)
   find_meetings(w, p, long)
   wake_solids(w, p, long)
-  push_solids(p, long)
+  swing_on(w, p, joints, true, long)
+  push_solids(w, p, joints, long)
   rest_solids(p, long)
   note_meetings(w, p, f)
+  swing_on(w, p, joints, false, long)
   give_solids(w, p)
 
 # Turning. A quaternion has the way it turns around in its first three numbers.
@@ -519,6 +526,7 @@ fn look_at_solid(p: Solids, i: int, at: int)
     p.slow[at] = 0.0
   p.sleeps[i] = p.asleep[at]
   p.stirred[i] = new
+  p.swings[i] = false
 
 fn tell_place(p: Solids, i: int, at: int)
   let t = at * 9
@@ -675,7 +683,7 @@ fn rest_solids(p: Solids, long: number)
     p.slow[at] += long
     let v = p.vx[i] * p.vx[i] + p.vy[i] * p.vy[i] + p.vz[i] * p.vz[i]
     let turn = p.wx[i] * p.wx[i] + p.wy[i] * p.wy[i] + p.wz[i] * p.wz[i]
-    if v > 0.04 or turn > 0.25
+    if v > 0.04 or turn > 0.25 or p.swings[i]
       p.slow[at] = 0.0
     let root = first_solid(p, i)
     p.calm[root] = smaller_of(p.calm[root], p.slow[at])
@@ -765,6 +773,10 @@ fn add_meeting(p: Solids, i: int, j: int, long: number)
   let senses = p.senses[i] or p.senses[j]
   if not senses and p.kind[i] < 2 and p.kind[j] < 2
     return
+  # Two bodies with a joint overlap there, and pushing them apart would pull on it.
+  for n in 0..length(p.held_a)
+    if p.held_a[n] == i and p.held_b[n] == j or p.held_a[n] == j and p.held_b[n] == i
+      return
   if senses
     meet_solids(p, i, j, 0.0)
     if p.found > 0
@@ -1339,17 +1351,21 @@ fn cut_off(p: Solids, which: int, sign: number, most: number)
 
 # The step.
 
-fn push_solids(p: Solids, long: number)
+fn push_solids(w: World, p: Solids, joints: [Holds], long: number)
   prepare_meetings(p)
   let steps = 4
   let h = long / number(steps)
   let soft = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   soften(soft, 0, smaller_of(30.0, 0.25 / h), h)
   soften(soft, 3, 2.0 * smaller_of(30.0, 0.25 / h), h)
+  let tight = [0.0, 0.0, 0.0]
+  soften_by(tight, 0, smaller_of(60.0, 0.25 / h), h, 4.0)
+  let free = [0.0, 1.0, 0.0]
   for step in 0..steps
     for i in 0..p.count
       if p.kind[i] == 2 and not p.sleeps[i]
         p.vy[i] -= pull_down() * h
+    pull_holds(w, p, joints, tight, h, true)
     push_again(p)
     push_meetings(p, soft, h, true)
     for i in 0..p.count
@@ -1360,6 +1376,7 @@ fn push_solids(p: Solids, long: number)
         p.ax[i] += p.wx[i] * h
         p.ay[i] += p.wy[i] * h
         p.az[i] += p.wz[i] * h
+    pull_holds(w, p, joints, free, h, false)
     push_meetings(p, soft, h, false)
   bounce_meetings(p)
 

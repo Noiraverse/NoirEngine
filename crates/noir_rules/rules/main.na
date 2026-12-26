@@ -100,6 +100,7 @@ fn build(game: ReadGame, a: Asked)
       push(files, "game_ui.na")
       push(files, "game_physics.na")
       push(files, "game_solids.na")
+      push(files, "game_joints.na")
       push(files, "game_walker.na")
       push(files, "game_values.na")
       if has_line(source, "use game_levels")
@@ -185,6 +186,8 @@ fn text_of(name: text, source: text) -> text
     return embed("game_alone.na")
   if name == "game_engine.na"
     return embed("game_engine.na")
+  if name == "game_joints.na"
+    return embed("game_joints.na")
   if name == "game_walker.na"
     return embed("game_walker.na")
   if name == "game_solids.na"

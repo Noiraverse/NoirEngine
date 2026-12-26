@@ -225,6 +225,19 @@ fn point_shown(x: number, y: number) -> text
     return shown + "0.0])"
   return shown + number_shown(y) + "])"
 
+fn place_shown(x: number, y: number, z: number) -> text
+  return "[" + number_shown(x) + ", " + number_shown(y) + ", " + number_shown(z) + "]"
+
+fn place_or_none(x: number, y: number, z: number) -> text
+  let unset = -90000000000000000.0
+  if x < unset and y < unset and z < unset
+    return "None"
+  let at = [x, y, z]
+  for i in 0..3
+    if at[i] < unset
+      at[i] = 0.0
+  return "Some(" + place_shown(at[0], at[1], at[2]) + ")"
+
 # The 64-bit number of a counter. With a fraction, it is one with 32 bits.
 fn amount_shown(n: int) -> text
   if not is_whole_count(n)

@@ -92,6 +92,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_ui")
     line(w, "use game_physics")
     line(w, "use game_solids")
+    line(w, "use game_joints")
     line(w, "use game_walker")
     line(w, "use game_values")
   if length(w.scenes) > 0
@@ -533,6 +534,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "push(g.engine[0].physics, physics_of(g))")
       if component_index(w, "Transform") >= 0
         line(w, "push(g.engine[0].solids3, solids_of(g))")
+        if component_index(w, "Joint3d") >= 0
+          line(w, "push(g.engine[0].joints3, holds_of(g))")
         if component_index(w, "Walker") >= 0
           line(w, "push(g.engine[0].walkers, walkers_of(g))")
   if length(w.scenes) > 0
@@ -896,6 +899,14 @@ fn write_physics(w: GameWriter, file: text)
     push(kinds, "Velocity3d speed x=speed_x y=speed_y z=speed_z")
     write_given_columns(w, "p", kinds)
     line(w, "return p")
+    if component_index(w, "Joint3d") >= 0
+      open_function(w, "holds_of(g: Game) -> Holds")
+      line(w, "let k = Holds()")
+      let hold = "Joint3d joint kind=kinds"
+      for field in ["to", "x", "y", "z", "tx", "ty", "tz", "ax", "ay", "az", "min", "max"]
+        hold += " " + field + "=" + field
+      write_given_columns(w, "k", [hold])
+      line(w, "return k")
     if component_index(w, "Walker") >= 0
       open_function(w, "walkers_of(g: Game) -> Walkers")
       line(w, "let k = Walkers()")
@@ -1621,7 +1632,7 @@ fn write_frame(w: GameWriter, starts: [Start])
     if component_index(w, "Collider3d") >= 0 and component_index(w, "Transform") >= 0
       if component_index(w, "Walker") >= 0
         line(w, "walk_all(w, g.engine[0].walkers[0], g.engine[0].solids3[0], physics, g.engine[0].sticks, long)")
-      line(w, "step_solids(w, g.engine[0].solids3[0], physics, long)")
+      line(w, "step_solids(w, g.engine[0].solids3[0], g.engine[0].joints3, physics, long)")
     line(w, "give_touching(w, physics)")
     if component_index(w, "Touches") >= 0
       line(w, "fill_touches(w, physics)")
@@ -1752,6 +1763,8 @@ fn write_things(w: GameWriter)
       write_solid_shown(w, i)
     else if name == "Joint"
       write_joint_shown(w, i)
+    else if name == "Joint3d"
+      write_hold_shown(w, i)
     else if length(fields) == 0
       line(w, "add_line(s, " + quoted("  " + name + " " + name) + ")")
     else
@@ -1797,6 +1810,14 @@ fn write_joint_shown(w: GameWriter, i: int)
   line(w, "shown += point_shown(" + at + "tx[row], " + at + "ty[row]) + \", axis: [\"")
   line(w, "shown += number_shown(" + at + "ax[row]) + \", \" + number_shown(" + at + "ay[row])")
   line(w, "add_line(s, shown + \"], min: \" + number_shown(" + at + "min[row]) + \", max: \" + number_shown(" + at + "max[row]) + \" }\")")
+
+fn write_hold_shown(w: GameWriter, i: int)
+  let at = "g." + column_code(w, i, "")
+  line(w, "let shown = \"  Joint3d Joint3d { kind: \" + joint_shown(" + at + "kind[row]) + \", to: \" + quoted_shown(" + at + "to[row])")
+  line(w, "shown += \", anchor: \" + place_shown(" + at + "x[row], " + at + "y[row], " + at + "z[row])")
+  line(w, "shown += \", to_anchor: \" + place_or_none(" + at + "tx[row], " + at + "ty[row], " + at + "tz[row])")
+  line(w, "shown += \", axis: \" + place_shown(" + at + "ax[row], " + at + "ay[row], " + at + "az[row])")
+  line(w, "add_line(s, shown + \", min: \" + number_shown(" + at + "min[row]) + \", max: \" + number_shown(" + at + "max[row]) + \" }\")")
 
 fn write_collider_shown(w: GameWriter, i: int)
   let at = "g." + column_code(w, i, "")
@@ -2863,6 +2884,8 @@ fn write_spawn(w: GameWriter, s: Stmt)
     line(w, "w.has[" + text(index) + "][trusted(" + row + ")] = true")
     for field in w.components[index].fields
       let value = constant_code(default_of(field))
+      if w.alone
+        value = usual_code(part.name, part.given, field.name, slice(values, next, length(values)), value)
       for i in 0..length(part.given)
         if part.given[i].name == field.name
           value = values[next + i]
@@ -2888,6 +2911,22 @@ fn write_spawn(w: GameWriter, s: Stmt)
     for part in s.args
       push(known.kinds, component_index(w, part.name))
     push_known(w, known)
+
+# What a field gets that a `spawn` leaves out, which can depend on the other fields: a capsule is as large as a person, and any part
+# of the way of a joint makes the others 0.
+fn usual_code(part: text, given: [Given], field: text, values: [text], usual: text) -> text
+  let names: [text] = []
+  for one in given
+    push(names, one.name)
+  if part == "Joint3d" and field == "ay" and (is_in(names, "ax") or is_in(names, "az"))
+    return "0.0"
+  if part == "Collider3d" and (field == "r" or field == "h")
+    for i in 0..length(names)
+      if names[i] == "shape" and field == "r"
+        return "capsule_or(" + values[i] + ", 0.3, " + usual + ")"
+      if names[i] == "shape"
+        return "capsule_or(" + values[i] + ", 1.8, " + usual + ")"
+  return usual
 
 # Whether an engine has this component and Noira doesn't know it. Only the engine can say which values it takes, so it
 # gets every change with the place in the game, in order.

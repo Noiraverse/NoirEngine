@@ -1,0 +1,4 @@
+# Doors, pendulums, a drawer, a rope, a cart, and what hangs from a lift. The rope tears after four seconds.
+on tick
+  if frame() == 240
+    destroy(link2)

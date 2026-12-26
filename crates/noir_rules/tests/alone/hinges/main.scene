@@ -1,0 +1,93 @@
+noir-scene 1
+[camera]
+Camera3d x=0 y=5 z=20 ty=2
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=60 h=1 d=20
+[frame]
+Transform x=-10 y=1
+Body kind=fixed
+Collider3d w=0.1 h=2 d=0.1
+[door]
+Transform x=-9.4 y=1.1
+Body
+Collider3d w=1 h=1.9 d=0.1
+Velocity3d z=3
+Joint3d to=frame x=-0.55 min=-60 max=90
+[hook]
+Transform x=-6 y=4 yaw=30
+Body kind=fixed
+Collider3d w=0.2 h=0.2 d=0.2
+[pendulum]
+Transform x=-4.5 y=4
+Body
+Collider3d shape=ball r=0.3
+Joint3d kind=ball to=hook x=-1.5
+[bar]
+Transform x=-1 y=5 roll=20
+Body kind=fixed
+Collider3d w=0.2 h=0.2 d=0.2
+[plank]
+Transform x=0 y=5 roll=10
+Body
+Collider3d w=2 h=0.2 d=0.4
+Joint3d to=bar x=-1 az=1
+[rail]
+Transform x=2 y=1.5 roll=-30
+Body kind=fixed
+Collider3d w=0.2 h=0.2 d=0.2
+[drawer]
+Transform x=3 y=1.5 yaw=15
+Body
+Collider3d w=0.5 h=0.5 d=0.5
+Joint3d kind=prismatic to=rail ax=1 min=-1 max=2
+[lift]
+Transform x=7 y=2
+Body kind=kinematic
+Collider3d w=1 h=0.2 d=1
+Tween x=1 y=1 turn=90 seconds=1 back=true repeat=true
+[cargo]
+Transform x=7.8 y=2 pitch=40
+Body
+Collider3d w=0.5 h=0.5 d=0.5
+Joint3d kind=fixed to=lift
+[bell]
+Transform x=7 y=1.2
+Body
+Collider3d shape=capsule r=0.15 h=0.8
+Joint3d kind=ball to=lift y=0.4 tx=0 ty=-0.3
+[top]
+Transform x=11 y=6
+Body kind=fixed
+Collider3d w=0.2 h=0.2 d=0.2
+[link1]
+Transform x=11.5 y=6
+Body
+Collider3d w=0.9 h=0.1 d=0.1
+Joint3d kind=ball to=top x=-0.5
+[link2]
+Transform x=12.5 y=6
+Body
+Collider3d w=0.9 h=0.1 d=0.1
+Joint3d kind=ball to=link1 x=-0.5
+[link3]
+Transform x=13.5 y=6
+Body
+Collider3d w=0.9 h=0.1 d=0.1
+Joint3d kind=ball to=link2 x=-0.5
+[cart]
+Transform x=-10 y=0.7 z=5
+Body
+Collider3d w=2 h=0.3 d=1
+Velocity3d x=2
+[wheel1]
+Transform x=-9.2 y=0.5 z=5
+Body
+Collider3d shape=ball r=0.5
+Joint3d to=cart az=1
+[wheel2]
+Transform x=-10.8 y=0.5 z=5
+Body
+Collider3d shape=ball r=0.5
+Joint3d to=cart az=1

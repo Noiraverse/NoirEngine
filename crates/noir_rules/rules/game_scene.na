@@ -179,9 +179,22 @@ fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Star
             push(out.mistakes, Finding(line=part.line, col=1, message=problem))
         if part.name == "Collider3d"
           fit_capsule(known, part.fields, values)
+        if part.name == "Joint3d"
+          fit_way(known, part.fields, values)
         push(start.parts, StartPart(index=index, values=values))
     push(out.starts, start)
   return out
+
+# A scene that names any part of the way of a joint means 0 for the others.
+fn fit_way(known: Component, given: [Setting], values: [Expr])
+  let names: [text] = []
+  for setting in given
+    push(names, setting.name)
+  if is_in(names, "ay") or not is_in(names, "ax") and not is_in(names, "az")
+    return
+  for i in 0..length(known.fields)
+    if known.fields[i].name == "ay"
+      values[i] = Expr(kind="number", value=0)
 
 # A capsule is as large as a person when a scene doesn't say more.
 fn fit_capsule(known: Component, given: [Setting], values: [Expr])

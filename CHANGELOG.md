@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.351
+
+- `Joint3d` works in games without the Rust engine: hinges, ball joints, sliders and welds, with limits on hinges and sliders. A pendulum is within 0.002 of where the Rust engine has it after ten seconds. A rope of three links is in another place after a few swings.
+- A capsule that a rule spawns without a size is as large as a person there, as in the Rust engine. Before, it was as large as the usual ball.
+- The new test game `hinges` has a door, pendulums, a drawer, a rope that tears, a cart, and things that hang from a lift.
+
 ## v0.0.350
 
 - In the window of a game without the Rust engine, a `Mouse` holds the mouse and turns the camera, as in `examples/range`. Escape gives the mouse back to the player, and so does going to another window. The next click gives it to the game again and does nothing else. This needs Noice v0.1.3.
