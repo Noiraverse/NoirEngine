@@ -3451,11 +3451,32 @@ record StagePlan
 
 record Stage pipeline=0 layout=0 sets=0 form=0 samples=1 deep=false life=0 mistakes=""
 
-# `kind` is "color", "light" for colors that shaders get as light, "bright" for light that can be stronger than 1, "numbers" for exact ones, or "depth".
+# `kind` is "color", "light" for colors that shaders get as light, "shown" for light
+# that becomes the colors of a screen when it is drawn, "bright" for light that can be stronger than 1, "numbers" for exact ones, or "depth".
 # A plate has 1 or 4 samples for each dot. Only one for depth can have several layers. Shaders read a plate with 1 sample, and one for depth is a
 # `Texture2DArray` there.
 fn new_plate(window: Window, kind: text, w: int, h: int, layers: int, samples: int) -> Plate
   return do_new_plate(window, kind, w, h, layers, samples)
+
+# Begins a pass straight into the picture that the window shows next, which saves drawing it from a plate. Stages for it have `onto="window"`, 1 sample
+# and `deep=true`, and what they draw is light. `depth` is a plate with the size of the window in dots. `back` has red, green, blue and alpha
+# of the light that it begins with. Boxes and pictures of the same frame come on top. False says that it isn't possible for this
+# frame, for example because the window got another size, and then a plate has to do. `save_window` doesn't see what is drawn this way.
+fn start_window_plates(window: Window, depth: Plate, back: [number]) -> bool
+  return do_start_window_plates(window, depth, back)
+
+# From here on, the card measures how long each pass takes. It works only in a window with shaders.
+fn measure_passes(window: Window)
+  if window.direct
+    if window.direct.vulkan
+      window.direct.vulkan.measures = window.direct.vulkan.clock_step > 0.0
+
+# How many thousandths of a second each pass of the last measured frame took: those of `start_plates` in their order, and then the one that draws the window.
+fn pass_times(window: Window) -> [number]
+  if window.direct
+    if window.direct.vulkan
+      return copy(window.direct.vulkan.pass_times)
+  return []
 
 fn free_plate(window: Window, plate: Plate)
   do_free_plate(window, plate)

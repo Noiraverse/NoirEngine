@@ -16,7 +16,7 @@ noira 1
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 use math
 
-record World frame=0 random=0 seed=0 file="" files:[text] ids:[int] free:[int] names:[text] fields:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] touching:[int] maps:[int] tiles:[int] letters:[text] boards:[int] cells:[number] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 result="" lost:[int] lost_kind:[int] lost_line:[int] level=0
+record World frame=0 random=0 seed=0 file="" files:[text] ids:[int] free:[int] names:[text] fields:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] over:[int] touching:[int] in_order=false maps:[int] tiles:[int] letters:[text] boards:[int] cells:[number] inside=false count=0 circle:[int] counts:[int] labels:[text] shown:[text] desk:[int] desk_at=0 births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0 result="" lost:[int] lost_kind:[int] lost_line:[int] level=0
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -1475,7 +1475,28 @@ fn again_ticks(ticks: number, delay: number, asked: bool) -> number
 fn is_over(w: World) -> bool
   return w.over[0] > 0
 
-# The engine gives every two things that touch, the one with the lower id first, in order.
+# The two things of each pair one after the other, the pairs in the order of their first and then their second.
+fn sort_touching(w: World)
+  w.in_order = true
+  let list = w.touching
+  let count = length(list) // 2
+  let step = 1
+  while step < count // 3
+    step = step * 3 + 1
+  while step > 0
+    for n in step..count
+      let a = list[n * 2]
+      let b = list[n * 2 + 1]
+      let at = n
+      while at >= step and (list[(at - step) * 2] > a or list[(at - step) * 2] == a and list[(at - step) * 2 + 1] > b)
+        list[at * 2] = list[(at - step) * 2]
+        list[at * 2 + 1] = list[(at - step) * 2 + 1]
+        at -= step
+      list[at * 2] = a
+      list[at * 2 + 1] = b
+    step = step // 3
+
+# The engine gives every two things that touch, the one with the lower id first.
 fn things_touch(w: World, line: int, col: int, a: int, b: int, body: int) -> bool
   row_of(w, line, col, a, body)
   row_of(w, line, col, b, body)
@@ -1484,6 +1505,8 @@ fn things_touch(w: World, line: int, col: int, a: int, b: int, body: int) -> boo
   if b < a
     first = b
     second = a
+  if not w.in_order
+    sort_touching(w)
   let low = 0
   let high = length(w.touching) // 2
   while low < high

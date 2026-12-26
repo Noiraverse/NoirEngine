@@ -44,7 +44,7 @@ fn main()
   else if what == "built" and length(rest) > 0
     # For `noir run`, which starts another `noir` when a file changes. It says where the program is.
     if has(rest, "--part")
-      let part = built_part(rest[0]) else problem
+      let part = built_part(rest[0], "") else problem
         give_up(problem.message)
       print(part.program + "\n" + part.shape + "\n" + part.host)
       return
@@ -72,7 +72,7 @@ fn check_folder(words: [text]) or mistake
       game = word
     else
       wrong_words("`noir check` takes one game folder, and `--speed`.")
-  let read = try read_checked(rules_of_game(game))
+  let read = try read_checked(rules_of_game(game), "")
   if speed and read.game
     let said = speed_text(read.game, read.components, read.starts, read.paths)
     if said != ""
@@ -88,5 +88,5 @@ fn fix_folder(words: [text]) or mistake
   let file = rules_of_game(game)
   if exists(file)
     fix_game(file, "", "")
-  try read_checked(file)
+  try read_checked(file, "")
   print(game + ": ok")

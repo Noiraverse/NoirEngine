@@ -203,6 +203,11 @@ fn test_tool(t: Tests, noir: text) or mistake
   check(t, "noir run", contains(said, "\"reached\":true") and contains(written, "\"status\":\"pass\"") and ends_with(said, "exit 0"), said + written)
   said = try output(t, noir, ["test", game])
   check(t, "noir test", contains(said, "ok, 600 frames, its goal is reached\n1 of 1 passed\nexit 0"), said)
+  try create_folder(t.place + "/wrong")
+  try write_file(t.place + "/wrong/main.scene", "noir-scene 1\n[thing]\nPosition x=oops\n")
+  said = try output(t, noir, ["run", "--headless", "--scene", t.place + "/wrong", "--result", result])
+  let broken = try read_file(result)
+  check(t, "the result of a game with a mistake", contains(broken, "\"status\":\"fail\",\"exit_code\":2,") and contains(broken, "main.scene:3:1: expected a number, not `oops`.\"") and ends_with(said, "exit 2"), said + broken)
   said = try output(t, noir, ["run", "--headless", "--scene", game, "--frames", "10", "--goal", "ball.x > 1000", "--result", result])
   check(t, "a goal that isn't reached", contains(said, "wasn't reached: it is `") and ends_with(said, "exit 1"), said)
   for wrong in ["ball.zz == 1|no component has a field `zz`", "count(all Enmy) == 0|there is no component `Enmy`", "ball.x = 1|needs `==`", "ball|doesn't name a field", "over() == 1|has to be `over()` alone", "ball.x == left|needs a number"]

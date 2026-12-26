@@ -284,7 +284,8 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
   looks.folder = own_folder()
   let window = opened_window(looks, setup, flags)
   let meter = Meter(on=environment("NOIR_BENCH_STATS") != "")
-  meter.steps = p.unseen or environment("NOIR_BENCH_STATS") == "steps"
+  meter.passes = environment("NOIR_BENCH_STATS") == "passes"
+  meter.steps = p.unseen or meter.passes or environment("NOIR_BENCH_STATS") == "steps"
   if length(p.shots) > 0
     window.kept = true
   if meter.steps
@@ -404,8 +405,8 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
     if looks.eye >= 0
       if place_space(w, looks, now)
         let more = noice.scale_of(window)
-        scene3 = draw_space(looks.space[0], window, now.back, max(int(number(window.w) * more + 0.5), 1), max(int(number(window.h) * more + 0.5), 1))
-      if scene3 != 0
+        scene3 = draw_space(looks.space[0], window, now.back, max(int(number(window.w) * more + 0.5), 1), max(int(number(window.h) * more + 0.5), 1), not is_shot(p, w.frame))
+      if scene3 > 0
         noice.picture(ui, scene3, 0.0, 0.0, looks.screen_w, looks.screen_h)
     if has_lamp(w, looks) and scene3 == 0
       looks.lit = true
@@ -422,6 +423,9 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
     noice.show(window)
     if meter.on
       count_frame(meter)
+    if meter.passes
+      noice.measure_passes(window)
+      count_passes(meter, noice.pass_times(window))
   if meter.on
     say_times(meter, noice.card_of(window))
   if own and p.saved == ""
@@ -439,8 +443,29 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
   if p.words > 0
     end_play(w, g, p)
 
-# How long frames take, for `bench/engine`. With `steps`, each picture plays one frame of the game, however long that took.
-record Meter on=false steps=false last=0 times:[int]
+# Whether someone wants a picture of this frame.
+fn is_shot(p: Play, frame: int) -> bool
+  for at in p.shots_at
+    if at == frame
+      return true
+  return false
+
+# How long frames take, for `bench/engine`. With `steps`, each picture plays one frame of the game, however long that took. With `passes`, the card
+# also says how long it took for each view of the shadows, the scene, the steps after it, and the window, in this order.
+record Meter on=false steps=false passes=false last=0 times:[int] in_pass:[[int]] seen=0
+
+fn count_passes(meter: Meter, times: [number])
+  meter.seen += 1
+  # The first frames warm up, and a frame with other passes than the ones before begins a new list.
+  if meter.seen <= 60 or length(times) == 0
+    return
+  if length(times) != length(meter.in_pass)
+    meter.in_pass = []
+    for time in times
+      let empty: [int] = []
+      push(meter.in_pass, empty)
+  for i, time in times
+    push(meter.in_pass[i], int(time * 1000.0))
 
 fn count_frame(meter: Meter)
   let now = clock()
@@ -467,6 +492,12 @@ fn say_times(meter: Meter, card: text)
       out += ",\"slowest_ms\":" + in_ms(time)
     else
       out += f",\"p{part}_ms\":" + in_ms(time)
+  if length(meter.in_pass) > 0
+    let passes: [text] = []
+    for pass in meter.in_pass
+      sort(pass)
+      push(passes, in_ms(pass[length(pass) // 2]))
+    out += ",\"passes_ms\":[" + join(passes, ",") + "]"
   print(out + "}")
 
 fn in_ms(time: int) -> text

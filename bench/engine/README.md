@@ -17,6 +17,8 @@ It measures, five times each:
 - the same for a pyramid of 210 boxes, 500 balls between two walls, 300 crates and balls in 3D, and 20,000 squares that bounce
 - some of these in a window of 1920x1080, without waiting for the screen: the time from the start to the end of the first frame, how long a frame takes, and the memory
 
+A game in 3D also says how long the graphics card takes for each step of a frame, when it is started with `NOIR_BENCH_STATS=passes`. `passes_ms` has the views of the shadows, the scene, the steps for `Post`, and the window, in this order.
+
 ## Results
 
 `results` has what was measured, one file for each version and computer. Version 0.0.335 is the last one that was measured with the engine in Rust.

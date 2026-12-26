@@ -7,8 +7,9 @@ use game_commands
 use game_files
 
 # `window` is whether the game can open one, `player` is for those who only play it, `part` leaves the
-# window to another program, and `system` is which one it is for.
-record Kind window=false player=false part=false system=""
+# window to another program, and `system` is which one it is for. `result` is a file that gets the mistakes
+# of the game, or "".
+record Kind window=false player=false part=false system="" result=""
 
 fn give_up(why: text)
   print_error("error: " + why)
@@ -40,8 +41,13 @@ fn folder_part(path: text) -> text
     i -= 1
   return slice(path, 0, i)
 
-# Reads a game, and ends the program when something is wrong with it.
-fn read_checked(file: text) -> ReadGame or mistake
+# A program that waits for the result gets one from a game that can't start, too.
+fn say_result(file: text, why: text) or mistake
+  let reason = replace(replace(replace(why, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")
+  try write_file(file, "{\"status\":\"fail\",\"exit_code\":2,\"reason\":\"" + reason + "\",\"frames\":0,\"final_hash\":null,\"checkpoints\":[],\"screenshots\":[],\"sounds\":[]}\n")
+
+# Reads a game, and ends the program when something is wrong with it. `result` is as in `Kind`.
+fn read_checked(file: text, result: text) -> ReadGame or mistake
   try is_a_game(file)
   let read = read_alone_game(file)
   for name in missing_files(file, read)
@@ -49,6 +55,8 @@ fn read_checked(file: text) -> ReadGame or mistake
   if length(read.mistakes) > 0
     for wrong in read.mistakes
       print_error(wrong)
+    if result != ""
+      try say_result(result, join(read.mistakes, "\n"))
     exit(2)
   return read
 
@@ -120,7 +128,7 @@ fn built_game(game: text, kind: Kind) -> text or mistake
     program = f"{kept}/part-{number}.dll"
   if exists(program)
     return program
-  let read = try read_checked(file)
+  let read = try read_checked(file, kind.result)
   let slot = try free_slot(kept)
   build_in(slot, read, kind, system, program) else problem
     leave_slot(slot)
@@ -309,8 +317,8 @@ fn without_ending(path: text) -> text
 # loads the part. When `shape` stays the same after a change, a running game can go on with the new part.
 record PartGame program="" host="" shape=""
 
-fn built_part(game: text) -> PartGame or mistake
-  let out = PartGame(program=try built_game(game, Kind(window=true, part=true, system="windows")))
+fn built_part(game: text, result: text) -> PartGame or mistake
+  let out = PartGame(program=try built_game(game, Kind(window=true, part=true, system="windows", result=result)))
   let about = lines(try read_file(without_ending(out.program) + ".txt"))
   out.shape = "" + about[0]
   let kept = try kept_folder()

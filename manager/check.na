@@ -83,7 +83,7 @@ fn main()
   steps(window, m, font, ui, input)
   while m.projects[m.chosen].result != ""
     steps(window, m, font, ui, input)
-  same(t, "Enter runs, and shows what went wrong", text(m.bad) + " " + m.notice, "true broken: scene `main.scene`, line 3: Position: `x` must be a number, got `oops`.")
+  same(t, "Enter runs, and shows what went wrong", text(m.bad) + " " + m.notice, "true broken: main.scene:3:1: expected a number, not `oops`.")
   picture(window, m, font, ui, input, data + "error.png")
 
   # All pictures, and a game whose folder is gone.

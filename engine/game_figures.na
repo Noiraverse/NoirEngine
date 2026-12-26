@@ -187,26 +187,34 @@ fn white_picture(s: Space, window: noice.Window) -> noice.Picture
   return noice.picture_of(s.white[0])
 
 # The shaders of models: for sides that hide their back, for those in a mirror, and for those with two fronts, each also for glass.
-fn add_figure_stages(s: Space, window: noice.Window, samples: int)
-  for i, kind in ["", " mirrored", " both"]
-    for glass in [false, true]
-      let name = "figure" + kind
-      if glass
-        name += " glass"
-      if contains(s.stages, name)
-        noice.free_stage(window, s.stages[name])
-      let plan = noice.StagePlan(corners=embed("space-figure.spv"), corners_begin="figure", dots=embed("space-figure_lit.spv"), dots_begin="figure_lit", reads=["values picture picture reader", "values picture reader"], onto="bright", samples=samples, deep=true, hides=not glass, mixes=glass, cull=2 - i)
-      add_figure_lists(plan)
-      add_stage(s, window, name, plan)
-  s.figure_samples = samples
-  if contains(s.stages, "far figure")
-    return
-  let far = noice.StagePlan(corners=embed("space-far_figure.spv"), corners_begin="far_figure", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
-  add_figure_lists(far)
-  add_stage(s, window, "far figure", far)
-  let cut = noice.StagePlan(corners=embed("space-far_cut.spv"), corners_begin="far_cut", dots=embed("space-cut.spv"), dots_begin="cut", reads=["values", "values picture reader"], onto="", deep=true, shift=2.0, slope=2.0)
-  add_figure_lists(cut)
-  add_stage(s, window, "far cut", cut)
+fn plan_of_figure(name: text) -> noice.StagePlan
+  let glass = ends_with(name, "glass")
+  let dots = embed("space-figure_solid.spv")
+  let begin = "figure_solid"
+  if glass
+    dots = embed("space-figure_lit.spv")
+    begin = "figure_lit"
+  let cull = 2
+  if contains(name, "mirrored")
+    cull = 1
+  else if contains(name, "both")
+    cull = 0
+  let plan = noice.StagePlan(corners=embed("space-figure.spv"), corners_begin="figure", dots=dots, dots_begin=begin, reads=["values picture picture reader", "values picture reader"], hides=not glass, mixes=glass, cull=cull)
+  add_figure_lists(plan)
+  return plan
+
+# The shaders that only say how far away things are.
+fn plan_of_far(name: text) -> noice.StagePlan
+  let plan = noice.StagePlan(corners=embed("space-far.spv"), corners_begin="far", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
+  if name == "far"
+    add_lists(plan)
+    return plan
+  if name == "far cut"
+    plan = noice.StagePlan(corners=embed("space-far_cut.spv"), corners_begin="far_cut", dots=embed("space-cut.spv"), dots_begin="cut", reads=["values", "values picture reader"], onto="", deep=true, shift=2.0, slope=2.0)
+  else
+    plan = noice.StagePlan(corners=embed("space-far_figure.spv"), corners_begin="far_figure", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
+  add_figure_lists(plan)
+  return plan
 
 fn add_figure_lists(plan: noice.StagePlan)
   let fields = [noice.Field(form="3 numbers"), noice.Field(place=1, at=12, form="3 numbers")]

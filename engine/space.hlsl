@@ -1,6 +1,6 @@
 // Draws 3D scenes for game_space.na: shapes in the light of the sun and of up to eight lamps, their shadows, the sky, glow, and
 // what a screen shows of all that. After a change, glslangValidator makes the .spv files again:
-//   for n in vert:shape frag:lit vert:far vert:figure frag:figure_lit vert:far_figure vert:far_cut frag:cut vert:whole frag:sky frag:bright frag:blur_x frag:blur_y frag:shown; do
+//   for n in vert:shape frag:lit vert:far vert:figure frag:figure_lit frag:figure_solid vert:far_figure vert:far_cut frag:cut vert:whole frag:sky frag:bright frag:blur_x frag:blur_y frag:shown; do
 //     glslangValidator -D -V --target-env vulkan1.1 -S ${n%:*} -e ${n#*:} -o space-${n#*:}.spv space.hlsl; done
 struct Lamp
 {
@@ -294,6 +294,12 @@ float4 figure_lit(FigureDot p, bool front : SV_IsFrontFace) : SV_Target
   d.made_of = p.made_of;
   float4 light = lit(d);
   return float4(light.rgb + stuff_glow, light.a);
+}
+
+// The same for what nobody can look through, whatever the alpha of its picture says.
+float4 figure_solid(FigureDot p, bool front : SV_IsFrontFace) : SV_Target
+{
+  return float4(figure_lit(p, front).rgb, 1);
 }
 
 float4 far_figure(FigureCorner c) : SV_Position

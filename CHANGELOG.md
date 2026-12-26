@@ -2,6 +2,16 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.359
+
+- Frames in 3D take about a quarter less time, and are faster than in the last version with Rust. Without `Post`, the scene is drawn straight into the window, where it went through two more full-screen steps before. On the Intel graphics of a PC at 1920 by 1080, `kart` went from 3.39 to 2.72 ms, `shards` from 1.73 to 1.17 ms and `range` from 2.40 to 1.81 ms.
+- The sun's shadow maps only get what throws a shadow that the camera can see.
+- Piles of boxes take less time, with the same results to the last bit: about 40% less in 2D and 20% less in 3D.
+- The hash of the state, which replays and checkpoints use, takes about a third of the time.
+- `noir run` writes its result file for a game with a mistake too. The project manager waited forever for it.
+- `NOIR_BENCH_STATS=passes` says how long the graphics card takes for each step of a frame.
+- `noir` contains Noira 0.3.12.
+
 ## v0.0.358
 
 - When you save the rules of a game, `noir run` goes on with the new ones. Things stay where they are, and counters keep their values. After a change in a scene or in the fields of a component, the game starts again.

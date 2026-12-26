@@ -102,15 +102,21 @@ const cmd_copy_room = 78
 const cmd_corners = 79
 const cmd_order = 80
 const cmd_draw_order = 81
+const create_clocks = 82
+const destroy_clocks = 83
+const cmd_reset_clocks = 84
+const cmd_clock = 85
+const read_clocks = 86
 
 fn vulkan_names() -> [text]
-  return split("vkCreateInstance vkDestroyInstance vkEnumeratePhysicalDevices vkGetPhysicalDeviceProperties vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceMemoryProperties vkCreateDevice vkGetDeviceQueue vkCreateWin32SurfaceKHR vkDestroySurfaceKHR vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceCapabilitiesKHR vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfacePresentModesKHR vkDestroyDevice vkDeviceWaitIdle vkCreateSwapchainKHR vkDestroySwapchainKHR vkGetSwapchainImagesKHR vkAcquireNextImageKHR vkQueuePresentKHR vkQueueSubmit vkCreateImage vkDestroyImage vkGetImageMemoryRequirements vkCreateImageView vkDestroyImageView vkCreateBuffer vkDestroyBuffer vkGetBufferMemoryRequirements vkAllocateMemory vkFreeMemory vkMapMemory vkBindImageMemory vkBindBufferMemory vkCreateRenderPass vkDestroyRenderPass vkCreateFramebuffer vkDestroyFramebuffer vkCreateShaderModule vkDestroyShaderModule vkCreateDescriptorSetLayout vkDestroyDescriptorSetLayout vkCreatePipelineLayout vkDestroyPipelineLayout vkCreateGraphicsPipelines vkDestroyPipeline vkCreateSampler vkDestroySampler vkCreateDescriptorPool vkDestroyDescriptorPool vkResetDescriptorPool vkAllocateDescriptorSets vkFreeDescriptorSets vkUpdateDescriptorSets vkCreateCommandPool vkDestroyCommandPool vkAllocateCommandBuffers vkBeginCommandBuffer vkEndCommandBuffer vkCreateSemaphore vkDestroySemaphore vkCreateFence vkDestroyFence vkWaitForFences vkResetFences vkCmdPipelineBarrier vkCmdCopyBufferToImage vkCmdCopyImageToBuffer vkCmdBlitImage vkCmdClearColorImage vkCmdBeginRenderPass vkCmdEndRenderPass vkCmdBindPipeline vkCmdBindDescriptorSets vkCmdSetViewport vkCmdSetScissor vkCmdDraw vkCmdCopyBuffer vkCmdBindVertexBuffers vkCmdBindIndexBuffer vkCmdDrawIndexed")
+  return split("vkCreateInstance vkDestroyInstance vkEnumeratePhysicalDevices vkGetPhysicalDeviceProperties vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceMemoryProperties vkCreateDevice vkGetDeviceQueue vkCreateWin32SurfaceKHR vkDestroySurfaceKHR vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceCapabilitiesKHR vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfacePresentModesKHR vkDestroyDevice vkDeviceWaitIdle vkCreateSwapchainKHR vkDestroySwapchainKHR vkGetSwapchainImagesKHR vkAcquireNextImageKHR vkQueuePresentKHR vkQueueSubmit vkCreateImage vkDestroyImage vkGetImageMemoryRequirements vkCreateImageView vkDestroyImageView vkCreateBuffer vkDestroyBuffer vkGetBufferMemoryRequirements vkAllocateMemory vkFreeMemory vkMapMemory vkBindImageMemory vkBindBufferMemory vkCreateRenderPass vkDestroyRenderPass vkCreateFramebuffer vkDestroyFramebuffer vkCreateShaderModule vkDestroyShaderModule vkCreateDescriptorSetLayout vkDestroyDescriptorSetLayout vkCreatePipelineLayout vkDestroyPipelineLayout vkCreateGraphicsPipelines vkDestroyPipeline vkCreateSampler vkDestroySampler vkCreateDescriptorPool vkDestroyDescriptorPool vkResetDescriptorPool vkAllocateDescriptorSets vkFreeDescriptorSets vkUpdateDescriptorSets vkCreateCommandPool vkDestroyCommandPool vkAllocateCommandBuffers vkBeginCommandBuffer vkEndCommandBuffer vkCreateSemaphore vkDestroySemaphore vkCreateFence vkDestroyFence vkWaitForFences vkResetFences vkCmdPipelineBarrier vkCmdCopyBufferToImage vkCmdCopyImageToBuffer vkCmdBlitImage vkCmdClearColorImage vkCmdBeginRenderPass vkCmdEndRenderPass vkCmdBindPipeline vkCmdBindDescriptorSets vkCmdSetViewport vkCmdSetScissor vkCmdDraw vkCmdCopyBuffer vkCmdBindVertexBuffers vkCmdBindIndexBuffer vkCmdDrawIndexed vkCreateQueryPool vkDestroyQueryPool vkCmdResetQueryPool vkCmdWriteTimestamp vkGetQueryPoolResults")
 
 # How Vulkan calls the order of colors that pictures have, and the one that windows have.
 const plain_colors = 37
 const window_colors = 44
 # Colors that shaders get as light, and how far away a dot is.
 const light_colors = 43
+const window_light_colors = 50
 const depth_colors = 126
 
 # What a picture is for at the moment.
@@ -134,7 +140,8 @@ record Memory buffer=0 memory=0 place=0 size=0 used=0 number=0
 # `list_sets` are the sets for its lists, by where those begin in the memory with the number `set_room`, and `old_sets` says that
 # there are some for memory that is gone.
 # `scene_set` is for the values of shaders, in the memory with the number `scene_room`, and `many_set` for the same as one long list.
-record Slot commands=0 fence=0 ready=0 sets=0 waits=false turn=0 since=0 rooms:[Memory] list_sets:{int: int} value_set=0 set_room=0 old_sets=false scene_set=0 scene_room=0 many_set=0
+# `clocks` is where the card writes down when it was done with each pass, and `marks` is how many times are in it.
+record Slot commands=0 fence=0 ready=0 sets=0 waits=false turn=0 since=0 rooms:[Memory] list_sets:{int: int} value_set=0 set_room=0 old_sets=false scene_set=0 scene_room=0 many_set=0 clocks=0 marks=0
 
 # The pictures that a shader reads, together.
 record PictureSet textures:[int] set=0 pool=0
@@ -142,8 +149,9 @@ record PictureSet textures:[int] set=0 pool=0
 # A picture on the card. `how` is as in records.na. `steps` are the numbers of the same picture at a half, a quarter and so on,
 # and `of` is the number of the large one for those.
 # `frame` is only for one that a program draws into. In a window with shaders, that has `fine` and `depth` too, and `fresh` says that nothing
-# is in `fine` yet. `whole` is a view of all levels together, for shaders.
-record Texture image=0 memory=0 view=0 w=0 h=0 how=0 levels=1 hard=0 soft=0 pool=0 steps:[int] of=0 stale=false form=plain_colors frame=0 whole=0 fine:[int] depth:[int] fresh=false
+# is in `fine` yet. `whole` is a view of all levels together, for shaders. `light` is a view to draw into it with light, which
+# the card turns into colors.
+record Texture image=0 memory=0 view=0 w=0 h=0 how=0 levels=1 hard=0 soft=0 pool=0 steps:[int] of=0 stale=false form=plain_colors frame=0 whole=0 light=0 fine:[int] depth:[int] fresh=false
 
 # Something that the card may still use: what frees it, its number, and the turn in which it was given back. `pool` is only for
 # sets of a pool.
@@ -245,6 +253,19 @@ record Vulkan
   # Another number for each start of the card, and what plates.na made on it.
   life=0
   plates:PlateParts
+  # Whether pictures can say which forms they are seen as, whether the card measures each pass, how many billionths of a second its clock takes for a step, and the times of the last frame that is
+  # done, in thousandths of a second.
+  lists_forms=false
+  # The form of the window's pictures for a pass that draws light into them, or 0, and a view with it for each. `taken` is the picture that such
+  # a pass drew into, or -1, `began` says that it did, and `rest_pass` is for the boxes on top of it.
+  window_light=0
+  light_views:[int]
+  taken=-1
+  began=false
+  rest_pass=0
+  measures=false
+  clock_step=0.0
+  pass_times:[number]
 
 # Calls one of Vulkan's functions. Each value takes 8 bytes, which is right for whole numbers of 32 bits too, and none of the
 # functions here takes any other. What comes back is the result of Vulkan: 0 is for success, and mistakes are below 0.
@@ -409,6 +430,9 @@ fn is_card_found(v: Vulkan, processor: bool) -> bool
       vk(v, surface_works, [card, k, v.surface, works])
       if bit_and(number_at(v, queues + k * 24), 1) == 1 and number_at(v, works) == 1
         best = rank
+        v.clock_step = 0.0
+        if number_at(v, queues + k * 24 + 8) > 0
+          v.clock_step = get_number(v.scratch, about - v.base + 720)
         v.card = card
         v.family = k
         let letters: [int] = []
@@ -424,9 +448,17 @@ fn is_card_found(v: Vulkan, processor: bool) -> bool
 
 fn is_device_made(v: Vulkan) -> bool
   let queue = block_of(v, 40, [0, 2, 20, v.family, 24, 1, 32, block_of(v, 4, [0, one_as_bits])])
-  let names = block_of(v, 8, [0, letters_at(v, "VK_KHR_swapchain")])
+  let names = block_of(v, 24, [0, letters_at(v, "VK_KHR_swapchain"), 8, letters_at(v, "VK_KHR_image_format_list"), 16, letters_at(v, "VK_KHR_swapchain_mutable_format")])
   let out = space(v, 8)
-  let result = vk(v, create_device, [v.card, block_of(v, 72, [0, 3, 20, 1, 24, queue, 48, 1, 56, names]), 0, out])
+  # The other two only make some pictures quicker, and old drivers don't know them. -7 says so.
+  let known = pick_int(v.scenes, 3, 1)
+  let result = -7
+  while result == -7 and known > 0
+    result = vk(v, create_device, [v.card, block_of(v, 72, [0, 3, 20, 1, 24, queue, 48, known, 56, names]), 0, out])
+    if result == -7
+      known -= 1
+  v.lists_forms = known > 1
+  v.window_light = 0
   if result != 0
     v.why = f"the graphics card didn't start and gave {result}"
     return false
@@ -447,6 +479,8 @@ fn is_device_made(v: Vulkan) -> bool
     if form == window_colors or form == plain_colors and v.form == 0
       v.form = form
       v.form_space = number_at(v, forms + i * 8 + 4)
+  if known == 3 and v.form != 0
+    v.window_light = pick_int(v.form == window_colors, window_light_colors, light_colors)
   if v.form == 0
     v.why = "the window takes no usual colors"
   return v.form != 0
@@ -474,6 +508,7 @@ fn are_passes_made(v: Vulkan) -> bool
   v.canvas_pass = made_pass(v, true, for_shaders)
   if v.scenes
     v.fresh_pass = made_pass(v, false, for_shaders)
+    v.rest_pass = made_scene_pass(v, true, 1000001002)
   return v.pass != 0 and v.read_pass != 0 and v.canvas_pass != 0 and is_pipeline_made(v)
 
 fn is_slot_added(v: Vulkan) -> bool
@@ -660,7 +695,37 @@ fn commands_of(v: Vulkan) -> int
     slot.list_sets = {}
   vk(v, begin_commands, [slot.commands, block_of(v, 32, [0, 42, 16, 1])])
   v.open = true
+  if v.measures
+    start_clocks(v, slot)
   return slot.commands
+
+# How many times the card writes down for a frame at most.
+const most_marks = 64
+
+# Reads what the card wrote down when this slot was used before, and begins anew.
+fn start_clocks(v: Vulkan, slot: Slot)
+  if slot.clocks == 0
+    slot.clocks = make(v, create_clocks, block_of(v, 32, [0, 11, 20, 2, 24, most_marks]))
+    if slot.clocks == 0
+      v.measures = false
+      return
+  if slot.marks > 1
+    let times = space(v, slot.marks * 8)
+    # 1 asks for numbers with 64 bits.
+    if vk(v, read_clocks, [v.device, slot.clocks, 0, slot.marks, slot.marks * 8, times, 8, 1]) == 0
+      v.pass_times = []
+      for i in 1..slot.marks
+        push(v.pass_times, number(place_at(v, times + i * 8) - place_at(v, times + i * 8 - 8)) * v.clock_step / 1000000.0)
+  slot.marks = 0
+  vk(v, cmd_reset_clocks, [slot.commands, slot.clocks, 0, most_marks])
+  mark_time(v)
+
+# Has the card write down when all before this is done.
+fn mark_time(v: Vulkan)
+  let slot = v.slots[v.slot]
+  if v.measures and slot.clocks != 0 and slot.marks < most_marks
+    vk(v, cmd_clock, [slot.commands, 8192, slot.clocks, slot.marks])
+    slot.marks += 1
 
 # Whether the card is done with it, after waiting for at most so many billionths of a second, or without an end below 0.
 fn is_slot_free(v: Vulkan, slot: Slot, longest: int) -> bool
@@ -776,8 +841,17 @@ fn put_frame(v: Vulkan, one: Texture)
   one.frame = made_frame(v, v.canvas_pass, views_with(v, one.view, one.fine, one.depth), one.w, one.h)
 
 fn made_image(v: Vulkan, w: int, h: int, levels: int, form: int, what_for: int) -> int
+  return made_image_for(v, w, h, levels, form, what_for, 0)
+
+# With `light`, a pass can draw into it with that form too.
+fn made_image_for(v: Vulkan, w: int, h: int, levels: int, form: int, what_for: int, light: int) -> int
   let out = Texture(w=w, h=h, levels=levels, form=form)
-  out.image = make(v, create_image, block_of(v, 88, [0, 14, 20, 1, 24, form, 28, w, 32, h, 36, 1, 40, levels, 44, 1, 48, 1, 52, 0, 56, what_for]))
+  let more = 0
+  if light != 0 and v.lists_forms
+    # With both forms known, the card can still keep the picture packed.
+    more = block_of(v, 32, [0, 1000147000, 16, 2, 24, block_of(v, 8, [0, form, 4, light])])
+  # 8 allows views of another form.
+  out.image = make(v, create_image, block_of(v, 88, [0, 14, 8, more, 16, pick_int(light != 0, 8, 0), 20, 1, 24, form, 28, w, 32, h, 36, 1, 40, levels, 44, 1, 48, 1, 52, 0, 56, what_for]))
   if out.image == 0
     return 0
   let needs = space(v, 24)
@@ -792,6 +866,12 @@ fn made_image(v: Vulkan, w: int, h: int, levels: int, form: int, what_for: int) 
   let all = block_of(v, 20, [0, 1, 4, 0, 8, levels, 12, 0, 16, 1])
   vk(v, cmd_clear, [commands, out.image, for_changes, space(v, 16), 1, all])
   turn_image(v, commands, out.image, for_changes, for_shaders, 0, levels)
+  if light != 0
+    out.light = make(v, create_view, block_of(v, 80, [0, 15, 24, out.image, 32, 1, 36, light, 56, 1, 60, 0, 64, 1, 68, 0, 72, 1]))
+    if out.light == 0
+      let_go_later(v, destroy_image, out.image)
+      let_go_later(v, free_memory, out.memory)
+      return 0
   return numbered_texture(v, out, 0)
 
 fn two_times(n: int) -> int
@@ -899,6 +979,7 @@ fn drop_texture(v: Vulkan, which: int)
   let_go_later(v, destroy_frame, texture.frame)
   let_go_later(v, destroy_view, texture.view)
   let_go_later(v, destroy_view, texture.whole)
+  let_go_later(v, destroy_view, texture.light)
   drop_plane(v, texture.fine)
   drop_plane(v, texture.depth)
   if texture.of == 0
@@ -938,7 +1019,11 @@ fn has_images(v: Vulkan) -> bool
       v.waits = v.waits or v.paced and v.can_wait and one == 1
   if v.waits
     pace = 1
-  let about_chain = [0, 1000001000, 24, v.surface, 32, count, 36, v.form, 40, v.form_space, 44, w, 48, h, 52, 1, 56, 16, 60, 0, 80, number_at(v, about + 40), 84, 1]
+  let forms = 0
+  if v.window_light != 0
+    forms = block_of(v, 32, [0, 1000147000, 16, 2, 24, block_of(v, 8, [0, v.form, 4, v.window_light])])
+  # 4 allows views of another form.
+  let about_chain = [0, 1000001000, 8, forms, 16, pick_int(forms != 0, 4, 0), 24, v.surface, 32, count, 36, v.form, 40, v.form_space, 44, w, 48, h, 52, 1, 56, 16, 60, 0, 80, number_at(v, about + 40), 84, 1]
   renew_swapchain(v, about_chain, pace)
   if v.paced and not v.waits and pace != 2
     # When the first one of a window waits for the screen, NVIDIA's driver loads all of Direct3D 12 for it, which takes 80 MB. It doesn't
@@ -957,6 +1042,8 @@ fn has_images(v: Vulkan) -> bool
   for image in v.images
     push(v.views, make(v, create_view, block_of(v, 80, [0, 15, 24, image, 32, 1, 36, v.form, 56, 1, 60, 0, 64, 1, 68, 0, 72, 1])))
     push(v.frames, made_frame(v, v.pass, views_with(v, v.views[length(v.views) - 1], v.fine, v.depth), w, h))
+    if v.window_light != 0
+      push(v.light_views, make(v, create_view, block_of(v, 80, [0, 15, 24, image, 32, 1, 36, v.window_light, 56, 1, 60, 0, 64, 1, 68, 0, 72, 1])))
     push(v.done, make(v, create_semaphore, block_of(v, 24, [0, 9])))
   v.w = w
   v.h = h
@@ -989,7 +1076,10 @@ fn views_with(v: Vulkan, view: int, fine: [int], depth: [int]) -> [int]
 fn drop_images(v: Vulkan)
   for each in v.frames
     vk(v, destroy_frame, [v.device, each, 0])
+  drop_window_frames(v)
   for each in v.views
+    vk(v, destroy_view, [v.device, each, 0])
+  for each in v.light_views
     vk(v, destroy_view, [v.device, each, 0])
   for each in v.done
     vk(v, destroy_semaphore, [v.device, each, 0])
@@ -997,6 +1087,9 @@ fn drop_images(v: Vulkan)
   drop_plane(v, v.depth)
   v.frames = []
   v.views = []
+  v.light_views = []
+  v.taken = -1
+  v.began = false
   v.done = []
   v.images = []
 
@@ -1126,6 +1219,7 @@ fn end_vulkan(v: Vulkan)
       vk(v, destroy_fence, [v.device, slot.fence, 0])
       vk(v, destroy_semaphore, [v.device, slot.ready, 0])
       vk(v, destroy_set_pool, [v.device, slot.sets, 0])
+      vk(v, destroy_clocks, [v.device, slot.clocks, 0])
     for pool in v.picture_pools
       vk(v, destroy_set_pool, [v.device, pool, 0])
     if v.scenes

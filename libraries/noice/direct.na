@@ -1849,12 +1849,18 @@ fn show_direct(window: Window)
   let v = vulkan_of(window)
   let commands = commands_of(v)
   let image = -1
-  if not d.small
+  if v.taken >= 0
+    # A pass of plates.na has it already.
+    image = v.taken
+  else if not d.small
     image = next_picture(v)
   if image >= 0
-    start_drawing(v, commands, v.pass, v.frames[image], v.w, v.h, back_bits(d.back))
+    start_drawing(v, commands, pick_int(v.began, v.rest_pass, v.pass), v.frames[image], v.w, v.h, back_bits(d.back))
     draw_layers(d, v, commands, v.w, v.h)
     vk(v, cmd_end_pass, [commands])
+    mark_time(v)
+  v.taken = -1
+  v.began = false
   # Until the next frame begins, `save_window` can still ask for them.
   d.shown_layers = take d.layers
   d.layers = []

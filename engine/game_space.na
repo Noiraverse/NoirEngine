@@ -69,7 +69,6 @@ record Space
   groups:[FigureGroup]
   pictures:{text: noice.Picture}
   white:[noice.Canvas]
-  figure_samples=0
   frame=0
   dots:bytes
   count=0
@@ -165,7 +164,7 @@ fn planes_around(m: [number]) -> [number]
   return out
 
 fn is_around(planes: [number], solid: Solid, radius: number) -> bool
-  for i in 0..6
+  for i in 0..length(planes) // 4
     if planes[i * 4] * solid.x + planes[i * 4 + 1] * solid.y + planes[i * 4 + 2] * solid.z + planes[i * 4 + 3] < -radius
       return false
   return true
@@ -342,8 +341,9 @@ fn add_runs(s: Space, which: [int], shapes: [int]) -> [SolidRun]
     add_solid_bytes(s, s.solids[i])
   return out
 
-# Draws all of it and gives back its number for `noice.picture`. 0 is a card that can't. `wide` and `high` are in dots.
-fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -> int
+# Draws all of it and gives back its number for `noice.picture`. 0 is a card that can't, and -1 is for what is in the window already, which only
+# happens with `straight`. `wide` and `high` are in dots.
+fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int, straight: bool) -> int
   let samples = 1
   if length(s.post) > 0
     samples = 4
@@ -429,7 +429,8 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
         continue
       push(which, i)
       if solid.shape == 2 and v < suns
-        push(kinds, ball_for(radius * view.dots))
+        # Never finer than on the screen.
+        push(kinds, max(ball_for(radius * view.dots), shape_seen(solid, less_by([solid.x, solid.y, solid.z], s.eye), ahead, near_zoom)))
       else
         push(kinds, solid.shape)
     push(shadow_runs, add_runs(s, which, kinds))
@@ -451,32 +452,38 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
     else
       noice.start_plates(window, none_there, none_there, s.plates["lamps"], v - suns, [0.0, 0.0, 0.0, 0.0])
     noice.use_inputs(window, 0, s.inputs[name])
-    draw_runs(s, window, "far", shadow_runs[v])
+    draw_runs(s, window, "far", "", shadow_runs[v])
     noice.finish_plates(window)
   let color = light_of(back)
   push(color, 1.0)
-  let first = "scene"
-  let even = none_there
+  # Without steps after it, the scene is drawn as a screen shows it, and straight into the window if that is possible.
+  let onto = "shown"
   if samples > 1
-    first = "fine"
-    even = s.plates["scene"]
-  noice.start_plates(window, s.plates[first], even, s.plates["depth"], 0, color)
+    onto = "bright"
+    noice.start_plates(window, s.plates["fine"], s.plates["scene"], s.plates["depth"], 0, color)
+  else if straight and noice.start_window_plates(window, s.plates["depth"], color)
+    onto = "window"
+  else
+    if not contains(s.plates, "screen")
+      s.plates["screen"] = noice.new_plate(window, "shown", wide, high, 1, 1)
+    noice.start_plates(window, s.plates["screen"], none_there, s.plates["depth"], 0, color)
   noice.use_inputs(window, 0, s.inputs["scene"])
   if length(s.sky) > 0
-    noice.draw_stage(window, s.stages["sky"], 3, 0, 1, 0)
-  draw_runs(s, window, "solid", solid_runs)
-  draw_runs(s, window, "glass", glass_runs)
+    noice.draw_stage(window, stage_of(s, window, "sky", onto), 3, 0, 1, 0)
+  draw_runs(s, window, "solid", onto, solid_runs)
+  draw_runs(s, window, "glass", onto, glass_runs)
   noice.finish_plates(window)
-  let after = bytes(16)
+  if onto == "window"
+    return -1
   if length(s.post) > 0
+    let after = bytes(16)
     put_all(after, 0, [s.post[0], s.post[1], s.post[2], 1.0])
-  noice.fill_block(window, s.blocks["after"], after)
-  if length(s.post) > 0
+    noice.fill_block(window, s.blocks["after"], after)
     draw_whole(s, window, "bright", "scene alone", "glow")
     for round in 0..2
       draw_whole(s, window, "blur_x", "glow", "half")
       draw_whole(s, window, "blur_y", "half", "glow")
-  draw_whole(s, window, "shown", "scene", "screen")
+    draw_whole(s, window, "shown", "scene", "screen")
   return s.plates["screen"].picture
 
 fn side_sign(n: number) -> number
@@ -540,6 +547,19 @@ fn add_sun_views(s: Space, views: [SpaceView], values: bytes, shine: [number], l
     for k in 12..14
       matrix[k] = round(matrix[k] * dots) / dots
     let around = planes_around(matrix)
+    # Only what throws a shadow on something in this part of the picture is drawn here. The part begins where the one before it ends, which is
+    # nearer in the corners of the picture. Through a plane that the light goes inward, a shadow can come from any distance.
+    let begins = s.near
+    if i > 0
+      begins = max(s.near, ends[i - 1] / sqrt(1.0 + high * high * (1.0 + wider * wider)))
+    let part = planes_around(both(seen_far(half, wider, begins, end), look))
+    for k in 0..6
+      let a = part[k * 4]
+      let b = part[k * 4 + 1]
+      let c = part[k * 4 + 2]
+      if a * shine[0] + b * shine[1] + c * shine[2] <= 0.0
+        # The shaders look a few dots beside each place.
+        push(around, a, b, c, part[k * 4 + 3] + dot * 4.0)
     push(views, SpaceView(matrix=matrix, planes=around, dots=1.0 / dot))
   put_number(values, 188, 1.0)
 
@@ -607,8 +627,8 @@ fn use_shapes(s: Space, window: noice.Window, group: int)
   noice.use_corners(window, 1, s.blocks["things"])
   noice.use_order(window, s.blocks[which + "order"])
 
-# `stage` is "far", "solid" or "glass".
-fn draw_runs(s: Space, window: noice.Window, stage: text, runs: [SolidRun])
+# `stage` is "far", "solid" or "glass", and `onto` is as for `stage_of`.
+fn draw_runs(s: Space, window: noice.Window, stage: text, onto: text, runs: [SolidRun])
   let group = -1
   for run in runs
     let shape = s.shapes[run.shape]
@@ -628,7 +648,7 @@ fn draw_runs(s: Space, window: noice.Window, stage: text, runs: [SolidRun])
         noice.use_inputs(window, 1, s.inputs[f"stuff {stuff.number}"])
     else if run.mirrored and stage != "far"
       name = stage + " mirrored"
-    noice.draw_ordered(window, s.stages[name], shape.count, shape.first, run.count, run.first)
+    noice.draw_ordered(window, stage_of(s, window, name, onto), shape.count, shape.first, run.count, run.first)
 
 # Makes the picture `to` out of the picture `from`.
 fn draw_whole(s: Space, window: noice.Window, stage: text, from: text, to: text)
@@ -639,8 +659,35 @@ fn draw_whole(s: Space, window: noice.Window, stage: text, from: text, to: text)
 
 # What is on the graphics card.
 
-fn plan_of_solids(samples: int, cull: int, mixes: bool) -> noice.StagePlan
-  let plan = noice.StagePlan(corners=embed("space-shape.spv"), corners_begin="shape", dots=embed("space-lit.spv"), dots_begin="lit", reads=["values picture picture reader"], onto="bright", samples=samples, deep=true, hides=not mixes, mixes=mixes, cull=cull)
+# The stage with this name for a scene that is drawn `onto` a kind of plate. It is made when something needs it for the first time.
+fn stage_of(s: Space, window: noice.Window, name: text, onto: text) -> noice.Stage
+  let key = name + " onto " + onto
+  if not contains(s.stages, key)
+    let plan = plan_of_stage(name)
+    if onto != ""
+      plan.onto = onto
+      plan.deep = true
+      if onto == "bright"
+        plan.samples = 4
+    add_stage(s, window, key, plan)
+  return s.stages[key]
+
+# What it is made of, but for the plates.
+fn plan_of_stage(name: text) -> noice.StagePlan
+  if starts_with(name, "figure")
+    return plan_of_figure(name)
+  if starts_with(name, "far")
+    return plan_of_far(name)
+  if name == "sky"
+    let sky = plan_of_whole(embed("space-sky.spv"), "sky", "")
+    sky.hides = false
+    sky.always = true
+    return sky
+  let glass = starts_with(name, "glass")
+  let cull = 2
+  if ends_with(name, "mirrored")
+    cull = 1
+  let plan = noice.StagePlan(corners=embed("space-shape.spv"), corners_begin="shape", dots=embed("space-lit.spv"), dots_begin="lit", reads=["values picture picture reader"], hides=not glass, mixes=glass, cull=cull)
   add_lists(plan)
   return plan
 
@@ -667,22 +714,6 @@ fn add_stage(s: Space, window: noice.Window, name: text, plan: noice.StagePlan)
 fn has_all(s: Space, window: noice.Window, samples: int, wide: int, high: int) -> bool
   if not contains(s.blocks, "values")
     make_blocks(s, window)
-  if s.samples != samples
-    for name in ["solid", "solid mirrored", "glass", "glass mirrored", "sky"]
-      if contains(s.stages, name)
-        noice.free_stage(window, s.stages[name])
-    add_stage(s, window, "solid", plan_of_solids(samples, 2, false))
-    add_stage(s, window, "solid mirrored", plan_of_solids(samples, 1, false))
-    add_stage(s, window, "glass", plan_of_solids(samples, 2, true))
-    add_stage(s, window, "glass mirrored", plan_of_solids(samples, 1, true))
-    let sky = plan_of_whole(embed("space-sky.spv"), "sky", "bright")
-    sky.samples = samples
-    sky.deep = true
-    sky.hides = false
-    sky.always = true
-    add_stage(s, window, "sky", sky)
-  if length(s.files) > 0 and s.figure_samples != samples
-    add_figure_stages(s, window, samples)
   let views = 0
   for lamp in s.lamps
     if lamp.shadows
@@ -690,7 +721,7 @@ fn has_all(s: Space, window: noice.Window, samples: int, wide: int, high: int) -
   views = min(views, most_lamp_views)
   let same = s.samples == samples
   if same
-    same = s.plates["screen"].w == wide and s.plates["screen"].h == high
+    same = s.plates["depth"].w == wide and s.plates["depth"].h == high
   if not same or s.plates["lamps"].layers < views
     make_plates(s, window, samples, wide, high, views)
   s.samples = samples
@@ -716,39 +747,41 @@ fn make_blocks(s: Space, window: noice.Window)
     let inputs = noice.Inputs()
     noice.add_values_of(inputs, s.blocks[name])
     s.inputs[name] = inputs
-  let far = noice.StagePlan(corners=embed("space-far.spv"), corners_begin="far", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
-  add_lists(far)
-  add_stage(s, window, "far", far)
-  add_stage(s, window, "bright", plan_of_whole(embed("space-bright.spv"), "bright", "bright"))
-  add_stage(s, window, "blur_x", plan_of_whole(embed("space-blur_x.spv"), "blur_x", "bright"))
-  add_stage(s, window, "blur_y", plan_of_whole(embed("space-blur_y.spv"), "blur_y", "bright"))
-  add_stage(s, window, "shown", plan_of_whole(embed("space-shown.spv"), "shown", "color"))
   s.plates["sun"] = noice.new_plate(window, "depth", sun_dots, sun_dots, 3, 1)
 
 fn make_plates(s: Space, window: noice.Window, samples: int, wide: int, high: int, views: int)
   for name in ["scene", "from scene", "from scene alone", "from glow", "from half"]
     if contains(s.inputs, name)
       noice.free_inputs(window, s.inputs[name])
+      remove(s.inputs, name)
   let layers = max(views, 1)
   if contains(s.plates, "lamps")
     layers = max(layers, s.plates["lamps"].layers)
   for name in ["lamps", "scene", "fine", "depth", "glow", "half", "screen"]
     if contains(s.plates, name)
       noice.free_plate(window, s.plates[name])
+      remove(s.plates, name)
   s.plates["lamps"] = noice.new_plate(window, "depth", lamp_dots, lamp_dots, layers, 1)
-  s.plates["scene"] = noice.new_plate(window, "bright", wide, high, 1, 1)
   s.plates["depth"] = noice.new_plate(window, "depth", wide, high, 1, samples)
-  s.plates["screen"] = noice.new_plate(window, "color", wide, high, 1, 1)
   if samples > 1
-    s.plates["fine"] = noice.new_plate(window, "bright", wide, high, 1, samples)
-  for name in ["glow", "half"]
-    s.plates[name] = noice.new_plate(window, "bright", max(wide // 4, 1), max(high // 4, 1), 1, 1)
+    s.plates["screen"] = noice.new_plate(window, "color", wide, high, 1, 1)
   let scene = noice.Inputs()
   noice.add_values_of(scene, s.blocks["values"])
   noice.add_plate(scene, s.plates["sun"])
   noice.add_plate(scene, s.plates["lamps"])
   noice.add_reader(scene, "shadow")
   s.inputs["scene"] = scene
+  if samples == 1
+    return
+  if not contains(s.stages, "shown")
+    add_stage(s, window, "bright", plan_of_whole(embed("space-bright.spv"), "bright", "bright"))
+    add_stage(s, window, "blur_x", plan_of_whole(embed("space-blur_x.spv"), "blur_x", "bright"))
+    add_stage(s, window, "blur_y", plan_of_whole(embed("space-blur_y.spv"), "blur_y", "bright"))
+    add_stage(s, window, "shown", plan_of_whole(embed("space-shown.spv"), "shown", "color"))
+  s.plates["scene"] = noice.new_plate(window, "bright", wide, high, 1, 1)
+  s.plates["fine"] = noice.new_plate(window, "bright", wide, high, 1, samples)
+  for name in ["glow", "half"]
+    s.plates[name] = noice.new_plate(window, "bright", max(wide // 4, 1), max(high // 4, 1), 1, 1)
   for name in ["scene", "scene alone", "glow", "half"]
     let inputs = noice.Inputs()
     noice.add_values_of(inputs, s.blocks["after"])
@@ -779,7 +812,6 @@ fn free_space(s: Space, window: noice.Window)
   s.plates = {}
   s.stages = {}
   s.samples = 0
-  s.figure_samples = 0
   s.pictures = {}
   s.white = []
   for stuff in s.stuffs

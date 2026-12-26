@@ -47,6 +47,8 @@ record Physics
   dx:[number]
   dy:[number]
   da:[number]
+  # The angle that `cos` and `sin` are for.
+  curved:[number]
   cos:[number]
   sin:[number]
   # Which map it is a box of, or -1, and which box. The first body of each thing is in `entry`, at the thing's place.
@@ -285,8 +287,9 @@ fn room_for_body(p: Physics)
     push(list, false)
   for list in [p.rough_of, p.spring_of, p.rises, p.own_x, p.own_y, p.carry_x, p.carry_y, p.calm]
     push(list, 0.0)
-  for list in [p.x, p.y, p.vx, p.vy, p.turn, p.w, p.dx, p.dy, p.da, p.cos, p.sin, p.half_w, p.half_h, p.light, p.easy, p.low_x, p.high_x, p.low_y, p.high_y]
+  for list in [p.x, p.y, p.vx, p.vy, p.turn, p.w, p.dx, p.dy, p.da, p.curved, p.sin, p.half_w, p.half_h, p.light, p.easy, p.low_x, p.high_x, p.low_y, p.high_y]
     push(list, 0.0)
+  push(p.cos, 1.0)
 
 fn room_for_pair(p: Physics)
   if p.pairs < length(p.first)
@@ -395,8 +398,11 @@ fn take_body(w: World, p: Physics, at: int) -> int
   p.turn[i] = 0.0
   if p.angle >= 0 and w.has[p.angle][at]
     p.turn[i] = number_at(p.turned[at])
-  p.cos[i] = cosine(w, p.turn[i])
-  p.sin[i] = sine(w, p.turn[i])
+  # Most things don't turn from one frame to the next.
+  if p.curved[i] != p.turn[i]
+    p.curved[i] = p.turn[i]
+    p.cos[i] = cosine(w, p.turn[i])
+    p.sin[i] = sine(w, p.turn[i])
   p.dx[i] = 0.0
   p.dy[i] = 0.0
   p.da[i] = 0.0
@@ -1424,13 +1430,31 @@ fn push_pairs(p: Physics, soft: [number], h: number, push_out: number, out: bool
     let j = p.second[n]
     let nx = p.normal_x[n]
     let ny = p.normal_y[n]
+    let light_i = p.light[i]
+    let light_j = p.light[j]
     let hard = 0
-    if p.light[i] == 0.0 or p.light[j] == 0.0
+    if light_i == 0.0 or light_j == 0.0
       hard = 3
-    for q in n * 2..n * 2 + p.points[n]
-      let ra = p.ax[q] * ny - p.ay[q] * nx
-      let rb = p.bx[q] * ny - p.by[q] * nx
-      let gap = p.gap[q] + (p.dx[j] - p.dx[i]) * nx + (p.dy[j] - p.dy[i]) * ny + p.da[j] * rb - p.da[i] * ra
+    # The speeds stay in registers until both points are done.
+    let easy_i = p.easy[i]
+    let easy_j = p.easy[j]
+    let vx_i = p.vx[i]
+    let vy_i = p.vy[i]
+    let w_i = p.w[i]
+    let vx_j = p.vx[j]
+    let vy_j = p.vy[j]
+    let w_j = p.w[j]
+    let gone_x = p.dx[j] - p.dx[i]
+    let gone_y = p.dy[j] - p.dy[i]
+    let end = n * 2 + p.points[n]
+    for q in n * 2..end
+      let ax = p.ax[q]
+      let ay = p.ay[q]
+      let bx = p.bx[q]
+      let by = p.by[q]
+      let ra = ax * ny - ay * nx
+      let rb = bx * ny - by * nx
+      let gap = p.gap[q] + gone_x * nx + gone_y * ny + p.da[j] * rb - p.da[i] * ra
       let bias = 0.0
       let mass = 1.0
       let less = 0.0
@@ -1440,24 +1464,47 @@ fn push_pairs(p: Physics, soft: [number], h: number, push_out: number, out: bool
         bias = larger_of(soft[hard] * gap, -push_out)
         mass = soft[hard + 1]
         less = soft[hard + 2]
-      let speed = (p.vx[j] - p.vx[i]) * nx + (p.vy[j] - p.vy[i]) * ny + p.w[j] * rb - p.w[i] * ra
+      let speed = (vx_j - vx_i) * nx + (vy_j - vy_i) * ny + w_j * rb - w_i * ra
       let was = p.push[q]
       let now = larger_of(was - p.mass[q] * mass * (speed + bias) - less * was, 0.0)
       p.push[q] = now
       p.most[q] = larger_of(p.most[q], now)
-      give_push(p, i, j, q, nx * (now - was), ny * (now - was))
+      let x = nx * (now - was)
+      let y = ny * (now - was)
+      vx_i -= x * light_i
+      vy_i -= y * light_i
+      w_i -= (ax * y - ay * x) * easy_i
+      vx_j += x * light_j
+      vy_j += y * light_j
+      w_j += (bx * y - by * x) * easy_j
     let rough = p.rough[n]
-    if rough == 0.0
-      continue
-    for q in n * 2..n * 2 + p.points[n]
-      let sa = p.ax[q] * nx + p.ay[q] * ny
-      let sb = p.bx[q] * nx + p.by[q] * ny
-      let speed = (p.vy[j] - p.vy[i]) * nx - (p.vx[j] - p.vx[i]) * ny + p.w[j] * sb - p.w[i] * sa
-      let was = p.rub[q]
-      let limit = rough * p.push[q]
-      let now = smaller_of(larger_of(was - p.mass_rub[q] * speed, -limit), limit)
-      p.rub[q] = now
-      give_push(p, i, j, q, -ny * (now - was), nx * (now - was))
+    if rough != 0.0
+      for q in n * 2..end
+        let ax = p.ax[q]
+        let ay = p.ay[q]
+        let bx = p.bx[q]
+        let by = p.by[q]
+        let sa = ax * nx + ay * ny
+        let sb = bx * nx + by * ny
+        let speed = (vy_j - vy_i) * nx - (vx_j - vx_i) * ny + w_j * sb - w_i * sa
+        let was = p.rub[q]
+        let limit = rough * p.push[q]
+        let now = smaller_of(larger_of(was - p.mass_rub[q] * speed, -limit), limit)
+        p.rub[q] = now
+        let x = -ny * (now - was)
+        let y = nx * (now - was)
+        vx_i -= x * light_i
+        vy_i -= y * light_i
+        w_i -= (ax * y - ay * x) * easy_i
+        vx_j += x * light_j
+        vy_j += y * light_j
+        w_j += (bx * y - by * x) * easy_j
+    p.vx[i] = vx_i
+    p.vy[i] = vy_i
+    p.w[i] = w_i
+    p.vx[j] = vx_j
+    p.vy[j] = vy_j
+    p.w[j] = w_j
 
 # What came fast enough bounces off, after everything else.
 fn bounce_pairs(p: Physics)
@@ -1545,7 +1592,7 @@ fn old_pair(p: Physics, key: int) -> int
     at = bit_and(at + 1, size - 1)
   return -1
 
-# For `touches` in rules: every two things that touch, the lower one first, all in order.
+# For `touches` in rules: every two things that touch, the lower one first. `things_touch` puts them in order when a rule asks.
 fn give_touching(w: World, p: Physics)
   clear_ints(w.touching)
   if w.over[0] > 0
@@ -1559,23 +1606,7 @@ fn give_touching(w: World, p: Physics)
       b = c
     push(w.touching, a)
     push(w.touching, b)
-  let list = w.touching
-  let count = length(list) // 2
-  let step = 1
-  while step < count // 3
-    step = step * 3 + 1
-  while step > 0
-    for n in step..count
-      let a = list[n * 2]
-      let b = list[n * 2 + 1]
-      let at = n
-      while at >= step and (list[(at - step) * 2] > a or list[(at - step) * 2] == a and list[(at - step) * 2 + 1] > b)
-        list[at * 2] = list[(at - step) * 2]
-        list[at * 2 + 1] = list[(at - step) * 2 + 1]
-        at -= step
-      list[at * 2] = a
-      list[at * 2 + 1] = b
-    step = step // 3
+  w.in_order = false
 
 # What began to touch and what ended, and keeps the pairs for the next frame.
 fn note_touches(w: World, p: Physics)

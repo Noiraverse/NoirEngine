@@ -63,7 +63,7 @@ fn is_of(v: Vulkan, life: int) -> bool
 fn plate_form(kind: text) -> int
   if kind == "color"
     return plain_colors
-  if kind == "light"
+  if kind == "light" or kind == "shown" or kind == "window"
     return light_colors
   if kind == "bright"
     return bright_colors
@@ -71,7 +71,7 @@ fn plate_form(kind: text) -> int
     return whole_numbers
   if kind == "depth"
     return depth_colors
-  stop("noice.new_plate knows no plate of the kind " + kind + ". It can be color, light, bright, numbers or depth")
+  stop("noice.new_plate knows no plate of the kind " + kind + ". It can be color, light, shown, bright, numbers or depth")
   return 0
 
 fn do_new_plate(window: Window, kind: text, w: int, h: int, layers: int, samples: int) -> Plate
@@ -88,7 +88,10 @@ fn do_new_plate(window: Window, kind: text, w: int, h: int, layers: int, samples
   let v = vulkan_of(window)
   out.life = v.life
   if form != depth_colors and samples == 1
-    out.picture = made_image(v, w, h, 1, form, 23)
+    if kind == "shown"
+      out.picture = made_image_for(v, w, h, 1, plain_colors, 23, light_colors)
+    else
+      out.picture = made_image(v, w, h, 1, form, 23)
     if out.picture == 0
       v.lost = true
     return out
@@ -160,7 +163,8 @@ fn do_free_plate(window: Window, plate: Plate)
 # The view that a pass draws into.
 fn view_of_layer(v: Vulkan, plate: Plate, layer: int) -> int
   if plate.picture != 0
-    return v.textures[plate.picture].view
+    let one = v.textures[plate.picture]
+    return pick_int(one.light != 0, one.light, one.view)
   if layer < 0 or layer >= plate.layers
     stop(f"this plate has no layer {layer}")
   return plate.parts[3 + layer]
@@ -351,6 +355,8 @@ fn do_new_stage(window: Window, plan: StagePlan) -> Stage
     out.mistakes = "The graphics card was reset."
     return out
   let v = vulkan_of(window)
+  if plan.onto == "window" and v.window_light != 0
+    out.form = v.window_light
   let sets: [int] = []
   for i, kinds in plan.reads
     let all: [int] = []
@@ -451,7 +457,9 @@ fn do_free_stage(window: Window, stage: Stage)
 # A pass for these colors, or none when `form` is 0. With `even`, the samples become a picture with one for each dot. With `keeps` and
 # `keeps_deep`, it begins with what was there. The order of what it draws into is the color, the even picture and the depth.
 fn plate_pass(v: Vulkan, form: int, samples: int, even: bool, deep: bool, keeps: bool, keeps_deep: bool) -> int
-  let name = f"{form} {samples} {even} {deep} {keeps} {keeps_deep}"
+  return made_plate_pass(v, f"{form} {samples} {even} {deep} {keeps} {keeps_deep}", form, samples, even, deep, keeps, keeps_deep, for_shaders)
+
+fn made_plate_pass(v: Vulkan, name: text, form: int, samples: int, even: bool, deep: bool, keeps: bool, keeps_deep: bool, then: int) -> int
   let parts = parts_of(v)
   if contains(parts.passes, name)
     return parts.passes[name]
@@ -463,7 +471,7 @@ fn plate_pass(v: Vulkan, form: int, samples: int, even: bool, deep: bool, keeps:
     if samples > 1
       push(all, [form, samples, 1, 1, for_anything, for_drawing])
     else
-      push(all, [form, 1, pick_int(keeps, 0, 1), 0, pick_int(keeps, for_shaders, for_anything), for_shaders])
+      push(all, [form, 1, pick_int(keeps, 0, 1), 0, pick_int(keeps, for_shaders, for_anything), then])
     color = block_of(v, 8, [0, 0, 4, for_drawing])
     if even
       average = block_of(v, 8, [0, 1, 4, for_drawing])
@@ -555,6 +563,63 @@ fn do_start_plates(window: Window, color: Plate, even: Plate, depth: Plate, laye
     parts.frames[name] = PlateFrame(plates=plates, frame=frame)
   open.frame = parts.frames[name].frame
   parts.open = open
+
+# The frames for passes into the pictures of the window go when it gets new ones.
+fn drop_window_frames(v: Vulkan)
+  if not v.plates
+    return
+  let all = parts_of(v)
+  let names: [text] = []
+  for name, each in all.frames
+    if starts_with(name, "window ")
+      push(names, name)
+  for name in names
+    let frame = all.frames[name].frame
+    let_go_later(v, destroy_frame, frame)
+    if contains(v.made, frame)
+      remove(v.made, frame)
+    remove(all.frames, name)
+
+# Begins a pass into the picture that the window shows next.
+fn do_start_window_plates(window: Window, depth: Plate, back: [number]) -> bool
+  if not has_scenes(window)
+    stop("noice.start_window_plates needs a window of noice.open_shader_window")
+  if length(back) != 4
+    stop("noice.start_window_plates needs four numbers for the color")
+  if not is_there(window)
+    return false
+  if window.direct and window.direct.small
+    return false
+  let v = vulkan_of(window)
+  let parts = parts_of(v)
+  if parts.open
+    stop("noice.start_window_plates has to come after noice.finish_plates of the pass before it")
+  if v.window_light == 0 or v.samples > 1 or v.began or not is_of(v, depth.life) or not needs_plate(v, depth)
+    return false
+  if depth.form != depth_colors or depth.samples != 1
+    stop("noice.start_window_plates needs a plate of the kind depth with 1 sample")
+  commands_of(v)
+  if v.taken < 0
+    v.taken = next_picture(v)
+  # A window that just changed its size still has a plate for the old one.
+  if v.taken < 0 or depth.w != v.w or depth.h != v.h
+    return false
+  let pass = window_pass(v)
+  let name = f"window {v.taken} {number_of_plate(depth)}"
+  if not contains(parts.frames, name)
+    let frame = made_frame(v, pass, [v.light_views[v.taken], view_of_layer(v, depth, 0)], v.w, v.h)
+    if frame == 0
+      v.lost = true
+      return false
+    v.made[frame] = destroy_frame
+    parts.frames[name] = PlateFrame(plates=[number_of_plate(depth)], frame=frame)
+  parts.open = OpenPlates(w=v.w, h=v.h, back=copy(back), deep=true, form=v.window_light, pass=pass, frame=parts.frames[name].frame)
+  v.began = true
+  return true
+
+# As `plate_pass`, but the picture stays ready to be drawn into.
+fn window_pass(v: Vulkan) -> int
+  return made_plate_pass(v, "window", v.window_light, 1, false, true, false, false, for_drawing)
 
 # What the next draws read as set number `which`.
 fn do_use_inputs(window: Window, which: int, inputs: Inputs)
@@ -660,6 +725,7 @@ fn do_finish_plates(window: Window)
         vk(v, cmd_order, [commands, order, 0, 1])
       vk(v, cmd_draw_order, [commands, draw.count, draw.copies, draw.first, 0, draw.first_copy])
   vk(v, cmd_end_pass, [commands])
+  mark_time(v)
 
 fn is_same_list(a: [int], b: [int]) -> bool
   if length(a) != length(b)

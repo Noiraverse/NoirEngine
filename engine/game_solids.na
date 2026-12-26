@@ -100,6 +100,7 @@ record Solids
   low_z:[number]
   high_z:[number]
   order:[int]
+  in_line:[number]
   # Pairs that are close. The normal points from the first body to the second, and `side` has two ways along the surface.
   pairs=0
   busy:[int]
@@ -727,18 +728,45 @@ fn find_meetings(w: World, p: Solids, long: number)
     high = p.high_z
   let order = p.order
   sort_by(order, low, p.count)
+  # Their boxes in this order one after the other, because most of the time goes into looking through these.
+  let boxes = p.in_line
+  while length(boxes) < p.count * 6
+    push(boxes, 0.0)
   for n in 0..p.count
     let i = order[n]
-    let end = high[i]
-    let k = n + 1
-    while k < p.count
-      let j = order[k]
-      k += 1
-      if low[j] > end
+    let to = n * 6
+    boxes[to] = low[i]
+    boxes[to + 1] = high[i]
+    if axis == 0
+      boxes[to + 2] = p.low_y[i]
+      boxes[to + 3] = p.high_y[i]
+    else
+      boxes[to + 2] = p.low_x[i]
+      boxes[to + 3] = p.high_x[i]
+    if axis == 2
+      boxes[to + 4] = p.low_y[i]
+      boxes[to + 5] = p.high_y[i]
+    else
+      boxes[to + 4] = p.low_z[i]
+      boxes[to + 5] = p.high_z[i]
+  let last = p.count * 6
+  for n in 0..p.count
+    let i = order[n]
+    let end = boxes[n * 6 + 1]
+    let low_a = boxes[n * 6 + 2]
+    let high_a = boxes[n * 6 + 3]
+    let low_b = boxes[n * 6 + 4]
+    let high_b = boxes[n * 6 + 5]
+    let at = n * 6 + 6
+    while at < last
+      if boxes[at] > end
         break
-      if p.low_y[j] > p.high_y[i] or p.high_y[j] < p.low_y[i] or p.low_x[j] > p.high_x[i] or p.high_x[j] < p.low_x[i]
+      let k = at
+      at += 6
+      if boxes[k + 2] > high_a or boxes[k + 3] < low_a or boxes[k + 4] > high_b or boxes[k + 5] < low_b
         continue
-      if p.low_z[j] > p.high_z[i] or p.high_z[j] < p.low_z[i] or p.kind[i] + p.kind[j] == 0
+      let j = order[k // 6]
+      if p.kind[i] + p.kind[j] == 0
         continue
       if is_resting(p, i) and is_resting(p, j)
         continue
@@ -1545,19 +1573,97 @@ fn take_old_pushes(p: Solids, n: int)
         p.push[q * 3 + k] = p.old_push[(old * 4 + best) * 3 + k]
 
 fn push_again(p: Solids)
+  let rows = p.rows
   for n in p.busy
     let i = p.first[n]
     let j = p.second[n]
     let s = n * 6
+    let x = p.normal[n * 3]
+    let y = p.normal[n * 3 + 1]
+    let z = p.normal[n * 3 + 2]
+    let ux = p.side[s]
+    let uy = p.side[s + 1]
+    let uz = p.side[s + 2]
+    let vx = p.side[s + 3]
+    let vy = p.side[s + 4]
+    let vz = p.side[s + 5]
+    let light_i = p.light[i]
+    let light_j = p.light[j]
+    let vx_i = p.vx[i]
+    let vy_i = p.vy[i]
+    let vz_i = p.vz[i]
+    let wx_i = p.wx[i]
+    let wy_i = p.wy[i]
+    let wz_i = p.wz[i]
+    let vx_j = p.vx[j]
+    let vy_j = p.vy[j]
+    let vz_j = p.vz[j]
+    let wx_j = p.wx[j]
+    let wy_j = p.wy[j]
+    let wz_j = p.wz[j]
     for q in n * 4..n * 4 + p.points[n]
       let r = q * 39
-      if p.push[q * 3] == 0.0
+      let by = p.push[q * 3]
+      if by == 0.0
         p.push[q * 3 + 1] = 0.0
         p.push[q * 3 + 2] = 0.0
         continue
-      push_row(p, r, i, j, p.normal[n * 3], p.normal[n * 3 + 1], p.normal[n * 3 + 2], p.push[q * 3])
-      push_row(p, r + 13, i, j, p.side[s], p.side[s + 1], p.side[s + 2], p.push[q * 3 + 1])
-      push_row(p, r + 26, i, j, p.side[s + 3], p.side[s + 4], p.side[s + 5], p.push[q * 3 + 2])
+      let to_i = by * light_i
+      vx_i -= x * to_i
+      vy_i -= y * to_i
+      vz_i -= z * to_i
+      wx_i -= rows[r + 6] * by
+      wy_i -= rows[r + 7] * by
+      wz_i -= rows[r + 8] * by
+      let to_j = by * light_j
+      vx_j += x * to_j
+      vy_j += y * to_j
+      vz_j += z * to_j
+      wx_j += rows[r + 9] * by
+      wy_j += rows[r + 10] * by
+      wz_j += rows[r + 11] * by
+      by = p.push[q * 3 + 1]
+      to_i = by * light_i
+      vx_i -= ux * to_i
+      vy_i -= uy * to_i
+      vz_i -= uz * to_i
+      wx_i -= rows[r + 19] * by
+      wy_i -= rows[r + 20] * by
+      wz_i -= rows[r + 21] * by
+      to_j = by * light_j
+      vx_j += ux * to_j
+      vy_j += uy * to_j
+      vz_j += uz * to_j
+      wx_j += rows[r + 22] * by
+      wy_j += rows[r + 23] * by
+      wz_j += rows[r + 24] * by
+      by = p.push[q * 3 + 2]
+      to_i = by * light_i
+      vx_i -= vx * to_i
+      vy_i -= vy * to_i
+      vz_i -= vz * to_i
+      wx_i -= rows[r + 32] * by
+      wy_i -= rows[r + 33] * by
+      wz_i -= rows[r + 34] * by
+      to_j = by * light_j
+      vx_j += vx * to_j
+      vy_j += vy * to_j
+      vz_j += vz * to_j
+      wx_j += rows[r + 35] * by
+      wy_j += rows[r + 36] * by
+      wz_j += rows[r + 37] * by
+    p.vx[i] = vx_i
+    p.vy[i] = vy_i
+    p.vz[i] = vz_i
+    p.wx[i] = wx_i
+    p.wy[i] = wy_i
+    p.wz[i] = wz_i
+    p.vx[j] = vx_j
+    p.vy[j] = vy_j
+    p.vz[j] = vz_j
+    p.wx[j] = wx_j
+    p.wy[j] = wy_j
+    p.wz[j] = wz_j
 
 fn push_meetings(p: Solids, soft: [number], h: number, out: bool)
   let rows = p.rows
@@ -1567,11 +1673,27 @@ fn push_meetings(p: Solids, soft: [number], h: number, out: bool)
     let x = p.normal[n * 3]
     let y = p.normal[n * 3 + 1]
     let z = p.normal[n * 3 + 2]
+    let light_i = p.light[i]
+    let light_j = p.light[j]
     let hard = 0
-    if p.light[i] == 0.0 or p.light[j] == 0.0
+    if light_i == 0.0 or light_j == 0.0
       hard = 3
     let went = (p.dx[j] - p.dx[i]) * x + (p.dy[j] - p.dy[i]) * y + (p.dz[j] - p.dz[i]) * z
-    for q in n * 4..n * 4 + p.points[n]
+    # The speeds of both stay here until all points are done, as `row_speed` and `push_row` would use them.
+    let vx_i = p.vx[i]
+    let vy_i = p.vy[i]
+    let vz_i = p.vz[i]
+    let wx_i = p.wx[i]
+    let wy_i = p.wy[i]
+    let wz_i = p.wz[i]
+    let vx_j = p.vx[j]
+    let vy_j = p.vy[j]
+    let vz_j = p.vz[j]
+    let wx_j = p.wx[j]
+    let wy_j = p.wy[j]
+    let wz_j = p.wz[j]
+    let end = n * 4 + p.points[n]
+    for q in n * 4..end
       let r = q * 39
       let turned = rows[r + 3] * p.ax[j] + rows[r + 4] * p.ay[j] + rows[r + 5] * p.az[j] - rows[r] * p.ax[i] - rows[r + 1] * p.ay[i] - rows[r + 2] * p.az[i]
       let gap = p.gap[q] + went + turned
@@ -1585,38 +1707,94 @@ fn push_meetings(p: Solids, soft: [number], h: number, out: bool)
         mass = soft[hard + 1]
         less = soft[hard + 2]
       let was = p.push[q * 3]
-      let now = larger_of(was - rows[r + 12] * mass * (row_speed(p, r, i, j, x, y, z) + bias) - less * was, 0.0)
+      let speed = (vx_j - vx_i) * x + (vy_j - vy_i) * y + (vz_j - vz_i) * z + rows[r + 3] * wx_j + rows[r + 4] * wy_j + rows[r + 5] * wz_j - rows[r] * wx_i - rows[r + 1] * wy_i - rows[r + 2] * wz_i
+      let now = larger_of(was - rows[r + 12] * mass * (speed + bias) - less * was, 0.0)
       p.push[q * 3] = now
       p.most[q] = larger_of(p.most[q], now)
       if now != was
-        push_row(p, r, i, j, x, y, z, now - was)
+        let by = now - was
+        let to_i = by * light_i
+        vx_i -= x * to_i
+        vy_i -= y * to_i
+        vz_i -= z * to_i
+        wx_i -= rows[r + 6] * by
+        wy_i -= rows[r + 7] * by
+        wz_i -= rows[r + 8] * by
+        let to_j = by * light_j
+        vx_j += x * to_j
+        vy_j += y * to_j
+        vz_j += z * to_j
+        wx_j += rows[r + 9] * by
+        wy_j += rows[r + 10] * by
+        wz_j += rows[r + 11] * by
     let rough = p.rough[n]
-    if rough == 0.0
-      continue
-    let s = n * 6
-    let ux = p.side[s]
-    let uy = p.side[s + 1]
-    let uz = p.side[s + 2]
-    let vx = p.side[s + 3]
-    let vy = p.side[s + 4]
-    let vz = p.side[s + 5]
-    for q in n * 4..n * 4 + p.points[n]
-      let r = q * 39
-      let was_u = p.push[q * 3 + 1]
-      let was_v = p.push[q * 3 + 2]
-      let limit = rough * p.push[q * 3]
-      if limit == 0.0 and was_u == 0.0 and was_v == 0.0
-        continue
-      let u = was_u - rows[r + 25] * row_speed(p, r + 13, i, j, ux, uy, uz)
-      let v = was_v - rows[r + 38] * row_speed(p, r + 26, i, j, vx, vy, vz)
-      let long = sqrt(u * u + v * v)
-      if long > limit
-        u = u * limit / long
-        v = v * limit / long
-      p.push[q * 3 + 1] = u
-      p.push[q * 3 + 2] = v
-      push_row(p, r + 13, i, j, ux, uy, uz, u - was_u)
-      push_row(p, r + 26, i, j, vx, vy, vz, v - was_v)
+    if rough != 0.0
+      let s = n * 6
+      let ux = p.side[s]
+      let uy = p.side[s + 1]
+      let uz = p.side[s + 2]
+      let vx = p.side[s + 3]
+      let vy = p.side[s + 4]
+      let vz = p.side[s + 5]
+      for q in n * 4..end
+        let r = q * 39
+        let was_u = p.push[q * 3 + 1]
+        let was_v = p.push[q * 3 + 2]
+        let limit = rough * p.push[q * 3]
+        if limit == 0.0 and was_u == 0.0 and was_v == 0.0
+          continue
+        let speed_u = (vx_j - vx_i) * ux + (vy_j - vy_i) * uy + (vz_j - vz_i) * uz + rows[r + 16] * wx_j + rows[r + 17] * wy_j + rows[r + 18] * wz_j - rows[r + 13] * wx_i - rows[r + 14] * wy_i - rows[r + 15] * wz_i
+        let speed_v = (vx_j - vx_i) * vx + (vy_j - vy_i) * vy + (vz_j - vz_i) * vz + rows[r + 29] * wx_j + rows[r + 30] * wy_j + rows[r + 31] * wz_j - rows[r + 26] * wx_i - rows[r + 27] * wy_i - rows[r + 28] * wz_i
+        let u = was_u - rows[r + 25] * speed_u
+        let v = was_v - rows[r + 38] * speed_v
+        let long = sqrt(u * u + v * v)
+        if long > limit
+          u = u * limit / long
+          v = v * limit / long
+        p.push[q * 3 + 1] = u
+        p.push[q * 3 + 2] = v
+        let by = u - was_u
+        let to_i = by * light_i
+        vx_i -= ux * to_i
+        vy_i -= uy * to_i
+        vz_i -= uz * to_i
+        wx_i -= rows[r + 19] * by
+        wy_i -= rows[r + 20] * by
+        wz_i -= rows[r + 21] * by
+        let to_j = by * light_j
+        vx_j += ux * to_j
+        vy_j += uy * to_j
+        vz_j += uz * to_j
+        wx_j += rows[r + 22] * by
+        wy_j += rows[r + 23] * by
+        wz_j += rows[r + 24] * by
+        by = v - was_v
+        to_i = by * light_i
+        vx_i -= vx * to_i
+        vy_i -= vy * to_i
+        vz_i -= vz * to_i
+        wx_i -= rows[r + 32] * by
+        wy_i -= rows[r + 33] * by
+        wz_i -= rows[r + 34] * by
+        to_j = by * light_j
+        vx_j += vx * to_j
+        vy_j += vy * to_j
+        vz_j += vz * to_j
+        wx_j += rows[r + 35] * by
+        wy_j += rows[r + 36] * by
+        wz_j += rows[r + 37] * by
+    p.vx[i] = vx_i
+    p.vy[i] = vy_i
+    p.vz[i] = vz_i
+    p.wx[i] = wx_i
+    p.wy[i] = wy_i
+    p.wz[i] = wz_i
+    p.vx[j] = vx_j
+    p.vy[j] = vy_j
+    p.vz[j] = vz_j
+    p.wx[j] = wx_j
+    p.wy[j] = wy_j
+    p.wz[j] = wz_j
 
 # What came fast enough bounces off, after everything else.
 fn bounce_meetings(p: Solids)

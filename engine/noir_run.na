@@ -58,8 +58,13 @@ fn run_game_with(words: [text]) or mistake
         push(given, "--frames")
         push(given, "600")
   if not window
-    exit(exit_code(start(try built_game(file, Kind()), given, "", "")))
-  let part = try built_part(file)
+    let program = built_game(file, Kind(result=result)) else problem
+      try say_result(result, problem.message)
+      fail problem.message
+    exit(exit_code(start(program, given, "", "")))
+  let part = built_part(file, result) else problem
+    try say_result(result, problem.message)
+    fail problem.message
   if not headless and not ends and not has(given, "--record")
     try play_and_watch(file, part, given)
   exit(exit_code(start(part.host, words_for(part, given, ""), "", "")))

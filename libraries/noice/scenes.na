@@ -109,6 +109,9 @@ fn made_scene_pass(v: Vulkan, keeps: bool, then: int) -> int
   else
     target[2] = pick_int(keeps, 0, 1)
     target[4] = pick_int(keeps, for_shaders, for_anything)
+    if keeps and then == 1000001002
+      # A pass of plates.na drew into this picture of the window just before.
+      target[4] = for_drawing
     all = [target, depth]
   let about: [int] = []
   for i, one in all
@@ -183,7 +186,7 @@ fn fit_samples(v: Vulkan, wanted: int)
   if v.samples == wanted
     return
   v.samples = wanted
-  for each in [v.pass, v.read_pass, v.canvas_pass, v.fresh_pass]
+  for each in [v.pass, v.read_pass, v.canvas_pass, v.fresh_pass, v.rest_pass]
     let_go_later(v, destroy_pass, each)
   let_go_later(v, destroy_pipeline, v.pipeline)
   if not are_passes_made(v)
@@ -568,6 +571,7 @@ fn end_scenes(v: Vulkan)
   for each in [v.scene_values, v.scene_pictures, v.many_values]
     vk(v, destroy_set_layout, [v.device, each, 0])
   vk(v, destroy_pass, [v.device, v.fresh_pass, 0])
+  vk(v, destroy_pass, [v.device, v.rest_pass, 0])
 
 # From here on, it is about windows.
 
