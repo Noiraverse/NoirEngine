@@ -2,6 +2,13 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.353
+
+- `Parent` works in games without the Rust engine, in 2D and in 3D. Everything ends up exactly where the Rust engine puts it, also with chains of parents, tweens on them, and prefabs with parts of their own.
+- A `Walker` with a `Seek` finds its way there: around walls, up ramps and stairs, and through a door as soon as it opens. When nothing leads to its target, it goes as near as it can.
+- `examples/character` runs there.
+- Two new test games: `crews` has things that are attached to others, and `seekers` has characters that look for a way.
+
 ## v0.0.352
 
 - Games without the Rust engine need no more memory the longer they run. The physics in 3D took about 7 KB more with each frame, or 1.4 GB in an hour, and up to 0.5 KB in 2D. Joints in 3D took 200 KB with each frame. Six games with physics now need 14 MB after 600 frames and after 6,000.

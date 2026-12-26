@@ -118,6 +118,20 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
       add_mistakes(out, scenes, [more.mistake])
       return out
     others = more.entities
+  if alone
+    let lost = lost_parents(entities, [])
+    if lost
+      add_mistakes(out, place, [lost])
+    for i in 0..length(files)
+      let missing = lost_parents(inside[i], entities)
+      if missing
+        add_mistakes(out, folder_of(path) + files[i].file, [missing])
+    place_children(entities, others)
+    # `others` has the same ones.
+    for list in inside
+      place_children(list, entities)
+    if length(out.mistakes) > 0
+      return out
   let parsed = load_any_game(path, older)
   out.paths = parsed.paths
   for m in parsed.mistakes
@@ -136,7 +150,7 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   for i in 0..length(out.components)
     let name = out.components[i].name
     # `touches` asks whether both things have a `Body`.
-    let turned = alone and name == "Angle" and (has_word(tree, "Tween") or is_in_scene(entities, "Tween") or has_word(tree, "Body") or is_in_scene(entities, "Body") or is_in_scene(others, "Body"))
+    let turned = alone and name == "Angle" and (has_word(tree, "Tween") or has_word(tree, "Parent") or is_in_scene(entities, "Parent") or is_in_scene(others, "Parent") or is_in_scene(entities, "Tween") or has_word(tree, "Body") or is_in_scene(entities, "Body") or is_in_scene(others, "Body"))
     let leveled = length(files) > 0 and is_in(["Keep", "Levels", "Prefab", "Tilemap"], name)
     if turned or leveled or i < usual or alone and is_in_scene(others, name) or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
       push(used, out.components[i])

@@ -94,6 +94,8 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_solids")
     line(w, "use game_joints")
     line(w, "use game_walker")
+    line(w, "use game_ground")
+    line(w, "use game_attach")
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
@@ -353,6 +355,10 @@ fn is_part(what: text, part: text) -> bool
 # Whether the engine can add this component to what has those of a pool. A `Move` adds a Velocity to what it steers.
 # Without the Rust engine a `Seek` does too, and a `Tween` that turns something adds an Angle.
 fn gets_part(w: GameWriter, pool: text, index: int) -> bool
+  # What has a `Parent` gets its place from it.
+  if has_parents(w) and (index == 0 or w.components[index].name == "Transform" or w.components[index].name == "Angle")
+    if has_in_pool(w, pool, "Parent")
+      return true
   if index == 1
     return is_part(pool, ".6.") or w.alone and has_in_pool(w, pool, "Seek")
   return is_turned(w, index) and has_in_pool(w, pool, "Tween")
@@ -538,6 +544,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
           line(w, "push(g.engine[0].joints3, holds_of(g))")
         if component_index(w, "Walker") >= 0
           line(w, "push(g.engine[0].walkers, walkers_of(g))")
+          line(w, "push(g.engine[0].ground, Ground(solids=[solids_of(g)]))")
   if length(w.scenes) > 0
     line(w, "let added = bring_scene(w, g, 0)")
     line(w, "let names = scene_names(0)")
@@ -547,6 +554,9 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   else
     for i in 0..length(starts)
       line(w, "start_" + text(i) + "(w, g)")
+  if has_parents(w)
+    line(w, "push(g.engine[0].parents, parents_of(g))")
+    line(w, "attach_things(w, g)")
   if w.window
     open_block(w, "if length(args()) == 0")
     line(w, "play_window(w, g, looks_of(g))")
@@ -620,6 +630,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     write_saved(w)
   if has_steered_cameras(w)
     write_steered_cameras(w)
+  if has_parents(w) or length(w.scenes) > 0
+    write_parents(w)
   if has_menu(w)
     write_menu(w)
   if has_physics(w)
@@ -1133,10 +1145,11 @@ fn write_scenes(w: GameWriter)
         line(w, "g.exact_" + field.name + "[to] = g.exact_" + field.name + "[from]")
     w.indent -= 1
   open_function(w, "link_thing(w: World, g: Game, row: int, old: text, new: text)")
-  for name in ["Seek", "Camera2d"]
-    let i = component_index(w, name)
+  for what in ["Seek target", "Camera2d target", "Parent of", "Orbit follow"]
+    let link = scene_words(what).words
+    let i = component_index(w, link[0])
     if i >= 0
-      let list = "g." + column_code(w, i, "target") + "[row]"
+      let list = "g." + column_code(w, i, link[1]) + "[row]"
       open_block(w, "if w.has[" + text(i) + "][row] and " + list + " == old")
       line(w, list + " = new")
       w.indent -= 1
@@ -1237,8 +1250,20 @@ fn write_seek(w: GameWriter)
   let i = component_index(w, "Seek")
   if not w.alone or i < 0
     return
+  let own = component_index(w, "Walker")
+  let walks = own >= 0 and component_index(w, "Transform") >= 0 and has_bodies(w)
   write_place_maps(w)
   open_rows(w)
+  if walks
+    open_block(w, "if w.has[" + text(i) + "][row] and w.has[" + text(own) + "][row]")
+    let known = row_name(w)
+    for name in ["target", "stop", "every"]
+      known += ", g." + column_code(w, i, name) + "[row]"
+    for name in ["x", "y", "tick", "stuck"]
+      known += ", g." + column_code(w, i, name)
+    line(w, "seek_ground(w, g.engine[0], g.engine[0].ground[0], g.engine[0].walkers[0], " + known + ")")
+    line(w, "continue")
+    w.indent -= 1
   open_block(w, "if w.has[" + text(i) + "][row] and w.has[0][row]")
   line(w, "let wide = 0.0")
   line(w, "let high = 0.0")
@@ -1351,6 +1376,25 @@ fn write_views(w: GameWriter, starts: [Start])
     line(w, at + "oy[row] = " + at + "shake[row] * shake_of(tick, 2)")
     line(w, at + "shake[row] = larger_of(" + at + "shake[row] - " + at + "fade[row] * g.engine[0].pace, 0.0)")
     w.indent -= 2
+
+fn has_parents(w: GameWriter) -> bool
+  return w.alone and component_index(w, "Parent") >= 0
+
+# Gives `game_attach.na` the columns of what is attached to something.
+fn write_parents(w: GameWriter)
+  open_function(w, "attach_things(w: World, g: Game)")
+  if not has_parents(w)
+    line(w, "return")
+    return
+  line(w, "attach_to_parents(w, g.engine[0].parents[0])")
+  open_function(w, "parents_of(g: Game) -> Parents")
+  line(w, "let p = Parents()")
+  let kinds = ["Parent part of=of x=x y=y z=z deg=deg yaw=yaw pitch=pitch roll=roll turn=turn", "Angle angle deg=degrees"]
+  push(kinds, "Transform place x=at_x y=at_y z=at_z yaw=at_yaw pitch=at_pitch roll=at_roll scale=size")
+  write_given_columns(w, "p", kinds)
+  if component_index(w, "Angle") >= 0
+    line(w, "p.turned = g.exact_deg")
+  line(w, "return p")
 
 fn has_steered_cameras(w: GameWriter) -> bool
   return w.alone and component_index(w, "Camera3d") >= 0 and (component_index(w, "Orbit") >= 0 or component_index(w, "FirstPerson") >= 0)
@@ -1468,6 +1512,19 @@ fn write_tweens(w: GameWriter, i: int, always: text)
       let words = scene_words(what).words
       line(w, at + "from_" + words[0] + "[row] = g." + column_code(w, deep, words[1]) + "[row]")
     w.indent -= 1
+  let child = component_index(w, "Parent")
+  if child >= 0
+    # A tween moves a child on its parent.
+    let own = "g." + column_code(w, child, "")
+    open_block(w, "if w.has[" + text(child) + "][row]")
+    for name in ["x", "y", "z"]
+      line(w, at + "from_" + name + "[row] = " + own + name + "[row]")
+    line(w, at + "from_turn[row] = " + own + "deg[row]")
+    if deep >= 0
+      open_block(w, "if w.has[" + text(deep) + "][row]")
+      line(w, at + "from_turn[row] = " + own + "yaw[row]")
+      w.indent -= 1
+    w.indent -= 1
   w.indent -= 1
   let given = "g.engine[0], row, long"
   for name in ["seconds", "ease", "back", "repeat", "reverse"]
@@ -1476,17 +1533,34 @@ fn write_tweens(w: GameWriter, i: int, always: text)
   line(w, "let part = g.engine[0].part")
   line(w, at + "steers[row] = false")
   let start = "if"
-  if deep >= 0
+  if child >= 0
     start = "else if"
-    open_block(w, "if w.has[" + text(deep) + "][row]")
+    let own = "g." + column_code(w, child, "")
+    open_block(w, "if w.has[" + text(child) + "][row]")
+    for name in ["x", "y", "z"]
+      open_block(w, "if " + at + name + "[row] != 0.0")
+      line(w, own + name + "[row] = " + at + "from_" + name + "[row] + " + at + name + "[row] * part")
+      w.indent -= 1
+    open_block(w, "if " + at + "turn[row] != 0.0")
+    let turn = "[row] = " + at + "from_turn[row] + " + at + "turn[row] * part"
+    if deep >= 0
+      open_block(w, "if w.has[" + text(deep) + "][row]")
+      line(w, own + "yaw" + turn)
+      w.indent -= 1
+      open_block(w, "else")
+    line(w, own + "deg" + turn)
+    if deep >= 0
+      w.indent -= 1
+    w.indent -= 2
+  if deep >= 0
+    open_block(w, start + " w.has[" + text(deep) + "][row]")
+    start = "else if"
     for what in ["x x", "y y", "z z", "turn yaw"]
       let words = scene_words(what).words
       open_block(w, "if " + at + words[0] + "[row] != 0.0")
       line(w, "g." + column_code(w, deep, words[1]) + "[row] = " + at + "from_" + words[0] + "[row] + " + at + words[0] + "[row] * part")
       w.indent -= 1
-    open_block(w, "if " + at + "grow[row] != 1.0")
-    line(w, "g." + column_code(w, deep, "scale") + "[row] = " + at + "from_scale[row] * (1.0 + (" + at + "grow[row] - 1.0) * part)")
-    w.indent -= 2
+    w.indent -= 1
   # What has a `Velocity` gets there with it, so that a platform carries others.
   open_block(w, start + " w.has[0][row] and w.has[1][row]")
   line(w, at + "steers[row] = moves")
@@ -1505,12 +1579,18 @@ fn write_tweens(w: GameWriter, i: int, always: text)
   let flat = ""
   if deep >= 0
     flat = " and not w.has[" + text(deep) + "][row]"
+  if child >= 0
+    flat += " and not w.has[" + text(child) + "][row]"
   open_block(w, "if " + at + "turn[row] != 0.0" + flat)
   line(w, "w.has[" + text(angle) + "][row] = true")
   line(w, "let turned = " + at + "from_turn[row] + " + at + "turn[row] * part")
   exact_set(w, "deg", "row", "turned")
   w.indent -= 1
   line(w, "let size = 1.0 + (" + at + "grow[row] - 1.0) * part")
+  if deep >= 0
+    open_block(w, "if " + at + "grow[row] != 1.0 and w.has[" + text(deep) + "][row]")
+    line(w, "g." + column_code(w, deep, "scale") + "[row] = " + at + "from_scale[row] * size")
+    w.indent -= 1
   for what in ["2 w h alpha", "3 size size text_alpha"]
     let words = scene_words(what).words
     let list = "g.c" + words[0] + "_"
@@ -1653,9 +1733,16 @@ fn write_frame(w: GameWriter, starts: [Start])
     if w.alone
       write_place_maps(w)
       line(w, "look_around(w, g.engine[0].physics[0], g.engine[0])")
+  if has_parents(w)
+    line(w, "attach_things(w, g)")
+    line(w, "all_moved(w)")
   write_views(w, starts)
   write_place_maps(w)
   line(w, "on_late(w, g)")
+  if has_parents(w)
+    # Again, for a game that moves parents at the very end.
+    line(w, "attach_things(w, g)")
+    line(w, "all_moved(w)")
   write_show_boards(w)
   if leveled
     line(w, "unpack_all(w, g)")

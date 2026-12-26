@@ -1,0 +1,14 @@
+noir-replay 1
+seed 3
+frames 600
+checkpoint_every 60
+checkpoint 60 75011624702d77fc
+checkpoint 120 aa284ff7bcc7d73e
+checkpoint 180 4c75b0c6075c7260
+checkpoint 240 9a082879c9a710a0
+checkpoint 300 0da78b78fafb3c93
+checkpoint 360 329c9a2f4d853f51
+checkpoint 420 276108674c8f4498
+checkpoint 480 eda92900739d4776
+checkpoint 540 68cd88c7064f518d
+checkpoint 600 d5872c8c68010fc4

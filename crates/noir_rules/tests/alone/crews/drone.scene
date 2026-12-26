@@ -1,0 +1,11 @@
+noir-scene 1
+[body]
+Position
+Sprite w=6 h=6
+Angle deg=30
+[light]
+Parent of=body x=4 y=-2 deg=10
+Sprite w=1 h=1
+[tip]
+Parent of=light x=2
+Sprite w=1 h=1

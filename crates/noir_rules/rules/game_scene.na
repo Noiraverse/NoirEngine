@@ -231,6 +231,53 @@ fn skipped_parts(components: [Component], entities: [Entity]) -> [text]
             put_in_order(out, part.name + "." + setting.name)
   return out
 
+# The first `Parent` that names nothing, or that leads back to itself.
+fn lost_parents(entities: [Entity], more: [Entity]) -> Finding?
+  for entity in entities
+    let part = find_part(entity, "Parent")
+    if part
+      let of = parent_of(entity)
+      if not find_entity(entities, of) and not find_entity(more, of)
+        return Finding(line=part.line, col=1, message="Parent: no entity `" + of + "` in this scene. Check `of=`.")
+  for entity in entities
+    let part = find_part(entity, "Parent")
+    let at = entity
+    for i in 0..length(entities)
+      let next = find_entity(entities, parent_of(at))
+      if next
+        at = next
+        if part and at.id == entity.id
+          return Finding(line=part.line, col=1, message="Parent: these parents form a loop, so none of them has a place.")
+      else
+        break
+  return none
+
+fn parent_of(entity: Entity) -> text
+  let part = find_part(entity, "Parent")
+  if part
+    for setting in part.fields
+      if setting.name == "of"
+        return setting.value
+  return ""
+
+# A child has a place of the kind that its parent has, even when the scene doesn't say so.
+fn place_children(entities: [Entity], more: [Entity])
+  let changed = true
+  while changed
+    changed = false
+    for entity in entities
+      let of = parent_of(entity)
+      let base = find_entity(entities, of)
+      if not base
+        base = find_entity(more, of)
+      if base
+        for name in ["Transform", "Position"]
+          if find_part(base, name)
+            if not find_part(entity, name)
+              push(entity.parts, Part(name=name, line=entity.line))
+              changed = true
+            break
+
 fn put_in_order(names: [text], name: text)
   if is_in(names, name)
     return

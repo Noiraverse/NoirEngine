@@ -1,0 +1,147 @@
+noir-scene 1
+[ground]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=40 h=1 d=40
+
+[wall]
+Transform x=-6 y=1 z=-6
+Body kind=fixed
+Collider3d w=0.3 h=2 d=12
+
+[turned]
+Transform x=-3 y=1 z=-9 yaw=35
+Body kind=fixed
+Collider3d w=0.3 h=2 d=9
+
+[top]
+Transform x=8 y=1
+Body kind=fixed
+Collider3d w=6 h=2 d=6
+
+[ramp]
+Transform x=8 y=0.9 z=-4.9 pitch=-26.565
+Body kind=fixed
+Collider3d w=2 h=0.2 d=4.47
+
+[s0]
+Transform x=8 y=1.0 z=3.2
+Body kind=fixed
+Collider3d w=2 h=2.0 d=0.4
+
+[s1]
+Transform x=8 y=0.875 z=3.6
+Body kind=fixed
+Collider3d w=2 h=1.75 d=0.4
+
+[s2]
+Transform x=8 y=0.75 z=4.0
+Body kind=fixed
+Collider3d w=2 h=1.5 d=0.4
+
+[s3]
+Transform x=8 y=0.625 z=4.4
+Body kind=fixed
+Collider3d w=2 h=1.25 d=0.4
+
+[s4]
+Transform x=8 y=0.5 z=4.8
+Body kind=fixed
+Collider3d w=2 h=1.0 d=0.4
+
+[s5]
+Transform x=8 y=0.375 z=5.2
+Body kind=fixed
+Collider3d w=2 h=0.75 d=0.4
+
+[s6]
+Transform x=8 y=0.25 z=5.6
+Body kind=fixed
+Collider3d w=2 h=0.5 d=0.4
+
+[s7]
+Transform x=8 y=0.125 z=6.0
+Body kind=fixed
+Collider3d w=2 h=0.25 d=0.4
+
+[ledge]
+Transform x=-12 y=1.5 z=12
+Body kind=fixed
+Collider3d w=4 h=3 d=4
+
+[a]
+Transform x=-14 y=1 z=5
+Body kind=fixed
+Collider3d w=8 h=2 d=0.3
+
+[b]
+Transform x=-5 y=1 z=5
+Body kind=fixed
+Collider3d w=8 h=2 d=0.3
+
+[door]
+Transform x=-9.5 y=1 z=5
+Body kind=fixed
+Collider3d w=1.2 h=2 d=0.3
+
+[pole]
+Transform x=2 y=1 z=6
+Body kind=fixed
+Collider3d shape=capsule r=0.5 h=2
+
+[stone]
+Transform x=2.5 y=0.2 z=-2
+Body kind=fixed
+Collider3d shape=ball r=0.8
+
+[w0]
+Transform x=-12 y=0.9 z=-8
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+
+Walker speed=3.0
+Seek target=m0 stop=0.8
+
+[w1]
+Transform x=-1 y=0.9 z=-3
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+
+Walker speed=3.5
+Seek target=m1 stop=0.8
+
+[w2]
+Transform x=0 y=0.9 z=10
+Body kind=kinematic
+Collider3d shape=capsule r=0.4 h=1.6
+
+Walker speed=4.0
+Seek target=m1 stop=0.8
+
+[w3]
+Transform x=-2 y=0.9 z=14
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+
+Walker speed=4.5
+Seek target=m3 stop=0.8
+
+[w4]
+Transform x=-9 y=0.9 z=2
+Body kind=kinematic
+Collider3d shape=capsule r=0.3 h=1.8
+
+Walker speed=5.0
+Seek target=m4 stop=0.8
+
+[m0]
+Transform x=3 y=0.9 z=-14
+
+[m1]
+Transform x=8 y=2.9 z=0
+
+[m3]
+Transform x=-12 y=3.9 z=12
+
+[m4]
+Transform x=-9 y=0.9 z=9

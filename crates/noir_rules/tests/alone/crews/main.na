@@ -1,0 +1,34 @@
+# Things that are attached to others, in 2D and in 3D: chains of them, some that come and go, and tweens on a parent.
+component Shot
+component Drone
+
+on tick
+  tank.Angle.deg += 1.5
+  if frame() % 90 == 20
+    spawn
+      Shot
+      Parent of="barrel" x=10 deg=5
+      Sprite w=2 h=2
+      Timer seconds=0.8
+  for s in all Shot
+    s.Parent.x += 0.5
+    if s.Timer.done
+      destroy(s)
+  if every(100)
+    spawn
+      Drone
+      Position x=random(0, 200) y=random(0, 100)
+      Velocity x=4 y=random(-5, 5)
+      Prefab file="drone.scene"
+  if every(260)
+    destroy(pick(all Drone))
+  ship.Transform.yaw += 2
+  ship.Transform.pitch = sin(frame() / 40) * 89
+  ship.Transform.x += 0.05
+  if frame() == 300
+    flag.Parent.of = "barrel"
+  if frame() == 420
+    destroy(wing)
+
+on late
+  tank.y += 0.125

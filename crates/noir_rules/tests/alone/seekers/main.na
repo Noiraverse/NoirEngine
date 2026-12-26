@@ -1,0 +1,4 @@
+# Four walkers look for their targets: around walls, up a ramp and up stairs, and one that can't get there.
+on tick
+  if frame() == 40
+    door.Transform.x = 30

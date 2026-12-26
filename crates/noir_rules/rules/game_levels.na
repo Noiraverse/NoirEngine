@@ -106,6 +106,7 @@ fn unpack_all(w: World, g: Game)
         push(waiting, w.ids[row])
     if length(waiting) == 0
       if round > 0
+        attach_things(w, g)
         all_moved(w)
       return
     for thing in waiting
@@ -259,6 +260,7 @@ fn go_to_level(w: World, g: Game, c: LevelColumns, n: int)
   for thing in twice
     destroy_thing(w, 0, thing)
   w.level = n
+  attach_things(w, g)
   all_moved(w)
 
 # The tiles of things that are gone would stay in memory otherwise.

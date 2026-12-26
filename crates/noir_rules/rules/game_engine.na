@@ -6,7 +6,7 @@ noira 1
 
 # `pace` is how long the frame is in seconds, `ticks` the same in whole ticks, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] solids3:[Solids] joints3:[Holds] walkers:[Walkers] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] solids3:[Solids] joints3:[Holds] walkers:[Walkers] ground:[Ground] parents:[Parents] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
 
 # The mouse and the sticks of a gamepad.
 
