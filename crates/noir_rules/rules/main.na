@@ -6,7 +6,7 @@ noira 1
 #   components FILE       which components the rules declare. `--older` takes files for an older Noira too
 #   speed FILE [with]     how each loop over things runs
 #   fix FILE [with]       brings the rules up to date when they are for an older Noira, and says what it changed
-#   build FILE --out FILE [--library | --alone] [--for SYSTEM] [with]
+#   build FILE --out FILE [--library | --alone [--noice FOLDER]] [--for SYSTEM] [with]
 #
 # `with` is `--engine FILE --scenes FILE`. `game_commands.na` says what is in those.
 use load
@@ -17,7 +17,7 @@ use game_plan
 use game_speed
 use game_fix
 
-record Asked older=false what="" file="" out="" system="" library=false alone=false engine="" scenes=""
+record Asked older=false what="" file="" out="" system="" library=false alone=false noice="" engine="" scenes=""
 
 fn main()
   let a = asked(args())
@@ -65,6 +65,8 @@ fn asked(words: [text]) -> Asked
       a.out = words[i]
     else if word == "--for" and has(systems(), words[i])
       a.system = words[i]
+    else if word == "--noice"
+      a.noice = words[i]
     else if word == "--engine"
       a.engine = words[i]
     else if word == "--scenes"
@@ -92,9 +94,11 @@ fn build(game: ReadGame, a: Asked)
     push(files, "game_rows.na")
   else
     if a.alone
-      source = alone_source(game)
+      source = alone_source(game, a.noice != "")
       push(files, "game_alone.na")
       push(files, "game_engine.na")
+      push(files, "game_ui.na")
+      push(files, "game_physics.na")
       push(files, "game_values.na")
       if has_line(source, "use game_levels")
         push(files, "game_levels.na")
@@ -109,7 +113,19 @@ fn build(game: ReadGame, a: Asked)
   write_file(folder + "/files.txt", join(files, "\n") + "\n")
   for name in files
     write_file(folder + "/" + name, text_of(name, source))
+  if a.noice != ""
+    # These aren't in the list, because they are as in any program.
+    write_file(folder + "/game_window.na", embed("game_window.na"))
+    write_file(folder + "/game_letters.na", embed("game_letters.na"))
+    write_file(folder + "/game_setup.na", setup_source(game))
+    push(files, "game_window.na")
+    push(files, "game_letters.na")
+    push(files, "game_setup.na")
+    for name in copied_library(a.noice, folder)
+      push(files, name)
   let words = ["build", folder + "/files.txt", "--runtime-functions", "--out", a.out]
+  if a.noice != ""
+    push(words, "--window")
   if a.library
     push(words, "--library")
   if a.system != ""
@@ -120,6 +136,18 @@ fn build(game: ReadGame, a: Asked)
   for name in files
     delete_file(folder + "/" + name)
   exit(code)
+
+# Puts Noice where a program looks for its libraries, and gives back the names of the files.
+fn copied_library(from: text, folder: text) -> [text]
+  let place = "libraries/noice"
+  make_folder(folder + "/libraries")
+  make_folder(folder + "/" + place)
+  let out: [text] = []
+  for name in list_folder(from)
+    if not ends_with(name, ".md")
+      write_file(folder + "/" + place + "/" + name, read_file(from + "/" + name))
+      push(out, place + "/" + name)
+  return out
 
 fn text_of(name: text, source: text) -> text
   if name == "game_runtime.na"
@@ -132,6 +160,10 @@ fn text_of(name: text, source: text) -> text
     return embed("game_alone.na")
   if name == "game_engine.na"
     return embed("game_engine.na")
+  if name == "game_physics.na"
+    return embed("game_physics.na")
+  if name == "game_ui.na"
+    return embed("game_ui.na")
   if name == "game_levels.na"
     return embed("game_levels.na")
   if name == "game_values.na"

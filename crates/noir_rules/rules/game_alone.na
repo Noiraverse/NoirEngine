@@ -70,7 +70,8 @@ fn play_alone(w: World, g: Game)
     if w.frame % o.every != 0
       continue
     let hash = hash_shown(state_hash(w, g, s))
-    if o.replay == ""
+    # A recording without any gets them from here.
+    if length(expected) == 0
       print("checkpoint " + text(w.frame) + " " + hash)
     for c in expected
       if c.frame == w.frame
@@ -85,6 +86,20 @@ fn play_alone(w: World, g: Game)
   print("hash " + hash_shown(state_hash(w, g, s)))
   if o.replay != ""
     print(text(matched) + " of " + text(length(expected)) + " checkpoints are the same")
+
+# For `game_window.na`: the number that these bits are, and what takes texts out of a list.
+fn as_number(bits_of_it: int) -> number
+  return number_at(bits_of_it)
+
+fn forget_presses(w: World)
+  while length(w.pressed) > 0
+    pop(w.pressed)
+
+fn forget_sounds(w: World)
+  while length(w.sounds) > 0
+    pop(w.sounds)
+  while length(w.volumes) > 0
+    pop(w.volumes)
 
 # The whole state. It is only there until the next one is written into the same `s`.
 fn world_text(w: World, g: Game, s: Scratch) -> text
@@ -173,6 +188,26 @@ fn with_exponent(digits: text) -> text
     shown += "." + slice(digit_text, 1, length(digit_text))
   return sign + shown + "e" + text(point - 1 - first)
 
+# What a `Touches` has as its thing.
+fn touch_shown(thing: int) -> text
+  if thing == 0
+    return "None"
+  return "Some(Entity { index: " + text(row_in(thing)) + ", generation: " + text(shift_right(thing, 32)) + " })"
+
+# The point of a joint that a scene can leave out.
+fn point_shown(x: number, y: number) -> text
+  let unset = -90000000000000000.0
+  if x < unset and y < unset
+    return "None"
+  let shown = "Some(["
+  if x < unset
+    shown += "0.0, "
+  else
+    shown += number_shown(x) + ", "
+  if y < unset
+    return shown + "0.0])"
+  return shown + number_shown(y) + "])"
+
 # The 64-bit number of a counter. With a fraction, it is one with 32 bits.
 fn amount_shown(n: int) -> text
   if not is_whole_count(n)
@@ -196,8 +231,22 @@ fn opposite_f64(n: int) -> int
 # In quotes, with everything that can't be seen written out.
 fn quoted_shown(what: text) -> text
   let out = [34]
+  let hidden = 0
   for i in 0..length(what)
     let c = what[i]
+    # The other bytes of a letter that was written out as a number.
+    if hidden > 0
+      hidden -= 1
+      continue
+    if c >= 192
+      let code = letter_in(what, i)
+      if is_unseen(code)
+        hidden = letter_size(code) - 1
+        for b in [92, 117, 123]
+          push(out, b)
+        add_hex(out, code)
+        push(out, 125)
+        continue
     let letter = 0
     if c == 34 or c == 92
       letter = c
@@ -223,6 +272,21 @@ fn quoted_shown(what: text) -> text
       push(out, c)
   push(out, 34)
   return from_bytes(out)
+
+# Spaces of odd widths, accents without a letter, and signs that only change the letters next to them. NoirEngine writes some
+# rarer ones as numbers too.
+fn is_unseen(c: int) -> bool
+  let first = [128, 173, 768, 8192, 8232, 8287, 65024, 65279]
+  let last = [160, 173, 879, 8207, 8239, 8303, 65039, 65279]
+  for i in 0..length(first)
+    if c >= first[i] and c <= last[i]
+      return true
+  return false
+
+fn add_hex(out: [int], n: int)
+  if n > 15
+    add_hex(out, n // 16)
+  push(out, hex_digit(n % 16))
 
 fn hex_digit(n: int) -> int
   if n < 10

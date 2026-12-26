@@ -1,0 +1,53 @@
+noir-scene 1
+# Every kind of widget, on two pages, with one that stays on the screen while the camera moves.
+view 320 180
+[menu]
+Pages now=first
+[look]
+Camera2d x=160 y=90
+[count]
+Position x=9 y=9
+Text text="0"
+Counter
+[play]
+Position x=160 y=40
+Button text="PLAY"
+Page on=first
+[under]
+Position x=170 y=44
+Button text="UNDER" w=80 h=20
+Page on="first second"
+[volume]
+Position x=160 y=70
+Slider min=-2 max=3 value=0.5 step=0.7
+Page on=first
+[back]
+Position x=100 y=100
+Slider min=4 max=-4 value=0 step=3 w=50
+[level]
+Position x=160 y=110
+List items="EASY|NORMAL|HARD" selected=1
+Page on=first
+[none]
+Position x=260 y=110
+List
+[name]
+Position x=160 y=150
+Field hint="NAME" most=6 text="AB"
+Saved
+[corner]
+Anchor x=1 y=0
+Margin size=3
+Button text="CORNER" w=50 h=12
+[off]
+Position x=40 y=60
+Button text="OFF" off=true w=40
+[lamp]
+Anchor x=0 y=1 dx=20 dy=-20
+Sprite w=20 h=20 color=#ff0000
+Pointer
+Page on=second
+[both]
+Position x=40 y=150
+Button text="BOTH" w=40
+Slider value=0.2

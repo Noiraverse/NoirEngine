@@ -6,7 +6,7 @@ noira 1
 # the same too.
 
 # The columns of the components that this needs, and their numbers.
-record LevelColumns position=0 tilemap=0 prefab=0 levels=0 keep=0 file:[text] next:[text] now:[text] began:[bool] things:[text] tile:[number]
+record LevelColumns position=0 tilemap=0 prefab=0 levels=0 keep=0 file:[text] next:[text] now:[text] began:[bool] things:[text] tile:[number] fade=-1 seconds:[number] dark:[number]
 
 # How many prefabs may be inside one another.
 fn deepest() -> int
@@ -36,13 +36,6 @@ fn name_thing(w: World, name: text, thing: int)
 
 fn scene_count(names: [text]) -> int
   return length(names)
-
-# The thing with this id, or 0.
-fn thing_named(w: World, name: text) -> int
-  for i in 0..length(w.scene)
-    if w.scene[i] == name and is_here(w, w.named[i])
-      return w.named[i]
-  return 0
 
 fn id_of(w: World, thing: int) -> text
   for i in 0..length(w.named)
@@ -178,6 +171,12 @@ fn end_levels(w: World, g: Game)
   for row in 0..length(w.ids)
     if w.has[c.levels][row] and asked == ""
       asked = c.next[row]
+  if fades(w, c, asked != "")
+    for row in 0..length(w.ids)
+      if w.has[c.levels][row]
+        c.next[row] = asked
+        c.began[row] = false
+    return
   let now = asked
   if asked == ""
     now = scene_file(w.level)
@@ -192,6 +191,32 @@ fn end_levels(w: World, g: Game)
   if n < 0
     level_problem(w, "Levels: there is no `" + asked + "` in the folder of the game.")
   go_to_level(w, g, c, n)
+
+# Whether a level is on its way out behind a `Fade`. The rules and everything else wait then.
+fn is_leaving(w: World, g: Game) -> bool
+  let c = level_columns(g)
+  for row in 0..length(w.ids)
+    if w.has[c.fade][row] and c.dark[row] > 0.0 and w.has[c.levels][row] and c.next[row] != ""
+      return true
+  return false
+
+# Moves every fade by a frame, and says whether the next level has to wait for one.
+fn fades(w: World, c: LevelColumns, leaving: bool) -> bool
+  let out = false
+  if c.fade < 0
+    return out
+  for row in 0..length(w.ids)
+    if w.has[c.fade][row] and w.has[c.levels][row]
+      let step = 1.0
+      if c.seconds[row] > 0.0
+        step = 1.0 / 60.0 / c.seconds[row]
+      # One frame is all dark, so that the switch can't be seen.
+      if leaving and c.seconds[row] > 0.0 and c.dark[row] < 1.0
+        out = true
+      if not leaving
+        step = -step
+      c.dark[row] = smaller_of(larger_of(c.dark[row] + step, 0.0), 1.0)
+  return out
 
 fn go_to_level(w: World, g: Game, c: LevelColumns, n: int)
   for row in 0..length(w.ids)

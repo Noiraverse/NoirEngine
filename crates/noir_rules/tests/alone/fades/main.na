@@ -1,0 +1,12 @@
+# The screen goes dark before a level and comes back in it. Everything else waits meanwhile, but not the frames and the keys.
+on tick
+  if game.began
+    add(count, 1)
+  if pressed("fire")
+    add(count, 100)
+  if game.dark == 0 and every(50)
+    if game.now == "main.scene"
+      game.next = "two.scene"
+    else
+      game.next = "main.scene"
+      game.seconds = game.seconds - 0.1

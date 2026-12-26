@@ -2,6 +2,15 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.344
+
+- Games without the Rust engine can have a window now, on Windows. [Noice](https://github.com/Noiraverse/Noice) opens it, draws sprites, tiles, texts, lines, rings, pictures and fades, and plays sounds and music. The keys, the mouse and menus with buttons, sliders, lists and text fields work there too. [How to build one](docs/testing.md#games-without-the-rust-engine).
+- 2D physics is written in Noira for those games: boxes, balls, bounces, joints, tile maps, platforms to jump through, groups, lifts, rays and eyes. `pong`, `breakout`, `climb` and `sneak` play their recordings to the end without the Rust engine.
+- Things land in slightly different places than with the Rust engine's physics, so a recording of a game with bodies only fits the engine that made it. The tests have new ones for those four games.
+- 1,000 boxes that fall on a pile take 107 ms for the first 60 frames, and 150 ms with the Rust engine. Once they rest, it's the other way round: 600 frames take about 1.4 s, and 0.37 s with the Rust engine, which lets resting boxes sleep.
+- Those games don't have 2D lights, a full screen, particles, keys that the player changes, or 3D yet. `Saved` isn't written to a file. `noir` still plays every game with the Rust engine.
+- Rules are built with Noira 0.3.8 instead of 0.3.0. Recordings play as before.
+
 ## v0.0.343
 
 - `Levels`, `Keep`, `Prefab` and maps with `things` work in games without the Rust engine. The sample game `dig` plays there, and a new test game goes through three levels with prefabs inside prefabs. Every state is the same as in the Rust engine. `Fade` isn't there yet.

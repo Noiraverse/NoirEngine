@@ -34,13 +34,13 @@ For games, NoirEngine only has the compiler build programs. What reads a game's 
 
 `cargo test -p noir_rules` tests `noirengine` by itself, in about a minute. The tests are in `crates/noir_rules/tests/noirengine` and compare what games print, and the mistakes that are found in broken ones, with the files in `tests/all`. The comment on top of `all.na` says what is in those. A changed message or hash fails them. After a change that you want, look at what the test printed and correct the file.
 
-`crates/noir_rules/tests/alone` builds sample games without the Rust engine and plays their recordings, in a few seconds. Every state has to have the hash that the Rust engine wrote down. `odd` in there is a game with very small and large numbers, quotes, and things that come and go. `ways` has many things that look for a way through a map with uneven rows. `clocks` and `drift` have timers and tweens, and `views` has cameras, animations and texts that appear letter by letter. `rooms` goes from level to level and has prefabs inside prefabs. The recording of `held` has the states of the new engine, because the Rust one makes a mistake there. With the path of the compiler in `NOIRA`, and an empty folder:
+`crates/noir_rules/tests/alone` builds sample games without the Rust engine and plays their recordings, in a few seconds. Every state has to have the hash that the Rust engine wrote down. `odd` in there is a game with very small and large numbers, quotes, and things that come and go. `ways` has many things that look for a way through a map with uneven rows. `clocks` and `drift` have timers and tweens, and `views` has cameras, animations and texts that appear letter by letter. `rooms` goes from level to level and has prefabs inside prefabs, `fades` fades between levels, `menus` has buttons, sliders, lists and text fields, and `bodies` has physics. The recordings of `held` and of the games with physics have the states of the new engine: the Rust one makes a mistake in `held`, and its bodies move a little differently. With the path of the compiler in `NOIRA`, and an empty folder:
 
 ```sh
 "$NOIRA" run crates/noir_rules/tests/alone/alone.na "$NOIRA" target/alone
 ```
 
-They also change sixteen games at random and play 100 of the results. That checks Noira's fast loops, which take eight things at a time. Do more of it before you move to another Noira, with that version's source next to this folder:
+The Rust tests also change sixteen games at random and play 100 of the results. That checks Noira's fast loops, which take eight things at a time. Do more of it before you move to another Noira, with that version's source next to this folder:
 
 ```sh
 NOIRA_SOURCE=../Noira NOIR_RANDOM_GAMES=250 cargo test --release -p noir_rules games_do
@@ -79,6 +79,22 @@ The compiler that builds the rules also checks them.
 A library gets 1 GB of memory for the lists and texts that its rules make, or less on a computer that can't promise so much, and says so when that is full. Only what it uses is really taken. In a browser it gets 256 MB or less, but at least 32 MB.
 
 A library says which Noira made it, and NoirEngine refuses those from before 0.1.20, whose rules could skip things in a page.
+
+## Games without the Rust engine
+
+`noirengine` can also build a game as a program that is all Noira, with a window from [Noice](https://github.com/Noiraverse/Noice). That works on Windows for now, for 2D games without lights and particles. A game that needs something that isn't there yet doesn't build, and the message names it. With both repositories next to each other, and the path of the compiler in `NOIRA`:
+
+```sh
+mkdir reader
+cd reader
+"$NOIRA" shared files
+cp ../NoirEngine/crates/noir_rules/rules/* files
+cd files
+"$NOIRA" build main.na --out reader.exe
+./reader.exe build ../../NoirEngine/examples/pong/main.na --alone --noice ../../Noice/libraries/noice --out pong.exe
+```
+
+On Linux, add `--for windows` to the last line. Keep a game's pictures and maps beside the `.exe`, in the same folders as in the game.
 
 ## Proofs
 

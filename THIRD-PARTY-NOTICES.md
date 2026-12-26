@@ -36,7 +36,7 @@ NoirEngine is Apache-2.0. It builds on the Rust crates below, each under its own
 
 | What | Version | License | Used for |
 |---|---|---|---|
-| [Noira](https://github.com/Noiraverse/Noira) | 0.3.0 | Apache-2.0 | The rules of games. Its runtime is in NoirEngine's programs and in every game with rules |
+| [Noira](https://github.com/Noiraverse/Noira) | 0.3.8 | Apache-2.0 | The rules of games. Its runtime is in NoirEngine's programs and in every game with rules |
 
 ## In the project manager
 

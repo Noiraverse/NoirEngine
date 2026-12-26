@@ -1,0 +1,5 @@
+noir-scene 1
+[ball]
+Position x=60 y=20
+Velocity x=-15
+Timer seconds=0.5 repeat=true

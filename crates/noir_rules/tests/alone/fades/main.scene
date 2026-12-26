@@ -1,0 +1,14 @@
+noir-scene 1
+bind fire Space
+[game]
+Levels
+Keep
+Fade seconds=0.3 color=#102030 dark=1
+[count]
+Position x=9 y=9
+Text text="0"
+Counter
+Keep
+[ball]
+Position x=20 y=20
+Velocity x=30

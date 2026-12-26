@@ -1,0 +1,17 @@
+# The hero walks and jumps, and a tile goes away under the crates.
+
+on start
+  for i in 0..12
+    spawn
+      Position x=55 + (i % 3) * 11 y=90 - floor(i / 3) * 12
+      Body
+      Collider w=10 h=10
+
+on tick
+  hero.vx = 0
+  if held("right")
+    hero.vx = 60
+  if pressed("jump") and hero.Touches.below
+    hero.vy = -260
+  if frame() == 240
+    set_tile(map, 65, 145, ".")

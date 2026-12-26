@@ -1,0 +1,27 @@
+# The rules change what there is, so that the focus has to go somewhere else.
+on tick
+  look.Camera2d.x = 160 + 20 * sin(frame() / 30)
+  if play and play.pressed
+    add(count, 1)
+  if under.pressed or corner.pressed
+    add(count, 1)
+  if corner.pressed
+    if menu.now == "first"
+      menu.now = "second"
+    else
+      menu.now = "first"
+  if name.entered
+    add(count, 10)
+    name.Field.text = ""
+  if lamp.over
+    add(count, 100)
+  off.off = frame() % 200 < 100
+  none.hidden = volume.value > 1
+  if frame() % 90 == 60
+    level.focus = true
+  if frame() == 700
+    destroy(play)
+  if frame() % 310 == 300
+    spawn
+      Position x=60 y=90
+      Button text="NEW" w=30

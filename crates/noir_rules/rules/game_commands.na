@@ -136,7 +136,7 @@ fn read_this_game(path: text, source: text, engine: text, scenes: text, older: b
   for i in 0..length(out.components)
     let name = out.components[i].name
     # `touches` asks whether both things have a `Body`.
-    let turned = alone and name == "Angle" and (has_word(tree, "Tween") or is_in_scene(entities, "Tween"))
+    let turned = alone and name == "Angle" and (has_word(tree, "Tween") or is_in_scene(entities, "Tween") or has_word(tree, "Body") or is_in_scene(entities, "Body") or is_in_scene(others, "Body"))
     let leveled = length(files) > 0 and is_in(["Keep", "Levels", "Prefab", "Tilemap"], name)
     if turned or leveled or i < usual or alone and is_in_scene(others, name) or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
       push(used, out.components[i])
@@ -276,10 +276,13 @@ fn source_of(game: ReadGame) -> text
     return write_game(game.game, game.components, game.starts, game.file)
   return ""
 
-fn alone_source(game: ReadGame) -> text
+fn alone_source(game: ReadGame, window: bool) -> text
   if game.game
-    return write_alone(game.game, game.components, game.starts, game.scenes, game.file)
+    return write_alone(game.game, game.components, game.starts, game.scenes, game.file, window)
   return ""
+
+fn setup_source(game: ReadGame) -> text
+  return write_setup(game.scenes, game.file)
 
 fn has_line(source: text, line: text) -> bool
   let end = 10

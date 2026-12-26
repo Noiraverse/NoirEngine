@@ -21,7 +21,7 @@ fn note_loop(w: GameWriter, s: Stmt, how: text, slow: [SlowLine])
 
 # Every loop over things of a game, in the order of its lines.
 fn speed_text(game: Game, components: [Component], starts: [Start], paths: [text]) -> text
-  let notes = written_game(game, components, starts, paths[0], false).notes
+  let notes = written_game(game, components, starts, paths[0], false, false).notes
   for i in 1..length(notes)
     let n = notes[i]
     let at = i

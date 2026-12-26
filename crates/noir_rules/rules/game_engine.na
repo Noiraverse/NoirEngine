@@ -6,7 +6,7 @@ noira 1
 
 # `pace` is how long the frame is in seconds, `ticks` the same in whole ticks, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] tiles_seen=0
 
 # The mouse and the sticks of a gamepad.
 
@@ -16,6 +16,18 @@ fn move_mouse(e: Engine, w: World, replay: Replay)
       e.mouse = true
       e.mouse_x = replay.mouse_x[i]
       e.mouse_y = replay.mouse_y[i]
+      e.screen = replay.on_screen[i * 5] == 1.0
+      e.screen_x = replay.on_screen[i * 5 + 1]
+      e.screen_y = replay.on_screen[i * 5 + 2]
+      e.screen_w = replay.on_screen[i * 5 + 3]
+      e.screen_h = replay.on_screen[i * 5 + 4]
+  for i in 0..length(replay.said_at)
+    if replay.said_at[i] == w.frame
+      let action = replay.said[i]
+      if begins(action, "click:")
+        push(e.clicked, slice(action, 6, length(action)))
+      else
+        e.typed += typed_in(slice(action, 5, length(action)))
   # The left stick is in the first two places, and the right one in the others.
   while length(e.sticks) < 4
     push(e.sticks, 0.0)
@@ -88,6 +100,7 @@ fn start_map(w: World, e: Engine, thing: int, source: text)
       else
         push(w.tiles, 0)
   push(e.solids, "")
+  e.tiles_seen += 1
 
 # Boards.
 
@@ -114,7 +127,7 @@ fn start_board_map(w: World, e: Engine, thing: int, cols: number, rows: number)
   start_map(w, e, thing, source)
 
 # After the start and after each event of the rules. `file` is the field of all Tilemaps.
-fn show_boards(w: World, file: [text])
+fn show_boards(w: World, e: Engine, file: [text])
   let b = 0
   while b < length(w.boards)
     let m = 0
@@ -122,7 +135,10 @@ fn show_boards(w: World, file: [text])
       m += 8
     if m < length(w.maps) and is_here(w, w.boards[b]) and file[slot_in(w, w.boards[b])] == ""
       for i in 0..w.boards[b + 2] * w.boards[b + 3]
-        w.tiles[w.maps[m + 1] + i] = letter_number(w, board_letter(w.cells[w.boards[b + 1] + i]))
+        let tile = letter_number(w, board_letter(w.cells[w.boards[b + 1] + i]))
+        if w.tiles[w.maps[m + 1] + i] != tile
+          w.tiles[w.maps[m + 1] + i] = tile
+          e.tiles_seen += 1
       w.maps[m + 7] = 0
     b += 6
 
@@ -174,6 +190,7 @@ fn place_maps(w: World, e: Engine, tile: [number], solid: [text])
     e.solids[m // 8] = solid[slot]
     if w.maps[m + 7] != 0
       w.maps[m + 7] = 0
+      e.tiles_seen += 1
       fill_rows(w, m)
     m += 8
 
@@ -581,6 +598,13 @@ fn take_smallest(heap: [int]) -> int
     at = below
   heap[at] = key
   return out
+
+# The thing with this id, or 0.
+fn thing_named(w: World, name: text) -> int
+  for i in 0..length(w.scene)
+    if w.scene[i] == name and is_here(w, w.named[i])
+      return w.named[i]
+  return 0
 
 # The place of the first thing with this name and a Position, or -1.
 fn named_slot(w: World, name: text) -> int

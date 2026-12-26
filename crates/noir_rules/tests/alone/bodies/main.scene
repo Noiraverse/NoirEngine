@@ -1,0 +1,79 @@
+noir-scene 1
+# Everything that bodies in 2D can do: piles, bounces, joints with and without limits, a map with tiles, a
+# platform to jump through, a lift that carries, groups that pass each other, rays and eyes.
+view 320 180
+bind right D
+bind jump Space
+
+[map]
+Position x=0 y=100
+Tilemap file=map.txt tile=10 solid="#"
+Body kind=fixed
+
+[crates]
+Position x=60 y=40
+
+[ball]
+Position x=30 y=20
+Velocity x=20 y=0
+Body
+Collider shape=ball r=5 restitution=0.7
+Touches
+
+[nail]
+Position x=270 y=30
+Body kind=fixed
+Collider w=4 h=4
+
+[arm]
+Position x=290 y=30
+Body
+Collider w=40 h=4
+Joint to=nail x=-20 y=0
+
+[flap]
+Position x=250 y=30
+Body
+Collider w=30 h=4 density=0.5
+Joint to=nail x=20 y=0 min=-30 max=30
+
+[slider]
+Position x=280 y=90
+Body
+Collider w=8 h=8
+Joint kind=prismatic to=nail ax=0 ay=1 min=0 max=80
+
+[plate]
+Position x=290 y=90
+Body
+Collider w=8 h=8
+Joint kind=fixed to=slider
+
+[ledge]
+Position x=140 y=130
+Body kind=fixed
+Collider w=40 h=4
+OneWay
+
+[lift]
+Position x=190 y=165
+Velocity
+Body kind=kinematic
+Collider w=30 h=4
+Tween x=20 seconds=1 back=true repeat=true
+
+[hero]
+Position x=120 y=160
+Velocity
+Body fixed_rotation=true
+Collider w=8 h=10 friction=0
+Touches
+Group name=hero ignores=ghost
+Ray x=60 y=0
+Sight target=ball range=200
+
+[ghost]
+Position x=180 y=150
+Body
+Collider w=6 h=6
+Group name=ghost

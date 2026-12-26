@@ -17,6 +17,20 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "must be one of linear, in, out, in_out, overshoot, bounce, got `" + word + "`."
   if part == "Paragraph" and field == "align" and align_shown(word) == ""
     return near + "must be left, center or right, got `" + word + "`."
+  if part == "Body" and field == "kind" and word != "dynamic" and word != "fixed" and word != "kinematic"
+    return near + "must be dynamic, fixed or kinematic, got `" + word + "`."
+  if part == "Joint" and field == "kind" and word != "revolute" and word != "prismatic" and word != "fixed"
+    return near + "must be revolute, prismatic or fixed, got `" + word + "`."
+  if (part == "Music" and field == "volume" or part == "Volumes") and n > 1.5
+    return near + "goes from 0 to 1, got " + text(n) + "."
+  if part == "Music" and field == "fade" and n < 0.0
+    return near + "is how many seconds it takes, got " + text(n) + "."
+  if part == "Collider" and field == "shape" and word != "box" and word != "ball"
+    return near + "must be box or ball, got `" + word + "`."
+  if part == "Collider" and (field == "w" or field == "h" or field == "r" or field == "density") and not (n > 0.0)
+    return near + "must be above 0, got `" + text(n) + "`."
+  if part == "Collider" and (field == "restitution" or field == "friction") and not (n >= 0.0)
+    return near + "must be 0 or more, got `" + text(n) + "`."
   return ""
 
 fn has_limits(part: text, field: text) -> bool
@@ -26,9 +40,27 @@ fn has_limits(part: text, field: text) -> bool
     return field == "seconds"
   if part == "Tween"
     return field == "seconds" or field == "grow" or field == "fade" or field == "ease"
+  if part == "Body" or part == "Joint"
+    return field == "kind"
+  if part == "Collider"
+    return field != "sensor"
   return part == "Paragraph" and field == "align"
 
 # What the state of a game calls these words.
+fn body_shown(kind: text) -> text
+  if kind == "fixed"
+    return "Fixed"
+  if kind == "kinematic"
+    return "Kinematic"
+  return "Dynamic"
+
+fn joint_shown(kind: text) -> text
+  if kind == "prismatic"
+    return "Prismatic"
+  if kind == "fixed"
+    return "Fixed"
+  return "Revolute"
+
 fn ease_shown(name: text) -> text
   if name == "linear"
     return "Linear"

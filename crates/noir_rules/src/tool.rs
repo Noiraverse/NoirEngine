@@ -18,7 +18,7 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &str); 26] = files![
+const FILES: [(&str, &str); 30] = files![
     "game_alone.na",
     "game_check.na",
     "game_commands.na",
@@ -26,11 +26,13 @@ const FILES: [(&str, &str); 26] = files![
     "game_engine.na",
     "game_files.na",
     "game_fix.na",
+    "game_letters.na",
     "game_levels.na",
     "game_lex.na",
     "game_library.na",
     "game_live.na",
     "game_parse.na",
+    "game_physics.na",
     "game_plan.na",
     "game_rows.na",
     "game_runtime.na",
@@ -40,9 +42,11 @@ const FILES: [(&str, &str); 26] = files![
     "game_touch.na",
     "game_tree.na",
     "game_types.na",
+    "game_ui.na",
     "game_values.na",
     "game_whole.na",
     "game_wide.na",
+    "game_window.na",
     "game_write.na",
     "main.na",
 ];
@@ -177,7 +181,7 @@ mod tests {
     /// fast loops. `NOIR_RANDOM_GAMES` is how many each of the four seeds gets.
     #[test]
     fn games_do_the_same_as_before() {
-        // Each seed's last line with 25 games. Noira 0.2.5, 0.2.22 and 0.3.0 gave the same with and without their fast loops.
+        // Each seed's last line with 25 games. Noira 0.2.5, 0.2.22, 0.3.0 and 0.3.8 gave the same with and without their fast loops.
         const KNOWN: [&str; 4] = [
             "seed 1, 25 games, 8 stopped, 63 refused, -1608801943031796957",
             "seed 2, 25 games, 9 stopped, 60 refused, -6594150433262247737",

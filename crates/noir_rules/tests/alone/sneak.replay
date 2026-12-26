@@ -1,0 +1,40 @@
+noir-replay 1
+seed 0
+frames 949
+checkpoint_every 60
+checkpoint 60 f8a00e2b8b7f4a8c
+checkpoint 120 9f1498dc3a1bf8f9
+checkpoint 180 0928aa76c3ba4620
+checkpoint 240 bf8dbc794ba1fcba
+checkpoint 300 f57f815c6b8ef3a2
+checkpoint 360 b8ec3a84969e8721
+checkpoint 420 10e05dd5480da99c
+checkpoint 480 e89ecefac9079c1c
+checkpoint 540 296621a043f293cf
+checkpoint 600 759f07ec626ed649
+checkpoint 660 e6d26817d8cbd42d
+checkpoint 720 e0a5806350df6eaa
+checkpoint 780 590aab2c70a58753
+checkpoint 840 e876016e1829bccb
+checkpoint 900 1d7a60627ca8b28c
+input 2 right
+input 51 right:up
+input 51 down
+input 55 down:up
+input 56 right
+input 94 right:up
+input 95 up
+input 113 up:up
+input 114 right
+input 156 right:up
+input 158 left
+input 174 left:up
+input 175 down
+input 201 down:up
+input 202 right
+input 270 right:up
+input 271 down
+input 333 down:up
+input 544 right
+input 649 right:up
+input 650 up

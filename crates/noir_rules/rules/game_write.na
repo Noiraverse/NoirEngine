@@ -25,7 +25,7 @@ use game_values
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile]
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -46,14 +46,14 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
-  return join(written_game(game, components, starts, file, false).lines, "\n") + "\n"
+  return join(written_game(game, components, starts, file, false, false).lines, "\n") + "\n"
 
 # The same for a game that plays without the Rust engine and gives what that one gives.
-fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text) -> text
+fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text, window: bool) -> text
   if length(scenes) == 0
-    return join(written_game(game, components, starts, file, true).lines, "\n") + "\n"
+    return join(written_game(game, components, starts, file, true, window).lines, "\n") + "\n"
   # Levels can bring anything, so these games keep no things in squares.
-  let w = GameWriter(game=game, components=components, sized=has_touching(game), alone=true, exact=true, scenes=scenes)
+  let w = GameWriter(game=game, components=components, sized=has_touching(game), alone=true, exact=true, scenes=scenes, window=window)
   let all_starts: [Start] = []
   for scene in scenes
     for start in scene.starts
@@ -61,14 +61,15 @@ fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [Sc
   write_kept(w, game, all_starts, file)
   return join(w.lines, "\n") + "\n"
 
-fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool) -> GameWriter
+fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool, window: bool) -> GameWriter
   let sized = has_touching(game)
-  let w = GameWriter(game=game, components=components, sized=sized, alone=alone, exact=alone)
+  let w = GameWriter(game=game, components=components, sized=sized, alone=alone, exact=alone, window=window)
   write_kept(w, game, starts, file)
   # What rules search for all the time is kept in squares, if the loops allow it.
   for kind in w.searched
-    if not w.births and length(components) < 63
-      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind, alone=alone, exact=alone)
+    # Bodies are looked up by their places, which stay the same only without squares.
+    if not w.births and length(components) < 63 and not has_bodies(w)
+      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind, alone=alone, exact=alone, window=window)
       write_kept(other, game, starts, file)
       if not other.blocked and not other.births
         return other
@@ -88,9 +89,13 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   if w.alone
     line(w, "use game_alone")
     line(w, "use game_engine")
+    line(w, "use game_ui")
+    line(w, "use game_physics")
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
+  if w.window
+    line(w, "use game_window")
   if w.sorted >= 0
     line(w, "use game_slots")
     find_pools(w, starts)
@@ -520,6 +525,10 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "w.files = " + quoted_list(more))
   if w.alone
     line(w, "push(g.engine, Engine(scratch=[Scratch()], pace=1.0 / 60.0))")
+    if has_menu(w)
+      line(w, "push(g.engine[0].menu, menu_of(g))")
+    if has_physics(w)
+      line(w, "push(g.engine[0].physics, physics_of(g))")
   if length(w.scenes) > 0
     line(w, "let added = bring_scene(w, g, 0)")
     line(w, "let names = scene_names(0)")
@@ -529,6 +538,11 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   else
     for i in 0..length(starts)
       line(w, "start_" + text(i) + "(w, g)")
+  if w.window
+    open_block(w, "if length(args()) == 0")
+    line(w, "play_window(w, g, looks_of(g))")
+    line(w, "return")
+    w.indent -= 1
   if w.alone
     line(w, "play_alone(w, g)")
   else
@@ -591,6 +605,272 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "return " + thing_code(w, "row"))
   if length(w.scenes) > 0
     write_scenes(w)
+  if w.window
+    write_window(w)
+  if has_menu(w)
+    write_menu(w)
+  if has_physics(w)
+    write_physics(w, file)
+    if component_index(w, "Bouncer") >= 0
+      write_bounce(w)
+
+# The file `game_setup.na`, with the first lines of each scene for `game_window.na`.
+fn write_setup(scenes: [SceneFile], file: text) -> text
+  let out = ["fn window_setup(n: int) -> WindowSetup"]
+  for n in 1..length(scenes)
+    push(out, "  if n == " + text(n))
+    push(out, "    return " + setup_code(read_file(folder_of(file) + scenes[n].file)))
+  push(out, "  return " + setup_code(read_file(folder_of(file) + "main.scene")))
+  return join(out, "\n") + "\n"
+
+# Gives `game_window.na` the columns of what can be seen.
+fn write_window(w: GameWriter)
+  open_function(w, "looks_of(g: Game) -> Looks")
+  line(w, "let looks = Looks(w=g.c2_w, h=g.c2_h, color=g.c2_color, words=g.c3_text, size=g.c3_size, text_color=g.c3_color)")
+  # The component, its name in `Looks`, and its fields with their names there.
+  let kinds = ["Angle angle", "Layer layer order=order ysort=ysort", "Anchor anchor x=anchor_x y=anchor_y dx=anchor_dx dy=anchor_dy", "Margin margin size=margin_size"]
+  push(kinds, "Camera2d camera x=camera_x y=camera_y zoom=zoom left=camera_left top=camera_top right=camera_right bottom=camera_bottom ox=camera_ox oy=camera_oy")
+  push(kinds, "Line line x=line_x y=line_y w=line_w color=line_color")
+  push(kinds, "Ring ring r=ring_r w=ring_w part=ring_part color=ring_color")
+  push(kinds, "Image image file=image_file cols=cols rows=rows cell=cell")
+  push(kinds, "Tilemap map legend=map_legend")
+  push(kinds, "Fade fade dark=dark color=fade_color")
+  push(kinds, "Paragraph paragraph width=width align=align speed=speed shown=shown")
+  push(kinds, "Button button text=button_text size=button_size")
+  push(kinds, "Slider slider min=low max=most value=value")
+  push(kinds, "List list items=items h=row_high size=list_size selected=selected")
+  push(kinds, "Music music sound=music_sound volume=music_volume fade=music_fade")
+  push(kinds, "Volumes volumes all=volume_all music=volume_music sounds=volume_sounds")
+  push(kinds, "Field field text=typed hint=hint w=field_w size=field_size")
+  write_given_columns(w, "looks", kinds)
+  if component_index(w, "Angle") >= 0
+    line(w, "looks.turned = g.exact_deg")
+  line(w, "return looks")
+
+fn has_widgets(w: GameWriter) -> bool
+  if w.alone
+    for name in ["Button", "Slider", "List", "Field"]
+      if component_index(w, name) >= 0
+        return true
+  return false
+
+fn has_menu(w: GameWriter) -> bool
+  return has_widgets(w) or w.alone and (component_index(w, "Page") >= 0 or component_index(w, "Pointer") >= 0 and component_index(w, "Anchor") >= 0)
+
+# Gives `game_ui.na` the columns of what is in a menu.
+fn write_menu(w: GameWriter)
+  open_function(w, "menu_of(g: Game) -> Menu")
+  line(w, "let m = Menu()")
+  for name in ["Button", "Slider", "List", "Field"]
+    let i = component_index(w, name)
+    line(w, "push(m.kinds, " + text(i) + ")")
+    for both in ["focus focus", "off off", "hidden hidden", "wide w", "high h"]
+      let words = scene_words(both).words
+      let list = "[]"
+      if i >= 0
+        list = "g." + column_code(w, i, words[1])
+      line(w, "push(m." + words[0] + ", " + list + ")")
+  let kinds = ["Button . pressed=pressed clicks=clicks", "Slider . min=low max=most value=value step=step", "List . items=items selected=selected"]
+  push(kinds, "Field . text=words most=room entered=entered")
+  for kind in ["Page page on=on_pages", "Pages pages now=open", "Anchor anchor x=anchor_x y=anchor_y dx=anchor_dx dy=anchor_dy", "Margin margin size=margin_size"]
+    push(kinds, kind)
+  write_given_columns(w, "m", kinds)
+  line(w, "return m")
+
+# Gives columns to a record called `to`. Each of `kinds` is a component, what `to` calls its number, and its fields with
+# their names there.
+fn write_given_columns(w: GameWriter, to: text, kinds: [text])
+  for kind in kinds
+    let words = scene_words(kind).words
+    let i = component_index(w, words[0])
+    if i < 0
+      continue
+    if words[1] != "."
+      line(w, to + "." + words[1] + " = " + text(i))
+    for j in 2..length(words)
+      let at = 0
+      while words[j][at] != 61
+        at += 1
+      line(w, to + "." + slice(words[j], at + 1, length(words[j])) + " = g." + column_code(w, i, slice(words[j], 0, at)))
+
+fn has_bodies(w: GameWriter) -> bool
+  return w.alone and component_index(w, "Body") >= 0 and (component_index(w, "Collider") >= 0 or component_index(w, "Tilemap") >= 0)
+
+# Rays and eyes also work in a game without bodies.
+fn has_physics(w: GameWriter) -> bool
+  return has_bodies(w) or w.alone and (component_index(w, "Ray") >= 0 or component_index(w, "Sight") >= 0)
+
+# Gives `game_physics.na` the columns of the bodies, and says what the gravity is in each scene file.
+fn write_physics(w: GameWriter, file: text)
+  open_function(w, "physics_of(g: Game) -> Physics")
+  line(w, "let p = Physics(speed_x=g.c1_x, speed_y=g.c1_y)")
+  let kinds = ["Body body kind=kinds fixed_rotation=locks"]
+  push(kinds, "Collider collider shape=shapes w=wide h=high r=radius restitution=bounce friction=grip density=density sensor=sensor")
+  push(kinds, "Bouncer bouncer speed=speeds grow=grow max=fastest home_x=home_x home_y=home_y steep=steep")
+  push(kinds, "Paddle paddle angle=angles")
+  push(kinds, "Scorer . serve_x=serve_x serve_y=serve_y")
+  push(kinds, "Group group name=group_name ignores=ignores")
+  push(kinds, "OneWay one_way")
+  push(kinds, "Tilemap tilemap")
+  push(kinds, "Ray ray x=ray_x y=ray_y thing=ray_thing distance=ray_far end_x=ray_end_x end_y=ray_end_y")
+  push(kinds, "Sight sight target=looks_for range=sight_far angle=sight_angle facing=sight_facing sees=sees distance=sight_distance")
+  let joint = "Joint joint"
+  for field in ["kind", "to", "x", "y", "tx", "ty", "ax", "ay", "min", "max"]
+    joint += " " + field + "=joint_" + field
+  push(kinds, joint)
+  let touches = "Touches touches"
+  for field in ["thing", "count", "started", "ended", "below", "above", "left", "right", "hit"]
+    touches += " " + field + "=touch_" + field
+  push(kinds, touches)
+  push(kinds, "Angle angle deg=degrees")
+  write_given_columns(w, "p", kinds)
+  if component_index(w, "Angle") >= 0
+    line(w, "p.turned = g.exact_deg")
+  line(w, "return p")
+  open_function(w, "set_gravity(w: World, p: Physics)")
+  for n in 0..length(w.scenes)
+    if n > 0
+      open_block(w, "if w.level == " + text(n))
+      write_gravity(w, scene_gravity(read_file(folder_of(file) + w.scenes[n].file)))
+      line(w, "return")
+      w.indent -= 1
+  write_gravity(w, scene_gravity(read_file(folder_of(file) + "main.scene")))
+
+# Balls, and the counters of what they hit.
+fn write_bounce(w: GameWriter)
+  open_function(w, "bounce_all(w: World, g: Game, p: Physics)")
+  open_block(w, "if a_count_ended(w, g)")
+  line(w, "stop_balls(w, p)")
+  line(w, "return")
+  w.indent -= 1
+  open_block(w, "for row in 0.." + count_code(w))
+  open_block(w, "if not is_bouncer(w, p, row)")
+  line(w, "continue")
+  w.indent -= 1
+  line(w, "start_bounce(w, p, row)")
+  open_block(w, "for n in 0..length(p.met)")
+  line(w, "let other = p.met[n]")
+  line(w, "aim_off(w, p, row, other)")
+  let scorer = component_index(w, "Scorer")
+  if scorer >= 0
+    let at = "g." + column_code(w, scorer, "")
+    open_block(w, "if w.has[" + text(scorer) + "][other]")
+    line(w, "let counter = thing_named(w, " + at + "counter[other])")
+    open_block(w, "if counter != 0")
+    line(w, "let to = slot_in(w, counter)")
+    open_block(w, "if w.has[4][to]")
+    line(w, "count_on(w, g.exact_value[to], " + at + "add[other])")
+    line(w, "show_count(w, g, to)")
+    w.indent -= 2
+    open_block(w, "if " + at + "despawn[other]")
+    line(w, "push(p.gone, thing_at(w, other))")
+    w.indent -= 1
+    open_block(w, "if " + at + "reset[other]")
+    line(w, "serve_from(w, p, row, other)")
+    w.indent -= 2
+  w.indent -= 1
+  line(w, "end_bounce(w, p, row, a_count_ended(w, g))")
+  w.indent -= 1
+  line(w, "drop_gone(w, p)")
+  open_block(w, "if a_count_ended(w, g)")
+  line(w, "stop_balls(w, p)")
+  open_function(w, "a_count_ended(w: World, g: Game) -> bool")
+  open_block(w, "for row in 0.." + count_code(w))
+  open_block(w, "if w.has[4][row] and g.c4_end_at[row] >= 0.0 and f64_same(g.exact_value[row], g.exact_end_at[row])")
+  line(w, "return true")
+  w.indent -= 2
+  line(w, "return false")
+
+fn write_gravity(w: GameWriter, gravity: [text])
+  line(w, "p.gravity_x = " + gravity[0])
+  line(w, "p.gravity_y = " + gravity[1])
+
+# The two numbers of the line `gravity`, or what every game without one has.
+fn scene_gravity(source: text) -> [text]
+  let start = 0
+  while start < length(source)
+    let end = start
+    while end < length(source) and source[end] != 10
+      end += 1
+    let l = without_ends(slice(source, start, end))
+    start = end + 1
+    if l != "" and l[0] == 91
+      break
+    let words = scene_words(l).words
+    if length(words) == 3 and words[0] == "gravity"
+      return [signed_code(words[1]), signed_code(words[2])]
+  return ["0.0", "600.0"]
+
+fn signed_code(what: text) -> text
+  if what != "" and what[0] == 45
+    return "-" + number_code(bits_of_text(slice(what, 1, length(what))))
+  return number_code(bits_of_text(what))
+
+# The lines of a scene file above its first thing, as code that makes a `WindowSetup`.
+fn setup_code(source: text) -> text
+  let given: [text] = []
+  let actions: [text] = []
+  let keys: [text] = []
+  let start = 0
+  while start < length(source)
+    let end = start
+    while end < length(source) and source[end] != 10
+      end += 1
+    let l = without_ends(slice(source, start, end))
+    start = end + 1
+    if l == "" or l[0] == 35
+      continue
+    if l[0] == 91
+      break
+    let words = scene_words(l).words
+    if words[0] == "view" and length(words) == 3 and bits_of_text(words[1]) >= 0 and bits_of_text(words[2]) >= 0
+      push(given, "view_w=" + number_code(bits_of_text(words[1])) + ", view_h=" + number_code(bits_of_text(words[2])))
+    if words[0] == "clear" and length(words) == 2
+      let color = scene_color(words[1])
+      if color
+        push(given, "back=" + text(shift_right(color.value, 8)))
+    if words[0] == "window"
+      for i in 1..length(words)
+        if starts_with(words[i], "title=")
+          push(given, "title=" + quoted(slice(words[i], 6, length(words[i]))))
+    if words[0] == "bind" and length(words) > 2
+      let of: [text] = []
+      for i in 2..length(words)
+        for key in keys_of(words[i])
+          push(of, quoted(key))
+      push(actions, quoted(words[1]))
+      push(keys, "[" + join(of, ", ") + "]")
+  # Every game gets the keys of menus, unless it has others for them.
+  let usual = ["ui_up Up PadUp", "ui_down Down PadDown", "ui_left Left PadLeft", "ui_right Right PadRight", "ui_ok Enter Space PadA", "ui_click MouseLeft"]
+  for all_of in usual
+    let words = scene_words(all_of).words
+    if is_in(actions, quoted(words[0]))
+      continue
+    let of: [text] = []
+    for i in 1..length(words)
+      for key in keys_of(words[i])
+        push(of, quoted(key))
+    push(actions, quoted(words[0]))
+    push(keys, "[" + join(of, ", ") + "]")
+  if length(actions) > 0
+    push(given, "actions=[" + join(actions, ", ") + "], keys=[" + join(keys, ", ") + "]")
+  return "WindowSetup(" + join(given, ", ") + ")"
+
+# What Noice calls a key of a scene.
+fn keys_of(name: text) -> [text]
+  if length(name) == 1 and name[0] >= 97 and name[0] <= 122
+    return [from_bytes([name[0] - 32])]
+  if name == "Enter"
+    return ["Return"]
+  if is_in(["Shift", "Ctrl", "Alt"], name)
+    return ["Left " + name, "Right " + name]
+  let pads = ["PadA A", "PadB B", "PadX X", "PadY Y", "PadLB Left Shoulder", "PadRB Right Shoulder", "PadStart Start", "PadSelect Back"]
+  for more in ["PadUp Up", "PadDown Down", "PadLeft Left", "PadRight Right", "PadL3 Left Stick", "PadR3 Right Stick"]
+    push(pads, more)
+  for pad in pads
+    if starts_with(pad, name + " ")
+      return ["Pad " + slice(pad, length(name) + 1, length(pad))]
+  return [name]
 
 # What `game_levels.na` needs to know of the game: its scene files, and the columns of some components.
 fn write_scenes(w: GameWriter)
@@ -646,6 +926,10 @@ fn write_scenes(w: GameWriter)
   push(given, "file=g." + column_code(w, component_index(w, "Prefab"), "file"))
   push(given, "things=g." + column_code(w, component_index(w, "Tilemap"), "things"))
   push(given, "tile=g." + column_code(w, component_index(w, "Tilemap"), "tile"))
+  if component_index(w, "Fade") >= 0
+    push(given, "fade=" + text(component_index(w, "Fade")))
+    push(given, "seconds=g." + column_code(w, component_index(w, "Fade"), "seconds"))
+    push(given, "dark=g." + column_code(w, component_index(w, "Fade"), "dark"))
   line(w, "return LevelColumns(" + join(given, ", ") + ")")
   # What the first thing of a prefab has and `to` doesn't.
   open_function(w, "copy_missing(w: World, g: Game, from: int, to: int)")
@@ -715,7 +999,7 @@ fn numbers_shown(numbers: [int]) -> [text]
 fn write_show_boards(w: GameWriter)
   let i = component_index(w, "Tilemap")
   if w.alone and i >= 0 and component_index(w, "Board") >= 0
-    line(w, "show_boards(w, g." + column_code(w, i, "file") + ")")
+    line(w, "show_boards(w, g.engine[0], g." + column_code(w, i, "file") + ")")
 
 fn write_aim(w: GameWriter)
   let sticks = component_index(w, "Sticks")
@@ -744,8 +1028,8 @@ fn write_aim(w: GameWriter)
     line(w, "turned = number_at(g.exact_deg[row])")
     w.indent -= 1
     turned = "turned"
-  let there = "has_mouse(w, " + at + "x[row] - g.c0_x[row], " + at + "y[row] - g.c0_y[row], " + turned + ", g.c2_w[row], g.c2_h[row])"
-  line(w, at + "over[row] = " + at + "seen[row] and w.has[2][row] and w.has[0][row] and " + there)
+  let there = "is_mouse_on(w, g.engine[0], row, " + turned + ", g.c2_w[row], g.c2_h[row])"
+  line(w, at + "over[row] = " + at + "seen[row] and w.has[2][row] and " + there)
   w.indent -= 2
 
 fn write_seek(w: GameWriter)
@@ -761,6 +1045,16 @@ fn write_seek(w: GameWriter)
   line(w, "wide = positive(g.c2_w[row])")
   line(w, "high = positive(g.c2_h[row])")
   w.indent -= 1
+  let shape = component_index(w, "Collider")
+  if shape >= 0
+    let at = "g." + column_code(w, shape, "")
+    open_block(w, "if w.has[" + text(shape) + "][row]")
+    line(w, "wide = " + at + "w[row]")
+    line(w, "high = " + at + "h[row]")
+    open_block(w, "if " + at + "shape[row] == \"ball\"")
+    line(w, "wide = 2.0 * " + at + "r[row]")
+    line(w, "high = wide")
+    w.indent -= 2
   let given = row_name(w) + ", row"
   for name in ["target", "speed", "stop", "every"]
     given += ", g." + column_code(w, i, name) + "[row]"
@@ -953,7 +1247,7 @@ fn check_limits(w: GameWriter, index: int, field: text, value: text, place: text
   if not w.alone or not has_limits(part, field)
     return
   let given = value + ", \"\""
-  if field == "ease" or field == "align"
+  if is_in(["ease", "align", "kind", "shape"], field)
     given = "0.0, " + value
   line(w, "check_value(w, " + place + ", " + quoted(part) + ", " + quoted(field) + ", " + given + ")")
 
@@ -961,6 +1255,12 @@ fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
   write_aim(w)
   let leveled = length(w.scenes) > 0
+  if leveled and component_index(w, "Fade") >= 0
+    open_block(w, "if is_leaving(w, g)")
+    line(w, "end_levels(w, g)")
+    line(w, "end_frame(w)")
+    line(w, "return")
+    w.indent -= 1
   if leveled
     line(w, "begin_levels(w, g)")
   write_place_maps(w)
@@ -982,6 +1282,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     line(w, "g.c1_x[row] = " + called[0] + "g.c6_right[row], g.c6_left[row]) * g.c6_speed[row]")
     line(w, "g.c1_y[row] = " + called[1] + "g.c6_down[row], g.c6_up[row]) * g.c6_speed[row]")
     w.indent -= 2
+  if has_widgets(w)
+    line(w, "update_menu(w, g.engine[0].menu[0], g.engine[0])")
   line(w, "on_tick(w, g)")
   write_show_boards(w)
   if leveled
@@ -1011,12 +1313,31 @@ fn write_frame(w: GameWriter, starts: [Start])
       else
         line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
     w.indent -= 3
+  if has_bodies(w)
+    line(w, "let physics = g.engine[0].physics[0]")
+    line(w, "set_gravity(w, physics)")
+    line(w, "move_free(w, physics, " + text(component_index(w, "Always")) + ", long)")
+    line(w, "step_physics(w, physics, g.engine[0], long)")
+    line(w, "give_touching(w, physics)")
+    if component_index(w, "Touches") >= 0
+      line(w, "fill_touches(w, physics)")
+    let sound = component_index(w, "HitSound")
+    if sound >= 0
+      line(w, "hit_sounds(w, physics, " + text(sound) + ", g." + column_code(w, sound, "sound") + ", g." + column_code(w, sound, "volume") + ")")
+    if component_index(w, "Bouncer") >= 0
+      line(w, "bounce_all(w, g, physics)")
   for axis in ["x", "y"]
+    if has_bodies(w)
+      break
     if paced and component_index(w, "Always") >= 0
       line(w, "move_paced(w, g.engine[0], g.c0_" + axis + ", g.c1_" + axis + ", w.has[" + text(component_index(w, "Always")) + "], " + count_code(w) + ")")
       continue
     line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], " + count_code(w) + ", long)")
   line(w, "all_moved(w)")
+  if component_index(w, "Ray") >= 0 or component_index(w, "Sight") >= 0
+    if w.alone
+      write_place_maps(w)
+      line(w, "look_around(w, g.engine[0].physics[0], g.engine[0])")
   write_views(w, starts)
   write_place_maps(w)
   line(w, "on_late(w, g)")
@@ -1115,6 +1436,10 @@ fn write_things(w: GameWriter)
       line(w, "add_line(s, \"  Angle Angle(\" + " + shown_code(w, i, fields[0]) + " + \")\")")
     else if name == "Board"
       line(w, "add_line(s, \"  Board \" + board_shown(w, thing))")
+    else if name == "Collider"
+      write_collider_shown(w, i)
+    else if name == "Joint"
+      write_joint_shown(w, i)
     else if length(fields) == 0
       line(w, "add_line(s, " + quoted("  " + name + " " + name) + ")")
     else
@@ -1127,9 +1452,13 @@ fn write_things(w: GameWriter)
           write_tween_start(w, i)
           continue
         let value = shown_code(w, i, field)
-        # Recordings from before texts had a font still have to play.
-        if name == "Text" and field.name == "font"
-          open_block(w, "if g." + column_code(w, i, field.name) + "[row] != \"\"")
+        # Recordings from before texts had a font, or touches a speed, still have to play.
+        let old = name == "Text" and field.name == "font"
+        if old or name == "Touches" and field.name == "hit"
+          let without = "0.0"
+          if old
+            without = "\"\""
+          open_block(w, "if g." + column_code(w, i, field.name) + "[row] != " + without)
           line(w, "shown += " + quoted(between + field.name + ": ") + " + " + value)
           w.indent -= 1
         else
@@ -1138,6 +1467,30 @@ fn write_things(w: GameWriter)
       line(w, "add_line(s, shown + \" }\")")
     w.indent -= 1
   line(w, "drop_scratch(s)")
+
+fn write_joint_shown(w: GameWriter, i: int)
+  let at = "g." + column_code(w, i, "")
+  line(w, "let shown = \"  Joint Joint { kind: \" + joint_shown(" + at + "kind[row]) + \", to: \" + quoted_shown(" + at + "to[row])")
+  line(w, "shown += \", anchor: [\" + number_shown(" + at + "x[row]) + \", \" + number_shown(" + at + "y[row]) + \"], to_anchor: \"")
+  line(w, "shown += point_shown(" + at + "tx[row], " + at + "ty[row]) + \", axis: [\"")
+  line(w, "shown += number_shown(" + at + "ax[row]) + \", \" + number_shown(" + at + "ay[row])")
+  line(w, "add_line(s, shown + \"], min: \" + number_shown(" + at + "min[row]) + \", max: \" + number_shown(" + at + "max[row]) + \" }\")")
+
+fn write_collider_shown(w: GameWriter, i: int)
+  let at = "g." + column_code(w, i, "")
+  line(w, "let shown = \"  Collider Collider { shape: \"")
+  open_block(w, "if " + at + "shape[row] == \"ball\"")
+  line(w, "shown += \"Ball { r: \" + number_shown(" + at + "r[row])")
+  w.indent -= 1
+  open_block(w, "else")
+  line(w, "shown += \"Box { w: \" + number_shown(" + at + "w[row]) + \", h: \" + number_shown(" + at + "h[row])")
+  w.indent -= 1
+  for field in ["restitution", "friction", "density"]
+    let start = ", "
+    if field == "restitution"
+      start = " }, "
+    line(w, "shown += " + quoted(start + field + ": ") + " + number_shown(" + at + field + "[row])")
+  line(w, "add_line(s, shown + \", sensor: \" + bool_text(" + at + "sensor[row]) + \" }\")")
 
 # How the thing was when its tween started, or that it doesn't play.
 fn write_tween_start(w: GameWriter, i: int)
@@ -1162,6 +1515,10 @@ fn shown_code(w: GameWriter, index: int, field: GameField) -> text
     return "number_shown(number_at(g.exact_deg[row]))"
   if w.alone and w.components[index].name == "Paragraph" and field.name == "align"
     return "align_shown(g." + column_code(w, index, "align") + "[row])"
+  if w.alone and w.components[index].name == "Body" and field.name == "kind"
+    return "body_shown(g." + column_code(w, index, "kind") + "[row])"
+  if w.alone and w.components[index].name == "Touches" and field.name == "thing" or w.alone and w.components[index].name == "Ray" and field.name == "thing"
+    return "touch_shown(g." + column_code(w, index, "thing") + "[row])"
   if w.alone and w.components[index].name == "Tween" and field.name == "ease"
     return "ease_shown(g." + column_code(w, index, "ease") + "[row])"
   if is_exact(w, index, field.name)

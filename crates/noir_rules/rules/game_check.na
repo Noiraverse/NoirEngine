@@ -87,6 +87,7 @@ fn alone_components() -> text
   push(lines, "component Always")
   push(lines, "component Keep")
   push(lines, "component Levels next=\"\" now=\"\" began=true")
+  push(lines, "component Fade seconds=0.4 color=#000000 dark=0")
   push(lines, "component Prefab file=\"\"")
   push(lines, "component Anchor x=0.5 y=0.5 dx=0 dy=0")
   push(lines, "component Margin size=4")
@@ -97,6 +98,30 @@ fn alone_components() -> text
   push(lines, "component Paragraph width=0 align=\"left\" speed=0 shown=0 done=false")
   let camera = "component Camera2d x=0 y=0 target=\"\" follow=1 zoom=1 left=0 top=0 right=0 bottom=0"
   push(lines, camera + " shake=0 fade=8 ox=0 oy=0 tick:whole=0")
+  push(lines, "component Body kind=\"dynamic\" fixed_rotation=false")
+  push(lines, "component Collider shape=\"box\" w=1 h=1 r=1 restitution=0 friction=0.5 density=1 sensor=false")
+  push(lines, "component Group name=\"\" ignores=\"\"")
+  push(lines, "component OneWay")
+  # The number that is far too small says that the scene leaves it out.
+  let least = "-340282350000000000000000000000000000000"
+  push(lines, "component Joint kind=\"revolute\" to=\"\" x=0 y=0 tx=" + least + " ty=" + least + " ax=1 ay=0 min=0 max=0")
+  push(lines, "component Touches thing:Body count:whole=0 started=false ended=false below=false above=false left=false right=false hit=0")
+  let ends = " end_x=0 end_y=0 end_z=0"
+  push(lines, "component Ray x=0 y=0 z=0 thing:Body distance=0" + ends)
+  push(lines, "component Sight target=\"\" range=100 angle=360 facing=0 sees=false distance=0")
+  push(lines, "component Music sound=\"\" volume=1 fade=1")
+  push(lines, "component Volumes all=1 music=1 sounds=1")
+  push(lines, "component HitSound sound=\"\" volume=1")
+  push(lines, "component Bouncer speed=120 grow=1 max=400 home_x=0 home_y=0 steep=0")
+  push(lines, "component Paddle angle=55")
+  push(lines, "component Scorer counter=\"\" add=1 despawn=false reset=false serve_x=1 serve_y=0")
+  let switches = " focus=false off=false hidden=false"
+  push(lines, "component Button text=\"\" w=60 h=14 size=1 pressed=false clicks:whole=0" + switches)
+  push(lines, "component Slider w=80 h=8 min=0 max=1 value=0.5 step=0.1" + switches)
+  push(lines, "component List items=\"\" w=80 h=12 size=1 selected:whole=0" + switches)
+  push(lines, "component Field text=\"\" hint=\"\" most:whole=16 w=100 h=14 size=1 entered=false" + switches)
+  push(lines, "component Pages now=\"\"")
+  push(lines, "component Page on=\"\"")
   push(lines, "component Timer seconds=1 repeat=false on=true passed=0 done=false")
   # A game leaves out everything after `done`: how the thing was at the start, and whether the tween plays and steers.
   let tween = "component Tween x=0 y=0 z=0 turn=0 grow=1 fade=1 seconds=1 ease=\"in_out\" reverse=false back=false repeat=false on=true"

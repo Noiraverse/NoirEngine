@@ -1639,7 +1639,7 @@ fn key_up(w: World, action: text)
 
 # Recorded input.
 
-record Replay seed=42 frames=0 at:[int] actions:[text] up:[bool] mouse_at:[int] mouse_x:[number] mouse_y:[number] stick_at:[int] stick:[int] stick_x:[number] stick_y:[number]
+record Replay seed=42 frames=0 at:[int] actions:[text] up:[bool] mouse_at:[int] mouse_x:[number] mouse_y:[number] on_screen:[number] said_at:[int] said:[text] stick_at:[int] stick:[int] stick_x:[number] stick_y:[number]
 
 # Say this at the start of every frame.
 fn play_input(w: World, replay: Replay)
@@ -1783,6 +1783,22 @@ fn load_replay_with(path: text, mouse: bool) -> Replay
         push(replay.mouse_at, read_int(words[1]))
         push(replay.mouse_x, read_place(slice(action, 8, end)))
         push(replay.mouse_y, read_place(slice(action, smaller_int(end + 1, stop), stop)))
+        # After an `@` is where that is on the screen, and how large the screen is.
+        let from = stop + 1
+        if stop < length(action)
+          push(replay.on_screen, 1.0)
+        else
+          push(replay.on_screen, 0.0)
+        for j in 0..4
+          let to = smaller_int(from, length(action))
+          while to < length(action) and action[to] != 44
+            to += 1
+          push(replay.on_screen, read_place(slice(action, smaller_int(from, to), to)))
+          from = to + 1
+      if mouse and (begins(action, "click:") or begins(action, "type:")) and reads_as_int(words[1], largest_frame())
+        push(replay.said_at, read_int(words[1]))
+        push(replay.said, action)
+        continue
       # No other rule can ask where the pointer is.
       if not begins(action, "pointer:")
         if not reads_as_int(words[1], largest_frame())
