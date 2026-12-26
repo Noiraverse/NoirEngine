@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.350
+
+- In the window of a game without the Rust engine, a `Mouse` holds the mouse and turns the camera, as in `examples/range`. Escape gives the mouse back to the player, and so does going to another window. The next click gives it to the game again and does nothing else. This needs Noice v0.1.3.
+
 ## v0.0.349
 
 - `Walker` works in games without the Rust engine. Its characters climb steps and slopes, slide along walls, jump, stay under roofs, ride on lifts and turntables, and push loose bodies. `Tween` moves, turns and scales things in 3D there too.

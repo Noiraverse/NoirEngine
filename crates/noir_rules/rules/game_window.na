@@ -101,6 +101,14 @@ record Looks
   shadow_depth:[number]
   screen=-1
   full:[bool]
+  # Which things want the mouse, whether the window holds it, and whether the player got it back until the next click. `turned_x` and
+  # `turned_y` are how far it moved since the last frame of the game.
+  mouse=-1
+  mouse_hold:[bool]
+  holding=false
+  freed=false
+  turned_x=0.0
+  turned_y=0.0
   paragraph=-1
   width:[number]
   align:[text]
@@ -208,6 +216,42 @@ fn wants_full(w: World, looks: Looks, setup: WindowSetup) -> bool
       return looks.full[at]
   return setup.full
 
+# Holds the mouse while the game wants it and the window is in front. Escape gives it back to the player, and the click that gives it to
+# the game again does nothing else.
+fn follow_mouse(w: World, looks: Looks, window: noice.Window, input: noice.Input, typing: [text], asked: bool)
+  let wants = false
+  if looks.mouse >= 0
+    for row in 0..length(w.ids)
+      wants = wants or w.has[looks.mouse][row] and looks.mouse_hold[row]
+  if not wants
+    looks.freed = false
+    if looks.holding
+      noice.hold_mouse(window, false)
+      looks.holding = false
+    return
+  if looks.freed and not asked and (input.click or input.right_click or input.middle_click)
+    looks.freed = false
+    input.click = false
+    input.right_click = false
+    for key in ["MouseLeft", "MouseRight", "MouseMiddle"]
+      if is_down(input, key) and not contains(typing, key)
+        push(typing, key)
+  if looks.holding and input.key == "Escape" and not asked
+    looks.freed = true
+    let bound = false
+    for keys in looks.keys
+      bound = bound or contains(keys, "Escape")
+    if not bound
+      input.key = ""
+  let held = noice.hold_mouse(window, not looks.freed)
+  # Another window came to the front.
+  if looks.holding and not held
+    looks.freed = true
+  looks.holding = held
+  if held
+    looks.turned_x += input.turn_x
+    looks.turned_y += input.turn_y
+
 fn play_window(w: World, g: Game, looks: Looks)
   let setup = window_setup(0)
   let window = opened_window(looks, setup)
@@ -243,6 +287,7 @@ fn play_window(w: World, g: Game, looks: Looks)
   let ended = false
   while not ended and noice.next_input(window, input, 0)
     let asked = looks.asks != ""
+    follow_mouse(w, looks, window, input, typing, asked)
     if asked
       take_new_key(looks, setup, input, typing, not window.script)
     else if input.key == "Escape" and not contains(bound, "Escape")
@@ -690,6 +735,10 @@ fn take_mouse(e: Engine, looks: Looks, input: noice.Input)
   let sticks = [input.stick_x, input.stick_y, input.look_x, input.look_y]
   for i in 0..4
     e.sticks[i] = sticks[i]
+  e.sticks[4] = looks.turned_x
+  e.sticks[5] = looks.turned_y
+  looks.turned_x = 0.0
+  looks.turned_y = 0.0
 
 # Which part of the world is in the window: the view of the scene, or what the first camera shows.
 fn look_at(w: World, looks: Looks, wide: number, high: number, setup: WindowSetup)
