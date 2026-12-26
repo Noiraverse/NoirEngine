@@ -1,0 +1,10 @@
+# Bodies in 3D: a tower, a heap, a shelf that goes away under what sleeps on it, and what touches what.
+on tick
+  turning.Transform.yaw += 2
+  if frame() == 200
+    destroy(shelf)
+  if frame() == 260
+    tower3.Transform.z += 3
+  if frame() == 300
+    pusher.Velocity3d.x = -1
+    pushed.Velocity3d.y = 4

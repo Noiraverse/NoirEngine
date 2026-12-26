@@ -29,7 +29,11 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "must be box or ball, got `" + word + "`."
   if part == "Collider" and (field == "w" or field == "h" or field == "r" or field == "density") and not (n > 0.0)
     return near + "must be above 0, got `" + text(n) + "`."
-  if part == "Collider" and (field == "restitution" or field == "friction") and not (n >= 0.0)
+  if part == "Collider3d" and field == "shape" and word != "box" and word != "ball" and word != "capsule"
+    return near + "must be box, ball or capsule, got `" + word + "`."
+  if part == "Collider3d" and (field == "w" or field == "h" or field == "d" or field == "r" or field == "density") and not (n > 0.0)
+    return near + "must be above 0, got `" + text(n) + "`."
+  if (part == "Collider" or part == "Collider3d") and (field == "restitution" or field == "friction") and not (n >= 0.0)
     return near + "must be 0 or more, got `" + text(n) + "`."
   if part == "Sun" and field == "intensity" and n < 0.0
     return near + "must be 0 or more, got `" + text(n) + "`."
@@ -52,7 +56,7 @@ fn has_limits(part: text, field: text) -> bool
     return field == "file"
   if part == "Sun"
     return field == "intensity"
-  if part == "Collider"
+  if part == "Collider" or part == "Collider3d"
     return field != "sensor"
   return part == "Paragraph" and field == "align"
 

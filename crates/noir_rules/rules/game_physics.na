@@ -161,6 +161,8 @@ record Physics
   # of a contact are in `after`.
   first_of:[int]
   after:[int]
+  # Where the contacts of `game_solids.na` begin, or -1.
+  solid_from=-1
   struck:[number]
   left_by:[bool]
   # Whether this frame had a step.
@@ -198,10 +200,12 @@ record Physics
   ray=-1
   ray_x:[number]
   ray_y:[number]
+  ray_z:[number]
   ray_thing:[int]
   ray_far:[number]
   ray_end_x:[number]
   ray_end_y:[number]
+  ray_end_z:[number]
   sight=-1
   looks_for:[text]
   sight_far:[number]
@@ -1542,6 +1546,7 @@ fn note_touches(w: World, p: Physics)
     push(p.still, false)
   for n in 0..p.old_pairs
     p.still[n] = false
+  p.solid_from = -1
   for list in [p.now, p.after]
     clear_ints(list)
   for list in [p.way_x, p.way_y]
@@ -1858,11 +1863,18 @@ fn hit_sounds(w: World, p: Physics, has: int, sounds: [text], volumes: [number])
 
 fn look_around(w: World, p: Physics, e: Engine)
   for at in 0..length(w.x)
+    let deep = false
+    if length(e.solids3) > 0
+      deep = is_in_space(w, e.solids3[0], at)
     if p.ray >= 0
-      if w.has[p.ray][at]
+      if deep and w.has[p.ray][at]
+        cast_solid_ray(w, e.solids3[0], p, at)
+      else if w.has[p.ray][at]
         cast_ray(w, p, at)
     if p.sight >= 0
-      if w.has[p.sight][at]
+      if deep and w.has[p.sight][at]
+        look_for_solid(w, e.solids3[0], p, at)
+      else if w.has[p.sight][at]
         look_for(w, p, e, at)
 
 fn angle_of(w: World, p: Physics, at: int) -> number

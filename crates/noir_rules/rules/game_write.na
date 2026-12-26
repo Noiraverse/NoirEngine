@@ -91,6 +91,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_engine")
     line(w, "use game_ui")
     line(w, "use game_physics")
+    line(w, "use game_solids")
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
@@ -529,6 +530,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "push(g.engine[0].menu, menu_of(g))")
     if has_physics(w)
       line(w, "push(g.engine[0].physics, physics_of(g))")
+      if component_index(w, "Transform") >= 0
+        line(w, "push(g.engine[0].solids3, solids_of(g))")
   if length(w.scenes) > 0
     line(w, "let added = bring_scene(w, g, 0)")
     line(w, "let names = scene_names(0)")
@@ -847,7 +850,7 @@ fn write_given_columns(w: GameWriter, to: text, kinds: [text])
       line(w, to + "." + slice(words[j], at + 1, length(words[j])) + " = g." + column_code(w, i, slice(words[j], 0, at)))
 
 fn has_bodies(w: GameWriter) -> bool
-  return w.alone and component_index(w, "Body") >= 0 and (component_index(w, "Collider") >= 0 or component_index(w, "Tilemap") >= 0)
+  return w.alone and component_index(w, "Body") >= 0 and (component_index(w, "Collider") >= 0 or component_index(w, "Tilemap") >= 0 or component_index(w, "Collider3d") >= 0)
 
 # Rays and eyes also work in a game without bodies.
 fn has_physics(w: GameWriter) -> bool
@@ -865,7 +868,7 @@ fn write_physics(w: GameWriter, file: text)
   push(kinds, "Group group name=group_name ignores=ignores")
   push(kinds, "OneWay one_way")
   push(kinds, "Tilemap tilemap")
-  push(kinds, "Ray ray x=ray_x y=ray_y thing=ray_thing distance=ray_far end_x=ray_end_x end_y=ray_end_y")
+  push(kinds, "Ray ray x=ray_x y=ray_y z=ray_z thing=ray_thing distance=ray_far end_x=ray_end_x end_y=ray_end_y end_z=ray_end_z")
   push(kinds, "Sight sight target=looks_for range=sight_far angle=sight_angle facing=sight_facing sees=sees distance=sight_distance")
   let joint = "Joint joint"
   for field in ["kind", "to", "x", "y", "tx", "ty", "ax", "ay", "min", "max"]
@@ -880,6 +883,15 @@ fn write_physics(w: GameWriter, file: text)
   if component_index(w, "Angle") >= 0
     line(w, "p.turned = g.exact_deg")
   line(w, "return p")
+  if component_index(w, "Transform") >= 0
+    open_function(w, "solids_of(g: Game) -> Solids")
+    line(w, "let p = Solids()")
+    kinds = ["Body body kind=kinds fixed_rotation=locks"]
+    push(kinds, "Transform place x=at_x y=at_y z=at_z yaw=yaw pitch=pitch roll=roll scale=size")
+    push(kinds, "Collider3d collider shape=shapes w=wide h=high d=deep r=radius restitution=bounce friction=grip density=density sensor=sensor")
+    push(kinds, "Velocity3d speed x=speed_x y=speed_y z=speed_z")
+    write_given_columns(w, "p", kinds)
+    line(w, "return p")
   open_function(w, "set_gravity(w: World, p: Physics)")
   for n in 0..length(w.scenes)
     if n > 0
@@ -1164,6 +1176,17 @@ fn write_aim(w: GameWriter)
     for j in 0..4
       line(w, "g." + column_code(w, sticks, w.components[sticks].fields[j].name) + "[row] = g.engine[0].sticks[" + text(j) + "]")
     w.indent -= 2
+  let held = component_index(w, "Mouse")
+  if w.alone and held >= 0
+    let mouse = "g." + column_code(w, held, "")
+    open_block(w, "for row in 0.." + count_code(w))
+    open_block(w, "if w.has[" + text(held) + "][row]")
+    line(w, mouse + "dx[row] = 0.0")
+    line(w, mouse + "dy[row] = 0.0")
+    open_block(w, "if " + mouse + "hold[row]")
+    line(w, mouse + "dx[row] = g.engine[0].sticks[4]")
+    line(w, mouse + "dy[row] = g.engine[0].sticks[5]")
+    w.indent -= 3
   let i = component_index(w, "Pointer")
   if not w.alone or i < 0
     return
@@ -1325,6 +1348,21 @@ fn write_end_levels(w: GameWriter)
 fn write_steered_cameras(w: GameWriter)
   open_function(w, "aim_cameras(w: World, g: Game, step: number)")
   line(w, "let radian = 0.017453293")
+  # How far the mouse turns them, right and down. The first one that is held counts.
+  let mouse = component_index(w, "Mouse")
+  let right = ""
+  let down = ""
+  if mouse >= 0
+    right = " - look_x"
+    down = " + look_y"
+    line(w, "let look_x = 0.0")
+    line(w, "let look_y = 0.0")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(mouse) + "][row] and g." + column_code(w, mouse, "hold") + "[row]")
+    for axis in ["x", "y"]
+      line(w, "look_" + axis + " = g." + column_code(w, mouse, "d" + axis) + "[row] * g." + column_code(w, mouse, "turn") + "[row]")
+    line(w, "break")
+    w.indent -= 2
   let eye = component_index(w, "Camera3d")
   let cam = "g." + column_code(w, eye, "")
   let i = component_index(w, "Orbit")
@@ -1332,8 +1370,8 @@ fn write_steered_cameras(w: GameWriter)
     let at = "g." + column_code(w, i, "")
     open_rows(w)
     open_block(w, "if w.has[" + text(i) + "][row]")
-    line(w, at + "yaw[row] += push_of(w, " + at + "right[row], " + at + "left[row]) * " + at + "turn[row] * step")
-    line(w, at + "pitch[row] = smaller_of(larger_of(" + at + "pitch[row] + push_of(w, " + at + "up[row], " + at + "down[row]) * " + at + "turn[row] * step, -89.0), 89.0)")
+    line(w, at + "yaw[row] += push_of(w, " + at + "right[row], " + at + "left[row]) * " + at + "turn[row] * step" + right)
+    line(w, at + "pitch[row] = smaller_of(larger_of(" + at + "pitch[row] + push_of(w, " + at + "up[row], " + at + "down[row]) * " + at + "turn[row] * step" + down + ", -89.0), 89.0)")
     open_block(w, "if w.has[" + text(eye) + "][row]")
     let place = component_index(w, "Transform")
     if place >= 0
@@ -1354,7 +1392,11 @@ fn write_steered_cameras(w: GameWriter)
     let at = "g." + column_code(w, i, "")
     open_rows(w)
     open_block(w, "if w.has[" + text(i) + "][row]")
-    line(w, at + "yaw[row] += push_of(w, " + at + "turn_left[row], " + at + "turn_right[row]) * " + at + "turn[row] * step")
+    line(w, at + "yaw[row] += push_of(w, " + at + "turn_left[row], " + at + "turn_right[row]) * " + at + "turn[row] * step" + right)
+    if mouse >= 0
+      open_block(w, "if look_y != 0.0")
+      line(w, at + "pitch[row] = smaller_of(larger_of(" + at + "pitch[row] - look_y, -89.0), 89.0)")
+      w.indent -= 1
     open_block(w, "if w.has[" + text(eye) + "][row]")
     line(w, "let yaw = " + at + "yaw[row] * radian")
     line(w, "let pitch = " + at + "pitch[row] * radian")
@@ -1540,6 +1582,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     line(w, "set_gravity(w, physics)")
     line(w, "move_free(w, physics, " + text(component_index(w, "Always")) + ", long)")
     line(w, "step_physics(w, physics, g.engine[0], long)")
+    if component_index(w, "Collider3d") >= 0 and component_index(w, "Transform") >= 0
+      line(w, "step_solids(w, g.engine[0].solids3[0], physics, long)")
     line(w, "give_touching(w, physics)")
     if component_index(w, "Touches") >= 0
       line(w, "fill_touches(w, physics)")
@@ -1666,6 +1710,8 @@ fn write_things(w: GameWriter)
       line(w, "add_line(s, \"  Board \" + board_shown(w, thing))")
     else if name == "Collider"
       write_collider_shown(w, i)
+    else if name == "Collider3d"
+      write_solid_shown(w, i)
     else if name == "Joint"
       write_joint_shown(w, i)
     else if length(fields) == 0
@@ -1729,6 +1775,25 @@ fn write_collider_shown(w: GameWriter, i: int)
       start = " }, "
     line(w, "shown += " + quoted(start + field + ": ") + " + number_shown(" + at + field + "[row])")
   line(w, "add_line(s, shown + \", sensor: \" + bool_text(" + at + "sensor[row]) + \" }\")")
+
+# A ball only shows its own size, and so do the other two. Nothing says that something isn't a sensor.
+fn write_solid_shown(w: GameWriter, i: int)
+  let at = "g." + column_code(w, i, "")
+  line(w, "let shown = \"  Collider3d Collider3d { shape: \"")
+  open_block(w, "if " + at + "shape[row] == \"ball\"")
+  line(w, "shown += \"Ball { r: \" + number_shown(" + at + "r[row])")
+  w.indent -= 1
+  open_block(w, "else if " + at + "shape[row] == \"capsule\"")
+  line(w, "shown += \"Capsule { r: \" + number_shown(" + at + "r[row]) + \", h: \" + number_shown(" + at + "h[row])")
+  w.indent -= 1
+  open_block(w, "else")
+  line(w, "shown += \"Box { w: \" + number_shown(" + at + "w[row]) + \", h: \" + number_shown(" + at + "h[row]) + \", d: \" + number_shown(" + at + "d[row])")
+  w.indent -= 1
+  line(w, "shown += \" }, restitution: \" + number_shown(" + at + "restitution[row]) + \", friction: \" + number_shown(" + at + "friction[row]) + \", density: \" + number_shown(" + at + "density[row])")
+  open_block(w, "if " + at + "sensor[row]")
+  line(w, "shown += \", sensor: true\"")
+  w.indent -= 1
+  line(w, "add_line(s, shown + \" }\")")
 
 # How the thing was when its tween started, or that it doesn't play.
 fn write_tween_start(w: GameWriter, i: int)

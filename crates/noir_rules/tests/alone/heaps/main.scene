@@ -1,0 +1,148 @@
+noir-scene 1
+bind jump Space
+[camera]
+Camera3d x=0 y=8 z=18
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=40 h=1 d=40
+Touches
+[tower0]
+Transform x=-8 y=0.5 yaw=0
+Body
+Collider3d
+[tower1]
+Transform x=-8 y=1.5 yaw=5
+Body
+Collider3d
+[tower2]
+Transform x=-8 y=2.5 yaw=10
+Body
+Collider3d
+[tower3]
+Transform x=-8 y=3.5 yaw=15
+Body
+Collider3d
+[tower4]
+Transform x=-8 y=4.5 yaw=20
+Body
+Collider3d
+[tower5]
+Transform x=-8 y=5.5 yaw=25
+Body
+Collider3d
+[mix0]
+Transform x=-0.5 y=2.0 z=-0.6 yaw=0 pitch=0 roll=0
+Body
+Collider3d w=0.8 h=0.6 d=1.2
+[mix1]
+Transform x=0.0 y=2.7 z=-0.2 yaw=37 pitch=23 roll=71
+Body
+Collider3d shape=ball r=0.4 restitution=0.4
+[mix2]
+Transform x=0.5 y=3.4 z=0.2 yaw=74 pitch=46 roll=142
+Body
+Collider3d shape=capsule r=0.3 h=1.4
+[mix3]
+Transform x=-0.5 y=4.1 z=0.6 yaw=111 pitch=69 roll=33
+Body
+Collider3d w=0.8 h=0.6 d=1.2
+[mix4]
+Transform x=0.0 y=4.8 z=-0.6 yaw=148 pitch=2 roll=104
+Body
+Collider3d shape=ball r=0.4 restitution=0.4
+[mix5]
+Transform x=0.5 y=5.5 z=-0.2 yaw=185 pitch=25 roll=175
+Body
+Collider3d shape=capsule r=0.3 h=1.4
+[mix6]
+Transform x=-0.5 y=6.2 z=0.2 yaw=222 pitch=48 roll=66
+Body
+Collider3d w=0.8 h=0.6 d=1.2
+[mix7]
+Transform x=0.0 y=6.9 z=0.6 yaw=259 pitch=71 roll=137
+Body
+Collider3d shape=ball r=0.4 restitution=0.4
+[mix8]
+Transform x=0.5 y=7.6 z=-0.6 yaw=296 pitch=4 roll=28
+Body
+Collider3d shape=capsule r=0.3 h=1.4
+[mix9]
+Transform x=-0.5 y=8.3 z=-0.2 yaw=333 pitch=27 roll=99
+Body
+Collider3d w=0.8 h=0.6 d=1.2
+[mix10]
+Transform x=0.0 y=9.0 z=0.2 yaw=10 pitch=50 roll=170
+Body
+Collider3d shape=ball r=0.4 restitution=0.4
+[mix11]
+Transform x=0.5 y=9.7 z=0.6 yaw=47 pitch=73 roll=61
+Body
+Collider3d shape=capsule r=0.3 h=1.4
+[mix12]
+Transform x=-0.5 y=10.4 z=-0.6 yaw=84 pitch=6 roll=132
+Body
+Collider3d w=0.8 h=0.6 d=1.2
+[mix13]
+Transform x=0.0 y=11.1 z=-0.2 yaw=121 pitch=29 roll=23
+Body
+Collider3d shape=ball r=0.4 restitution=0.4
+[mix14]
+Transform x=0.5 y=11.8 z=0.2 yaw=158 pitch=52 roll=94
+Body
+Collider3d shape=capsule r=0.3 h=1.4
+[pusher]
+Transform x=4 y=0.5 z=4 yaw=30
+Body kind=kinematic
+Collider3d w=0.5 h=0.8 d=2
+Velocity3d x=1
+[pushed]
+Transform x=5.5 y=0.5 z=4
+Body
+Collider3d
+Velocity3d
+[bouncy]
+Transform x=8 y=5 z=-4
+Body
+Collider3d shape=ball r=0.5 restitution=0.8
+Touches
+HitSound sound=hit
+[gate]
+Transform x=8 y=2.5 z=-4
+Body kind=fixed
+Collider3d w=2 h=0.2 d=2 sensor=true
+Touches
+[shelf]
+Transform x=-4 y=2 z=-6
+Body kind=fixed
+Collider3d w=2 h=0.2 d=2
+[lamp]
+Transform x=-4 y=2.6 z=-6
+Body
+Collider3d
+Touches
+[upright]
+Transform x=-4 y=4 z=6
+Body fixed_rotation=true
+Collider3d shape=capsule
+[fast]
+Transform x=-15 y=1 z=9
+Body
+Collider3d shape=ball r=0.1
+Velocity3d x=200 y=1
+[thin]
+Transform x=-10 y=1 z=9
+Body kind=fixed
+Collider3d w=0.05 h=2 d=2
+[eye]
+Transform y=1 z=12 yaw=90
+Ray z=-30 y=2
+Sight target=lamp angle=300 range=50
+[turning]
+Transform x=10 y=0.6 z=6
+Body kind=kinematic
+Collider3d w=4 h=0.4 d=0.4
+[bystander]
+Transform x=11 y=0.5 z=7.5
+Body
+Collider3d shape=capsule r=0.25 h=1

@@ -177,9 +177,28 @@ fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Star
           let problem = read_setting(known, setting, values, entities, index < engine)
           if problem != ""
             push(out.mistakes, Finding(line=part.line, col=1, message=problem))
+        if part.name == "Collider3d"
+          fit_capsule(known, part.fields, values)
         push(start.parts, StartPart(index=index, values=values))
     push(out.starts, start)
   return out
+
+# A capsule is as large as a person when a scene doesn't say more.
+fn fit_capsule(known: Component, given: [Setting], values: [Expr])
+  let capsule = false
+  let has_r = false
+  let has_h = false
+  for setting in given
+    capsule = capsule or setting.name == "shape" and setting.value == "capsule"
+    has_r = has_r or setting.name == "r"
+    has_h = has_h or setting.name == "h"
+  if not capsule
+    return
+  for i in 0..length(known.fields)
+    if known.fields[i].name == "r" and not has_r
+      values[i] = Expr(kind="number", value=bits_of_text("0.3"))
+    if known.fields[i].name == "h" and not has_h
+      values[i] = Expr(kind="number", value=bits_of_text("1.8"))
 
 # The components and fields in the scene that only NoirEngine knows, in order.
 fn skipped_parts(components: [Component], entities: [Entity]) -> [text]

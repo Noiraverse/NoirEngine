@@ -1771,6 +1771,15 @@ fn load_replay_with(path: text, mouse: bool) -> Replay
         push(replay.stick_x, read_place(slice(action, start, end)))
         push(replay.stick_y, read_place(slice(action, smaller_int(end + 1, length(action)), length(action))))
         continue
+      if mouse and begins(action, "look:") and reads_as_int(words[1], largest_frame())
+        let end = 5
+        while end < length(action) and action[end] != 44
+          end += 1
+        push(replay.stick_at, read_int(words[1]))
+        push(replay.stick, 4)
+        push(replay.stick_x, read_place(slice(action, 5, end)))
+        push(replay.stick_y, read_place(slice(action, smaller_int(end + 1, length(action)), length(action))))
+        continue
       if begins(action, "stick:")
         bad_replay(path, where + "Noira can't play the input of a gamepad stick yet.")
       if mouse and begins(action, "pointer:") and reads_as_int(words[1], largest_frame())

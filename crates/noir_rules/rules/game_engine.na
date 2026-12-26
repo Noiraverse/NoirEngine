@@ -6,7 +6,7 @@ noira 1
 
 # `pace` is how long the frame is in seconds, `ticks` the same in whole ticks, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0 screen=false screen_x=0.0 screen_y=0.0 screen_w=0.0 screen_h=0.0 typed="" clicked:[text] menu:[Menu] physics:[Physics] solids3:[Solids] tiles_seen=0 kept:[Kept] ready:[int] seen_kept=0 seen_at=0 saves=0 saved=""
 
 # The mouse and the sticks of a gamepad.
 
@@ -28,13 +28,19 @@ fn move_mouse(e: Engine, w: World, replay: Replay)
         push(e.clicked, slice(action, 6, length(action)))
       else
         e.typed += typed_in(slice(action, 5, length(action)))
-  # The left stick is in the first two places, and the right one in the others.
-  while length(e.sticks) < 4
+  # The left stick is in the first two places, and the right one in the others. How far a mouse moved that the game holds is behind them.
+  while length(e.sticks) < 6
     push(e.sticks, 0.0)
+  e.sticks[4] = 0.0
+  e.sticks[5] = 0.0
   for i in 0..length(replay.stick_at)
     if replay.stick_at[i] == w.frame
-      e.sticks[replay.stick[i]] = replay.stick_x[i]
-      e.sticks[replay.stick[i] + 1] = replay.stick_y[i]
+      if replay.stick[i] == 4
+        e.sticks[4] += replay.stick_x[i]
+        e.sticks[5] += replay.stick_y[i]
+      else
+        e.sticks[replay.stick[i]] = replay.stick_x[i]
+        e.sticks[replay.stick[i] + 1] = replay.stick_y[i]
 
 # Whether the mouse, `x` and `y` from the middle of something turned, is on it.
 fn has_mouse(w: World, x: number, y: number, turned: number, wide: number, high: number) -> bool

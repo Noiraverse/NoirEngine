@@ -685,7 +685,7 @@ fn take_mouse(e: Engine, looks: Looks, input: noice.Input)
     e.screen_y = input.y
     e.screen_w = looks.screen_w
     e.screen_h = looks.screen_h
-  while length(e.sticks) < 4
+  while length(e.sticks) < 6
     push(e.sticks, 0.0)
   let sticks = [input.stick_x, input.stick_y, input.look_x, input.look_y]
   for i in 0..4
