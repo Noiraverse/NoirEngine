@@ -4,7 +4,7 @@ noira 1
 # What a game's state looks like as text has to be the same to the last letter as what `World::dump` in `noir_core` gives,
 # because recordings have the hash of that text. Every such game has `write_things(w, g, s)`, which adds all things to it.
 
-record Alone right=true replay="" frames=-1 seed=0 every=60 dump=false
+record Alone right=true replay="" saved="" frames=-1 seed=0 every=60 dump=false
 
 fn alone_options(words: [text]) -> Alone
   let o = Alone()
@@ -22,6 +22,8 @@ fn alone_options(words: [text]) -> Alone
     i += 1
     if word == "--replay"
       o.replay = value
+    else if word == "--saved"
+      o.saved = value
     else if word == "--frames" and reads_as_int(value, largest_frame())
       o.frames = read_int(value)
     else if word == "--checkpoint-every" and reads_as_int(value, largest_frame()) and read_int(value) > 0
@@ -50,15 +52,20 @@ fn checkpoints_in(path: text, o: Alone) -> [Checkpoint]
 fn play_alone(w: World, g: Game)
   let o = alone_options(args())
   if not o.right or o.frames == -1 and o.replay == ""
-    print_error("Play this game with `--frames N` or `--replay FILE`. `--seed N`, `--checkpoint-every N` and `--dump` go with them.")
+    print_error("Play this game with `--frames N` or `--replay FILE`. `--seed N`, `--checkpoint-every N`, `--saved FILE` and `--dump` go with them.")
     exit(2)
   let replay = Replay(seed=o.seed, frames=o.frames)
   let expected: [Checkpoint] = []
   if o.replay != ""
     replay = load_replay_with(o.replay, true)
     expected = checkpoints_in(o.replay, o)
+    for line in split_lines(read_file(o.replay))
+      if begins(line, "saved ")
+        read_kept(g.engine[0], slice(line, 6, length(line)))
     if o.frames >= 0
       replay.frames = o.frames
+  if o.saved != "" and exists(o.saved)
+    read_kept(g.engine[0], read_file(o.saved))
   w.seed = replay.seed
   w.random = start_random(replay.seed)
   let s = Scratch()
@@ -81,6 +88,10 @@ fn play_alone(w: World, g: Game)
             print(world_text(w, g, s))
           exit(1)
         matched += 1
+  if o.saved != ""
+    keep_all(w, g, true)
+    if g.engine[0].saved != ""
+      write_file(o.saved, g.engine[0].saved)
   if o.dump
     print(world_text(w, g, s))
   print("hash " + hash_shown(state_hash(w, g, s)))

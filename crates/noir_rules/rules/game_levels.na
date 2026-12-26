@@ -192,6 +192,14 @@ fn end_levels(w: World, g: Game)
     level_problem(w, "Levels: there is no `" + asked + "` in the folder of the game.")
   go_to_level(w, g, c, n)
 
+# Whether the rules asked for another level in this frame.
+fn is_level_asked(w: World, g: Game) -> bool
+  let c = level_columns(g)
+  for row in 0..length(w.ids)
+    if w.has[c.levels][row] and c.next[row] != ""
+      return true
+  return false
+
 # Whether a level is on its way out behind a `Fade`. The rules and everything else wait then.
 fn is_leaving(w: World, g: Game) -> bool
   let c = level_columns(g)

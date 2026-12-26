@@ -1741,7 +1741,7 @@ fn load_replay_with(path: text, mouse: bool) -> Replay
     let where = text(i + 1) + ": "
     let said = "`" + lines[i] + "`"
     let bad = where + said + " has a number that can't be read."
-    if size == 0 or words[0][0] == 35 or mouse and words[0] == "goal"
+    if size == 0 or words[0][0] == 35 or mouse and (words[0] == "goal" or words[0] == "saved")
       continue
     if not started
       if size != 2 or words[0] != "noir-replay" or words[1] != "1"

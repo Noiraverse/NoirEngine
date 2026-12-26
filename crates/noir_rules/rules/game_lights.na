@@ -1,0 +1,399 @@
+# 2D lights for the window of a game. What they fall on is drawn into a picture on the graphics card, and `game_window.na`
+# puts texts, menus and what has an `Anchor` on top of it.
+#
+# All places here are in units of the window, not of the world. A game without a `Light2d` needs none of this.
+use noice
+
+# Into how many directions each light is cut.
+const light_steps = 1024
+const most_lamps = 16
+const bytes_of_quad = 44
+# Farther than any light reaches.
+const nothing = 1000000000.0
+
+record Lamp x=0.0 y=0.0 radius=0.0 color=0 strong=0.0 shadows=true far=0.0
+
+# What throws a shadow: a box, or a ball with `round`. `along` and `up` say how it is turned.
+record Shade x=0.0 y=0.0 half_w=0.0 half_h=0.0 along=1.0 up=0.0 round=false depth=0.0
+
+# The solid tiles of a map near the lights, and where its corner is.
+record ShadeMap x=0.0 y=0.0 size=1.0 wide=0 high=0 depth=0.0 solid:[bool]
+
+# What is drawn with the same picture, one after the other.
+record Run sheet="" first=0 count=0
+
+# Where rays go through things, one entry for each time.
+record Spans ray:[int] near:[number] far:[number] depth:[number] side:[int]
+
+record Lights
+  # What is on the graphics card. All of these are empty until the first light: the stage, the picture that everything is drawn
+  # into and a white one, the values, the rays and the rectangles, and what all draws read.
+  stage:[noice.Stage]
+  plates:[noice.Plate]
+  blocks:[noice.Block]
+  about:[noice.Inputs]
+  sheets:{text: noice.Inputs}
+  pictures:{text: noice.Picture}
+  dots:bytes
+  count=0
+  runs:[Run]
+  ambient=0.15
+  lamps:[Lamp]
+  shades:[Shade]
+  maps:[ShadeMap]
+  ray_x:[number]
+  ray_y:[number]
+
+fn begin_lights(l: Lights)
+  l.count = 0
+  l.runs = []
+  l.ambient = 0.15
+  l.lamps = []
+  l.shades = []
+  l.maps = []
+
+# A rectangle around x, y, turned by the angle whose cosine and sine are `along` and `up`. `color` has the alpha in its last
+# eight bits.
+fn add_quad(l: Lights, sheet: text, area: [number], x: number, y: number, w: number, h: number, along: number, up: number, color: int)
+  let at = l.count * bytes_of_quad
+  if length(l.dots) < at + bytes_of_quad
+    let more = bytes(max(at * 2, 256 * bytes_of_quad))
+    put_bytes(more, 0, l.dots)
+    l.dots = more
+  put_number(l.dots, at, x)
+  put_number(l.dots, at + 4, y)
+  put_number(l.dots, at + 8, w)
+  put_number(l.dots, at + 12, h)
+  put_number(l.dots, at + 16, along)
+  put_number(l.dots, at + 20, up)
+  for i in 0..4
+    put_number(l.dots, at + 24 + i * 4, area[i])
+    put_byte(l.dots, at + 40 + i, bit_and(shift_right(color, 24 - i * 8), 255))
+  let last = length(l.runs) - 1
+  if last < 0 or l.runs[last].sheet != sheet
+    push(l.runs, Run(sheet=sheet, first=l.count))
+    last += 1
+  l.runs[last].count += 1
+  l.count += 1
+
+# Each frame can have a few lights, and those nearest to the middle count.
+fn add_lamp(l: Lights, x: number, y: number, radius: number, strong: number, color: int, shadows: bool, wide: number, high: number)
+  let far = (x - wide / 2.0) * (x - wide / 2.0) + (y - high / 2.0) * (y - high / 2.0)
+  let lamp = Lamp(x=x, y=y, radius=radius, color=color, strong=strong, shadows=shadows, far=far)
+  let at = length(l.lamps)
+  while at > 0 and far < l.lamps[at - 1].far
+    at -= 1
+  insert(l.lamps, at, lamp)
+  if length(l.lamps) > most_lamps
+    pop(l.lamps)
+
+# Draws all of it into a picture and gives back its number for `noice.picture`. 0 is a card that can't.
+fn draw_lights(l: Lights, window: noice.Window, back: int) -> int
+  let wide = max(int(number(window.w) * noice.scale_of(window) + 0.5), 1)
+  let high = max(int(number(window.h) * noice.scale_of(window) + 0.5), 1)
+  if length(l.stage) == 0
+    make_lights(l, window)
+  if l.stage[0].mistakes != ""
+    return 0
+  if l.plates[0].w != wide or l.plates[0].h != high
+    noice.free_plate(window, l.plates[0])
+    l.plates[0] = noice.new_plate(window, "color", wide, high, 1, 1)
+  if l.count > 0 and l.blocks[2].size < length(l.dots)
+    noice.free_block(window, l.blocks[2])
+    l.blocks[2] = noice.new_block(window, length(l.dots))
+  if l.count > 0
+    noice.fill_block(window, l.blocks[2], l.dots)
+  noice.fill_block(window, l.blocks[0], values_of(l, number(window.w), number(window.h)))
+  if casts(l)
+    noice.fill_block(window, l.blocks[1], rays_of(l, number(window.w), number(window.h)))
+  let color = [0.0, 0.0, 0.0, 1.0]
+  for i in 0..3
+    color[i] = number(bit_and(shift_right(back, 16 - i * 8), 255)) / 255.0
+  noice.start_plates(window, l.plates[0], noice.Plate(), noice.Plate(), 0, color)
+  noice.use_inputs(window, 0, l.about[0])
+  noice.use_corners(window, 0, l.blocks[2])
+  for run in l.runs
+    if not contains(l.sheets, run.sheet)
+      let inputs = noice.Inputs()
+      if run.sheet == ""
+        noice.add_plate(inputs, l.plates[1])
+      else
+        l.pictures[run.sheet] = noice.load_shader_picture(window, run.sheet) else noice.Picture()
+        if l.pictures[run.sheet].texture == 0
+          noice.add_plate(inputs, l.plates[1])
+        else
+          noice.add_picture(inputs, copy(l.pictures[run.sheet]))
+      l.sheets[run.sheet] = inputs
+    noice.use_inputs(window, 1, l.sheets[run.sheet])
+    noice.draw_stage(window, l.stage[0], 4, 0, run.count, run.first)
+  noice.finish_plates(window)
+  return l.plates[0].picture
+
+fn make_lights(l: Lights, window: noice.Window)
+  let plan = noice.StagePlan(corners=embed("lights-vs.spv"), corners_begin="corner", dots=embed("lights-ps.spv"), dots_begin="dot", reads=["values list reader", "picture"], mixes=true, strip=true)
+  let fields = [noice.Field(form="4 numbers"), noice.Field(place=1, at=16, form="2 numbers"), noice.Field(place=2, at=24, form="4 numbers"), noice.Field(place=3, at=40, form="color")]
+  push(plan.lists, noice.CornerList(size=bytes_of_quad, by_copy=true, fields=fields))
+  push(l.stage, noice.new_stage(window, plan))
+  if l.stage[0].mistakes != ""
+    print_error("can't draw 2D lights: " + l.stage[0].mistakes)
+    return
+  l.plates = [noice.Plate(), noice.new_plate(window, "color", 1, 1, 1, 1)]
+  l.blocks = [noice.new_block(window, 16 + most_lamps * 32), noice.new_block(window, most_lamps * light_steps * 16), noice.Block()]
+  l.about = [noice.Inputs()]
+  noice.add_values_of(l.about[0], l.blocks[0])
+  noice.add_list(l.about[0], l.blocks[1])
+  noice.add_reader(l.about[0], "sharp")
+  noice.start_plates(window, l.plates[1], noice.Plate(), noice.Plate(), 0, [1.0, 1.0, 1.0, 1.0])
+  noice.finish_plates(window)
+  if length(l.ray_x) == 0
+    for i in 0..light_steps
+      let angle = (number(i) + 0.5) / number(light_steps) * 6.2831853 - 3.1415927
+      push(l.ray_x, cos(angle))
+      push(l.ray_y, sin(angle))
+
+# Before the card starts again, or the window closes.
+fn free_lights(l: Lights, window: noice.Window)
+  if length(l.stage) == 0
+    return
+  for name, inputs in l.sheets
+    noice.free_inputs(window, inputs)
+  for name, picture in l.pictures
+    noice.free_picture(window, picture)
+  l.sheets = {}
+  l.pictures = {}
+  for inputs in l.about
+    noice.free_inputs(window, inputs)
+  for block in l.blocks
+    noice.free_block(window, block)
+  for plate in l.plates
+    noice.free_plate(window, plate)
+  for stage in l.stage
+    noice.free_stage(window, stage)
+  l.about = []
+  l.blocks = []
+  l.plates = []
+  l.stage = []
+
+fn casts(l: Lights) -> bool
+  return length(l.shades) > 0 or length(l.maps) > 0
+
+fn values_of(l: Lights, wide: number, high: number) -> bytes
+  let out = bytes(16 + most_lamps * 32)
+  put_number(out, 0, wide)
+  put_number(out, 4, high)
+  put_number(out, 8, l.ambient)
+  put_number(out, 12, number(length(l.lamps)))
+  for i, lamp in l.lamps
+    let at = 16 + i * 16
+    put_number(out, at, lamp.x)
+    put_number(out, at + 4, lamp.y)
+    put_number(out, at + 8, lamp.radius)
+    if casts(l) and is_shaded(lamp, wide, high)
+      put_number(out, at + 12, 1.0)
+    at += most_lamps * 16
+    for k in 0..3
+      put_number(out, at + k * 4, number(bit_and(shift_right(lamp.color, 24 - k * 8), 255)) / 255.0)
+    put_number(out, at + 12, lamp.strong)
+  return out
+
+# One that can't be seen needs no shadows.
+fn is_shaded(lamp: Lamp, wide: number, high: number) -> bool
+  if not lamp.shadows
+    return false
+  return lamp.x > -lamp.radius and lamp.y > -lamp.radius and lamp.x < wide + lamp.radius and lamp.y < high + lamp.radius
+
+fn rays_of(l: Lights, wide: number, high: number) -> bytes
+  let out = bytes(max(length(l.lamps), 1) * light_steps * 16)
+  for i, lamp in l.lamps
+    if is_shaded(lamp, wide, high)
+      look_from(l, lamp, out, i * light_steps * 16)
+  return out
+
+# What the light meets in each direction.
+fn look_from(l: Lights, lamp: Lamp, out: bytes, start: int)
+  let spans = Spans()
+  for i, shade in l.shades
+    cross_shade(l, lamp, shade, 1 + i * 4, spans)
+  for i, map in l.maps
+    # Numbers of the sides of tiles start above those of all other things, and a number holds up to 16777216 exactly.
+    cross_tiles(l, lamp, map, 4194304 + i % 32 * 262144, spans)
+  let near = filled(light_steps, nothing)
+  let far = filled(light_steps, nothing)
+  let depth = filled(light_steps, 1.0)
+  let side = filled(light_steps, 0)
+  for i, ray in spans.ray
+    if spans.near[i] < near[ray]
+      near[ray] = spans.near[i]
+      far[ray] = spans.far[i]
+      depth[ray] = spans.depth[i]
+      side[ray] = spans.side[i]
+  # Things without a gap between them are one. The light only gets a little into them, so it doesn't matter that this finds the
+  # end of just a few in a row.
+  for round in 0..3
+    for i, ray in spans.ray
+      if spans.near[i] <= far[ray] + 0.01
+        far[ray] = max(far[ray], spans.far[i])
+  for ray in 0..light_steps
+    let at = start + ray * 16
+    put_number(out, at, near[ray])
+    put_number(out, at + 4, far[ray])
+    put_number(out, at + 8, depth[ray])
+    put_number(out, at + 12, number(side[ray]))
+
+fn add_span(spans: Spans, ray: int, near: number, far: number, depth: number, side: int)
+  push(spans.ray, ray)
+  push(spans.near, near)
+  push(spans.far, far)
+  push(spans.depth, depth)
+  push(spans.side, side)
+
+fn cross_shade(l: Lights, lamp: Lamp, shade: Shade, side: int, spans: Spans)
+  let to_x = shade.x - lamp.x
+  let to_y = shade.y - lamp.y
+  let away = hypot(to_x, to_y)
+  let size = shade.half_w
+  if not shade.round
+    size = hypot(shade.half_w, shade.half_h)
+  if not (away - size < lamp.radius and size > 0.0)
+    return
+  # As the thing sees it, where it isn't turned.
+  let from_x = -(to_x * shade.along + to_y * shade.up)
+  let from_y = -(to_y * shade.along - to_x * shade.up)
+  # A lamp shines out of what it is in, such as a lantern or whoever carries it.
+  if shade.round and away <= size
+    return
+  if not shade.round and abs(from_x) <= shade.half_w and abs(from_y) <= shade.half_h
+    return
+  let first = 0
+  let count = light_steps
+  if away > size
+    # The angle whose sine is size / away.
+    let wide = atan2(size, sqrt(away * away - size * size))
+    let middle = atan2(to_y, to_x)
+    first = int(floor((middle - wide + 3.1415927) / 6.2831853 * number(light_steps) - 0.5))
+    let last = -int(floor(-((middle + wide + 3.1415927) / 6.2831853 * number(light_steps) - 0.5)))
+    count = min(last - first + 1, light_steps)
+  for k in first..first + count
+    let ray = (k + light_steps * 2) % light_steps
+    let x = l.ray_x[ray]
+    let y = l.ray_y[ray]
+    if shade.round
+      let middle = to_x * x + to_y * y
+      let beside = to_x * y - to_y * x
+      let inside = size * size - beside * beside
+      if inside > 0.0 and middle > 0.0
+        let half = sqrt(inside)
+        add_span(spans, ray, middle - half, middle + half, shade.depth, side)
+      continue
+    # Where the ray goes into the box and out of it, and by which side.
+    let way = [x * shade.along + y * shade.up, y * shade.along - x * shade.up]
+    let from = [from_x, from_y]
+    let half = [shade.half_w, shade.half_h]
+    let near = 0.0
+    let far = nothing
+    let face = 0
+    for axis in 0..2
+      if abs(way[axis]) < 0.0000001
+        if abs(from[axis]) > half[axis]
+          far = -1.0
+        continue
+      let a = (-half[axis] - from[axis]) / way[axis]
+      let b = (half[axis] - from[axis]) / way[axis]
+      if min(a, b) > near
+        near = min(a, b)
+        face = axis * 2
+        if b < a
+          face += 1
+      far = min(far, max(a, b))
+    if near < far and near > 0.0
+      add_span(spans, ray, near, far, shade.depth, side + face)
+
+fn is_shade_tile(map: ShadeMap, c: int, r: int) -> bool
+  return c >= 0 and r >= 0 and c < map.wide and r < map.high and map.solid[r * map.wide + c]
+
+fn way_of(n: number) -> number
+  if n < 0.0
+    return -1.0
+  return 1.0
+
+# Follows each ray over a map from tile to tile, up to the first solid ones. Everything here is in tiles, from the map's corner.
+fn cross_tiles(l: Lights, lamp: Lamp, map: ShadeMap, first: int, spans: Spans)
+  let from_x = (lamp.x - map.x) / map.size
+  let from_y = (lamp.y - map.y) / map.size
+  let wide = number(map.wide)
+  let high = number(map.high)
+  let reach = lamp.radius / map.size
+  if not (from_x > -reach and from_y > -reach and from_x < wide + reach and from_y < high + reach)
+    return
+  let home_c = int(floor(from_x))
+  let home_r = int(floor(from_y))
+  for ray in 0..light_steps
+    let x = l.ray_x[ray]
+    let y = l.ray_y[ray]
+    # From where the ray reaches the map to where it leaves it.
+    let t = 0.0
+    let end = reach
+    let across = true
+    if abs(x) < 0.0000001
+      if from_x < 0.0 or from_x > wide
+        continue
+    else
+      let a = -from_x / x
+      let b = (wide - from_x) / x
+      t = max(t, min(a, b))
+      end = min(end, max(a, b))
+    if abs(y) < 0.0000001
+      if from_y < 0.0 or from_y > high
+        continue
+    else
+      let a = -from_y / y
+      let b = (high - from_y) / y
+      if min(a, b) > t
+        t = min(a, b)
+        across = false
+      end = min(end, max(a, b))
+    if t >= end
+      continue
+    let step_c = way_of(x)
+    let step_r = way_of(y)
+    let c = floor(from_x + x * t)
+    let r = floor(from_y + y * t)
+    # On the map's edge, the tile is the one that the ray goes into.
+    if t > 0.0 and across
+      c = round(from_x + x * t) + min(step_c, 0.0)
+    else if t > 0.0
+      r = round(from_y + y * t) + min(step_r, 0.0)
+    # How far the ray goes for each tile, at most about a million times as far.
+    let slow_x = step_c / max(abs(x), 0.000001)
+    let slow_y = step_r / max(abs(y), 0.000001)
+    # How far it is to the next line that it crosses each way.
+    let next_x = max((c + max(step_c, 0.0) - from_x) * slow_x, t)
+    let next_y = max((r + max(step_r, 0.0) - from_y) * slow_y, t)
+    let near = -1.0
+    let side = 0
+    while t < end
+      # The light's own tile doesn't stop it, so a lamp can hang in a wall.
+      let stops = is_shade_tile(map, int(c), int(r)) and not (int(c) == home_c and int(r) == home_r)
+      if near < 0.0 and stops
+        near = t
+        if across
+          side = first + int(max(c, 0.0)) % 65536
+        else
+          side = first + 65536 + int(max(r, 0.0)) % 65536
+      else if near >= 0.0 and not stops
+        break
+      across = next_x <= next_y
+      if across
+        t = next_x
+        c += step_c
+        next_x = (c + max(step_c, 0.0) - from_x) * slow_x
+      else
+        t = next_y
+        r += step_r
+        next_y = (r + max(step_r, 0.0) - from_y) * slow_y
+    if near >= 0.0
+      # Solid up to the end of the light: nothing behind it is lit.
+      let far = t * map.size
+      if t >= end and end >= reach
+        far = nothing
+      add_span(spans, ray, near * map.size, far, map.depth, side)

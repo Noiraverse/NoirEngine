@@ -1,0 +1,22 @@
+component Progress level:whole=1 coins=0.5 done=false said="" color=#102030 friend:Counter
+
+on start
+  the_start()
+
+fn the_start()
+  for p in all Progress
+    p.coins += 0.25
+
+on tick
+  for p in all Progress
+    if pressed("more")
+      p.level += 1
+      p.coins = p.coins * 1.1 - 3
+      p.done = not p.done
+      p.said = f"{p.said}a \"b\" \\ {p.level}"
+      p.color = #a0b0c080
+  if pressed("more")
+    add(best, 2.5)
+    set_cell(cells, 1, 1, cell(cells, 1, 1) + 3)
+    name.Volumes.music = 0.3
+    name.Screen.full = not name.Screen.full

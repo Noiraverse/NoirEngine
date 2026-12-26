@@ -1,0 +1,16 @@
+noir-replay 1
+seed 0
+frames 90
+checkpoint_every 30
+saved best Counter value=40
+saved cells Board cells="1 2 3 4 5.5 -6" cols=3
+saved name Field text="Khoang long"
+saved name Volumes all=0.5 music=1 sounds=0.25
+saved progress Progress level=12 coins=-2.125 done=true said="x y" color=#ff000080
+input 5 more
+input 7 more:up
+input 40 more
+input 41 more:up
+checkpoint 30 203c16f3f8ec1a88
+checkpoint 60 2ea319f46ceeee0e
+checkpoint 90 1f60ffe716251cc5

@@ -13,12 +13,12 @@ use sha2::{Digest, Sha256};
 
 macro_rules! files {
     ($($name:literal),+ $(,)?) => {
-        [$(($name, include_str!(concat!("../rules/", $name)))),+]
+        [$(($name, include_bytes!(concat!("../rules/", $name)) as &[u8])),+]
     };
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &str); 30] = files![
+const FILES: [(&str, &[u8]); 34] = files![
     "game_alone.na",
     "game_check.na",
     "game_commands.na",
@@ -30,6 +30,7 @@ const FILES: [(&str, &str); 30] = files![
     "game_levels.na",
     "game_lex.na",
     "game_library.na",
+    "game_lights.na",
     "game_live.na",
     "game_parse.na",
     "game_physics.na",
@@ -48,6 +49,9 @@ const FILES: [(&str, &str); 30] = files![
     "game_wide.na",
     "game_window.na",
     "game_write.na",
+    "lights-ps.spv",
+    "lights-vs.spv",
+    "lights.hlsl",
     "main.na",
 ];
 
@@ -159,6 +163,7 @@ mod tests {
     fn the_docs_name_every_function() {
         let docs = include_str!("../../../docs/noira.md");
         let (_, check) = FILES.iter().find(|f| f.0 == "game_check.na").unwrap();
+        let check = std::str::from_utf8(check).unwrap();
         let list = check.split("fn game_builtins()").nth(1).unwrap();
         let list = list.split("return out").next().unwrap();
         let names: Vec<_> = list

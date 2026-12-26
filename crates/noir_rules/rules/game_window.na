@@ -8,9 +8,10 @@
 use noice
 use game_setup
 use game_letters
+use game_lights
 
 # The first lines of a scene file, and which keys the main one binds: `keys` has those of the action at the same place.
-record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=0 actions:[text] keys:[[text]]
+record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=0 full=false actions:[text] keys:[[text]]
 
 # The columns of what can be seen. A number of a component is -1 when the game has none of it, and its lists are empty then.
 record Looks
@@ -79,11 +80,26 @@ record Looks
   volume_all:[number]
   volume_music:[number]
   volume_sounds:[number]
+  # The action that waits for a new key, after `change_key`.
+  asks=""
   # The keys of the actions, for texts with `<key jump>`.
   actions:[text]
   keys:[[text]]
   map=-1
   map_legend:[text]
+  map_solid:[text]
+  light=-1
+  light_far:[number]
+  light_power:[number]
+  light_color:[int]
+  light_shadows:[bool]
+  lighting=-1
+  ambient:[number]
+  shadow=-1
+  shadow_round:[bool]
+  shadow_depth:[number]
+  screen=-1
+  full:[bool]
   paragraph=-1
   width:[number]
   align:[text]
@@ -104,6 +120,9 @@ record Looks
   legends:{text: [int]}
   # What Noice calls each picture file. -1 is one that can't be read.
   pictures:{text: int}
+  # What the 2D lights fall on, in a game that has some. While `lit`, sprites, tiles, lines and rings go there.
+  lights:[Lights]
+  lit=false
 
 # The sounds that were played so far. The speaker opens with the first one, so a silent game never needs any.
 record Voice speaker:noice.Speaker sounds:{text: noice.Sound} tracks:[Track]
@@ -111,9 +130,27 @@ record Voice speaker:noice.Speaker sounds:{text: noice.Sound} tracks:[Track]
 # Music that plays. `level` goes from 0 to 1 and back while it fades, by `speed` in a second.
 record Track name="" playing=0 level=0.0 speed=1.0 volume=-1.0
 
+# Only the 2D lights need shaders.
+fn opened_window(looks: Looks, setup: WindowSetup) -> noice.Window
+  if looks.light < 0
+    return noice.open_window(setup.title, int(setup.view_w), int(setup.view_h), noice.resizable)
+  push(looks.lights, Lights())
+  let window = noice.open_shader_window(setup.title, int(setup.view_w), int(setup.view_h), noice.resizable)
+  window.smooth = false
+  return window
+
+# Whether the window should cover the whole screen. Without a `Screen`, the main scene says it once.
+fn wants_full(w: World, looks: Looks, setup: WindowSetup) -> bool
+  if looks.screen >= 0
+    let at = first_row(w, looks.screen)
+    if at >= 0
+      return looks.full[at]
+  return setup.full
+
 fn play_window(w: World, g: Game, looks: Looks)
   let setup = window_setup(0)
-  let window = noice.open_window(setup.title, int(setup.view_w), int(setup.view_h), noice.resizable)
+  let window = opened_window(looks, setup)
+  let full = false
   let ui = noice.Ui(letters=noice.pixel_letters(game_letters()))
   let input = noice.Input(x=-1.0, y=-1.0)
   # Only then does the runtime keep the sounds.
@@ -133,18 +170,27 @@ fn play_window(w: World, g: Game, looks: Looks)
   for keys in setup.keys
     for key in keys
       push(bound, key)
+  if not window.script
+    read_keys(setup)
+    show_keys(looks, setup)
   load_pictures(w, looks, window)
+  if not window.script
+    load_saved(g.engine[0])
+  let saves = 0
   let begin = clock()
   let played = 0
   let ended = false
   while not ended and noice.next_input(window, input, 0)
-    if input.key == "Escape" and not contains(bound, "Escape")
+    let asked = looks.asks != ""
+    if asked
+      take_new_key(looks, setup, input, typing, not window.script)
+    else if input.key == "Escape" and not contains(bound, "Escape")
       break
-    let typed = type_keys(w, g.engine[0], input, typing)
+    let typed = asked or type_keys(w, g.engine[0], input, typing)
     for i in 0..length(setup.actions)
       if input.key != "" and not typed and not input.again and contains(setup.keys[i], input.key)
         tapped[i] = true
-      if input.click and contains(setup.keys[i], "MouseLeft") or input.right_click and contains(setup.keys[i], "MouseRight")
+      if not asked and (input.click and contains(setup.keys[i], "MouseLeft") or input.right_click and contains(setup.keys[i], "MouseRight"))
         tapped[i] = true
     let now = window_setup(w.level)
     noice.fill_window(window, int(now.view_w), int(now.view_h))
@@ -167,22 +213,53 @@ fn play_window(w: World, g: Game, looks: Looks)
       # The rules ask for this among the sounds.
       if contains(w.sounds, ":quit")
         ended = true
+      for sound in w.sounds
+        if starts_with(sound, ":key ")
+          looks.asks = slice(sound, 5, length(sound))
+        else if sound == ":keys"
+          let usual = window_setup(0)
+          setup.keys = take usual.keys
+          show_keys(looks, setup)
+          if window.script
+            continue
+          # Without a file, there is nothing to forget.
+          delete_file(own_folder() + key_file) else problem
+            continue
       play_sounds(w, looks, voice)
       follow_music(w, looks, voice)
       played += 1
+    if g.engine[0].saves != saves and not window.script
+      saves = g.engine[0].saves
+      write_saved(g.engine[0].saved)
+    if wants_full(w, looks, setup) != full
+      full = not full
+      noice.set_full(window, full)
+    if window.lost and looks.light >= 0
+      free_lights(looks.lights[0], window)
+      looks.pictures = {}
+      noice.restart_card(window)
     load_pictures(w, looks, window)
     noice.begin(ui, input)
     now = window_setup(w.level)
     look_at(w, looks, number(window.w), number(window.h), now)
-    draw_world(w, looks, ui, g.engine[0].menu)
+    if has_lamp(w, looks)
+      looks.lit = true
+      place_lights(w, looks)
+    draw_world(w, looks, ui, window, now.back, g.engine[0].menu)
     draw_fades(w, looks, ui)
     noice.finish(ui)
     noice.clear(window, now.back)
     noice.draw_boxes(window, ui)
     noice.show(window)
+  if not window.script
+    keep_all(w, g, true)
+    if g.engine[0].saves != saves
+      write_saved(g.engine[0].saved)
   let speaker = voice.speaker
   if speaker
     noice.close_speaker(speaker)
+  for l in looks.lights
+    free_lights(l, window)
   noice.close_window(window)
 
 # Plays what this frame asked for, and forgets it. Each sound has a volume and a pitch.
@@ -199,7 +276,7 @@ fn play_sounds(w: World, looks: Looks, voice: Voice)
   if speaker
     for i in 0..length(w.sounds)
       let name = w.sounds[i]
-      # shortcut: `change_key` and `usual_keys` do nothing yet.
+      # What isn't a sound, such as `quit()`.
       if starts_with(name, ":")
         continue
       if not contains(voice.sounds, name)
@@ -355,7 +432,7 @@ fn add_noise(waves: [number], seconds: number, volume: number)
 fn type_keys(w: World, e: Engine, input: noice.Input, typing: [text]) -> bool
   let i = 0
   while i < length(typing)
-    if noice.is_held(input, typing[i])
+    if is_down(input, typing[i])
       i += 1
     else
       remove(typing, i)
@@ -370,6 +447,132 @@ fn type_keys(w: World, e: Engine, input: noice.Input, typing: [text]) -> bool
   if input.key != "" and not contains(typing, input.key)
     push(typing, input.key)
   return true
+
+# What the things with a `Saved` keep.
+
+const saved_file = "saved.txt"
+
+# A file that nobody can read stays under another name, and the game starts fresh.
+fn load_saved(e: Engine)
+  let path = own_folder() + saved_file
+  let source = read_file(path) else ""
+  if source == ""
+    return
+  if not starts_with(source, "noir-saved 1")
+    rename_file(path, own_folder() + "saved.damaged.txt") else problem
+      print_error("can't read what was saved: " + problem.message)
+    return
+  read_kept(e, source)
+
+# Under another name first, because a program that is stopped can leave half of a file behind.
+fn write_saved(all_of_it: text)
+  let path = own_folder() + saved_file
+  write_file(path + ".new", all_of_it) else problem
+    print_error("can't save: " + problem.message)
+    return
+  rename_file(path + ".new", path) else problem
+    print_error("can't save: " + problem.message)
+
+# Keys that the player changes.
+
+# They stay in this file beside the program, with the lines of a scene.
+const key_file = "bindings.txt"
+
+fn show_keys(looks: Looks, setup: WindowSetup)
+  for i in 0..length(setup.actions)
+    looks.keys[i] = copy(setup.keys[i])
+
+fn is_pad(key: text) -> bool
+  return starts_with(key, "Pad")
+
+# The next key, mouse button or gamepad button after `change_key` belongs to that action. A key or a mouse button replaces those that
+# the action had, and a gamepad button its gamepad buttons. Escape leaves everything as it was.
+fn take_new_key(looks: Looks, setup: WindowSetup, input: noice.Input, typing: [text], keeps: bool)
+  let new = ""
+  if input.key != "" and not input.again
+    new = input.key
+  else if input.click
+    new = "MouseLeft"
+  else if input.right_click
+    new = "MouseRight"
+  if new == ""
+    return
+  if new != "Escape"
+    for i in 0..length(setup.actions)
+      if setup.actions[i] != looks.asks
+        continue
+      let keys = [new]
+      for key in setup.keys[i]
+        if is_pad(key) != is_pad(new)
+          push(keys, key)
+      setup.keys[i] = keys
+    show_keys(looks, setup)
+    if keeps
+      keep_keys(setup)
+  looks.asks = ""
+  # It does nothing else until it is let go.
+  if not contains(typing, new)
+    push(typing, new)
+
+# What a scene calls a key that Noice calls `key`. A scene has one name for both keys of Shift, Ctrl and Alt.
+fn scene_key(key: text) -> text
+  if key == "Return"
+    return "Enter"
+  if starts_with(key, "Left ") or starts_with(key, "Right ")
+    return split(key)[1]
+  let names = window_keys()
+  for i in 0..length(names) // 2
+    if names[i * 2 + 1] == key
+      return names[i * 2]
+  return replace(key, " ", "")
+
+fn keep_keys(setup: WindowSetup)
+  let out = ""
+  for i in 0..length(setup.actions)
+    let names: [text] = []
+    for key in setup.keys[i]
+      let name = scene_key(key)
+      if not contains(names, name)
+        push(names, name)
+    out += "bind " + setup.actions[i] + " " + join(names, " ") + "\n"
+  write_file(own_folder() + key_file, out) else problem
+    print_error("can't keep the keys: " + problem.message)
+
+# Actions that the game doesn't have any more, and lines that nobody can read, change nothing.
+fn read_keys(setup: WindowSetup)
+  # Without the file, the keys are those of the scene.
+  let source = read_file(own_folder() + key_file) else ""
+  for row in split(source, "\n")
+    let words = split(row)
+    if length(words) < 3 or words[0] != "bind"
+      continue
+    for i in 0..length(setup.actions)
+      if setup.actions[i] != words[1]
+        continue
+      let keys: [text] = []
+      for n in 2..length(words)
+        for key in keys_named(words[n])
+          push(keys, key)
+      setup.keys[i] = keys
+
+# What Noice calls a key of a scene.
+fn keys_named(name: text) -> [text]
+  if name == "Enter"
+    return ["Return"]
+  if name == "Shift" or name == "Ctrl" or name == "Alt"
+    return ["Left " + name, "Right " + name]
+  let names = window_keys()
+  for i in 0..length(names) // 2
+    if names[i * 2] == name
+      return [names[i * 2 + 1]]
+  return [name]
+
+# The names of gamepad buttons in a scene, each with that of Noice.
+fn window_keys() -> [text]
+  let out = ["PadA", "Pad A", "PadB", "Pad B", "PadX", "Pad X", "PadY", "Pad Y", "PadLB", "Pad Left Shoulder", "PadRB", "Pad Right Shoulder"]
+  push(out, "PadStart", "Pad Start", "PadSelect", "Pad Back", "PadUp", "Pad Up", "PadDown", "Pad Down", "PadLeft", "Pad Left")
+  push(out, "PadRight", "Pad Right", "PadL3", "Pad Left Stick", "PadR3", "Pad Right Stick")
+  return out
 
 # Turns what is held on the keyboard into the actions of the game. A key that went down and up again before this frame
 # counts too.
@@ -440,7 +643,7 @@ fn in_bounds(at: number, low: number, high: number, long: number) -> number
     return (low + high) / 2.0
   return min(max(at, low + long / 2.0), high - long / 2.0)
 
-fn draw_world(w: World, looks: Looks, ui: noice.Ui, menu: [Menu])
+fn draw_world(w: World, looks: Looks, ui: noice.Ui, window: noice.Window, back: int, menu: [Menu])
   if looks.map >= 0
     draw_maps(w, looks, ui)
   let places: [int] = []
@@ -466,6 +669,11 @@ fn draw_world(w: World, looks: Looks, ui: noice.Ui, menu: [Menu])
       draw_sprite(w, looks, ui, at, x, y, looks.scale)
     else
       draw_shapes(w, looks, ui, at, x, y, looks.scale)
+  if looks.lit
+    looks.lit = false
+    let picture = draw_lights(looks.lights[0], window, back)
+    if picture != 0
+      noice.picture(ui, picture, 0.0, 0.0, looks.screen_w, looks.screen_h)
   if length(menu) > 0
     for at in places
       if w.has[0][at] and not has_part(w, looks.anchor, at)
@@ -597,6 +805,8 @@ fn with_keys(looks: Looks, what: text) -> text
   if not contains(what, "<key ")
     return what
   let out = what
+  if looks.asks != ""
+    out = replace(out, "<key " + looks.asks + ">", "...")
   for i in 0..length(looks.actions)
     if length(looks.keys[i]) > 0
       out = replace(out, "<key " + looks.actions[i] + ">", key_shown(looks.keys[i][0]))
@@ -679,6 +889,8 @@ fn draw_turned(w: World, looks: Looks, ui: noice.Ui, at: int, x: number, y: numb
   let reach = wide + high
   if bit_and(color, 255) == 0 or x + reach < 0.0 or y + reach < 0.0 or x - reach > looks.screen_w or y - reach > looks.screen_h
     return
+  let along = cosine(w, turned)
+  let up = sine(w, turned)
   if has_part(w, looks.image, at) and looks.image_file[at] != ""
     let which = looks.pictures[looks.image_file[at]]
     if which >= 0
@@ -687,13 +899,17 @@ fn draw_turned(w: World, looks: Looks, ui: noice.Ui, at: int, x: number, y: numb
       let rows = max(int(looks.rows[at]), 1)
       let cell = int(looks.cell[at]) % (cols * rows)
       let area = [number(cell % cols) / number(cols), number(cell // cols) / number(rows), number(cell % cols + 1) / number(cols), number(cell // cols + 1) / number(rows)]
+      if looks.lit
+        add_quad(looks.lights[0], own_folder() + looks.image_file[at], area, x, y, wide, high, along, up, color)
+        return
       noice.picture_part(ui, which, area, x - wide / 2.0, y - high / 2.0, wide, high, turned * 57.29578, ink_of(color))
       return
+  if looks.lit
+    add_quad(looks.lights[0], "", all_of_it(), x, y, wide, high, along, up, color)
+    return
   if turned == 0.0
     noice.box(ui, x - wide / 2.0, y - high / 2.0, wide, high, ink_of(color))
     return
-  let along = cosine(w, turned) / 2.0
-  let up = sine(w, turned) / 2.0
   let corners: [number] = []
   for corner in 0..4
     let a = wide
@@ -702,12 +918,15 @@ fn draw_turned(w: World, looks: Looks, ui: noice.Ui, at: int, x: number, y: numb
       a = -wide
     if corner < 2
       b = -high
-    push(corners, x + a * along - b * up)
-    push(corners, y + a * up + b * along)
+    push(corners, x + (a * along - b * up) / 2.0)
+    push(corners, y + (a * up + b * along) / 2.0)
   noice.polygon(ui, corners, ink_of(color))
 
 fn draw_shapes(w: World, looks: Looks, ui: noice.Ui, at: int, x: number, y: number, scale: number)
   let turned = turn_of(w, looks, at)
+  if looks.lit
+    add_shapes(w, looks, at, x, y, scale, turned)
+    return
   if has_part(w, looks.ring, at)
     let outer = looks.ring_r[at] * scale
     let thick = min(looks.ring_w[at] * scale, outer)
@@ -813,6 +1032,11 @@ fn draw_maps(w: World, looks: Looks, ui: noice.Ui)
       let at = slot_in(w, w.maps[m])
       let colors = legend_of(w, looks, looks.map_legend[at])
       let size = as_number(w.maps[m + 6]) * looks.scale
+      m += 8
+      # One that this frame has just made has no place yet.
+      if size <= 0.0
+        continue
+      m -= 8
       let x = (as_number(w.maps[m + 4]) - looks.left) * looks.scale
       let y = (as_number(w.maps[m + 5]) - looks.top) * looks.scale
       let first = max(int(floor(-x / size)), 0)
@@ -826,6 +1050,107 @@ fn draw_maps(w: World, looks: Looks, ui: noice.Ui)
           while end < last and colors[w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + end]] == color
             end += 1
           if color >= 0
-            noice.box(ui, x + number(c) * size, y + number(r) * size, number(end - c) * size, size, ink_of(color))
+            let wide = number(end - c) * size
+            if looks.lit
+              add_quad(looks.lights[0], "", all_of_it(), x + number(c) * size + wide / 2.0, y + (number(r) + 0.5) * size, wide, size, 1.0, 0.0, color)
+            else
+              noice.box(ui, x + number(c) * size, y + number(r) * size, wide, size, ink_of(color))
           c = end
     m += 8
+
+# 2D lights.
+
+# All of a picture.
+fn all_of_it() -> [number]
+  return [0.0, 0.0, 1.0, 1.0]
+
+fn has_lamp(w: World, looks: Looks) -> bool
+  return looks.light >= 0 and first_row(w, looks.light) >= 0
+
+# Tells the lights where they are in the window, and what throws a shadow.
+fn place_lights(w: World, looks: Looks)
+  let l = looks.lights[0]
+  begin_lights(l)
+  if looks.lighting >= 0
+    let at = first_row(w, looks.lighting)
+    if at >= 0
+      l.ambient = looks.ambient[at]
+  for row in 0..length(w.ids)
+    let at = place_of(w, row)
+    if at < 0 or bit_and(w.ids[row], 4294967295) == 0 or not w.has[0][at]
+      continue
+    let x = (w.x[at] - looks.left) * looks.scale
+    let y = (w.y[at] - looks.top) * looks.scale
+    if w.has[looks.light][at]
+      add_lamp(l, x, y, looks.light_far[at] * looks.scale, looks.light_power[at], looks.light_color[at], looks.light_shadows[at], looks.screen_w, looks.screen_h)
+    if has_part(w, looks.shadow, at) and w.has[2][at]
+      let half_w = abs(looks.w[at] * looks.scale) / 2.0
+      let half_h = abs(looks.h[at] * looks.scale) / 2.0
+      if looks.shadow_round[at]
+        half_w = min(half_w, half_h)
+        half_h = half_w
+      let turned = turn_of(w, looks, at)
+      push(l.shades, Shade(x=x, y=y, half_w=half_w, half_h=half_h, along=cosine(w, turned), up=sine(w, turned), round=looks.shadow_round[at], depth=max(looks.shadow_depth[at], 0.001) * looks.scale))
+  if looks.map < 0 or looks.shadow < 0
+    return
+  let m = 0
+  while m < length(w.maps)
+    if is_here(w, w.maps[m])
+      let at = slot_in(w, w.maps[m])
+      if w.has[looks.shadow][at] and looks.map_solid[at] != "" and as_number(w.maps[m + 6]) > 0.0
+        push(l.maps, shade_map(w, looks, m, at))
+    m += 8
+
+# The part of a map whose tiles can stop a light that reaches the window.
+fn shade_map(w: World, looks: Looks, m: int, at: int) -> ShadeMap
+  let size = as_number(w.maps[m + 6])
+  let far = 0.0
+  for lamp in looks.lights[0].lamps
+    far = max(far, lamp.radius / looks.scale)
+  # A lamp that reaches the window is not further away than its radius, and its light goes that far again.
+  let left = looks.left - as_number(w.maps[m + 4])
+  let top = looks.top - as_number(w.maps[m + 5])
+  let first = clamp(floor((left - far * 2.0) / size), 0.0, number(w.maps[m + 2]))
+  let last = clamp(-floor(-(left + looks.screen_w / looks.scale + far * 2.0) / size), first, number(w.maps[m + 2]))
+  let from = clamp(floor((top - far * 2.0) / size), 0.0, number(w.maps[m + 3]))
+  let to = clamp(-floor(-(top + looks.screen_h / looks.scale + far * 2.0) / size), from, number(w.maps[m + 3]))
+  let out = ShadeMap(size=size * looks.scale, wide=int(last - first), high=int(to - from), depth=max(looks.shadow_depth[at], 0.001) * looks.scale)
+  out.x = (first * size - left) * looks.scale
+  out.y = (from * size - top) * looks.scale
+  let solids: [bool] = []
+  for letter in w.letters
+    push(solids, letter != "" and contains(looks.map_solid[at], letter))
+  for r in int(from)..int(to)
+    for c in int(first)..int(last)
+      push(out.solid, solids[w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + c]])
+  return out
+
+# A line and a ring of straight pieces.
+fn add_shapes(w: World, looks: Looks, at: int, x: number, y: number, scale: number, turned: number)
+  let l = looks.lights[0]
+  if has_part(w, looks.ring, at)
+    add_ring(l, x, y, looks.ring_r[at] * scale, looks.ring_w[at] * scale, clamp(looks.ring_part[at], 0.0, 1.0), turned, looks.ring_color[at])
+  if has_part(w, looks.line, at)
+    let along = cosine(w, turned)
+    let up = sine(w, turned)
+    let to_x = (looks.line_x[at] * along - looks.line_y[at] * up) * scale
+    let to_y = (looks.line_x[at] * up + looks.line_y[at] * along) * scale
+    let long = hypot(to_x, to_y)
+    if long > 0.0 and looks.line_w[at] > 0.0
+      add_quad(l, "", all_of_it(), x + to_x / 2.0, y + to_y / 2.0, long, looks.line_w[at] * scale, to_x / long, to_y / long, looks.line_color[at])
+
+# shortcut: the pieces of a ring that lets others through overlap a little at their corners. Rows on top of each other, as in
+# `noir_render`, don't.
+fn add_ring(l: Lights, x: number, y: number, outer: number, ring_wide: number, part: number, turned: number, color: int)
+  let thick = min(ring_wide, outer)
+  if not (outer > 0.0 and thick > 0.0 and part > 0.0)
+    return
+  let pieces = int(clamp(floor(sqrt(outer) * 6.0 * part) + 1.0, 3.0, 256.0))
+  let step = 6.2831853 * part / number(pieces)
+  let half = min(step / 2.0, 1.0)
+  let long = 2.0 * outer * sin(half) / cos(half)
+  for i in 0..pieces
+    # From the top, clockwise.
+    let angle = turned + (number(i) + 0.5) * step
+    let to = outer - thick / 2.0
+    add_quad(l, "", all_of_it(), x + sin(angle) * to, y - cos(angle) * to, long, thick, cos(angle), sin(angle), color)

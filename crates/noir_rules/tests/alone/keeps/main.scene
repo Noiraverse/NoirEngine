@@ -1,0 +1,35 @@
+noir-scene 1
+# What stays from one run to the next: fields of all kinds, a number that counts, the cells of a board, what someone typed,
+# how loud everything is, and whether the window is full. The lights are only here so that a test has them.
+view 320 180
+bind more D
+
+[best]
+Position x=20 y=20
+Text text="BEST 0"
+Counter label="BEST "
+Saved
+[progress]
+Progress
+Saved
+[cells]
+Board cols=3 rows=2
+Saved
+[name]
+Position x=100 y=50
+Field text=nobody most=5
+Volumes
+Screen
+Saved
+[other]
+Position x=20 y=40
+Progress level=7
+[lamp]
+Position x=60 y=40
+Sprite w=4 h=4
+Light2d radius=30 shadows=false
+Lighting2d ambient=0.3
+[torch]
+Position x=90 y=40
+Light2d color=#ffd090
+Shadow round=true

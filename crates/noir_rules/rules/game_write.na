@@ -607,6 +607,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     write_scenes(w)
   if w.window
     write_window(w)
+  if w.alone
+    write_saved(w)
   if has_menu(w)
     write_menu(w)
   if has_physics(w)
@@ -633,7 +635,11 @@ fn write_window(w: GameWriter)
   push(kinds, "Line line x=line_x y=line_y w=line_w color=line_color")
   push(kinds, "Ring ring r=ring_r w=ring_w part=ring_part color=ring_color")
   push(kinds, "Image image file=image_file cols=cols rows=rows cell=cell")
-  push(kinds, "Tilemap map legend=map_legend")
+  push(kinds, "Tilemap map legend=map_legend solid=map_solid")
+  push(kinds, "Light2d light radius=light_far intensity=light_power color=light_color shadows=light_shadows")
+  push(kinds, "Lighting2d lighting ambient=ambient")
+  push(kinds, "Shadow shadow round=shadow_round depth=shadow_depth")
+  push(kinds, "Screen screen full=full")
   push(kinds, "Fade fade dark=dark color=fade_color")
   push(kinds, "Paragraph paragraph width=width align=align speed=speed shown=shown")
   push(kinds, "Button button text=button_text size=button_size")
@@ -646,6 +652,142 @@ fn write_window(w: GameWriter)
   if component_index(w, "Angle") >= 0
     line(w, "looks.turned = g.exact_deg")
   line(w, "return looks")
+
+fn keeps_things(w: GameWriter) -> bool
+  return w.alone and component_index(w, "Saved") >= 0
+
+# The fields that a `Saved` keeps of a component: all of the game's own, and those of the engine's that change by playing. `Board` is
+# apart, because its cells aren't a field.
+fn kept_fields(w: GameWriter, index: int) -> [GameField]
+  let out: [GameField] = []
+  let part = w.components[index]
+  let names: [text] = []
+  if part.name == "Counter"
+    names = ["value"]
+  else if part.name == "Field"
+    names = ["text"]
+  else if part.name == "Screen"
+    names = ["full"]
+  else if part.name == "Volumes"
+    names = ["all", "music", "sounds"]
+  let own = false
+  let game = w.game
+  if game
+    for one in game.components
+      own = own or one.name == part.name
+  for field in part.fields
+    let kind = type_in_field(field).kind
+    # Another thing has another number in the next run.
+    if (own or is_in(names, field.name)) and is_in(["number", "whole", "bool", "text", "color"], kind)
+      push(out, field)
+  return out
+
+# Gives new things what was saved for them, and puts what they have now into `g.engine[0].kept`.
+fn write_saved(w: GameWriter)
+  let saved = component_index(w, "Saved")
+  open_function(w, "give_kept(w: World, g: Game)")
+  if saved >= 0
+    line(w, "let e = g.engine[0]")
+    open_block(w, "for row in 0..length(w.ids)")
+    open_block(w, "if w.has[" + text(saved) + "][row] and is_unready(e, " + thing_code(w, "row") + ")")
+    line(w, "let id = name_of_thing(w, " + thing_code(w, "row") + ")")
+    open_block(w, "for kept in e.kept")
+    open_block(w, "if kept.id == id")
+    line(w, "let values = kept_words(kept.values)")
+    for i in 0..length(w.components)
+      let name = w.components[i].name
+      let fields = kept_fields(w, i)
+      if length(fields) == 0 and name != "Board"
+        continue
+      open_block(w, "if kept.part == " + quoted(name) + " and w.has[" + text(i) + "][row]")
+      if name == "Board"
+        line(w, "take_cells(w, " + thing_code(w, "row") + ", values)")
+      else
+        open_block(w, "for value in values")
+        for field in fields
+          write_take(w, i, field)
+        w.indent -= 1
+        if name == "Counter"
+          if w.exact
+            line(w, "w.count = g.exact_value[row]")
+          else
+            line(w, "w.count = f64_of_number(g.c4_value[row])")
+          line(w, "show_count(w, g, row)")
+      w.indent -= 1
+    w.indent -= 4
+  line(w, "return")
+  open_function(w, "keep_all(w: World, g: Game, soon: bool)")
+  if saved >= 0
+    line(w, "let e = g.engine[0]")
+    line(w, "let hash = hash_start(w) * 0")
+    for round in 0..2
+      open_block(w, "for row in 0..length(w.ids)")
+      open_block(w, "if w.has[" + text(saved) + "][row] and is_kept_thing(e, " + thing_code(w, "row") + ")")
+      if round == 1
+        line(w, "let id = name_of_thing(w, " + thing_code(w, "row") + ")")
+        open_block(w, "if id == \"\"")
+        line(w, "continue")
+        w.indent -= 1
+      for i in 0..length(w.components)
+        let name = w.components[i].name
+        let fields = kept_fields(w, i)
+        if length(fields) == 0 and name != "Board"
+          continue
+        open_block(w, "if w.has[" + text(i) + "][row]")
+        if round == 0
+          if name == "Board"
+            line(w, "hash = hash_cells(w, hash, " + thing_code(w, "row") + ")")
+          for field in fields
+            line(w, "hash = hash_" + type_in_field(field).kind + "(hash, " + read_code("g." + column_code(w, i, field.name), "row", type_in_field(field)) + ")")
+        else
+          line(w, "let values = \"\"")
+          if name == "Board"
+            line(w, "values = cells_kept(w, " + thing_code(w, "row") + ")")
+          for field in fields
+            let value = read_code("g." + column_code(w, i, field.name), "row", type_in_field(field))
+            let kind = type_in_field(field).kind
+            if kind == "text"
+              value = "kept_quoted(" + value + ")"
+            else if kind == "color"
+              value = "color_kept(" + value + ")"
+            else if kind == "bool"
+              value = "bool_text(" + value + ")"
+            else
+              value = "text(" + value + ")"
+            line(w, "values += " + quoted(" " + field.name + "=") + " + " + value)
+          line(w, "keep_line(e, id, " + quoted(name) + ", values)")
+        w.indent -= 1
+      w.indent -= 2
+      if round == 0
+        open_block(w, "if not is_time_to_keep(w, e, hash, soon)")
+        line(w, "return")
+        w.indent -= 1
+    line(w, "put_kept_together(e)")
+  line(w, "return")
+
+# Takes one value of a line into its field.
+fn write_take(w: GameWriter, i: int, field: GameField)
+  let list = "g." + column_code(w, i, field.name)
+  let kind = type_in_field(field).kind
+  let now = read_code(list, "row", type_in_field(field))
+  let start = field.name + "="
+  open_block(w, "if begins(value, " + quoted(start) + ")")
+  line(w, "let given = slice(value, " + text(length(start)) + ", length(value))")
+  if w.components[i].name == "Field"
+    line(w, list + "[row] = kept_typed(given, int(g." + column_code(w, i, "most") + "[row]))")
+  else if kind == "text"
+    line(w, list + "[row] = given")
+  else if kind == "bool"
+    line(w, list + "[row] = given == \"true\"")
+  else if kind == "color"
+    line(w, list + "[row] = kept_color(given, " + now + ")")
+  else if kind == "whole"
+    line(w, store_code(list, "row", "limited(kept_int(given, " + now + "))", type_in_field(field)))
+  else if w.exact and w.components[i].name == "Counter"
+    line(w, "g.exact_value[row] = f64_of_number(kept_number(given, " + now + "))")
+  else
+    line(w, list + "[row] = kept_number(given, " + now + ")")
+  w.indent -= 1
 
 fn has_widgets(w: GameWriter) -> bool
   if w.alone
@@ -833,6 +975,8 @@ fn setup_code(source: text) -> text
       for i in 1..length(words)
         if starts_with(words[i], "title=")
           push(given, "title=" + quoted(slice(words[i], 6, length(words[i]))))
+        if words[i] == "fullscreen=true"
+          push(given, "full=true")
     if words[0] == "bind" and length(words) > 2
       let of: [text] = []
       for i in 2..length(words)
@@ -1263,6 +1407,8 @@ fn write_frame(w: GameWriter, starts: [Start])
     w.indent -= 1
   if leveled
     line(w, "begin_levels(w, g)")
+  if keeps_things(w)
+    line(w, "give_kept(w, g)")
   write_place_maps(w)
   open_block(w, "if w.frame == 0")
   write_show_boards(w)
@@ -1344,6 +1490,12 @@ fn write_frame(w: GameWriter, starts: [Start])
   write_show_boards(w)
   if leveled
     line(w, "unpack_all(w, g)")
+  if keeps_things(w)
+    if leveled
+      line(w, "keep_all(w, g, is_level_asked(w, g))")
+    else
+      line(w, "keep_all(w, g, false)")
+  if leveled
     line(w, "end_levels(w, g)")
   line(w, "end_frame(w)")
 
@@ -1452,10 +1604,13 @@ fn write_things(w: GameWriter)
           write_tween_start(w, i)
           continue
         let value = shown_code(w, i, field)
-        # Recordings from before texts had a font, or touches a speed, still have to play.
+        # Recordings from before texts had a font, touches a speed, or lights shadows, still have to play.
         let old = name == "Text" and field.name == "font"
-        if old or name == "Touches" and field.name == "hit"
+        let unusual = name == "Light2d" and field.name == "shadows"
+        if old or unusual or name == "Touches" and field.name == "hit"
           let without = "0.0"
+          if unusual
+            without = "true"
           if old
             without = "\"\""
           open_block(w, "if g." + column_code(w, i, field.name) + "[row] != " + without)
