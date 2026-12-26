@@ -34,7 +34,9 @@ fn before_drawing(window: Window, ui: Ui)
   if window.lost or window.handle == 0
     return
   if length(ui.pictures) > 0
-    let next = move_pictures(window, ui)
+    let next = 0
+    if uses(gif_picture)
+      next = move_pictures(window, ui)
     if next > 0 and (window.soon == 0 or next < window.soon)
       window.soon = next
     wish_frame(window, next)
@@ -276,7 +278,11 @@ fn do_picture(ui: Ui, which: int, left: number, top: number, w: number, h: numbe
     if at < 0
       push(ui.pictures, which)
       at = length(ui.pictures) - 1
-  push(ui.boxes, seen_left(ui, left, w))
+  let x = seen_left(ui, left, w)
+  let n = length(ui.colors)
+  if ui.packs and n > 0 and (ui.packing == n or ui.after_picture == n)
+    pack_picture(ui, at, x, top, w, h)
+  push(ui.boxes, x)
   push(ui.boxes, top)
   push(ui.boxes, w)
   push(ui.boxes, h)

@@ -1,0 +1,474 @@
+# The layout of a keyboard on Linux. The desktop hands it over as a text in the format of XKB, and this reads what Noice needs of
+# it: which signs are on a key, and which of them counts with Shift, AltGr and the like.
+use accents
+use files
+use noice
+use system
+use window
+
+# `source` is the text until somebody types. `codes` has the numbers of the keys by their names, and `dead` is an accent that
+# waits for its letter.
+record Keymap source:bytes known=false codes:{text: int} kinds:{text: LevelKind} keys:{int: SignKey} mods:{text: int} dead=0
+
+# What chooses the sign on a key: the bits in `mask` count, and `maps` has pairs of such bits and the sign that they lead to.
+record LevelKind mask=0 maps:[int]
+
+# The signs of a key for each layout, by their names, and the kinds of their levels.
+record SignKey groups:[[text]] kinds:[text]
+
+# Where the reading is.
+record Reader said="" at=0
+
+# A bit that is never set, for what no key stands for.
+const no_key = 1048576
+
+# The letters that a key types now, or "". `held` has the bits of XKB, and `group` is the layout, for keyboards with several.
+fn typed_by(map: Keymap, key: int, held: int, group: int) -> text
+  read_keymap(map)
+  let name = sign_name(map, key, held, group)
+  let accent = accent_of(name)
+  if accent != 0
+    if map.dead == 0
+      map.dead = accent
+      return ""
+    let before = lone_accent(map.dead)
+    map.dead = 0
+    if accent != 0 and lone_accent(accent) == before
+      return before
+    return before + lone_accent(accent)
+  let out = signs_of(name)
+  if out == ""
+    # Such as Shift, which doesn't end an accent.
+    return ""
+  if bit_and(held, 2) != 0 and not counts_lock(map, key, group)
+    out = upper(out)
+  if map.dead == 0
+    return out
+  let waiting = map.dead
+  map.dead = 0
+  if out == " "
+    return lone_accent(waiting)
+  let both = with_accent(unicode_of(out), waiting)
+  if both != unicode_of(out)
+    return letter(both)
+  return lone_accent(waiting) + out
+
+# The first sign on a key.
+fn letter_on(map: Keymap, key: int, group: int) -> text
+  read_keymap(map)
+  return signs_of(sign_name(map, key, 0, group))
+
+fn layout_of_key(one: SignKey, group: int) -> int
+  # The next layout after the last one is the first.
+  return group % length(one.groups)
+
+fn sign_name(map: Keymap, key: int, held: int, group: int) -> text
+  # XKB counts from 8 on.
+  if not contains(map.keys, key + 8)
+    return ""
+  let one = map.keys[key + 8]
+  if length(one.groups) == 0
+    return ""
+  let which = layout_of_key(one, group)
+  let level = 1
+  if contains(map.kinds, one.kinds[which])
+    let kind = map.kinds[one.kinds[which]]
+    let now = bit_and(held, kind.mask)
+    for i in 0..length(kind.maps) // 2
+      if kind.maps[i * 2] == now
+        level = kind.maps[i * 2 + 1]
+        break
+  if level > length(one.groups[which])
+    return ""
+  return one.groups[which][level - 1]
+
+# Whether Caps Lock is a part of how the key chooses. Otherwise it makes capital letters of what comes out.
+fn counts_lock(map: Keymap, key: int, group: int) -> bool
+  let one = map.keys[key + 8]
+  let kind = one.kinds[layout_of_key(one, group)]
+  return contains(map.kinds, kind) and bit_and(map.kinds[kind].mask, 2) != 0
+
+# Signs.
+
+fn signs_of(name: text) -> text
+  if contains(name, " ")
+    let out = ""
+    for each in split(name)
+      out += signs_of(each)
+    return out
+  return letter(sign_number(name))
+
+# The number in Unicode, or 0 for keys that type nothing.
+fn sign_number(name: text) -> int
+  let which = number_of_sign(name)
+  if which < 256
+    return which
+  if which >= 16777216
+    return which - 16777216
+  if which >= 65408 and which < 65472
+    # The number block. The numbers of its signs end like those of the usual ones.
+    let out = which - 65408
+    if out == 32 or out >= 42 and out <= 57 or out == 61
+      return out
+    return 0
+  return hex_behind(" " + to_hex(which) + " ")
+
+# The number that XKB has for a sign, which a layout names or writes as a number such as 0x61. 0 for one that nobody knows here.
+fn number_of_sign(name: text) -> int
+  if length(name) == 1
+    return name[0]
+  if starts_with(name, "0x")
+    return number_in_hex(name, 2)
+  if length(name) >= 5 and name[0] == 85 and is_hex(name, 1)
+    return number_in_hex(name, 1) + 16777216
+  if name == ""
+    return 0
+  return hex_behind("\n" + name + " ")
+
+# The number that stands behind these letters in the list, or 0.
+fn hex_behind(what: text) -> int
+  let all = embed("keysigns.txt")
+  let at = find(all, what)
+  if at < 0
+    return 0
+  return number_in_hex(slice(all, at + length(what), min(at + length(what) + 8, length(all))), 0)
+
+fn to_hex(n: int) -> text
+  let out = ""
+  let left = n
+  while left > 0
+    let digit = left % 16
+    out = slice("0123456789abcdef", digit, digit + 1) + out
+    left = left // 16
+  return out
+
+fn digit_in_hex(c: int) -> int
+  if c >= 48 and c <= 57
+    return c - 48
+  if c >= 65 and c <= 70
+    return c - 55
+  if c >= 97 and c <= 102
+    return c - 87
+  return -1
+
+fn is_hex(what: text, from: int) -> bool
+  for i in from..length(what)
+    if digit_in_hex(what[i]) < 0
+      return false
+  return true
+
+fn number_in_hex(what: text, from: int) -> int
+  let out = 0
+  for i in from..min(length(what), from + 8)
+    let digit = digit_in_hex(what[i])
+    if digit < 0
+      break
+    out = out * 16 + digit
+  return out
+
+fn unicode_of(what: text) -> int
+  let c = what[0]
+  if c < 192 or length(what) < 2
+    return c
+  if c < 224
+    return (c - 192) * 64 + what[1] - 128
+  if c < 240
+    return (c - 224) * 4096 + (what[1] - 128) * 64 + what[2] - 128
+  return 0
+
+# Keys that put an accent on the next letter, or 0.
+fn accent_of(name: text) -> int
+  let which = number_of_sign(name) - 65104
+  if which < 0 or which > 18
+    return 0
+  return [768, 769, 770, 771, 772, 774, 775, 776, 778, 779, 780, 807, 808, 0, 0, 0, 803, 777, 795][which]
+
+# The accent as a sign of its own.
+fn lone_accent(accent: int) -> text
+  let at = find([768, 769, 770, 771, 772, 774, 775, 776, 778, 779, 780, 807, 808], accent)
+  if at < 0
+    return letter(accent)
+  return letter([96, 180, 94, 126, 175, 728, 729, 168, 730, 733, 711, 184, 731][at])
+
+# Reading.
+
+fn read_keymap(map: Keymap)
+  if map.known
+    return
+  map.known = true
+  let size = length(map.source)
+  while size > 0 and get_byte(map.source, size - 1) == 0
+    size -= 1
+  let r = Reader(said=text_in_bytes(map.source, size))
+  map.source = bytes(0)
+  # What the names of XKB usually stand for. Newer layouts say it themselves.
+  map.mods = {"Shift": 1, "Lock": 2, "Control": 4, "Mod1": 8, "Mod2": 16, "Mod3": 32, "Mod4": 64, "Mod5": 128, "NumLock": 16, "Alt": 8, "Meta": 8, "LevelThree": 128, "AltGr": 128, "LevelFive": 32, "Super": 64, "Hyper": 64}
+  while true
+    let word = map_word(r)
+    if word == ""
+      break
+    if starts_with(word, "xkb_") and word != "xkb_keymap"
+      let next = map_word(r)
+      while next != "{" and next != ""
+        next = map_word(r)
+      if word == "xkb_keycodes"
+        read_codes(r, map)
+      else if word == "xkb_types"
+        read_level_kinds(r, map)
+      else if word == "xkb_symbols"
+        read_keys(r, map)
+      else
+        skip_past(r, "}")
+
+# A name, a name in <>, a text with its quote in front, or a single sign. "" at the end.
+fn map_word(r: Reader) -> text
+  let said = r.said
+  let i = r.at
+  let end = length(said)
+  while i < end
+    let c = said[i]
+    if c <= 32
+      i += 1
+    else if c == 35 or c == 47 and i + 1 < end and said[i + 1] == 47
+      while i < end and said[i] != 10
+        i += 1
+    else
+      break
+  if i >= end
+    r.at = end
+    return ""
+  let from = i
+  let c = said[i]
+  if c == 60 or c == 34
+    let closes = 34
+    if c == 60
+      closes = 62
+    i += 1
+    while i < end and said[i] != closes
+      i += 1
+    r.at = min(i + 1, end)
+    if c == 34
+      return slice(said, from, i)
+    return slice(said, from, r.at)
+  while i < end and is_name_part(said[i])
+    i += 1
+  if i == from
+    i += 1
+  r.at = i
+  return slice(said, from, i)
+
+fn is_name_part(c: int) -> bool
+  return c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 95 or c == 46
+
+# Goes behind the next `ends` that isn't inside of other braces.
+fn skip_past(r: Reader, ends: text)
+  let deep = 0
+  while true
+    let word = map_word(r)
+    if word == "" or deep == 0 and word == ends
+      return
+    if word == "{" or word == "[" or word == "("
+      deep += 1
+    else if word == "}" or word == "]" or word == ")"
+      deep -= 1
+
+fn read_codes(r: Reader, map: Keymap)
+  while true
+    let word = map_word(r)
+    if word == "}" or word == ""
+      return
+    if word[0] == 60
+      map_word(r)
+      map.codes[word] = int(map_word(r)) else 0
+    else if word == "alias"
+      let name = map_word(r)
+      map_word(r)
+      map.codes[name] = get(map.codes, map_word(r), 0)
+    if word != ";"
+      skip_past(r, ";")
+
+# Such as Shift+LevelThree, up to `ends`.
+fn read_mods(r: Reader, map: Keymap, ends: text) -> int
+  let out = 0
+  while true
+    let word = map_word(r)
+    if word == ends or word == ""
+      return out
+    if word != "+" and lower(word) != "none"
+      out = bit_or(out, get(map.mods, word, no_key))
+  return out
+
+fn read_level_kinds(r: Reader, map: Keymap)
+  while true
+    let word = map_word(r)
+    if word == "}" or word == ""
+      return
+    if word == "virtual_modifiers"
+      let name = ""
+      while word != ";" and word != ""
+        word = map_word(r)
+        if word == "="
+          let bits = map_word(r)
+          let n = number_in_hex(bits, 2)
+          if starts_with(bits, "0x") and n > 0 and n < 256
+            map.mods[name] = n
+        else
+          name = copy(word)
+    else if word == "type"
+      let name = map_word(r)
+      map_word(r)
+      map.kinds[name] = read_level_kind(r, map)
+      skip_past(r, ";")
+    else if word != ";"
+      skip_past(r, ";")
+
+fn read_level_kind(r: Reader, map: Keymap) -> LevelKind
+  let out = LevelKind()
+  while true
+    let word = map_word(r)
+    if word == "}" or word == ""
+      return out
+    if word == "modifiers"
+      map_word(r)
+      out.mask = read_mods(r, map, ";")
+    else if word == "map"
+      map_word(r)
+      let mods = read_mods(r, map, "]")
+      map_word(r)
+      push(out.maps, mods, digits_in(map_word(r)))
+      skip_past(r, ";")
+    else if word != ";"
+      skip_past(r, ";")
+  return out
+
+# The number in "2", "Level2" or "Group2".
+fn digits_in(word: text) -> int
+  let out = 0
+  for i in 0..length(word)
+    if word[i] >= 48 and word[i] <= 57 and out < 1000
+      out = out * 10 + word[i] - 48
+  return out
+
+fn read_keys(r: Reader, map: Keymap)
+  while true
+    let word = map_word(r)
+    if word == "}" or word == ""
+      return
+    if word == "key"
+      let name = map_word(r)
+      map_word(r)
+      let one = read_key(r)
+      let code = get(map.codes, name, 0)
+      if code > 0 and length(one.groups) > 0
+        map.keys[code] = one
+      skip_past(r, ";")
+    else if word != ";"
+      skip_past(r, ";")
+
+fn read_key(r: Reader) -> SignKey
+  let out = SignKey()
+  # One kind can be there for all layouts.
+  let every = ""
+  while true
+    let word = map_word(r)
+    if word == "}" or word == ""
+      break
+    if word == "["
+      take_signs(r, out, length(out.groups) + 1)
+    else if word == "symbols" or word == "type"
+      let which = 0
+      let next = map_word(r)
+      if next == "["
+        which = digits_in(map_word(r))
+        map_word(r)
+        map_word(r)
+      let what = map_word(r)
+      if word == "symbols"
+        take_signs(r, out, max(which, 1))
+      else if which == 0
+        every = what
+      else
+        grow_key(out, which)
+        out.kinds[which - 1] = what
+    else if word != ","
+      # Such as actions, up to the next part.
+      let deep = 0
+      while deep >= 0
+        let before = r.at
+        let part = map_word(r)
+        if part == ""
+          break
+        if deep == 0 and (part == "," or part == "}")
+          r.at = before
+          break
+        if part == "[" or part == "(" or part == "{"
+          deep += 1
+        else if part == "]" or part == ")" or part == "}"
+          deep -= 1
+  for i in 0..length(out.groups)
+    if out.kinds[i] == ""
+      out.kinds[i] = copy(every)
+      if every == ""
+        out.kinds[i] = usual_kind(out.groups[i])
+  return out
+
+fn grow_key(one: SignKey, count: int)
+  while length(one.groups) < min(count, 32)
+    push(one.groups, [])
+    push(one.kinds, "")
+
+# The signs up to the ], where { } has several for one place.
+fn take_signs(r: Reader, one: SignKey, which: int)
+  let out: [text] = []
+  let inside = false
+  let several = ""
+  while true
+    let word = map_word(r)
+    if word == "]" or word == ""
+      break
+    if word == "{"
+      inside = true
+      several = ""
+    else if word == "}"
+      inside = false
+      push(out, trim(several))
+    else if word != ","
+      if inside
+        several += word + " "
+      else
+        push(out, word)
+  grow_key(one, which)
+  if which <= length(one.groups)
+    one.groups[which - 1] = out
+
+# How XKB chooses when the layout doesn't say it. The kinds begin with a ", as `map_word` gives them.
+fn usual_kind(signs: [text]) -> text
+  let count = length(signs)
+  if count <= 1
+    return "\"ONE_LEVEL"
+  let pad = is_on_number_block(signs[0]) or is_on_number_block(signs[1])
+  let small = are_small_and_large(signs[0], signs[1])
+  if count == 2
+    if small
+      return "\"ALPHABETIC"
+    if pad
+      return "\"KEYPAD"
+    return "\"TWO_LEVEL"
+  if count > 4
+    return "\"EIGHT_LEVEL"
+  if small
+    if count == 4 and are_small_and_large(signs[2], signs[3])
+      return "\"FOUR_LEVEL_ALPHABETIC"
+    return "\"FOUR_LEVEL_SEMIALPHABETIC"
+  if pad
+    return "\"FOUR_LEVEL_KEYPAD"
+  return "\"FOUR_LEVEL"
+
+fn are_small_and_large(a: text, b: text) -> bool
+  let small = signs_of(a)
+  let large = signs_of(b)
+  return small != large and lower(small) == small and upper(small) == large
+
+fn is_on_number_block(name: text) -> bool
+  let which = number_of_sign(name)
+  return which >= 65408 and which < 65472

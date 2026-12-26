@@ -81,6 +81,7 @@ fn do_begin(ui: Ui, input: Input)
   while length(ui.pack_starts) > 0
     pop(ui.pack_starts)
   ui.packing = -1
+  ui.after_picture = -1
   # What is dragged is drawn a second time from the lists.
   ui.line_thick = -1.0
   ui.round_r = -1.0
@@ -239,6 +240,7 @@ fn do_finish(ui: Ui)
   if length(ui.messages) > 0
     ui.messages = []
   ui.packing = -1
+  ui.after_picture = -1
   for x in ui.top_boxes
     push(ui.boxes, x)
   for color in ui.top_colors

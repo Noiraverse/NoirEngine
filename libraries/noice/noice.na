@@ -1,5 +1,5 @@
 use system
-# Needs Noira 0.3.0 or newer.
+# Needs Noira 0.3.14 or newer.
 # Noice: buttons, sliders, lists and text boxes, a pixel font, and a window to draw them in. A program says `use noice`
 # and writes `noice.` in front of these names. It can't see the names in the other files.
 # What takes more than a few lines is in one of those: `do_` and a name is what the function with that name here does.
@@ -26,6 +26,7 @@ use pixel
 use panels
 use paper
 use turned
+use wayland
 use window
 use cells
 use shrink
@@ -361,6 +362,7 @@ record Ui
   packed_end=0
   pack_starts:[int]
   packing=-1
+  after_picture=-1
   packed_picture=0
   # What the card has to know about each letter of the fonts and sizes in this window: 128 letters with 32 bytes each, one font
   # after the other. `glyph_places` says where each begins, and `glyph_key` and `glyph_at` where the last one that was asked for does.
@@ -2610,7 +2612,10 @@ fn follow_screen(window: Window, on: bool)
 # Makes the inside of the window exactly this large, in dots of the screen.
 fn resize_window(window: Window, w: int, h: int)
   if window.handle != 0
-    resize_client(window.handle, max(w, 1), max(h, 1))
+    if platform() == "windows"
+      resize_client(window.handle, max(w, 1), max(h, 1))
+    else
+      size_wayland(window, max(w, 1), max(h, 1))
 
 # The name of the graphics card that draws the window, or "" while the processor does.
 fn card_of(window: Window) -> text

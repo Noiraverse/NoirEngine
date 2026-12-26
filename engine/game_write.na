@@ -48,7 +48,8 @@ record Piece code="" level=6
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
   return join(written_game(game, components, starts, file, false, false, false).lines, "\n") + "\n"
 
-# The same for a game and gives what that one gives. With `part`, it only plays inside the window of `game_host.na`.
+# The same for a game and gives what that one gives. With `part`, it only plays inside another program: the window of
+# `game_host.na`, or `noir` itself for a game without one.
 fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text, window: bool, part: bool) -> text
   if length(scenes) == 0
     return join(written_game(game, components, starts, file, true, window, part).lines, "\n") + "\n"
@@ -101,7 +102,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
-  if w.part
+  if w.part and w.window
     line(w, "use game_looks")
   else if w.window
     line(w, "use game_window")
@@ -572,11 +573,14 @@ fn type_word(field: GameField) -> text
   return type.kind
 
 fn write_main(w: GameWriter, starts: [Start], file: text)
-  if w.part
+  if w.part and w.window
     write_part_main(w)
     open_function(w, "make_game() -> Given")
   else
     open_function(w, "main()")
+    if w.part
+      # `noir_part.na` gives it one text with a line for each word.
+      line(w, "let words = split_lines(text_at(load(globals() + 24)))")
   line(w, "let g = Game()")
   line(w, "g.kept = [RuleLists()]")
   let names: [text] = []
@@ -627,7 +631,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     line(w, "attach_things(w, g)")
   if has_sparks(w)
     line(w, "push(g.engine[0].emitters, emitters_of(g))")
-  if w.part
+  if w.part and w.window
     line(w, "return Given(w=w, g=g, looks=looks_of(g), engine=g.engine)")
   else if w.window
     line(w, "let play = play_options(args())")
@@ -637,7 +641,10 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     w.indent -= 1
     line(w, "play_alone(w, g, play)")
   else if w.alone
-    line(w, "play_alone(w, g, play_options(args()))")
+    let words = "args()"
+    if w.part
+      words = "words"
+    line(w, "play_alone(w, g, play_options(" + words + "))")
   else
     line(w, "run_game(w, g)")
   for i in 0..length(starts)

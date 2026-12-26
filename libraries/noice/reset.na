@@ -116,7 +116,7 @@ fn letters_picture(window: Window, side: int) -> int
   return out
 
 fn made_again(window: Window, source: Source) -> int
-  if source.file != ""
+  if uses(do_load_picture) and source.file != ""
     # The file may be gone by now.
     return picture_in_file(window, source.file, source.w, source.h) else plain_picture(window, source.w, source.h, false)
   if source.w == 0

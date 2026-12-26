@@ -183,7 +183,7 @@ fn drop_old_programs(kept: text)
     delete_file(kept + "/" + programs[oldest]) else problem
       # It plays now.
       return
-    if starts_with(programs[oldest], "part-")
+    if exists(kept + "/" + without_ending(programs[oldest]) + ".txt")
       delete_file(kept + "/" + without_ending(programs[oldest]) + ".txt") else problem
         return
     remove(programs, oldest)
@@ -294,7 +294,7 @@ fn build_in(slot: text, read: ReadGame, kind: Kind, system: text, program: text)
   let source = alone_source(read, kind.window, kind.part)
   let files = engine_files(has_line(source, "use game_levels"), has_line(source, "use game_slots"))
   insert(files, 0, "game.na")
-  if kind.part
+  if kind.part and kind.window
     push(files, "game_looks.na")
   try write_file(slot + "/game.na", source)
   let how = ["--for", system]
@@ -302,6 +302,7 @@ fn build_in(slot: text, read: ReadGame, kind: Kind, system: text, program: text)
     push(how, "--window")
   if kind.part
     push(how, "--part")
+  if kind.part and kind.window
     let slots = "rows"
     if has_line(source, "use game_slots")
       slots = "slots"

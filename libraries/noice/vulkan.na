@@ -13,7 +13,7 @@ library "kernel32.dll"
 library "oleaut32.dll"
   fn vk_call(object: int, place: int, how: int32, gives: int32, count: int32, kinds: int, values: int, result: bytes) -> int32 = "DispCallFunc"
 
-library "msvcrt.dll"
+library "msvcrt.dll", "libc.so.6"
   fn vk_copy(to: int, from: int, size: int) -> int = "memmove"
   fn vk_copy_in(to: int, from: bytes, size: int) -> int = "memmove"
   fn vk_copy_out(to: bytes, from: int, size: int) -> int = "memmove"
@@ -270,6 +270,8 @@ record Vulkan
 # Calls one of Vulkan's functions. Each value takes 8 bytes, which is right for whole numbers of 32 bits too, and none of the
 # functions here takes any other. What comes back is the result of Vulkan: 0 is for success, and mistakes are below 0.
 fn vk(v: Vulkan, which: int, values: [int]) -> int
+  if platform() != "windows"
+    return -13
   if v.lost and not v.ends
     # Drivers don't check much, and could end the program over what couldn't be made any more.
     return -4
@@ -358,6 +360,9 @@ fn ready_for_calls(place: bytes, base: int, count: int)
 fn start_vulkan(program: int, window: int, processor: bool, scenes: bool) -> Vulkan
   let v = Vulkan(scenes=scenes, scratch=bytes(65536), calls=bytes(640), result=bytes(24), life=clock() + 1, plates=PlateParts())
   v.base = vk_address(v.scratch, v.scratch, 0)
+  if platform() != "windows"
+    v.why = "Noice only draws with the processor on Linux for now"
+    return v
   v.calls_base = vk_address(v.calls, v.calls, 0)
   ready_for_calls(v.calls, v.calls_base, 16)
   let library_place = vk_load_library("vulkan-1.dll")
@@ -487,12 +492,12 @@ fn is_device_made(v: Vulkan) -> bool
 
 # The passes, the pipeline and what else stays until the end.
 fn are_parts_made(v: Vulkan) -> bool
-  # What records.hlsl reads: its lists, its values and a picture, in a set each.
+  # What records.hlsl reads: its lists, its values and two pictures, in a set each.
   v.list_layout = set_layout(v, 7, 1)
   v.value_layout = set_layout(v, 8, 1)
   v.picture_layout = set_layout(v, 1, 16)
-  let layouts = block_of(v, 24, [0, v.list_layout, 8, v.value_layout, 16, v.picture_layout])
-  v.layout = make(v, create_layout, block_of(v, 48, [0, 30, 20, 3, 24, layouts]))
+  let layouts = block_of(v, 32, [0, v.list_layout, 8, v.value_layout, 16, v.picture_layout, 24, v.picture_layout])
+  v.layout = make(v, create_layout, block_of(v, 48, [0, 30, 20, 4, 24, layouts]))
   # Every dot as it is, or mixed with those beside it, and only up to the edge of the picture.
   v.hard = make(v, create_sampler, block_of(v, 80, [0, 31, 32, 2, 36, 2, 40, 2]))
   v.soft = make(v, create_sampler, block_of(v, 80, [0, 31, 20, 1, 24, 1, 32, 2, 36, 2, 40, 2]))

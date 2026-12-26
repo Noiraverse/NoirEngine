@@ -1,0 +1,39 @@
+# Plays a game without a window. Windows holds back a program that is new on the disk for a third of a second when it starts, and a
+# library that it loads for much less. So a game is a library there, and `noir` itself plays it.
+use noir_build
+
+library "kernel32.dll"
+  fn load_library(name: bytes) -> int = "LoadLibraryW"
+  fn function_in(library: int, name: text) -> int = "GetProcAddress"
+  fn to_wide(page: int32, flags: int32, from: text, size: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+  fn create_thread(safety: int, stack: int, start: int, given: bytes, flags: int32, id: int) -> int = "CreateThread"
+  fn wait_for(thread: int, long: int32) -> int32 = "WaitForSingleObject"
+
+# The game in this folder or file, ready to play without a window. On Windows, it is a DLL for `play_inside`.
+fn quiet_game(file: text, result: text) -> text or mistake
+  return try built_game(file, Kind(part=platform() == "windows", result=result))
+
+# Ends when the game does.
+fn play_inside(program: text, words: [text])
+  if platform() == "windows"
+    let name = bytes(length(program) * 2 + 2)
+    # 65001 is UTF-8, and two bytes stay 0 at the end.
+    to_wide(65001, 0, program, length(program), name, length(program))
+    let place = 0
+    let library = load_library(name)
+    if library != 0
+      place = function_in(library, "start_part")
+    if place == 0
+      give_up("Windows can't load the game " + program)
+    let all = join(words, "\n") + "\n"
+    let given = bytes(length(all) + 8)
+    put_int32(given, 0, length(all))
+    for i in 0..length(all)
+      put_byte(given, i + 8, all[i])
+    # Rules can call themselves many times, so the thread can have as much stack as a program. 65536 says that this is the most, and not
+    # what it takes at once.
+    let thread = create_thread(0, 1073741824, place, given, 65536, 0)
+    if thread == 0
+      give_up("Windows can't start the game " + program)
+    wait_for(thread, -1)
+  exit(0)

@@ -713,7 +713,8 @@ fn draw_font_pictures(ui: Ui, font: Font, from: Font, sign: Sign, size: number)
   push(ui.fresh, Dots(texture=font.texture, x=sign.x, y=sign.y, w=w, h=h, dots=dots))
 
 fn small_picture(picture: text, scale: number) -> Dots
-  let image = image_in(picture, 4194304, 0, 0) else Image()
+  # The two kinds of pictures that `picture_in` knows are always a .png.
+  let image = read_png(picture, 4194304) else Image()
   if image.w == 0
     return Dots()
   let w = max(int(number(image.w) * scale + 0.5), 1)
@@ -820,7 +821,7 @@ fn renew_font(ui: Ui, font: Font)
 
 # `y` is where the letters stand. Each letter begins at a whole dot, because everything else looks blurred.
 fn write_font(ui: Ui, font: Font, what: text, left: number, y: number, size: number, color: int)
-  if ui.marks
+  if uses(do_fill_page) and ui.marks
     mark_text(ui, font, what, left, y, size, color)
     return
   let scale = 1.0 / one_dot(ui)

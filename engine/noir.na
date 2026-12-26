@@ -6,6 +6,7 @@
 use noir_build
 use noir_new
 use noir_run
+use noir_part
 use noir_export
 use noir_projects
 use game_commands
@@ -54,6 +55,9 @@ fn main()
       kind.system = "windows"
     print(built_game(rest[0], kind)) else problem
       give_up(problem.message)
+  else if what == "part" and length(rest) > 0
+    # For `noir test`, which plays several recordings at the same time.
+    play_inside(rest[0], slice(rest, 1, length(rest)))
   else if what == "projects"
     open_projects(rest) else problem
       give_up(problem.message)

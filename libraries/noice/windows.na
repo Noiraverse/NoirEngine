@@ -14,6 +14,7 @@ use system
 use onto
 use tiles
 use tray
+use wayland
 use reset
 use scroll
 use settings
@@ -73,7 +74,10 @@ fn do_forget_input(input: Input)
 
 fn do_next_input(window: Window, input: Input, longest: int) -> bool
   window.turn += 1
-  let most = feed_music(window, longest)
+  let most = longest
+  # Programs without music don't need the decoders. The others with `uses` leave something out in the same way.
+  if uses(do_play_music)
+    most = feed_music(window, longest)
   if window.told_at > 0 and (most < 0 or most > 1000)
     most = 1000
   forget_input(input)
@@ -180,7 +184,7 @@ fn do_other_input(first: Window, window: Window, input: Input) -> bool
   if window.beside == 0
     window.beside = first.handle
     put_direct_beside(window)
-  if w_is_there(window.handle) == 0
+  if platform() == "windows" and w_is_there(window.handle) == 0
     return false
   tell_other(first, window)
   window.turn += 1
@@ -394,11 +398,16 @@ const wished = "noice.soon"
 fn wish_frame(window: Window, soon: int)
   if window.beside == 0 or soon <= 0
     return
+  if platform() != "windows"
+    wish_wayland(window.beside, soon)
+    return
   let known = w_kept(window.beside, wide(wished))
   if known == 0 or soon < known
     w_keep(window.beside, wide(wished), soon)
 
 fn take_wish(window: Window) -> int
+  if platform() != "windows"
+    return take_wayland_wish(window)
   let soon = w_kept(window.handle, wide(wished))
   if soon != 0
     w_keep(window.handle, wide(wished), 0)

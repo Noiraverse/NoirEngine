@@ -41,6 +41,8 @@ const most_pieces = 60
 
 # Calls function number `which` of an object of Windows. `numbers` says which values are numbers with a point, by their place.
 fn call_object(object: int, which: int, values: [int], numbers: {int: number}) -> int
+  if platform() != "windows"
+    return -1
   let block = bytes(400)
   let base = vk_address(block, block, 0)
   for i, value in values
@@ -75,6 +77,8 @@ fn how_of_line(line: int) -> bytes
 
 # A place for sound, or 0: the memory with XAudio2 and the voice that all others go through.
 fn open_own_device() -> int
+  if platform() != "windows"
+    return 0
   let library = vk_load_library("xaudio2_9.dll")
   if library == 0
     library = vk_load_library("xaudio2_8.dll")
@@ -96,12 +100,16 @@ fn open_own_device() -> int
   return out
 
 fn close_own_device(device: int)
+  if platform() != "windows"
+    return
   call_object(line_get(device, 8), 18, [], {})
   call_object(line_get(device, 0), 2, [], {})
   w_end_room(device)
 
 # A line that doesn't play yet, or 0. `head` frames at its start fade in.
 fn new_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
+  if platform() != "windows"
+    return 0
   let form = get_int32(how, 0)
   let channels = get_int32(how, 4)
   let rate = get_int32(how, 8)
@@ -131,6 +139,8 @@ fn new_line(device: int, how: bytes, pitch: number, base: int, head: int) -> int
 
 # Ends it at once. XAudio2 doesn't read its sound any more after that.
 fn finish_line(line: int)
+  if platform() != "windows"
+    return
   if line == 0
     return
   call_object(line_get(line, line_voice), 18, [], {})
@@ -184,6 +194,8 @@ fn queue_piece(line: int, data: int, count: int, first: int) -> bool
 
 # The same with a copy that belongs to the line. Each line has one.
 fn put_own_piece(line: int, what: bytes, count: int)
+  if platform() != "windows"
+    return
   let size = count * bytes_in_frame(how_of_line(line))
   if count <= 0 or line_get(line, line_own) != 0
     return
@@ -358,9 +370,14 @@ fn push_tape(tape: int)
 # Notes for the whole program, because a window knows no speaker. A program that this one starts gets a copy of them, so the number of the
 # program is in the name.
 fn set_note(name: text, value: text)
+  if platform() != "windows"
+    set_variable(name, value)
+    return
   set_note_of_process(f"{name}.{w_program_number()}", value)
 
 fn text_of_note(name: text) -> text
+  if platform() != "windows"
+    return c_variable(name)
   let real = f"{name}.{w_program_number()}"
   let size = note_of_process(real, bytes(1), 0)
   if size <= 1

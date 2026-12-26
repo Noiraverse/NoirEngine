@@ -45,6 +45,8 @@ fn address_in(from: bytes, at: int) -> int
 # What an object of D3DCompile holds. Its functions are 8 bytes each: 1 is AddRef, 2 is Release, 3 is GetBufferPointer and 4 is
 # GetBufferSize. In the call, 4 is the usual way to call functions in Windows, and 21 is a whole number with 64 bits.
 fn ask_object(object: int, which: int) -> int
+  if platform() != "windows"
+    return 0
   let out = bytes(24)
   must(disp_call_func(object, which * 8, 4, 21, 0, 0, 0, out) == 0)
   return address_in(out, 8)
@@ -54,6 +56,8 @@ fn ask_object(object: int, which: int) -> int
 record Part code=0 size=0 start="" mistakes=""
 
 fn compiled(window: Window, source: text, start: text, form: text) -> Part
+  if platform() != "windows"
+    return own_part(source, start, form)
   let own = own_part(source, start, form)
   if own.size > 0
     return own
@@ -96,9 +100,9 @@ fn shader_name(source: text, start: text, form: text) -> text
 #   glslc -x hlsl -w -fshader-stage=vert -fentry-point=vs -fauto-combined-image-sampler -o records-vs.spv -
 # It gets the text that `compiled` has as `source`, and the names here become those that `shader_name` gives then.
 fn own_code(name: text) -> text
-  if name == "vs-162875622140218-149448480681192.spv"
+  if name == "vs-182595516595965-77277144797823.spv"
     return embed("records-vs.spv")
-  if name == "ps-159573556295920-138308231093426.spv"
+  if name == "ps-96228184430771-263760457157705.spv"
     return embed("records-ps.spv")
   if name == "vs-69061389239664-20171059399509.spv"
     return embed("model-vs.spv")

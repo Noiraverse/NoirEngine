@@ -1,5 +1,6 @@
 # `noir run` and `noir test`: they build the game and start it. The program of the game does the rest, as `game_play.na` says.
 use noir_build
+use noir_part
 
 fn run_game_with(words: [text]) or mistake
   let scene = "."
@@ -58,9 +59,11 @@ fn run_game_with(words: [text]) or mistake
         push(given, "--frames")
         push(given, "600")
   if not window
-    let program = built_game(file, Kind(result=result)) else problem
+    let program = quiet_game(file, result) else problem
       try say_result(result, problem.message)
       fail problem.message
+    if ends_with(program, ".dll")
+      play_inside(program, given)
     exit(exit_code(start(program, given, "", "")))
   let part = built_part(file, result) else problem
     try say_result(result, problem.message)
@@ -145,7 +148,7 @@ fn test_folder(words: [text]) or mistake
   if length(replays) == 0
     let shown = shown_folder(file)
     give_up("there are no replays in `" + shown + "` or its `tests` folder. Record one while you play: `noir run --scene " + shown + " --record " + shown + "/tests/win.replay --goal \"score.Counter.value >= 5\"`.")
-  let program = try built_game(file, Kind())
+  let program = try quiet_game(file, "")
   # Some play at the same time, and what they say comes in the order of their names.
   let kept = try kept_folder()
   let id = clock()
@@ -154,7 +157,13 @@ fn test_folder(words: [text]) or mistake
   for i in 0..length(replays)
     while length(playing) < length(replays) and length(playing) < i + 8
       let next = length(playing)
-      push(playing, start(program, ["--test", "--replay", replays[next]], "", f"{kept}/test-{id}-{next}.txt"))
+      let given = ["--test", "--replay", "" + replays[next]]
+      let player = "" + program
+      if ends_with(program, ".dll")
+        insert(given, 0, "" + program)
+        insert(given, 0, "part")
+        player = own_path()
+      push(playing, start(player, given, "", f"{kept}/test-{id}-{next}.txt"))
     let said = f"{kept}/test-{id}-{i}.txt"
     if exit_code(playing[i]) != 0
       failed += 1

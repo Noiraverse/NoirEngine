@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.364
+
+- `noir run --headless` and `noir test` start a game sooner after a change on Windows. Windows holds back every program that is new on the disk for about a third of a second. The game is a library now, and `noir` plays it itself.
+- `noir` contains Noira 0.3.19, which builds a changed game in about a quarter less time.
+- `noir` contains Noice 0.1.16. A window that has a lot to draw moves to the graphics card about 0.2 seconds sooner.
+
 ## v0.0.363
 
 - Games with thousands of things need less memory. A game keeps no room for components it never uses, and lists that grow large leave no old copies behind. Without a window, the horde with 12,500 things went from 26 to 18 MB here, and 20,000 bouncing squares from 18 to 13 MB.

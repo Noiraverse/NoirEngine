@@ -13,6 +13,7 @@ use pixel
 use signs
 use turned
 use who
+use wayland
 use window
 
 # A widget, or a text with -1 as its `kind`. `widget` is its number, and for a text how many widgets came before it. `inner`
@@ -721,7 +722,10 @@ fn next_step(window: Window, script: Script, input: Input, longest: int) -> bool
         give_up("\"size\" needs two numbers, such as \"size 800 600\".", script.said)
       let times = scale_of(window)
       if window.direct
-        resize_client(window.handle, int(size[0] * times + 0.5), int(size[1] * times + 0.5))
+        if platform() == "windows"
+          resize_client(window.handle, int(size[0] * times + 0.5), int(size[1] * times + 0.5))
+        else
+          size_wayland(window, int(size[0] * times + 0.5), int(size[1] * times + 0.5))
       script.rest = 3
     else if what == "close"
       script.rest = 2

@@ -1,0 +1,1016 @@
+# Windows of Noice on Linux. The program talks to the desktop itself, through the socket of Wayland, without a library for it. The
+# processor draws, as in plain.na, and the picture goes to the desktop in memory that both can read.
+#
+# Each thing that both sides know has a number, and a message is that number, what to do and some more numbers. What happens becomes
+# the same events as on Windows, in direct.na, so nothing else has to know which system it is.
+# Each window has a connection of its own.
+use direct
+use dots
+use fingers
+use gpu
+use keyboard
+use keymap
+use noice
+use paths
+use plain
+use system
+use tools
+use vulkan
+use window
+
+library "libc.so.6"
+  fn c_socket(family: int32, kind: int32, how: int32) -> int32 = "socket"
+  fn c_connect(socket: int32, address: bytes, size: int32) -> int32 = "connect"
+  fn c_send(socket: int32, message: bytes, how: int32) -> int = "sendmsg"
+  fn c_receive(socket: int32, message: bytes, how: int32) -> int = "recvmsg"
+  fn c_poll(which: bytes, count: int, time: int32) -> int32 = "poll"
+  fn c_new_file(name: text, how: int32) -> int32 = "memfd_create"
+  fn c_set_size(file: int32, size: int) -> int32 = "ftruncate"
+  fn c_map(place: int, size: int, rights: int32, how: int32, file: int32, from: int) -> int = "mmap"
+  fn c_unmap(place: int, size: int) -> int32 = "munmap"
+  fn c_new_signal(count: int32, how: int32) -> int32 = "eventfd"
+  fn c_variable(name: text) -> text = "getenv"
+
+# What a number stands for.
+enum Thing nothing registry answer frame base surface role toplevel shared picture seat pointer keyboard output fraction edges other
+
+# One picture of the window in memory that the desktop reads too. `stale` has the parts in which it is older than the window's own
+# picture, with four numbers each, and `free` says that the desktop doesn't need it any more.
+record Surface id=0 w=0 h=0 place=0 size=0 free=true stale:[int]
+
+# A screen: its number here and in the list of the desktop, its scale, and how many thousandths of a picture it shows in a second.
+record Screen id=0 name=0 w=0 h=0 scale=1 rate=60000
+
+record Wayland
+  # The socket, or a number that only stands for the window when nobody sees it. `hidden` says which.
+  socket=-1
+  hidden=true
+  gone=false
+  # What waits to be sent, and what came and isn't read yet.
+  asks:bytes
+  asked=0
+  heard:bytes
+  heard_to=0
+  files:[int]
+  # The next new number, those that can be used again, and what each stands for.
+  next=2
+  free:[int]
+  things:{int: Thing}
+  # The parts of the desktop, or 0 for what it doesn't have.
+  registry=0
+  compositor=0
+  compositor_version=0
+  shared=0
+  base=0
+  seat=0
+  seat_version=0
+  viewporter=0
+  fractions=0
+  decorations=0
+  shapes=0
+  screens:[Screen]
+  # The window: its surface, its roles, and how large it is before the scale counts, in 120ths.
+  surface=0
+  role=0
+  toplevel=0
+  viewport=0
+  frame=0
+  scale=120
+  w=0
+  h=0
+  asked_w=0
+  asked_h=0
+  # The size that the desktop wants, until it says that this is all.
+  next_w=0
+  next_h=0
+  serial=0
+  ready=false
+  # The desktop chose the size, or the window is as large as it can be, or it fills the screen.
+  fixed=false
+  large=false
+  full=false
+  own_edges=true
+  sheets:[Surface]
+  shown=false
+  # The mouse, and the numbers of its last events, which the desktop wants back.
+  pointer=0
+  shape=0
+  pointer_serial=0
+  x=0.0
+  y=0.0
+  wheel=0.0
+  wheel_x=0.0
+  steps=false
+  # The keyboard: its layout, what is held, and the key that comes again.
+  keyboard=0
+  keymap:Keymap
+  held=0
+  group=0
+  again_key=0
+  again_at=0
+  again_first=600000
+  again_next=40000
+  # The connections of the other windows, for the first one, which waits for all.
+  others:[int]
+
+fn wayland_of(window: Window) -> Wayland
+  if window.direct
+    if window.direct.wayland
+      return window.direct.wayland
+  stop("this window is closed")
+  return wayland_of(window)
+
+# What the program asks of the desktop.
+
+fn new_thing(y: Wayland, what: Thing) -> int
+  let id = y.next
+  if length(y.free) > 0
+    id = pop(y.free)
+  else
+    y.next += 1
+  y.things[id] = what
+  return id
+
+fn begin_asking(y: Wayland, id: int, what: int, size: int)
+  if y.asked + size > length(y.asks)
+    send_said(y, -1)
+  put_int32(y.asks, y.asked, id)
+  put_int32(y.asks, y.asked + 4, size * 65536 + what)
+  y.asked += 8
+
+fn say_number(y: Wayland, n: int)
+  put_int32(y.asks, y.asked, bit_and(n, 4294967295))
+  y.asked += 4
+
+fn say(y: Wayland, id: int, what: int, numbers: [int])
+  begin_asking(y, id, what, 8 + length(numbers) * 4)
+  for n in numbers
+    say_number(y, n)
+
+# The same with a text between the numbers. A message has to fit into 4096 bytes.
+fn say_with(y: Wayland, id: int, what: int, before: [int], said: text, after: [int])
+  let word = said
+  if length(word) > 3000
+    let end = 3000
+    while word[end] >= 128 and word[end] < 192
+      end -= 1
+    word = slice(said, 0, end)
+  let room = (length(word) + 4) // 4 * 4
+  begin_asking(y, id, what, 12 + room + (length(before) + length(after)) * 4)
+  for n in before
+    say_number(y, n)
+  say_number(y, length(word) + 1)
+  for i in 0..room
+    let c = 0
+    if i < length(word)
+      c = word[i]
+    put_byte(y.asks, y.asked + i, c)
+  y.asked += room
+  for n in after
+    say_number(y, n)
+
+# Sends what was asked, with a file for the last message when `file` isn't below 0.
+fn send_said(y: Wayland, file: int)
+  let from = 0
+  let sends = file
+  while from < y.asked and not y.gone
+    let part = bytes(16)
+    put_address(part, 0, vk_address(y.asks, y.asks, 0) + from)
+    put_address(part, 8, y.asked - from)
+    let message = bytes(56)
+    put_address(message, 16, vk_address(part, part, 0))
+    put_address(message, 24, 1)
+    let more = bytes(24)
+    if sends >= 0
+      # 1 and 1 say that a file comes along.
+      put_address(more, 0, 20)
+      put_int32(more, 8, 1)
+      put_int32(more, 12, 1)
+      put_int32(more, 16, sends)
+      put_address(message, 32, vk_address(more, more, 0))
+      put_address(message, 40, 24)
+    # Without waiting, and without a signal that would end the program when the desktop is gone.
+    let count = c_send(y.socket, message, 16448)
+    if count > 0
+      from += count
+      sends = -1
+    else if not contains([4, 11], error_number()) or not is_ready(y.socket, 4, 5000)
+      y.gone = true
+  y.asked = 0
+
+# Waits until the socket can be read, with 1, or written, with 4.
+fn is_ready(socket: int, how: int, time: int) -> bool
+  let which = bytes(8)
+  put_int32(which, 0, socket)
+  put_byte(which, 4, how)
+  return c_poll(which, 1, time) > 0
+
+# What the desktop says.
+
+# Reads all that is there now, and does what it says.
+fn hear_desktop(window: Window, d: Direct, y: Wayland)
+  if y.hidden
+    return
+  send_said(y, -1)
+  let more = true
+  while more and not y.gone
+    more = read_socket(y)
+    let at = 0
+    while y.heard_to - at >= 8
+      let size = half_at(y.heard, at + 4) // 65536
+      if size < 8
+        y.gone = true
+        break
+      if y.heard_to - at < size
+        break
+      hear(window, d, y, half_at(y.heard, at), bit_and(get_int32(y.heard, at + 4), 65535), at + 8, size - 8)
+      at += size
+    if at > 0
+      let place = vk_address(y.heard, y.heard, 0)
+      vk_copy(place, place + at, y.heard_to - at)
+      y.heard_to -= at
+  if y.gone and not d.closed
+    # The desktop ended, or it threw the program out.
+    d.closed = true
+    note(d, quit_event)
+
+fn read_socket(y: Wayland) -> bool
+  let part = bytes(16)
+  put_address(part, 0, vk_address(y.heard, y.heard, 0) + y.heard_to)
+  put_address(part, 8, length(y.heard) - y.heard_to)
+  let more = bytes(256)
+  let message = bytes(56)
+  put_address(message, 16, vk_address(part, part, 0))
+  put_address(message, 24, 1)
+  put_address(message, 32, vk_address(more, more, 0))
+  put_address(message, 40, 256)
+  # Without waiting, and files that came along aren't for programs that this one starts.
+  let count = c_receive(y.socket, message, 1073741888)
+  if count <= 0
+    if count == 0 or not contains([4, 11], error_number())
+      y.gone = true
+    return false
+  y.heard_to += count
+  if address_in(message, 40) >= 20 and get_int32(more, 8) == 1 and get_int32(more, 12) == 1
+    for i in 0..(address_in(more, 0) - 16) // 4
+      push(y.files, get_int32(more, 16 + i * 4))
+  return true
+
+# Waits until the desktop has done all that was asked so far.
+fn wait_for_desktop(window: Window, d: Direct, y: Wayland) -> bool
+  let answer = new_thing(y, Thing.answer)
+  say(y, 1, 0, [answer])
+  let until = clock() + 10000000
+  while get(y.things, answer, Thing.nothing) == Thing.answer
+    hear_desktop(window, d, y)
+    if y.gone or clock() > until
+      return false
+    if get(y.things, answer, Thing.nothing) == Thing.answer
+      is_ready(y.socket, 1, 100)
+  return true
+
+# A text in a message, with its size and a zero at its end.
+fn heard_text(y: Wayland, at: int) -> text
+  let count = half_at(y.heard, at)
+  if count <= 1 or at + 4 + count > y.heard_to
+    return ""
+  let out: [int] = []
+  for i in 0..count - 1
+    push(out, get_byte(y.heard, at + 4 + i))
+  return from_bytes(out)
+
+fn heard_place(y: Wayland, at: int) -> number
+  return number(get_int32(y.heard, at)) / 256.0
+
+fn hear(window: Window, d: Direct, y: Wayland, id: int, what: int, at: int, size: int)
+  if id == 1
+    if what == 0
+      print_error("The desktop refused something: " + heard_text(y, at + 8))
+      y.gone = true
+    else if what == 1
+      let old = half_at(y.heard, at)
+      if contains(y.things, old)
+        remove(y.things, old)
+      push(y.free, old)
+    return
+  match get(y.things, id, Thing.nothing)
+    Thing.registry
+      if what == 0
+        know_part(y, half_at(y.heard, at), heard_text(y, at + 4), half_at(y.heard, at + size - 4))
+      else
+        for i, screen in y.screens
+          if screen.name == half_at(y.heard, at)
+            remove(y.screens, i)
+            break
+    Thing.answer
+      y.things[id] = Thing.nothing
+    Thing.frame
+      y.things[id] = Thing.nothing
+      y.frame = 0
+    Thing.base
+      # It asks whether the program still lives.
+      say(y, id, 3, [half_at(y.heard, at)])
+    Thing.surface
+      if what == 2 and y.fractions == 0
+        take_scale(d, y, half_at(y.heard, at) * 120)
+    Thing.fraction
+      take_scale(d, y, half_at(y.heard, at))
+    Thing.role
+      take_size(d, y, half_at(y.heard, at))
+    Thing.toplevel
+      if what == 0
+        y.next_w = get_int32(y.heard, at)
+        y.next_h = get_int32(y.heard, at + 4)
+        y.fixed = false
+        y.large = false
+        y.full = false
+        for i in 0..half_at(y.heard, at + 8) // 4
+          let state = get_int32(y.heard, at + 12 + i * 4)
+          y.large = y.large or state == 1
+          y.full = y.full or state == 2
+          # Beside another window, on one of the four sides.
+          y.fixed = y.fixed or state == 1 or state == 2 or state >= 5 and state <= 8
+      else if what == 1
+        note(d, close_event)
+    Thing.edges
+      y.own_edges = get_int32(y.heard, at) != 2
+    Thing.picture
+      for i, image in y.sheets
+        if image.id == id
+          image.free = true
+    Thing.output
+      for screen in y.screens
+        if screen.id == id
+          if what == 1 and bit_and(get_int32(y.heard, at), 1) == 1
+            screen.w = get_int32(y.heard, at + 4)
+            screen.h = get_int32(y.heard, at + 8)
+            screen.rate = get_int32(y.heard, at + 12)
+          else if what == 3
+            screen.scale = max(get_int32(y.heard, at), 1)
+    Thing.seat
+      if what == 0
+        take_devices(y, half_at(y.heard, at))
+    Thing.pointer
+      hear_mouse(window, d, y, what, at)
+    Thing.keyboard
+      hear_keyboard(window, d, y, what, at)
+    Thing.shared, Thing.nothing, Thing.other
+      return
+
+# The desktop lists its parts, each with a number and its version.
+fn know_part(y: Wayland, name: int, kind: text, version: int)
+  if kind == "wl_compositor"
+    y.compositor_version = min(version, 6)
+    y.compositor = take_part(y, name, kind, y.compositor_version, Thing.other)
+  else if kind == "wl_shm"
+    y.shared = take_part(y, name, kind, 1, Thing.shared)
+  else if kind == "xdg_wm_base"
+    y.base = take_part(y, name, kind, min(version, 3), Thing.base)
+  else if kind == "wl_seat" and y.seat == 0
+    # shortcut: only the first mouse and keyboard, where a desktop has several of each at once.
+    y.seat_version = min(version, 8)
+    y.seat = take_part(y, name, kind, y.seat_version, Thing.seat)
+  else if kind == "wl_output"
+    let id = take_part(y, name, kind, min(version, 2), Thing.output)
+    push(y.screens, Screen(id=id, name=name))
+  else if kind == "wp_viewporter"
+    y.viewporter = take_part(y, name, kind, 1, Thing.other)
+  else if kind == "wp_fractional_scale_manager_v1"
+    y.fractions = take_part(y, name, kind, 1, Thing.other)
+  else if kind == "zxdg_decoration_manager_v1"
+    y.decorations = take_part(y, name, kind, 1, Thing.other)
+  else if kind == "wp_cursor_shape_manager_v1"
+    y.shapes = take_part(y, name, kind, 1, Thing.other)
+
+fn take_part(y: Wayland, name: int, kind: text, version: int, what: Thing) -> int
+  let id = new_thing(y, what)
+  say_with(y, y.registry, 0, [name], kind, [version, id])
+  return id
+
+# Opening the window.
+
+# Where the desktop listens, or "" when there is none.
+fn desktop_socket() -> text
+  let name = environment("WAYLAND_DISPLAY")
+  if name == ""
+    name = "wayland-0"
+  if starts_with(name, "/")
+    return name
+  let folder = environment("XDG_RUNTIME_DIR")
+  if folder == ""
+    return ""
+  return folder + "/" + name
+
+fn connected(path: text) -> int
+  if path == "" or length(path) > 107
+    return -1
+  # 1 and 1 are a socket of this computer that is read like a file, and programs that this one starts don't get it.
+  let socket = c_socket(1, 524289, 0)
+  let address = bytes(110)
+  put_byte(address, 0, 1)
+  for i in 0..length(path)
+    put_byte(address, 2 + i, path[i])
+  if socket >= 0 and c_connect(socket, address, 110) != 0
+    c_close(socket)
+    return -1
+  return socket
+
+# As `open_direct`. `d` is new, and the window comes back when the desktop took it.
+fn open_wayland(title: text, w: int, h: int, flags: int, take d: Direct) -> Window?
+  d.stays_hidden = environment("NOICE_SCRIPT") != "" or flags != to_fit and bit_and(flags, 8) != 0
+  d.resizes = flags == to_fit or bit_and(flags, resizable) != 0
+  let y = Wayland(hidden=d.stays_hidden, asks=bytes(4096), heard=bytes(65536))
+  if y.hidden
+    # No desktop is needed for a window that nobody sees. The number has to be one that no other window has.
+    y.socket = c_new_signal(0, 524288)
+  else
+    y.socket = connected(desktop_socket())
+  if y.socket < 0
+    return none
+  d.number = y.socket
+  let window = Window(handle=y.socket, w=w, h=h, event=bytes(128))
+  if not y.hidden and not is_surface_made(window, d, y, title)
+    c_close(y.socket)
+    return none
+  let size = 1
+  if flags != to_fit
+    size = 2
+    for screen in y.screens
+      if scaled_dots(y, w * 2) > screen.w or scaled_dots(y, h * 2) > screen.h
+        size = 1
+  d.dpi = y.scale * 96 // 120
+  y.asked_w = w * size
+  y.asked_h = h * size
+  if not y.hidden
+    if not d.resizes
+      hold_size(y, y.asked_w, y.asked_h)
+      hold_most(y, y.asked_w, y.asked_h)
+    # The desktop answers with a size of its own, or leaves it to the program.
+    say(y, y.surface, 6, [])
+    let until = clock() + 5000000
+    while not y.ready and not y.gone and clock() < until
+      hear_desktop(window, d, y)
+      if not y.ready
+        is_ready(y.socket, 1, 100)
+  if y.w == 0
+    resize_wayland(d, y, y.asked_w, y.asked_h)
+  note(d, 518)
+  d.wayland = y
+  window.direct = d
+  return window
+
+fn is_surface_made(window: Window, d: Direct, y: Wayland, title: text) -> bool
+  y.registry = new_thing(y, Thing.registry)
+  say(y, 1, 1, [y.registry])
+  # The parts come first, and then what each of them says.
+  if not wait_for_desktop(window, d, y) or not wait_for_desktop(window, d, y)
+    return false
+  if y.compositor == 0 or y.shared == 0 or y.base == 0
+    return false
+  if y.compositor_version < 4
+    # shortcut: desktops from before 2016 can't be told which dots changed.
+    return false
+  y.surface = new_thing(y, Thing.surface)
+  say(y, y.compositor, 0, [y.surface])
+  if y.viewporter == 0
+    y.fractions = 0
+  if y.viewporter != 0
+    y.viewport = new_thing(y, Thing.other)
+    say(y, y.viewporter, 1, [y.viewport, y.surface])
+  if y.fractions != 0
+    say(y, y.fractions, 1, [new_thing(y, Thing.fraction), y.surface])
+  for screen in y.screens
+    y.scale = max(y.scale, screen.scale * 120)
+  y.role = new_thing(y, Thing.role)
+  say(y, y.base, 2, [y.role, y.surface])
+  y.toplevel = new_thing(y, Thing.toplevel)
+  say(y, y.role, 1, [y.toplevel])
+  title_wayland(y, title)
+  say_with(y, y.toplevel, 3, [], name_of_program(), [])
+  if y.decorations != 0
+    let edges = new_thing(y, Thing.edges)
+    say(y, y.decorations, 1, [edges, y.toplevel])
+    # 2 asks the desktop for the title and the edges.
+    say(y, edges, 1, [2])
+  return true
+
+# The desktop finds the icon and the settings of a program by this name.
+fn name_of_program() -> text
+  let parts = split(own_path(), "/")
+  return parts[length(parts) - 1]
+
+fn title_wayland(y: Wayland, title: text)
+  if y.toplevel != 0
+    say_with(y, y.toplevel, 2, [], replace(title, from_bytes([0]), ""), [])
+
+# The size.
+
+# From what the desktop counts in to dots of the screen, and rounded as it does that too.
+fn scaled_dots(y: Wayland, n: int) -> int
+  return (n * y.scale + 60) // 120
+
+fn resize_wayland(d: Direct, y: Wayland, w: int, h: int)
+  y.w = max(w, 1)
+  y.h = max(h, 1)
+  let wide = scaled_dots(y, y.w)
+  let high = scaled_dots(y, y.h)
+  if wide != d.w or high != d.h
+    d.w = wide
+    d.h = high
+    d.skipped = true
+    if d.vulkan
+      d.vulkan.stale = true
+    note(d, 518)
+
+# As `resize_client`, in dots of the screen.
+fn size_wayland(window: Window, w: int, h: int)
+  let y = wayland_of(window)
+  if y.fixed or not window.direct
+    return
+  y.asked_w = max((w * 120 + y.scale // 2) // y.scale, 1)
+  y.asked_h = max((h * 120 + y.scale // 2) // y.scale, 1)
+  if window.direct
+    resize_wayland(window.direct, y, y.asked_w, y.asked_h)
+
+fn take_scale(d: Direct, y: Wayland, scale: int)
+  if scale < 30 or scale == y.scale
+    return
+  y.scale = scale
+  d.dpi = scale * 96 // 120
+  if y.w > 0
+    resize_wayland(d, y, y.w, y.h)
+
+fn take_size(d: Direct, y: Wayland, serial: int)
+  say(y, y.role, 4, [serial])
+  y.ready = true
+  let was = [d.w, d.h]
+  let w = y.next_w
+  let h = y.next_h
+  if w <= 0
+    w = pick_int(y.asked_w > 0, y.asked_w, y.w)
+  if h <= 0
+    h = pick_int(y.asked_h > 0, y.asked_h, y.h)
+  if not y.fixed
+    # Where the window goes back to.
+    y.asked_w = w
+    y.asked_h = h
+  resize_wayland(d, y, w, h)
+  if y.shown and d.w == was[0] and d.h == was[1]
+    # Nothing new has to be drawn, and the desktop still waits for a word.
+    say(y, y.surface, 6, [])
+
+fn hold_size(y: Wayland, w: int, h: int)
+  if y.toplevel != 0
+    say(y, y.toplevel, 8, [w, h])
+
+fn hold_most(y: Wayland, w: int, h: int)
+  if y.toplevel != 0
+    say(y, y.toplevel, 7, [w, h])
+
+# As `fit_direct`: how many dots a point of the program gets, and how many points there are.
+fn fit_wayland(window: Window, d: Direct, w: int, h: int)
+  let y = wayland_of(window)
+  let scale = number(y.scale) / 120.0
+  if window.scale == 0.0
+    let place = kept_place(window)
+    let wide = w
+    let high = h
+    if length(place) == 5
+      wide = max(place[2], window.least_w)
+      high = max(place[3], window.least_h)
+      if place[4] == 1 and y.toplevel != 0
+        say(y, y.toplevel, 9, [])
+    hold_size(y, window.least_w, window.least_h)
+    if y.hidden or not y.fixed and y.next_w <= 0
+      y.asked_w = wide
+      y.asked_h = high
+      resize_wayland(d, y, wide, high)
+  window.scale = scale
+  window.w = int(number(d.w) / scale + 0.999)
+  window.h = int(number(d.h) / scale + 0.999)
+
+# As `direct_window_place`. The desktop doesn't say where the window is, so only the size counts.
+fn place_wayland(window: Window) -> [int]
+  let y = wayland_of(window)
+  if window.scale <= 0.0 or y.fixed or y.full
+    return []
+  return [0, 0, window.w, window.h]
+
+fn full_wayland(y: Wayland, full: bool) -> bool
+  if y.toplevel != 0
+    if full
+      say(y, y.toplevel, 11, [0])
+    else
+      say(y, y.toplevel, 12, [])
+    send_said(y, -1)
+  return true
+
+# The picture.
+
+# Brings what changed onto the screen.
+fn show_wayland(window: Window, d: Direct, glass: Glass)
+  let y = wayland_of(window)
+  if y.hidden or y.gone or not y.ready or length(d.parts) == 0
+    d.parts = []
+    return
+  if glass.w != d.w or glass.h != d.h
+    # The desktop chose another size meanwhile, and the next frame has it.
+    d.skipped = true
+    window.soon = 1
+    return
+  for image in y.sheets
+    # The places in `d.parts` mean nothing for a picture with another size, and the window can have that size again.
+    if image.w != glass.w or image.h != glass.h or length(image.stale) + length(d.parts) > 256
+      image.stale = [0, 0, image.w, image.h]
+    else
+      push_all(image.stale, d.parts)
+  let at = free_sheet(window, d, y, glass.w, glass.h)
+  if at < 0
+    d.skipped = true
+    window.soon = 2
+    return
+  let image = y.sheets[at]
+  for k in 0..length(image.stale) // 4
+    let x = image.stale[k * 4]
+    let top = image.stale[k * 4 + 1]
+    let w = image.stale[k * 4 + 2]
+    let h = image.stale[k * 4 + 3]
+    if w == glass.w
+      vk_copy(image.place + top * w * 4, glass.address + top * w * 4, w * h * 4)
+    else
+      for row in top..top + h
+        let from = (row * glass.w + x) * 4
+        vk_copy(image.place + from, glass.address + from, w * 4)
+  image.stale = []
+  image.free = false
+  say(y, y.surface, 1, [image.id, 0, 0])
+  for k in 0..length(d.parts) // 4
+    say(y, y.surface, 9, slice(d.parts, k * 4, k * 4 + 4))
+  if y.viewport != 0
+    say(y, y.viewport, 2, [y.w, y.h])
+  else if y.scale % 120 == 0
+    say(y, y.surface, 8, [y.scale // 120])
+  say(y, y.surface, 6, [])
+  send_said(y, -1)
+  y.shown = true
+  d.parts = []
+
+# A picture that the desktop doesn't read now, or -1.
+fn free_sheet(window: Window, d: Direct, y: Wayland, w: int, h: int) -> int
+  # Those with another size go as soon as the desktop is done with them.
+  let i = 0
+  while i < length(y.sheets)
+    let image = y.sheets[i]
+    if image.free and (image.w != w or image.h != h)
+      drop_sheet(y, i)
+    else
+      i += 1
+  let count = 0
+  for k, image in y.sheets
+    if image.w == w and image.h == h
+      count += 1
+      if image.free
+        return k
+  if count >= 3
+    hear_desktop(window, d, y)
+    for k, image in y.sheets
+      if image.free and image.w == w and image.h == h
+        return k
+    return -1
+  let size = w * h * 4
+  let file = c_new_file("noice", 1)
+  if file < 0
+    return -1
+  let place = -1
+  if c_set_size(file, size) == 0
+    # 3 is to read and write, and 1 to share it.
+    place = c_map(0, size, 3, 1, file, 0)
+  if place == -1
+    c_close(file)
+    return -1
+  let pool = new_thing(y, Thing.other)
+  say(y, y.shared, 0, [pool, size])
+  send_said(y, file)
+  c_close(file)
+  let id = new_thing(y, Thing.picture)
+  # 1 is blue, green, red and a byte that means nothing.
+  say(y, pool, 0, [id, 0, w, h, w * 4, 1])
+  say(y, pool, 1, [])
+  push(y.sheets, Surface(id=id, w=w, h=h, place=place, size=size, stale=[0, 0, w, h]))
+  return length(y.sheets) - 1
+
+fn drop_sheet(y: Wayland, i: int)
+  let image = remove(y.sheets, i)
+  say(y, image.id, 0, [])
+  y.things[image.id] = Thing.nothing
+  c_unmap(image.place, image.size)
+
+# How many pictures the screen shows in a second. With several screens, it is the fastest one.
+fn rate_wayland(window: Window) -> int
+  let out = 0
+  for screen in wayland_of(window).screens
+    out = max(out, (screen.rate + 500) // 1000)
+  return out
+
+fn close_wayland(y: Wayland)
+  if y.socket < 0
+    return
+  while length(y.sheets) > 0
+    drop_sheet(y, 0)
+  # The desktop takes the window away when the connection ends.
+  if not y.hidden
+    send_said(y, -1)
+  for file in y.files
+    c_close(file)
+  c_close(y.socket)
+  y.socket = -1
+  y.gone = true
+
+# Waiting.
+
+# Puts what happened into `d.waiting`.
+fn look_at_wayland(window: Window, d: Direct)
+  let y = wayland_of(window)
+  hear_desktop(window, d, y)
+  if y.again_key != 0 and clock() >= y.again_at and length(d.waiting) == 0
+    # Only one at a time, so that a slow program doesn't get many at once.
+    y.again_at = clock() + y.again_next
+    press_key(d, y, y.again_key, true)
+
+# Waits for so many milliseconds at most, or without an end below 0. A window beside this one ends it too.
+fn wait_wayland(window: Window, d: Direct, longest: int) -> bool
+  let y = wayland_of(window)
+  send_said(y, -1)
+  let time = longest
+  if y.again_key != 0
+    let left = max((y.again_at - clock() + 999) // 1000, 0)
+    if time < 0 or left < time
+      time = left
+  let count = 1 + length(y.others)
+  let which = bytes(count * 8)
+  put_int32(which, 0, y.socket)
+  put_byte(which, 4, 1)
+  for i, other in y.others
+    put_int32(which, 8 + i * 8, other)
+    put_byte(which, 12 + i * 8, 1)
+  if c_poll(which, count, time) <= 0
+    return false
+  let out = false
+  for i in 0..length(y.others)
+    let k = length(y.others) - 1 - i
+    let how = get_byte(which, 14 + k * 8)
+    out = out or how != 0
+    if bit_and(how, 32) != 0
+      # It is closed.
+      remove(y.others, k)
+  return out
+
+# For the first window, which waits for all of them. What happens in this one goes to where the first one keeps it.
+fn tell_wayland(first: Window, window: Window)
+  let y = wayland_of(first)
+  if not wayland_of(window).hidden and not contains(y.others, window.handle)
+    push(y.others, window.handle)
+  let d = window.direct
+  if d
+    look_at_wayland(window, d)
+    while length(d.waiting) > 0
+      push(first.later, remove(d.waiting, 0))
+      push(first.later_said, remove(d.waiting_said, 0))
+
+# No window knows the record of another, so the variables of the program keep how soon the first one should draw again.
+fn wish_wayland(first: int, soon: int)
+  let name = f"NOICE_SOON_{first}"
+  let known = int(c_variable(name)) else 0
+  if known == 0 or soon < known
+    set_variable(name, text(soon))
+
+fn take_wayland_wish(window: Window) -> int
+  if length(wayland_of(window).others) == 0
+    return 0
+  let name = f"NOICE_SOON_{window.handle}"
+  let out = int(c_variable(name)) else 0
+  if out != 0
+    set_variable(name, "0")
+  return out
+
+# The mouse.
+
+fn take_devices(y: Wayland, has: int)
+  if bit_and(has, 1) != 0 and y.pointer == 0
+    y.pointer = new_thing(y, Thing.pointer)
+    say(y, y.seat, 0, [y.pointer])
+    if y.shapes != 0
+      y.shape = new_thing(y, Thing.other)
+      say(y, y.shapes, 1, [y.shape, y.pointer])
+  else if bit_and(has, 1) == 0
+    y.pointer = 0
+    y.shape = 0
+  if bit_and(has, 2) != 0 and y.keyboard == 0
+    y.keyboard = new_thing(y, Thing.keyboard)
+    say(y, y.seat, 1, [y.keyboard])
+  else if bit_and(has, 2) == 0
+    y.keyboard = 0
+    y.again_key = 0
+
+fn put_mouse(window: Window, d: Direct, y: Wayland, e: bytes, at: int)
+  let place = direct_place(window, d)
+  let scale = number(y.scale) / 120.0
+  put_number(e, at, (y.x * scale - place[0]) / place[2])
+  put_number(e, at + 4, (y.y * scale - place[1]) / place[2])
+
+fn hear_mouse(window: Window, d: Direct, y: Wayland, what: int, at: int)
+  if what == 0 or what == 2
+    let from = pick_int(what == 0, 8, 4)
+    y.x = heard_place(y, at + from)
+    y.y = heard_place(y, at + from + 4)
+    if what == 0
+      y.pointer_serial = half_at(y.heard, at)
+      d.inside = true
+      point_wayland(y, d.pointer)
+    let e = add_event(d, mouse_moved)
+    put_int32(e, 24, d.buttons)
+    put_mouse(window, d, y, e, 28)
+    later(d, e, "")
+  else if what == 1
+    d.inside = false
+    d.buttons = 0
+    note(d, mouse_left)
+  else if what == 3
+    # 272 is the left button, and then come the right one, the middle and the two at the side.
+    let button = get_int32(y.heard, at + 8) - 272
+    if button < 0 or button > 4
+      return
+    click_wayland(window, d, y, [1, 3, 2, 4, 5][button], get_int32(y.heard, at + 12) == 1)
+  else if what == 4
+    let far = heard_place(y, at + 8) / 15.0
+    if not y.steps
+      turn_wheel(y, get_int32(y.heard, at + 4), far)
+  else if what == 8 or what == 9
+    let far = number(get_int32(y.heard, at + 4))
+    if what == 9
+      far /= 120.0
+    if not y.steps
+      # The same way comes in smaller steps too, which don't count then.
+      y.steps = true
+      y.wheel = 0.0
+      y.wheel_x = 0.0
+    turn_wheel(y, get_int32(y.heard, at), far)
+  if what == 5 or what == 4 and y.seat_version < 5
+    if y.wheel != 0.0 or y.wheel_x != 0.0
+      let e = add_event(d, wheel_turned)
+      put_number(e, 24, y.wheel_x)
+      put_number(e, 28, y.wheel)
+      later(d, e, "")
+    y.wheel = 0.0
+    y.wheel_x = 0.0
+    y.steps = false
+
+fn turn_wheel(y: Wayland, way: int, far: number)
+  if way == 0
+    y.wheel -= far
+  else
+    y.wheel_x += far
+
+fn click_wayland(window: Window, d: Direct, y: Wayland, button: int, down: bool)
+  let bit = shift_left(1, button - 1)
+  if down
+    let now = clock()
+    let x = int(y.x)
+    let top = int(y.y)
+    # shortcut: Wayland has no setting for how quick a double click is, so it is the usual half of a second or a little less.
+    if button == d.click_button and now - d.click_time < 400000 and abs(x - d.click_x) <= 4 and abs(top - d.click_y) <= 4
+      d.clicks += 1
+    else
+      d.clicks = 1
+    d.click_time = now
+    d.click_x = x
+    d.click_y = top
+    d.click_button = button
+    d.buttons = bit_or(d.buttons, bit)
+  else
+    d.buttons = bit_and(d.buttons, 31 - bit)
+  let e = add_event(d, pick_int(down, mouse_down, mouse_up))
+  put_byte(e, 24, button)
+  put_byte(e, 25, pick_int(down, 1, 0))
+  put_byte(e, 26, min(d.clicks, 255))
+  put_mouse(window, d, y, e, 28)
+  later(d, e, "")
+
+# `pointer` has the numbers of Windows, from `set_direct_pointer`.
+fn point_wayland(y: Wayland, pointer: int)
+  if y.shape == 0 or y.pointer_serial == 0
+    return
+  let which = 1
+  for i, each in [32513, 32514, 32515, 32644, 32645, 32646, 32648, 32649]
+    if each == pointer
+      which = [9, 6, 8, 26, 27, 13, 15, 4][i]
+  say(y, y.shape, 1, [y.pointer_serial, which])
+
+# The keyboard.
+
+fn hear_keyboard(window: Window, d: Direct, y: Wayland, what: int, at: int)
+  if what == 0
+    let size = half_at(y.heard, at + 4)
+    if length(y.files) == 0
+      return
+    let file = remove(y.files, 0)
+    # 1 is a layout as text. It is only read when somebody types.
+    if get_int32(y.heard, at) == 1 and size > 0
+      let place = c_map(0, size, 1, 2, file, 0)
+      if place != -1
+        let all = bytes(size)
+        vk_copy_out(all, place, size)
+        c_unmap(place, size)
+        y.keymap = Keymap(source=all)
+    c_close(file)
+  else if what == 1
+    if not d.focused
+      d.focused = true
+      note(d, keys_came)
+  else if what == 2
+    y.again_key = 0
+    y.held = 0
+    if d.focused
+      d.focused = false
+      note(d, keys_left)
+  else if what == 3
+    let key = get_int32(y.heard, at + 8)
+    if get_int32(y.heard, at + 12) == 1
+      press_key(d, y, key, false)
+      if y.again_first > 0 and does_repeat(place_of_key(key))
+        y.again_key = key
+        y.again_at = clock() + y.again_first
+    else
+      if y.again_key == key
+        y.again_key = 0
+      let e = key_event(d, y, key_up, place_of_key(key))
+      later(d, e, "")
+  else if what == 4
+    # What is held now, what counts for the next key, what stays on, and which of several layouts.
+    y.held = bit_or(bit_or(half_at(y.heard, at + 4), half_at(y.heard, at + 8)), half_at(y.heard, at + 12))
+    y.group = half_at(y.heard, at + 16)
+    # It comes after the key itself, so an event without a key brings it.
+    later(d, key_event(d, y, key_up, 0), "")
+  else if what == 5
+    let rate = get_int32(y.heard, at)
+    y.again_first = pick_int(rate > 0, get_int32(y.heard, at + 4) * 1000, 0)
+    y.again_next = 1000000 // max(rate, 1)
+
+fn does_repeat(place: int) -> bool
+  return place != 0 and place < 224 and place != 57 and place != 83 and place != 71
+
+# From the numbers of Linux. The first 88 are those that keyboards send to Windows.
+fn place_of_key(key: int) -> int
+  if key > 0 and key < 89 and key != 84
+    return usual_places()[key]
+  let keys = [96, 97, 98, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 117, 119, 125, 126, 127]
+  let places = [88, 228, 84, 70, 230, 74, 82, 75, 80, 79, 77, 81, 78, 73, 76, 103, 72, 227, 231, 101]
+  let at = find(keys, key)
+  if at < 0
+    return 0
+  return places[at]
+
+fn key_event(d: Direct, y: Wayland, kind: int, place: int) -> bytes
+  let e = add_event(d, kind)
+  let held = 0
+  # Shift, Ctrl, Alt, Num Lock, the Windows key, and the right Alt key where it types letters.
+  for i, bit in [1, 4, 8, 16, 64, 128]
+    if bit_and(y.held, bit) != 0
+      held += [1, 64, 256, num_lock, 1024, right_alt][i]
+  put_int32(e, 24, place)
+  put_byte(e, 32, held % 256)
+  put_byte(e, 33, held // 256)
+  put_byte(e, 36, pick_int(kind == key_down, 1, 0))
+  return e
+
+fn press_key(d: Direct, y: Wayland, key: int, again: bool)
+  let place = place_of_key(key)
+  if place != 0
+    let e = key_event(d, y, key_down, place)
+    put_byte(e, 37, pick_int(again, 1, 0))
+    later(d, e, "")
+  # With Ctrl, Alt or the Windows key, it is a shortcut and no letter.
+  let map = y.keymap
+  if map and bit_and(y.held, 76) == 0
+    let said = typed_by(map, key, y.held, y.group)
+    if said != ""
+      later(d, add_event(d, letters_typed), said)
+
+# What is on a key, for shortcuts and for `input.key`.
+fn name_wayland(y: Wayland, place: int) -> text
+  let out = place_name(place)
+  if out != ""
+    return out
+  let key = find(usual_places(), place)
+  let map = y.keymap
+  if map and key > 0
+    for group in [y.group, 0, 1, 2, 3]
+      let said = upper(letter_on(map, key, group))
+      # On a keyboard with other letters, such as a Greek one, shortcuts go by the Latin ones that it has too.
+      if length(said) == 1 or said != "" and group == y.group and not is_other_script(said)
+        return said
+  return name_of_place(place)
+
+fn is_other_script(said: text) -> bool
+  # Greek is the first one after the Latin letters.
+  return said[0] >= 205

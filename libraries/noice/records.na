@@ -24,8 +24,9 @@ const whole_picture = 1342177280
 record Stream dots:bytes
 
 # Some records in a row with the same picture.
-# `packed` says that they are in `ui.packed`.
-record Draw first=0 count=0 texture=0 how=0 packed=false corners=6
+# `packed` says that they are in `ui.packed`. Those can have `whole` too, for whole pictures between the letters of `texture`, and then
+# `how` is about that one.
+record Draw first=0 count=0 texture=0 whole=0 how=0 packed=false corners=6
 
 # How it is read: its colors have their alpha in them, it has no alpha, or its dots are mixed with those beside them.
 const multiplied = 1
@@ -103,9 +104,19 @@ fn fill_stream(window: Window, ui: Ui, stream: Stream, batch: Batch, white: int)
         texture = letters_on_card(window, ui, batch, i)
         if texture == 0
           continue
-      end_draw(batch)
       let first = ui.pack_starts[int(ui.boxes[i * 4])]
-      push(batch.draws, Draw(first=first, count=end_of_records(ui, i) - first, texture=texture, packed=true, corners=6 + int(ui.boxes[i * 4 + 1]) * 18))
+      let corners = 6 + int(ui.boxes[i * 4 + 1]) * 18
+      let last = length(batch.draws) - 1
+      if last >= 0
+        let draw = batch.draws[last]
+        if draw.packed and draw.first + draw.count == first and (texture == 0 or draw.texture == 0 or texture == draw.texture)
+          draw.count = end_of_records(ui, i) - draw.first
+          draw.corners = max(draw.corners, corners)
+          if texture != 0
+            draw.texture = texture
+          continue
+      end_draw(batch)
+      push(batch.draws, Draw(first=first, count=end_of_records(ui, i) - first, texture=texture, packed=true, corners=corners))
     else if color == drawn
       let kind = plain_triangle
       if ui.boxes[i * 4 + 2] >= 0.0
@@ -118,7 +129,7 @@ fn fill_stream(window: Window, ui: Ui, stream: Stream, batch: Batch, white: int)
         put_int32(to, batch.at, kind + corners_at + (first + n * 3) * 2)
         batch.at += 16
         batch.count += 1
-    else
+    else if ui.packed_end == 0 or not is_whole_packed(window, ui, batch, i)
       whole_on_card(window, ui, batch, i)
       put_int32(to, batch.at, whole_picture + i)
       put_int32(to, batch.at + 4, 16777215)
@@ -135,15 +146,37 @@ fn fill_stream(window: Window, ui: Ui, stream: Stream, batch: Batch, white: int)
       draw.texture = white
   return start
 
+# Whether entry `i`, a whole picture, goes on with the records of the draw before it.
+fn is_whole_packed(window: Window, ui: Ui, batch: Batch, i: int) -> bool
+  let last = length(batch.draws) - 1
+  if last < 0
+    return false
+  let draw = batch.draws[last]
+  let next = draw.first + draw.count
+  if not draw.packed or not is_picture_next(ui, next, i)
+    return false
+  find_whole(window, ui, batch, i)
+  if draw.whole == 0
+    draw.whole = batch.last_texture
+    draw.how = batch.last_how
+  else if draw.whole != batch.last_texture or draw.how != batch.last_how
+    push(batch.draws, Draw(first=next, count=1, whole=batch.last_texture, how=batch.last_how, packed=true))
+    return true
+  draw.count += 1
+  return true
+
 # The whole picture that is entry `i`.
 fn whole_on_card(window: Window, ui: Ui, batch: Batch, i: int)
+  find_whole(window, ui, batch, i)
+  change_picture(batch, batch.last_texture, batch.last_how)
+
+fn find_whole(window: Window, ui: Ui, batch: Batch, i: int)
   let at = ui.colors[i] - pictured
   let there = picked(window, ui, at, ui.boxes[i * 4 + 2], ui.boxes[i * 4 + 3])
   if there != batch.last or batch.count == 0
     batch.last = there
     batch.last_texture = texture_in(window, there)
     batch.last_how = how_read(window, there)
-  change_picture(batch, batch.last_texture, batch.last_how)
 
 # The same for triangles.
 fn picture_by_corners(window: Window, ui: Ui, batch: Batch, i: int)

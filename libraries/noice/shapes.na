@@ -455,6 +455,7 @@ fn cut_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
 
 fn swap_top(ui: Ui)
   ui.packing = -1
+  ui.after_picture = -1
   let boxes = take ui.boxes
   ui.boxes = take ui.top_boxes
   ui.top_boxes = boxes

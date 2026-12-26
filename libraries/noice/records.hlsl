@@ -14,13 +14,16 @@ ByteAddressBuffer lists : register(t0, space0);
 
 Texture2D picture0 : register(t0, space2);
 SamplerState smooth : register(s0, space2);
+// The one that records of whole pictures show, between letters from the first one.
+Texture2D whole0 : register(t0, space3);
+SamplerState whole_smooth : register(s0, space3);
 
 struct Dot
 {
   float4 position : SV_Position;
   float2 at : TEXCOORD0;
   float4 color : TEXCOORD1;
-  // 1 for what has no picture, 2 for a round box, and the second one is `from.z`.
+  // 1 for what has no picture, 2 for a round box, 3 for all of `whole0`, and the second one is how the picture is read.
   nointerpolation float2 how : TEXCOORD2;
   // Of a round box: its size, that of a corner, and how far a corner reaches on the picture. Then where the corner begins there.
   nointerpolation float4 round : TEXCOORD3;
@@ -61,7 +64,7 @@ Dot ready(uint i, uint n)
     Dot t = (Dot)0;
     t.position = float4(at * area.xy + area.zw, 0, 1);
     t.color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, much / 4095.0);
-    t.how = float2(1, from.z);
+    t.how = float2(1, 0);
     return t;
   }
   if (kind >= 8)
@@ -73,6 +76,7 @@ Dot ready(uint i, uint n)
     what.zw = asuint(start);
     rest.xy = asuint(start + (which ? asfloat(lists.Load2(letter + 12)) : 0));
     rest.zw = lists.Load2(letter + 20);
+    what.x = 0;
     kind = 1;
   }
   else if (i >= 6)
@@ -85,13 +89,15 @@ Dot ready(uint i, uint n)
   float2 b = asfloat(rest.xy);
   float2 spot = float2(corner & 1 ? b.x : a.x, corner >> 1 ? b.y : a.y);
   Dot d;
-  d.how = float2(kind == 0, from.z);
+  d.how = float2(kind == 0, 0);
   d.round = 0;
   d.edge = 0;
   d.color = float4((what.y >> uint3(16, 8, 0) & 255) / 255.0, 1 - (what.y >> 24) / 255.0);
   d.at = way;
   if (kind == 0)
     spot = float2(corner & 1 ? a.x + b.x : a.x, corner >> 1 ? a.y + b.y : a.y);
+  else if (kind == 1 && what.x & 1)
+    d.how = float2(3, from.z);
   else if (kind == 1)
   {
     float2 first = place_on(rest.z);
@@ -196,10 +202,14 @@ Dot vs(uint i : SV_VertexID, uint n : SV_InstanceID)
 float4 ps(Dot d) : SV_Target
 {
   float2 at = d.at;
-  if (d.how.x > 1.5)
+  if (d.how.x == 2)
     // The four corners are the same, and between them it stays as at their end.
     at = d.edge + min(min(at, d.round.xy - at) / d.round.z, 1) * d.round.w;
-  float4 color = picture0.SampleLevel(smooth, at, 0);
+  float4 color;
+  if (d.how.x == 3)
+    color = whole0.SampleLevel(whole_smooth, at, 0);
+  else
+    color = picture0.SampleLevel(smooth, at, 0);
   color.a = d.how.y > 1.5 ? 1 : color.a;
   color.rgb /= d.how.y == 1 ? max(color.a, 0.001) : 1;
   return d.how.x == 1 ? d.color : d.color * color;

@@ -28,6 +28,8 @@ const ready_records = 1099511627779
 const box_record = 0
 const letter_record = 268435456
 const round_record = 536870912
+# A letter that shows all of a picture, and not a part of the one with the letters.
+const picture_record = 268435457
 const line_record = 805306368
 # On top of `line_record`, when a line goes on at its start or its end. And what closes the gap between two lines.
 const meets_before = 268435456
@@ -49,13 +51,17 @@ const most_glyph_places = 64
 # From here on, a turn is a sharp one: the square of 0.34. Then the way out in `ways_out` is shorter than the root of 0.33.
 const sharp_turn = 0.1156
 
-# Makes room for `count` records with this picture, and gives back where they begin. `ui.packed_end` says how many came.
-fn room_for_records(ui: Ui, count: int, picture: int) -> int
+fn grow_records(ui: Ui, count: int)
   let at = ui.packed_end
   if at + count * 32 > length(ui.packed)
     let more = bytes(max(length(ui.packed) * 2, at + count * 32 + 32768))
     copy_over(more, ui.packed, at)
     ui.packed = more
+
+# Makes room for `count` records with this picture, and gives back where they begin. `ui.packed_end` says how many came.
+fn room_for_records(ui: Ui, count: int, picture: int) -> int
+  let at = ui.packed_end
+  grow_records(ui, count)
   if ui.packing != length(ui.colors) or picture != ui.packed_picture and picture != 0
     note_picture(ui, picture, at)
   return at
@@ -129,6 +135,39 @@ fn pack_box(ui: Ui, left: number, top: number, w: number, h: number, color: int)
   put_number(to, at + 16, w)
   put_number(to, at + 20, h)
   ui.packed_end = at + 32
+
+# A whole picture is an entry of its own in the lists. Right after other records it gets one here too, which only the card reads. So text,
+# boxes and pictures in turn are one draw, and not one each. `at` is its place in `ui.pictures`. `is_picture_next` finds it again.
+# `do_picture` asks whether it comes right after other records, because it draws thousands of pictures without any.
+fn pack_picture(ui: Ui, at: int, left: number, top: number, w: number, h: number)
+  grow_records(ui, 1)
+  let from = ui.packed_end
+  let to = ui.packed
+  put_int32(to, from, picture_record)
+  put_int32(to, from + 4, 16777215)
+  put_number(to, from + 8, left)
+  put_number(to, from + 12, top)
+  put_number(to, from + 16, left + w)
+  put_number(to, from + 20, top + h)
+  put_int32(to, from + 24, at)
+  put_int32(to, from + 28, 0)
+  # The records before it end here.
+  push(ui.pack_starts, from // 32)
+  ui.packed_end = from + 32
+  ui.after_picture = length(ui.colors) + 1
+
+# Whether record `n` is the picture of entry `i`.
+fn is_picture_next(ui: Ui, n: int, i: int) -> bool
+  let at = n * 32
+  if at >= ui.packed_end
+    return false
+  let from = ui.packed
+  if get_int32(from, at) != picture_record or get_int32(from, at + 24) != ui.colors[i] - pictured
+    return false
+  let left = ui.boxes[i * 4]
+  let top = ui.boxes[i * 4 + 1]
+  # The records have fewer digits.
+  return abs(get_number(from, at + 8) - left) + abs(get_number(from, at + 12) - top) + abs(get_number(from, at + 16) - left - ui.boxes[i * 4 + 2]) + abs(get_number(from, at + 20) - top - ui.boxes[i * 4 + 3]) < 0.01
 
 fn pack_round(ui: Ui, picture: int, left: number, top: number, right: number, bottom: number, u: number, v: number, deep: number, corner: number, color: int)
   let at = room_for_records(ui, 1, picture)
@@ -290,6 +329,7 @@ fn unpack_records(ui: Ui)
   ui.pack_starts = []
   ui.packed_end = 0
   ui.packing = -1
+  ui.after_picture = -1
 
 # Triangles without a picture, from `ui.corners`, when each of them has only one color. Cut lines would be a draw of their own each
 # otherwise, and more than about 14,000 in one frame come out wrong with some drivers.

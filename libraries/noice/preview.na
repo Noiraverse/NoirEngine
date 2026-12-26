@@ -99,8 +99,10 @@ fn wish_picture(ui: Ui, file: text, left: number, top: number, w: number, h: num
 # Right before drawing: puts the pictures in their places, as far as they are loaded.
 fn grant_wishes(window: Window, ui: Ui)
   tell_fingers(window, ui)
-  if length(ui.wished) == 0
-    return
+  if uses(wish_picture) and length(ui.wished) > 0
+    grant_pictures(window, ui)
+
+fn grant_pictures(window: Window, ui: Ui)
   let late: {int: bool} = {}
   let scale = 1.0
   if not window.lost and window.handle != 0

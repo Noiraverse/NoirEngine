@@ -1015,7 +1015,7 @@ fn do_save_pdf(window: Window, paper: Paper, file: text) or mistake
       thing = add_paper_file(window, book, paper.files[wished_from - which], needed)
     else if which < 0
       if paper.marks
-        let emoji = image_in(paper.marks.emoji[-1 - which], 16777216, 0, 0) else Image()
+        let emoji = read_png(paper.marks.emoji[-1 - which], 16777216) else Image()
         thing = add_image(book, emoji, 0)
     else
       thing = add_paper_picture(window, book, which, needed)

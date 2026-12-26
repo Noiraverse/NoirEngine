@@ -134,9 +134,13 @@ const left_click = 514
 const right_click = 517
 
 fn is_tray_clicked(box: int) -> bool
+  if platform() != "windows"
+    return false
   return w_say(box, box_marked, left_click, 0) > 0 or w_say(box, box_marked, right_click, 0) > 0
 
 fn update_own_tray(window: Window, d: Direct, tray: Tray, file: text, tip: text, items: [text])
+  if platform() != "windows"
+    return
   if tray.failed
     return
   if tray.handle == 0
@@ -196,6 +200,8 @@ fn about_tray(tray: Tray) -> bytes
   return out
 
 fn look_at_own_tray(tray: Tray) -> bool
+  if platform() != "windows"
+    return false
   if tray.handle == 0
     return false
   if is_tray_clicked(tray.handle)
@@ -230,6 +236,8 @@ fn choose_in_own_tray(tray: Tray)
     tray.picked = chosen - 1
 
 fn end_own_tray(d: Direct, tray: Tray)
+  if platform() != "windows"
+    return
   if tray.handle == 0
     return
   tell_shell(2, about_tray(tray))

@@ -421,6 +421,8 @@ fn put_values_in(often: Often, values: [int])
     put_address(often.all, 168 + i * 24, value)
 
 fn call_again(v: Vulkan, often: Often)
+  if platform() != "windows"
+    return
   vk_call(0, v.functions[often.which], 4, 20, often.count, often.base, often.base + 32, v.result)
 
 fn draw_calls(v: Vulkan, commands: int, calls: [Call])
@@ -521,7 +523,7 @@ fn draw_calls(v: Vulkan, commands: int, calls: [Call])
 fn many_pipeline(v: Vulkan, pipeline: int) -> int
   if not contains(v.recipes, pipeline)
     return -1
-  if v.recipes[pipeline].many == 0
+  if uses(scene_pipeline) and v.recipes[pipeline].many == 0
     v.recipes[pipeline].many = made_many(v, pipeline)
   return v.recipes[pipeline].many
 

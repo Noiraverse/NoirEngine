@@ -7,6 +7,7 @@ use gpu
 use reset
 use fingers
 use tools
+use wayland
 use who
 
 # The kinds of events. From `first_of_windows` to `key_down`, they are about the window itself.
@@ -271,6 +272,8 @@ fn take(window: Window, input: Input, kind: int, said: text) -> bool
 
 fn key_name(window: Window, which: int, held: int) -> text
   if window.direct
+    if platform() != "windows"
+      return name_wayland(wayland_of(window), which)
     return direct_key_name(which)
   return ""
 

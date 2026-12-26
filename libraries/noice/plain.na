@@ -11,6 +11,7 @@ use shrink
 use tiles
 use tools
 use vulkan
+use wayland
 use window
 use windows
 
@@ -292,7 +293,9 @@ fn show_plain(window: Window, d: Direct)
     # Nothing was drawn since `clear`.
     draw_own(window, Ui())
   let glass = glass_of(window)
-  if length(d.parts) > 0 and not d.small
+  if platform() != "windows"
+    show_wayland(window, d, glass)
+  else if length(d.parts) > 0 and not d.small
     let paper = w_paper(window.handle)
     if paper != 0
       let about = bytes(40)
@@ -318,6 +321,8 @@ fn show_plain(window: Window, d: Direct)
 
 # How many times in a second the screen shows a new picture.
 fn screen_rate(window: Window) -> int
+  if platform() != "windows"
+    return rate_wayland(window)
   let paper = w_paper(window.handle)
   let out = w_about_paper(paper, 116)
   w_end_paper(window.handle, paper)

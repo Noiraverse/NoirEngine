@@ -19,6 +19,7 @@ use rows
 use scenes
 use tools
 use vulkan
+use wayland
 use window
 use windows
 
@@ -229,6 +230,8 @@ record Direct
   hears_mouse=false
   # The last place that a mouse gave which only knows places, as over a remote connection.
   last_place:[int]
+  # The connection to the desktop on Linux.
+  wayland:Wayland
 
 # With two bytes for each letter, as Windows takes texts.
 fn wide(what: text) -> bytes
@@ -278,6 +281,8 @@ fn signed_half(n: int) -> int
 
 # Whether apps should be light, as the person chose in Windows.
 fn is_windows_light() -> bool
+  if platform() != "windows"
+    return true
   let value = bytes(4)
   let size = bytes(4)
   put_int32(size, 0, 4)
@@ -290,6 +295,15 @@ fn is_windows_light() -> bool
 # window with shaders, which scenes.na goes on with.
 fn open_direct(title: text, w: int, h: int, flags: int, plain: bool, scenes: bool) -> Window?
   let d = Direct(scenes=scenes, said=bytes(8), message=bytes(48), title=title, dots=Stream(), pads=Pads())
+  if platform() != "windows"
+    let made = open_wayland(title, w, h, flags, d)
+    if made
+      made.stays = true
+      made.by_processor = true
+      made.glass = Glass()
+      set_pace(made, true)
+      read_script(made)
+    return made
   let user = vk_load_library("user32.dll")
   let sharp = vk_function_in(user, "SetProcessDpiAwarenessContext")
   if sharp != 0
@@ -360,6 +374,9 @@ fn opened_direct(title: text, w: int, h: int, flags: int, plain: bool) -> Window
   return no_window()
 
 fn no_window() -> Window
+  if platform() != "windows"
+    stop("This program found no desktop with Wayland to open its window in.")
+    return Window()
   stop("Windows gave this program no window. " + trouble())
   return Window()
 
@@ -369,6 +386,8 @@ fn say_who(d: Direct, who: text)
 
 # Whether the window can draw with Vulkan from now on.
 fn start_card(d: Direct, handle: int) -> bool
+  if platform() != "windows"
+    return false
   let v = start_vulkan(w_program(0), handle, environment("NOICE_DIRECT_PROCESSOR") == "1", d.scenes)
   if not v.ready
     d.why = v.why
@@ -393,6 +412,8 @@ const long_frame = 3000
 # with a lot in it, so below `some_frame` nothing would be won.
 const some_frame = 700
 const busy_period = 250000
+# In the first second of a window it's shorter, so that a game is on the card before anybody plays. It still needs `first_frames` of onto.na.
+const first_period = 80000
 const very_long_frame = 12000
 
 fn note_work(window: Window, d: Direct)
@@ -408,18 +429,21 @@ fn note_work(window: Window, d: Direct)
     window.stays = true
     move_to_vulkan(window, d)
     return
-  if window.stays or spent < long_frame and not is_busy(d, spent, now)
+  if window.stays or spent < long_frame and not is_busy(window, d, spent, now)
     return
   if spent >= very_long_frame
     window.very_full = true
   note_full_frame(window, now)
 
 # Gives the pictures of the window to the card, each with the number that it has.
-fn is_busy(d: Direct, spent: int, now: int) -> bool
+fn is_busy(window: Window, d: Direct, spent: int, now: int) -> bool
   d.busy += spent
   let time = now - d.busy_since
-  if time >= busy_period
-    d.is_busy = time < busy_period * 4 and d.busy * 10 > time
+  let period = busy_period
+  if now - window.first_drawn < 1000000
+    period = first_period
+  if time >= period
+    d.is_busy = time < period * 4 and d.busy * 10 > time
     d.busy = 0
     d.busy_since = now
   return d.is_busy and spent >= some_frame
@@ -477,6 +501,8 @@ fn move_to_vulkan(window: Window, d: Direct)
 
 # Calls a function that older versions of Windows don't have.
 fn call_place(place: int, values: [int]) -> int
+  if platform() != "windows"
+    return 0
   let block = bytes(320)
   let base = vk_address(block, block, 0)
   for i, value in values
@@ -546,6 +572,8 @@ fn move_client(handle: int, x: int, y: int)
   w_move(handle, 0, x - inner[0] + outer[0], y - inner[1] + outer[1], 0, 0, 21)
 
 fn look_at_size(handle: int, d: Direct) -> bool
+  if platform() != "windows"
+    return false
   let size = client_size(handle)
   if size[0] == 0 or size[1] == 0 or w_is_small(handle) != 0
     let was = d.small
@@ -592,12 +620,15 @@ fn note(d: Direct, kind: int)
 
 # Puts the next event into `event`. False when nothing happened.
 fn direct_event(window: Window, d: Direct, event: bytes) -> bool
-  while length(d.waiting) == 0 and w_peek(d.message, 0, 0, 0, 1) != 0
-    hear_message(window, d)
-  if length(d.waiting) == 0
-    look_around(window, d)
-    look_at_pads(d)
-    look_at_others(d)
+  if platform() == "windows"
+    while length(d.waiting) == 0 and w_peek(d.message, 0, 0, 0, 1) != 0
+      hear_message(window, d)
+    if length(d.waiting) == 0
+      look_around(window, d)
+      look_at_pads(d)
+      look_at_others(d)
+  else if length(d.waiting) == 0
+    look_at_wayland(window, d)
   if length(d.waiting) == 0
     return false
   let next = remove(d.waiting, 0)
@@ -620,6 +651,15 @@ fn direct_event(window: Window, d: Direct, event: bytes) -> bool
 fn direct_wait(window: Window, d: Direct, event: bytes, longest: int) -> bool
   let until = clock() + longest * 1000
   while not direct_event(window, d, event)
+    if platform() != "windows"
+      let time = longest
+      if longest >= 0
+        time = (until - clock() + 999) // 1000
+        if time <= 0
+          return false
+      if wait_wayland(window, d, time)
+        return false
+      continue
     if d.tray != 0 and is_tray_clicked(d.tray)
       return false
     let left = -1
@@ -655,6 +695,8 @@ fn is_own_window(handle: int) -> bool
   return get_int32(whose, 0) == w_program_number()
 
 fn count_direct() -> int
+  if platform() != "windows"
+    return 1
   let kind = wide("Noice")
   let out = 0
   let at = w_next_window(0, 0, kind, 0)
@@ -730,6 +772,9 @@ fn look_at_others(d: Direct)
 
 # In each frame of a window beside the first one: what the first one has to know of it, and what it knows better.
 fn tell_other(first: Window, window: Window)
+  if platform() != "windows"
+    tell_wayland(first, window)
+    return
   let from = first.direct
   let own = window.direct
   if not from or not own
@@ -779,6 +824,10 @@ fn send_event(window: Window, e: bytes, said: text)
     let from = event_values(kind)
     put_int32(two, 0, get_int32(e, from))
     put_int32(two, 4, get_int32(e, from + 4))
+  if platform() != "windows"
+    if window.direct
+      later(window.direct, copy(e), said)
+    return
   let one = kind + bit_and(get_int32(e, 24), 4294967295) * 65536
   if get_int32(e, 20) == by_finger
     one += 281474976710656
@@ -1018,6 +1067,8 @@ fn key_moves(d: Direct, down: bool, key: int, where: int)
   later(d, e, "")
 
 fn direct_key_name(place: int) -> text
+  if platform() != "windows"
+    return ""
   let out = place_name(place)
   if out != ""
     return out
@@ -1129,11 +1180,15 @@ fn tell_direct_typing(window: Window, now: int)
   if now == window.typing
     return
   window.typing = now
+  if platform() != "windows"
+    return
   # 16 brings the usual one back.
   w_methods(window.handle, 0, pick_int(now == types_text, 16, 0))
 
 # Windows shows the word that isn't done itself, at this line.
 fn tell_direct_line(window: Window, d: Direct, ui: Ui)
+  if platform() != "windows"
+    return
   let method = w_method(window.handle)
   if method == 0
     return
@@ -1163,6 +1218,8 @@ fn direct_clipboard() -> text
   return replace(out, "\r\n", "\n")
 
 fn put_on_clipboard(what: text) -> bool
+  if platform() != "windows"
+    return false
   let all = wide(replace(replace(what, "\r\n", "\n"), "\n", "\r\n"))
   let room = w_room(2, length(all))
   if room == 0 or w_open_clipboard(0) == 0
@@ -1198,11 +1255,17 @@ fn set_direct_pointer(d: Direct, pointer: Pointer)
       which = 32649
   if d.pointer != which
     d.pointer = which
+    if platform() != "windows"
+      if d.wayland
+        point_wayland(d.wayland, which)
+      return
     if d.inside and length(d.held_from) == 0
       w_set_pointer(w_pointer(0, which))
 
 # Hides the mouse and keeps it in the middle of the window. Windows forgets that now and then, so it is said again for each frame.
 fn hold_direct_mouse(window: Window, d: Direct) -> bool
+  if platform() != "windows"
+    return false
   if w_front_now() != window.handle or w_is_small(window.handle) != 0
     free_direct_mouse(d)
     return false
@@ -1231,6 +1294,8 @@ fn hold_direct_mouse(window: Window, d: Direct) -> bool
   return true
 
 fn free_direct_mouse(d: Direct)
+  if platform() != "windows"
+    return
   if length(d.held_from) == 0
     return
   let back = take d.held_from
@@ -1269,6 +1334,8 @@ fn mouse_turns(d: Direct, which: int)
   later(d, e, "")
 
 fn show_direct_window(window: Window, shows: bool)
+  if platform() != "windows"
+    return
   if not shows
     w_show(window.handle, 0)
     return
@@ -1278,11 +1345,15 @@ fn show_direct_window(window: Window, shows: bool)
 
 # How wide and high Windows wants an icon.
 fn direct_icon_side(large: bool) -> int
+  if platform() != "windows"
+    return pick_int(large, 48, 16)
   return max(w_metric(pick_int(large, 11, 49)), 16)
 
 # `dots` are red, green, blue and alpha. Windows takes them as in an .ico file: blue first, from the bottom up, and then a mask of
 # one bit for each dot, which only counts without an alpha.
 fn made_icon(dots: bytes, side: int) -> int
+  if platform() != "windows"
+    return 0
   let mask = (side + 31) // 32 * 4 * side
   let out = bytes(40 + side * side * 4 + mask)
   put_int32(out, 0, 40)
@@ -1303,10 +1374,15 @@ fn is_direct_icon_set(window: Window, dots: bytes, side: int, large: bool) -> bo
   let d = window.direct
   if not d
     return false
+  if platform() != "windows"
+    # The desktop takes the icon of an installed program, by the name that `name_of_program` gives.
+    return true
   let icon = made_icon(dots, side)
   if icon == 0
     return false
   let which = pick_int(large, 1, 0)
+  if platform() != "windows"
+    return true
   w_say(window.handle, 128, which, icon)
   while length(d.icons) < 2
     push(d.icons, 0)
@@ -1317,10 +1393,15 @@ fn is_direct_icon_set(window: Window, dots: bytes, side: int, large: bool) -> bo
 
 fn set_direct_title(window: Window, d: Direct, title: text)
   d.title = title
+  if platform() != "windows"
+    title_wayland(wayland_of(window), title)
+    return
   w_title(window.handle, wide(title))
 
 # Without a title and edges, and as large as the screen, or back.
 fn set_direct_full(window: Window, d: Direct, full: bool) -> bool
+  if platform() != "windows"
+    return full_wayland(wayland_of(window), full)
   if full == (length(d.before_full) > 0)
     return true
   let shows = bit_and(w_style(window.handle, -16), 268435456)
@@ -1341,6 +1422,9 @@ fn set_direct_full(window: Window, d: Direct, full: bool) -> bool
   return true
 
 fn fit_direct(window: Window, d: Direct, w: int, h: int)
+  if platform() != "windows"
+    fit_wayland(window, d, w, h)
+    return
   d.dpi = dpi_of(window.handle, d.dpi_place)
   let scale = number(d.dpi) / 96.0
   if window.scale == 0.0
@@ -1381,6 +1465,9 @@ fn put_direct_free(window: Window, x: int, y: int)
   w_move(window.handle, 0, x + off, y + off, 0, 0, 21)
 
 fn put_direct_beside(window: Window)
+  if platform() != "windows"
+    # Only the desktop chooses where a window is.
+    return
   let first = outer_area(window.beside)
   let own = outer_area(window.handle)
   let area = work_area(w_screen(window.beside, 2))
@@ -1394,12 +1481,16 @@ fn put_direct_beside(window: Window)
 
 # Left, top, width and height for the settings, and whether it fills the screen. Nothing while it has no place of its own.
 fn direct_window_place(window: Window, d: Direct) -> [int]
+  if platform() != "windows"
+    return place_wayland(window)
   if window.scale <= 0.0 or d.small or w_is_large(window.handle) != 0 or length(d.before_full) > 0
     return []
   let spot = client_spot(window.handle)
   return [spot[0], spot[1], window.w, window.h]
 
 fn is_direct_large(window: Window) -> bool
+  if platform() != "windows"
+    return wayland_of(window).large
   return w_is_large(window.handle) != 0
 
 # Puts the window where it was the last time.
@@ -1427,6 +1518,10 @@ fn put_back_direct(window: Window, d: Direct) -> bool
   return true
 
 fn close_direct(window: Window, d: Direct)
+  if platform() != "windows"
+    window.glass = none
+    close_wayland(wayland_of(window))
+    return
   free_direct_mouse(d)
   if d.vulkan
     end_vulkan(d.vulkan)
@@ -1521,7 +1616,7 @@ fn is_in_layers(layers: [Layer], picture: int) -> bool
     if length(layer.calls) > 0
       return true
     for draw in layer.draws
-      if draw.texture == picture
+      if draw.texture == picture or draw.whole == picture
         return true
   return false
 
@@ -1559,6 +1654,8 @@ fn draw_instead(v: Vulkan, layer: Layer, picture: int, other: int)
   for draw in layer.draws
     if draw.texture == picture
       draw.texture = other
+    if draw.whole == picture
+      draw.whole = other
   if length(layer.calls) > 0
     calls_instead(v, layer.calls, picture, other)
 
@@ -1731,20 +1828,39 @@ fn draw_layers(d: Direct, v: Vulkan, commands: int, w: int, h: int)
     let inside = block_of(v, 16, [0, x, 4, y, 8, max(min(layer.inside[2], w) - x, 0), 12, max(min(layer.inside[3], h) - y, 0)])
     vk(v, cmd_scissor, [commands, 0, 1, inside])
     let seen = 0
+    let seen_whole = 0
     for i, draw in layer.draws
-      let texture = draw.texture
-      if not contains(v.textures, texture)
-        texture = d.white
-      let one = v.textures[texture]
-      let set = one.hard
-      if bit_and(draw.how, soft_dots) != 0
-        set = one.soft
-      if i == 0
-        vk(v, cmd_sets, [commands, 0, v.layout, 0, 3, block_of(v, 24, [0, layer.sets[0], 8, layer.sets[1], 16, set]), 1, block_of(v, 4, [0, layer.values])])
+      let set = 0
+      let whole = 0
+      if draw.packed
+        set = picture_set(d, v, draw.texture, false)
+        # What stays from before is as good as any for a draw without one.
+        whole = seen_whole
+        if draw.whole != 0 or i == 0
+          whole = picture_set(d, v, draw.whole, bit_and(draw.how, soft_dots) != 0)
       else
-        vk(v, cmd_sets, [commands, 0, v.layout, 1, pick_int(set == seen, 1, 2), block_of(v, 16, [0, layer.sets[1], 8, set]), 1, block_of(v, 4, [0, layer.values + i * 256])])
+        set = picture_set(d, v, draw.texture, bit_and(draw.how, soft_dots) != 0)
+        whole = pick_int(i == 0, set, seen_whole)
+      if i == 0
+        vk(v, cmd_sets, [commands, 0, v.layout, 0, 4, block_of(v, 32, [0, layer.sets[0], 8, layer.sets[1], 16, set, 24, whole]), 1, block_of(v, 4, [0, layer.values])])
+      else
+        let count = 1
+        if whole != seen_whole
+          count = 3
+        else if set != seen
+          count = 2
+        vk(v, cmd_sets, [commands, 0, v.layout, 1, count, block_of(v, 24, [0, layer.sets[1], 8, set, 16, whole]), 1, block_of(v, 4, [0, layer.values + i * 256])])
       seen = set
+      seen_whole = whole
       vk(v, cmd_draw, [commands, draw.corners, draw.count, 0, 0])
+
+fn picture_set(d: Direct, v: Vulkan, which: int, soft: bool) -> int
+  let texture = which
+  if not contains(v.textures, texture)
+    texture = d.white
+  if soft
+    return v.textures[texture].soft
+  return v.textures[texture].hard
 
 fn back_bits(color: int) -> [int]
   let one = bytes(12)
@@ -1891,7 +2007,7 @@ fn show_direct(window: Window)
     wait_for_screen(d, window.handle)
   if image < 0 and v.paced
     # Nobody sees the window, so nothing holds the program back.
-    w_sleep(15)
+    sleep_exactly(15000000)
 
 # The window may have another size by now than the picture that it just got. Then the next frame comes at once.
 fn look_again(window: Window, d: Direct)
@@ -1903,6 +2019,8 @@ fn look_again(window: Window, d: Direct)
 
 # Windows fills the new part of a larger window by itself, before the program can draw it. Without a color it would be black.
 fn note_paper(window: Window, d: Direct)
+  if platform() != "windows"
+    return
   if window.paper < 0 or window.paper == d.paper or not d.shown
     return
   d.paper = window.paper
@@ -1922,6 +2040,8 @@ fn show_first(window: Window, d: Direct)
     return
   # Only now, with a picture in it, or it would be empty for a moment.
   d.shown = true
+  if platform() != "windows"
+    return
   w_show(window.handle, 5)
   w_front(window.handle)
   if is_painted(window)
@@ -1933,6 +2053,8 @@ fn show_first(window: Window, d: Direct)
 # Waits until the screen takes its next picture. The first picture after a while doesn't wait, so that a key or a click is answered
 # at once.
 fn wait_for_screen(d: Direct, handle: int)
+  if platform() != "windows"
+    return
   let now = clock()
   let last = d.waited
   d.waited = now
@@ -1952,6 +2074,8 @@ fn wait_for_screen(d: Direct, handle: int)
 
 # Whether Windows can say when the screen that the window is on takes its next picture.
 fn knows_screen(d: Direct, handle: int) -> bool
+  if platform() != "windows"
+    return false
   let screen = w_screen(handle, 2)
   if screen == d.screen
     return d.screen_card != 0
