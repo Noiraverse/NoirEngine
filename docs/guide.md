@@ -31,7 +31,7 @@ Velocity x=70 y=45
 Sprite w=6 h=6 color=#f2d16b
 ```
 
-`noir run --scene mygame` builds the game into a program and starts it. That takes a few seconds the first time. A game that didn't change starts at once, because `noir` keeps the last 60 programs, in `%LOCALAPPDATA%\noir` on Windows and in `~/.cache/noir` on Linux. The environment variable `NOIR_KEEP` names another folder.
+`noir run --scene mygame` builds the rules of the game and starts them in a window. The first time, it also builds the program with the window, which takes a few seconds and then works for every game. A game that didn't change starts at once, because `noir` keeps the last 60 programs, in `%LOCALAPPDATA%\noir` on Windows and in `~/.cache/noir` on Linux. The environment variable `NOIR_KEEP` names another folder.
 
 While a game is open, saving one of its files builds it again and starts it from the beginning. When there is a mistake in it, the log says where, and the old game stays open.
 
@@ -80,7 +80,7 @@ noira run tests/run.na               # all tests, in about a minute
 
 ## Layout
 
-- `engine`: the engine and the tool. `noir*.na` are the tool. `game_scene.na`, `game_check.na` and `game_write.na` read a game, check it and write the program that plays it. The rest goes into that program: physics in 2D (`game_physics.na`) and 3D (`game_solids.na`, `game_joints.na`, `game_walker.na`), finding a way (`game_ground.na`), what a window draws (`game_window.na`, `game_letters.na`, `game_lights.na`, `game_space.na`, `game_figures.na`) and more. The first lines of each file say what it does.
+- `engine`: the engine and the tool. `noir*.na` are the tool. `game_scene.na`, `game_check.na` and `game_write.na` read a game, check it and write the program that plays it. The rest goes into that program: physics in 2D (`game_physics.na`) and 3D (`game_solids.na`, `game_joints.na`, `game_walker.na`), finding a way (`game_ground.na`), what a window draws (`game_window.na`, `game_letters.na`, `game_lights.na`, `game_space.na`, `game_figures.na`) and more. `game_host.na` is the window that `noir run` starts. It loads the rules of a game from a DLL and can take newer ones while it runs. An exported game has everything in one program. The first lines of each file say what it does.
 - `libraries/noice`: a copy of [Noice](https://github.com/Noiraverse/Noice), which opens the window through Win32, draws through Vulkan or with the processor, and plays sound. Change it there first.
 - `manager`: the [project manager](../manager/README.md) that `noir projects` opens.
 - `examples`: small scenes and games, with recordings of games that are won.

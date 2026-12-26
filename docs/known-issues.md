@@ -12,7 +12,7 @@ v0.0.355 was the last version with these. The [roadmap](roadmap.md) has the orde
 - `--control`, which let a script or an agent drive a running game, and `noir mcp`
 - Two players over the network
 - `--profile`, the debug view (`--debug` and F3), and `noir exam`
-- A change to a file that shows in the running game without starting it again
+- A change in a scene or a picture that shows in the running game without starting it again
 - Skies from a picture, and pictures for bumps, metal, shade and glow on models
 - A gentle end when the graphics card fails
 
@@ -25,7 +25,7 @@ v0.0.355 was the last version with these. The [roadmap](roadmap.md) has the orde
 
 ## Speed
 
-- `noir run` in a window builds the whole engine with the game after every change. That takes seconds, where the engine in Rust needed about a tenth of one.
+- After a change in a scene or in the fields of a component, `noir run` starts the game again. Only a change in the rules lets it go on.
 - A hash of the state takes four times as long as with the engine in Rust, 45 ms for 20,000 things. Only recordings and runs without a window have them.
 - In a window, 3D games take up to 45% longer for each frame on an Intel UHD 770. [The numbers](../bench/engine/README.md).
 

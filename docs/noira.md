@@ -7,7 +7,7 @@ A game is a folder with two text files. `main.scene` says what is there, and `ma
 ```sh
 noir new mygame              # a folder with both files
 noir check mygame            # lists every mistake, with its place
-noir run --scene mygame      # plays it; saving a file starts it again with the change
+noir run --scene mygame      # plays it; new rules count as soon as you save them
 ```
 
 `noir` has Noira's compiler inside, so there is nothing else to install.

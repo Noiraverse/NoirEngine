@@ -652,7 +652,7 @@ fn tiled_letters(folder: text, file: text, layer: text) -> text
   return join(rows, "\n") + "\n"
 
 # The code that makes a `SheetMap` of `game_window.na`: which picture each tile has.
-fn sheet_map_code(folder: text, file: text, layer: text) -> text
+fn sheet_map_code(folder: text, file: text, layer: text, name: text) -> text
   let map = read_tiled(folder, file, layer)
   let sheets: [text] = []
   for s in map.sheets
@@ -685,7 +685,7 @@ fn sheet_map_code(folder: text, file: text, layer: text) -> text
       push(best, map.classes[i])
   for n in best
     push(pictures, text(n))
-  let out = "SheetMap(tile=" + text_of_size(map.tile) + ", tint=" + text(map.tint) + ", cols=" + text(map.cols)
+  let out = "SheetMap(name=" + in_quotes(name) + ", tile=" + text_of_size(map.tile) + ", tint=" + text(map.tint) + ", cols=" + text(map.cols)
   out += ", sheets=[" + join(sheets, ", ") + "], numbers=" + in_quotes(join(numbers, " ")) + ", first=" + in_quotes(join(map.letters, " "))
   return out + ", letters=[" + join(letters, ", ") + "], pictures=[" + join(pictures, ", ") + "])"
 

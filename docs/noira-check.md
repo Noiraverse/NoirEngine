@@ -53,7 +53,7 @@ The exit code of `noir test` is 0 when all pass, 1 when one fails and 2 when the
 
 ## While you edit
 
-Save any of the files, and `noir run` builds the game again and starts it from the beginning. If a file has a mistake, the game that is open stays, and the log says where the mistake is and often how to fix it:
+Save the rules, and the game that is open goes on with the new ones: things stay where they are, and counters keep their values. `on start` doesn't run again. After a change in a scene, or in the fields of a component, the game starts from the beginning. If a file has a mistake, the game that is open stays, and the log says where the mistake is and often how to fix it:
 
 ```text
 main.na:15:21: `bird` has no field `impulze`. Did you mean `impulse`?
@@ -79,7 +79,7 @@ A library made for programs also works in a game if it only has functions that s
 noir export examples/flappy --out flappy-dist
 ```
 
-The folder has the game as one program, and its pictures, models, sounds and maps next to it. Keep them together. Scenes and rules are in the program. It plays exactly as with `noir run`, frame for frame, because both are built the same way. Exports for the web and Android ended with v0.0.355.
+The folder has the game as one program, and its pictures, models, sounds and maps next to it. Keep them together. Scenes and rules are in the program. It plays exactly as with `noir run`, frame for frame. Exports for the web and Android ended with v0.0.355.
 
 [A benchmark](../bench/languages/README.md) compares rules in Noira with C, C++, Zig and more, without an engine.
 

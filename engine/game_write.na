@@ -25,7 +25,7 @@ use game_values
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false part=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -46,14 +46,14 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
-  return join(written_game(game, components, starts, file, false, false).lines, "\n") + "\n"
+  return join(written_game(game, components, starts, file, false, false, false).lines, "\n") + "\n"
 
-# The same for a game and gives what that one gives.
-fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text, window: bool) -> text
+# The same for a game and gives what that one gives. With `part`, it only plays inside the window of `game_host.na`.
+fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [SceneFile], file: text, window: bool, part: bool) -> text
   if length(scenes) == 0
-    return join(written_game(game, components, starts, file, true, window).lines, "\n") + "\n"
+    return join(written_game(game, components, starts, file, true, window, part).lines, "\n") + "\n"
   # Levels can bring anything, so these games keep no things in squares.
-  let w = GameWriter(game=game, components=components, sized=has_touching(game), alone=true, exact=true, scenes=scenes, window=window)
+  let w = GameWriter(game=game, components=components, sized=has_touching(game), alone=true, exact=true, scenes=scenes, window=window, part=part)
   let all_starts: [Start] = []
   for scene in scenes
     for start in scene.starts
@@ -61,15 +61,15 @@ fn write_alone(game: Game, components: [Component], starts: [Start], scenes: [Sc
   write_kept(w, game, all_starts, file)
   return join(w.lines, "\n") + "\n"
 
-fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool, window: bool) -> GameWriter
+fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool, window: bool, part: bool) -> GameWriter
   let sized = has_touching(game)
-  let w = GameWriter(game=game, components=components, sized=sized, alone=alone, exact=alone, window=window)
+  let w = GameWriter(game=game, components=components, sized=sized, alone=alone, exact=alone, window=window, part=part)
   write_kept(w, game, starts, file)
   # What rules search for all the time is kept in squares, if the loops allow it.
   for kind in w.searched
     # Bodies are looked up by their places, which stay the same only without squares.
     if not w.births and length(components) < 63 and not has_bodies(w)
-      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind, alone=alone, exact=alone, window=window)
+      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind, alone=alone, exact=alone, window=window, part=part)
       write_kept(other, game, starts, file)
       if not other.blocked and not other.births
         return other
@@ -101,7 +101,9 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
     line(w, "use game_values")
   if length(w.scenes) > 0
     line(w, "use game_levels")
-  if w.window
+  if w.part
+    line(w, "use game_looks")
+  else if w.window
     line(w, "use game_window")
   if w.sorted >= 0
     line(w, "use game_slots")
@@ -512,7 +514,11 @@ fn type_word(field: GameField) -> text
   return type.kind
 
 fn write_main(w: GameWriter, starts: [Start], file: text)
-  open_function(w, "main()")
+  if w.part
+    write_part_main(w)
+    open_function(w, "make_game() -> Given")
+  else
+    open_function(w, "main()")
   line(w, "let g = Game()")
   let names: [text] = []
   for c in w.components
@@ -535,6 +541,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     if length(more) > 0
       line(w, "w.files = " + quoted_list(more))
   if w.alone
+    line(w, "w.fields = columns()")
     line(w, "push(g.engine, Engine(scratch=[Scratch()], pace=1.0 / 60.0))")
     if has_menu(w)
       line(w, "push(g.engine[0].menu, menu_of(g))")
@@ -561,7 +568,9 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     line(w, "attach_things(w, g)")
   if has_sparks(w)
     line(w, "push(g.engine[0].emitters, emitters_of(g))")
-  if w.window
+  if w.part
+    line(w, "return Given(w=w, g=g, looks=looks_of(g), engine=g.engine)")
+  else if w.window
     line(w, "let play = play_options(args())")
     open_block(w, "if not play.headless and play.right")
     line(w, "play_window(w, g, looks_of(g), play)")
@@ -632,7 +641,7 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   if length(w.scenes) > 0
     write_scenes(w)
   if w.window
-    write_window(w)
+    write_window(w, starts, file)
   if w.alone
     write_saved(w)
   if has_steered_cameras(w)
@@ -648,34 +657,39 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     if component_index(w, "Bouncer") >= 0
       write_bounce(w)
 
-# The file `game_setup.na`, with the first lines of each scene for `game_window.na`.
-fn write_setup(scenes: [SceneFile], starts: [Start], file: text) -> text
-  let out = ["fn window_setup(n: int) -> WindowSetup"]
-  for n in 1..length(scenes)
-    push(out, "  if n == " + text(n))
-    push(out, "    return " + setup_code(read_file(folder_of(file) + scenes[n].file)))
-  push(out, "  return " + setup_code(read_file(folder_of(file) + "main.scene")))
-  # The pictures of maps from Tiled, by the file, a space and the layer.
-  push(out, "fn sheet_map(name: text) -> SheetMap")
-  let known: [text] = []
-  for n in 0..length(scenes) + 1
-    let list = starts
-    if n > 0
-      list = scenes[n - 1].starts
-    for start in list
-      if start.entity
-        let part = find_part(start.entity, "Tilemap")
-        if part
-          let name = setting_of(part, "file") + " " + setting_of(part, "layer")
-          if is_tiled(setting_of(part, "file")) and not is_in(known, name)
-            push(known, name)
-            push(out, "  if name == " + quoted(name))
-            push(out, "    return " + sheet_map_code(folder_of(file), setting_of(part, "file"), setting_of(part, "layer")))
-  push(out, "  return SheetMap()")
-  return join(out, "\n") + "\n"
+# What the window asks a game for that is a part of it. `game_host.na` has the numbers and the places.
+fn write_part_main(w: GameWriter)
+  push(w.lines, "")
+  push(w.lines, "record Given w:World g:Game looks:Looks engine:[Engine] s:Scratch")
+  open_function(w, "main()")
+  line(w, "let table = load(globals() + 24)")
+  open_block(w, "if load(table) == 0")
+  line(w, "let made = [make_game()]")
+  line(w, "copy(address_of_first(address(made)), table + 16, 32)")
+  line(w, "return")
+  w.indent -= 1
+  # What this takes is given back at once, because it comes again in each frame.
+  line(w, "let from = load(globals())")
+  line(w, "let end = load(globals() + 8)")
+  line(w, "let given = [Given()]")
+  line(w, "copy(table + 16, address_of_first(address(given)), 40)")
+  line(w, "let w = given[0].w")
+  line(w, "let g = given[0].g")
+  line(w, "let s = given[0].s")
+  line(w, "drop_since(from, end)")
+  open_block(w, "if w and g")
+  open_block(w, "if load(table) == 1")
+  line(w, "play_frame(w, g)")
+  w.indent -= 1
+  open_block(w, "if load(table) == 2 and s")
+  line(w, "write_things(w, g, s)")
+  w.indent -= 1
+  open_block(w, "if load(table) == 3")
+  line(w, "keep_all(w, g, load(table + 8) != 0)")
+  w.indent -= 2
 
 # Gives `game_window.na` the columns of what can be seen.
-fn write_window(w: GameWriter)
+fn write_window(w: GameWriter, starts: [Start], file: text)
   open_function(w, "looks_of(g: Game) -> Looks")
   line(w, "let looks = Looks(w=g.c2_w, h=g.c2_h, color=g.c2_color, words=g.c3_text, size=g.c3_size, text_color=g.c3_color)")
   # The component, its name in `Looks`, and its fields with their names there.
@@ -711,6 +725,24 @@ fn write_window(w: GameWriter)
   write_given_columns(w, "looks", kinds)
   if component_index(w, "Angle") >= 0
     line(w, "looks.turned = g.exact_deg")
+  # The first lines of each scene. A game with levels has the main one first.
+  line(w, "push(looks.setups, " + setup_code(read_file(folder_of(file) + "main.scene")) + ")")
+  for n in 1..length(w.scenes)
+    line(w, "push(looks.setups, " + setup_code(read_file(folder_of(file) + w.scenes[n].file)) + ")")
+  # The pictures of maps from Tiled, by the file, a space and the layer.
+  let known: [text] = []
+  for n in 0..length(w.scenes) + 1
+    let list = starts
+    if n > 0
+      list = w.scenes[n - 1].starts
+    for start in list
+      if start.entity
+        let part = find_part(start.entity, "Tilemap")
+        if part
+          let name = setting_of(part, "file") + " " + setting_of(part, "layer")
+          if is_tiled(setting_of(part, "file")) and not is_in(known, name)
+            push(known, name)
+            line(w, "push(looks.maps, " + sheet_map_code(folder_of(file), setting_of(part, "file"), setting_of(part, "layer"), name) + ")")
   line(w, "return looks")
 
 fn keeps_things(w: GameWriter) -> bool

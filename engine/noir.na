@@ -43,7 +43,15 @@ fn main()
       give_up(problem.message)
   else if what == "built" and length(rest) > 0
     # For `noir run`, which starts another `noir` when a file changes. It says where the program is.
+    if has(rest, "--part")
+      let part = built_part(rest[0]) else problem
+        give_up(problem.message)
+      print(part.program + "\n" + part.shape + "\n" + part.host)
+      return
     let kind = Kind(window=has(rest, "--window"))
+    # No other system has windows yet, so this also builds for Windows from there.
+    if kind.window
+      kind.system = "windows"
     print(built_game(rest[0], kind)) else problem
       give_up(problem.message)
   else if what == "projects"

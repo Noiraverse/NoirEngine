@@ -37,15 +37,22 @@ fn start_scratch(s: Scratch)
 
 # Nobody may use anything anymore that was made since `start_scratch`.
 fn drop_scratch(s: Scratch)
+  drop_since(s.begin, s.end)
+
+fn drop_since(begin: int, end: int)
   # When it ran out of free memory, it went on in another place, and this little bit is lost.
-  if load(globals() + 8) != s.end
+  if load(globals() + 8) != end
     return
   # New memory always is 0.
   let at = load(globals())
-  while at > s.begin
+  while at > begin
     at -= 8
     store(at, 0)
-  store(globals(), s.begin)
+  store(globals(), begin)
+
+# Where the first record of a list is.
+fn address_of_first(list: int) -> int
+  return load(load(list + 16))
 
 fn add_line(s: Scratch, line: text)
   let size = length(line)

@@ -1,0 +1,29 @@
+# Loads the part of a game for `game_host.na`, and starts it.
+
+library "kernel32.dll"
+  fn load_library(name: bytes) -> int = "LoadLibraryW"
+  fn function_in(library: int, name: text) -> int = "GetProcAddress"
+  fn to_wide(page: int32, flags: int32, from: text, size: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+
+library "oleaut32.dll"
+  fn call_place(object: int, place: int, how: int32, gives: int32, count: int32, kinds: int, values: int, result: bytes) -> int32 = "DispCallFunc"
+
+# Where the part in this file starts, or 0. A file that is still being written isn't one yet.
+fn part_in(file: text) -> int
+  if file == ""
+    return 0
+  # 65001 is UTF-8, and two bytes stay 0 at the end.
+  let name = bytes(length(file) * 2 + 2)
+  to_wide(65001, 0, file, length(file), name, length(file))
+  let library = load_library(name)
+  if library == 0
+    return 0
+  return function_in(library, "start_part")
+
+fn start_part(place: int, kinds: int, values: int) -> bool
+  # 4 is how Windows calls functions, and 20 an int with 64 bits.
+  return call_place(0, place, 4, 20, 1, kinds, values, bytes(24)) == 0
+
+fn delete_note(file: text)
+  delete_file(file) else problem
+    return

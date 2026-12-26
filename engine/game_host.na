@@ -1,0 +1,111 @@
+noira 1
+# The program that `noir run` starts: a window for any game. It is built once, and the game is a DLL that it loads, its part. So after
+# a change only the part is built again, which takes a fraction of the time. A game that is exported is one program instead.
+#
+# The part has the rules and everything that is written for this game alone. It is started with the address of a table with 8 bytes
+# for each of these, and gives back 0:
+#   0       what is asked: 0 makes the game, 1 plays a frame, 2 writes its things for `world_text`, 3 keeps what `Saved` says
+#   8       for 3, whether it is written soon
+#   16      its `World`, then its `Game`, its `Looks` and the list with its `Engine`
+#   48      for 2, the `Scratch`
+#   64      what the call itself needs
+#
+# The records are the same on both sides, because the same compiler makes them from the same files. Neither side frees what is in
+# them. `game_write.na` writes the part.
+use game_runtime
+use game_live
+use game_alone
+use game_play
+use game_engine
+use game_window
+use game_columns
+use game_loader
+use game_rows
+
+# What the window sees as the game. `place` is where the part starts, and `table` that table. `note` is a file that has the name of
+# a newer part as soon as there is one, and `turn` counts the frames.
+record Game engine:[Engine] place=0 table=0 note="" turn=0 scratch:[Scratch]
+
+record Given w:World g=0 looks:Looks engine:[Engine]
+
+fn main()
+  let words = args()
+  let part = ""
+  let g = Game(scratch=[Scratch()])
+  for i in 1..length(words)
+    if words[i - 1] == "--part"
+      part = words[i]
+    if words[i - 1] == "--next"
+      g.note = words[i]
+  g.place = part_in(part)
+  if g.place == 0
+    print_error("error: can't load the game " + part)
+    exit(2)
+  # New memory is 0.
+  let table: [int] = []
+  for i in 0..20
+    push(table, 0)
+  g.table = load(address(table) + 16)
+  ask(g, 0)
+  let given = [Given()]
+  copy(g.table + 16, address_of_first(address(given)), 32)
+  g.engine = given[0].engine
+  let looks = Looks()
+  let w = given[0].w
+  let columns = given[0].looks
+  if w and columns
+    take_columns(looks, columns)
+    play_window(w, g, looks, play_options(words))
+
+fn ask(g: Game, what: int)
+  let t = g.table
+  store(t, what)
+  # One value of the kind 20, an int with 64 bits: its kind, where it is, and the value itself with its kind in front.
+  store(t + 64, 20)
+  store(t + 72, t + 80)
+  store(t + 80, 20)
+  store(t + 88, t)
+  if not start_part(g.place, t + 64, t + 72)
+    print_error("error: can't start the game.")
+    exit(2)
+
+fn play_frame(w: World, g: Game)
+  g.turn += 1
+  if g.note != "" and g.turn % 3 == 0
+    start_scratch(g.scratch[0])
+    let new = 0
+    if can_read(g.note)
+      new = part_in(read_file(g.note))
+    drop_scratch(g.scratch[0])
+    if new != 0
+      g.place = new
+      delete_note(g.note)
+  ask(g, 1)
+
+fn write_things(w: World, g: Game, s: Scratch)
+  let list = [s]
+  store(g.table + 48, address_of_first(address(list)))
+  ask(g, 2)
+
+fn keep_all(w: World, g: Game, soon: bool)
+  store(g.table + 8, 0)
+  if soon
+    store(g.table + 8, 1)
+  ask(g, 3)
+
+# `game_live.na` needs these where a game has them itself. Nothing that a window does calls them.
+
+fn columns() -> [text]
+  return []
+
+fn field_text(g: Game, column: int, row: int) -> text
+  return ""
+
+fn set_field(g: Game, column: int, row: int, value: text)
+  return
+
+fn grow_game(g: Game, row: int)
+  return
+
+fn hash_all(w: World, g: Game) -> int
+  return 0

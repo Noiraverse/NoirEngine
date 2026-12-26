@@ -321,13 +321,10 @@ fn source_of(game: ReadGame) -> text
     return write_game(game.game, game.components, game.starts, game.file)
   return ""
 
-fn alone_source(game: ReadGame, window: bool) -> text
+fn alone_source(game: ReadGame, window: bool, part: bool) -> text
   if game.game
-    return write_alone(game.game, game.components, game.starts, game.scenes, game.file, window)
+    return write_alone(game.game, game.components, game.starts, game.scenes, game.file, window, part)
   return ""
-
-fn setup_source(game: ReadGame) -> text
-  return write_setup(game.scenes, game.starts, game.file)
 
 fn has_line(source: text, line: text) -> bool
   let end = 10

@@ -7,7 +7,7 @@ Start with [Games in Noira](noira.md). This page has the commands, the format of
 | Command | What it does |
 |---|---|
 | `noir new NAME` | Makes a game in the folder `NAME`: `main.scene` and `main.na`. It never overwrites anything. |
-| `noir run --scene PATH` | Plays a game in a window. `PATH` can be a file or a folder with `main.scene`. When you save one of its files, the game starts again with the change. |
+| `noir run --scene PATH` | Plays a game in a window. `PATH` can be a file or a folder with `main.scene`. When you save its rules, the game goes on with the new ones. After a change in a scene or a component it starts again. |
 | `noir run --scene PATH --headless --frames N` | Runs N steps of 1/60 second with no window and prints the hash of the state. `--dump` prints the whole state. |
 | `noir run ... --screenshot FRAME:out.png` | Saves a picture after FRAME frames. With `--headless` the window stays hidden. |
 | `noir run ... --record r.txt` / `--replay r.txt` | Saves the inputs or plays them back, and checks the hashes. |

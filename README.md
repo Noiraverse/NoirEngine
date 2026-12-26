@@ -87,7 +87,7 @@ Download `noir.exe` from the [latest release](https://github.com/Noiraverse/Noir
 
 ```sh
 noir new mygame              # a folder with main.scene and main.na
-noir run --scene mygame      # play it in a window; it starts again when you save a file
+noir run --scene mygame      # play it in a window; new rules count as soon as you save them
 noir export mygame           # mygame/dist, ready to zip
 noir projects                # a window with all your games
 ```

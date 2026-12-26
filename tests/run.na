@@ -239,8 +239,47 @@ fn test_tool(t: Tests, noir: text) or mistake
   check(t, "noir export", contains(said, "\"event\":\"exported\"") and exists(t.place + "/shipped/demo.exe") and exists(t.place + "/shipped/engine-licenses.txt") and not exists(t.place + "/shipped/main.na"), said)
   said = try output(t, noir, ["export", game, "--out", game])
   check(t, "noir export into the game", contains(said, "Nothing was changed.") and ends_with(said, "exit 2"), said)
+  try test_parts(t, noir)
   said = try output(t, noir, ["fly"])
   check(t, "a command that isn't there", contains(said, "`noir fly` is no command.") and ends_with(said, "exit 2"), said)
+
+# What `noir run` starts is a window that loads the rules of the game, and what players get is one program. Both have to play and look
+# the same. New rules go into a game that already plays, and the test leaves them there before it starts.
+fn test_parts(t: Tests, noir: text) or mistake
+  let game = t.place + "/changing"
+  try create_folder(game)
+  let scene = "noir-scene 1\n[score]\nText text=0\nCounter\n"
+  try write_file(game + "/main.scene", scene)
+  try write_file(game + "/main.na", "on tick\n  add(score, 1)\n")
+  let first = lines(try output(t, noir, ["built", game, "--part"]))
+  try write_file(game + "/main.na", "on tick\n  add(score, 1000)\n")
+  let second = lines(try output(t, noir, ["built", game, "--part"]))
+  try write_file(game + "/main.scene", scene + "[other]\nCounter\n")
+  let third = lines(try output(t, noir, ["built", game, "--part"]))
+  let fine = length(first) == 4 and length(second) == 4 and length(third) == 4
+  check(t, "the parts of a game", fine, join(first, "\n"))
+  if not fine
+    return
+  check(t, "a game goes on when only its rules changed", first[0] != second[0] and first[1] == second[1] and first[1] != third[1], join(third, "\n"))
+  if environment("NOIR_WINDOW") == ""
+    return
+  let note = t.place + "/next.txt"
+  try write_file(note, second[0])
+  let said = try output(t, first[2], ["--part", first[0], "--next", note, "--folder", game, "--unseen", "--frames", "100", "--goal", "score.value >= 98000", "--goal", "score.value < 99999"])
+  check(t, "new rules in a game that plays", ends_with(said, "exit 0") and not exists(note), said)
+  for name in ["asteroids", "crypt", "menu", "pong", "tilemap"]
+    let folder = "examples/" + name
+    let loaded = f"{t.place}/{name}-loaded.png"
+    let whole = f"{t.place}/{name}-whole.png"
+    let program = lines(try output(t, noir, ["built", folder, "--window"]))[0]
+    let one = try output(t, program, ["--folder", folder, "--unseen", "--frames", "60", "--screenshot", "50:" + whole])
+    let other = try output(t, noir, ["run", "--scene", folder, "--headless", "--result", t.place + "/result.json", "--frames", "60", "--screenshot", "50:" + loaded])
+    check(t, name + " in both kinds of windows", one == other and ends_with(one, "exit 0") and same_files(whole, loaded), one + "\n" + other)
+
+fn same_files(a: text, b: text) -> bool
+  let one = read_file(a) else ""
+  let other = read_file(b) else ""
+  return one != "" and one == other
 
 # The games.
 

@@ -6,7 +6,6 @@
 # The rules and the engine get 60 frames a second, whatever the screen does. What is drawn, and in which order, is as in
 # `noir_render`: tiles, sprites by their layer, lines and rings, texts, and then what has an `Anchor`.
 use noice
-use game_setup
 use game_letters
 use game_lights
 use game_space
@@ -14,7 +13,7 @@ use game_space
 # The first lines of a scene file, and which keys the main one binds: `keys` has those of the action at the same place.
 # The pictures of a layer of a map from Tiled. `numbers` and `first` have the number and the letter that each tile has in the file, and
 # `letters` and `pictures` which picture a letter gets that a rule puts there.
-record SheetMap tile=0.0 tint=0 cols=0 sheets:[MapSheet] numbers="" first="" letters:[text] pictures:[int] tiles:[int] signs:[text]
+record SheetMap name="" tile=0.0 tint=0 cols=0 sheets:[MapSheet] numbers="" first="" letters:[text] pictures:[int] tiles:[int] signs:[text]
 
 # A picture with tiles: the number of the first one, how many it has, and how many next to each other.
 record MapSheet image="" first=0 count=0 cols=1 image_w=1.0 image_h=1.0 tile_w=0.0 tile_h=0.0 margin=0.0 spacing=0.0
@@ -23,6 +22,9 @@ record WindowSetup title="" wide=640 high=360 view_w=320.0 view_h=180.0 back=105
 
 # The columns of what can be seen. A number of a component is -1 when the game has none of it, and its lists are empty then.
 record Looks
+  # What the scenes say about the window, and the maps from Tiled.
+  setups:[WindowSetup]
+  maps:[SheetMap]
   angle=-1
   turned:[int]
   layer=-1
@@ -275,7 +277,7 @@ fn follow_mouse(w: World, looks: Looks, window: noice.Window, input: noice.Input
     looks.turned_y += input.turn_y
 
 fn play_window(w: World, g: Game, looks: Looks, p: Play)
-  let setup = window_setup(0)
+  let setup = copy(looks.setups[0])
   let flags = noice.resizable
   if p.unseen
     flags += noice.unseen
@@ -339,7 +341,7 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
         tapped[i] = true
       if not asked and (input.click and contains(setup.keys[i], "MouseLeft") or input.right_click and contains(setup.keys[i], "MouseRight"))
         tapped[i] = true
-    let now = window_setup(w.level)
+    let now = looks.setups[w.level]
     noice.fill_window(window, int(now.view_w), int(now.view_h))
     look_at(w, looks, number(window.w), number(window.h), now)
     # A script plays one frame for each of its steps.
@@ -371,8 +373,7 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
         if starts_with(sound, ":key ")
           looks.asks = slice(sound, 5, length(sound))
         else if sound == ":keys"
-          let usual = window_setup(0)
-          setup.keys = take usual.keys
+          setup.keys = copy(looks.setups[0].keys)
           show_keys(looks, setup)
           if not own
             continue
@@ -397,7 +398,7 @@ fn play_window(w: World, g: Game, looks: Looks, p: Play)
       noice.restart_card(window)
     load_pictures(w, looks, window)
     noice.begin(ui, input)
-    now = window_setup(w.level)
+    now = looks.setups[w.level]
     look_at(w, looks, number(window.w), number(window.h), now)
     let scene3 = 0
     if looks.eye >= 0
@@ -618,7 +619,10 @@ fn load_map_pictures(looks: Looks, window: noice.Window, at: int)
   let name = map_name(looks, at)
   if not ends_with(looks.map_file[at], ".tmx") or contains(looks.drawn, name)
     return
-  let map = sheet_map(name)
+  let map = SheetMap()
+  for one in looks.maps
+    if one.name == name
+      map = copy(one)
   for word in split(map.numbers)
     let which = 0
     for i in 0..length(word)

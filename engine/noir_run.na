@@ -57,38 +57,57 @@ fn run_game_with(words: [text]) or mistake
       if not ends
         push(given, "--frames")
         push(given, "600")
-  let program = try built_game(file, Kind(window=window))
-  if window and not headless and not ends and not has(given, "--record")
-    try play_and_watch(file, program, given)
-  exit(exit_code(start(program, given, "", "")))
+  if not window
+    exit(exit_code(start(try built_game(file, Kind()), given, "", "")))
+  let part = try built_part(file)
+  if not headless and not ends and not has(given, "--record")
+    try play_and_watch(file, part, given)
+  exit(exit_code(start(part.host, words_for(part, given, ""), "", "")))
 
-# Plays in a window until the person closes it. When a file of the game changes, the game starts again with it, and a mistake
-# leaves the old one open.
-fn play_and_watch(file: text, first: text, given: [text]) or mistake
-  let program = first
+fn words_for(part: PartGame, given: [text], note: text) -> [text]
+  let out = ["--part", "" + part.program]
+  if note != ""
+    push(out, "--next", "" + note)
+  push_all(out, given)
+  return out
+
+# Plays in a window until the person closes it. When only the rules change, the game goes on with the new ones, and
+# after another change it starts again. A mistake leaves it as it is.
+fn play_and_watch(file: text, first: PartGame, given: [text]) or mistake
+  let part = PartGame(program="" + first.program, shape="" + first.shape, host="" + first.host)
   let folder = folder_part(file)
-  let playing = start(program, given, "", "")
+  let note = f"{try kept_folder()}/next-{clock()}.txt"
+  let playing = start(part.host, words_for(part, given, note), "", "")
   let seen = try state_of_files(folder)
   while true
-    sleep(100000)
+    sleep(30000)
     if finished(playing)
+      if exists(note)
+        try delete_file(note)
       exit(exit_code(playing))
     let now = try state_of_files(folder)
     if now == seen
       continue
     seen = now
     let said = f"{try kept_folder()}/said-{clock()}.txt"
-    let code = exit_code(start(own_path(), ["built", file, "--window"], "", said))
+    let code = exit_code(start(own_path(), ["built", file, "--part"], "", said))
     let answer = trim(try read_file(said))
     try delete_file(said)
     if code != 0
       print_error(answer)
       continue
-    if answer == program
+    let new = lines(answer)
+    if new[0] == part.program
       continue
-    program = answer
+    let same = new[1] == part.shape and new[2] == part.host
+    part = PartGame(program="" + new[0], shape="" + new[1], host="" + new[2])
+    if same
+      # Under another name first, so that the game never sees half of it.
+      try write_file(note + ".new", part.program)
+      try rename_file(note + ".new", note)
+      continue
     kill(playing)
-    playing = start(program, given, "", "")
+    playing = start(part.host, words_for(part, given, note), "", "")
 
 # A number that is another one when a file changes.
 fn state_of_files(folder: text) -> int or mistake

@@ -40,8 +40,8 @@ fn play_options(words: [text]) -> Play
       break
     let value = words[i]
     i += 1
-    if word == "--folder"
-      # `game_window.na` looks for it.
+    if word == "--folder" or word == "--part" or word == "--next"
+      # `game_window.na` and `game_host.na` look for them.
       continue
     if word == "--replay"
       p.replay = value
@@ -496,7 +496,7 @@ fn goal_problem(w: World, goal: text) -> text
   if length(names) == 2 and (field == "vx" or field == "vy")
     field = slice(field, 1, 2)
   let known: [text] = []
-  for line in columns()
+  for line in w.fields
     let words = split_words(line)
     if kind < 0 or read_int(words[0]) == kind
       if words[1] == field

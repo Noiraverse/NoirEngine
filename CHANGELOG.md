@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.358
+
+- When you save the rules of a game, `noir run` goes on with the new ones. Things stay where they are, and counters keep their values. After a change in a scene or in the fields of a component, the game starts again.
+- Pong shows a change in its rules in about a tenth of the time. Only the rules are built again, and the window is a program that every game uses. The first game after an update still takes a few seconds, because that program is built then.
+- `noir` contains Noira 0.3.11. An exported game is still one program, and plays and looks the same as before.
+
 ## v0.0.357
 
 - The README and the docs describe the engine in Noira: what works, what is gone for now, and how to build and test it.

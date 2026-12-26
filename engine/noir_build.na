@@ -6,8 +6,9 @@
 use game_commands
 use game_files
 
-# `window` is whether the game can open one, `player` is for those who only play it, and `system` is which one it is for.
-record Kind window=false player=false system=""
+# `window` is whether the game can open one, `player` is for those who only play it, `part` leaves the
+# window to another program, and `system` is which one it is for.
+record Kind window=false player=false part=false system=""
 
 fn give_up(why: text)
   print_error("error: " + why)
@@ -113,7 +114,10 @@ fn built_game(game: text, kind: Kind) -> text or mistake
   if system == ""
     system = platform()
   let kept = try kept_folder()
-  let program = f"{kept}/game-" + try number_of_game(folder_part(file), kind, system) + ".exe"
+  let number = try number_of_game(folder_part(file), kind, system)
+  let program = f"{kept}/game-{number}.exe"
+  if kind.part
+    program = f"{kept}/part-{number}.dll"
   if exists(program)
     return program
   let read = try read_checked(file)
@@ -127,7 +131,7 @@ fn built_game(game: text, kind: Kind) -> text or mistake
 
 # FNV-1a over the names and texts of everything that goes into the program.
 fn number_of_game(folder: text, kind: Kind, system: text) -> text or mistake
-  let number = add_to_hash(-3750763034362895579, embed("noir-version.txt") + system + f"{kind.window} {kind.player}")
+  let number = add_to_hash(-3750763034362895579, embed("noir-version.txt") + system + f"{kind.window} {kind.player} {kind.part}")
   let files: [text] = []
   try find_sources(folder, "", files)
   sort(files)
@@ -167,7 +171,7 @@ fn drop_old_programs(kept: text)
   let programs: [text] = []
   let names = list_folder(kept) else []
   for name in names
-    if starts_with(name, "game-")
+    if starts_with(name, "game-") or starts_with(name, "part-") and ends_with(name, ".dll")
       push(programs, name)
   while length(programs) > 60
     let oldest = 0
@@ -177,6 +181,9 @@ fn drop_old_programs(kept: text)
     delete_file(kept + "/" + programs[oldest]) else problem
       # It plays now.
       return
+    if starts_with(programs[oldest], "part-")
+      delete_file(kept + "/" + without_ending(programs[oldest]) + ".txt") else problem
+        return
     remove(programs, oldest)
 
 # A folder with everything that is the same for all games, which nobody else uses until `leave_slot`.
@@ -255,27 +262,84 @@ fn own_compiler(slot: text) -> text
   return compiler
 
 fn build_in(slot: text, read: ReadGame, kind: Kind, system: text, program: text) or mistake
-  let source = alone_source(read, kind.window)
-  # The compiler takes them in this order, and another one would give other bytes.
-  let files = ["game.na", "game_runtime.na", "math.na", "game_alone.na", "game_play.na", "game_engine.na", "game_ui.na", "game_physics.na", "game_solids.na", "game_joints.na", "game_walker.na", "game_ground.na", "game_attach.na", "game_sparks.na", "game_values.na"]
-  if has_line(source, "use game_levels")
+  let source = alone_source(read, kind.window, kind.part)
+  let files = engine_files(has_line(source, "use game_levels"), has_line(source, "use game_slots"))
+  insert(files, 0, "game.na")
+  if kind.part
+    push(files, "game_looks.na")
+  try write_file(slot + "/game.na", source)
+  let how = ["--for", system]
+  if kind.player
+    push(how, "--window")
+  if kind.part
+    push(how, "--part")
+    let slots = "rows"
+    if has_line(source, "use game_slots")
+      slots = "slots"
+    try write_file(without_ending(program) + ".txt", shape_of(source) + "\n" + slots + "\n")
+  try compile_in(slot, files, how, program)
+
+# The compiler takes them in this order, and another one would give other bytes.
+fn engine_files(levels: bool, slots: bool) -> [text]
+  let files = ["game_runtime.na", "math.na", "game_alone.na", "game_play.na", "game_engine.na", "game_ui.na", "game_physics.na", "game_solids.na", "game_joints.na", "game_walker.na", "game_ground.na", "game_attach.na", "game_sparks.na", "game_values.na"]
+  if levels
     push(files, "game_levels.na")
   push(files, "game_live.na")
-  if has_line(source, "use game_slots")
+  if slots
     push(files, "game_slots.na")
   else
     push(files, "game_rows.na")
+  return files
+
+fn compile_in(slot: text, files: [text], how: [text], program: text) or mistake
   try write_file(slot + "/files.txt", join(files, "\n") + "\n")
-  try write_file(slot + "/game.na", source)
-  if kind.window
-    try write_file(slot + "/game_setup.na", setup_source(read))
-  let how = ["build", slot + "/files.txt", "--runtime-functions", "--out", slot + "/new.exe", "--for", system]
-  if kind.player
-    push(how, "--window")
-  let compiler = own_compiler(slot)
+  let words = ["build", slot + "/files.txt", "--runtime-functions", "--out", slot + "/new.exe"]
+  push_all(words, how)
   let said = slot + "/said.txt"
-  if exit_code(start(compiler, how, "", said)) != 0
+  if exit_code(start(own_compiler(slot), words, "", said)) != 0
     fail "Noira can't build this game. Please report it:\n" + try read_file(said)
   rename_file(slot + "/new.exe", program) else problem
     if not exists(program)
       fail problem
+
+fn without_ending(path: text) -> text
+  return slice(path, 0, length(path) - 4)
+
+# A game for a window that is already there, or opens faster: `program` is its part, and `host` the program that opens the window and
+# loads the part. When `shape` stays the same after a change, a running game can go on with the new part.
+record PartGame program="" host="" shape=""
+
+fn built_part(game: text) -> PartGame or mistake
+  let out = PartGame(program=try built_game(game, Kind(window=true, part=true, system="windows")))
+  let about = lines(try read_file(without_ending(out.program) + ".txt"))
+  out.shape = "" + about[0]
+  let kept = try kept_folder()
+  out.host = f"{kept}/build-{lines(embed("noir-version.txt"))[1]}/host-{about[1]}.exe"
+  if exists(out.host)
+    return out
+  let slot = try free_slot(kept)
+  build_host(slot, about[1], out.host) else problem
+    leave_slot(slot)
+    fail problem
+  leave_slot(slot)
+  return out
+
+fn build_host(slot: text, slots: text, program: text) or mistake
+  let files = engine_files(false, slots == "slots")
+  insert(files, 0, "game_host.na")
+  push(files, "game_columns.na")
+  let source = try read_file(slot + "/game_host.na")
+  if slots == "slots"
+    try write_file(slot + "/game_host.na", replace(source, "use game_rows", "use game_slots"))
+  let problem = ""
+  compile_in(slot, files, ["--for", "windows"], program) else other
+    problem = "" + other.message
+  try write_file(slot + "/game_host.na", source)
+  if problem != ""
+    fail problem
+
+# A number for all that has to stay the same while a game runs: its components and their fields, what its scenes have, and what the
+# window and the bodies get from it. The rules come after that in the program.
+fn shape_of(source: text) -> text
+  let hash = add_to_hash(-3750763034362895579, slice(source, 0, max(find(source, "\nfn play_frame("), 0)))
+  return f"{hash}"
