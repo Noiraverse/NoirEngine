@@ -222,7 +222,7 @@ fn step_solids(w: World, p: Solids, joints: [Holds], f: Physics, long: number)
   find_meetings(w, p, long)
   wake_solids(w, p, long)
   swing_on(w, p, joints, true, long)
-  push_solids(w, p, joints, long)
+  push_solids(w, p, joints, f, long)
   rest_solids(p, long)
   note_meetings(w, p, f)
   swing_on(w, p, joints, false, long)
@@ -346,8 +346,20 @@ fn take_solid(w: World, p: Solids, at: int, long: number)
   else
     for k in 0..4
       p.q[i * 4 + k] = p.kept_q[at * 4 + k]
-  for list in [p.vx, p.vy, p.vz, p.wx, p.wy, p.wz, p.dx, p.dy, p.dz, p.ax, p.ay, p.az, p.light, p.round]
-    list[i] = 0.0
+  p.vx[i] = 0.0
+  p.vy[i] = 0.0
+  p.vz[i] = 0.0
+  p.wx[i] = 0.0
+  p.wy[i] = 0.0
+  p.wz[i] = 0.0
+  p.dx[i] = 0.0
+  p.dy[i] = 0.0
+  p.dz[i] = 0.0
+  p.ax[i] = 0.0
+  p.ay[i] = 0.0
+  p.az[i] = 0.0
+  p.light[i] = 0.0
+  p.round[i] = 0.0
   let has_speed = false
   if p.speed >= 0
     has_speed = w.has[p.speed][at]
@@ -504,11 +516,14 @@ fn look_at_solid(p: Solids, i: int, at: int)
   let new = false
   let marks = p.kind[i] + 4 * p.shape[i] + 16 * bool_int(p.senses[i]) + 32 * bool_int(p.turns[i])
   let k = at * 10
-  for value in [number(marks), p.half_x[i], p.half_y[i], p.half_z[i], p.round[i], p.light[i], p.rough_of[i], p.spring_of[i]]
-    if p.seen[k] != value
-      p.seen[k] = value
-      new = true
-    k += 1
+  new = is_other(p.seen, k, number(marks))
+  new = is_other(p.seen, k + 1, p.half_x[i]) or new
+  new = is_other(p.seen, k + 2, p.half_y[i]) or new
+  new = is_other(p.seen, k + 3, p.half_z[i]) or new
+  new = is_other(p.seen, k + 4, p.round[i]) or new
+  new = is_other(p.seen, k + 5, p.light[i]) or new
+  new = is_other(p.seen, k + 6, p.rough_of[i]) or new
+  new = is_other(p.seen, k + 7, p.spring_of[i]) or new
   let t = at * 9
   if p.at_x[at] != p.told[t] or p.at_y[at] != p.told[t + 1] or p.at_z[at] != p.told[t + 2]
     new = true
@@ -735,22 +750,24 @@ fn find_meetings(w: World, p: Solids, long: number)
 
 # 0 for x, 1 for y and 2 for z.
 fn widest_axis(p: Solids) -> int
-  let best = 0
-  let most = -1.0
-  let axis = 0
-  for list in [p.x, p.y, p.z]
-    let sum = 0.0
-    for i in 0..p.count
-      sum += list[i]
-    let middle = sum / number(larger_int(p.count, 1))
-    let spread = 0.0
-    for i in 0..p.count
-      spread += (list[i] - middle) * (list[i] - middle)
-    if spread > most
-      most = spread
-      best = axis
-    axis += 1
-  return best
+  let x = spread_of(p.x, p.count)
+  let y = spread_of(p.y, p.count)
+  let z = spread_of(p.z, p.count)
+  if z > x and z > y
+    return 2
+  if y > x
+    return 1
+  return 0
+
+fn spread_of(list: [number], count: int) -> number
+  let sum = 0.0
+  for i in 0..count
+    sum += list[i]
+  let middle = sum / number(larger_int(count, 1))
+  let out = 0.0
+  for i in 0..count
+    out += (list[i] - middle) * (list[i] - middle)
+  return out
 
 fn sort_by(order: [int], low: [number], count: int)
   for n in 0..count
@@ -891,10 +908,15 @@ fn choose_points(p: Solids)
   p.found = 4
 
 fn swap_points(p: Solids, a: int, b: int)
-  for list in [p.px, p.py, p.pz, p.away]
-    let was = list[a]
-    list[a] = list[b]
-    list[b] = was
+  swap_in(p.px, a, b)
+  swap_in(p.py, a, b)
+  swap_in(p.pz, a, b)
+  swap_in(p.away, a, b)
+
+fn swap_in(list: [number], a: int, b: int)
+  let was = list[a]
+  list[a] = list[b]
+  list[b] = was
 
 # Where two bodies touch, or how far apart they are at least.
 
@@ -969,7 +991,10 @@ fn round_meets_round(p: Solids, i: int, j: int, margin: number)
     one = larger_of(one, -hi)
     two = smaller_of(two, hi)
     if two - one > 0.1 * p.round[i]
-      for at in [one, two]
+      for end in 0..2
+        let at = one
+        if end == 1
+          at = two
         let there = smaller_of(larger_of((at - du) * b, -hj), hj)
         let away = (dx + vx * there - ux * at) * p.nx + (dy + vy * there - uy * at) * p.ny + (dz + vz * there - uz * at) * p.nz - both
         if away <= margin
@@ -1086,7 +1111,10 @@ fn box_meets_round(p: Solids, i: int, j: int, margin: number)
       from = larger_of(from, smaller_of(one, two))
       to = smaller_of(to, larger_of(one, two))
     if to > from
-      for at in [from, to]
+      for end in 0..2
+        let at = from
+        if end == 1
+          at = to
         let x1 = mx + ux * at
         let y1 = my + uy * at
         let z1 = mz + uz * at
@@ -1351,16 +1379,17 @@ fn cut_off(p: Solids, which: int, sign: number, most: number)
 
 # The step.
 
-fn push_solids(w: World, p: Solids, joints: [Holds], long: number)
+fn push_solids(w: World, p: Solids, joints: [Holds], f: Physics, long: number)
   prepare_meetings(p)
   let steps = 4
   let h = long / number(steps)
-  let soft = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  room_to_soften(f)
+  let soft = f.soft
   soften(soft, 0, smaller_of(30.0, 0.25 / h), h)
   soften(soft, 3, 2.0 * smaller_of(30.0, 0.25 / h), h)
-  let tight = [0.0, 0.0, 0.0]
+  let tight = f.tight
   soften_by(tight, 0, smaller_of(60.0, 0.25 / h), h, 4.0)
-  let free = [0.0, 1.0, 0.0]
+  let free = f.free
   for step in 0..steps
     for i in 0..p.count
       if p.kind[i] == 2 and not p.sleeps[i]
@@ -1711,13 +1740,16 @@ fn start_contacts(w: World, p: Solids, f: Physics)
       p.flat = f.solid_from
   f.stepped = true
   while length(f.near) > p.flat
-    for list in [f.now, f.after]
-      pop(list)
-      pop(list)
+    pop(f.now)
+    pop(f.now)
+    pop(f.after)
+    pop(f.after)
     pop(f.way_x)
     pop(f.way_y)
-    for list in [f.near, f.sensed, f.extra, f.fresh]
-      pop(list)
+    pop(f.near)
+    pop(f.sensed)
+    pop(f.extra)
+    pop(f.fresh)
   f.solid_from = p.flat
   for at in 0..length(w.ids)
     if p.flat == 0 or w.has[p.collider][at] or f.first_of[at] >= p.flat

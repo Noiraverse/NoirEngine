@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.352
+
+- Games without the Rust engine need no more memory the longer they run. The physics in 3D took about 7 KB more with each frame, or 1.4 GB in an hour, and up to 0.5 KB in 2D. Joints in 3D took 200 KB with each frame. Six games with physics now need 14 MB after 600 frames and after 6,000.
+
 ## v0.0.351
 
 - `Joint3d` works in games without the Rust engine: hinges, ball joints, sliders and welds, with limits on hinges and sliders. A pendulum is within 0.002 of where the Rust engine has it after ten seconds. A rope of three links is in another place after a few swings.

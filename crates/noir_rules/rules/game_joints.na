@@ -1,6 +1,7 @@
 # The joints between two bodies in 3D of a game that runs without the Rust engine: hinges, ball joints, slides and welds. Like the
 # rest of the 3D physics, this pushes until things fit, in four small steps for each frame.
 use game_runtime
+use game_live
 use game_solids
 
 # The columns of `Joint3d`, and the joints of the game. `held` has the number of the joint for each place in the lists, or -1.
@@ -20,6 +21,7 @@ record Holds
   min:[number]
   max:[number]
   held:[int]
+  scratch:[Scratch]
   holds:[Hold]
 
 # `kind` is 0 for a hinge, 1 for a ball joint, 2 for a slide and 3 for a weld. `first` is the body that it goes to. `thing` is 0 when
@@ -180,6 +182,10 @@ fn turn_now(w: World, p: Solids, i: int) -> [number]
 # One round for all joints, with the forces of the last round first when `start` is set.
 fn pull_holds(w: World, p: Solids, joints: [Holds], soft: [number], h: number, start: bool)
   for k in joints
+    if length(k.scratch) == 0
+      push(k.scratch, Scratch())
+    # Places and ways are lists here, and only `push` and `twist` stay.
+    start_scratch(k.scratch[0])
     for t in k.holds
       if t.thing == 0
         continue
@@ -203,6 +209,7 @@ fn pull_holds(w: World, p: Solids, joints: [Holds], soft: [number], h: number, s
         pull_aside(p, t, soft)
       else
         pull_together(p, t, soft)
+    drop_scratch(k.scratch[0])
 
 # Where everything of a joint is now.
 fn place_hold(w: World, p: Solids, t: Hold)
@@ -308,7 +315,8 @@ fn pull_hinge(p: Solids, t: Hold, soft: [number])
     let push = pull_line(p, t, none_of, way, way, along(t.off, way), along(t.twist, way), soft)
     for k in 0..3
       now[k] += way[k] * push
-  t.twist = now
+  for k in 0..3
+    t.twist[k] = now[k]
 
 # Keeps the second body from turning against the first.
 fn pull_turns(p: Solids, t: Hold, soft: [number])
@@ -376,7 +384,8 @@ fn pull_aside(p: Solids, t: Hold, soft: [number])
     let push = pull_line(p, t, way, crossed(arm, way), crossed(t.rb, way), along(t.far, way), along(t.push, way), soft)
     for k in 0..3
       now[k] += way[k] * push
-  t.push = now
+  for k in 0..3
+    t.push[k] = now[k]
 
 # What the limits push along, and how that turns both bodies. A hinge is pushed around its line, and at its point so that both points
 # stay together. A slide is pushed along its line, and turned so that neither body turns against the other. Otherwise, one of them
@@ -439,6 +448,9 @@ fn one_end(speed: number, room: number, was: number, ease: number, soft: [number
 # it lost.
 fn swing_on(w: World, p: Solids, joints: [Holds], start: bool, long: number)
   for k in joints
+    if length(k.scratch) == 0
+      push(k.scratch, Scratch())
+    start_scratch(k.scratch[0])
     for t in k.holds
       if t.thing == 0
         continue
@@ -463,6 +475,7 @@ fn swing_on(w: World, p: Solids, joints: [Holds], start: bool, long: number)
         continue
       for list in [p.vx, p.vy, p.vz, p.wx, p.wy, p.wz]
         list[i] *= sqrt(more)
+    drop_scratch(k.scratch[0])
 
 fn count_holds(p: Solids, i: int) -> int
   let count = 0

@@ -215,6 +215,10 @@ record Physics
   sight_distance:[number]
   hit_thing=0
   hit_far=0.0
+  # How hard joints and contacts pull. They stay here, because memory for new lists is never given back.
+  soft:[number]
+  tight:[number]
+  free:[number]
   # Joints.
   joint=-1
   joint_kind:[text]
@@ -293,8 +297,10 @@ fn room_for_pair(p: Physics)
   push(p.touch, false)
   push(p.sense, false)
   push(p.kept, false)
-  for list in [p.normal_x, p.normal_y, p.rough, p.spring]
-    push(list, 0.0)
+  push(p.normal_x, 0.0)
+  push(p.normal_y, 0.0)
+  push(p.rough, 0.0)
+  push(p.spring, 0.0)
   for list in [p.ax, p.ay, p.bx, p.by, p.gap, p.push, p.rub, p.most, p.mass, p.mass_rub, p.came]
     push(list, 0.0)
     push(list, 0.0)
@@ -494,11 +500,19 @@ fn look_at_body(w: World, p: Physics, at: int, all_new: bool)
   let new = all_new or p.new_boxes and p.map[first] >= 0
   let k = at * 14
   let i = first
-  for value in [number(marks), p.x[i], p.y[i], p.vx[i], p.vy[i], p.turn[i], p.half_w[i], p.half_h[i], p.light[i], p.easy[i], p.rough_of[i], p.spring_of[i], number(group), 0.0]
-    if p.seen[k] != value
-      p.seen[k] = value
-      new = true
-    k += 1
+  new = is_other(p.seen, k, number(marks)) or new
+  new = is_other(p.seen, k + 1, p.x[i]) or new
+  new = is_other(p.seen, k + 2, p.y[i]) or new
+  new = is_other(p.seen, k + 3, p.vx[i]) or new
+  new = is_other(p.seen, k + 4, p.vy[i]) or new
+  new = is_other(p.seen, k + 5, p.turn[i]) or new
+  new = is_other(p.seen, k + 6, p.half_w[i]) or new
+  new = is_other(p.seen, k + 7, p.half_h[i]) or new
+  new = is_other(p.seen, k + 8, p.light[i]) or new
+  new = is_other(p.seen, k + 9, p.easy[i]) or new
+  new = is_other(p.seen, k + 10, p.rough_of[i]) or new
+  new = is_other(p.seen, k + 11, p.spring_of[i]) or new
+  new = is_other(p.seen, k + 12, number(group)) or new
   if new and p.asleep[at]
     p.asleep[at] = false
     p.slow[at] = 0.0
@@ -507,6 +521,13 @@ fn look_at_body(w: World, p: Physics, at: int, all_new: bool)
     p.sleeps[i] = p.asleep[at]
     p.stirred[i] = new
     i += 1
+
+# Writes a value down, and says whether another one was there.
+fn is_other(list: [number], at: int, value: number) -> bool
+  if list[at] == value
+    return false
+  list[at] = value
+  return true
 
 # Whether all bodies are there that were there in the last frame, and none moves.
 fn is_all_still(p: Physics) -> bool
@@ -661,16 +682,25 @@ fn meet_again(w: World, p: Physics, n: int, long: number)
   move_pair(p, last, n)
 
 fn move_pair(p: Physics, from: int, to: int)
-  for list in [p.points, p.holds]
-    list[to] = list[from]
-  for list in [p.touch, p.sense, p.kept]
-    list[to] = list[from]
-  for list in [p.normal_x, p.normal_y, p.rough, p.spring]
-    list[to] = list[from]
+  p.points[to] = p.points[from]
+  p.holds[to] = p.holds[from]
+  p.touch[to] = p.touch[from]
+  p.sense[to] = p.sense[from]
+  p.kept[to] = p.kept[from]
+  p.normal_x[to] = p.normal_x[from]
+  p.normal_y[to] = p.normal_y[from]
+  p.rough[to] = p.rough[from]
+  p.spring[to] = p.spring[from]
   for k in 0..2
     p.corner[to * 2 + k] = p.corner[from * 2 + k]
-    for list in [p.ax, p.ay, p.bx, p.by, p.gap, p.push, p.rub, p.most]
-      list[to * 2 + k] = list[from * 2 + k]
+    p.ax[to * 2 + k] = p.ax[from * 2 + k]
+    p.ay[to * 2 + k] = p.ay[from * 2 + k]
+    p.bx[to * 2 + k] = p.bx[from * 2 + k]
+    p.by[to * 2 + k] = p.by[from * 2 + k]
+    p.gap[to * 2 + k] = p.gap[from * 2 + k]
+    p.push[to * 2 + k] = p.push[from * 2 + k]
+    p.rub[to * 2 + k] = p.rub[from * 2 + k]
+    p.most[to * 2 + k] = p.most[from * 2 + k]
 
 # After the step. What has a joint swings on.
 fn put_to_sleep(w: World, p: Physics, long: number)
@@ -1284,17 +1314,25 @@ fn add_point(p: Physics, a: int, u: number, d: number, out: number, nx: number, 
   p.mark[p.found] = mark
   p.found += 1
 
+fn room_to_soften(p: Physics)
+  while length(p.soft) < 6
+    push(p.soft, 0.0)
+  while length(p.tight) < 3
+    push(p.tight, 0.0)
+    push(p.free, number(bool_int(length(p.free) == 1)))
+
 fn solve(w: World, p: Physics, long: number)
   prepare_pairs(p)
   let steps = 4
   let h = long / number(steps)
   # A spring that swings 30 times a second, twice as often on what never moves, and is damped so much that it never swings.
-  let soft = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  room_to_soften(p)
+  let soft = p.soft
   soften(soft, 0, smaller_of(30.0, 0.25 / h), h)
   soften(soft, 3, 2.0 * smaller_of(30.0, 0.25 / h), h)
-  let tight = [0.0, 0.0, 0.0]
+  let tight = p.tight
   soften_by(tight, 0, smaller_of(60.0, 0.25 / h), h, 4.0)
-  let free = [0.0, 1.0, 0.0]
+  let free = p.free
   let g = sqrt(p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y)
   let push_out = 30.0 * larger_of(g / 600.0, 1.0)
   for step in 0..steps
@@ -1547,12 +1585,14 @@ fn note_touches(w: World, p: Physics)
   for n in 0..p.old_pairs
     p.still[n] = false
   p.solid_from = -1
-  for list in [p.now, p.after]
-    clear_ints(list)
-  for list in [p.way_x, p.way_y]
-    clear_numbers(list)
-  for list in [p.near, p.sensed, p.extra, p.fresh]
-    clear_bools(list)
+  clear_ints(p.now)
+  clear_ints(p.after)
+  clear_numbers(p.way_x)
+  clear_numbers(p.way_y)
+  clear_bools(p.near)
+  clear_bools(p.sensed)
+  clear_bools(p.extra)
+  clear_bools(p.fresh)
   while length(p.first_of) < length(w.x)
     push(p.first_of, -1)
     push(p.struck, 0.0)
@@ -1639,8 +1679,9 @@ fn end_touch(w: World, p: Physics, a: int, b: int)
 
 # Makes what touched maps in this frame the old one.
 fn turn_over_maps(w: World, p: Physics)
-  for list in [p.old_who, p.old_what, p.old_next]
-    clear_ints(list)
+  clear_ints(p.old_who)
+  clear_ints(p.old_what)
+  clear_ints(p.old_next)
   clear_bools(p.old_still)
   for at in 0..length(w.x)
     p.old_on[at] = p.on_map[at]
@@ -1650,8 +1691,9 @@ fn turn_over_maps(w: World, p: Physics)
     push(p.old_what, p.on_what[n])
     push(p.old_next, p.on_next[n])
     push(p.old_still, false)
-  for list in [p.on_who, p.on_what, p.on_next]
-    clear_ints(list)
+  clear_ints(p.on_who)
+  clear_ints(p.on_what)
+  clear_ints(p.on_next)
   clear_bools(p.on_fresh)
 
 # Where the thing and the map of this pair are in `on_who`. `extra_found` says whether they were there already.
