@@ -25,7 +25,7 @@ use game_values
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false part=false fixed:[text] filled:[text] spares:[text]
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false scenes:[SceneFile] window=false part=false fixed:[text] filled:[text] spares:[text] used:[text]
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -126,10 +126,12 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   if w.boxed
     write_boxes(w)
   write_add_row(w)
-  if w.sorted >= 0
-    write_tidy(w)
   write_helpers(w)
   write_lists(w)
+  if w.sorted >= 0
+    write_tidy(w)
+  write_grow(w)
+  write_states(w)
 
 fn line(w: GameWriter, what: text)
   let before = ""
@@ -280,18 +282,51 @@ fn write_columns(w: GameWriter)
     push(fields, "engine:[Engine]")
   push(fields, "kept:[RuleLists]")
   push(fields, "kept_by=0")
+  push(fields, "full=false")
   line(w, "record Game " + join(fields, " "))
+
+# The engine gives every game some components, and most games leave some of them out. Those get no memory, unless a
+# state from before a change still has one of them.
+fn is_left_out(w: GameWriter, i: int) -> bool
+  return i > 2 and i < 9 and not is_in(w.used, w.components[i].name)
+
+# This comes after everything that can name a component.
+fn write_grow(w: GameWriter)
   open_function(w, "grow_game(g: Game, row: int)")
   open_block(w, "if row == length(g.c0_x)")
+  open_block(w, "if row == 512")
+  line(w, "give_room(g)")
+  w.indent -= 1
   for i in 0..length(w.components)
-    for field in w.components[i].fields
-      let start = constant_code(default_of(field))
-      if type_in_field(field).kind == "whole"
-        start = "whole_bits(" + start + ")"
-      line(w, "push(g." + column_code(w, i, field.name) + ", " + start + ")")
-      if is_exact(w, i, field.name)
-        line(w, "push(g.exact_" + field.name + ", 0)")
-  write_states(w)
+    if not is_left_out(w, i)
+      write_new_fields(w, i)
+  open_block(w, "if g.full")
+  line(w, "grow_rest(g)")
+  open_function(w, "give_room(g: Game)")
+  for i in 0..length(w.components)
+    if not is_left_out(w, i)
+      for field in w.components[i].fields
+        line(w, list_word(field) + "_room(g." + column_code(w, i, field.name) + ")")
+        if is_exact(w, i, field.name)
+          line(w, "ints_room(g.exact_" + field.name + ")")
+  open_function(w, "grow_rest(g: Game)")
+  line(w, "g.full = true")
+  for i in 0..length(w.components)
+    if is_left_out(w, i)
+      write_new_fields(w, i)
+  open_function(w, "fill_game(g: Game)")
+  open_block(w, "if not g.full")
+  open_block(w, "for i in 0..length(g.c0_x)")
+  line(w, "grow_rest(g)")
+
+fn write_new_fields(w: GameWriter, i: int)
+  for field in w.components[i].fields
+    let start = constant_code(default_of(field))
+    if type_in_field(field).kind == "whole"
+      start = "whole_bits(" + start + ")"
+    line(w, "push(g." + column_code(w, i, field.name) + ", " + start + ")")
+    if is_exact(w, i, field.name)
+      line(w, "push(g.exact_" + field.name + ", 0)")
 
 # Makes a row for a new thing, when it isn't one that was used before. This comes after everything that sets `births`.
 fn write_add_row(w: GameWriter)
@@ -421,10 +456,14 @@ fn write_tidy(w: GameWriter)
   line(w, "let by = more_room(w)")
   open_block(w, "if by > 0")
   for i in 0..length(w.components)
-    for field in w.components[i].fields
-      line(w, "shift_" + list_word(field) + "(g." + column_code(w, i, field.name) + ", room, by)")
-      if is_exact(w, i, field.name)
-        line(w, "shift_ints(g.exact_" + field.name + ", room, by)")
+    if not is_left_out(w, i)
+      write_shifts(w, i)
+  open_block(w, "if g.full")
+  for i in 0..length(w.components)
+    if is_left_out(w, i)
+      write_shifts(w, i)
+  line(w, "g.full = true")
+  w.indent -= 1
   line(w, "moved_room(w, by)")
   w.indent -= 1
   line(w, "find_moves(w, far)")
@@ -434,6 +473,12 @@ fn write_tidy(w: GameWriter)
       if is_exact(w, i, field.name)
         line(w, "tidy_ints(w, g.exact_" + field.name + ")")
   line(w, "end_tidy(w)")
+
+fn write_shifts(w: GameWriter, i: int)
+  for field in w.components[i].fields
+    line(w, "shift_" + list_word(field) + "(g." + column_code(w, i, field.name) + ", room, by)")
+    if is_exact(w, i, field.name)
+      line(w, "shift_ints(g.exact_" + field.name + ", room, by)")
 
 # How the program says these, which depends on where things are.
 
@@ -473,6 +518,7 @@ fn write_states(w: GameWriter)
   let columns: [text] = []
   let read: [text] = []
   let write: [text] = []
+  let write_left: [bool] = []
   for i in 0..length(w.components)
     for field in w.components[i].fields
       let place = "g." + column_code(w, i, field.name) + "[row]"
@@ -495,6 +541,7 @@ fn write_states(w: GameWriter)
         back = "value"
       push(columns, text(i) + " " + field.name + " " + type_word(field) + " " + shown)
       push(read, value)
+      push(write_left, is_left_out(w, i))
       push(write, store_code("g." + column_code(w, i, field.name), "row", back, type_in_field(field)))
   open_function(w, "columns() -> [text]")
   line(w, "return " + quoted_list(columns))
@@ -507,6 +554,8 @@ fn write_states(w: GameWriter)
   open_function(w, "set_field(g: Game, column: int, row: int, value: text)")
   for i in 0..length(write)
     open_block(w, "if column == " + text(i))
+    if write_left[i]
+      line(w, "fill_game(g)")
     line(w, write[i])
     w.indent -= 1
 
@@ -611,6 +660,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
         line(w, "push(w.named, row + 1)")
     check_clips(w, start)
     for part in start.parts
+      if not is_in(w.used, w.components[part.index].name)
+        push(w.used, w.components[part.index].name)
       line(w, "w.has[" + text(part.index) + "][row] = true")
       let fields = w.components[part.index].fields
       if w.alone
@@ -1991,7 +2042,7 @@ fn write_things(w: GameWriter)
       line(w, "add_line(s, \"  Name Name(\" + quoted_shown(w.scene[i]) + \")\")")
       w.indent -= 2
       continue
-    let i = component_index(w, name)
+    let i = index_of_component(w.components, name)
     open_block(w, "if w.has[" + text(i) + "][row]")
     let fields = w.components[i].fields
     if name == "Tilemap"
@@ -3244,6 +3295,8 @@ fn find_name(w: GameWriter, name: text) -> GameName?
   return none
 
 fn component_index(w: GameWriter, name: text) -> int
+  if not is_in(w.used, name)
+    push(w.used, name)
   return index_of_component(w.components, name)
 
 fn field_named(fields: [GameField], name: text) -> GameField

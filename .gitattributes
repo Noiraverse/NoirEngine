@@ -7,4 +7,6 @@ libraries/noice/** -text
 # The tests compare byte by byte.
 tests/rules/** -text
 tests/games/** text eol=lf
+tests/games/**/*.png -text
+tests/games/**/*.glb -text
 examples/**/*.replay text eol=lf

@@ -694,6 +694,32 @@ record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[
 # Only for `game_slots.na`, which says what these are.
 record Slots kind=0 same=false ways:[bool] pools:[int] spare:[[int]] fresh:[int] gone:[int] kept=0 room=0 mixed=false wide=0 side=0.0 scale=0.0 was:[number] now:[number] starts:[number] sizes:[int] asked:[int] rows:[number] cuts:[int] adds:[int] seg_from:[int] seg_to:[int] seg_long:[int] put_at:[int] temp:[number] temps:[int] steps:[number] fresh_x:[number] fresh_y:[number] fresh_squares:[number] own_xs:[number] own_ys:[number] own_rows:[number] own_starts:[number] own_sizes:[int] marks:[bool] blocks:[int] masks:[int] alias:[number]
 
+# Room for many things at once. A list that grows bit by bit leaves its old places behind, and those stay in memory.
+# Places that nothing uses yet take no memory.
+fn numbers_room(list: [number])
+  give_places(address(list), 4)
+
+fn ints_room(list: [int])
+  give_places(address(list), 8)
+
+fn texts_room(list: [text])
+  give_places(address(list), 8)
+
+fn bools_room(list: [bool])
+  give_places(address(list), 1)
+
+# The list grows as usual when the program has too little free memory left for this. `size` is how many bytes an item
+# takes.
+fn give_places(list: int, size: int)
+  let at = bit_and(load(globals()) + 31, -32)
+  let end = at + 32768 * size
+  if load(list) > 32768 or end + 64 > load(globals() + 8)
+    return
+  store(globals(), end)
+  copy(load(list + 16), at, load(list) * size)
+  store(list + 8, 32768)
+  store(list + 16, at)
+
 # Say this once everything has moved.
 fn all_moved(w: World)
   w.searched = false
@@ -849,9 +875,9 @@ fn sort_squares(w: World, kind: int, side: number)
 
 # How wide squares should be for a search.
 fn side_for(far: number) -> number
-  # A bit wider than the search in both directions, so that it never touches more than two squares in a row. That is
-  # faster than more and smaller ones, because eight things take as long as one.
-  let side = positive(far) * 2.002
+  # Wider than the search in both directions, so that it never touches more than two squares in a row. That is faster than more and
+  # smaller ones, because eight things take as long as one, and what moves gets into another square less often.
+  let side = positive(far) * 3.0
   if side >= 0.001 and side < 1.0 / 0.0
     return side
   if side < 0.001

@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.363
+
+- Games with thousands of things need less memory. A game keeps no room for components it never uses, and lists that grow large leave no old copies behind. Without a window, the horde with 12,500 things went from 26 to 18 MB here, and 20,000 bouncing squares from 18 to 13 MB.
+- Searching for what is near takes about 3% less time in the horde.
+- A fresh clone on Windows no longer shows some of the tests' pictures and models as changed.
+
 ## v0.0.362
 
 - Physics in 2D takes about 40% less time per frame for a pyramid of 210 boxes, and 35% less for 500 balls between two walls. Touching bodies are pushed apart 8 pairs at a time, and a body that is fixed or asleep is only looked at when something about it changed. Every game plays exactly as before, so replays still fit.
