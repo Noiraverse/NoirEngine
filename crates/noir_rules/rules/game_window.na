@@ -172,6 +172,10 @@ record Looks
   fov:[number]
   near:[number]
   far:[number]
+  skeleton=-1
+  clip:[text]
+  clip_time:[number]
+  clip_loops:[bool]
   mesh=-1
   mesh_shape:[text]
   mesh_file:[text]
@@ -1419,11 +1423,7 @@ fn place_space(w: World, looks: Looks, setup: WindowSetup) -> bool
         if x * x + y * y + z * z > looks.lod_far[at] * looks.lod_far[at]
           shape = looks.lod_shape[at]
           file = looks.lod_file[at]
-      let kind = shape_named(shape)
-      if file != "" or kind < 0
-        # shortcut: models from files aren't drawn yet.
-        continue
-      let solid = Solid(shape=kind, x=looks.x3[at], y=looks.y3[at], z=looks.z3[at], yaw=yaw, pitch=pitch, roll=looks.roll[at] * 0.017453293, color=looks.mesh_color[at], lit=looks.mesh_lit[at], thing=w.ids[row])
+      let solid = Solid(x=looks.x3[at], y=looks.y3[at], z=looks.z3[at], yaw=yaw, pitch=pitch, roll=looks.roll[at] * 0.017453293, color=looks.mesh_color[at], lit=looks.mesh_lit[at], thing=w.ids[row])
       let size = looks.size3[at]
       solid.w = size
       solid.h = size
@@ -1432,11 +1432,29 @@ fn place_space(w: World, looks: Looks, setup: WindowSetup) -> bool
         solid.w = size * looks.stretch_x[at]
         solid.h = size * looks.stretch_y[at]
         solid.d = size * looks.stretch_z[at]
-      if looks.metallic[at] >= 0.0
-        solid.metal = min(looks.metallic[at], 1.0)
-      if looks.roughness[at] >= 0.0
-        solid.rough = min(looks.roughness[at], 1.0)
-      push(s.solids, solid)
+      let shapes: [int] = []
+      if file == ""
+        shapes = [shape_named(shape)]
+      else if has_part(w, looks.skeleton, at)
+        shapes = shapes_of_figure(s, own_folder(), file, true, looks.clip[at], looks.clip_time[at], looks.clip_loops[at])
+      else
+        shapes = shapes_of_figure(s, own_folder(), file, false, "", 0.0, false)
+      for kind in shapes
+        if kind < 0
+          continue
+        let part = copy(solid)
+        part.shape = kind
+        if file != ""
+          let stuff = s.stuffs[s.shapes[kind].stuff]
+          part.metal = stuff.metal
+          part.rough = stuff.rough
+          part.glass = stuff.glass
+          part.lit = part.lit and not stuff.plain
+        if looks.metallic[at] >= 0.0
+          part.metal = min(looks.metallic[at], 1.0)
+        if looks.roughness[at] >= 0.0
+          part.rough = min(looks.roughness[at], 1.0)
+        push(s.solids, part)
   return true
 
 fn shape_named(name: text) -> int

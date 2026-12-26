@@ -1,0 +1,292 @@
+# Measures an engine through its tool `noir`, on Windows, so that two versions can be compared:
+#
+#   noira build bench.na --out bench.exe
+#   bench.exe measure path/to/noir.exe results.txt
+#   bench.exe table old.txt new.txt
+#   bench.exe run game.exe
+#
+# Start it in the folder of the engine's sources, because it plays the sample games there. All windows open on a desktop of their own, so
+# none is seen and the mouse and the keyboard stay free. Close other programs first. A line of the results has a name, a unit and all
+# numbers that were measured, and the table shows the one in the middle. `run` only starts a program on that desktop, and says how it ended.
+
+library "kernel32.dll"
+  fn new_process(name: int, line: bytes, one: int, two: int, inherits: int32, how: int32, place: int, folder: int, start: bytes, out: bytes) -> bool = "CreateProcessW"
+  fn wait_for(process: int, milliseconds: int32) -> int32 = "WaitForSingleObject"
+  fn end_of(process: int, code: bytes) -> bool = "GetExitCodeProcess"
+  fn stop_process(process: int, code: int32) -> bool = "TerminateProcess"
+  fn memory_of(process: int, out: bytes, size: int32) -> bool = "K32GetProcessMemoryInfo"
+  fn let_go(handle: int) -> bool = "CloseHandle"
+  fn new_file(name: bytes, how: int32, share: int32, safety: bytes, makes: int32, kind: int32, like: int) -> int = "CreateFileW"
+  fn set_variable(name: bytes, value: bytes) -> bool = "SetEnvironmentVariableW"
+  fn own_process() -> int = "GetCurrentProcess"
+  fn set_cores(process: int, which: int) -> bool = "SetProcessAffinityMask"
+  fn set_priority(process: int, how: int32) -> bool = "SetPriorityClass"
+  fn heap() -> int = "GetProcessHeap"
+  fn new_place(heap: int, how: int32, size: int) -> int = "HeapAlloc"
+  fn move_in(to: int, from: bytes, size: int) = "RtlMoveMemory"
+
+library "user32.dll"
+  fn new_desktop(name: bytes, one: int, two: int, how: int32, rights: int32, safety: int) -> int = "CreateDesktopW"
+
+const desktop_name = "winsta0\\noir-bench"
+
+record Measured names:[text] units:[text] lists:[[number]]
+record Bench noir="" desktop=0 results:Measured?
+
+# What a program did: how many milliseconds it took, how it ended, the most memory it had in MB, and what it printed.
+record Done time=0.0 code=0 memory=0.0 said=""
+
+fn main()
+  let words = args()
+  if length(words) == 3 and words[0] == "measure"
+    try measure(words[1], words[2])
+  else if length(words) == 3 and words[0] == "table"
+    try show_table(words[1], words[2])
+  else if length(words) > 1 and words[0] == "run"
+    let done = play(try start_bench(""), slice(words, 1, length(words)))
+    print(f"{done.said}{words[1]} ended with {done.code} after {done.time} ms, with at most {done.memory} MB")
+  else
+    print_error("bench.exe measure NOIR RESULTS, bench.exe table OLD NEW, or bench.exe run PROGRAM WORDS")
+    exit(2)
+
+fn wide(what: text) -> bytes
+  let out = bytes(length(what) * 2 + 2)
+  for i in 0..length(what)
+    put_byte(out, i * 2, what[i])
+  return out
+
+fn start_bench(noir: text) -> Bench or mistake
+  let b = Bench(noir=noir, results=Measured())
+  if new_desktop(wide("noir-bench"), 0, 0, 0, 268435456, 0) == 0
+    print_error("can't make a desktop for the windows")
+    exit(1)
+  let name = wide(desktop_name)
+  b.desktop = new_place(heap(), 8, length(name))
+  move_in(b.desktop, name, length(name))
+  # Another program with work to do shouldn't change the numbers.
+  set_priority(own_process(), 128)
+  let cores = environment("NOIR_BENCH_CORES")
+  if cores != ""
+    set_cores(own_process(), try int(cores))
+  return b
+
+# Runs a program to its end, or stops it after two minutes.
+fn play(b: Bench, words: [text]) -> Done
+  let out = Done()
+  let line = ""
+  for word in words
+    if line != ""
+      line += " "
+    line += "\"" + word + "\""
+  let file = "bench-said.txt"
+  let safety = bytes(24)
+  put_int32(safety, 0, 24)
+  put_int32(safety, 16, 1)
+  let said = new_file(wide(file), 1073741824, 3, safety, 2, 128, 0)
+  let start = bytes(104)
+  put_int32(start, 0, 104)
+  put_address(start, 16, b.desktop)
+  put_int32(start, 60, 256)
+  put_address(start, 88, said)
+  put_address(start, 96, said)
+  let process = bytes(24)
+  let from = clock()
+  # 0x08000000 leaves out the black window of a console.
+  if not new_process(0, wide(line), 0, 0, 1, 134217728, 0, 0, start, process)
+    let_go(said)
+    out.code = -1
+    return out
+  let which = get_address(process, 0)
+  if wait_for(which, 120000) != 0
+    stop_process(which, 99)
+    wait_for(which, 5000)
+  out.time = number(clock() - from) / 1000.0
+  let code = bytes(4)
+  end_of(which, code)
+  out.code = get_int32(code, 0)
+  let memory = bytes(72)
+  put_int32(memory, 0, 72)
+  memory_of(which, memory, 72)
+  out.memory = number(get_address(memory, 8)) / 1048576.0
+  let_go(which)
+  let_go(get_address(process, 8))
+  let_go(said)
+  out.said = read_file(file) else ""
+  return out
+
+fn put_address(to: bytes, at: int, n: int)
+  put_int32(to, at, bit_and(n, 4294967295))
+  put_int32(to, at + 4, shift_right(n, 32))
+
+fn get_address(from: bytes, at: int) -> int
+  return bit_and(get_int32(from, at), 4294967295) + shift_left(get_int32(from, at + 4), 32)
+
+fn note(b: Bench, name: text, unit: text, value: number)
+  let r = b.results
+  if not r
+    return
+  for i, known in r.names
+    if known == name
+      push(r.lists[i], value)
+      return
+  push(r.names, copy(name))
+  push(r.units, copy(unit))
+  push(r.lists, [value])
+
+fn note_time(b: Bench, name: text, words: [text]) -> Done
+  let out = play(b, words)
+  if out.code == 0
+    note(b, name, "ms", out.time)
+  else
+    print_error(f"{name} ended with {out.code}: {slice(out.said, max(length(out.said) - 400, 0), length(out.said))}")
+  return out
+
+fn size_of_folder(folder: text) -> int or mistake
+  let out = 0
+  for name in try list_folder(folder)
+    let path = folder + "/" + name
+    if is_folder(path)
+      out += try size_of_folder(path)
+    else
+      let all = read_file(path) else ""
+      out += length(all)
+  return out
+
+fn number_after(what: text, name: text) -> number
+  let at = find(what, "\"" + name + "\":")
+  if at < 0
+    return -1.0
+  at += length(name) + 3
+  let end = at
+  while end < length(what) and (what[end] == 46 or what[end] == 45 or what[end] == 101 or what[end] >= 48 and what[end] <= 57)
+    end += 1
+  return number(slice(what, at, end)) else -1.0
+
+fn measure(noir: text, results: text) or mistake
+  let b = try start_bench(noir)
+  let place = "bench-made"
+  try create_folder(place)
+  note(b, "size: noir.exe", "MB", number(length(try read_file(noir))) / 1048576.0)
+  # The first time builds the rules. After that they are kept.
+  for game in ["pong", "kart", "slimes"]
+    play(b, [noir, "check", "examples/" + game])
+  for round in 0..5
+    print(f"tool, round {round + 1} of 5")
+    for game in ["pong", "kart", "slimes"]
+      note_time(b, "noir check " + game, [noir, "check", "examples/" + game])
+    note_time(b, "noir new, with rules in Noira", [noir, "new", f"{place}/fresh{round}-{clock()}", "--noira"])
+    # Another number in the rules, so that they are built again.
+    try create_folder(f"{place}/changed")
+    let source = try read_file("examples/pong/main.na")
+    try write_file(f"{place}/changed/main.na", source + f"\n# {clock()}\n")
+    try write_file(f"{place}/changed/main.scene", try read_file("examples/pong/main.scene"))
+    note_time(b, "play one frame after a change in the rules", [noir, "run", "--headless", "--frames", "1", "--scene", place + "/changed"])
+    note_time(b, "noir export pong", [noir, "export", "examples/pong", "--out", place + "/pong"])
+  note(b, "size: pong as a player gets it", "MB", number(try size_of_folder(place + "/pong")) / 1048576.0)
+  let games = try list_folder("examples")
+  for game in games
+    let there = "examples/" + game
+    measure_game(b, game, there, 18000)
+  for game in ["pyramid", "pit", "pile", "sprites"]
+    measure_game(b, "bench " + game, "bench/engine/" + game, 1800)
+  for game in ["chase", "horde"]
+    measure_game(b, "bench " + game, "bench/noira/" + game, 1800)
+  set_variable(wide("NOIR_BENCH_STATS"), wide("steps"))
+  set_variable(wide("NOIR_BENCH_SIZE"), wide("1920x1080"))
+  for game in ["pong", "asteroids", "crypt", "lights", "menu", "kart", "scene3d", "shards", "range"]
+    try measure_window(b, game, "examples/" + game, place)
+  for game in ["pyramid", "pile", "sprites"]
+    try measure_window(b, "bench " + game, "bench/engine/" + game, place)
+  for game in ["chase", "horde"]
+    try measure_window(b, "bench " + game, "bench/noira/" + game, place)
+  let r = b.results
+  if r
+    let out = ""
+    for i, name in r.names
+      out += name + "\t" + r.units[i]
+      for n in r.lists[i]
+        out += "\t" + text(n)
+      out += "\n"
+    try write_file(results, out)
+  print("done")
+
+# A game without a window: how long a frame takes, and how much memory all of it takes. The start is taken off.
+fn measure_game(b: Bench, name: text, folder: text, frames: int)
+  print(name)
+  play(b, [b.noir, "run", "--headless", "--frames", "1", "--scene", folder])
+  for round in 0..5
+    let one = play(b, [b.noir, "run", "--headless", "--frames", "1", "--scene", folder])
+    let all = play(b, [b.noir, "run", "--headless", "--frames", text(frames + 1), "--scene", folder])
+    if one.code != 0 or all.code != 0
+      print_error(f"{name} ended with {one.code} and {all.code}: {slice(all.said, max(length(all.said) - 400, 0), length(all.said))}")
+      return
+    note(b, name + ": a frame without a window", "ms", max(all.time - one.time, 0.0) / number(frames))
+    note(b, name + ": memory without a window", "MB", all.memory)
+    if name == "pong"
+      note(b, "pong: start and one frame without a window", "ms", one.time)
+
+# The game as a player gets it, in a window as large as the screen, as fast as it can.
+fn measure_window(b: Bench, name: text, folder: text, place: text) or mistake
+  print(name + " in a window")
+  let to = place + "/" + replace(name, " ", "-")
+  let made = play(b, [b.noir, "export", folder, "--out", to])
+  if made.code != 0
+    print_error(f"{name} can't be exported: {made.said}")
+    return
+  let program = ""
+  for file in try list_folder(to)
+    if ends_with(file, ".exe")
+      # Windows starts no program by a path with `/`.
+      program = replace(to + "/" + file, "/", "\\")
+  for line in split(play(b, [program, "run", "--frames", "10"]).said, "\n")
+    if contains(line, "adapter")
+      print(line)
+  for round in 0..5
+    let one = play(b, [program, "run", "--frames", "1"])
+    let all = play(b, [program, "run", "--frames", "1200"])
+    let frame = number_after(all.said, "p50_ms")
+    if one.code != 0 or all.code != 0 or frame < 0.0
+      print_error(f"{name} ended with {one.code} and {all.code} in a window: {slice(all.said, max(length(all.said) - 400, 0), length(all.said))}")
+      return
+    note(b, name + ": from the start to the end of the first frame", "ms", one.time)
+    note(b, name + ": a frame in a window", "ms", frame)
+    note(b, name + ": 99 of 100 frames in a window take less than", "ms", number_after(all.said, "p99_ms"))
+    note(b, name + ": memory with a window", "MB", all.memory)
+
+fn middle(line: text) -> number or mistake
+  let all: [number] = []
+  let words = split(line, "\t")
+  for i in 2..length(words)
+    push(all, try number(words[i]))
+  sort(all)
+  return all[length(all) // 2]
+
+fn short(n: number) -> text
+  let much = 1.0
+  if n < 1.0
+    much = 1000.0
+  else if n < 100.0
+    much = 10.0
+  return text(floor(n * much + 0.5) / much)
+
+fn show_table(old: text, new: text) or mistake
+  let news = split(trim(try read_file(new)), "\n")
+  print("| | Old | New | |")
+  print("|---|---|---|---|")
+  for line in split(trim(try read_file(old)), "\n")
+    let words = split(line, "\t")
+    let before = try middle(line)
+    let found = ""
+    for other in news
+      if starts_with(other, words[0] + "\t")
+        found = copy(other)
+    if found == ""
+      print(f"| {words[0]} | {short(before)} {words[1]} | not measured | |")
+      continue
+    let after = try middle(found)
+    let much = ""
+    if after > 0.0 and before > 0.0 and after <= before
+      much = short(before / after) + " times less"
+    else if after > 0.0 and before > 0.0
+      much = short(after / before) + " times as much"
+    print(f"| {words[0]} | {short(before)} {words[1]} | {short(after)} {words[1]} | {much} |")

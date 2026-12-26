@@ -1122,3 +1122,23 @@ fn play_clip(w: World, e: Engine, row: int, ticks: int, cells: int, list: text, 
   else
     step = step % count
   return c.begin + number(step)
+
+# The same for a model, whose animations are in its file. True at the first frame of one, and then `loops` says whether it begins again
+# after its end. `passed` is how many seconds the model has played it.
+fn play_model_clip(e: Engine, row: int, ticks: int, list: text, play: text, ons: [bool], now: [text], tick: [number], loops: [bool], passed: [number]) -> bool
+  if play == ""
+    return false
+  if length(e.clip) == 0
+    push(e.clip, Clip())
+  let c = e.clip[0]
+  let known = find_clip(c, list, play)
+  let begins = now[row] != play
+  if begins
+    now[row] = play
+    tick[row] = 0.0
+    passed[row] = 0.0
+    loops[row] = not (known and c.once)
+  else
+    tick[row] += number(ticks)
+  ons[row] = known and c.once and passed[row] >= c.begin
+  return begins

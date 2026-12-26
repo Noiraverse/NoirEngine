@@ -688,6 +688,7 @@ fn write_window(w: GameWriter)
   push(kinds, "Scale stretch x=stretch_x y=stretch_y z=stretch_z")
   push(kinds, "Camera3d eye x=eye_x y=eye_y z=eye_z tx=aim_x ty=aim_y tz=aim_z fov=fov near=near far=far")
   push(kinds, "Mesh mesh shape=mesh_shape file=mesh_file color=mesh_color metallic=metallic roughness=roughness lit=mesh_lit")
+  push(kinds, "Skeleton skeleton clip=clip time=clip_time looping=clip_loops")
   push(kinds, "Lod lod distance=lod_far shape=lod_shape file=lod_file")
   push(kinds, "Sun sun x=sun_x y=sun_y z=sun_z ambient=sun_ambient shadows=sun_shadows color=sun_color intensity=sun_power")
   push(kinds, "Light bulb kind=bulb_kind color=bulb_color intensity=bulb_power range=bulb_far angle=bulb_angle shadows=bulb_shadows")
@@ -1366,6 +1367,25 @@ fn write_views(w: GameWriter, starts: [Start])
     open_block(w, "if cell >= 0.0")
     line(w, sheet + "cell[row] = cell")
     w.indent -= 3
+  if makes(w, starts, i) and component_index(w, "Skeleton") >= 0
+    let at = "g." + column_code(w, i, "")
+    let bones = component_index(w, "Skeleton")
+    let to = "g." + column_code(w, bones, "")
+    let drawn = "w.has[" + text(bones) + "][row]"
+    if component_index(w, "Mesh") >= 0
+      drawn = "(" + drawn + " or w.has[" + text(component_index(w, "Mesh")) + "][row])"
+    if component_index(w, "Image") >= 0
+      drawn += " and not w.has[" + text(component_index(w, "Image")) + "][row]"
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row] and " + drawn)
+    let given = "g.engine[0], row, ticks_for(g.engine[0], " + always + "), " + at + "list[row], " + at + "play[row], " + at + "done, "
+    given += at + "now, " + at + "tick, " + to + "looping, " + to + "time"
+    open_block(w, "if play_model_clip(" + given + ")")
+    line(w, to + "clip[row] = " + at + "play[row]")
+    open_block(w, "if not w.has[" + text(bones) + "][row]")
+    line(w, "w.has[" + text(bones) + "][row] = true")
+    line(w, to + "speed[row] = 1.0")
+    w.indent -= 4
   i = component_index(w, "Animation")
   if makes(w, starts, i)
     let at = "g." + column_code(w, i, "")
@@ -1414,6 +1434,13 @@ fn write_views(w: GameWriter, starts: [Start])
     line(w, at + "ox[row] = " + at + "shake[row] * shake_of(tick, 1)")
     line(w, at + "oy[row] = " + at + "shake[row] * shake_of(tick, 2)")
     line(w, at + "shake[row] = larger_of(" + at + "shake[row] - " + at + "fade[row] * g.engine[0].pace, 0.0)")
+    w.indent -= 2
+  i = component_index(w, "Skeleton")
+  if i >= 0
+    let to = "g." + column_code(w, i, "")
+    open_rows(w)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    line(w, to + "time[row] += pace_for(w, g.engine[0], " + always + ", false) * " + to + "speed[row]")
     w.indent -= 2
 
 fn has_sparks(w: GameWriter) -> bool

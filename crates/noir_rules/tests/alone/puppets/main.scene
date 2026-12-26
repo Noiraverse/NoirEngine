@@ -1,0 +1,28 @@
+noir-scene 1
+[game]
+Time speed=1
+[camera]
+Camera3d x=0 y=3 z=9 ty=1
+[sun]
+Sun
+[plain]
+Transform x=-3
+Mesh file=models/slime.glb
+[own]
+Transform x=-1.5
+Mesh file=models/slime.glb
+Skeleton clip=hop speed=0.5 looping=false
+[named]
+Transform x=0
+Mesh file=models/slime.glb color=#80a0ff
+Clips list="hop=0.8! sleep=1.5" play=hop
+[both]
+Transform x=1.5
+Mesh file=models/slime.glb
+Skeleton clip=sleep speed=2 time=0.25
+Clips list="hop=0.5! sleep=1" play=""
+[ahead]
+Transform x=3
+Mesh file=models/slime.glb
+Skeleton speed=-1
+Always

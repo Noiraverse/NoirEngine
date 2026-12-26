@@ -1,0 +1,12 @@
+noir-scene 1
+[camera]
+Camera3d x=0 y=8 z=18 ty=2
+[sun]
+Sun
+[floor]
+Transform y=-0.5
+Body kind=fixed
+Collider3d w=30 h=1 d=30
+[floor_look]
+Transform scale=30
+Mesh shape=plane color=#5b6ea8

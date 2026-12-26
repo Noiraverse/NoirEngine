@@ -1,0 +1,17 @@
+# 20,000 squares that bounce off the edges.
+component Box
+
+on start
+  for i in 0..20000
+    spawn
+      Position x=random(0, 320) y=random(0, 180)
+      Velocity x=random(-60, 60) y=random(-60, 60)
+      Sprite w=2 h=2 color=#7fd1ae
+      Box
+
+on tick
+  for box in all Box
+    if box.x < 0 or box.x > 320
+      box.vx = 0 - box.vx
+    if box.y < 0 or box.y > 180
+      box.vy = 0 - box.vy

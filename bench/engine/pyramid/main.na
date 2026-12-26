@@ -1,0 +1,9 @@
+# 20 rows of boxes, 210 in all.
+on start
+  for row in 0..20
+    for i in 0..20 - row
+      spawn
+        Position x=160 - (19 - row) * 3 + i * 6 y=157 - row * 6
+        Sprite w=6 h=6 color=#e0a030
+        Body
+        Collider w=6 h=6

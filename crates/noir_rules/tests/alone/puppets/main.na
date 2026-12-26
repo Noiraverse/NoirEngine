@@ -1,0 +1,31 @@
+# Models that play their animations: by a `Skeleton`, by names in `Clips`, in slow time, and made by a rule.
+component Told count=0
+
+on tick
+  if frame() == 60 or frame() == 200
+    both.Clips.play = "hop"
+  if frame() == 100
+    game.Time.speed = 0.3
+  if frame() == 150
+    game.Time.speed = 1
+  if frame() == 170
+    spawn
+      Transform z=2
+      Mesh file="models/slime.glb"
+      Clips list="hop=0.4!" play="hop"
+      Told
+  if named.Clips.done and named.Clips.play == "hop"
+    named.Clips.play = "sleep"
+  if both.Clips.done
+    both.Clips.play = "sleep"
+    both.Skeleton.speed = 1.5
+  for one in all Told
+    if one.Clips.done
+      one.count += 1
+      if one.count > 5
+        destroy(one)
+  # A name that isn't in the list plays for ever.
+  if frame() == 230
+    named.Clips.play = "wave"
+  if frame() == 260
+    own.Skeleton.looping = true

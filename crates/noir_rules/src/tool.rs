@@ -18,13 +18,14 @@ macro_rules! files {
 }
 
 /// Its own files. Those it shares with the compiler come from the compiler.
-const FILES: [(&str, &[u8]); 52] = files![
+const FILES: [(&str, &[u8]); 58] = files![
     "game_alone.na",
     "game_attach.na",
     "game_check.na",
     "game_commands.na",
     "game_components.na",
     "game_engine.na",
+    "game_figures.na",
     "game_files.na",
     "game_fix.na",
     "game_ground.na",
@@ -64,7 +65,12 @@ const FILES: [(&str, &[u8]); 52] = files![
     "space-blur_x.spv",
     "space-blur_y.spv",
     "space-bright.spv",
+    "space-cut.spv",
     "space-far.spv",
+    "space-far_cut.spv",
+    "space-far_figure.spv",
+    "space-figure.spv",
+    "space-figure_lit.spv",
     "space-lit.spv",
     "space-shape.spv",
     "space-shown.spv",

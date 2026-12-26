@@ -1,0 +1,225 @@
+# 3D models from files for `game_space.na`. Noice reads them and moves their corners, and each part of a model that is in the scene becomes
+# one more shape there. Things that show the same moment of the same model share its corners.
+use noice
+use game_space
+
+# A model, the first of its parts in `Space.stuffs`, and how it stands without an animation, once something shows it like that.
+record FigureFile figure:noice.Figure first=0
+
+# What a part is made of. `number` is that of its blocks and inputs, `key` that of its picture, and `ready` says that they are on the card.
+record Stuff number=0 key="" part:noice.FigurePart glass=false both=false cut=false metal=0.0 rough=1.0 plain=false ready=false
+
+# A model at one moment: which move of it, or -1 for none, and how many seconds in. `shapes` are the numbers in `Space.shapes` in this frame.
+record Posed file="" move=-1 time=0.0 places:[ShapePlace] shapes:[int] seen=0
+
+# Corners that go to the card together. Those of models that stand still stay there, and the others are new in each frame. `names` says
+# which parts are in `order`, whose numbers count from the start of all corners, and `parts` how many of them this frame has.
+record FigureGroup name="" corners:bytes order:bytes corner_count=0 order_count=0 names:[text] parts=0 changed=false posed:[Posed]
+
+# The numbers in `Space.shapes` of the parts of a model. `clip` is the name of its animation, "" for the first one. Without `moves`, or with
+# a name that the file doesn't have, it stands as the file has it.
+fn shapes_of_figure(s: Space, folder: text, file: text, moves: bool, clip: text, time: number, looping: bool) -> [int]
+  if not contains(s.files, file)
+    let made = FigureFile(first=length(s.stuffs))
+    let read = noice.read_figure(folder + file) else problem
+      print_error(f"can't read the model {folder}{file}: {problem.message}")
+      s.files[file] = made
+      return []
+    for part in read.parts
+      add_stuff(s, part)
+    made.figure = read
+    s.files[file] = made
+  let model = s.files[file]
+  let figure = model.figure
+  if not figure
+    return []
+  let move = -1
+  if moves
+    for i, one in figure.moves
+      if move < 0 and (clip == "" or one.name == clip)
+        move = i
+  let at = 0.0
+  if move >= 0
+    let long = figure.moves[move].seconds
+    at = clamp(time, 0.0, long)
+    if looping and long > 0.0
+      at = time - floor(time / long) * long
+  let group = s.groups[min(move, 0) + 1]
+  for posed in group.posed
+    if posed.file == file and posed.move == move and posed.time == at
+      show_posed(s, posed)
+      return copy(posed.shapes)
+  noice.pose_figure(figure, move, at)
+  let posed = Posed(file=file, move=move, time=at)
+  for i, part in figure.parts
+    let place = add_corners(group, f"{file} {i}", part)
+    place.stuff = model.first + i
+    push(posed.places, place)
+  show_posed(s, posed)
+  let shapes = copy(posed.shapes)
+  push(group.posed, posed)
+  return shapes
+
+# Gives its parts numbers in this frame.
+fn show_posed(s: Space, posed: Posed)
+  if posed.seen == s.frame
+    return
+  posed.seen = s.frame
+  posed.shapes = []
+  for place in posed.places
+    push(posed.shapes, length(s.shapes))
+    push(s.shapes, copy(place))
+
+fn add_stuff(s: Space, part: noice.FigurePart)
+  let stuff = Stuff(number=length(s.stuffs), glass=part.blends, both=part.both_sides, cut=part.cut >= 0.0, metal=part.metal, rough=part.rough, plain=part.plain)
+  # One is empty when the other isn't.
+  stuff.key = part.data + part.picture
+  # The corners stay with the figure, so this only keeps what is needed for the card.
+  stuff.part = noice.FigurePart(color=copy(part.color), glow=copy(part.glow), cut=part.cut, sharp=part.sharp, picture=part.picture, data=part.data)
+  push(s.stuffs, stuff)
+
+# Before the first model of a frame.
+fn begin_groups(s: Space)
+  if length(s.groups) == 0
+    push(s.groups, FigureGroup(name="still"), FigureGroup(name="moving"))
+  let group = s.groups[1]
+  group.corner_count = 0
+  group.order_count = 0
+  group.parts = 0
+  group.posed = []
+
+fn add_corners(group: FigureGroup, name: text, part: noice.FigurePart) -> ShapePlace
+  let at = group.corner_count
+  let first = group.order_count
+  let size = length(part.corners)
+  let count = length(part.order)
+  if length(group.corners) < at * 44 + size
+    let more = bytes((at * 44 + size) * 3 // 2)
+    put_bytes(more, 0, group.corners)
+    group.corners = more
+  if length(group.order) < (first + count) * 4
+    let more = bytes((first + count) * 6)
+    put_bytes(more, 0, group.order)
+    group.order = more
+  put_bytes(group.corners, at * 44, part.corners)
+  # Models that move are mostly the same ones as in the frame before, and then the order of their corners is there already.
+  if group.parts >= length(group.names) or group.names[group.parts] != name
+    group.names = slice(group.names, 0, group.parts)
+    push(group.names, name)
+    for i in 0..count
+      put_int32(group.order, (first + i) * 4, part.order[i] + at)
+    group.changed = true
+  group.parts += 1
+  group.corner_count += size // 44
+  group.order_count += count
+  let far = 0.0
+  for i in 0..size // 44
+    let x = get_number(part.corners, i * 44)
+    let y = get_number(part.corners, i * 44 + 4)
+    let z = get_number(part.corners, i * 44 + 8)
+    far = max(far, x * x + y * y + z * z)
+  let out = ShapePlace(first=first, count=count, radius=sqrt(far), group=1)
+  if group.name == "moving"
+    out.group = 2
+  return out
+
+# Puts the corners and the pictures on the card, before anything is drawn.
+fn send_figures(s: Space, window: noice.Window)
+  for stuff in s.stuffs
+    if not stuff.ready
+      send_stuff(s, window, stuff)
+  for group in s.groups
+    if group.corner_count == 0
+      continue
+    if group.name == "moving" or group.changed
+      send_block(s, window, group.name + " corners", group.corners)
+    if group.changed
+      send_block(s, window, group.name + " order", group.order)
+    group.changed = false
+
+fn send_block(s: Space, window: noice.Window, name: text, what: bytes)
+  if contains(s.blocks, name)
+    if s.blocks[name].size < length(what)
+      noice.free_block(window, s.blocks[name])
+      s.blocks[name] = noice.new_block(window, length(what))
+  else
+    s.blocks[name] = noice.new_block(window, length(what))
+  noice.fill_block(window, s.blocks[name], what)
+
+fn send_stuff(s: Space, window: noice.Window, stuff: Stuff)
+  let part = stuff.part
+  if not part
+    return
+  stuff.ready = true
+  if not contains(s.pictures, stuff.key)
+    s.pictures[stuff.key] = figure_picture(window, part)
+  let values = bytes(32)
+  put_all(values, 0, part.color)
+  put_all(values, 16, part.glow)
+  put_number(values, 28, part.cut)
+  let name = f"stuff {stuff.number}"
+  s.blocks[name] = noice.new_block(window, 32)
+  noice.fill_block(window, s.blocks[name], values)
+  let inputs = noice.Inputs()
+  noice.add_values_of(inputs, s.blocks[name])
+  if s.pictures[stuff.key].texture != 0
+    noice.add_picture(inputs, s.pictures[stuff.key])
+  else
+    noice.add_picture(inputs, white_picture(s, window))
+  if part.sharp
+    noice.add_reader(inputs, "sharp")
+  else
+    noice.add_reader(inputs, "round")
+  s.inputs[name] = inputs
+
+fn figure_picture(window: noice.Window, part: noice.FigurePart) -> noice.Picture
+  return noice.load_figure_picture(window, part) else problem
+    print_error("can't read a picture of a model: " + problem.message)
+    return noice.Picture()
+
+# For parts without a picture.
+fn white_picture(s: Space, window: noice.Window) -> noice.Picture
+  if length(s.white) == 0
+    let white = noice.new_canvas(window, 1, 1)
+    noice.start_canvas(window, white, noice.View(), 16777215)
+    noice.finish_canvas(window)
+    push(s.white, white)
+  return noice.picture_of(s.white[0])
+
+# The shaders of models: for sides that hide their back, for those in a mirror, and for those with two fronts, each also for glass.
+fn add_figure_stages(s: Space, window: noice.Window, samples: int)
+  for i, kind in ["", " mirrored", " both"]
+    for glass in [false, true]
+      let name = "figure" + kind
+      if glass
+        name += " glass"
+      if contains(s.stages, name)
+        noice.free_stage(window, s.stages[name])
+      let plan = noice.StagePlan(corners=embed("space-figure.spv"), corners_begin="figure", dots=embed("space-figure_lit.spv"), dots_begin="figure_lit", reads=["values picture picture reader", "values picture reader"], onto="bright", samples=samples, deep=true, hides=not glass, mixes=glass, cull=2 - i)
+      add_figure_lists(plan)
+      add_stage(s, window, name, plan)
+  s.figure_samples = samples
+  if contains(s.stages, "far figure")
+    return
+  let far = noice.StagePlan(corners=embed("space-far_figure.spv"), corners_begin="far_figure", reads=["values"], onto="", deep=true, shift=2.0, slope=2.0)
+  add_figure_lists(far)
+  add_stage(s, window, "far figure", far)
+  let cut = noice.StagePlan(corners=embed("space-far_cut.spv"), corners_begin="far_cut", dots=embed("space-cut.spv"), dots_begin="cut", reads=["values", "values picture reader"], onto="", deep=true, shift=2.0, slope=2.0)
+  add_figure_lists(cut)
+  add_stage(s, window, "far cut", cut)
+
+fn add_figure_lists(plan: noice.StagePlan)
+  let fields = [noice.Field(form="3 numbers"), noice.Field(place=1, at=12, form="3 numbers")]
+  push(fields, noice.Field(place=8, at=24, form="2 numbers"), noice.Field(place=9, at=40, form="color"))
+  push(plan.lists, noice.CornerList(size=44, fields=fields))
+  push(plan.lists, list_of_solids())
+
+fn figure_stage(s: Space, run: SolidRun, glass: bool) -> text
+  let name = "figure"
+  if s.stuffs[s.shapes[run.shape].stuff].both
+    name += " both"
+  else if run.mirrored
+    name += " mirrored"
+  if glass
+    name += " glass"
+  return name

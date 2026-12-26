@@ -1,0 +1,9 @@
+# 500 balls fall between two walls.
+on start
+  for row in 0..20
+    for i in 0..25
+      spawn
+        Position x=106 + i * 4.4 + row % 2 * 2.2 y=150 - row * 6
+        Sprite w=4 h=4 color=#7fd1ae
+        Body
+        Collider shape="ball" r=2 restitution=0.2

@@ -128,6 +128,7 @@ fn alone_components() -> text
   push(lines, "component Orbit follow=\"\" distance=10 yaw=0 pitch=25 turn=90 left=\"left\" right=\"right\" up=\"up\" down=\"down\"")
   push(lines, "component FirstPerson yaw=0 pitch=0 speed=5 turn=90 forward=\"up\" back=\"down\" left=\"left\" right=\"right\" turn_left=\"turn_left\" turn_right=\"turn_right\"")
   push(lines, "component Mesh shape=\"cube\" file=\"\" color=#ffffff metallic=-1 roughness=-1 lit=true")
+  push(lines, "component Skeleton clip=\"\" speed=1 looping=true time=0")
   push(lines, "component Lod distance=20 shape=\"cube\" file=\"\"")
   push(lines, "component Sun x=-0.4 y=-1 z=-0.6 ambient=0.3 shadows=true color=#ffffff intensity=1")
   push(lines, "component Light kind=\"point\" color=#ffffff intensity=1 range=10 angle=30 shadows=false")

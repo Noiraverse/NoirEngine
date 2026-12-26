@@ -1,8 +1,10 @@
 # 3D scenes for the window of a game: shapes, the sun, lamps, shadows, the sky and glow. They are drawn into a picture on the
-# graphics card, and `game_window.na` puts sprites, texts and menus on top of it. Shaders are in space.hlsl.
+# graphics card, and `game_window.na` puts sprites, texts and menus on top of it. Models from files are in `game_figures.na`, and the
+# shaders in space.hlsl.
 #
 # A matrix is a list of 16 numbers, column by column. The camera looks along -z of its own space, and depth goes from 0 to 1.
 use noice
+use game_figures
 
 const most_space_lamps = 8
 const most_lamp_views = 16
@@ -10,10 +12,13 @@ const most_lamp_views = 16
 const sun_dots = 2048
 const lamp_dots = 1024
 const bytes_of_solid = 52
+# A cube, a plane, and balls with fewer and fewer sides.
+const own_shapes = 6
 const bytes_of_space = 2128
 
-# What can be seen. `shape` is 0 for a cube, 1 for a plane and 2 for a ball. The turns are in radians.
-record Solid shape=0 x=0.0 y=0.0 z=0.0 w=1.0 h=1.0 d=1.0 yaw=0.0 pitch=0.0 roll=0.0 color=0 metal=0.0 rough=1.0 lit=true thing=0
+# What can be seen. `shape` is 0 for a cube, 1 for a plane and 2 for a ball, and larger numbers are parts
+# of models. One with `glass` is drawn after all others, as one with a color that isn't solid. The turns are in radians.
+record Solid shape=0 x=0.0 y=0.0 z=0.0 w=1.0 h=1.0 d=1.0 yaw=0.0 pitch=0.0 roll=0.0 color=0 metal=0.0 rough=1.0 lit=true glass=false thing=0
 
 # `angle` is that of a spot in degrees, or 0 for a lamp that shines everywhere. `first` is its first view, or -1 without shadows.
 record SpaceLamp x=0.0 y=0.0 z=0.0 color=0 strong=1.0 far=10.0 angle=0.0 yaw=0.0 pitch=0.0 shadows=false thing=0 first=-1 dot=0.0
@@ -25,8 +30,9 @@ record SpaceView matrix:[number] planes:[number] own=0 dots=0.0
 # Copies of one shape, one after the other in the list of all. A mirrored one shows its sides the other way round.
 record SolidRun shape=0 mirrored=false first=0 count=0
 
-# Where a shape begins in the order of the corners, how many it has there, and how far it gets from its middle.
-record ShapePlace first=0 count=0 radius=0.0
+# Where a shape begins in the order of the corners, how many it has there, and how far it gets from its middle. Those
+# of models are in another group of corners, and `stuff` is what they are made of.
+record ShapePlace first=0 count=0 radius=0.0 group=0 stuff=0
 
 record Space
   # The scene of this frame.
@@ -55,6 +61,16 @@ record Space
   blocks:{text: noice.Block}
   inputs:{text: noice.Inputs}
   shapes:[ShapePlace]
+  corners:[number]
+  order:[int]
+  # The models: their files, what their parts are made of, and where their corners are.
+  files:{text: FigureFile}
+  stuffs:[Stuff]
+  groups:[FigureGroup]
+  pictures:{text: noice.Picture}
+  white:[noice.Canvas]
+  figure_samples=0
+  frame=0
   dots:bytes
   count=0
   # The light of the sky, and for which colors it was worked out.
@@ -63,6 +79,14 @@ record Space
   failed=false
 
 fn begin_space(s: Space)
+  s.frame += 1
+  if length(s.shapes) == 0
+    let order: [int] = []
+    s.corners = make_shapes(s, order)
+    s.order = order
+  # Models add theirs in each frame.
+  s.shapes = slice(s.shapes, 0, own_shapes)
+  begin_groups(s)
   s.solids = []
   s.lamps = []
   s.eye = [0.0, 5.0, 10.0]
@@ -294,16 +318,28 @@ fn is_mirrored(solid: Solid) -> bool
 
 # Puts these into the list, those with the same shape after each other. `shapes` says for each which one it has here.
 fn add_runs(s: Space, which: [int], shapes: [int]) -> [SolidRun]
+  # How many there are of each shape, first those as they are and then those in a mirror.
+  let counts = filled(length(s.shapes) * 2, 0)
+  let kinds: [int] = []
+  for k, i in which
+    let kind = shapes[k] * 2
+    if is_mirrored(s.solids[i])
+      kind += 1
+    push(kinds, kind)
+    counts[kind] += 1
   let out: [SolidRun] = []
-  for shape in 0..length(s.shapes)
-    for side in 0..2
-      let run = SolidRun(shape=shape, mirrored=side == 1, first=s.count)
-      for k, i in which
-        if shapes[k] == shape and is_mirrored(s.solids[i]) == run.mirrored
-          add_solid_bytes(s, s.solids[i])
-          run.count += 1
-      if run.count > 0
-        push(out, run)
+  let sum = 0
+  for kind, count in counts
+    if count > 0
+      push(out, SolidRun(shape=kind // 2, mirrored=kind % 2 == 1, first=s.count + sum, count=count))
+    counts[kind] = sum
+    sum += count
+  let sorted = filled(length(which), 0)
+  for k, kind in kinds
+    sorted[counts[kind]] = which[k]
+    counts[kind] += 1
+  for i in sorted
+    add_solid_bytes(s, s.solids[i])
   return out
 
 # Draws all of it and gives back its number for `noice.picture`. 0 is a card that can't. `wide` and `high` are in dots.
@@ -366,7 +402,7 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
     let radius = s.shapes[solid.shape].radius * longest(solid)
     if not is_around(planes, solid, radius)
       continue
-    if bit_and(solid.color, 255) < 255
+    if solid.glass or bit_and(solid.color, 255) < 255
       let off = less_by([solid.x, solid.y, solid.z], s.eye)
       let far = dot_of(off, off)
       let at = length(glass)
@@ -403,6 +439,7 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
   if s.count > 0
     noice.fill_block(window, s.blocks["things"], s.dots)
   noice.fill_block(window, s.blocks["values"], values)
+  send_figures(s, window)
   let none_there = noice.Plate()
   for v, view in views
     let name = f"view {v}"
@@ -414,8 +451,7 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
     else
       noice.start_plates(window, none_there, none_there, s.plates["lamps"], v - suns, [0.0, 0.0, 0.0, 0.0])
     noice.use_inputs(window, 0, s.inputs[name])
-    use_shapes(s, window)
-    draw_runs(s, window, "far", "far", shadow_runs[v])
+    draw_runs(s, window, "far", shadow_runs[v])
     noice.finish_plates(window)
   let color = light_of(back)
   push(color, 1.0)
@@ -428,9 +464,8 @@ fn draw_space(s: Space, window: noice.Window, back: int, wide: int, high: int) -
   noice.use_inputs(window, 0, s.inputs["scene"])
   if length(s.sky) > 0
     noice.draw_stage(window, s.stages["sky"], 3, 0, 1, 0)
-  use_shapes(s, window)
-  draw_runs(s, window, "solid", "solid mirrored", solid_runs)
-  draw_runs(s, window, "glass", "glass mirrored", glass_runs)
+  draw_runs(s, window, "solid", solid_runs)
+  draw_runs(s, window, "glass", glass_runs)
   noice.finish_plates(window)
   let after = bytes(16)
   if length(s.post) > 0
@@ -563,17 +598,36 @@ fn put_lamp(out: bytes, at: int, lamp: SpaceLamp)
   put_all(out, at, [lamp.x, lamp.y, lamp.z, lamp.far, light[0] * lamp.strong, light[1] * lamp.strong, light[2] * lamp.strong, outer])
   put_all(out, at + 32, [way[0], way[1], way[2], inner, number(lamp.first), lamp.dot, 0.0, 0.0])
 
-fn use_shapes(s: Space, window: noice.Window)
-  noice.use_corners(window, 0, s.blocks["corners"])
+# The corners of shapes, or those of a group of models.
+fn use_shapes(s: Space, window: noice.Window, group: int)
+  let which = ""
+  if group > 0
+    which = s.groups[group - 1].name + " "
+  noice.use_corners(window, 0, s.blocks[which + "corners"])
   noice.use_corners(window, 1, s.blocks["things"])
-  noice.use_order(window, s.blocks["order"])
+  noice.use_order(window, s.blocks[which + "order"])
 
-fn draw_runs(s: Space, window: noice.Window, stage: text, mirrored: text, runs: [SolidRun])
+# `stage` is "far", "solid" or "glass".
+fn draw_runs(s: Space, window: noice.Window, stage: text, runs: [SolidRun])
+  let group = -1
   for run in runs
-    let name = stage
-    if run.mirrored
-      name = mirrored
     let shape = s.shapes[run.shape]
+    if shape.group != group
+      group = shape.group
+      use_shapes(s, window, group)
+    let name = stage
+    if group > 0
+      let stuff = s.stuffs[shape.stuff]
+      if stage != "far"
+        name = figure_stage(s, run, stage == "glass")
+      else if stuff.cut
+        name = "far cut"
+      else
+        name = "far figure"
+      if stage != "far" or stuff.cut
+        noice.use_inputs(window, 1, s.inputs[f"stuff {stuff.number}"])
+    else if run.mirrored and stage != "far"
+      name = stage + " mirrored"
     noice.draw_ordered(window, s.stages[name], shape.count, shape.first, run.count, run.first)
 
 # Makes the picture `to` out of the picture `from`.
@@ -592,9 +646,12 @@ fn plan_of_solids(samples: int, cull: int, mixes: bool) -> noice.StagePlan
 
 fn add_lists(plan: noice.StagePlan)
   push(plan.lists, noice.CornerList(size=24, fields=[noice.Field(form="3 numbers"), noice.Field(place=1, at=12, form="3 numbers")]))
+  push(plan.lists, list_of_solids())
+
+fn list_of_solids() -> noice.CornerList
   let fields = [noice.Field(place=2, form="3 numbers"), noice.Field(place=3, at=12, form="3 numbers"), noice.Field(place=4, at=24, form="3 numbers")]
   push(fields, noice.Field(place=5, at=36, form="color"), noice.Field(place=6, at=40, form="2 numbers"), noice.Field(place=7, at=48, form="number"))
-  push(plan.lists, noice.CornerList(size=bytes_of_solid, by_copy=true, fields=fields))
+  return noice.CornerList(size=bytes_of_solid, by_copy=true, fields=fields)
 
 fn plan_of_whole(dots: text, begin: text, onto: text) -> noice.StagePlan
   return noice.StagePlan(corners=embed("space-whole.spv"), corners_begin="whole", dots=dots, dots_begin=begin, reads=["values picture picture reader"], onto=onto)
@@ -624,6 +681,8 @@ fn has_all(s: Space, window: noice.Window, samples: int, wide: int, high: int) -
     sky.hides = false
     sky.always = true
     add_stage(s, window, "sky", sky)
+  if length(s.files) > 0 and s.figure_samples != samples
+    add_figure_stages(s, window, samples)
   let views = 0
   for lamp in s.lamps
     if lamp.shadows
@@ -638,12 +697,10 @@ fn has_all(s: Space, window: noice.Window, samples: int, wide: int, high: int) -
   return not s.failed
 
 fn make_blocks(s: Space, window: noice.Window)
-  let order: [int] = []
-  let corners = make_shapes(s, order)
-  let corner_bytes = bytes(length(corners) * 4)
-  put_all(corner_bytes, 0, corners)
-  let order_bytes = bytes(length(order) * 4)
-  for i, corner in order
+  let corner_bytes = bytes(length(s.corners) * 4)
+  put_all(corner_bytes, 0, s.corners)
+  let order_bytes = bytes(length(s.order) * 4)
+  for i, corner in s.order
     put_int32(order_bytes, i * 4, corner)
   s.blocks["corners"] = noice.new_block(window, length(corner_bytes))
   noice.fill_block(window, s.blocks["corners"], corner_bytes)
@@ -722,3 +779,10 @@ fn free_space(s: Space, window: noice.Window)
   s.plates = {}
   s.stages = {}
   s.samples = 0
+  s.figure_samples = 0
+  s.pictures = {}
+  s.white = []
+  for stuff in s.stuffs
+    stuff.ready = false
+  for group in s.groups
+    group.changed = true

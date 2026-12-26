@@ -45,7 +45,7 @@ fn limit_broken(part: text, field: text, n: number, word: text) -> text
     return near + "must be 0 or more, got `" + text(n) + "`."
   if part == "Light" and field == "kind" and word != "point" and word != "spot"
     return near + "must be point or spot, got `" + word + "`."
-  if (part == "Mesh" or part == "Lod" or part == "Sky") and field == "file" and word != ""
+  if part == "Sky" and field == "file" and word != ""
     return "without the Rust engine, " + near + "doesn't work yet, got `" + word + "`."
   return ""
 

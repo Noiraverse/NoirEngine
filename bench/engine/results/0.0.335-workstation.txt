@@ -1,0 +1,147 @@
+size: noir.exe	MB	24.157715
+noir check pong	ms	124.499	122.773	122.59	120.233	123.295
+noir check kart	ms	132.664	130.093	129.146	124.759	134.125
+noir check slimes	ms	152.533	141.598	144.455	143.947	143.393
+noir new, with rules in Noira	ms	22.8	23.819	24.081	24.344	21.386
+play one frame after a change in the rules	ms	125.822	117.071	121.67	118.863	126.128
+noir export pong	ms	408.238	418.943	401.564	396.851	393.932
+size: pong as a player gets it	MB	24.5267
+aim: a frame without a window	ms	0.0027339999	0.0024576667	0.003917278	0.0031371107	0.0028104447
+aim: memory without a window	MB	12.2421875	12.1328125	12.2109375	12.2109375	12.15625
+arcade: a frame without a window	ms	0.0035700556	0.0037880002	0.003412278	0.0041179443	0.0040720003
+arcade: memory without a window	MB	11.3515625	11.4140625	11.332031	11.359375	11.417969
+arena: a frame without a window	ms	0.0051150555	0.0051407223	0.0051516113	0.0056066113	0.005252778
+arena: memory without a window	MB	12.722656	12.7109375	12.75	12.792969	12.730469
+asteroids: a frame without a window	ms	0.0026760555	0.0027979447	0.0015276116	0.0023296662	0.0026770004
+asteroids: memory without a window	MB	12.652344	12.652344	12.660156	12.6484375	12.699219
+beacon: a frame without a window	ms	0.029380055	0.02935622	0.028738499	0.02837511	0.02733339
+beacon: memory without a window	MB	17.066406	17.132813	17.09375	17.082031	17.246094
+blocks: a frame without a window	ms	0.019136555	0.01824361	0.019320333	0.017700445	0.019138167
+blocks: memory without a window	MB	12.6640625	12.691406	12.71875	12.6875	12.699219
+breakout: a frame without a window	ms	0.008323445	0.008004445	0.0067565013	0.0071495	0.007233556
+breakout: memory without a window	MB	13.609375	13.71875	13.589844	13.5078125	13.59375
+camera: a frame without a window	ms	0.0007111112	0.0007782779	0.0011778888	0.00023966683	0.0006606668
+camera: memory without a window	MB	10.1953125	10.140625	10.15625	10.191406	10.140625
+character: a frame without a window	ms	0.012533111	0.012457944	0.012034556	0.012527723	0.012753444
+character: memory without a window	MB	11.8515625	11.800781	11.8203125	11.8203125	11.8046875
+chase: a frame without a window	ms	0.0018654444	0.0013096667	0.0014337779	0.001522611	0.0017441667
+chase: memory without a window	MB	10.714844	10.8828125	10.746094	10.652344	10.7109375
+climb: a frame without a window	ms	0.07113727	0.07079111	0.070567556	0.07193799	0.07285361
+climb: memory without a window	MB	13.808594	13.875	13.8125	13.78125	13.792969
+coins: a frame without a window	ms	0.009702056	0.0100045	0.0090901675	0.009531223	0.009910223
+coins: memory without a window	MB	21.894531	21.902344	21.949219	22.070313	21.917969
+crypt: a frame without a window	ms	0.010782445	0.012085055	0.0116795	0.011804889	0.012367556
+crypt: memory without a window	MB	13.875	13.714844	13.839844	14.042969	13.78125
+dig: a frame without a window	ms	0.0033941113	0.0036718894	0.0039723334	0.0038365	0.0035212224
+dig: memory without a window	MB	12.34375	12.3671875	12.3671875	12.441406	12.4140625
+flappy: a frame without a window	ms	0.0021489444	0.0020743327	0.0014825558	0.0018996107	0.0024792226
+flappy: memory without a window	MB	12.109375	12.09375	12.2421875	12.1171875	12.089844
+frogger: a frame without a window	ms	0.0025425	0.002108111	0.0028211111	0.0031581107	0.0035465003
+frogger: memory without a window	MB	12.082031	12.199219	12.125	12.0859375	12.128906
+kart: a frame without a window	ms	0.0053963335	0.005620056	0.0052197776	0.005537833	0.005362834
+kart: memory without a window	MB	12.375	12.3125	12.46875	12.316406	12.34375
+lantern: a frame without a window	ms	0.034729224	0.034782	0.034996	0.034285333	0.034478
+lantern: memory without a window	MB	12.6875	12.796875	12.75	12.722656	12.71875
+lights: a frame without a window	ms	0.00036811118	0.00040100003	0.00046538893	0.001246889	0.0004719999
+lights: memory without a window	MB	10.1875	10.238281	10.1796875	10.2421875	10.2578125
+menu: a frame without a window	ms	0.001046889	0.0010096667	0.0007333333	0.0012587223	0.001177389
+menu: memory without a window	MB	10.21875	10.253906	10.472656	10.480469	10.2734375
+particles: a frame without a window	ms	0.00080416666	0.00019072214	0.0009129444	0.0007364445	0.00039922228
+particles: memory without a window	MB	10.167969	10.160156	10.171875	10.152344	10.167969
+physics: a frame without a window	ms	0.002772278	0.0029833887	0.0031591665	0.0030926112	0.0031601666
+physics: memory without a window	MB	11.3203125	11.347656	11.464844	11.269531	11.4453125
+physics3d: a frame without a window	ms	0.003276778	0.0034729445	0.0034134442	0.0033899443	0.0028946109
+physics3d: memory without a window	MB	11.394531	11.4609375	11.609375	11.3828125	11.609375
+platformer: a frame without a window	ms	0.0034307782	0.002747111	0.0028871112	0.002181945	0.0027765003
+platformer: memory without a window	MB	12.0703125	12.144531	12.1875	12.089844	12.152344
+platformer_3d: a frame without a window	ms	0.002997389	0.002940945	0.0030185555	0.0027714996	0.0031953892
+platformer_3d: memory without a window	MB	12.21875	12.1484375	12.2421875	12.3203125	12.355469
+pong: a frame without a window	ms	0.004224833	0.004746166	0.003721611	0.003718889	0.004598722
+pong: memory without a window	MB	13.0234375	13.1796875	12.972656	12.980469	12.9765625
+pong: start and one frame without a window	ms	130.889	119.508	131.501	126.718	131.815
+range: a frame without a window	ms	0.008147945	0.008221389	0.008724777	0.008226611	0.008680056
+range: memory without a window	MB	13.1875	13.058594	13.078125	13.066406	13.074219
+runner: a frame without a window	ms	0.005486722	0.0022270554	0.0019747226	0.0024250553	0.0021079995
+runner: memory without a window	MB	12.125	12.113281	12.058594	12.050781	12.109375
+scene3d: a frame without a window	ms	0.00045433332	0.0003828888	0.0005126112	0	0.0004133889
+scene3d: memory without a window	MB	10.1484375	10.2109375	10.152344	10.214844	10.167969
+shards: a frame without a window	ms	0.016839333	0.019369721	0.017418278	0.01614411	0.016912056
+shards: memory without a window	MB	13.4296875	13.480469	13.4765625	13.4140625	13.535156
+skinned: a frame without a window	ms	0.00081133336	0.00039627776	0	0.00044544443	0.00036933325
+skinned: memory without a window	MB	10.2265625	10.214844	10.253906	10.207031	10.207031
+slimes: a frame without a window	ms	0.03838189	0.037686776	0.03907789	0.038536724	0.038733445
+slimes: memory without a window	MB	13.265625	13.246094	13.277344	13.421875	13.238281
+sneak: a frame without a window	ms	0.006905445	0.007687834	0.0065906113	0.0069152783	0.0063803885
+sneak: memory without a window	MB	13.09375	13.035156	12.996094	13.015625	12.980469
+sprite_sheet: a frame without a window	ms	0.0006571667	0.0005543889	0.0003972222	0.00045216677	0.00038877773
+sprite_sheet: memory without a window	MB	10.386719	10.3984375	10.355469	10.347656	10.3984375
+sprites: a frame without a window	ms	0.00041500008	0.00034455565	0.00037900003	0.00033438895	0.00033622223
+sprites: memory without a window	MB	10.183594	10.175781	10.175781	10.191406	10.1796875
+story: a frame without a window	ms	0.019687777	0.018764557	0.018945277	0.018758278	0.019760445
+story: memory without a window	MB	12.308594	12.285156	12.3203125	12.246094	12.292969
+swarm: a frame without a window	ms	0.0037776113	0.0031858333	0.004008778	0.0035588888	0.0016292224
+swarm: memory without a window	MB	12.203125	12.238281	12.203125	12.253906	12.253906
+tilemap: a frame without a window	ms	0	0.00031927775	0.00022172218	0.0003797778	0.00013727782
+tilemap: memory without a window	MB	10.2265625	10.15625	10.1484375	10.15625	10.2109375
+towers: a frame without a window	ms	0.0061047217	0.005987722	0.0060663335	0.006126222	0.0051152776
+towers: memory without a window	MB	12.5	12.472656	12.53125	12.511719	12.488281
+volley: a frame without a window	ms	0.0038395554	0.0037987777	0.004264444	0.0042382777	0.0033832777
+volley: memory without a window	MB	11.308594	11.3359375	11.3359375	11.296875	11.3125
+walk: a frame without a window	ms	0.000755389	0.0006209444	0.00006205538	0.0002034999	0.00078288885
+walk: memory without a window	MB	10.21875	10.175781	10.21875	10.234375	10.21875
+bench pyramid: a frame without a window	ms	0.01607722	0.017187225	0.013118333	0.017285004	0.022759441
+bench pyramid: memory without a window	MB	14.5859375	14.613281	14.644531	14.597656	14.542969
+bench pit: a frame without a window	ms	0.035538334	0.037634447	0.041990556	0.038801666	0.037156668
+bench pit: memory without a window	MB	18.949219	18.957031	19.109375	18.988281	18.917969
+bench pile: a frame without a window	ms	0.2950778	0.28114888	0.27859777	0.2750811	0.27774167
+bench pile: memory without a window	MB	18.476563	18.535156	18.460938	18.316406	18.46875
+bench sprites: a frame without a window	ms	0.18408224	0.17983334	0.18542667	0.18925555	0.18961667
+bench sprites: memory without a window	MB	22.796875	22.585938	22.496094	22.488281	22.292969
+bench chase: a frame without a window	ms	0.116861105	0.116438895	0.117853895	0.11412056	0.111245
+bench chase: memory without a window	MB	18.234375	17.9375	17.800781	18.046875	18.332031
+bench horde: a frame without a window	ms	0.3258778	0.31178892	0.31017056	0.31618777	0.31979278
+bench horde: memory without a window	MB	21.792969	21.644531	21.445313	22.0625	22.175781
+pong: from the start to the end of the first frame	ms	1033.181	1018.157	1004.3	1017.315	1021.944
+pong: a frame in a window	ms	0.2537	0.2528	0.2517	0.2518	0.254
+pong: 99 of 100 frames in a window take less than	ms	0.3349	0.3227	0.3404	0.3402	0.3435
+pong: memory with a window	MB	226.30078	226.0586	228.35938	228.30469	230.51563
+asteroids: from the start to the end of the first frame	ms	789.459	1038.346	1038.653	1003.433	1009.782
+asteroids: a frame in a window	ms	0.2311	0.2313	0.231	0.2308	0.2124
+asteroids: 99 of 100 frames in a window take less than	ms	0.318	0.3313	0.3357	0.3479	0.3058
+asteroids: memory with a window	MB	225.23438	227.42578	225.73438	227.38281	225.46094
+crypt: from the start to the end of the first frame	ms	1013.781	1033.736	781.1	1015.524	1013.915
+crypt: a frame in a window	ms	0.4358	0.4226	0.4173	0.4159	0.4196
+crypt: 99 of 100 frames in a window take less than	ms	0.5137	0.5084	0.5374	0.5114	0.5329
+crypt: memory with a window	MB	229.1875	229.45313	229.46484	229.16406	228.94922
+kart: from the start to the end of the first frame	ms	1024.77	1030.724	971.172	986.189	1012.377
+kart: a frame in a window	ms	2.9752	2.9753	2.9841	2.9734	2.978
+kart: 99 of 100 frames in a window take less than	ms	3.1259	3.1384	3.1497	3.1293	3.1299
+kart: memory with a window	MB	232.42578	232.3164	232.41797	232.34375	232.54688
+shards: from the start to the end of the first frame	ms	1028.9	816.507	880.423	870.4	872.368
+shards: a frame in a window	ms	1.1875	1.1856	1.1874	1.1855	1.188
+shards: 99 of 100 frames in a window take less than	ms	1.2766	1.2639	1.2957	1.2636	1.2795
+shards: memory with a window	MB	234.01172	233.54297	234.33594	233.58984	233.8086
+range: from the start to the end of the first frame	ms	1028.404	1033.183	762.4	1023.869	783.771
+range: a frame in a window	ms	1.8966	1.8982	1.895	1.8961	1.896
+range: 99 of 100 frames in a window take less than	ms	2.0403	2.0201	2.025	2.0162	2.0136
+range: memory with a window	MB	232.9414	233.36328	233.08984	233.09375	233.13672
+bench pyramid: from the start to the end of the first frame	ms	1018.863	961.47	1004.508	1001.336	1017.097
+bench pyramid: a frame in a window	ms	0.2122	0.2284	0.2118	0.2181	0.2103
+bench pyramid: 99 of 100 frames in a window take less than	ms	0.3737	0.3632	0.3569	0.3557	0.3521
+bench pyramid: memory with a window	MB	227.63281	227.57031	227.91406	227.61328	227.55469
+bench pile: from the start to the end of the first frame	ms	968.698	929.007	887.086	961.219	941.942
+bench pile: a frame in a window	ms	3.3373	3.3442	3.3599	3.3503	3.3614
+bench pile: 99 of 100 frames in a window take less than	ms	3.9869	4.0136	3.9931	3.9997	4.016
+bench pile: memory with a window	MB	238.61719	238.03125	238.10938	238.5039	238.41016
+bench sprites: from the start to the end of the first frame	ms	1041.46	944.226	958.63	976.285	957.963
+bench sprites: a frame in a window	ms	0.5078	0.5063	0.5066	0.5064	0.5066
+bench sprites: 99 of 100 frames in a window take less than	ms	0.6547	0.6411	0.6373	0.6116	0.6387
+bench sprites: memory with a window	MB	240.01953	240.28125	240.23438	240.22266	239.78125
+bench chase: from the start to the end of the first frame	ms	1049.749	974.959	958.503	972.072	974.93
+bench chase: a frame in a window	ms	0.2893	0.2843	0.2896	0.2905	0.2846
+bench chase: 99 of 100 frames in a window take less than	ms	0.4037	0.3966	0.4079	0.4211	0.3814
+bench chase: memory with a window	MB	235.20703	235.70703	235.28906	235.21094	235.2539
+bench horde: from the start to the end of the first frame	ms	1010.232	918.423	981.636	940.065	954.302
+bench horde: a frame in a window	ms	0.4821	0.4632	0.4643	0.4735	0.467
+bench horde: 99 of 100 frames in a window take less than	ms	0.5457	0.57	0.5847	0.5943	0.5491
+bench horde: memory with a window	MB	234.26172	234.14063	234.14453	234.08203	234.53906

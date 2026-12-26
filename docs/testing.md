@@ -82,7 +82,7 @@ A library says which Noira made it, and NoirEngine refuses those from before 0.1
 
 ## Games without the Rust engine
 
-`noirengine` can also build a game as a program that is all Noira, with a window from [Noice](https://github.com/Noiraverse/Noice). That works on Windows for now, for games without particles, walkers, 3D joints, or 3D models and skies from files. A game that needs something that isn't there yet doesn't build, and the message names it. With both repositories next to each other, and the path of the compiler in `NOIRA`:
+`noirengine` can also build a game as a program that is all Noira, with a window from [Noice](https://github.com/Noiraverse/Noice). That works on Windows for now. Skies from files are still missing, and 3D models show only the picture for their color, not those for bumps, metal or glow. A game that needs something that isn't there yet doesn't build, and the message names it. With both repositories next to each other, and the path of the compiler in `NOIRA`:
 
 ```sh
 mkdir reader
@@ -94,7 +94,7 @@ cd files
 ./reader.exe build ../../NoirEngine/examples/pong/main.na --alone --noice ../../Noice/libraries/noice --out pong.exe
 ```
 
-On Linux, add `--for windows` to the last line. Keep a game's pictures and maps beside the `.exe`, in the same folders as in the game.
+On Linux, add `--for windows` to the last line. Keep a game's pictures and maps beside the `.exe`, in the same folders as in the game, and its models too.
 
 ## Proofs
 

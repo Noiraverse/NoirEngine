@@ -1,6 +1,6 @@
 // Draws 3D scenes for game_space.na: shapes in the light of the sun and of up to eight lamps, their shadows, the sky, glow, and
 // what a screen shows of all that. After a change, glslangValidator makes the .spv files again:
-//   for n in vert:shape frag:lit vert:far vert:whole frag:sky frag:bright frag:blur_x frag:blur_y frag:shown; do
+//   for n in vert:shape frag:lit vert:far vert:figure frag:figure_lit vert:far_figure vert:far_cut frag:cut vert:whole frag:sky frag:bright frag:blur_x frag:blur_y frag:shown; do
 //     glslangValidator -D -V --target-env vulkan1.1 -S ${n%:*} -e ${n#*:} -o space-${n#*:}.spv space.hlsl; done
 struct Lamp
 {
@@ -226,6 +226,102 @@ float4 lit(Dot p) : SV_Target
   float3 flat_f = straight + (max(1 - rough, straight) - straight) * pow(1 - max(dot(n, v), 0), 5);
   color += (inside * sky_light(n) + flat_f * mirrored) * to_sun.w;
   return float4(color, p.color.a);
+}
+
+// Models from files.
+
+// What a part of a model is made of: its color as light, the light that it gives off, and the alpha below which nothing is there.
+[[vk::binding(0, 1)]] cbuffer Stuff
+{
+  float4 stuff_color;
+  float3 stuff_glow;
+  float stuff_cut;
+};
+[[vk::binding(1, 1)]] Texture2D stuff_picture;
+[[vk::binding(2, 1)]] SamplerState stuff_reader;
+
+struct FigureCorner
+{
+  [[vk::location(0)]] float3 place : TEXCOORD0;
+  [[vk::location(1)]] float3 normal : TEXCOORD1;
+  // As in `Corner`.
+  [[vk::location(2)]] float3 at : TEXCOORD2;
+  [[vk::location(3)]] float3 size : TEXCOORD3;
+  [[vk::location(4)]] float3 turn : TEXCOORD4;
+  [[vk::location(5)]] float4 color : TEXCOORD5;
+  [[vk::location(6)]] float2 made_of : TEXCOORD6;
+  [[vk::location(7)]] float in_light : TEXCOORD7;
+  // Where it is on the picture, and its own color as light.
+  [[vk::location(8)]] float2 on_picture : TEXCOORD8;
+  [[vk::location(9)]] float4 paint : TEXCOORD9;
+};
+
+struct FigureDot
+{
+  float4 position : SV_Position;
+  float3 place : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+  float4 color : TEXCOORD2;
+  float3 made_of : TEXCOORD3;
+  float2 on_picture : TEXCOORD4;
+  float mirror : TEXCOORD5;
+};
+
+FigureDot figure(FigureCorner c)
+{
+  FigureDot d;
+  d.place = turned(c.place * c.size, c.turn) + c.at;
+  d.position = mul(camera, float4(d.place, 1));
+  d.mirror = c.size.x * c.size.y * c.size.z < 0 ? -1 : 1;
+  d.normal = turned(c.normal * c.size.yzx * c.size.zxy, c.turn) * d.mirror;
+  d.color = float4(as_light(c.color.rgb), c.color.a) * stuff_color * c.paint;
+  d.made_of = float3(c.made_of, c.in_light);
+  d.on_picture = c.on_picture;
+  return d;
+}
+
+float4 figure_lit(FigureDot p, bool front : SV_IsFrontFace) : SV_Target
+{
+  float4 color = p.color * stuff_picture.Sample(stuff_reader, p.on_picture);
+  if (color.a < stuff_cut)
+    discard;
+  Dot d;
+  d.position = p.position;
+  d.place = p.place;
+  // The back of something with two fronts looks the other way.
+  d.normal = p.normal * ((front ? 1 : -1) * p.mirror);
+  d.color = color;
+  d.made_of = p.made_of;
+  float4 light = lit(d);
+  return float4(light.rgb + stuff_glow, light.a);
+}
+
+float4 far_figure(FigureCorner c) : SV_Position
+{
+  return mul(view, float4(turned(c.place * c.size, c.turn) + c.at, 1));
+}
+
+// The shadow of something with holes, such as leaves.
+struct CutDot
+{
+  float4 position : SV_Position;
+  float2 on_picture : TEXCOORD0;
+  float alpha : TEXCOORD1;
+};
+
+CutDot far_cut(FigureCorner c)
+{
+  CutDot d;
+  d.position = mul(view, float4(turned(c.place * c.size, c.turn) + c.at, 1));
+  d.on_picture = c.on_picture;
+  d.alpha = c.color.a * stuff_color.a * c.paint.a;
+  return d;
+}
+
+void cut(CutDot p)
+{
+  if (p.alpha * stuff_picture.Sample(stuff_reader, p.on_picture).a < stuff_cut)
+    discard;
 }
 
 struct Whole

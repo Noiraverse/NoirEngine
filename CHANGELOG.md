@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.355
+
+- 3D models from .glb and .gltf files work without the Rust engine, with their animations by bones and by shapes, their pictures for color, holes and glass. `examples/slimes` can be won and lost with the recordings from before, and it looks the same. Pictures for bumps, metal and glow don't count there yet.
+- `Clips` also play the animations of a model there, at the same frame as in the Rust engine.
+- `bench/engine` measures a version of the engine through its tool, to compare two of them. The results of the Rust engine on an Intel Core i7-14700K are next to it.
+
 ## v0.0.354
 
 - `examples/crypt` can be won without the Rust engine, and so can any game with a map from the editor Tiled: layers, objects that become prefabs, turned tiles, and pictures of the tiles.

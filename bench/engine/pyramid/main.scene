@@ -1,0 +1,6 @@
+noir-scene 1
+[ground]
+Position x=160 y=170
+Sprite w=320 h=20 color=#405060
+Body kind=fixed
+Collider w=320 h=20
