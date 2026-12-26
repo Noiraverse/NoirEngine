@@ -28,6 +28,8 @@ fn main()
     fix_game(a.file, a.engine, a.scenes)
     return
   let game = read_game_for(a.file, a.engine, a.scenes)
+  if a.alone
+    game = read_alone_game(a.file)
   stop_with(game)
   if a.what == "build"
     if a.engine == ""
@@ -92,6 +94,7 @@ fn build(game: ReadGame, a: Asked)
     if a.alone
       source = alone_source(game)
       push(files, "game_alone.na")
+      push(files, "game_engine.na")
     else
       source = source_of(game)
     push(files, "game_live.na")
@@ -124,6 +127,8 @@ fn text_of(name: text, source: text) -> text
     return embed("game_live.na")
   if name == "game_alone.na"
     return embed("game_alone.na")
+  if name == "game_engine.na"
+    return embed("game_engine.na")
   if name == "game_slots.na"
     return embed("game_slots.na")
   if name == "game_rows.na"

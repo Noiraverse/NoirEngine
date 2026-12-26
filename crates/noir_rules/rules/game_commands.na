@@ -38,17 +38,34 @@ fn read_game(path: text) -> ReadGame
 fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
   return read_any_game(path, engine, scenes, false)
 
+# The same for a game that plays without the Rust engine, so everything in its scene has to be known.
+fn read_alone_game(path: text) -> ReadGame
+  let game = read_this_game(path, alone_components(), "NoirEngine", "", false)
+  if game.skipped != ""
+    push(game.mistakes, game.skipped)
+  return game
+
 # `older` is whether its files can be for an older Noira.
 fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGame
+  let source = ""
+  if engine != "" and exists(engine)
+    source = read_file(engine)
+  else if engine != ""
+    print_error("can't read " + engine)
+    exit(2)
+  return read_this_game(path, source, engine, scenes, older)
+
+# `source` has the engine's components, and `engine` says where they are from.
+fn read_this_game(path: text, source: text, engine: text, scenes: text, older: bool) -> ReadGame
   let place = folder_of(path) + "main.scene"
   let out = ReadGame(file=path, components=engine_components())
+  let alone = source == alone_components()
   let usual = length(out.components)
-  for file in [engine, scenes]
-    if file != "" and not exists(file)
-      print_error("can't read " + file)
-      exit(2)
+  if scenes != "" and not exists(scenes)
+    print_error("can't read " + scenes)
+    exit(2)
   if engine != ""
-    let more = game_parse(read_file(engine))
+    let more = game_parse(source)
     add_mistakes(out, engine, more.mistakes)
     if length(out.mistakes) > 0
       return out
@@ -92,7 +109,7 @@ fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGam
   for i in 0..length(out.components)
     let name = out.components[i].name
     # `touches` asks whether both things have a `Body`.
-    if i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name)
+    if i < usual or has_word(tree, name) or name == "Body" and has_word(tree, "touches") or asks_grid(tree, name) or alone and is_in_scene(entities, name)
       push(used, out.components[i])
   out.components = used
   let engines = length(used)
@@ -105,6 +122,12 @@ fn read_any_game(path: text, engine: text, scenes: text, older: bool) -> ReadGam
   if length(out.mistakes) == 0 and length(skipped) > 0
     out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
   return out
+
+fn is_in_scene(entities: [Entity], part: text) -> bool
+  for e in entities
+    if find_part(e, part)
+      return true
+  return false
 
 # Whether a function needs this component to find its tiles or cells.
 fn asks_grid(tree: text, part: text) -> bool

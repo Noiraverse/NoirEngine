@@ -74,6 +74,7 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   line(w, "use game_live")
   if w.alone
     line(w, "use game_alone")
+    line(w, "use game_engine")
   if w.sorted >= 0
     line(w, "use game_slots")
     find_pools(w, starts)
@@ -238,6 +239,8 @@ fn write_columns(w: GameWriter)
       if is_exact(w, i, field.name)
         push(fields, "exact_" + field.name + ":[int]")
   line(w, "")
+  if w.alone
+    push(fields, "engine:[Engine]")
   line(w, "record Game " + join(fields, " "))
   open_function(w, "grow_game(g: Game, row: int)")
   open_block(w, "if row == length(g.c0_x)")
@@ -323,11 +326,16 @@ fn is_part(what: text, part: text) -> bool
       return true
   return false
 
-# The components that something in the squares can have. A `Move` adds a Velocity to what it steers.
+# A `Move` adds a Velocity to what it steers, and a `Seek` does without the Rust engine.
+fn gets_velocity(w: GameWriter, pool: text) -> bool
+  let seek = component_index(w, "Seek")
+  return is_part(pool, ".6.") or w.alone and seek >= 0 and is_part(pool, "." + text(seek) + ".")
+
+# The components that something in the squares can have.
 fn sorted_ways(w: GameWriter) -> [int]
   let out: [int] = []
   for i in 0..length(w.components)
-    if is_part(w.pools[0], "." + text(i) + ".") or i == 1 and is_part(w.pools[0], ".6.")
+    if is_part(w.pools[0], "." + text(i) + ".") or i == 1 and gets_velocity(w, w.pools[0])
       push(out, i)
   return out
 
@@ -337,7 +345,7 @@ fn pool_masks(w: GameWriter) -> [text]
   for p in 3..length(w.pools)
     let mask = 0
     for i in 0..length(w.components)
-      if is_part(w.pools[p], "." + text(i) + ".") or i == 1 and is_part(w.pools[p], ".6.")
+      if is_part(w.pools[p], "." + text(i) + ".") or i == 1 and gets_velocity(w, w.pools[p])
         mask += shift_left(1, i)
     push(out, text(mask))
   return out
@@ -484,6 +492,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       push(more, folder_of(file) + game.files[i])
     if length(more) > 0
       line(w, "w.files = " + quoted_list(more))
+  if w.alone
+    line(w, "push(g.engine, Engine(scratch=[Scratch()]))")
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
   if w.alone
@@ -515,6 +525,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
             line(w, "g.exact_" + fields[j].name + "[row] = f64_of_int(" + whole + ")")
           else
             exact_set(w, fields[j].name, "row", constant_code(part.values[j]))
+      if w.alone and w.components[part.index].name == "Tilemap"
+        line(w, "start_map(w, g.engine[0], " + thing_code(w, "row") + ", " + quoted(map_source(file, part.values[0].name)) + ")")
 
 # The digits of a whole number that a scene gives to a field, or nothing. `StartPart` has it with only 32 bits.
 fn whole_in_scene(start: Start, part: text, field: text) -> text
@@ -535,8 +547,63 @@ fn whole_in_scene(start: Start, part: text, field: text) -> text
       return setting.value
   return ""
 
+# The text of the file of a map, next to the game `file`.
+fn map_source(file: text, name: text) -> text
+  let path = folder_of(file) + name
+  if name == "" or not exists(path) or ends_with(name, ".tmx")
+    # One from Tiled isn't a map of letters.
+    print_error("can't read the map `" + name + "` without the Rust engine.")
+    exit(1)
+  return read_file(path)
+
+# The systems of the Rust engine, for a game without it. `parts` are the components that such a system is for.
+
+fn write_place_maps(w: GameWriter)
+  let i = component_index(w, "Tilemap")
+  if w.alone and i >= 0
+    line(w, "place_maps(w, g.engine[0], g." + column_code(w, i, "tile") + ", g." + column_code(w, i, "solid") + ")")
+
+fn write_aim(w: GameWriter)
+  let i = component_index(w, "Pointer")
+  if not w.alone or i < 0
+    return
+  let at = "g." + column_code(w, i, "")
+  open_block(w, "for row in 0.." + count_code(w))
+  open_block(w, "if w.has[" + text(i) + "][row]")
+  open_block(w, "if g.engine[0].mouse")
+  line(w, at + "x[row] = g.engine[0].mouse_x")
+  line(w, at + "y[row] = g.engine[0].mouse_y")
+  line(w, at + "seen[row] = true")
+  w.indent -= 1
+  let there = "has_mouse(" + at + "x[row], " + at + "y[row], g.c0_x[row], g.c0_y[row], g.c2_w[row], g.c2_h[row])"
+  line(w, at + "over[row] = " + at + "seen[row] and w.has[2][row] and w.has[0][row] and " + there)
+  w.indent -= 2
+
+fn write_seek(w: GameWriter)
+  let i = component_index(w, "Seek")
+  if not w.alone or i < 0
+    return
+  write_place_maps(w)
+  open_rows(w)
+  open_block(w, "if w.has[" + text(i) + "][row] and w.has[0][row]")
+  line(w, "let wide = 0.0")
+  line(w, "let high = 0.0")
+  open_block(w, "if w.has[2][row]")
+  line(w, "wide = positive(g.c2_w[row])")
+  line(w, "high = positive(g.c2_h[row])")
+  w.indent -= 1
+  let given = row_name(w) + ", row"
+  for name in ["target", "speed", "stop", "every"]
+    given += ", g." + column_code(w, i, name) + "[row]"
+  for name in ["x", "y", "tick", "stuck"]
+    given += ", g." + column_code(w, i, name)
+  line(w, "seek_one(w, g.engine[0], " + given + ", g.c1_x, g.c1_y, wide, high)")
+  w.indent -= 2
+
 fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
+  write_aim(w)
+  write_place_maps(w)
   open_block(w, "if w.frame == 0")
   line(w, "on_start(w, g)")
   w.indent -= 1
@@ -549,6 +616,7 @@ fn write_frame(w: GameWriter, starts: [Start])
     line(w, "g.c1_y[row] = push_of(w, g.c6_down[row], g.c6_up[row]) * g.c6_speed[row]")
     w.indent -= 2
   line(w, "on_tick(w, g)")
+  write_seek(w)
   # Slows down what would leave its `Clamp`, then moves everything.
   line(w, "let second = 60.0")
   line(w, "let long = 1.0 / second")
@@ -563,6 +631,7 @@ fn write_frame(w: GameWriter, starts: [Start])
   for axis in ["x", "y"]
     line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], " + count_code(w) + ", long)")
   line(w, "all_moved(w)")
+  write_place_maps(w)
   line(w, "on_late(w, g)")
   line(w, "end_frame(w)")
 
@@ -644,7 +713,12 @@ fn write_things(w: GameWriter)
     let i = component_index(w, name)
     open_block(w, "if w.has[" + text(i) + "][row]")
     let fields = w.components[i].fields
-    if length(fields) == 0
+    if name == "Tilemap"
+      let given = "w, thing"
+      for field in ["file", "tile", "legend", "solid", "image", "cols", "rows"]
+        given += ", g." + column_code(w, i, field) + "[row]"
+      line(w, "add_line(s, \"  Tilemap \" + map_shown(" + given + "))")
+    else if length(fields) == 0
       line(w, "add_line(s, " + quoted("  " + name + " " + name) + ")")
     else
       line(w, "let shown = " + quoted("  " + name + " " + name + " { "))

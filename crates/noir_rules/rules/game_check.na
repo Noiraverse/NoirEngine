@@ -74,6 +74,13 @@ fn mark_engine(components: [Component])
       if is_type(field.type, "whole")
         field.type = GameType(kind="whole", name="engine")
 
+# More of them, which only games that are built with `--alone` have without the Rust engine.
+fn alone_components() -> text
+  let lines = ["component Layer order=0 ysort=false", "component Pointer x=0 y=0 seen=false over=false"]
+  push(lines, "component Seek target=\"\" speed=40 stop=0 every:whole=15 x=0 y=0 tick:whole=0 stuck=false")
+  push(lines, "component Tilemap file=\"\" tile=8 legend=\"\" solid=\"\" image=\"\" cols:whole=1 rows:whole=1")
+  return join(lines, "\n")
+
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value,
 # `m` one of those that may be missing, `-` nothing.
 # `L` list of anything, `c` int or number, `w` a number that is an int in a function with types.

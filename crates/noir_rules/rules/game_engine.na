@@ -1,0 +1,534 @@
+noira 1
+# What NoirEngine itself does with its components in a game that is built with `--alone`: the mouse, maps of tiles, and
+# things that walk to another. `game_write.na` puts the calls into a frame, where the Rust engine has its systems. Every
+# number has to be the same to the last bit as there, so some of this uses 64 bits, which are kept in ints.
+
+# `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0
+
+# The mouse.
+
+fn move_mouse(e: Engine, w: World, replay: Replay)
+  for i in 0..length(replay.mouse_at)
+    if replay.mouse_at[i] == w.frame
+      e.mouse = true
+      e.mouse_x = replay.mouse_x[i]
+      e.mouse_y = replay.mouse_y[i]
+
+# Whether something so wide and high around the middle has the mouse on it.
+fn has_mouse(x: number, y: number, middle_x: number, middle_y: number, wide: number, high: number) -> bool
+  return positive(x - middle_x) * 2.0 <= positive(wide) and positive(y - middle_y) * 2.0 <= positive(high)
+
+# Maps.
+
+# Adds the map of a thing, from the text of its file.
+fn start_map(w: World, e: Engine, thing: int, source: text)
+  if length(w.letters) == 0
+    push(w.letters, "")
+  let rows: [[int]] = []
+  let row: [int] = []
+  let wide = 0
+  let i = 0
+  # Some editors start a file with three bytes that aren't a tile.
+  if length(source) > 2 and source[0] == 239 and source[1] == 187 and source[2] == 191
+    i = 3
+  let open = false
+  while i < length(source)
+    let c = source[i]
+    if c == 10 or c == 13 and i + 1 < length(source) and source[i + 1] == 10
+      if c == 13
+        i += 1
+      push(rows, row)
+      row = []
+      open = false
+      i += 1
+      continue
+    let end = i + 1
+    while end < length(source) and source[end] >= 128 and source[end] < 192
+      end += 1
+    push(row, letter_number(w, slice(source, i, end)))
+    wide = larger_int(wide, length(row))
+    open = true
+    i = end
+  if open
+    push(rows, row)
+  # `way_key` has room for so many.
+  if wide * length(rows) > 1048576
+    print_error("a map can have 1048576 tiles, and this one has " + text(wide * length(rows)) + ".")
+    exit(2)
+  for n in [thing, length(w.tiles), wide, length(rows), 0, 0, 0, 0]
+    push(w.maps, n)
+  for r in rows
+    for at in 0..wide
+      if at < length(r)
+        push(w.tiles, r[at])
+      else
+        push(w.tiles, 0)
+  push(e.solids, "")
+
+fn letter_number(w: World, letter: text) -> int
+  for i in 1..length(w.letters)
+    if w.letters[i] == letter
+      return i
+  push(w.letters, letter)
+  return length(w.letters) - 1
+
+# Before rules or the engine look at the maps: where they are now. `tile` and `solid` are the fields of all Tilemaps.
+fn place_maps(w: World, e: Engine, tile: [number], solid: [text])
+  let m = 0
+  while m < length(w.maps)
+    if not is_here(w, w.maps[m])
+      # A map that is gone has no rows.
+      w.maps[m + 3] = 0
+      m += 8
+      continue
+    let slot = slot_in(w, w.maps[m])
+    let x = 0.0
+    let y = 0.0
+    if w.has[0][slot]
+      x = w.x[slot]
+      y = w.y[slot]
+    w.maps[m + 4] = bits(x)
+    w.maps[m + 5] = bits(y)
+    w.maps[m + 6] = bits(tile[slot])
+    e.solids[m // 8] = solid[slot]
+    if w.maps[m + 7] != 0
+      w.maps[m + 7] = 0
+      fill_rows(w, m)
+    m += 8
+
+# A row that grew has spaces where it had nothing before.
+fn fill_rows(w: World, m: int)
+  for r in 0..w.maps[m + 3]
+    let first = w.maps[m + 1] + r * w.maps[m + 2]
+    let more = false
+    let at = first + w.maps[m + 2] - 1
+    while at >= first
+      if w.tiles[at] != 0
+        more = true
+      else if more
+        w.tiles[at] = letter_number(w, " ")
+      at -= 1
+
+fn row_size(w: World, m: int, r: int) -> int
+  let size = w.maps[m + 2]
+  while size > 0 and w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + size - 1] == 0
+    size -= 1
+  return size
+
+# The state of a map, as `Tilemap` has it in the Rust engine.
+fn map_shown(w: World, thing: int, file: text, tile: number, legend: text, solid: text, image: text, across: number, down: number) -> text
+  let hash = -3750763034362895 * 1000 - 579
+  let wide = 0
+  let m = 0
+  while w.maps[m] != thing
+    m += 8
+  for r in 0..w.maps[m + 3]
+    let size = row_size(w, m, r)
+    wide = larger_int(wide, size)
+    for at in 0..size
+      hash = hash_byte(hash, letter_code(w.letters[w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + at]]))
+    hash = hash_byte(hash, 10)
+  let out = "Tilemap { file: " + quoted_shown(file) + ", tile: " + text(tile) + ", size: " + text(wide) + "x"
+  out += text(w.maps[m + 3]) + ", legend: [" + legend_shown(legend, false) + "], solid: " + quoted_shown(solid)
+  out += ", tiles: " + hash_shown(hash) + " }"
+  if image != ""
+    out += " image " + quoted_shown(image) + " " + text(int(across)) + "x" + text(int(down))
+    out += " cells [" + legend_shown(legend, true) + "]"
+  return out
+
+# The number that a letter has in Unicode.
+fn letter_code(letter: text) -> int
+  let first = letter[0]
+  if first < 128
+    return first
+  let out = bit_and(first, 31)
+  if first >= 240
+    out = bit_and(first, 7)
+  else if first >= 224
+    out = bit_and(first, 15)
+  for i in 1..length(letter)
+    out = out * 64 + bit_and(letter[i], 63)
+  return out
+
+# `#3f7a52` after a letter is its color, and `@3` its place in the image. With `cells`, only the places are shown.
+fn legend_shown(legend: text, cells: bool) -> text
+  let out = ""
+  for word in split_words(legend)
+    let end = 1
+    while end < length(word) and word[end] >= 128 and word[end] < 192
+      end += 1
+    let shown = "('" + letter_shown(slice(word, 0, end)) + "', "
+    let cell = -1
+    if end < length(word) and word[end] == 64
+      cell = 0
+      end += 1
+      while end < length(word) and word[end] != 35
+        cell = cell * 10 + word[end] - 48
+        end += 1
+    if cells and cell < 0
+      continue
+    if out != ""
+      out += ", "
+    if cells
+      out += shown + text(cell) + ")"
+    else
+      out += shown + color_shown(color_in(word, end)) + ")"
+  return out
+
+fn letter_shown(letter: text) -> text
+  if letter[0] == 39 or letter[0] == 92
+    return from_bytes([92]) + letter
+  return letter
+
+fn color_in(word: text, from: int) -> int
+  if from >= length(word)
+    return 4294967295
+  let value = 0
+  for i in from + 1..length(word)
+    let c = word[i]
+    let digit = c - 48
+    if c >= 97
+      digit = c - 87
+    else if c >= 65
+      digit = c - 55
+    value = value * 16 + digit
+  if length(word) - from == 7
+    value = value * 256 + 255
+  return value
+
+# Whether a box touches a solid tile of one map, with 0.01 of slack, so that one resting on a tile doesn't.
+fn on_solid(w: World, e: Engine, m: int, x: number, y: number, wide: number, high: number) -> bool
+  let size = number_at(w.maps[m + 6])
+  let across = w.maps[m + 2]
+  let down = w.maps[m + 3]
+  if across == 0 or down == 0
+    return false
+  let half_x = larger_of(wide / 2.0 - 0.01, 0.0)
+  let half_y = larger_of(high / 2.0 - 0.01, 0.0)
+  let r = first_cell(y - half_y, number_at(w.maps[m + 5]), size, down)
+  let r_end = last_cell(y + half_y, number_at(w.maps[m + 5]), size, down)
+  let c_start = first_cell(x - half_x, number_at(w.maps[m + 4]), size, across)
+  let c_end = last_cell(x + half_x, number_at(w.maps[m + 4]), size, across)
+  while r <= r_end
+    let c = c_start
+    while c <= c_end
+      let tile = w.tiles[w.maps[m + 1] + r * across + c]
+      if tile != 0 and has_letter(e.solids[m // 8], w.letters[tile])
+        return true
+      c += 1
+    r += 1
+  return false
+
+fn first_cell(at: number, from: number, size: number, count: int) -> int
+  return int(clamp_of(floor_of((at - from) / size), 0.0, number(count)))
+
+fn last_cell(at: number, from: number, size: number, count: int) -> int
+  return int(clamp_of(floor_of((at - from) / size), -1.0, number(count - 1)))
+
+fn on_any_solid(w: World, e: Engine, x: number, y: number, wide: number, high: number) -> bool
+  let m = 0
+  while m < length(w.maps)
+    if on_solid(w, e, m, x, y, wide, high)
+      return true
+    m += 8
+  return false
+
+# Ways.
+
+# The length of a way, as `hypotf` in Rust's libm works it out.
+fn way_long(a: number, b: number) -> number
+  let x = larger_of(positive(a), positive(b))
+  let y = smaller_of(positive(a), positive(b))
+  if y == 0.0 or bits(x) - bits(y) >= 209715200
+    return x + y
+  let scale = 1.0
+  if bits(x) >= 1568669696
+    # 2^-90, and 2^90 below.
+    scale = number_at(1820327936)
+    x *= number_at(310378496)
+    y *= number_at(310378496)
+  else if bits(y) < 562036736
+    scale = number_at(310378496)
+    x *= number_at(1820327936)
+    y *= number_at(1820327936)
+  let both = f64_add(f64_multiply(f64_of_number(x), f64_of_number(x)), f64_multiply(f64_of_number(y), f64_of_number(y)))
+  return scale * root(f64_to_number(both))
+
+fn larger_64(a: int, b: int) -> int
+  if f64_less(a, b)
+    return b
+  return a
+
+fn smaller_64(a: int, b: int) -> int
+  if f64_less(b, a)
+    return b
+  return a
+
+fn size_64(n: int) -> int
+  return bit_and(n, shift_left(1, 63) - 1)
+
+fn floor_64(n: int) -> int
+  let whole = f64_to_int(n)
+  if f64_less(n, f64_of_int(whole))
+    return whole - 1
+  return whole
+
+fn ceil_64(n: int) -> int
+  let whole = f64_to_int(n)
+  if f64_less(f64_of_int(whole), n)
+    return whole + 1
+  return whole
+
+fn is_usual(n: number) -> bool
+  return positive(n) < 1.0 / 0.0
+
+# Whether a box can slide straight from one place to another without touching a solid tile.
+fn is_clear(w: World, e: Engine, x: number, y: number, to_x: number, to_y: number, wide: number, high: number) -> bool
+  if not (is_usual(x) and is_usual(y) and is_usual(to_x) and is_usual(to_y) and is_usual(wide) and is_usual(high))
+    return false
+  let m = 0
+  while m < length(w.maps)
+    if not is_clear_on(w, e, m, x, y, to_x, to_y, wide, high)
+      return false
+    m += 8
+  return true
+
+fn is_clear_on(w: World, e: Engine, m: int, x: number, y: number, to_x: number, to_y: number, wide: number, high: number) -> bool
+  let left = number_at(w.maps[m + 4])
+  let top = number_at(w.maps[m + 5])
+  if not (is_usual(left) and is_usual(top))
+    return true
+  let size = number_at(w.maps[m + 6])
+  let one = f64_of_int(1)
+  let two = f64_of_int(2)
+  let from = [f64_of_number(x), f64_of_number(y)]
+  let way = [f64_subtract(f64_of_number(to_x), from[0]), f64_subtract(f64_of_number(to_y), from[1])]
+  # Close enough together that no corner of a tile fits between two boxes unseen by much.
+  let step = f64_divide(f64_of_number(larger_of(size, larger_of(wide, high) / 1024.0)), f64_of_int(16))
+  let count = f64_of_int(ceil_64(f64_divide(larger_64(size_64(way[0]), size_64(way[1])), step)))
+  count = larger_64(count, one)
+  # Only the part of the line over this map counts.
+  let first = 0
+  let last = one
+  for i in 0..2
+    let corner = f64_of_number(left)
+    let long = f64_of_number(wide)
+    let tiles = w.maps[m + 2]
+    if i == 1
+      corner = f64_of_number(top)
+      long = f64_of_number(high)
+      tiles = w.maps[m + 3]
+    let half = f64_add(f64_divide(long, two), step)
+    let low = f64_subtract(f64_subtract(corner, half), from[i])
+    let end = f64_add(corner, f64_multiply(f64_of_int(tiles), f64_of_number(size)))
+    let far = f64_subtract(f64_add(end, half), from[i])
+    if f64_same(way[i], 0)
+      if f64_less(0, low) or f64_less(far, 0)
+        return true
+    else
+      let a = f64_divide(low, way[i])
+      let b = f64_divide(far, way[i])
+      first = larger_64(first, smaller_64(a, b))
+      last = smaller_64(last, larger_64(a, b))
+  let start = floor_64(f64_multiply(first, count))
+  let steps = larger_int(ceil_64(f64_multiply(f64_subtract(last, first), count)), -1) + 1
+  for k in 0..steps + 1
+    let at = smaller_64(f64_divide(f64_add(f64_of_int(start), f64_of_int(k)), count), one)
+    let at_x = f64_to_number(f64_add(from[0], f64_multiply(way[0], at)))
+    let at_y = f64_to_number(f64_add(from[1], f64_multiply(way[1], at)))
+    if on_solid(w, e, m, at_x, at_y, wide, high)
+      return false
+  return true
+
+# The first point of the shortest way for a box around solid tiles, in `e.x` and `e.y`. False when there is none.
+fn find_way(w: World, e: Engine, x: number, y: number, to_x: number, to_y: number, wide: number, high: number) -> bool
+  e.x = to_x
+  e.y = to_y
+  if on_any_solid(w, e, to_x, to_y, wide, high)
+    return false
+  if is_clear(w, e, x, y, to_x, to_y, wide, high)
+    return true
+  let m = 0
+  let start = -1
+  while m < length(w.maps) and start < 0
+    start = cell_of(w, m, x, y)
+    if start < 0
+      m += 8
+  if start < 0
+    return false
+  let goal = cell_of(w, m, to_x, to_y)
+  if goal < 0
+    return false
+  let cells = search_way(w, e, m, start, goal, wide, high)
+  if length(cells) == 0
+    return false
+  # Straight to the farthest point in sight. After the middle of the last tile comes the goal itself.
+  let far = 0
+  while far < length(cells)
+    let next_x = to_x
+    let next_y = to_y
+    if far + 1 < length(cells)
+      next_x = middle_x(w, m, cells[far + 1])
+      next_y = middle_y(w, m, cells[far + 1])
+    if not is_clear(w, e, x, y, next_x, next_y, wide, high)
+      break
+    far += 1
+  if far < length(cells)
+    e.x = middle_x(w, m, cells[far])
+    e.y = middle_y(w, m, cells[far])
+  return true
+
+# The tile under a point, or -1.
+fn cell_of(w: World, m: int, x: number, y: number) -> int
+  let at = tile_under(w, m, x, y)
+  if at < 0
+    return -1
+  return at - w.maps[m + 1]
+
+fn middle_x(w: World, m: int, cell: int) -> number
+  return number_at(w.maps[m + 4]) + (number(cell % w.maps[m + 2]) + 0.5) * number_at(w.maps[m + 6])
+
+fn middle_y(w: World, m: int, cell: int) -> number
+  return number_at(w.maps[m + 5]) + (number(cell // w.maps[m + 2]) + 0.5) * number_at(w.maps[m + 6])
+
+# A* from tile to tile. A step costs 10, and 14 when it is slanted. Ties go to the tile nearer the goal, then to the one
+# with the lower number.
+fn search_way(w: World, e: Engine, m: int, start: int, goal: int, wide: number, high: number) -> [int]
+  let across = w.maps[m + 2]
+  let count = across * w.maps[m + 3]
+  # 0 is not looked at, 1 is free and 2 isn't.
+  let free: [int] = []
+  let cost: [int] = []
+  let came: [int] = []
+  for i in 0..count
+    push(free, 0)
+    push(cost, 4294967295)
+    push(came, -1)
+  free[start] = 1
+  free[goal] = 1
+  cost[start] = 0
+  let heap = [way_key(way_left(start, goal, across), way_left(start, goal, across), start)]
+  let steps_x = [0, -1, 1, 0, -1, 1, -1, 1]
+  let steps_y = [-1, 0, 0, 1, -1, -1, 1, 1]
+  while length(heap) > 0
+    let best = take_smallest(heap)
+    let i = bit_and(best, 1048575)
+    let left = bit_and(shift_right(best, 20), 2097151)
+    if i == goal
+      let back = [goal]
+      while back[length(back) - 1] != start
+        push(back, came[back[length(back) - 1]])
+      let out: [int] = []
+      while length(back) > 0
+        push(out, pop(back))
+      return out
+    if shift_right(best, 41) - left > cost[i]
+      continue
+    for s in 0..8
+      let j = step_to(w, e, m, free, i, steps_x[s], steps_y[s], wide, high)
+      if j < 0
+        continue
+      let price = 10
+      if s > 3
+        price = 14
+        if step_to(w, e, m, free, i, steps_x[s], 0, wide, high) < 0 or step_to(w, e, m, free, i, 0, steps_y[s], wide, high) < 0
+          continue
+      if cost[i] + price < cost[j]
+        cost[j] = cost[i] + price
+        came[j] = i
+        let more = way_left(j, goal, across)
+        add_key(heap, way_key(cost[j] + more, more, j))
+  return []
+
+fn way_left(i: int, goal: int, across: int) -> int
+  let x = size_of(i % across - goal % across)
+  let y = size_of(i // across - goal // across)
+  return 10 * larger_int(x, y) + 4 * smaller_int(x, y)
+
+# One number that is smaller for what comes first.
+fn way_key(total: int, left: int, i: int) -> int
+  return shift_left(total, 41) + shift_left(left, 20) + i
+
+fn step_to(w: World, e: Engine, m: int, free: [int], i: int, right: int, down: int, wide: number, high: number) -> int
+  let x = i % w.maps[m + 2] + right
+  let y = i // w.maps[m + 2] + down
+  if x < 0 or y < 0 or x >= w.maps[m + 2] or y >= w.maps[m + 3]
+    return -1
+  let j = y * w.maps[m + 2] + x
+  if free[j] == 0
+    free[j] = 1
+    if on_any_solid(w, e, middle_x(w, m, j), middle_y(w, m, j), wide, high)
+      free[j] = 2
+  if free[j] == 2
+    return -1
+  return j
+
+fn add_key(heap: [int], key: int)
+  push(heap, key)
+  let at = length(heap) - 1
+  while at > 0 and heap[(at - 1) // 2] > key
+    heap[at] = heap[(at - 1) // 2]
+    at = (at - 1) // 2
+  heap[at] = key
+
+fn take_smallest(heap: [int]) -> int
+  let out = heap[0]
+  let key = pop(heap)
+  let size = length(heap)
+  if size == 0
+    return out
+  let at = 0
+  while at * 2 + 1 < size
+    let below = at * 2 + 1
+    if below + 1 < size and heap[below + 1] < heap[below]
+      below += 1
+    if heap[below] >= key
+      break
+    heap[at] = heap[below]
+    at = below
+  heap[at] = key
+  return out
+
+# The place of the first thing with this name and a Position, or -1.
+fn named_slot(w: World, name: text) -> int
+  for i in 0..length(w.scene)
+    if w.scene[i] == name and is_here(w, w.named[i])
+      let slot = slot_in(w, w.named[i])
+      if w.has[0][slot]
+        return slot
+      return -1
+  return -1
+
+# One thing with a `Seek`, in `row` and at `slot`. The lists are the fields of all things.
+fn seek_one(w: World, e: Engine, row: int, slot: int, target: text, speed: number, stop: number, every: number, xs: [number], ys: [number], ticks: [number], stuck: [bool], vx: [number], vy: [number], wide: number, high: number)
+  let long = 1.0 / 60.0
+  let x = w.x[slot]
+  let y = w.y[slot]
+  let goal = named_slot(w, target)
+  w.has[1][slot] = true
+  vx[slot] = 0.0
+  vy[slot] = 0.0
+  if goal < 0 or not (way_long(w.x[goal] - x, w.y[goal] - y) > stop)
+    ticks[slot] = 0.0
+    return
+  let turns = larger_int(int(every), 1)
+  if ticks[slot] == 0.0 or not stuck[slot] and way_long(xs[slot] - x, ys[slot] - y) < speed * long
+    # What this needs is only there until it has found the way.
+    let s = e.scratch[0]
+    start_scratch(s)
+    let found = find_way(w, e, x, y, w.x[goal], w.y[goal], wide, high)
+    drop_scratch(s)
+    stuck[slot] = not found
+    xs[slot] = x
+    ys[slot] = y
+    if found
+      xs[slot] = e.x
+      ys[slot] = e.y
+    ticks[slot] = number((w.frame + row) % turns)
+  let far = way_long(xs[slot] - x, ys[slot] - y)
+  # The last step lands on the point instead of passing it.
+  let k = smaller_of(speed, far / long) / larger_of(far, 0.000001)
+  ticks[slot] = number((int(ticks[slot]) + 1) % turns)
+  vx[slot] = (xs[slot] - x) * k
+  vy[slot] = (ys[slot] - y) * k

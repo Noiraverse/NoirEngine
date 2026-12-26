@@ -1,0 +1,36 @@
+noir-replay 1
+seed 5
+frames 3000
+checkpoint_every 100
+input 3 pointer:130.25,74.00
+input 500 pointer:-0.50,20.37
+checkpoint 100 223fbc8bf6c452a9
+checkpoint 200 d2406719822e168e
+checkpoint 300 0ebf7f9cb432095d
+checkpoint 400 d7de106cb7b4e36f
+checkpoint 500 cfd4459839b4ab72
+checkpoint 600 e319429c78063498
+checkpoint 700 a4624b031b503e8f
+checkpoint 800 01e08e3688b097f1
+checkpoint 900 3a84167d7f38d580
+checkpoint 1000 a8b81c02cbb49b96
+checkpoint 1100 8e665879d19ee967
+checkpoint 1200 5cf9b06cc78c81ff
+checkpoint 1300 0b8f02f2f5bbb5d4
+checkpoint 1400 1750f1dc32c1f0a4
+checkpoint 1500 0ff7f1ef4de27e97
+checkpoint 1600 91f92a367def026d
+checkpoint 1700 4658c2ddfda0fa88
+checkpoint 1800 d2c67bfcfe48ebc4
+checkpoint 1900 6e4b99880d4844d9
+checkpoint 2000 c546127d0c200fc7
+checkpoint 2100 a4773fec34fe9a12
+checkpoint 2200 52a68b68b25bd67a
+checkpoint 2300 30addeb4cf54aa7f
+checkpoint 2400 0062cdd03da61f9e
+checkpoint 2500 aa34cc9fc8a3fc0c
+checkpoint 2600 6e8b96900083b2fd
+checkpoint 2700 31016283e1160070
+checkpoint 2800 912a6532ae63608e
+checkpoint 2900 bba45472d872a7db
+checkpoint 3000 cabc5cd7a782ffe4

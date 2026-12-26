@@ -1639,7 +1639,7 @@ fn key_up(w: World, action: text)
 
 # Recorded input.
 
-record Replay seed=42 frames=0 at:[int] actions:[text] up:[bool]
+record Replay seed=42 frames=0 at:[int] actions:[text] up:[bool] mouse_at:[int] mouse_x:[number] mouse_y:[number]
 
 # Say this at the start of every frame.
 fn play_input(w: World, replay: Replay)
@@ -1724,6 +1724,10 @@ fn largest_frame() -> text
 
 # Stops the program when the file can't be read.
 fn load_replay(path: text) -> Replay
+  return load_replay_with(path, false)
+
+# `mouse` is for a game that has the mouse, and doesn't mind goals.
+fn load_replay_with(path: text, mouse: bool) -> Replay
   let replay = Replay()
   if not exists(path)
     bad_replay(path, " there is no such file.")
@@ -1737,7 +1741,7 @@ fn load_replay(path: text) -> Replay
     let where = text(i + 1) + ": "
     let said = "`" + lines[i] + "`"
     let bad = where + said + " has a number that can't be read."
-    if size == 0 or words[0][0] == 35
+    if size == 0 or words[0][0] == 35 or mouse and words[0] == "goal"
       continue
     if not started
       if size != 2 or words[0] != "noir-replay" or words[1] != "1"
@@ -1757,7 +1761,17 @@ fn load_replay(path: text) -> Replay
       let action = words[2]
       if begins(action, "stick:")
         bad_replay(path, where + "Noira can't play the input of a gamepad stick yet.")
-      # No rule can ask where the pointer is.
+      if mouse and begins(action, "pointer:") and reads_as_int(words[1], largest_frame())
+        let end = 8
+        while end < length(action) and action[end] != 44
+          end += 1
+        let stop = end + 1
+        while stop < length(action) and action[stop] != 64
+          stop += 1
+        push(replay.mouse_at, read_int(words[1]))
+        push(replay.mouse_x, read_place(slice(action, 8, end)))
+        push(replay.mouse_y, read_place(slice(action, smaller_int(end + 1, stop), stop)))
+      # No other rule can ask where the pointer is.
       if not begins(action, "pointer:")
         if not reads_as_int(words[1], largest_frame())
           bad_replay(path, bad)
@@ -1774,6 +1788,23 @@ fn load_replay(path: text) -> Replay
   if lengths == 0
     bad_replay(path, "1: this replay has no `frames` line.")
   return replay
+
+# A recording has places with two digits after the dot. Both parts of the division are exact, so the result is too.
+fn read_place(what: text) -> number
+  let whole = 0
+  let parts = 1
+  let after = false
+  for i in 0..length(what)
+    if what[i] == 46
+      after = true
+    else if what[i] >= 48 and what[i] <= 57
+      whole = whole * 10 + what[i] - 48
+      if after
+        parts *= 10
+  let out = number(whole) / number(parts)
+  if length(what) > 0 and what[0] == 45
+    return -out
+  return out
 
 fn bad_replay(path: text, message: text)
   print_error(path + ":" + message)

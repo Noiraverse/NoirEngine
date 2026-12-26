@@ -1,0 +1,21 @@
+component Seeker
+
+on tick
+  if every(20) and count(all Seeker) < 60
+    spawn
+      Position x=random(0, 260) y=random(-10, 150)
+      Sprite w=random(0, 12) h=random(0, 12) color=#ffffff
+      Seek target="goal" speed=random(10, 90) stop=random(0, 5)
+      Seeker
+  if every(150)
+    goal.x = random(15, 250)
+    goal.y = random(5, 140)
+  if every(97)
+    let x = random(0, 260)
+    let y = random(-5, 140)
+    if tile(map, x, y) == "."
+      set_tile(map, x, y, "#")
+    else
+      set_tile(map, x, y, ".")
+  for w in all Seeker near goal within 3
+    destroy(w)

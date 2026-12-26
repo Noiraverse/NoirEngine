@@ -22,13 +22,15 @@ fn main()
   if try run(noira, ["build", files + "/main.na", "--out", reader]) != 0
     exit(1)
   let failed = 0
-  # The last one has values that no sample game has.
-  for name in ["asteroids", "flappy", "frogger", "runner", "odd"]
+  # The last two have what no sample game has: odd values, and a map with uneven rows that many things look for a way through.
+  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "odd", "ways"]
     let rules_of = "examples/" + name
     let recording = "games/" + name + "/exam.replay"
-    if name == "odd"
-      rules_of = "crates/noir_rules/tests/alone/odd"
-      recording = rules_of + "/odd.replay"
+    if name == "towers"
+      recording = rules_of + "/tests/safe.replay"
+    if name == "odd" or name == "ways"
+      rules_of = "crates/noir_rules/tests/alone/" + name
+      recording = rules_of + "/" + name + ".replay"
     let game = words[1] + "/" + name + ".exe"
     print(name)
     if try run(reader, ["build", rules_of + "/main.na", "--alone", "--out", game]) != 0

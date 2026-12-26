@@ -1,0 +1,27 @@
+noir-scene 1
+# Things of many sizes that look for a way through a map with uneven rows.
+view 320 180
+bind dig MouseLeft
+
+[map]
+Position x=7.3 y=-3.7
+Tilemap file=map.txt tile=10.5 legend="##3f7a52aa é#ffffff .#3F7A52" solid="#é"
+
+[goal]
+Position x=130 y=74
+Sprite w=6 h=6 color=#ffffff
+Velocity x=4 y=0.5
+Pointer
+
+[slow]
+Position x=22 y=15
+Seek target=goal speed=17.3 stop=9 every=7
+Sprite w=3 h=-4 color=#ffffff
+
+[lost]
+Position x=-50 y=15
+Seek target=goal
+
+[blind]
+Position x=30 y=15
+Seek target=nobody
