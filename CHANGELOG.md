@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.341
+
+- `Camera2d`, `Image`, `Animation`, `Paragraph`, `Anchor`, `Margin`, `Line` and `Ring` work in games without the Rust engine, with the same states. Nothing is drawn there yet.
+- Those games stop at the line of a rule that gives a `Time`, `Timer`, `Tween` or `Paragraph` a value that it doesn't take, with the same words as in the Rust engine.
+- An `Angle` that a scene gives in whole degrees was 0 in those games.
+
 ## v0.0.340
 
 - `Time`, `Timer`, `Tween` and `Always` work in games without the Rust engine. Two new test games end in the same states as in the Rust engine. One changes the speed of time while many timers and tweens play, and the other searches among things that tweens turn.

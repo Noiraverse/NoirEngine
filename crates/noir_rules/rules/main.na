@@ -95,6 +95,7 @@ fn build(game: ReadGame, a: Asked)
       source = alone_source(game)
       push(files, "game_alone.na")
       push(files, "game_engine.na")
+      push(files, "game_values.na")
     else
       source = source_of(game)
     push(files, "game_live.na")
@@ -129,6 +130,8 @@ fn text_of(name: text, source: text) -> text
     return embed("game_alone.na")
   if name == "game_engine.na"
     return embed("game_engine.na")
+  if name == "game_values.na"
+    return embed("game_values.na")
   if name == "game_slots.na"
     return embed("game_slots.na")
   if name == "game_rows.na"

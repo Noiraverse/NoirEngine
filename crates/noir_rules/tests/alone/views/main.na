@@ -1,0 +1,19 @@
+# Cameras, animations, texts that appear, and what is pinned to the screen, also while time is slow or stands still.
+on tick
+  if every(70)
+    camera.shake = random(0, 9)
+  if every(200)
+    still.shake = 6
+    title.shown = 0
+    show(title, "Nächste Zeile")
+  if every(130)
+    clock.speed = max(random(-0.5, 2.5), 0)
+  if every(410)
+    if camera.target == "hero"
+      camera.target = "nobody"
+    else
+      camera.target = "hero"
+  if every(300)
+    once.tick = 0
+    spinner.every = floor(random(0, 9))
+    spinner.first = floor(random(0, 3))

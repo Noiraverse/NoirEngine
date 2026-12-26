@@ -1,11 +1,12 @@
 noira 1
 # What NoirEngine itself does with its components in a game that is built with `--alone`: the mouse, maps of tiles,
-# things that walk to another, timers and tweens. `game_write.na` puts the calls into a frame, where the Rust engine has its systems. Every
+# things that walk to another, timers, tweens and
+# cameras. `game_write.na` puts the calls into a frame, where the Rust engine has its systems. Every
 # number has to be the same to the last bit as there, so some of this uses 64 bits, which are kept in ints.
 
-# `pace` is how long the frame is in seconds, and `part` how much of a change the last tween has made.
+# `pace` is how long the frame is in seconds, `ticks` the same in whole ticks, and `part` how much of a change the last tween has made.
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 part=0.0
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number] pace=0.0 ticks=1 part=0.0
 
 # The mouse and the sticks of a gamepad.
 
@@ -623,7 +624,14 @@ fn set_pace(e: Engine, speed: number, part: number) -> number
     fast = larger_of(smaller_of(speed, 4.0), 0.0)
   e.pace = 1.0 / 60.0 * fast
   let sum = part + fast
+  e.ticks = int(floor(sum))
   return sum - floor(sum)
+
+# Stops the game at a line whose rule gives a field something that it doesn't take.
+fn check_value(w: World, line: int, col: int, part: text, field: text, n: number, word: text)
+  let wrong = limit_broken(part, field, n, word)
+  if wrong != ""
+    stop_game(w, line, col, wrong)
 
 # How long this frame is for one thing. `always` is whether it has an `Always`, and `waits` whether it stands still when
 # the game is over.
@@ -633,6 +641,11 @@ fn pace_for(w: World, e: Engine, always: bool, waits: bool) -> number
   if waits and w.over[0] > 0
     return 0.0
   return e.pace
+
+fn ticks_for(e: Engine, always: bool) -> int
+  if always
+    return 1
+  return e.ticks
 
 # Counts one frame of a `Timer` or a `Tween`. True at its end.
 fn count_time(row: int, long: number, total: number, repeat: bool, ons: [bool], passed: [number]) -> bool
@@ -663,21 +676,6 @@ fn play_tween(e: Engine, row: int, long: number, seconds: number, ease: text, ba
   if reverse
     e.part = 1.0 - e.part
   return done
-
-fn ease_shown(name: text) -> text
-  if name == "linear"
-    return "Linear"
-  if name == "in"
-    return "In"
-  if name == "out"
-    return "Out"
-  if name == "in_out"
-    return "InOut"
-  if name == "overshoot"
-    return "Overshoot"
-  if name == "bounce"
-    return "Bounce"
-  return ""
 
 # How far along a move is, from 0 to 1, when `t` of its time has passed.
 fn eased(name: text, t: number) -> number
@@ -742,3 +740,31 @@ fn move_paced(w: World, e: Engine, places: [number], speeds: [number], always: [
       if always[row]
         long = 1.0 / 60.0
       places[row] += speeds[row] * long
+
+# Cameras, animations and texts that appear letter by letter.
+
+# What a camera shakes by, from -1 to 1. It comes from the ticks and not from the game's random numbers, so that a shake
+# doesn't change anything else. The math is that of whole numbers with 32 bits.
+fn shake_of(tick: int, salt: int) -> number
+  let low = 4294967295
+  let h = bit_xor(bit_and(tick * 2654435769, low), bit_and(salt * 2246822507, low))
+  h = bit_xor(h, shift_right(h, 15))
+  h = bit_and(h * 739982445, low)
+  h = bit_xor(h, shift_right(h, 12))
+  return number(bit_and(h, 65535)) / 32767.5 - 1.0
+
+# Which cell of its image an animation shows after so many ticks.
+fn sheet_cell(tick: number, first: number, count: number, every: number, looping: bool) -> number
+  let step = int(tick) // larger_int(int(every), 1)
+  let cells = larger_int(int(count), 1)
+  if looping
+    return first + number(step % cells)
+  return first + number(smaller_int(step, cells - 1))
+
+# How many letters a text has. Those that aren't English take several bytes, and all but the first begin with the bits 10.
+fn letters_of(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    if bit_and(what[i], 192) != 128
+      out += 1
+  return out

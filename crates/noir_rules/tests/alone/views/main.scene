@@ -1,0 +1,44 @@
+noir-scene 1
+bind left A
+bind right D
+bind up W
+bind down S
+[clock]
+Time
+[camera]
+Camera2d target=hero follow=0.15 zoom=1.5 left=0 top=0 right=640 bottom=360
+[still]
+Camera2d x=5 y=6 shake=3 fade=2.5
+[hero]
+Position x=100 y=100
+Sprite w=10 h=10 color=#ffcc00
+Move speed=120
+[spinner]
+Position x=80 y=45
+Sprite w=32 h=32
+Image file=sheet.png cols=4 rows=1 cell=2
+Animation first=1 count=3 every=10
+[once]
+Position x=80 y=45
+Sprite w=32 h=32
+Image file=sheet.png cols=4 rows=1
+Animation count=4 every=7 looping=false
+Always
+[bare]
+Animation count=0 every=0
+[title]
+Text text="Größe, 日本 and more" size=2
+Anchor x=0 y=1 dx=3 dy=-2
+Margin
+Paragraph width=80 align=center speed=11.5
+[plain]
+Text text="now"
+Anchor
+Paragraph align=right
+[line]
+Position x=1 y=2
+Angle deg=20
+Line x=5 y=-3 color=#ff000080
+[ring]
+Position x=1 y=2
+Ring r=7 part=0.3

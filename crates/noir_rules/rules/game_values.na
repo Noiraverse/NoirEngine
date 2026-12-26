@@ -1,0 +1,54 @@
+noira 1
+# Which values the engine's components take. The reader asks for a scene, and a game that is built with `--alone` for what
+# its rules set.
+
+# What is wrong with a value for a field, or nothing. Only one of `n` and `word` counts, by the type of the field.
+fn limit_broken(part: text, field: text, n: number, word: text) -> text
+  let near = "`" + field + "` "
+  if part == "Time" and field == "speed" and not (n >= 0.0 and n <= 4.0)
+    return near + "goes from 0, a pause, to 4, and 1 is normal. Got " + text(n) + "."
+  if (part == "Timer" or part == "Tween") and field == "seconds" and not (n > 0.0)
+    return near + "must be above 0, got " + text(n) + "."
+  if part == "Tween" and field == "grow" and n < 0.0
+    return near + "is how many times as large it gets, from 0 up, got " + text(n) + "."
+  if part == "Tween" and field == "fade" and not (n >= 0.0 and n <= 1.0)
+    return near + "goes from 0 to 1, got " + text(n) + "."
+  if part == "Tween" and field == "ease" and ease_shown(word) == ""
+    return near + "must be one of linear, in, out, in_out, overshoot, bounce, got `" + word + "`."
+  if part == "Paragraph" and field == "align" and align_shown(word) == ""
+    return near + "must be left, center or right, got `" + word + "`."
+  return ""
+
+fn has_limits(part: text, field: text) -> bool
+  if part == "Time"
+    return field == "speed"
+  if part == "Timer"
+    return field == "seconds"
+  if part == "Tween"
+    return field == "seconds" or field == "grow" or field == "fade" or field == "ease"
+  return part == "Paragraph" and field == "align"
+
+# What the state of a game calls these words.
+fn ease_shown(name: text) -> text
+  if name == "linear"
+    return "Linear"
+  if name == "in"
+    return "In"
+  if name == "out"
+    return "Out"
+  if name == "in_out"
+    return "InOut"
+  if name == "overshoot"
+    return "Overshoot"
+  if name == "bounce"
+    return "Bounce"
+  return ""
+
+fn align_shown(name: text) -> text
+  if name == "center"
+    return "Center"
+  if name == "right"
+    return "Right"
+  if name == "left"
+    return "Left"
+  return ""
