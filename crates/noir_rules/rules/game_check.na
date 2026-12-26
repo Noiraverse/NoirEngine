@@ -79,6 +79,10 @@ fn alone_components() -> text
   let lines = ["component Layer order=0 ysort=false", "component Pointer x=0 y=0 seen=false over=false"]
   push(lines, "component Seek target=\"\" speed=40 stop=0 every:whole=15 x=0 y=0 tick:whole=0 stuck=false")
   push(lines, "component Tilemap file=\"\" tile=8 legend=\"\" solid=\"\" image=\"\" cols:whole=1 rows:whole=1")
+  push(lines, "component Board cols:whole=10 rows:whole=10 outside=0 cells=\"\"")
+  push(lines, "component Saved")
+  push(lines, "component Angle deg=0")
+  push(lines, "component Sticks left_x=0 left_y=0 right_x=0 right_y=0")
   return join(lines, "\n")
 
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value,

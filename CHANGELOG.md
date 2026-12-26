@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.339
+
+- Two more sample games play without the Rust engine and reach the states of their recordings: `blocks`, which has a board of cells, and `aim`, which turns to the mouse or a gamepad stick.
+- What a game keeps with `Saved` isn't written to a file there yet, because those games have no window either.
+
 ## v0.0.338
 
 - A fifth sample game, `towers`, plays without the Rust engine and reaches the same 46 states as its recording. For that, such games now know maps of tiles, the mouse, the order in which things are drawn, and things that find their way around walls with `Seek`. Maps from Tiled and maps that make things don't work there yet.

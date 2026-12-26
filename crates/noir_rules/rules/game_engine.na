@@ -4,9 +4,9 @@ noira 1
 # number has to be the same to the last bit as there, so some of this uses 64 bits, which are kept in ints.
 
 # `solids` has the tiles of each map in `w.maps` that nothing walks through. `x` and `y` are where a way goes first.
-record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0
+record Engine scratch:[Scratch] solids:[text] x=0.0 y=0.0 mouse=false mouse_x=0.0 mouse_y=0.0 sticks:[number]
 
-# The mouse.
+# The mouse and the sticks of a gamepad.
 
 fn move_mouse(e: Engine, w: World, replay: Replay)
   for i in 0..length(replay.mouse_at)
@@ -14,10 +14,31 @@ fn move_mouse(e: Engine, w: World, replay: Replay)
       e.mouse = true
       e.mouse_x = replay.mouse_x[i]
       e.mouse_y = replay.mouse_y[i]
+  # The left stick is in the first two places, and the right one in the others.
+  while length(e.sticks) < 4
+    push(e.sticks, 0.0)
+  for i in 0..length(replay.stick_at)
+    if replay.stick_at[i] == w.frame
+      e.sticks[replay.stick[i]] = replay.stick_x[i]
+      e.sticks[replay.stick[i] + 1] = replay.stick_y[i]
 
-# Whether something so wide and high around the middle has the mouse on it.
-fn has_mouse(x: number, y: number, middle_x: number, middle_y: number, wide: number, high: number) -> bool
-  return positive(x - middle_x) * 2.0 <= positive(wide) and positive(y - middle_y) * 2.0 <= positive(high)
+# Whether the mouse, `x` and `y` from the middle of something turned, is on it.
+fn has_mouse(w: World, x: number, y: number, turned: number, wide: number, high: number) -> bool
+  let up = sine(w, turned)
+  let along = cosine(w, turned)
+  let at_x = x * along + y * up
+  let at_y = y * along - x * up
+  return positive(at_x) * 2.0 <= positive(wide) and positive(at_y) * 2.0 <= positive(high)
+
+# Which way two actions and a stick push. Keys win, and an axis without any action doesn't move.
+fn steered(w: World, stick: number, more: text, less: text) -> number
+  let keys = push_of(w, more, less)
+  if keys == 0.0 and (more != "" or less != "")
+    return stick
+  return keys
+
+fn radians_of(degrees: number) -> number
+  return degrees * 0.01745329252
 
 # Maps.
 
@@ -65,6 +86,63 @@ fn start_map(w: World, e: Engine, thing: int, source: text)
       else
         push(w.tiles, 0)
   push(e.solids, "")
+
+# Boards.
+
+# Adds the board of a thing. `cells` are the 32 bits of the numbers that the scene has for it, and the rest is 0.
+fn start_board(w: World, thing: int, cols: number, rows: number, outside: number, cells: [int])
+  let count = int(cols) * int(rows)
+  for n in [thing, length(w.cells), int(cols), int(rows), bits(outside), 0]
+    push(w.boards, n)
+  for i in 0..count
+    if i < length(cells)
+      push(w.cells, number_at(cells[i]))
+    else
+      push(w.cells, 0.0)
+
+# A map without a file shows the board of the same thing. This one is still empty until `show_boards`.
+fn start_board_map(w: World, e: Engine, thing: int, cols: number, rows: number)
+  let row: [int] = []
+  for i in 0..int(cols)
+    push(row, 48)
+  push(row, 10)
+  let source = ""
+  for i in 0..int(rows)
+    source += from_bytes(row)
+  start_map(w, e, thing, source)
+
+# After the start and after each event of the rules. `file` is the field of all Tilemaps.
+fn show_boards(w: World, file: [text])
+  let b = 0
+  while b < length(w.boards)
+    let m = 0
+    while m < length(w.maps) and w.maps[m] != w.boards[b]
+      m += 8
+    if m < length(w.maps) and is_here(w, w.boards[b]) and file[slot_in(w, w.boards[b])] == ""
+      for i in 0..w.boards[b + 2] * w.boards[b + 3]
+        w.tiles[w.maps[m + 1] + i] = letter_number(w, board_letter(w.cells[w.boards[b + 1] + i]))
+      w.maps[m + 7] = 0
+    b += 6
+
+# 0 to 9, a to z for 10 to 35, and a question mark for everything else.
+fn board_letter(n: number) -> text
+  if not (n >= 0.0 and n < 36.0)
+    return "?"
+  return slice("0123456789abcdefghijklmnopqrstuvwxyz", int(n), int(n) + 1)
+
+# The state of a board, as `Board` has it in the Rust engine. Zeros at the end say nothing.
+fn board_shown(w: World, thing: int) -> text
+  let b = 0
+  while w.boards[b] != thing
+    b += 6
+  let used = w.boards[b + 2] * w.boards[b + 3]
+  while used > 0 and w.cells[w.boards[b + 1] + used - 1] == 0.0
+    used -= 1
+  let words: [text] = []
+  for i in 0..used
+    push(words, text(w.cells[w.boards[b + 1] + i]))
+  let out = "Board { cols: " + text(w.boards[b + 2]) + ", rows: " + text(w.boards[b + 3])
+  return out + ", outside: " + number_shown(number_at(w.boards[b + 4])) + ", cells: \"" + join(words, " ") + "\" }"
 
 fn letter_number(w: World, letter: text) -> int
   for i in 1..length(w.letters)

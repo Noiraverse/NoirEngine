@@ -23,11 +23,15 @@ fn main()
     exit(1)
   let failed = 0
   # The last two have what no sample game has: odd values, and a map with uneven rows that many things look for a way through.
-  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "odd", "ways"]
+  for name in ["asteroids", "flappy", "frogger", "runner", "towers", "blocks", "aim", "odd", "ways"]
     let rules_of = "examples/" + name
     let recording = "games/" + name + "/exam.replay"
     if name == "towers"
       recording = rules_of + "/tests/safe.replay"
+    if name == "blocks"
+      recording = rules_of + "/tests/six-rows.replay"
+    if name == "aim"
+      recording = "crates/noir_rules/tests/alone/aim.replay"
     if name == "odd" or name == "ways"
       rules_of = "crates/noir_rules/tests/alone/" + name
       recording = rules_of + "/" + name + ".replay"

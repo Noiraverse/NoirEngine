@@ -374,12 +374,16 @@ fn write_tidy(w: GameWriter)
   for i in 0..length(w.components)
     for field in w.components[i].fields
       line(w, "shift_" + list_word(field) + "(g." + column_code(w, i, field.name) + ", room, by)")
+      if is_exact(w, i, field.name)
+        line(w, "shift_ints(g.exact_" + field.name + ", room, by)")
   line(w, "moved_room(w, by)")
   w.indent -= 1
   line(w, "find_moves(w, far)")
   for i in sorted_ways(w)
     for field in w.components[i].fields
       line(w, "tidy_" + list_word(field) + "(w, g." + column_code(w, i, field.name) + ")")
+      if is_exact(w, i, field.name)
+        line(w, "tidy_ints(w, g.exact_" + field.name + ")")
   line(w, "end_tidy(w)")
 
 # How the program says these, which depends on where things are.
@@ -507,6 +511,8 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
     for part in start.parts
       push(kinds, part.index)
     line(w, "let row = " + new_code(w, kinds))
+    # What needs all components of the thing.
+    let later: [text] = []
     if start.entity
       line(w, "push(w.scene, " + quoted(start.entity.id) + ")")
       if w.sorted >= 0
@@ -526,7 +532,27 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
           else
             exact_set(w, fields[j].name, "row", constant_code(part.values[j]))
       if w.alone and w.components[part.index].name == "Tilemap"
-        line(w, "start_map(w, g.engine[0], " + thing_code(w, "row") + ", " + quoted(map_source(file, part.values[0].name)) + ")")
+        let board = component_index(w, "Board")
+        if part.values[0].name == "" and is_in(numbers_shown(kinds), text(board))
+          let size = "g." + column_code(w, board, "cols") + "[row], g." + column_code(w, board, "rows") + "[row]"
+          push(later, "start_board_map(w, g.engine[0], " + thing_code(w, "row") + ", " + size + ")")
+        else
+          line(w, "start_map(w, g.engine[0], " + thing_code(w, "row") + ", " + quoted(map_source(file, part.values[0].name)) + ")")
+      if w.alone and w.components[part.index].name == "Board"
+        let values: [text] = []
+        for word in scene_words(part.values[3].name).words
+          let bits = bits_of_text(word)
+          if bits < 0
+            print_error("`cells` of a `Board` has numbers with spaces between, and `" + word + "` is none.")
+            exit(1)
+          push(values, text(bits))
+        let size = ""
+        for name in ["cols", "rows", "outside"]
+          size += ", g." + column_code(w, part.index, name) + "[row]"
+        line(w, "let cells: [int] = [" + join(values, ", ") + "]")
+        line(w, "start_board(w, " + thing_code(w, "row") + size + ", cells)")
+    for l in later
+      line(w, l)
 
 # The digits of a whole number that a scene gives to a field, or nothing. `StartPart` has it with only 32 bits.
 fn whole_in_scene(start: Start, part: text, field: text) -> text
@@ -563,7 +589,25 @@ fn write_place_maps(w: GameWriter)
   if w.alone and i >= 0
     line(w, "place_maps(w, g.engine[0], g." + column_code(w, i, "tile") + ", g." + column_code(w, i, "solid") + ")")
 
+fn numbers_shown(numbers: [int]) -> [text]
+  let out: [text] = []
+  for n in numbers
+    push(out, text(n))
+  return out
+
+fn write_show_boards(w: GameWriter)
+  let i = component_index(w, "Tilemap")
+  if w.alone and i >= 0 and component_index(w, "Board") >= 0
+    line(w, "show_boards(w, g." + column_code(w, i, "file") + ")")
+
 fn write_aim(w: GameWriter)
+  let sticks = component_index(w, "Sticks")
+  if w.alone and sticks >= 0
+    open_block(w, "for row in 0.." + count_code(w))
+    open_block(w, "if w.has[" + text(sticks) + "][row]")
+    for j in 0..4
+      line(w, "g." + column_code(w, sticks, w.components[sticks].fields[j].name) + "[row] = g.engine[0].sticks[" + text(j) + "]")
+    w.indent -= 2
   let i = component_index(w, "Pointer")
   if not w.alone or i < 0
     return
@@ -575,7 +619,15 @@ fn write_aim(w: GameWriter)
   line(w, at + "y[row] = g.engine[0].mouse_y")
   line(w, at + "seen[row] = true")
   w.indent -= 1
-  let there = "has_mouse(" + at + "x[row], " + at + "y[row], g.c0_x[row], g.c0_y[row], g.c2_w[row], g.c2_h[row])"
+  let turned = "0.0"
+  let angle = component_index(w, "Angle")
+  if angle >= 0
+    line(w, "let turned = 0.0")
+    open_block(w, "if w.has[" + text(angle) + "][row]")
+    line(w, "turned = number_at(g.exact_deg[row])")
+    w.indent -= 1
+    turned = "turned"
+  let there = "has_mouse(w, " + at + "x[row] - g.c0_x[row], " + at + "y[row] - g.c0_y[row], " + turned + ", g.c2_w[row], g.c2_h[row])"
   line(w, at + "over[row] = " + at + "seen[row] and w.has[2][row] and w.has[0][row] and " + there)
   w.indent -= 2
 
@@ -605,17 +657,23 @@ fn write_frame(w: GameWriter, starts: [Start])
   write_aim(w)
   write_place_maps(w)
   open_block(w, "if w.frame == 0")
+  write_show_boards(w)
   line(w, "on_start(w, g)")
+  write_show_boards(w)
   w.indent -= 1
   # Steers what has a `Move`, by the actions that are held.
   if makes(w, starts, 6)
     open_block(w, "for row in 0.." + count_code(w))
     open_block(w, "if w.has[6][row]")
     line(w, "w.has[1][row] = true")
-    line(w, "g.c1_x[row] = push_of(w, g.c6_right[row], g.c6_left[row]) * g.c6_speed[row]")
-    line(w, "g.c1_y[row] = push_of(w, g.c6_down[row], g.c6_up[row]) * g.c6_speed[row]")
+    let called = ["push_of(w, ", "push_of(w, "]
+    if w.alone
+      called = ["steered(w, g.engine[0].sticks[0], ", "steered(w, g.engine[0].sticks[1], "]
+    line(w, "g.c1_x[row] = " + called[0] + "g.c6_right[row], g.c6_left[row]) * g.c6_speed[row]")
+    line(w, "g.c1_y[row] = " + called[1] + "g.c6_down[row], g.c6_up[row]) * g.c6_speed[row]")
     w.indent -= 2
   line(w, "on_tick(w, g)")
+  write_show_boards(w)
   write_seek(w)
   # Slows down what would leave its `Clamp`, then moves everything.
   line(w, "let second = 60.0")
@@ -633,6 +691,7 @@ fn write_frame(w: GameWriter, starts: [Start])
   line(w, "all_moved(w)")
   write_place_maps(w)
   line(w, "on_late(w, g)")
+  write_show_boards(w)
   line(w, "end_frame(w)")
 
 # Whether anything can have this component.
@@ -718,6 +777,10 @@ fn write_things(w: GameWriter)
       for field in ["file", "tile", "legend", "solid", "image", "cols", "rows"]
         given += ", g." + column_code(w, i, field) + "[row]"
       line(w, "add_line(s, \"  Tilemap \" + map_shown(" + given + "))")
+    else if name == "Angle"
+      line(w, "add_line(s, \"  Angle Angle(\" + " + shown_code(w, i, fields[0]) + " + \")\")")
+    else if name == "Board"
+      line(w, "add_line(s, \"  Board \" + board_shown(w, thing))")
     else if length(fields) == 0
       line(w, "add_line(s, " + quoted("  " + name + " " + name) + ")")
     else
@@ -743,6 +806,8 @@ fn row_name(w: GameWriter) -> text
   return "row"
 
 fn shown_code(w: GameWriter, index: int, field: GameField) -> text
+  if is_turned(w, index)
+    return "number_shown(number_at(g.exact_deg[row]))"
   if is_exact(w, index, field.name)
     return "amount_shown(g.exact_" + field.name + "[row])"
   let type = type_in_field(field)
@@ -1777,9 +1842,17 @@ fn note_set(w: GameWriter, index: int, name: text, type: GameType?, row: text, v
 # NoirEngine keeps the numbers of a `Counter` with 64 bits, so that they can go past 16,777,216. A library has them that
 # way too, next to the usual ones.
 fn is_exact(w: GameWriter, index: int, name: text) -> bool
-  return w.exact and index == 4 and (name == "value" or name == "end_at")
+  return w.exact and index == 4 and (name == "value" or name == "end_at") or is_turned(w, index)
+
+# Without the Rust engine, an `Angle` has its radians in such a list, as 32 bits.
+fn is_turned(w: GameWriter, index: int) -> bool
+  return w.alone and w.components[index].name == "Angle"
 
 fn exact_set(w: GameWriter, name: text, row: text, value: text)
+  if name == "deg"
+    line(w, "g.exact_deg[trusted(" + row + ")] = bits(radians_of(" + value + "))")
+    line(w, "g." + column_code(w, component_index(w, "Angle"), name) + "[trusted(" + row + ")] = there_and_back(" + value + ")")
+    return
   line(w, "g.exact_" + name + "[trusted(" + row + ")] = f64_of_number(" + value + ")")
 
 fn spawn_value(w: GameWriter, given: Given, type: GameType) -> text
