@@ -1,0 +1,30 @@
+# `noir projects` opens the project manager, a window with the games of whoever uses it. It is a program of its own, in the
+# folder `manager`, and it is built the first time.
+use noir_build
+
+fn open_projects(words: [text]) or mistake
+  if length(words) > 0
+    wrong_words("`noir projects` takes no options.")
+  if platform() != "windows"
+    fail "`noir projects` only works on Windows so far."
+  if not start_alone(try built_projects(), ["", own_path(), own_version()], "")
+    fail "can't open the project manager."
+
+fn built_projects() -> text or mistake
+  let kept = try kept_folder()
+  let program = kept + "/projects-" + lines(embed("noir-version.txt"))[1] + ".exe"
+  if exists(program)
+    return program
+  print_error("Building the project manager. This happens once.")
+  let slot = try free_slot(kept)
+  let said = slot + "/said.txt"
+  if exit_code(start(own_compiler(slot), ["build", slot + "/projects.na", "--for", "windows", "--window", "--out", slot + "/new.exe"], "", said)) != 0
+    let why = try read_file(said)
+    leave_slot(slot)
+    fail "Noira can't build the project manager. Please report it:\n" + why
+  rename_file(slot + "/new.exe", program) else problem
+    if not exists(program)
+      leave_slot(slot)
+      fail problem
+  leave_slot(slot)
+  return program

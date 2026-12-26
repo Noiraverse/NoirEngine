@@ -5,7 +5,7 @@
     python bench/godot/run.py --steps-only          # without a window, for a computer without a card
 
 The first run downloads Godot 4.8 and its benchmarks from GitHub, about 250 MB, into
-target/bench/godot. Close other programs first. README.md says what is compared."""
+build/godot. Close other programs first. README.md says what is compared."""
 import argparse
 import hashlib
 import io
@@ -361,8 +361,8 @@ def play_noir(noir, work, name, frames):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--noir", default=os.path.join(ROOT, "target", "release", "noir" + EXE), help="the noir to test, from a release build")
-    p.add_argument("--work", default=os.path.join(ROOT, "target", "bench", "godot"), help="where the downloads and scenes go")
+    p.add_argument("--noir", default=os.path.join(ROOT, "build", "noir.exe"), help="the noir to test")
+    p.add_argument("--work", default=os.path.join(ROOT, "build", "godot"), help="where the downloads and scenes go")
     p.add_argument("--only", default="", help="only scenes with this in their name")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--frames", type=int, default=600, help="drawn frames to time in each window, after 60 more")

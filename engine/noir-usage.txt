@@ -1,0 +1,56 @@
+Usage: noir run [--headless] [--scene FILE] [options]
+       noir new NAME
+       noir check [GAME] [--speed]
+       noir test [GAME]
+       noir fix [GAME]
+       noir export GAME [--out DIR]
+       noir projects
+       noir licenses
+
+Commands:
+  run    Play a game: its folder, its main.scene or its main.na (default: this
+         folder). In a window, the game starts again when its files change
+  new    Create a game folder NAME with a starter main.scene and rules in Noira
+  check  List the mistakes in GAME, a game folder or its rules, without playing
+         it (default: this folder). --speed also says how each loop over things
+         runs. The exit code is 0 when there are none, else 2
+  test   Play every replay in GAME and GAME/tests, and say which ones reach
+         their goals (default: this folder)
+  fix    Bring the rules of GAME (default: this folder) up to date when they are
+         for an older version of Noira, and say what changed
+  export Build GAME for its players, and copy what they need into DIR (default
+         GAME/dist): the program and its pictures, models, sounds and the like
+  projects
+         Open a window with all your games (Windows)
+  licenses
+         Print the licenses of what NoirEngine and exported games contain. An
+         export has them in engine-licenses.txt
+
+Options for run:
+  --scene FILE            Which game to play. A folder means FILE/main.scene
+  --headless              Run without a window
+  --frames N              End after N frames of 1/60 second (headless default
+                          600; in a window, until it is closed)
+  --seed S                Seed for chance, a non-negative integer (default 0)
+  --checkpoint-every N    Take a hash of the state every N frames (default 60; in
+                          a window only with this, --record or --replay)
+  --replay FILE           Play the inputs in FILE and check its checkpoints. Seed,
+                          frames and the frames between checkpoints come from it
+  --record FILE           Save seed, inputs and checkpoints to FILE
+  --goal GOAL             Something that has to be true at the end, or the run
+                          fails: `score.Counter.value >= 5`, `plate.finished`,
+                          `count(all Enemy) == 0`. Repeatable, and `--record`
+                          writes it into the replay
+  --saved FILE            Where things with `Saved` are kept between runs: read at
+                          the start, written at the end (default in a window:
+                          saved.txt beside the scene; headless: nowhere)
+  --screenshot FRAME:PATH Repeatable: save a PNG of the window at FRAME. With
+                          --headless, the window stays hidden
+  --dump                  Print the state at the end as text
+  --log FILE              Write JSON log lines to FILE instead of stderr
+  --result FILE           Where to write the result JSON (default noir-result.json)
+  -h, --help              Show this help
+  -V, --version           Show the version
+
+Exit codes: 0 pass, 1 the replay diverged or a goal wasn't reached, 2 bad usage
+or a mistake in the game, 3 no window available.

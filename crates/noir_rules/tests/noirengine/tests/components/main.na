@@ -1,4 +1,0 @@
-component Rock speed=1.5 low=-0.1 hp:whole=3 name="Big rock: # 1" on=true off=false tint=#ff8000 aim:Rock
-component Empty
-on tick
-  show(nobody, "This isn't looked at.")

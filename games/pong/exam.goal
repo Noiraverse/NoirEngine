@@ -1,2 +1,0 @@
-# You beat the computer: the left score reached 5 and the banner shows YOU WIN.
-Text Text { text: "YOU WIN", size: 2.0, color: [232, 232, 240, 255] }

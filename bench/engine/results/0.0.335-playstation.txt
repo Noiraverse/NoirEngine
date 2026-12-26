@@ -1,0 +1,62 @@
+noir check pong	ms	184.1526	183.9785	188.1968	182.1535	182.7803
+noir check kart	ms	188.0716	200.1906	192.4984	187.7348	187.2933
+noir check slimes	ms	223.9897	223.2126	226.0653	216.5017	227.2049
+noir export pong	ms	602.0907	595.6923	597.8549	606.1596	612.5859
+bench pyramid: a frame without a window	ms	0.0416	0.0321	0.0347	0.0325	0.0560
+bench pyramid: memory without a window	MB	14.3867	14.3359	14.3437	14.3320	14.5664
+bench pile: a frame without a window	ms	0.5980	0.6069	0.6054	0.6013	0.5990
+bench pile: memory without a window	MB	18.1016	18.1055	18.1171	18.1328	18.3398
+bench sprites: a frame without a window	ms	0.3665	0.3414	0.3434	0.3438	0.3381
+bench sprites: memory without a window	MB	22.0312	22.0312	22.0625	21.9922	22.0118
+bench chase: a frame without a window	ms	0.2182	0.2175	0.2147	0.2195	0.2135
+bench chase: memory without a window	MB	17.5508	17.6680	17.7188	17.4414	17.6289
+bench horde: a frame without a window	ms	0.5633	0.5640	0.5679	0.5612	0.5733
+bench horde: memory without a window	MB	21.2461	21.3047	21.1758	21.4570	21.3593
+pong: from the start to the end of the first frame	ms	474.5085	458.3438	463.7574	462.2515	455.6429
+pong: a frame in a window	ms	0.4061	0.4936	0.4387	0.4229	0.4833
+pong: 99 of 100 frames in a window take less than	ms	0.6879	0.7329	0.7126	0.7026	0.7075
+pong: memory with a window	MB	98.8359	98.8750	98.9101	98.9101	98.9141
+asteroids: from the start to the end of the first frame	ms	482.0566	517.1231	473.5889	461.7358	466.7232
+asteroids: a frame in a window	ms	0.4508	0.4008	0.4105	0.4125	0.4066
+asteroids: 99 of 100 frames in a window take less than	ms	1.2798	0.6976	0.7689	0.7470	0.7554
+asteroids: memory with a window	MB	99.2031	99.2305	99.1406	99.0000	99.3477
+crypt: from the start to the end of the first frame	ms	475.0661	482.2023	475.3883	474.8288	473.2536
+crypt: a frame in a window	ms	0.8271	0.9219	0.9139	0.8279	0.8278
+crypt: 99 of 100 frames in a window take less than	ms	1.1956	1.4723	1.3122	1.2308	1.2354
+crypt: memory with a window	MB	99.3047	99.3438	99.3671	99.3320	99.3594
+kart: from the start to the end of the first frame	ms	477.8813	471.7745	474.7302	466.1434	479.4163
+kart: a frame in a window	ms	0.4906	0.4813	0.5225	0.4815	0.4821
+kart: 99 of 100 frames in a window take less than	ms	0.8669	0.7369	0.7525	0.7358	0.7510
+kart: memory with a window	MB	99.0078	98.9922	98.9961	99.1406	98.7929
+shards: from the start to the end of the first frame	ms	482.1287	473.7428	477.9939	493.6392	511.3055
+shards: a frame in a window	ms	0.6149	0.5880	0.5580	0.5657	0.5846
+shards: 99 of 100 frames in a window take less than	ms	0.9552	0.9382	0.8394	0.8364	0.8342
+shards: memory with a window	MB	98.9571	99.8203	99.3047	99.1796	99.1992
+range: from the start to the end of the first frame	ms	543.6546	505.7784	482.7324	516.1237	478.1164
+range: a frame in a window	ms	0.5836	0.5467	0.5578	0.5598	0.6307
+range: 99 of 100 frames in a window take less than	ms	1.3634	0.8774	0.9578	0.9432	1.1597
+range: memory with a window	MB	99.1641	99.0469	99.1055	99.2618	99.1367
+slimes: from the start to the end of the first frame	ms	573.0796	486.8551	482.6842	493.3475	497.2324
+slimes: a frame in a window	ms	0.9183	0.8109	0.8929	0.8219	0.8073
+slimes: 99 of 100 frames in a window take less than	ms	1.4748	1.2176	1.2611	1.2106	1.2508
+slimes: memory with a window	MB	99.6797	99.5430	101.0000	99.2695	101.8203
+bench pyramid: from the start to the end of the first frame	ms	475.2255	472.6735	524.3391	508.6784	474.8851
+bench pyramid: a frame in a window	ms	0.4267	0.4109	0.4358	0.4898	0.4128
+bench pyramid: 99 of 100 frames in a window take less than	ms	0.8434	0.8438	0.7815	0.9634	0.7532
+bench pyramid: memory with a window	MB	98.8281	98.8399	98.7890	98.7617	98.7968
+bench pile: from the start to the end of the first frame	ms	482.8873	480.3849	484.9769	481.6379	490.0688
+bench pile: a frame in a window	ms	1.0934	1.1044	1.0967	1.0918	1.1309
+bench pile: 99 of 100 frames in a window take less than	ms	1.8713	1.8907	1.8774	1.8667	1.9065
+bench pile: memory with a window	MB	103.7890	103.6836	103.5703	103.4180	103.5976
+bench sprites: from the start to the end of the first frame	ms	510.8811	522.0762	525.3544	521.0859	525.3593
+bench sprites: a frame in a window	ms	0.4836	0.4839	0.4774	0.5101	0.4818
+bench sprites: 99 of 100 frames in a window take less than	ms	0.9024	0.8001	0.7496	0.8386	0.8035
+bench sprites: memory with a window	MB	102.0977	102.1523	102.1406	101.9570	102.1484
+bench chase: from the start to the end of the first frame	ms	503.7223	527.4398	497.0361	499.6427	490.5594
+bench chase: a frame in a window	ms	0.4383	0.4829	0.4858	0.4741	0.4848
+bench chase: 99 of 100 frames in a window take less than	ms	0.7684	0.8727	0.7817	0.7791	0.7584
+bench chase: memory with a window	MB	98.6797	98.7657	98.7539	98.7696	98.7657
+bench horde: from the start to the end of the first frame	ms	499.4109	498.1069	502.0753	504.5842	523.7375
+bench horde: a frame in a window	ms	0.8833	0.7982	0.8535	0.9015	0.8263
+bench horde: 99 of 100 frames in a window take less than	ms	1.6790	1.5235	1.4047	1.5293	1.1963
+bench horde: memory with a window	MB	102.8281	103.0273	102.6836	102.9804	102.4921

@@ -1,0 +1,689 @@
+# Passes of a program's own, for shadows, glow and the other stages of a large 3D picture. noice.na calls this.
+#
+# A window and a canvas get everything in one pass, with one light and one kind of colors. A game needs more: it draws how far things are
+# from the sun, reads that while it draws the scene in colors brighter than the screen, and then turns those into what the screen
+# shows. A `Plate` is a picture for such a stage, a `Block` is memory on the card, and a `Stage` is a pair of shaders with all that goes with them.
+#
+# The draws of a pass wait until `finish_plates`, so blocks can change in between. The card does all of it before it draws the window.
+use direct
+use gpu
+use noice
+use scenes
+use tools
+use vulkan
+use windows
+
+# How Vulkan calls the colors and numbers that a plate can hold.
+const bright_colors = 97
+const whole_numbers = 109
+
+# What is drawn in one pass, until `finish_plates`. `sets`, `corners` and `order` are what the next draws use.
+record OpenPlates
+  pass=0
+  frame=0
+  w=0
+  h=0
+  back:[number]
+  form=0
+  samples=1
+  deep=false
+  sets:[int]
+  corners:[int]
+  order=0
+  draws:[PlateDraw]
+
+record PlateDraw stage=0 layout=0 sets:[int] corners:[int] order=0 count=0 first=0 copies=1 first_copy=0
+
+# What a pass draws into, by the numbers of the plates.
+record PlateFrame plates:[int] frame=0
+
+# What the card needs for all plates of a window. `kinds` are the layouts of what shaders read.
+record PlateParts
+  passes:{text: int}
+  frames:{text: PlateFrame}
+  kinds:{text: int}
+  layouts:{text: int}
+  readers:{text: int}
+  pools:[int]
+  # The plates that aren't in `textures`: those with several layers or samples, or with depth.
+  plates:{int: [int]}
+  last=0
+  open:OpenPlates?
+
+fn parts_of(v: Vulkan) -> PlateParts
+  if v.plates
+    return v.plates
+  stop("this window has no shaders")
+  return parts_of(v)
+
+# Whether something was made for the card that the window has now. After a reset, all of it has to be made again.
+fn is_of(v: Vulkan, life: int) -> bool
+  return life == v.life and not v.lost
+
+fn plate_form(kind: text) -> int
+  if kind == "color"
+    return plain_colors
+  if kind == "light"
+    return light_colors
+  if kind == "bright"
+    return bright_colors
+  if kind == "numbers"
+    return whole_numbers
+  if kind == "depth"
+    return depth_colors
+  stop("noice.new_plate knows no plate of the kind " + kind + ". It can be color, light, bright, numbers or depth")
+  return 0
+
+fn do_new_plate(window: Window, kind: text, w: int, h: int, layers: int, samples: int) -> Plate
+  let form = plate_form(kind)
+  if w < 1 or h < 1 or w > 16384 or h > 16384
+    stop(f"noice.new_plate can't make {w} by {h} dots")
+  if layers < 1 or layers > 256 or samples != 1 and samples != 4
+    stop("a plate has 1 to 256 layers, and 1 or 4 samples")
+  if layers > 1 and (samples > 1 or form != depth_colors)
+    stop("only a plate of the kind depth with 1 sample can have layers")
+  let out = Plate(w=w, h=h, layers=layers, form=form, samples=samples)
+  if not is_there(window)
+    return out
+  let v = vulkan_of(window)
+  out.life = v.life
+  if form != depth_colors and samples == 1
+    out.picture = made_image(v, w, h, 1, form, 23)
+    if out.picture == 0
+      v.lost = true
+    return out
+  let deep = form == depth_colors
+  let what_for = pick_int(deep, 32, 16)
+  if samples == 1
+    what_for += 4
+  let image = make(v, create_image, block_of(v, 88, [0, 14, 20, 1, 24, form, 28, w, 32, h, 36, 1, 40, 1, 44, layers, 48, samples, 52, 0, 56, what_for]))
+  if image == 0
+    v.lost = true
+    return out
+  let needs = space(v, 24)
+  vk(v, image_needs, [v.device, image, needs])
+  let memory = memory_for(v, place_at(v, needs), number_at(v, needs + 16), [1, 0])
+  if memory == 0 or vk(v, bind_image, [v.device, image, memory, 0]) != 0
+    let_go_later(v, destroy_image, image)
+    let_go_later(v, free_memory, memory)
+    v.lost = true
+    return out
+  let side = pick_int(deep, 2, 1)
+  out.parts = [image, memory]
+  # Shaders see all layers together, and a pass draws into one.
+  push(out.parts, make(v, create_view, block_of(v, 80, [0, 15, 24, image, 32, 5, 36, form, 56, side, 60, 0, 64, 1, 68, 0, 72, layers])))
+  for i in 0..layers
+    push(out.parts, make(v, create_view, block_of(v, 80, [0, 15, 24, image, 32, 1, 36, form, 56, side, 60, 0, 64, 1, 68, i, 72, 1])))
+  if samples == 1
+    # Ready to be read from the start, although nothing is in it yet.
+    let what = block_of(v, 72, [0, 45, 16, 0, 20, 32, 24, for_anything, 28, for_shaders, 32, no_family, 36, no_family, 40, image, 48, side, 52, 0, 56, 1, 60, 0, 64, layers])
+    vk(v, cmd_barrier, [commands_of(v), 1, 136, 0, 0, 0, 0, 0, 1, what])
+  let all = parts_of(v)
+  all.last += 1
+  # Below 0, so that they never are the number of a texture.
+  out.number = -all.last
+  all.plates[out.number] = copy(out.parts)
+  return out
+
+fn number_of_plate(plate: Plate) -> int
+  return pick_int(plate.picture != 0, plate.picture, plate.number)
+
+fn has_plate(v: Vulkan, plate: Plate) -> bool
+  if not is_of(v, plate.life)
+    return false
+  return contains(v.textures, plate.picture) or contains(parts_of(v).plates, plate.number)
+
+fn do_free_plate(window: Window, plate: Plate)
+  let v = vulkan_of(window)
+  if has_plate(v, plate)
+    let all = parts_of(v)
+    let which = number_of_plate(plate)
+    let names: [text] = []
+    for name, each in all.frames
+      if find(each.plates, which) >= 0
+        push(names, name)
+    for name in names
+      free_scene_part(window, all.frames[name].frame)
+      remove(all.frames, name)
+    if plate.picture != 0
+      drop_texture(v, plate.picture)
+    else
+      remove(all.plates, plate.number)
+      for i in 2..length(plate.parts)
+        let_go_later(v, destroy_view, plate.parts[i])
+      let_go_later(v, destroy_image, plate.parts[0])
+      let_go_later(v, free_memory, plate.parts[1])
+  plate.picture = 0
+  plate.number = 0
+  plate.parts = []
+
+# The view that a pass draws into.
+fn view_of_layer(v: Vulkan, plate: Plate, layer: int) -> int
+  if plate.picture != 0
+    return v.textures[plate.picture].view
+  if layer < 0 or layer >= plate.layers
+    stop(f"this plate has no layer {layer}")
+  return plate.parts[3 + layer]
+
+# Memory for the values of shaders, for corners and for their order.
+
+fn do_new_block(window: Window, size: int) -> Block
+  if size < 1
+    stop("noice.new_block needs at least 1 byte")
+  if not is_there(window)
+    return Block()
+  let v = vulkan_of(window)
+  let out = Block(size=size, life=v.life)
+  out.number = made_scene_buffer(v, size)
+  if out.number == 0
+    v.lost = true
+  return out
+
+fn do_fill_block(window: Window, block: Block, what: bytes)
+  let v = vulkan_of(window)
+  if not is_of(v, block.life) or length(what) == 0
+    return
+  if length(what) > block.size
+    stop(f"{length(what)} bytes don't fit into a block of {block.size}")
+  # The dots of the frame before may still read it, and those of this one have to wait for the new bytes. `put_in_buffer` only looks after
+  # the corners.
+  vk(v, cmd_barrier, [commands_of(v), 128, 4096, 0, 0, 0, 0, 0, 0, 0])
+  if not put_in_buffer(v, block.number, what)
+    v.lost = true
+    return
+  vk(v, cmd_barrier, [commands_of(v), 4096, 136, 0, 1, block_of(v, 24, [0, 46, 16, 4096, 20, 40]), 0, 0, 0, 0])
+
+fn do_free_block(window: Window, block: Block)
+  let v = vulkan_of(window)
+  if is_of(v, block.life)
+    drop_scene_buffer(v, block.number)
+  block.number = 0
+
+# What shaders read, one set at a time.
+
+fn add_read_plate(inputs: Inputs, plate: Plate)
+  if plate.samples > 1
+    stop("shaders can't read a plate with 4 samples, but its even picture")
+  if plate.picture != 0
+    add_read(inputs, plate.life, 2, plate.picture, 0, "")
+  else if length(plate.parts) > 2
+    add_read(inputs, plate.life, 2, plate.number, plate.parts[2], "")
+  else
+    # Nothing was made for it, because the card was reset.
+    add_read(inputs, plate.life, 2, 0, 0, "")
+
+fn add_read(inputs: Inputs, life: int, kind: int, what: int, view: int, how: text)
+  if inputs.set != 0
+    stop("these inputs were already drawn with, so nothing can be added to them")
+  if kind != 0 and life != 0
+    inputs.life = life
+  push(inputs.kinds, kind)
+  push(inputs.what, what)
+  push(inputs.views, view)
+  push(inputs.how, how)
+
+fn layout_of_kinds(v: Vulkan, kinds: [int]) -> int
+  let name = ""
+  for kind in kinds
+    name += text(kind) + " "
+  let all = parts_of(v)
+  if contains(all.kinds, name)
+    return all.kinds[name]
+  let fields: [int] = []
+  for i, kind in kinds
+    push(fields, i * 24, i, i * 24 + 4, kind, i * 24 + 8, 1, i * 24 + 12, 17)
+    push(fields, i * 24 + 16, 0)
+  let out = make(v, create_set_layout, block_of(v, 32, [0, 32, 20, length(kinds), 24, block_of(v, 24 * length(kinds), fields)]))
+  if out == 0
+    v.lost = true
+    return 0
+  v.made[out] = destroy_set_layout
+  all.kinds[name] = out
+  return out
+
+# How a picture is read between its dots: `smooth` mixes them and ends at the edge, `round` mixes them and begins again there, `around` does that
+# only from left to right, `sharp` takes the nearest, and `shadow` says how much of the four nearest are farther away than a number.
+fn plate_reader(v: Vulkan, how: text) -> int
+  let all = parts_of(v)
+  if contains(all.readers, how)
+    return all.readers[how]
+  let fields = [0, 31, 20, 1, 24, 1, 28, 1, 32, 2, 36, 2, 40, 2, 68, thousand_as_bits]
+  if how == "round"
+    fields = [0, 31, 20, 1, 24, 1, 28, 1, 32, 0, 36, 0, 40, 0, 68, thousand_as_bits]
+  else if how == "around"
+    fields = [0, 31, 20, 1, 24, 1, 28, 1, 32, 0, 36, 2, 40, 2, 68, thousand_as_bits]
+  else if how == "sharp"
+    fields = [0, 31, 20, 0, 24, 0, 28, 0, 32, 2, 36, 2, 40, 2, 68, thousand_as_bits]
+  else if how == "shadow"
+    fields = [0, 31, 20, 1, 24, 1, 28, 0, 32, 2, 36, 2, 40, 2, 56, 1, 60, 3, 68, 0]
+  else if how != "smooth"
+    stop("noice.add_reader knows no reader " + how + ". It can be smooth, round, around, sharp or shadow")
+  let out = make(v, create_sampler, block_of(v, 80, fields))
+  if out == 0
+    v.lost = true
+    return 0
+  v.made[out] = destroy_sampler
+  all.readers[how] = out
+  return out
+
+fn new_plate_set(v: Vulkan, inputs: Inputs, layout: int) -> int
+  let all = parts_of(v)
+  let where = space(v, 8)
+  for i in 0..2
+    if i == 1 or length(all.pools) == 0
+      let kinds = block_of(v, 32, [0, 0, 4, 512, 8, 2, 12, 1024, 16, 6, 20, 512, 24, 7, 28, 256])
+      push(all.pools, make(v, create_set_pool, block_of(v, 40, [0, 33, 16, 1, 20, 256, 24, 4, 32, kinds])))
+    if vk(v, allocate_sets, [v.device, block_of(v, 40, [0, 34, 16, all.pools[length(all.pools) - 1], 24, 1, 32, block_of(v, 8, [0, layout])]), where]) == 0
+      inputs.pool = all.pools[length(all.pools) - 1]
+      return place_at(v, where)
+  v.lost = true
+  return 0
+
+fn do_free_inputs(window: Window, inputs: Inputs)
+  let v = vulkan_of(window)
+  if inputs.set != 0 and is_of(v, inputs.life)
+    push(v.old, Leftover(which=free_sets, what=inputs.set, turn=v.turn, pool=inputs.pool))
+  inputs.set = 0
+
+fn set_of_inputs(v: Vulkan, inputs: Inputs) -> int
+  if inputs.life != 0 and inputs.life != v.life
+    # They are from before a reset of the card.
+    return 0
+  if inputs.set != 0
+    for i, kind in inputs.kinds
+      if kind != 0 and not is_readable(v, kind, inputs.what[i])
+        stop("something that a shader should read was freed")
+    return inputs.set
+  let set = new_plate_set(v, inputs, layout_of_kinds(v, inputs.kinds))
+  if set == 0
+    return 0
+  let writes: [int] = []
+  for i, kind in inputs.kinds
+    let what = inputs.what[i]
+    if kind != 0 and not is_readable(v, kind, what)
+      stop("something that a shader should read was freed, or belongs to another window")
+    push(writes, i * 64, 35, i * 64 + 16, set, i * 64 + 24, i, i * 64 + 32, 1)
+    if kind == 0
+      push(writes, i * 64 + 36, 0, i * 64 + 40, block_of(v, 24, [0, plate_reader(v, inputs.how[i])]))
+    else if kind == 2
+      push(writes, i * 64 + 36, 2, i * 64 + 40, block_of(v, 24, [0, 0, 8, readable_view(v, what, inputs.views[i]), 16, for_shaders]))
+    else
+      push(writes, i * 64 + 36, kind, i * 64 + 48, block_of(v, 24, [0, v.buffers[what].buffer, 8, 0, 16, -1]))
+  vk(v, update_sets, [v.device, length(inputs.kinds), block_of(v, 64 * length(inputs.kinds), writes), 0, 0])
+  inputs.set = set
+  inputs.life = v.life
+  return set
+
+fn is_readable(v: Vulkan, kind: int, what: int) -> bool
+  if kind == 2
+    return contains(v.textures, what) or contains(parts_of(v).plates, what)
+  return contains(v.buffers, what)
+
+fn readable_view(v: Vulkan, what: int, view: int) -> int
+  if view != 0
+    return view
+  let one = v.textures[what]
+  if one.levels == 1
+    return one.view
+  make_levels(v, one)
+  if one.whole == 0
+    one.whole = make(v, create_view, block_of(v, 80, [0, 15, 24, one.image, 32, 1, 36, one.form, 56, 1, 60, 0, 64, one.levels, 68, 0, 72, 1]))
+  return one.whole
+
+# Stages.
+
+fn field_form(form: text) -> int
+  let forms = {"number": 100, "2 numbers": 103, "3 numbers": 106, "4 numbers": 109, "int": 98, "2 ints": 101, "4 ints": 107, "color": 37}
+  if not contains(forms, form)
+    stop("a field of a corner can't be " + form)
+  return forms[form]
+
+fn plate_shader(v: Vulkan, code: text) -> int
+  if length(code) == 0 or length(code) % 4 != 0
+    return 0
+  return made_shader(v, code)
+
+fn do_new_stage(window: Window, plan: StagePlan) -> Stage
+  let out = Stage(form=0, samples=plan.samples, deep=plan.deep)
+  if plan.onto != ""
+    out.form = plate_form(plan.onto)
+  if not is_there(window)
+    out.mistakes = "The graphics card was reset."
+    return out
+  let v = vulkan_of(window)
+  let sets: [int] = []
+  for i, kinds in plan.reads
+    let all: [int] = []
+    for kind in split(kinds)
+      push(all, read_kind(kind))
+    push(sets, i * 8, layout_of_kinds(v, all))
+  let layout_name = ""
+  for i in 0..length(sets) // 2
+    layout_name += text(sets[i * 2 + 1]) + " "
+  let parts = parts_of(v)
+  if not contains(parts.layouts, layout_name)
+    let made = make(v, create_layout, block_of(v, 48, [0, 30, 20, length(plan.reads), 24, block_of(v, max(length(plan.reads) * 8, 8), sets)]))
+    if made == 0
+      out.mistakes = v.why
+      return out
+    v.made[made] = destroy_layout
+    parts.layouts[layout_name] = made
+  out.layout = parts.layouts[layout_name]
+  out.sets = length(plan.reads)
+  let corners = plate_shader(v, plan.corners)
+  let dots = plate_shader(v, plan.dots)
+  if corners == 0 or plan.dots != "" and dots == 0
+    out.mistakes = "The shader isn't SPIR-V."
+  else
+    out.pipeline = made_stage(v, plan, corners, dots, out)
+    if out.pipeline == 0
+      out.mistakes = v.why
+    else
+      out.life = v.life
+      v.made[out.pipeline] = destroy_pipeline
+  for each in [corners, dots]
+    if each != 0
+      vk(v, destroy_shader, [v.device, each, 0])
+  return out
+
+fn read_kind(kind: text) -> int
+  if kind == "reader"
+    return 0
+  if kind == "picture"
+    return 2
+  if kind == "values"
+    return 6
+  if kind == "list"
+    return 7
+  stop("a shader can't read a " + kind + ". It can be a reader, picture, values or list")
+  return 0
+
+fn number_bits(n: number) -> int
+  let one = bytes(4)
+  put_number(one, 0, n)
+  return get_int32(one, 0)
+
+fn made_stage(v: Vulkan, plan: StagePlan, corners: int, dots: int, stage: Stage) -> int
+  let stages = [0, 18, 20, 1, 24, corners, 32, letters_at(v, plan.corners_begin)]
+  if dots != 0
+    push(stages, 48, 18, 68, 16)
+    push(stages, 72, dots, 80, letters_at(v, plan.dots_begin))
+  let lists: [int] = []
+  let fields: [int] = []
+  for i, list in plan.lists
+    push(lists, i * 12, i, i * 12 + 4, list.size, i * 12 + 8, pick_int(list.by_copy, 1, 0))
+    for field in list.fields
+      let at = length(fields) * 2
+      push(fields, at, field.place, at + 4, i, at + 8, field_form(field.form))
+      push(fields, at + 12, field.at)
+  let input = block_of(v, 48, [0, 19])
+  if length(plan.lists) > 0
+    input = block_of(v, 48, [0, 19, 20, length(plan.lists), 24, block_of(v, length(plan.lists) * 12, lists), 32, length(fields) // 8, 40, block_of(v, length(fields) * 2, fields)])
+  let shape = block_of(v, 32, [0, 20, 20, pick_int(plan.strip, 4, 3)])
+  let area = block_of(v, 48, [0, 22, 20, 1, 32, 1])
+  let sides = [0, 23, 32, plan.cull, 56, one_as_bits]
+  if plan.shift != 0.0 or plan.slope != 0.0
+    sides = [0, 23, 32, plan.cull, 40, 1, 44, number_bits(plan.shift), 48, 0, 52, number_bits(plan.slope), 56, one_as_bits]
+  let samples_used = block_of(v, 48, [0, 24, 20, plan.samples])
+  let compare = 1
+  if plan.always
+    compare = 7
+  let deep = block_of(v, 104, [0, 25, 20, pick_int(plan.deep, 1, 0), 24, pick_int(plan.deep and plan.hides, 1, 0), 28, compare])
+  let mix = block_of(v, 32, [0, pick_int(plan.mixes, 1, 0), 4, 6, 8, 7, 12, 0, 16, 1, 20, 7, 24, 0, 28, 15])
+  let colors = block_of(v, 56, [0, 26, 28, pick_int(stage.form == 0, 0, 1), 32, mix])
+  let changing = block_of(v, 32, [0, 27, 20, 2, 24, block_of(v, 8, [0, 0, 4, 1])])
+  let pass = plate_pass(v, stage.form, stage.samples, false, stage.deep, false, false)
+  let what = block_of(v, 144, [0, 28, 20, pick_int(dots == 0, 1, 2), 24, block_of(v, 96, stages), 32, input, 40, shape, 56, area, 64, block_of(v, 64, sides), 72, samples_used, 80, deep, 88, colors, 96, changing, 104, stage.layout, 112, pass])
+  let out = space(v, 8)
+  let result = vk(v, create_pipeline, [v.device, 0, 1, what, 0, out])
+  if result == 0
+    return place_at(v, out)
+  v.why = f"the graphics card didn't take the stage and gave {result}"
+  return 0
+
+fn do_free_stage(window: Window, stage: Stage)
+  if is_of(vulkan_of(window), stage.life)
+    free_scene_part(window, stage.pipeline)
+  stage.pipeline = 0
+
+# Passes.
+
+# A pass for these colors, or none when `form` is 0. With `even`, the samples become a picture with one for each dot. With `keeps` and
+# `keeps_deep`, it begins with what was there. The order of what it draws into is the color, the even picture and the depth.
+fn plate_pass(v: Vulkan, form: int, samples: int, even: bool, deep: bool, keeps: bool, keeps_deep: bool) -> int
+  let name = f"{form} {samples} {even} {deep} {keeps} {keeps_deep}"
+  let parts = parts_of(v)
+  if contains(parts.passes, name)
+    return parts.passes[name]
+  let all: [[int]] = []
+  let color = 0
+  let average = 0
+  let depth = 0
+  if form != 0
+    if samples > 1
+      push(all, [form, samples, 1, 1, for_anything, for_drawing])
+    else
+      push(all, [form, 1, pick_int(keeps, 0, 1), 0, pick_int(keeps, for_shaders, for_anything), for_shaders])
+    color = block_of(v, 8, [0, 0, 4, for_drawing])
+    if even
+      average = block_of(v, 8, [0, 1, 4, for_drawing])
+      push(all, [form, 1, 2, 0, for_anything, for_shaders])
+  if deep
+    depth = block_of(v, 8, [0, length(all), 4, for_depth])
+    if samples > 1
+      push(all, [depth_colors, samples, 1, 1, for_anything, for_depth])
+    else
+      push(all, [depth_colors, 1, pick_int(keeps_deep, 0, 1), 0, pick_int(keeps_deep, for_shaders, for_anything), for_shaders])
+  let about: [int] = []
+  for i, one in all
+    let at = i * 36
+    push(about, at + 4, one[0], at + 8, one[1], at + 12, one[2], at + 16, one[3], at + 20, 2)
+    push(about, at + 24, 1, at + 28, one[4], at + 32, one[5])
+  let part = block_of(v, 72, [24, pick_int(form == 0, 0, 1), 32, color, 40, average, 48, depth])
+  # What this draws into may still be read or written by the pass before, and nobody reads it before all of it is there.
+  let waits = block_of(v, 56, [0, no_family, 4, 0, 8, 6024, 12, 1792, 16, 5376, 20, 1920, 24, 0, 28, 0, 32, no_family, 36, 1792, 40, 4232, 44, 1280, 48, 2080])
+  let out = make(v, create_pass, block_of(v, 64, [0, 38, 20, length(all), 24, block_of(v, 108, about), 32, 1, 40, part, 48, 2, 56, waits]))
+  if out == 0
+    v.lost = true
+    return 0
+  v.made[out] = destroy_pass
+  parts.passes[name] = out
+  return out
+
+fn needs_plate(v: Vulkan, plate: Plate) -> bool
+  if plate.w > 0 and is_of(v, plate.life) and not has_plate(v, plate)
+    stop("this plate was freed")
+  return plate.w > 0
+
+# Begins a pass into `color` and `depth`. Each can be an empty `Plate()`. `even` gets the average of the samples of `color`. `back` is the color that it begins
+# with, as red, green, blue and alpha, or empty to keep what is there.
+fn do_start_plates(window: Window, color: Plate, even: Plate, depth: Plate, layer: int, back: [number])
+  if not has_scenes(window)
+    stop("noice.start_plates needs a window of noice.open_shader_window")
+  if not is_there(window)
+    return
+  let v = vulkan_of(window)
+  let parts = parts_of(v)
+  if parts.open
+    stop("noice.start_plates has to come after noice.finish_plates of the pass before it")
+  let has_color = needs_plate(v, color)
+  let has_even = needs_plate(v, even)
+  let has_depth = needs_plate(v, depth)
+  if not has_color and not has_depth
+    stop("noice.start_plates needs a plate to draw into")
+  if has_color and not is_of(v, color.life) or has_even and not is_of(v, even.life) or has_depth and not is_of(v, depth.life)
+    return
+  if has_color and color.form == depth_colors or has_depth and depth.form != depth_colors
+    stop("in noice.start_plates, the first plate is for colors and the third one of the kind depth")
+  if has_color and has_depth and (color.w != depth.w or color.h != depth.h or color.samples != depth.samples)
+    stop("the plates for colors and depth need the same size and samples")
+  if has_even and (color.samples == 1 or even.samples != 1 or even.form != color.form or even.w != color.w or even.h != color.h)
+    stop("the second plate needs the size and kind of the first, which has 4 samples, and 1 sample itself")
+  if length(back) != 0 and length(back) != 4
+    stop("noice.start_plates needs four numbers for the color, or none")
+  if length(back) == 0 and (has_color and color.samples > 1 or has_depth and depth.samples > 1)
+    stop("a plate with 4 samples keeps nothing, so its pass needs a color to begin with")
+  let open = OpenPlates(w=pick_int(has_color, color.w, depth.w), h=pick_int(has_color, color.h, depth.h), back=copy(back), deep=has_depth)
+  let views: [int] = []
+  let plates: [int] = []
+  let name = ""
+  if has_color
+    open.form = color.form
+    open.samples = color.samples
+    push(views, view_of_layer(v, color, 0))
+    push(plates, number_of_plate(color))
+  else
+    open.samples = depth.samples
+  if has_even
+    push(views, view_of_layer(v, even, 0))
+    push(plates, number_of_plate(even))
+  if has_depth
+    push(views, view_of_layer(v, depth, layer))
+    push(plates, number_of_plate(depth))
+  for each in plates
+    name += text(each) + " "
+  name += text(layer)
+  let keeps = length(back) == 0
+  open.pass = plate_pass(v, open.form, open.samples, has_even, has_depth, keeps, keeps)
+  if not contains(parts.frames, name)
+    # Passes that only differ in how they begin can share it.
+    let frame = made_frame(v, open.pass, views, open.w, open.h)
+    if frame == 0
+      v.lost = true
+      return
+    v.made[frame] = destroy_frame
+    parts.frames[name] = PlateFrame(plates=plates, frame=frame)
+  open.frame = parts.frames[name].frame
+  parts.open = open
+
+# What the next draws read as set number `which`.
+fn do_use_inputs(window: Window, which: int, inputs: Inputs)
+  if not is_there(window)
+    return
+  let v = vulkan_of(window)
+  let set = set_of_inputs(v, inputs)
+  let open = parts_of(v).open
+  if open
+    while length(open.sets) <= which
+      push(open.sets, 0)
+    open.sets[which] = set
+
+fn do_use_corners(window: Window, which: int, block: Block)
+  if not is_there(window)
+    return
+  let v = vulkan_of(window)
+  let open = parts_of(v).open
+  if open and is_of(v, block.life)
+    while length(open.corners) <= which
+      push(open.corners, 0)
+    open.corners[which] = buffer_of(v, block.number)
+
+fn do_use_order(window: Window, block: Block)
+  if not is_there(window)
+    return
+  let v = vulkan_of(window)
+  let open = parts_of(v).open
+  if open and is_of(v, block.life)
+    open.order = buffer_of(v, block.number)
+
+# With `ordered`, `count` and `first` are for the block of `use_order`.
+fn do_draw_stage(window: Window, stage: Stage, count: int, first: int, copies: int, first_copy: int, ordered: bool)
+  if not is_there(window)
+    return
+  let v = vulkan_of(window)
+  let parts = parts_of(v)
+  let open = parts.open
+  if not open
+    return
+  if not is_of(v, stage.life) or stage.pipeline == 0
+    return
+  if stage.form != open.form or stage.samples != open.samples or stage.deep != open.deep
+    stop("this stage was made for plates of another kind, or with another number of samples")
+  if length(open.sets) < stage.sets
+    stop(f"this stage reads {stage.sets} inputs, and noice.use_inputs gave it {length(open.sets)}")
+  for i in 0..stage.sets
+    if open.sets[i] == 0
+      return
+  if ordered and open.order == 0
+    stop("noice.draw_ordered needs a block from noice.use_order")
+  push(open.draws, PlateDraw(stage=stage.pipeline, layout=stage.layout, sets=slice(open.sets, 0, stage.sets), corners=copy(open.corners), order=pick_int(ordered, open.order, 0), count=count, first=first, copies=copies, first_copy=first_copy))
+
+fn do_finish_plates(window: Window)
+  let v = vulkan_of(window)
+  let parts = parts_of(v)
+  let open = take parts.open
+  if not open
+    return
+  if not is_there(window)
+    return
+  let commands = commands_of(v)
+  # The color, and 1 as the farthest depth, which comes after the color and the even picture when there are any.
+  let start = space(v, 48)
+  let at = start - v.base
+  if open.form == 0
+    put_number(v.scratch, at, 1.0)
+  else if length(open.back) == 4
+    for i in 0..4
+      put_number(v.scratch, at + i * 4, open.back[i])
+  put_number(v.scratch, at + 16, 1.0)
+  put_number(v.scratch, at + 32, 1.0)
+  vk(v, cmd_begin_pass, [commands, block_of(v, 64, [0, 43, 16, open.pass, 24, open.frame, 32, 0, 40, open.w, 44, open.h, 48, 3, 56, start]), 0])
+  # Upside down, as for all other shaders here.
+  let area = space(v, 24)
+  for i, n in [0.0, number(open.h), number(open.w), -number(open.h), 0.0, 1.0]
+    put_number(v.scratch, area - v.base + i * 4, n)
+  vk(v, cmd_viewport, [commands, 0, 1, area])
+  vk(v, cmd_scissor, [commands, 0, 1, block_of(v, 16, [0, 0, 8, open.w, 12, open.h])])
+  let stage = 0
+  let order = 0
+  let sets: [int] = []
+  let corners: [int] = []
+  let layout = 0
+  for draw in open.draws
+    if draw.stage != stage
+      stage = draw.stage
+      vk(v, cmd_pipeline, [commands, 0, stage])
+    if draw.layout != layout or not is_same_list(draw.sets, sets)
+      layout = draw.layout
+      sets = copy(draw.sets)
+      if length(sets) > 0
+        vk(v, cmd_sets, [commands, 0, layout, 0, length(sets), places_in(v, sets), 0, 0])
+    if not is_same_list(draw.corners, corners)
+      corners = copy(draw.corners)
+      if length(corners) > 0
+        vk(v, cmd_corners, [commands, 0, length(corners), places_in(v, corners), space(v, length(corners) * 8)])
+    if draw.order == 0
+      vk(v, cmd_draw, [commands, draw.count, draw.copies, draw.first, draw.first_copy])
+    else
+      if draw.order != order
+        order = draw.order
+        vk(v, cmd_order, [commands, order, 0, 1])
+      vk(v, cmd_draw_order, [commands, draw.count, draw.copies, draw.first, 0, draw.first_copy])
+  vk(v, cmd_end_pass, [commands])
+
+fn is_same_list(a: [int], b: [int]) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+fn places_in(v: Vulkan, all: [int]) -> int
+  let fields: [int] = []
+  for i, each in all
+    push(fields, i * 8, each)
+  return block_of(v, length(all) * 8, fields)
+
+# Before the card of the window goes.
+fn end_plates(v: Vulkan)
+  let all = parts_of(v)
+  for number, parts in all.plates
+    for i in 2..length(parts)
+      let_go_later(v, destroy_view, parts[i])
+    let_go_later(v, destroy_image, parts[0])
+    let_go_later(v, free_memory, parts[1])
+  all.plates = {}
+  for pool in all.pools
+    let_go_later(v, destroy_set_pool, pool)
+  all.pools = []

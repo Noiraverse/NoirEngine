@@ -7,15 +7,14 @@ use noice
 #   picture, shown   the file with its picture, and that picture on the graphics card, or 0
 #   key              its name in small letters without accents, to search and sort
 #   tried            whether a picture was asked for since the game changed
-#   built            whether a game written in Rust was run from here, so that its own code can make its picture
 #   result           the file that the running game writes when it ends, or ""
-record Project path="" name="" key="" found=false rust=false changed=0 when="" picture="" shown=0 tried=false built=false result=""
+record Project path="" name="" key="" found=false old=false changed=0 when="" picture="" shown=0 tried=false result=""
 
 # A program that was started. `what` is "build", "new" or "picture", `path` the game it is for, and `output` what it said.
 record Job id=0 what="" path="" output=""
 
 # `page` is "list", "new" or "import". `data` is the folder for the list and the pictures, and ends with a slash.
-# `noir` and `cargo` are where those programs are, or "". `open` is a folder that the system should show.
+# `noir` is where that program is, or "". `open` is a folder that the system should show.
 #   top, visible     the first row of the list on the screen, and how many fit
 #   search           what the person looks for in the names and folders
 #   by_name          whether the list is sorted by name, and not by the last change
@@ -23,10 +22,10 @@ record Job id=0 what="" path="" output=""
 #   notice, bad      a line for the person, and whether something went wrong
 #   launched         when the last game was started, as clock() gives it
 #   blocked          why the list can't be saved, or ""
-record Manager data="" noir="" cargo="" version="" home="" page="list" last_page="" projects:[Project] chosen=0 top=0 visible=5 search="" by_name=false in_view="" name="" folder="" notice="" bad=false blocked="" open="" launched=0 jobs:[Job]
+record Manager data="" noir="" version="" home="" page="list" last_page="" projects:[Project] chosen=0 top=0 visible=5 search="" by_name=false in_view="" name="" folder="" notice="" bad=false blocked="" open="" launched=0 jobs:[Job]
 
-fn new_manager(data: text, home: text, noir: text, cargo: text) -> Manager
-  let m = Manager(data=data, home=home, noir=noir, cargo=cargo)
+fn new_manager(data: text, home: text, noir: text) -> Manager
+  let m = Manager(data=data, home=home, noir=noir)
   let order = read_file(data + "order.txt") else "change"
   m.by_name = order == "name"
   let list = data + "projects.txt"
@@ -67,9 +66,10 @@ fn refresh(m: Manager, p: Project)
     p.when = ""
     p.changed = 0
     return
-  p.rust = exists(p.path + "/Cargo.toml") and not exists(p.path + "/main.na")
+  # Before v0.0.356 a game could be a program in Rust.
+  p.old = exists(p.path + "/Cargo.toml") and not exists(p.path + "/main.na")
   let latest = 0
-  for file in ["/main.scene", "/main.na", "/src/main.rs"]
+  for file in ["/main.scene", "/main.na"]
     if exists(p.path + file)
       latest = larger(latest, changed_at(p.path + file))
   if latest == p.changed
@@ -288,11 +288,8 @@ fn play(m: Manager)
     return
   if m.noir == ""
     say(m, "Can't find noir. Install NoirEngine first.", true)
-  else if p.rust and m.cargo == ""
-    say(m, "Can't find cargo, which builds games written in Rust.", true)
-  else if p.rust
-    if begin_job(m, "build", p.path, m.cargo, ["build", "--release", "--manifest-path", p.path + "/Cargo.toml"], p.path)
-      say(m, "Building " + p.name + "...", false)
+  else if p.old
+    say(m, "This game is written in Rust, which NoirEngine doesn't play since v0.0.356.", true)
   else
     launch_game(m, p)
 
@@ -307,17 +304,12 @@ fn launch_game(m: Manager, p: Project)
     delete_file(result) else problem
       say(m, problem.message, true)
       return
-  let program = m.noir
-  let given = ["run", "--scene", p.path, "--result", result]
-  if p.rust
-    program = m.cargo
-    given = ["run", "--release", "--manifest-path", p.path + "/Cargo.toml", "--", "run", "--result", result]
-  if start_alone(program, given, p.path)
+  if start_alone(m.noir, ["run", "--scene", p.path, "--result", result], p.path)
     p.result = result
     m.launched = clock()
     say(m, running(p), false)
   else
-    say(m, "Can't start " + program, true)
+    say(m, "Can't start " + m.noir, true)
 
 fn running(p: Project) -> text
   return "Running " + p.name + "..."
@@ -336,9 +328,6 @@ fn look_for_result(m: Manager, p: Project) -> bool
     say(m, p.name + ": " + without(reason, p.path), true)
   else if m.notice == running(p)
     say(m, "", false)
-  if p.rust
-    p.built = true
-    p.tried = false
   return true
 
 # The text of a field in JSON that `noir` wrote, or "".
@@ -395,7 +384,7 @@ fn work(m: Manager) -> bool
     for p in m.projects
       if p.found and not p.tried
         p.tried = true
-        if p.built or not exists(p.picture) or changed_at(p.picture) < p.changed
+        if not exists(p.picture) or changed_at(p.picture) < p.changed
           take_picture(m, p)
           break
   let changed = length(ended) > 0
@@ -404,22 +393,10 @@ fn work(m: Manager) -> bool
       changed = true
   return changed
 
-# Half a second into the game, when there is something to see. A game written in Rust that wasn't built yet only has its
-# scene, and `noir` can't show that when it uses parts of the game's own.
+# Half a second into the game, when there is something to see.
 fn take_picture(m: Manager, p: Project)
-  let shot = ["run", "--headless", "--frames", "30", "--screenshot", "30:" + p.picture, "--result", m.data + "picture.json"]
-  let program = m.noir
-  let given = ["--scene", p.path]
-  if p.built and m.cargo != ""
-    program = m.cargo
-    given = ["run", "--release", "--manifest-path", p.path + "/Cargo.toml", "--"]
-    for word in shot
-      push(given, word)
-  else
-    for word in given
-      push(shot, word)
-    given = shot
-  begin_job(m, "picture", p.path, program, given, "")
+  let given = ["run", "--headless", "--frames", "30", "--screenshot", "30:" + p.picture, "--result", m.data + "picture.json", "--scene", p.path]
+  begin_job(m, "picture", p.path, m.noir, given, "")
 
 fn job_ended(m: Manager, j: Job, code: int)
   let at = find(m, j.path)

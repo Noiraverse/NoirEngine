@@ -1,6 +1,5 @@
-# Builds the files of a release, and tries each one on a machine that has
-# neither NoirEngine's source nor Rust. It publishes nothing: the files are at
-# the bottom of the run's page, for a person to check and put in a release.
+# Builds the files of a release, and tries each one on a machine that doesn't have NoirEngine's source. It publishes nothing: the files
+# are at the bottom of the run's page, for a person to check and put in a release.
 name: Release files
 
 on:
@@ -9,107 +8,53 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  # The player that `noir export --web` puts next to a game in Noira. Each
-  # `noir` knows its SHA-256 and downloads it from the same release.
-  web:
-    name: noir-web.player
-    runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.player.outputs.sha }}
-    steps:
-      # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
-      - name: Check out
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch -q --depth 1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD
-
-      - name: Rust toolchain and wasm-bindgen
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-          version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
-          cargo install --locked wasm-bindgen-cli --version "$version"
-
-      - name: Build
-        id: player
-        run: |
-          sha=$(python3 tools/web_player.py noir-web.player)
-          echo "$sha" | tee noir-web.sha
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: noir-web.player
-          path: noir-web.player
-          if-no-files-found: error
-
+  # Noira builds for both systems on either one.
   build:
-    name: ${{ matrix.file }}
-    needs: web
-    env:
-      NOIR_WEB_PLAYER: ${{ needs.web.outputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # An older Linux, because a program needs the C library of the system
-        # it was built on or a newer one. ARM processors are paused.
-        include:
-          - { file: noir.exe, os: windows-latest }
-          - { file: noir-linux, os: ubuntu-22.04 }
-          # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # actions/checkout cannot fetch SHA-256 object names, which this repository uses.
       - name: Check out
         run: |
           git init -q --object-format=sha256 .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
           git checkout -q FETCH_HEAD
 
-      - name: Rust toolchain
+      # The version and the SHA-256 of both files are in noira.txt.
+      - name: Get Noira's compiler
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-
-      - name: Linux packages (sound, gamepad)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+          version=$(sed -n 's/^noira //p' noira.txt)
+          release=https://github.com/Noiraverse/Noira/releases/download/compiler-v$version
+          mkdir -p build
+          curl -fsSL -o build/noira.exe "$release/noira.exe"
+          curl -fsSL -o build/noira "$release/noira"
+          echo "$(sed -n 's/^  windows //p' noira.txt)  build/noira.exe" | sha256sum -c -
+          echo "$(sed -n 's/^  linux //p' noira.txt)  build/noira" | sha256sum -c -
+          chmod +x build/noira
 
       - name: Build
         run: |
-          # So that Windows needs no Visual C++ runtime.
-          if [ "$RUNNER_OS" = Windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
-          cargo build --profile dist --locked -p noir_cli
-          exe=target/dist/noir
-          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+          export NOIRA="$PWD/build/noira"
           mkdir files
-          cp "$exe" "files/${{ matrix.file }}"
-          cp crates/noir_rules/noira.txt files/
+          "$NOIRA" run engine/build.na --out files/noir.exe --for windows --compiler build/noira.exe
+          "$NOIRA" run engine/build.na --out files/noir-linux --for linux --compiler build/noira
+          cp noira.txt files/
+          # What Noi reads to know each program's version and SHA-256.
+          chmod +x files/noir-linux
+          {
+            echo "noirengine $(files/noir-linux --version | cut -d ' ' -f 2)"
+            echo "  windows $(sha256sum files/noir.exe | cut -d ' ' -f 1)"
+            echo "  linux $(sha256sum files/noir-linux | cut -d ' ' -f 1)"
+          } > files/noirengine.txt
+          cat files/noirengine.txt files/noira.txt
+          echo "commit $GITHUB_SHA"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.file }}
-          path: files/${{ matrix.file }}
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v7
-        if: matrix.file == 'noir.exe'
-        with:
-          name: noira.txt
-          path: files/noira.txt
+          name: release
+          path: files
           if-no-files-found: error
 
   try:
@@ -121,119 +66,45 @@ jobs:
         include:
           - { file: noir.exe, os: windows-latest }
           - { file: noir-linux, os: ubuntu-22.04 }
-          # - { file: noir-linux-arm, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: ${{ matrix.file }}
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: noira.txt
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: noir-web.player
-
-      - name: Take Rust away
-        run: |
-          rm -rf ~/.cargo ~/.rustup
-          sudo rm -rf /usr/share/rust /etc/skel/.cargo /etc/skel/.rustup 2> /dev/null || true
-          # Macs, which are paused, have it from Homebrew too.
-          if [ "$RUNNER_OS" = macOS ]; then rm -rf "$(brew --prefix)"/opt/rust* "$(brew --prefix)"/Cellar/rust*; fi
-          hash -r
-          if command -v cargo || command -v rustc; then echo "Rust is still here"; exit 1; fi
-
-      # Desktops have it, but this machine has no sound.
-      - name: Linux sound library
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2
+          name: release
 
       - name: Make a game and play it
         run: |
-          if [ "$RUNNER_OS" = Windows ]; then sha256sum noir* ; else chmod +x "${{ matrix.file }}"; shasum -a 256 noir*; fi
+          chmod +x "${{ matrix.file }}"
           noir="$PWD/${{ matrix.file }}"
           "$noir" --version
-          "$noir" new demo --noira
+          "$noir" new demo
+          "$noir" check demo
           "$noir" run --headless --scene demo --frames 600 | tee played
           # The same on every system.
-          grep -qx "hash 1273e8ca82fd5037" played
-          # The Noira that it got is where Noi looks for it.
-          if [ "$RUNNER_OS" = Windows ]; then ls -l "$LOCALAPPDATA/noi"; else ls -l ~/.noi; fi
-
-          cp noira.txt demo/noi.txt
-          "$noir" run --headless --scene demo --frames 600 | grep -qx "hash 1273e8ca82fd5037"
-          echo "noira 0.0.1" > demo/noi.txt
-          if "$noir" run --headless --scene demo 2> refused > /dev/null; then echo "played with another Noira"; exit 1; fi
-          grep "noi.txt names Noira 0.0.1" refused
-          rm demo/noi.txt
-
+          grep -qx "hash 1273e8ca82fd5037" <(tr -d '\r' < played)
           "$noir" export demo
-          exe=demo/dist/demo
-          if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
-          "$exe" run --headless --frames 600 | grep -qx "hash 1273e8ca82fd5037"
-
-          # The release isn't there yet, so the player for web pages goes where `noir` keeps it.
-          if [ "$RUNNER_OS" = Windows ]; then
-            cache=$LOCALAPPDATA/NoirEngine sha=$(sha256sum noir-web.player | cut -d ' ' -f 1)
-          else
-            cache=${XDG_CACHE_HOME:-$HOME/.cache}/noirengine sha=$(shasum -a 256 noir-web.player | cut -d ' ' -f 1)
-          fi
-          mkdir -p "$cache"
-          mv noir-web.player "$cache/noir-web-$("$noir" --version | cut -d ' ' -f 2)-$sha.player"
-          "$noir" export demo --web
-          ls -l demo/dist-web/main.rules demo/dist-web/pkg/noir_player_bg.wasm
+          ls -l demo/dist
 
       # Windows runners can show a window.
       - name: Play it in a window
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         timeout-minutes: 5
         run: |
-          "./${{ matrix.file }}" run --scene demo --frames 120 2>&1 | tail -20
+          ./noir.exe run --scene demo --frames 120
+          demo/dist/demo.exe --frames 60
 
-      # It is only for Windows so far. `noir` itself ends once the window is open.
+      # `noir` itself ends once the window is open.
       - name: Open the project manager
         if: runner.os == 'Windows'
         timeout-minutes: 5
         run: |
           ./noir.exe projects
-          ls -l "$LOCALAPPDATA"/NoirEngine/projects-*/projects.exe
-          sleep 10
-          tasklist //FI "IMAGENAME eq projects.exe" | tee open
-          grep -q projects.exe open
-          taskkill //F //IM projects.exe
-
-  # What Noi reads to know each program's version and SHA-256.
-  fingerprints:
-    needs: try
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: files
-          merge-multiple: true
-
-      - name: Write noirengine.txt
-        run: |
-          cd files
-          version=$(./noir.exe --version | cut -d ' ' -f 2 | tr -d '\r')
-          echo "noirengine $version" > noirengine.txt
-          echo "  windows $(sha256sum noir.exe | cut -d ' ' -f 1)" >> noirengine.txt
-          echo "  linux $(sha256sum noir-linux | cut -d ' ' -f 1)" >> noirengine.txt
-          cat noirengine.txt noira.txt
-          echo "commit $GITHUB_SHA"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: noirengine.txt
-          path: files/noirengine.txt
-          if-no-files-found: error
+          sleep 5
+          tasklist | tee open
+          name=$(grep -o 'projects-[0-9a-f]*[.a-z]*' open | head -1)
+          test -n "$name"
+          taskkill //F //FI "IMAGENAME eq projects-*"

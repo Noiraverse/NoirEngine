@@ -1,0 +1,377 @@
+# The numbers of models that meshoptimizer packed, which `EXT_meshopt_compression` and `KHR_meshopt_compression` stand for. gltfpack
+# writes such files. A place that is much like the one before it takes only a few bits.
+use noice
+use files
+
+# How many corners in a row belong together, and the most of them that are packed at once.
+const group_of_corners = 16
+const most_in_block = 256
+
+# What is behind the last part of a file, so that nothing reads past its end.
+const wide_group = 24
+
+# Unpacks `count` values with `step` bytes each. `mode` and `filter` are as the file names them.
+fn unsqueezed(source: text, mode: text, filter: text, count: int, step: int) -> text or mistake
+  if count < 0 or step < 1 or step > 256 or count * step > 500000000 or count * step // 1024 > length(source)
+    fail "a packed part of this file is damaged"
+  let out = bytes(count * step)
+  if mode == "ATTRIBUTES"
+    if step % 4 != 0
+      fail "a packed part of this file is damaged"
+    try unpack_corners(source, out, count, step)
+    try unpack_kind(out, filter, count, step)
+  else if (mode == "TRIANGLES" or mode == "INDICES") and (step == 2 or step == 4)
+    let order: [int] = []
+    if mode == "TRIANGLES"
+      order = try unpack_triangles(source, count)
+    else
+      order = try unpack_order(source, count)
+    for i, n in order
+      for k in 0..step
+        put_byte(out, i * step + k, bit_and(shift_right(n, k * 8), 255))
+  else
+    fail f"a packed part of this file is of the kind \"{mode}\", which Noice doesn't know"
+  return text_in_bytes(out, count * step)
+
+# Corners are in blocks, and in a block all first bytes come first, then all second ones, and so on. Each is the difference to the
+# byte before. In the newer version, 4 bytes can also belong together, as two numbers or as one.
+fn unpack_corners(source: text, out: bytes, count: int, step: int) or mistake
+  let newer = length(source) > 0 and source[0] == 161
+  if length(source) < 1 or source[0] != 160 and not newer
+    fail "a packed part of this file is of a kind that is newer than Noice"
+  let tail = step
+  let least = 32
+  if newer
+    tail += step // 4
+    least = 24
+  if length(source) - 1 < max(tail, least)
+    fail "a packed part of this file is damaged"
+  # What the first corner is compared to stands at the end.
+  let from = length(source) - tail
+  let last: [int] = []
+  for k in 0..step
+    push(last, source[from + k])
+  let most = min(8192 // step - 8192 // step % group_of_corners, most_in_block)
+  let lanes = bytes(most_in_block * 4)
+  let at = 1
+  let first = 0
+  while first < count
+    let many = min(most, count - first)
+    let round = (many + group_of_corners - 1) // group_of_corners * group_of_corners
+    let controls = at
+    if newer
+      at += step // 4
+      if at > length(source)
+        fail "a packed part of this file is damaged"
+    for k in 0..step // 4
+      for j in 0..4
+        let how = 0
+        if newer
+          how = bit_and(shift_right(source[controls + k], j * 2), 3)
+        if how == 3
+          if at + many > length(source)
+            fail "a packed part of this file is damaged"
+          for i in 0..many
+            put_byte(lanes, j * most_in_block + i, source[at + i])
+          at += many
+        else if how == 2
+          for i in 0..many
+            put_byte(lanes, j * most_in_block + i, 0)
+        else
+          let sizes = [0, 2, 4, 8]
+          if newer and how == 0
+            sizes = [0, 1, 2, 4]
+          else if newer
+            sizes = [1, 2, 4, 8]
+          at = unpack_lane(source, at, lanes, j * most_in_block, round, sizes)
+          if at < 0
+            fail "a packed part of this file is damaged"
+      let kind = 0
+      if newer
+        kind = source[from + step + k]
+      let wide = [1, 2, 4, 0][bit_and(kind, 3)]
+      if wide == 0
+        fail "a packed part of this file is damaged"
+      let turn = bit_and(32 - shift_right(kind, 4), 31)
+      let all = shift_left(1, wide * 8) - 1
+      let j = 0
+      while j < 4
+        let before = 0
+        for b in 0..wide
+          before += shift_left(last[k * 4 + j + b], b * 8)
+        for i in 0..many
+          let n = 0
+          for b in 0..wide
+            n += shift_left(get_byte(lanes, (j + b) * most_in_block + i), b * 8)
+          if wide == 4
+            n = bit_and(shift_left(n, turn), all) + shift_right(n, 32 - turn)
+            n = bit_xor(n, before)
+          else
+            n = bit_and(unfolded(n) + before, all)
+          before = n
+          for b in 0..wide
+            put_byte(out, (first + i) * step + k * 4 + j + b, bit_and(shift_right(n, b * 8), 255))
+        for b in 0..wide
+          last[k * 4 + j + b] = bit_and(shift_right(before, b * 8), 255)
+        j += wide
+    first += many
+  if length(source) - at != max(tail, least)
+    fail "a packed part of this file is damaged"
+
+# 0, 1, 2, 3, 4 stand for 0, -1, 1, -2, 2.
+fn unfolded(n: int) -> int
+  if bit_and(n, 1) == 1
+    return -(shift_right(n, 1) + 1)
+  return shift_right(n, 1)
+
+# One byte of each corner. Each 16 have as many bits as the largest of them needs, and one that needs more stands after them.
+# Gives the place behind it, or -1.
+fn unpack_lane(source: text, at: int, lanes: bytes, to: int, count: int, sizes: [int]) -> int
+  let groups = count // group_of_corners
+  let head = at
+  at += (groups + 3) // 4
+  for g in 0..groups
+    if at + wide_group > length(source)
+      return -1
+    let bits = sizes[bit_and(shift_right(source[head + g // 4], g % 4 * 2), 3)]
+    if bits == 0
+      for i in 0..group_of_corners
+        put_byte(lanes, to + g * group_of_corners + i, 0)
+    else if bits == 8
+      for i in 0..group_of_corners
+        put_byte(lanes, to + g * group_of_corners + i, source[at + i])
+      at += group_of_corners
+    else
+      let each = 8 // bits
+      let more = at + group_of_corners // each
+      let full = shift_left(1, bits) - 1
+      for i in 0..group_of_corners
+        let place = each - 1 - i % each
+        if bits == 1
+          place = i % each
+        let n = bit_and(shift_right(source[at + i // each], place * bits), full)
+        if n == full
+          n = source[more]
+          more += 1
+        put_byte(lanes, to + g * group_of_corners + i, n)
+      at = more
+  return at
+
+# Triangles share sides with those before them, so most take one byte: which of the last 16 sides, and which of the last corners.
+fn unpack_triangles(source: text, count: int) -> [int] or mistake
+  if count % 3 != 0 or length(source) < 17 + count // 3 or shift_right(source[0], 4) != 14 or bit_and(source[0], 15) > 1
+    fail "a packed part of this file is damaged"
+  let out: [int] = []
+  let sides = filled_whole(32)
+  let corners = filled_whole(16)
+  let side = 0
+  let corner = 0
+  let next = 0
+  # The place in the bytes, and the last corner that had a number of its own.
+  let place = [1 + count // 3, 0]
+  let table = length(source) - 16
+  let near = 15
+  if bit_and(source[0], 15) == 1
+    near = 13
+  for t in 0..count // 3
+    let code = source[1 + t]
+    if place[0] > table
+      fail "a packed part of this file is damaged"
+    if code < 240
+      let s = bit_and(side - 1 - shift_right(code, 4), 15)
+      let a = sides[s * 2]
+      let b = sides[s * 2 + 1]
+      let how = bit_and(code, 15)
+      let c = 0
+      let is_new = true
+      if how == 0
+        c = next
+        next += 1
+      else if how < near
+        c = corners[bit_and(corner - 1 - how, 15)]
+        is_new = false
+      else if how < 15
+        c = place[1] + how * 2 - 27
+        place[1] = c
+      else
+        c = own_corner(source, place)
+      if is_new
+        corners[corner] = c
+        corner = bit_and(corner + 1, 15)
+      push_side(sides, side, c, b)
+      push_side(sides, side + 1, a, c)
+      side = bit_and(side + 2, 15)
+      push(out, a, b, c)
+      continue
+    let first = 0
+    let two = 0
+    if code < 254
+      two = source[table + bit_and(code, 15)]
+    else
+      two = source[place[0]]
+      place[0] += 1
+      if code == 255
+        first = 15
+      if two == 0
+        next = 0
+    let three: [int] = []
+    let hows = [first, shift_right(two, 4), bit_and(two, 15)]
+    for how in hows
+      if how == 0
+        push(three, next)
+        next += 1
+      else
+        push(three, corners[bit_and(corner - how, 15)])
+    for k, how in hows
+      if how == 15 and code >= 254
+        three[k] = own_corner(source, place)
+    for k, how in hows
+      if k == 0 or how == 0 or how == 15 and code >= 254
+        corners[corner] = three[k]
+        corner = bit_and(corner + 1, 15)
+    push_side(sides, side, three[1], three[0])
+    push_side(sides, side + 1, three[2], three[1])
+    push_side(sides, side + 2, three[0], three[2])
+    side = bit_and(side + 3, 15)
+    push(out, three[0], three[1], three[2])
+  if place[0] != table
+    fail "a packed part of this file is damaged"
+  return out
+
+fn filled_whole(count: int) -> [int]
+  let out: [int] = []
+  for i in 0..count
+    push(out, 0)
+  return out
+
+fn push_side(sides: [int], at: int, a: int, b: int)
+  sides[bit_and(at, 15) * 2] = a
+  sides[bit_and(at, 15) * 2 + 1] = b
+
+# A number with 7 bits in each byte. The highest bit says that there is more.
+fn bits_of_7(source: text, place: [int]) -> int
+  let out = 0
+  for i in 0..5
+    if place[0] >= length(source)
+      return out
+    let one = source[place[0]]
+    place[0] += 1
+    out += shift_left(bit_and(one, 127), i * 7)
+    if one < 128
+      break
+  return bit_and(out, 4294967295)
+
+# A corner that is written as its difference to the last one of these.
+fn own_corner(source: text, place: [int]) -> int
+  place[1] = bit_and(place[1] + unfolded(bits_of_7(source, place)), 4294967295)
+  return place[1]
+
+# Corners one after the other. Each is the difference to the last one of two rows.
+fn unpack_order(source: text, count: int) -> [int] or mistake
+  if length(source) < 5 + count or shift_right(source[0], 4) != 13 or bit_and(source[0], 15) > 1
+    fail "a packed part of this file is damaged"
+  let out: [int] = []
+  let last = [0, 0]
+  let place = [1, 0]
+  for i in 0..count
+    if place[0] >= length(source) - 4
+      fail "a packed part of this file is damaged"
+    let n = bits_of_7(source, place)
+    let row = bit_and(n, 1)
+    last[row] = bit_and(last[row] + unfolded(shift_right(n, 1)), 4294967295)
+    push(out, last[row])
+  if place[0] != length(source) - 4
+    fail "a packed part of this file is damaged"
+  return out
+
+# Numbers of a kind that packs better, back to what they were.
+fn unpack_kind(out: bytes, filter: text, count: int, step: int) or mistake
+  if filter == "" or filter == "NONE"
+    return
+  if filter == "EXPONENTIAL"
+    # 24 bits, times 2 as often as the other 8 say.
+    for i in 0..count * step // 4
+      let n = packed_whole(out, i * 4, 3)
+      let times = packed_whole(out, i * 4 + 3, 1)
+      let much = number(n)
+      for k in 0..abs(times)
+        if times > 0
+          much *= 2.0
+        else
+          much /= 2.0
+      put_number(out, i * 4, much)
+    return
+  if filter == "QUATERNION" and step != 8 or step != 4 and step != 8
+    fail "a packed part of this file is damaged"
+  let wide = step // 4
+  for i in 0..count
+    let at = i * step
+    let four: [int] = []
+    for k in 0..4
+      push(four, packed_whole(out, at + k * wide, wide))
+    if filter == "OCTAHEDRAL"
+      # Two numbers of a direction. The third follows from them.
+      let x = number(four[0])
+      let y = number(four[1])
+      let z = number(four[2]) - abs(x) - abs(y)
+      let over = min(z, 0.0)
+      if x >= 0.0
+        x += over
+      else
+        x -= over
+      if y >= 0.0
+        y += over
+      else
+        y -= over
+      let long = sqrt(x * x + y * y + z * z)
+      let times = 0.0
+      if long > 0.0
+        times = (number(shift_left(1, wide * 8 - 1)) - 1.0) / long
+      put_whole(out, at, wide, nearest_whole(x * times))
+      put_whole(out, at + wide, wide, nearest_whole(y * times))
+      put_whole(out, at + wide * 2, wide, nearest_whole(z * times))
+    else if filter == "QUATERNION"
+      # Three numbers of a turn, and which one is missing.
+      let scale = number(bit_or(four[3], 3))
+      let rest = scale * scale * 2.0
+      for k in 0..3
+        rest -= number(four[k]) * number(four[k])
+      let times = 32767.0 / sqrt(2.0) / scale
+      let which = bit_and(four[3], 3)
+      for k in 0..3
+        put_whole(out, at + (which + 1 + k) % 4 * 2, 2, nearest_whole(number(four[k]) * times))
+      put_whole(out, at + which * 2, 2, int(sqrt(max(rest, 0.0)) * times + 0.5))
+    else if filter == "COLOR"
+      # How bright, and two numbers for the color.
+      let all = shift_left(1, wide * 8)
+      let bright = bit_and(four[0], all - 1)
+      let alpha = bit_and(four[3], all - 1)
+      let most = 1
+      while most <= alpha
+        most *= 2
+      most -= 1
+      let times = 0.0
+      if most > 0
+        times = number(all - 1) / number(most)
+      let colors = [bright + four[1] - four[2], bright + four[2], bright - four[1] - four[2], bit_or(bit_and(alpha * 2, most), bit_and(alpha, 1))]
+      for k in 0..4
+        put_whole(out, at + k * wide, wide, int(number(colors[k]) * times + 0.5))
+    else
+      fail f"a packed part of this file is of the kind \"{filter}\", which Noice doesn't know"
+
+fn packed_whole(what: bytes, at: int, wide: int) -> int
+  let out = 0
+  for b in 0..wide
+    out += shift_left(get_byte(what, at + b), b * 8)
+  if out >= shift_left(1, wide * 8 - 1)
+    out -= shift_left(1, wide * 8)
+  return out
+
+fn put_whole(what: bytes, at: int, wide: int, n: int)
+  for b in 0..wide
+    put_byte(what, at + b, bit_and(shift_right(n, b * 8), 255))
+
+fn nearest_whole(n: number) -> int
+  if n >= 0.0
+    return int(n + 0.5)
+  return int(n - 0.5)

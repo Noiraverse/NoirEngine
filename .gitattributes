@@ -1,14 +1,10 @@
-# Shell scripts keep LF line endings, or bash fails on Windows checkouts.
-*.sh text eol=lf
+# `noir` carries these files, and reads some of them byte by byte.
+engine/* text eol=lf
+engine/*.spv -text
+manager/* text eol=lf
+libraries/noice/** -text
 
-# `noir projects` has these in it, and reads them byte by byte.
-manager/**/*.na text eol=lf
-manager/**/*.txt text eol=lf
-manager/libraries/noice/** -text
-
-# The part that reads games, built the same on every system.
-crates/noir_rules/rules/* text eol=lf
-crates/noir_rules/rules/*.spv -text
-
-# Its tests compare byte by byte.
-crates/noir_rules/tests/noirengine/** -text
+# The tests compare byte by byte.
+tests/rules/** -text
+tests/games/** text eol=lf
+examples/**/*.replay text eol=lf

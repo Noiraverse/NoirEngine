@@ -1,0 +1,21 @@
+# NAME: a NoirEngine game.
+# `noir run` in this folder plays it in a window, and so does
+# `noir run --scene NAME` in the folder above. Edit this file while the game is
+# open: saving starts the game again with it. The language: docs/noira.md in the
+# NoirEngine repository.
+
+on tick
+  # The ball bounces off the sides, the top and the floor.
+  if ball.x < 3
+    ball.vx = abs(ball.vx)
+  if ball.x > 317
+    ball.vx = -abs(ball.vx)
+  if ball.y < 3
+    ball.vy = abs(ball.vy)
+  if ball.y > 169
+    ball.vy = -abs(ball.vy)
+
+  # `jump` is Space, as main.scene says.
+  if pressed("jump")
+    ball.vy = -120
+    play("blip", 0.5)

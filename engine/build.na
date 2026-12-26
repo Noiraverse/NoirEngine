@@ -1,0 +1,126 @@
+# Builds `noir` from the files in this folder. In the folder of the repository:
+#
+#   noira run ENGINE/build.na [--out FILE] [--for windows|linux] [--compiler FILE]
+#
+# `noir` has the compiler of Noira inside, so this needs to know where that is. It is what `--compiler` names, or else the one that
+# the environment variable `NOIRA` has, or else the `noira` that starts when somebody types its name.
+fn main()
+  let folder = folder_of_this()
+  let top = folder + "/.."
+  let out = ""
+  let system = platform()
+  let compiler = ""
+  let words = args()
+  let i = 0
+  while i + 1 < length(words)
+    if words[i] == "--out"
+      out = words[i + 1]
+    else if words[i] == "--for"
+      system = words[i + 1]
+    else if words[i] == "--compiler"
+      compiler = words[i + 1]
+    else if words[i] == "--from"
+      folder = words[i + 1]
+    else if words[i] == "--top"
+      top = words[i + 1]
+    else
+      break
+    i += 2
+  if i < length(words)
+    print_error("usage: noira run build.na [--out FILE] [--for windows|linux] [--compiler FILE]")
+    exit(2)
+  let noira = environment("NOIRA")
+  if noira == ""
+    noira = "noira"
+  if compiler == ""
+    compiler = noira
+    if compiler == "noira"
+      compiler = program_named("noira")
+  if out == ""
+    try create_folder(top + "/build")
+    out = top + "/build/noir.exe"
+  let made = out + ".made"
+  if exists(made + "/version.txt")
+    clear(made)
+  else if exists(made)
+    print_error("there is something else at " + made)
+    exit(2)
+  if try run(noira, ["shared", made]) != 0
+    exit(1)
+  let pack: [text] = []
+  add(pack, "noira.exe", try read_file(compiler))
+  add(pack, "math.na", try read_file(made + "/math.na"))
+  let noice = top + "/libraries/noice"
+  for name in try list_folder(noice)
+    if not ends_with(name, ".md")
+      add(pack, "libraries/noice/" + name, try read_file(noice + "/" + name))
+  for name in ["projects.na", "desk.na", "manager.na", "art.txt"]
+    add(pack, name, try read_file(top + "/manager/" + name))
+  for name in try list_folder(folder)
+    let whole = try read_file(folder + "/" + name)
+    if name != "build.na"
+      try write_file(made + "/" + name, whole)
+    if contains(["game_runtime.na", "game_alone.na", "game_play.na", "game_engine.na", "game_ui.na", "game_physics.na", "game_solids.na", "game_joints.na", "game_walker.na", "game_ground.na", "game_attach.na", "game_sparks.na", "game_values.na", "game_levels.na", "game_live.na", "game_slots.na", "game_rows.na", "game_window.na", "game_letters.na", "game_lights.na", "game_space.na", "game_figures.na"], name) or ends_with(name, ".spv")
+      add(pack, name, whole)
+  let all_of_it = join(pack, "")
+  try write_file(made + "/noir-pack.bin", all_of_it)
+  let version = ""
+  for line in lines(try read_file(top + "/CHANGELOG.md"))
+    if version == "" and starts_with(line, "## v")
+      version = split(slice(line, 4, length(line)))[0]
+  # The programs of another version, or of one that somebody changes right now, are others.
+  let rules = ""
+  for name in try list_folder(folder)
+    rules += try read_file(folder + "/" + name)
+  try write_file(made + "/noir-version.txt", version + "\n" + number_of(all_of_it + rules) + "\n")
+  let notice = "NoirEngine and the games made with it: Apache License 2.0, which is number 6 below.\n" + try read_file(top + "/NOTICE") + "\n"
+  try write_file(made + "/noir-licenses.txt", notice + "================================================================================\n" + try read_file(noice + "/NOTICES.txt"))
+  let code = try run(noira, ["build", made + "/noir.na", "--out", out, "--for", system])
+  clear(made)
+  exit(code)
+
+fn add(pack: [text], name: text, whole: text)
+  push(pack, f"{name} {length(whole)}\n")
+  push(pack, copy(whole))
+
+fn number_of(what: text) -> text
+  let number = -3750763034362895579
+  for i in 0..length(what)
+    number = wrapping_mul(bit_xor(number, what[i]), 1099511628211)
+  let out = ""
+  for i in 0..16
+    let digit = bit_and(shift_right(number, 60 - i * 4), 15)
+    out += slice("0123456789abcdef", digit, digit + 1)
+  return out
+
+# Only this made what is in there.
+fn clear(folder: text)
+  let code = 0
+  if platform() == "windows"
+    code = run("cmd", ["/c", "rmdir", "/s", "/q", replace(folder, "/", "\\")]) else 1
+  else
+    code = run("rm", ["-r", folder]) else 1
+  if code != 0
+    print_error("can't delete " + folder)
+
+# `noira run` starts this from another place, so the folder is looked for from where it was started.
+fn folder_of_this() -> text
+  for folder in ["engine", "."]
+    if exists(folder + "/noir.na")
+      return folder
+  print_error("start this in the folder of NoirEngine's sources.")
+  exit(2)
+  return ""
+
+fn program_named(name: text) -> text
+  let sign = ":"
+  let ending = ""
+  if platform() == "windows"
+    sign = ";"
+    ending = ".exe"
+  for folder in split(environment("PATH"), sign)
+    if exists(folder + "/" + name + ending)
+      return folder + "/" + name + ending
+  print_error("there is no `" + name + "` in the folders of `PATH`. `--compiler FILE` says where it is.")
+  exit(2)
+  return ""

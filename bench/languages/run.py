@@ -2,7 +2,7 @@
 
     python bench/languages/run.py                 everything, five rounds
     python bench/languages/run.py --rounds 1      faster and rougher
-    python bench/languages/run.py --only noira,rust
+    python bench/languages/run.py --only noira,zig
 
 Prints the tables, and a full run also saves them in results/, named after the processor and the version of Noira. A language without a compiler is left out and named.
 Exits with 1 when a language fails to build or gives another answer.
@@ -23,15 +23,14 @@ from time import monotonic
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-OUT = ROOT / "target/languages"
-FRAMEWORK = ROOT / "crates/noir_rules"
+OUT = ROOT / "build/languages"
 # The tests play these too.
-GAMES = FRAMEWORK / "tests/noirengine/benchmarks/rules"
+GAMES = ROOT / "tests/rules/benchmarks/rules"
 EXE = ".exe" if os.name == "nt" else ""
 RULES = ["chase", "follow", "hits", "spray"]
 GAME = "game"
 # The game is long to write, so only these have it.
-WITH_GAME = ["noira", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
+WITH_GAME = ["noira", "clang", "native", "msvc", "c", "zig", "odin"]
 STYLES = ["plain", "tuned"]
 # What Noira's bench adds up: the numbers of components, and the columns that count for each.
 MOVING = ["c0_x", "c0_y", "c1_x", "c1_y"]
@@ -80,20 +79,19 @@ def tool(name):
 
 
 def noira():
-    """Needs Noira where `noir` keeps it. NOIRA_COMPILER can be the path of another one."""
+    """Needs the path of Noira's compiler in the environment variable NOIRA."""
     if os.name != "nt":
         raise FileNotFoundError("Windows, whose clock bench.na asks for")
-    listed = (FRAMEWORK / "noira.txt").read_text(encoding="utf-8")
-    version, digest = re.search(r"noira (\S+)\s+windows (\S+)", listed).groups()
-    compiler = os.environ.get("NOIRA_COMPILER") or Path(os.environ["LOCALAPPDATA"]) / f"noi/noira-{version}-{digest}.exe"
-    if not Path(compiler).exists():
-        raise FileNotFoundError(f"Noira {version}, which `noir` downloads when it runs a game")
+    compiler = os.environ.get("NOIRA") or shutil.which("noira")
+    if not compiler or not Path(compiler).exists():
+        raise FileNotFoundError("Noira, whose path goes into the environment variable NOIRA")
     # A copy of `noirengine` whose games time their frames. What it makes of the rules stays the same.
     copy = OUT / "noira"
     shutil.rmtree(copy, ignore_errors=True)
     copy.mkdir()
     run(compiler, "shared", copy / "files")
-    shutil.copytree(FRAMEWORK / "rules", copy / "files", dirs_exist_ok=True)
+    shutil.copytree(ROOT / "engine", copy / "files", dirs_exist_ok=True)
+    shutil.copy(ROOT / "tests/rules/reader.na", copy / "files")
     live = copy / "files/game_live.na"
     text = live.read_text(encoding="utf-8")
     if text.count("fn run_game(") != 1:
@@ -101,7 +99,7 @@ def noira():
     text = text.replace("fn run_game(", "fn usual_run_game(") + (HERE / "noira/bench.na").read_text(encoding="utf-8")
     live.write_text(text, encoding="utf-8", newline="\n")
     timing = copy / "timing.exe"
-    run(compiler, "build", copy / "files/main.na", "--out", timing)
+    run(compiler, "build", copy / "files/reader.na", "--out", timing)
     programs = {}
     for rule, parts in NOIRA.items():
         game = copy / f"{rule}.exe"
@@ -109,17 +107,6 @@ def noira():
         programs[rule] = [game, 120 if rule == "hits" else 600, *(word for part, columns in parts.items() for word in (part, *columns))]
     version = first_line(compiler, "version").split()[-1]
     return version, lambda rule, style: programs[rule] if style == "plain" else None
-
-
-def rust():
-    rustc = tool("rustc")
-    # No -Clto and -Ccodegen-units=1, because those make the tuned spray twice as slow here.
-    flags = ["-Copt-level=3", "-Cpanic=abort"]
-    run(rustc, *flags, "--edition", "2024", HERE / "rust/bench.rs", "-o", OUT / f"rust{EXE}")
-    return first_line(rustc, "-V").split()[1], lambda rule, style: [OUT / f"rust{EXE}", rule, style]
-
-
-CLANG = ["-O3", "-std=c++20", "-fno-math-errno", "-ffp-contract=off"]
 
 
 def clang():
@@ -218,7 +205,6 @@ def godot():
 
 LANGUAGES = {
     "noira": ("Noira", noira),
-    "rust": ("Rust", rust),
     "clang": ("C++ (Clang)", clang),
     "native": ("C++ (Clang, only for this processor)", native),
     "msvc": ("C++ (Microsoft)", msvc),

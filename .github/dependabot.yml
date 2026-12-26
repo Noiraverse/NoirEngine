@@ -1,28 +1,6 @@
-# Once a month, Dependabot opens pull requests for newer crates and GitHub Actions. Nothing merges by itself.
-# CI plays the recorded games on each one, and fails if a game now plays out differently.
+# Once a month, Dependabot opens pull requests for newer GitHub Actions. Nothing merges by itself.
 version: 2
 updates:
-  - package-ecosystem: "cargo"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-    ignore:
-      # Noira's releases are followed by hand, because some need code changes here.
-      - dependency-name: "noira"
-      # Noira names the same exact version, and another one may round sin and cos differently.
-      - dependency-name: "libm"
-      # Bincode is no longer maintained: 2 needs code changes in saved games, and 3 is only a notice that does not build.
-      - dependency-name: "bincode"
-    groups:
-      # On its own, because a new Rapier can change how recorded games play out.
-      rapier:
-        patterns: ["rapier2d", "rapier3d"]
-      # Major versions of the rest come one by one.
-      crates:
-        patterns: ["*"]
-        exclude-patterns: ["rapier2d", "rapier3d"]
-        update-types: ["minor", "patch"]
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

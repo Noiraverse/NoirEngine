@@ -1,0 +1,149 @@
+# Models that the program moves itself, corner by corner, so that it can draw them with stages of its own.
+use noice
+use gltf
+use models
+use poses
+use tools
+
+fn figure_in(file: text) -> Figure or mistake
+  let kind = lower(file)
+  if not ends_with(kind, ".gltf") and not ends_with(kind, ".glb")
+    fail "a figure needs to be a .gltf or .glb file"
+  let model = Model()
+  let out = Figure()
+  try add_gltf(model, file, 0)
+  out.moves = copy(model.moves)
+  for each in model.placed
+    let raw = model.raw[each.piece]
+    let stuff = model.stuffs[model.pieces[each.piece].stuff]
+    let part = FigurePart(color=copy(stuff.color), glow=copy(stuff.glow), metal=stuff.metal, rough=stuff.rough, cut=stuff.cut, blends=stuff.blends, both_sides=stuff.both_sides, plain=stuff.plain)
+    if stuff.pictures[0] >= 0
+      part.picture = copy(model.sources[stuff.pictures[0]][0])
+      part.data = copy(model.sources[stuff.pictures[0]][1])
+      # 16 is for a picture whose dots stay sharp.
+      part.sharp = stuff.ways[7] >= 16.0
+    if stuff.pictures[4] >= 0
+      # Without the picture that says where it glows, all of it would.
+      part.glow = [0.0, 0.0, 0.0]
+    if raw.flat
+      # Each triangle has corners of its own, because they look where it does.
+      for i in 0..length(raw.order)
+        push(part.order, i)
+      part.corners = bytes(length(raw.order) * 44)
+    else
+      part.order = copy(raw.order)
+      part.corners = copy(raw.what)
+    for i in 0..length(part.corners) // 44
+      let from = i
+      if raw.flat
+        from = raw.order[i]
+      figure_spot(part.corners, i, raw.what, from, stuff.ways)
+    if each.mirror and each.skin < 0
+      # In a mirror, the front is on the other side.
+      for i in 0..length(part.order) // 3
+        let second = part.order[i * 3 + 1]
+        part.order[i * 3 + 1] = part.order[i * 3 + 2]
+        part.order[i * 3 + 2] = second
+    push(out.parts, part)
+  out.model = model
+  pose(out, -1, 0.0)
+  return out
+
+# Where a corner is on the picture for the color, as the file moves it, and the color of the corner. Both never change.
+fn figure_spot(to: bytes, i: int, from: bytes, one: int, ways: [number])
+  let first = one * 44 + 24
+  if ways[3] == 1.0
+    first += 8
+  let u = get_number(from, first)
+  let v = get_number(from, first + 4)
+  for k in 6..11
+    put_int32(to, i * 44 + k * 4, get_int32(from, one * 44 + k * 4))
+  put_number(to, i * 44 + 24, ways[0] * u + ways[1] * v + ways[2])
+  put_number(to, i * 44 + 28, ways[4] * u + ways[5] * v + ways[6])
+
+fn pose(figure: Figure, move: int, seconds: number)
+  let model = figure.model
+  if not model
+    return
+  if move >= 0 and move < length(model.moves)
+    put_moment(model, model.moves[move], seconds)
+  else
+    stand_still(model)
+  move_placed(model)
+  for each in model.shaped
+    let weights = model.nodes[each.node].now_weights
+    if weights != each.weights
+      take_shape(each, weights)
+      model.raw[each.piece].what = copy(each.what)
+  for i, each in model.placed
+    let raw = model.raw[each.piece]
+    let bones: [number] = []
+    if each.skin >= 0
+      for bone in bones_now(model, model.skins[each.skin])
+        for n in bone
+          push(bones, n)
+    move_corners(raw, figure.parts[i], each.matrix, bones)
+
+# Brings all corners of a piece to where its place or its bones have them now.
+fn move_corners(raw: Raw, part: FigurePart, matrix: [number], bones: [number])
+  let m = copy(matrix)
+  let sides = ways_of_sides(m)
+  let from = raw.what
+  let to = part.corners
+  for i in 0..length(to) // 44
+    let one = i
+    if raw.flat
+      one = raw.order[i]
+    if length(bones) > 0
+      for k in 0..16
+        m[k] = 0.0
+      for k in 0..4
+        let much = raw.hangs[one * 8 + 4 + k]
+        if much > 0.0
+          let bone = int(raw.hangs[one * 8 + k]) * 16
+          for n in 0..16
+            m[n] += bones[bone + n] * much
+      sides = ways_of_sides(m)
+    let x = get_number(from, one * 44)
+    let y = get_number(from, one * 44 + 4)
+    let z = get_number(from, one * 44 + 8)
+    put_number(to, i * 44, m[0] * x + m[4] * y + m[8] * z + m[12])
+    put_number(to, i * 44 + 4, m[1] * x + m[5] * y + m[9] * z + m[13])
+    put_number(to, i * 44 + 8, m[2] * x + m[6] * y + m[10] * z + m[14])
+    if raw.flat
+      continue
+    x = get_number(from, one * 44 + 12)
+    y = get_number(from, one * 44 + 16)
+    z = get_number(from, one * 44 + 20)
+    put_way(to, i, sides[0] * x + sides[3] * y + sides[6] * z, sides[1] * x + sides[4] * y + sides[7] * z, sides[2] * x + sides[5] * y + sides[8] * z)
+  if raw.flat
+    for t in 0..length(part.order) // 3
+      let at: [number] = []
+      for k in 0..3
+        for n in 0..3
+          push(at, get_number(to, part.order[t * 3 + k] * 44 + n * 4))
+      let a = [at[3] - at[0], at[4] - at[1], at[5] - at[2]]
+      let b = [at[6] - at[0], at[7] - at[1], at[8] - at[2]]
+      for k in 0..3
+        put_way(to, part.order[t * 3 + k], a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+# How a place turns the ways that its sides look: across what it does to the sides themselves, so that a flat one still looks up.
+fn ways_of_sides(m: [number]) -> [number]
+  let turn = 1.0
+  if is_mirror(m)
+    turn = -1.0
+  let out = [m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8]]
+  push(out, m[9] * m[2] - m[10] * m[1], m[10] * m[0] - m[8] * m[2], m[8] * m[1] - m[9] * m[0])
+  push(out, m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4])
+  for i in 0..9
+    out[i] *= turn
+  return out
+
+fn put_way(to: bytes, i: int, x: number, y: number, z: number)
+  let long = sqrt(x * x + y * y + z * z)
+  let by = 0.0
+  if long > 0.0
+    by = 1.0 / long
+  put_number(to, i * 44 + 12, x * by)
+  put_number(to, i * 44 + 16, y * by)
+  put_number(to, i * 44 + 20, z * by)

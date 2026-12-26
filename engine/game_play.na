@@ -1,0 +1,666 @@
+noira 1
+# What a game is asked to do when it is started with words: how long it plays, what it reads and writes, and what has to be
+# true at the end. It goes into a game, and works with a window and without one.
+#
+# `play_options` reads the words, `open_play` gets everything ready, `before_frame` and `after_frame` go around each frame, and
+# `end_play` writes what was asked for and ends the program. Its exit codes are 0 when all went well, 1 when a recording plays
+# differently or a goal isn't reached, 2 for a mistake in the words or files, and 3 when there is no window.
+
+# `every` is 0 while nobody needs checkpoints. `goals` are those of the recording too. `lines` are the inputs so far, as a recording
+# has them. `steps` are the lines of a recording with `click` or `wait`, `next` is the first one that wasn't played yet, and `from` is
+# the frame that its frames count from. `taken_at` and `taken` are the checkpoints of this run. `wrong` is why it failed, with `code`.
+record Play right=true words=0 headless=false unseen=false frames=-1 seed=0 every=0 asked_every=false replay="" recording="" goals:[text] saved="" dump=false log="" result="" testing=false shots_at:[int] shots:[text] input:[Replay] expected:[Checkpoint] matched=0 lines:[text] steps:[text] next=0 from=0 taken_at:[int] taken:[text] sounds:[text] events="" code=0 wrong="" ended=false
+
+record Checkpoint frame=0 hash=""
+
+fn play_options(words: [text]) -> Play
+  let p = Play(words=length(words))
+  let i = 0
+  # An exported game takes the same words as `noir`.
+  if length(words) > 0 and words[0] == "run"
+    i = 1
+  while i < length(words) and p.right
+    let word = words[i]
+    i += 1
+    if word == "--headless"
+      p.headless = true
+      continue
+    if word == "--unseen"
+      p.unseen = true
+      continue
+    if word == "--dump"
+      p.dump = true
+      continue
+    if word == "--test"
+      p.testing = true
+      p.headless = true
+      continue
+    if i == length(words)
+      p.right = false
+      break
+    let value = words[i]
+    i += 1
+    if word == "--folder"
+      # `game_window.na` looks for it.
+      continue
+    if word == "--replay"
+      p.replay = value
+    else if word == "--record"
+      p.recording = value
+    else if word == "--goal"
+      push(p.goals, value)
+    else if word == "--saved"
+      p.saved = value
+    else if word == "--log"
+      p.log = value
+    else if word == "--result"
+      p.result = value
+    else if word == "--screenshot"
+      let end = 0
+      while end < length(value) and value[end] != 58
+        end += 1
+      if end + 1 >= length(value) or not reads_as_int(slice(value, 0, end), largest_frame())
+        p.right = false
+        break
+      push(p.shots_at, read_int(slice(value, 0, end)))
+      push(p.shots, slice(value, end + 1, length(value)))
+    else if word == "--frames" and reads_as_int(value, largest_frame())
+      p.frames = read_int(value)
+    else if word == "--checkpoint-every" and reads_as_int(value, largest_frame()) and read_int(value) > 0
+      p.every = read_int(value)
+      p.asked_every = true
+    else if word == "--seed" and reads_as_int(value, largest_seed())
+      p.seed = read_int(value)
+    else
+      p.right = false
+  return p
+
+# Ends the program when something in the words or files is wrong.
+fn open_play(w: World, g: Game, p: Play)
+  if not p.right
+    print_error("error: these words don't fit. A game takes `--headless`, `--frames N`, `--seed N`, `--checkpoint-every N`, `--replay FILE`, `--record FILE`, `--goal GOAL`, `--saved FILE`, `--screenshot FRAME:FILE`, `--dump`, `--log FILE` and `--result FILE`.")
+    exit(2)
+  w.result = p.result
+  # Only then does the runtime keep the sounds, and the rules ask for the end of the game among them.
+  w.inside = true
+  let replay = Replay(seed=p.seed, frames=p.frames)
+  if p.replay != ""
+    replay = open_recording(w, g, p)
+  else
+    if p.headless and p.frames < 0
+      replay.frames = 600
+    if p.headless or p.recording != "" or p.asked_every
+      if p.every == 0
+        p.every = 60
+    if p.saved != "" and exists(p.saved)
+      read_kept(g.engine[0], read_file(p.saved))
+  push(p.input, replay)
+  for goal in p.goals
+    let wrong = goal_problem(w, goal)
+    if wrong != ""
+      stop_play(w, p, 2, wrong)
+  if p.recording != ""
+    # The end is too late to find out that it has no place.
+    write_file(p.recording, "")
+  w.seed = replay.seed
+  w.random = start_random(replay.seed)
+  let mode = "window"
+  if p.headless
+    mode = "headless"
+  let line = "{\"event\":\"start\",\"mode\":\"" + mode + "\",\"seed\":" + unsigned_text(replay.seed)
+  line += ",\"frames\":" + text(larger_int(replay.frames, 0)) + ",\"checkpoint_every\":" + text(p.every)
+  say_event(p, line + ",\"inputs\":" + text(length(p.lines)) + ",\"replay\":" + json_text(p.replay) + "}")
+
+fn open_recording(w: World, g: Game, p: Play) -> Replay
+  if not exists(p.replay)
+    stop_play(w, p, 2, "cannot read replay file `" + p.replay + "`. Check the path.")
+  let lines = split_lines(read_file(p.replay))
+  let plain: [text] = []
+  let scripted = false
+  for l in lines
+    let words = split_words(l)
+    if length(words) > 0 and (words[0] == "click" or words[0] == "wait")
+      scripted = true
+  p.every = 60
+  for i in 0..length(lines)
+    let l = lines[i]
+    let words = split_words(l)
+    if length(words) == 0
+      continue
+    if words[0] == "input" or words[0] == "click" or words[0] == "wait"
+      if scripted
+        if words[0] == "wait" and length(words) < 2 or words[0] != "wait" and (length(words) != 3 or not reads_as_int(words[1], largest_frame()))
+          stop_play(w, p, 2, "replay file `" + p.replay + "`: line " + text(i + 1) + ": `" + l + "` isn't a whole step.")
+        push(p.steps, l)
+        # A blank one, so that a mistake in another line says the right number.
+        push(plain, "#")
+        continue
+      push(p.lines, "input " + words[1] + " " + words[2])
+    if length(words) == 2 and words[0] == "checkpoint_every"
+      p.every = read_int(words[1])
+      if p.every < 1
+        bad_replay(p.replay, text(i + 1) + ": `checkpoint_every` is at least 1.")
+    else if length(words) == 3 and words[0] == "checkpoint"
+      push(p.expected, Checkpoint(frame=read_int(words[1]), hash=words[2]))
+    else if words[0] == "goal"
+      push(p.goals, rest_of_line(l, 4))
+    else if begins(l, "saved ")
+      read_kept(g.engine[0], slice(l, 6, length(l)))
+    push(plain, l)
+  for step in p.steps
+    if begins(step, "wait")
+      let wrong = goal_problem(w, rest_of_line(step, 4))
+      if wrong != ""
+        stop_play(w, p, 2, replaced_goal(wrong))
+  let replay = read_replay(p.replay, plain, true)
+  if p.frames >= 0
+    replay.frames = p.frames
+  return replay
+
+# A mistake in a `wait` says so.
+fn replaced_goal(wrong: text) -> text
+  return "`wait " + slice(wrong, 10, length(wrong))
+
+fn rest_of_line(l: text, from: int) -> text
+  let start = from
+  let end = length(l)
+  while start < end and is_blank(l[start])
+    start += 1
+  while end > start and is_blank(l[end - 1])
+    end -= 1
+  return slice(l, start, end)
+
+# Gives the game the inputs of this frame.
+fn before_frame(w: World, g: Game, p: Play)
+  if length(p.steps) > p.next
+    next_steps(w, g, p)
+  play_input(w, p.input[0])
+  move_mouse(g.engine[0], w, p.input[0])
+
+# Steps up to the next `wait` count their frames from the end of the last one.
+fn next_steps(w: World, g: Game, p: Play)
+  let replay = p.input[0]
+  while p.next < length(p.steps)
+    let end = p.next
+    let last = -1
+    while end < length(p.steps) and not begins(p.steps[end], "wait")
+      last = larger_int(last, read_int(split_words(p.steps[end])[1]))
+      end += 1
+    if end > p.next and length(replay.at) + length(replay.said_at) + length(replay.mouse_at) + length(replay.stick_at) == 0
+      let lines = ["noir-replay 1", "seed 0", "frames 0"]
+      for i in p.next..end
+        let words = split_words(p.steps[i])
+        let at = p.from + read_int(words[1])
+        let action = words[2]
+        if words[0] == "click"
+          action = "click:" + action
+        if at >= replay.frames
+          let after = ""
+          if p.from > 0
+            after = ", " + text(at - p.from) + " after the `wait`"
+          stop_play(w, p, 2, "`" + action + "` is on frame " + text(at) + after + ", but `frames " + text(replay.frames) + "` ends the game before that. Raise it.")
+        push(lines, "input " + text(at) + " " + action)
+        push(p.lines, "input " + text(at) + " " + action)
+      let part = read_replay(p.replay, lines, true)
+      part.seed = replay.seed
+      part.frames = replay.frames
+      p.input[0] = part
+      replay = part
+    for i in 0..length(replay.said_at)
+      if replay.said_at[i] == w.frame and begins(replay.said[i], "click:")
+        let id = slice(replay.said[i], 6, length(replay.said[i]))
+        let wrong = button_problem(split_lines(whole_text(w, g)), id)
+        if wrong != ""
+          stop_play(w, p, 1, "`click " + id + "` on frame " + text(w.frame) + ": " + wrong)
+    if w.frame <= p.from + last or end == length(p.steps)
+      return
+    let goal = rest_of_line(p.steps[end], 4)
+    let why = goal_missed(w, split_lines(whole_text(w, g)), goal)
+    if why != ""
+      if w.frame + 1 >= replay.frames
+        stop_play(w, p, 1, "`wait " + goal + "` never ended: " + why + " The game had " + text(replay.frames) + " frames for it.")
+      return
+    p.from = w.frame
+    p.next = end + 1
+    let part = Replay(seed=replay.seed, frames=replay.frames)
+    p.input[0] = part
+    replay = part
+
+fn button_problem(lines: [text], id: text) -> text
+  let at = named_line(lines, id)
+  if at < 0
+    return "there is no `" + id + "`."
+  let button = part_of(lines, at, "Button")
+  if button < 0
+    return "`" + id + "` has no `Button`."
+  if value_in(lines[button], "off") == "true"
+    return "the button `" + id + "` is turned off."
+  if value_in(lines[button], "hidden") == "true"
+    return "the button `" + id + "` is hidden."
+  return ""
+
+# After a frame. The game goes on as long as `ended` is false.
+fn after_frame(w: World, g: Game, p: Play)
+  for i in 0..length(w.sounds)
+    let name = w.sounds[i]
+    if name == ":quit"
+      p.ended = true
+    if p.result != "" and not begins(name, ":")
+      let line = "{\"frame\":" + text(w.frame - 1) + ",\"sound\":" + json_text(name) + ",\"volume\":" + text(w.volumes[i * 2])
+      if w.volumes[i * 2 + 1] != 1.0
+        line += ",\"pitch\":" + text(w.volumes[i * 2 + 1])
+      push(p.sounds, line + "}")
+  let replay = p.input[0]
+  if replay.frames >= 0 and w.frame >= replay.frames
+    p.ended = true
+  if p.every == 0 or w.frame % p.every != 0
+    return
+  let hash = hash_shown(state_hash(w, g, g.engine[0].scratch[0]))
+  push(p.taken_at, w.frame)
+  push(p.taken, hash)
+  # With a goal, only the end counts in a test, because a game that was edited since then plays a bit differently.
+  if p.testing and length(p.goals) > 0
+    return
+  for c in p.expected
+    if c.frame == w.frame
+      if c.hash != hash
+        if p.testing
+          stop_play(w, p, 1, "It plays differently than when it was recorded, from frame " + text(w.frame) + " or a bit earlier. Give it a `goal` line if only the end counts, or record it again.")
+        if p.dump
+          print(whole_text(w, g))
+        stop_play(w, p, 1, "the replay diverged at frame " + text(w.frame) + ": the recording has " + c.hash + ", and this run " + hash + ".")
+      p.matched += 1
+
+fn whole_text(w: World, g: Game) -> text
+  return world_text(w, g, g.engine[0].scratch[0])
+
+# Writes everything that was asked for, and ends the program.
+fn end_play(w: World, g: Game, p: Play)
+  if p.saved != ""
+    keep_all(w, g, true)
+    if g.engine[0].saved != ""
+      write_file(p.saved, g.engine[0].saved)
+  if not p.testing or length(p.goals) == 0
+    for c in p.expected
+      if c.frame > w.frame
+        stop_play(w, p, 1, "the game quit at frame " + text(w.frame) + ", before the replay's checkpoint at frame " + text(c.frame) + ".")
+  for i in 0..length(p.taken)
+    say_event(p, "{\"event\":\"checkpoint\",\"frame\":" + text(p.taken_at[i]) + ",\"hash\":\"" + p.taken[i] + "\"}")
+  if p.recording != ""
+    write_file(p.recording, recorded(w, p))
+    say_event(p, "{\"event\":\"recorded\",\"file\":" + json_text(p.recording) + "}")
+  let whole = whole_text(w, g)
+  if p.dump
+    print(slice(whole, 0, length(whole) - 1))
+  let hash = hash_shown(state_hash(w, g, g.engine[0].scratch[0]))
+  if not p.testing
+    print("hash " + hash)
+  if length(p.goals) > 0
+    let missed: [text] = []
+    let lines = split_lines(whole_text(w, g))
+    for goal in p.goals
+      let why = goal_missed(w, lines, goal)
+      if why != ""
+        push(missed, "The goal `" + goal + "` wasn't reached: " + why)
+    say_event(p, "{\"event\":\"goals\",\"asked\":" + text(length(p.goals)) + ",\"reached\":" + truth(length(missed) == 0) + "}")
+    if length(missed) > 0
+      stop_play(w, p, 1, join(missed, " "))
+  if p.testing
+    let said = p.replay + ": ok, " + text(w.frame) + " frames"
+    if length(p.goals) == 1
+      said += ", its goal is reached"
+    else if length(p.goals) > 1
+      said += ", all " + text(length(p.goals)) + " goals are reached"
+    print(said)
+  finish_play(w, p, hash)
+
+fn truth(yes: bool) -> text
+  if yes
+    return "true"
+  return "false"
+
+fn recorded(w: World, p: Play) -> text
+  let replay = p.input[0]
+  let out = ["noir-replay 1", "seed " + unsigned_text(replay.seed), "frames " + text(w.frame), "checkpoint_every " + text(p.every)]
+  for goal in p.goals
+    push(out, "goal " + goal)
+  for l in p.lines
+    if read_int(split_words(l)[1]) < w.frame
+      push(out, l)
+  for i in 0..length(p.taken)
+    push(out, "checkpoint " + text(p.taken_at[i]) + " " + p.taken[i])
+  return join(out, "\n") + "\n"
+
+# Says what is wrong, and ends the program.
+fn stop_play(w: World, p: Play, code: int, why: text)
+  if p.testing
+    print(p.replay + ": failed. " + why)
+  else
+    print_error("error: " + why)
+  p.code = code
+  p.wrong = why
+  finish_play(w, p, "")
+
+fn finish_play(w: World, p: Play, hash: text)
+  let status = "pass"
+  if p.code != 0
+    status = "fail"
+  let line = "{\"event\":\"end\",\"status\":\"" + status + "\",\"exit_code\":" + text(p.code)
+  if p.wrong != ""
+    line += ",\"reason\":" + json_text(p.wrong)
+  say_event(p, line + "}")
+  if p.log != ""
+    write_file(p.log, p.events)
+  if p.result != ""
+    write_file(p.result, result_text(w, p, status, hash))
+  exit(p.code)
+
+fn result_text(w: World, p: Play, status: text, hash: text) -> text
+  let why = "null"
+  if p.wrong != ""
+    why = json_text(p.wrong)
+  let last = "null"
+  if hash != ""
+    last = "\"" + hash + "\""
+  let seed = p.seed
+  if length(p.input) > 0
+    seed = p.input[0].seed
+  let checkpoints: [text] = []
+  for i in 0..length(p.taken)
+    push(checkpoints, "{\"frame\":" + text(p.taken_at[i]) + ",\"hash\":\"" + p.taken[i] + "\"}")
+  let shots: [text] = []
+  for i in 0..length(p.shots)
+    if p.shots_at[i] <= w.frame
+      push(shots, "{\"frame\":" + text(p.shots_at[i]) + ",\"path\":" + json_text(p.shots[i]) + "}")
+  let out = "{\"status\":\"" + status + "\",\"exit_code\":" + text(p.code) + ",\"reason\":" + why + ",\"seed\":" + unsigned_text(seed)
+  out += ",\"frames\":" + text(w.frame) + ",\"final_hash\":" + last + ",\"checkpoints\":[" + join(checkpoints, ",") + "]"
+  return out + ",\"screenshots\":[" + join(shots, ",") + "],\"sounds\":[" + join(p.sounds, ",") + "]}\n"
+
+# One line of JSON for programs that watch.
+fn say_event(p: Play, line: text)
+  if p.testing
+    return
+  if p.log == ""
+    print_error(line)
+  else
+    p.events += line + "\n"
+
+# What the player did in a window, for a recording. An action that starts again within a frame stands there twice.
+fn note_inputs(w: World, e: Engine, p: Play, before: [text])
+  if p.recording == ""
+    return
+  let at = "input " + text(w.frame) + " "
+  for action in w.pressed
+    push(p.lines, at + action)
+  for action in before
+    let held = false
+    for other in w.held
+      held = held or other == action
+    if not held
+      push(p.lines, at + action + ":up")
+
+# Goals. They are written the way rules ask, and look at the text of the whole state.
+
+# A goal in its parts: `left` is what it asks about, `op` how it compares, and `right` with what.
+record Goal left="" op="==" right="true" wrong=""
+
+fn read_goal(goal: text) -> Goal
+  let out = Goal(left=rest_of_line(goal, 0))
+  let usage = " Write it like `plate.finished`, `score.Counter.value >= 5`, `banner.text == \"WON\"`, `count(all Enemy) == 0` or `over()`."
+  let start = "The goal `" + out.left + "` "
+  let i = 0
+  let whole = out.left
+  # Only up to a text, which can have any of these in it.
+  while i < length(whole) and whole[i] != 34
+    let c = whole[i]
+    if c == 61 or c == 33 or c == 60 or c == 62
+      let two = i + 1 < length(whole) and whole[i + 1] == 61
+      if not two and (c == 61 or c == 33)
+        out.wrong = start + "needs `==` to compare." + usage
+        return out
+      let after = i + 1
+      if two
+        after += 1
+      out.left = rest_of_line(slice(whole, 0, i), 0)
+      out.op = slice(whole, i, after)
+      out.right = rest_of_line(slice(whole, after, length(whole)), 0)
+      break
+    i += 1
+  let kind = kind_of_value(out.right)
+  let names = parts_between(out.left, 46)
+  let counts = counted(out.left) != ""
+  if out.left != "over()" and not counts and (length(names) < 2 or length(names) > 3)
+    out.wrong = start + "doesn't name a field or a count." + usage
+  else if kind == ""
+    out.wrong = start + "needs a number, true, false, a color or a text in quotes on its right." + usage
+  else if kind != "number" and out.op != "==" and out.op != "!="
+    out.wrong = start + "can only compare numbers that way." + usage
+  else if out.left == "over()" and kind != "bool"
+    out.wrong = start + "has to be `over()` alone or `over() == false`." + usage
+  else if counts and kind != "number"
+    out.wrong = start + "has to compare the count with a number." + usage
+  return out
+
+# Whether a value of a goal is a number, a text, a color or true or false, or "" for something else.
+fn kind_of_value(value: text) -> text
+  if value == "true" or value == "false"
+    return "bool"
+  if length(value) > 1 and value[0] == 34 and value[length(value) - 1] == 34
+    return "text"
+  if length(value) > 0 and value[0] == 35
+    return "color"
+  if is_number_text(value)
+    return "number"
+  return ""
+
+fn is_number_text(value: text) -> bool
+  return kept_number(value, 1.0) == kept_number(value, 2.0)
+
+# `Enemy` of `count(all Enemy)`, or "".
+fn counted(left: text) -> text
+  if not begins(left, "count(") or left[length(left) - 1] != 41
+    return ""
+  let inner = rest_of_line(slice(left, 6, length(left) - 1), 0)
+  if not begins(inner, "all ")
+    return ""
+  return rest_of_line(inner, 4)
+
+fn parts_between(what: text, sign: int) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) or what[i] == sign
+      push(out, rest_of_line(slice(what, from, i), 0))
+      from = i + 1
+  return out
+
+# A name that no component of the game has, so that a slip doesn't look like a goal that wasn't reached.
+fn goal_problem(w: World, goal: text) -> text
+  let read = read_goal(goal)
+  if read.wrong != "" or read.left == "over()"
+    return read.wrong
+  let start = "The goal `" + goal + "`: "
+  let names = parts_between(read.left, 46)
+  let part = counted(read.left)
+  if part == "" and length(names) == 3
+    part = names[1]
+  let kind = -1
+  for i in 0..length(w.names)
+    if w.names[i] == part
+      kind = i
+  if part != "" and kind < 0
+    return start + "there is no component `" + part + "`."
+  if counted(read.left) != ""
+    return ""
+  let field = names[length(names) - 1]
+  if length(names) == 2 and (field == "vx" or field == "vy")
+    field = slice(field, 1, 2)
+  let known: [text] = []
+  for line in columns()
+    let words = split_words(line)
+    if kind < 0 or read_int(words[0]) == kind
+      if words[1] == field
+        return ""
+      push(known, words[1])
+  if kind < 0
+    return start + "no component has a field `" + field + "`."
+  return start + "`" + part + "` has no field `" + field + "`. Its fields are " + join(known, ", ") + "."
+
+# Why a goal isn't reached in this state, or "".
+fn goal_missed(w: World, lines: [text], goal: text) -> text
+  let read = read_goal(goal)
+  let is = ""
+  let names = parts_between(read.left, 46)
+  if read.left == "over()"
+    is = truth(w.over[0] > 0)
+  else if counted(read.left) != ""
+    let count = 0
+    let start = "  " + counted(read.left) + " "
+    for l in lines
+      if begins(l, start)
+        count += 1
+    is = text(count)
+  else
+    let at = named_line(lines, names[0])
+    if at < 0
+      return "there is no `" + names[0] + "` at the end."
+    let field = names[length(names) - 1]
+    let part = ""
+    if length(names) == 3
+      part = names[1]
+    else if field == "vx" or field == "vy"
+      part = "Velocity"
+      field = slice(field, 1, 2)
+    let found: [text] = []
+    let i = at + 1
+    while i < length(lines) and begins(lines[i], "  ")
+      let value = value_in(lines[i], field)
+      if value != "" and (part == "" or split_words(lines[i])[0] == part)
+        # As in rules, `hero.x` is where it is.
+        if part == "" and begins(lines[i], "  Position ")
+          found = ["Position"]
+          is = value
+          break
+        push(found, split_words(lines[i])[0])
+        is = value
+      i += 1
+    if length(found) == 0
+      return "`" + names[0] + "` has no such field at the end."
+    if length(found) > 1
+      let ways: [text] = []
+      for name in found
+        push(ways, "`" + names[0] + "." + name + "." + field + "`")
+      return "it could be " + join(ways, " or ") + ". Write the one you mean."
+    is = plain_value(is)
+  let right = read.right
+  let good = false
+  if kind_of_value(right) == "number"
+    if not is_number_text(is)
+      return "it is `" + is + "`, which isn't a number."
+    let a = kept_number(is, 0.0)
+    let b = kept_number(right, 0.0)
+    if read.op == "==" or read.op == "!="
+      good = a == b
+    else if read.op == ">="
+      good = a >= b
+    else if read.op == "<="
+      good = a <= b
+    else if read.op == ">"
+      good = a > b
+    else
+      good = a < b
+  else
+    if kind_of_value(right) == "text"
+      right = slice(right, 1, length(right) - 1)
+    if kind_of_value(read.right) == "color"
+      right = color_kept(kept_color(right, 255))
+    good = is == right
+  if read.op == "!="
+    good = not good
+  if good
+    return ""
+  return "it is `" + is + "`."
+
+# The line where a thing begins, or -1.
+fn named_line(lines: [text], id: text) -> int
+  let name = "  Name Name(" + quoted_shown(id) + ")"
+  let begin = -1
+  for i in 0..length(lines)
+    if begins(lines[i], "entity ")
+      begin = i
+    if lines[i] == name
+      return begin
+  return -1
+
+# The line of a component of the thing that begins at `at`, or -1.
+fn part_of(lines: [text], at: int, part: text) -> int
+  let i = at + 1
+  while i < length(lines) and begins(lines[i], "  ")
+    if begins(lines[i], "  " + part + " ")
+      return i
+    i += 1
+  return -1
+
+# What a field has in the line of a component such as `  Text Text { text: "A, B", size: 1.0 }`, or "".
+fn value_in(l: text, field: text) -> text
+  let i = 0
+  while i < length(l) and l[i] != 123
+    i += 1
+  let deep = 0
+  let quoted = false
+  let from = i + 1
+  while i + 1 < length(l)
+    i += 1
+    let c = l[i]
+    if quoted
+      if c == 92
+        i += 1
+      else if c == 34
+        quoted = false
+      continue
+    if c == 34
+      quoted = true
+    else if c == 91 or c == 40 or c == 123
+      deep += 1
+    else if deep == 0 and (c == 44 or c == 125)
+      let whole = rest_of_line(slice(l, from, i), 0)
+      if begins(whole, field + ": ")
+        return slice(whole, length(field) + 2, length(whole))
+      from = i + 1
+    else if c == 93 or c == 41 or c == 125
+      deep -= 1
+  return ""
+
+# As a scene writes it: a text without quotes, a color with `#`, and a whole number without a dot.
+fn plain_value(value: text) -> text
+  if begins(value, "Some(")
+    return plain_value(slice(value, 5, length(value) - 1))
+  let size = length(value)
+  if size > 1 and value[0] == 34
+    let out: [int] = []
+    let i = 1
+    while i < size - 1
+      let c = value[i]
+      if c == 92 and i + 2 < size
+        i += 1
+        c = value[i]
+        if c == 110
+          c = 10
+        else if c == 116
+          c = 9
+        else if c == 114
+          c = 13
+      push(out, c)
+      i += 1
+    return from_bytes(out)
+  if value[0] == 91
+    let parts = parts_between(slice(value, 1, size - 1), 44)
+    if length(parts) == 4
+      let color = 0
+      for part in parts
+        color = color * 256 + kept_int(part, 0)
+      return color_kept(color)
+    return value
+  if ends(value, ".0")
+    return slice(value, 0, size - 2)
+  return value

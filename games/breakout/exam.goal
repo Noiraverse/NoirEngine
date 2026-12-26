@@ -1,3 +1,0 @@
-# All 60 bricks broken with all 3 lives left.
-Counter Counter { value: 60.0, label: "SCORE ", end_at: 60.0, end_text: "CLEARED" }
-Text Text { text: "CLEARED", size: 1.0, color: [255, 255, 255, 255] }

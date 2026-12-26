@@ -1,0 +1,84 @@
+# `noir`, the tool that makes, checks, plays and exports games. `build.na` builds it, and puts everything into it that it needs:
+# the files that every game gets, Noice, and the compiler of Noira.
+#
+# Its exit codes are 0 when all went well, 1 when a recording plays differently or a goal isn't reached, 2 for a mistake
+# in the words or in the files of a game, and 3 when there is no window.
+use noir_build
+use noir_new
+use noir_run
+use noir_export
+use noir_projects
+use game_commands
+use game_speed
+use game_fix
+
+fn main()
+  let words = args()
+  let what = ""
+  let rest: [text] = []
+  if length(words) > 0
+    what = words[0]
+    rest = slice(words, 1, length(words))
+  if what == "-V" or what == "--version"
+    print("noir " + own_version())
+  else if what == "" or has(words, "-h") or has(words, "--help")
+    print(embed("noir-logo.txt") + "\n" + trim(embed("noir-usage.txt")))
+  else if what == "run"
+    run_game_with(rest) else problem
+      give_up(problem.message)
+  else if what == "new"
+    new_game(rest) else problem
+      give_up(problem.message)
+  else if what == "check"
+    check_folder(rest) else problem
+      give_up(problem.message)
+  else if what == "test"
+    test_folder(rest) else problem
+      give_up(problem.message)
+  else if what == "fix"
+    fix_folder(rest) else problem
+      give_up(problem.message)
+  else if what == "export"
+    export_folder(rest) else problem
+      give_up(problem.message)
+  else if what == "built" and length(rest) > 0
+    # For `noir run`, which starts another `noir` when a file changes. It says where the program is.
+    let kind = Kind(window=has(rest, "--window"))
+    print(built_game(rest[0], kind)) else problem
+      give_up(problem.message)
+  else if what == "projects"
+    open_projects(rest) else problem
+      give_up(problem.message)
+  else if what == "licenses"
+    print(trim(embed("noir-licenses.txt")))
+  else
+    wrong_words("`noir " + what + "` is no command.")
+
+fn check_folder(words: [text]) or mistake
+  let game = "."
+  let speed = false
+  for word in words
+    if word == "--speed" and not speed
+      speed = true
+    else if game == "." and not starts_with(word, "-")
+      game = word
+    else
+      wrong_words("`noir check` takes one game folder, and `--speed`.")
+  let read = try read_checked(rules_of_game(game))
+  if speed and read.game
+    let said = speed_text(read.game, read.components, read.starts, read.paths)
+    if said != ""
+      print(said)
+  print(game + ": ok")
+
+fn fix_folder(words: [text]) or mistake
+  let game = "."
+  if length(words) == 1 and not starts_with(words[0], "-")
+    game = words[0]
+  else if length(words) > 0
+    wrong_words("`noir fix` takes one game folder.")
+  let file = rules_of_game(game)
+  if exists(file)
+    fix_game(file, "", "")
+  try read_checked(file)
+  print(game + ": ok")

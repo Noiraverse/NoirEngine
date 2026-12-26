@@ -1,0 +1,30 @@
+# `noir new`: a folder with a scene and rules to start from.
+use noir_build
+
+fn new_game(words: [text]) or mistake
+  let path = ""
+  for word in words
+    # Older versions could also make games in Rust, and asked for this word.
+    if word == "--noira"
+      continue
+    if path != "" or starts_with(word, "-")
+      wrong_words("`noir new` takes one folder name, such as `noir new pong`.")
+    path = word
+  if path == ""
+    wrong_words("`noir new` takes one folder name, such as `noir new pong`.")
+  while length(path) > 1 and (ends_with(path, "/") or ends_with(path, "\\"))
+    path = slice(path, 0, length(path) - 1)
+  let name = slice(path, length(folder_part(path)), length(path))
+  let good = name != "" and name[0] >= 97 and name[0] <= 122
+  for i in 0..length(name)
+    let c = name[i]
+    good = good and (c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 95 or c == 45)
+  if not good
+    give_up("`" + name + "` can't be a game name. Use lowercase letters, digits, - and _, starting with a letter.")
+  if exists(path)
+    give_up("`" + path + "` already exists. Pick a new name; noir new never overwrites files.")
+  try create_folder(path)
+  try write_file(path + "/main.scene", embed("noir-starter.scene.txt"))
+  try write_file(path + "/main.na", replace(embed("noir-starter.na.txt"), "NAME", name))
+  try write_file(path + "/.gitignore", "/dist\n/saved.*\n")
+  print("created " + path + ": main.scene, main.na\nplay it: noir run --scene " + path)

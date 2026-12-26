@@ -13,7 +13,7 @@ fn load_manager(data: text, noir: text, version: text) -> Manager or mistake
   let engine = noir
   if engine == ""
     engine = find_on(path, "noir" + ending())
-  let m = new_manager(folder, clean_path(home), engine, find_on(path, "cargo" + ending()))
+  let m = new_manager(folder, clean_path(home), engine)
   m.version = version
   return m
 

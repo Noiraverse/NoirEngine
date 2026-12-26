@@ -1,0 +1,2680 @@
+noira 1
+# Bodies in 2D: what falls, bumps into other things and rests on them. It goes into a game.
+#
+# Each frame has four small steps. In each, contacts push like stiff springs with a lot of damping, as in "soft step" of Box2D
+# 3, and what they did in the last frame is where they begin. That is what lets a tower stand still.
+#
+# Usual things are about 10 units large, and y goes down.
+
+# The columns of the bodies, and what has to be kept between frames. A number of a component is -1 when the game has none.
+record Physics
+  body=-1
+  collider=-1
+  angle=-1
+  kinds:[text]
+  locks:[bool]
+  shapes:[text]
+  wide:[number]
+  high:[number]
+  radius:[number]
+  bounce:[number]
+  grip:[number]
+  density:[number]
+  sensor:[bool]
+  speed_x:[number]
+  speed_y:[number]
+  # The angles in radians, as bits, and in degrees.
+  turned:[int]
+  degrees:[number]
+  gravity_x=0.0
+  gravity_y=600.0
+  # For each place in the lists of the game: whose spin this is.
+  owner:[int]
+  spin:[number]
+  # The bodies of this frame. `kind` is 0 for a fixed one, 1 for a kinematic one and 2 for one that is moved by forces.
+  count=0
+  at:[int]
+  thing:[int]
+  kind:[int]
+  ball:[bool]
+  x:[number]
+  y:[number]
+  vx:[number]
+  vy:[number]
+  turn:[number]
+  w:[number]
+  # How far it went in this frame.
+  dx:[number]
+  dy:[number]
+  da:[number]
+  cos:[number]
+  sin:[number]
+  # Which map it is a box of, or -1, and which box. The first body of each thing is in `entry`, at the thing's place.
+  map:[int]
+  part:[int]
+  entry:[int]
+  rough_of:[number]
+  spring_of:[number]
+  senses:[bool]
+  # How fast a character rises before the step, its own speed, and what the thing below it adds.
+  rises:[number]
+  own_x:[number]
+  own_y:[number]
+  carried:[bool]
+  carry_x:[number]
+  carry_y:[number]
+  # Whether it sleeps, whether something about it is new, and the first of those that lean on each other.
+  sleeps:[bool]
+  stirred:[bool]
+  leans:[int]
+  # What the first of them says about all: whether one is awake, whether they lie on something fixed, and how long all are slow.
+  one_awake:[bool]
+  grounded:[bool]
+  calm:[number]
+  # For each place: whether its body sleeps, for how many seconds it has been slow, and what it was when it was last looked at,
+  # with 14 numbers for each.
+  asleep:[bool]
+  slow:[number]
+  seen:[number]
+  seen_gravity_x=0.0
+  seen_gravity_y=0.0
+  # The pairs that push.
+  busy:[int]
+  last_count=-1
+  half_w:[number]
+  half_h:[number]
+  # One divided by its mass, and by how hard it is to turn. 0 is for what nothing moves.
+  light:[number]
+  easy:[number]
+  # Its box, with room for how far it moves.
+  low_x:[number]
+  high_x:[number]
+  low_y:[number]
+  high_y:[number]
+  order:[int]
+  # Pairs that are close. `first` and `second` are bodies, and the normal points from the first to the second.
+  pairs=0
+  first:[int]
+  second:[int]
+  key:[int]
+  normal_x:[number]
+  normal_y:[number]
+  points:[int]
+  touch:[bool]
+  rough:[number]
+  spring:[number]
+  sense:[bool]
+  # What a pair did with a platform that holds only from above: 1 when it holds, 2 when it lets the other thing pass.
+  holds:[int]
+  # Two points for each pair: where they are from the middle of both bodies, how far apart, and what pushes there.
+  ax:[number]
+  ay:[number]
+  bx:[number]
+  by:[number]
+  gap:[number]
+  corner:[int]
+  push:[number]
+  rub:[number]
+  most:[number]
+  mass:[number]
+  mass_rub:[number]
+  came:[number]
+  # The same of the last frame, and where each key is in it.
+  old_pairs=0
+  old_key:[int]
+  old_touch:[bool]
+  old_corner:[int]
+  old_push:[number]
+  old_rub:[number]
+  old_a:[int]
+  old_b:[int]
+  old_holds:[int]
+  old_points:[int]
+  old_x:[number]
+  old_y:[number]
+  # Which pairs came over from the last frame, because both sleep, without where they touch.
+  kept:[bool]
+  still:[bool]
+  table:[int]
+  # What `meet` found.
+  found=0
+  nx=0.0
+  ny=0.0
+  px:[number]
+  py:[number]
+  away:[number]
+  mark:[int]
+  # What began and ended to touch in this frame, two things and whether one is a sensor for each.
+  began:[int]
+  ended:[int]
+  # What touches now: two things for each contact, the way from the first to the second, and whether they are still that near
+  # after the step. A map can have several contacts with one thing, and `extra` says that this isn't the first of them.
+  now:[int]
+  way_x:[number]
+  way_y:[number]
+  near:[bool]
+  sensed:[bool]
+  extra:[bool]
+  fresh:[bool]
+  # For each place: its first contact, how hard something hit it and whether something left. The next contacts of both things
+  # of a contact are in `after`.
+  first_of:[int]
+  after:[int]
+  # Where the contacts of `game_solids.na` begin, or -1.
+  solid_from=-1
+  struck:[number]
+  left_by:[bool]
+  # Whether this frame had a step.
+  stepped=false
+  extra_found=false
+  # What touches which map as a whole: the thing's first one is in `on_map` at its place.
+  on_map:[int]
+  on_who:[int]
+  on_what:[int]
+  on_next:[int]
+  on_fresh:[bool]
+  old_on:[int]
+  old_who:[int]
+  old_what:[int]
+  old_next:[int]
+  old_still:[bool]
+  # The solid parts of the maps as boxes in tiles, those of each map from `box_from` on, and from what they were made.
+  tilemap=-1
+  boxes=0
+  box_from:[int]
+  box_c:[int]
+  box_r:[int]
+  box_w:[int]
+  box_h:[int]
+  open_at:[int]
+  seen_tiles=-1
+  seen_solids:[text]
+  new_boxes=false
+  # Groups and platforms.
+  group=-1
+  group_name:[text]
+  ignores:[text]
+  one_way=-1
+  # Rays and eyes, and what `first_hit` found.
+  ray=-1
+  ray_x:[number]
+  ray_y:[number]
+  ray_z:[number]
+  ray_thing:[int]
+  ray_far:[number]
+  ray_end_x:[number]
+  ray_end_y:[number]
+  ray_end_z:[number]
+  sight=-1
+  looks_for:[text]
+  sight_far:[number]
+  sight_angle:[number]
+  sight_facing:[number]
+  sees:[bool]
+  sight_distance:[number]
+  hit_thing=0
+  hit_far=0.0
+  # How hard joints and contacts pull. They stay here, because memory for new lists is never given back.
+  soft:[number]
+  tight:[number]
+  free:[number]
+  # Joints.
+  joint=-1
+  joint_kind:[text]
+  joint_to:[text]
+  joint_x:[number]
+  joint_y:[number]
+  joint_tx:[number]
+  joint_ty:[number]
+  joint_ax:[number]
+  joint_ay:[number]
+  joint_min:[number]
+  joint_max:[number]
+  ties:[Tie]
+  tied:[int]
+  # What `ground_under` found.
+  ground_x=0.0
+  ground_y=0.0
+  # Columns of the parts of arcade games, and what `start_bounce` finds out about one ball.
+  bouncer=-1
+  speeds:[number]
+  grow:[number]
+  fastest:[number]
+  home_x:[number]
+  home_y:[number]
+  steep:[number]
+  paddle=-1
+  angles:[number]
+  serve_x:[number]
+  serve_y:[number]
+  met:[int]
+  to_x=0.0
+  to_y=0.0
+  gone:[int]
+  # What `Touches` says.
+  touches=-1
+  touch_thing:[int]
+  touch_count:[number]
+  touch_started:[bool]
+  touch_ended:[bool]
+  touch_below:[bool]
+  touch_above:[bool]
+  touch_left:[bool]
+  touch_right:[bool]
+  touch_hit:[number]
+
+# A joint between two bodies. `kind` is 0 for one that turns, 1 for one that slides and 2 for one that does neither. `first` is
+# the body that it goes to, and both have the point where it is in their own frame. `thing` is 0 when nothing uses this one.
+record Tie thing=0 other=0 first=0 second=0 kind=0 ax=0.0 ay=0.0 bx=0.0 by=0.0 turn=0.0 way_x=1.0 way_y=0.0 push_x=0.0 push_y=0.0 twist=0.0 low=0.0 high=0.0 rx=0.0 ry=0.0 sx=0.0 sy=0.0 far_x=0.0 far_y=0.0 stopped=false energy=0.0
+
+# How near things count as touching.
+fn near_enough() -> number
+  return 0.2
+
+# What pushes nothing touches only when it is nearer than this.
+fn touch_enough() -> number
+  return 0.02
+
+# Room for `count` more in all lists of the bodies.
+fn room_for_body(p: Physics)
+  if p.count < length(p.at)
+    return
+  for list in [p.at, p.thing, p.kind, p.order, p.map, p.part, p.leans]
+    push(list, 0)
+  for list in [p.ball, p.senses, p.carried, p.sleeps, p.stirred, p.one_awake, p.grounded]
+    push(list, false)
+  for list in [p.rough_of, p.spring_of, p.rises, p.own_x, p.own_y, p.carry_x, p.carry_y, p.calm]
+    push(list, 0.0)
+  for list in [p.x, p.y, p.vx, p.vy, p.turn, p.w, p.dx, p.dy, p.da, p.cos, p.sin, p.half_w, p.half_h, p.light, p.easy, p.low_x, p.high_x, p.low_y, p.high_y]
+    push(list, 0.0)
+
+fn room_for_pair(p: Physics)
+  if p.pairs < length(p.first)
+    return
+  for list in [p.first, p.second, p.key, p.points, p.corner, p.corner, p.holds]
+    push(list, 0)
+  push(p.touch, false)
+  push(p.sense, false)
+  push(p.kept, false)
+  push(p.normal_x, 0.0)
+  push(p.normal_y, 0.0)
+  push(p.rough, 0.0)
+  push(p.spring, 0.0)
+  for list in [p.ax, p.ay, p.bx, p.by, p.gap, p.push, p.rub, p.most, p.mass, p.mass_rub, p.came]
+    push(list, 0.0)
+    push(list, 0.0)
+
+# One frame of `long` seconds.
+fn step_physics(w: World, p: Physics, e: Engine, long: number)
+  clear_ints(p.began)
+  clear_ints(p.ended)
+  # A game that only has rays has no bodies.
+  p.stepped = long > 0.0 and w.over[0] == 0 and p.body >= 0 and (p.collider >= 0 or p.tilemap >= 0)
+  if not p.stepped
+    return
+  take_boxes(w, p, e)
+  take_bodies(w, p, long)
+  tie_bodies(w, p)
+  if is_all_still(p)
+    stay_still(w, p)
+    return
+  start_rides(w, p, long)
+  fill_table(p)
+  stir_neighbors(w, p)
+  find_pairs(w, p, long)
+  wake_bodies(w, p, long)
+  note_swings(p, true, long)
+  solve(w, p, long)
+  put_to_sleep(w, p, long)
+  note_touches(w, p)
+  note_swings(p, false, long)
+  end_landings(w, p)
+  end_rides(w, p)
+  give_bodies(w, p)
+
+fn clear_ints(list: [int])
+  while length(list) > 0
+    pop(list)
+
+fn clear_numbers(list: [number])
+  while length(list) > 0
+    pop(list)
+
+fn take_bodies(w: World, p: Physics, long: number)
+  p.count = 0
+  while length(p.owner) < length(w.x)
+    push(p.owner, 0)
+    push(p.spin, 0.0)
+    push(p.entry, -1)
+    push(p.asleep, false)
+    push(p.slow, 0.0)
+    for k in 0..14
+      push(p.seen, 0.0)
+  let all_new = p.gravity_x != p.seen_gravity_x or p.gravity_y != p.seen_gravity_y
+  p.seen_gravity_x = p.gravity_x
+  p.seen_gravity_y = p.gravity_y
+  for at in 0..length(w.x)
+    p.entry[at] = -1
+    if not (w.has[p.body][at] and w.has[0][at]) or bit_and(w.ids[at], 4294967295) == 0
+      continue
+    if p.collider >= 0 and w.has[p.collider][at]
+      take_shape(w, p, at, long)
+    else if p.tilemap >= 0 and w.has[p.tilemap][at]
+      take_map(w, p, at, long)
+    if p.entry[at] >= 0
+      look_at_body(w, p, at, all_new)
+
+# What a body of any kind has.
+fn take_body(w: World, p: Physics, at: int) -> int
+  room_for_body(p)
+  let i = p.count
+  p.count += 1
+  if p.entry[at] < 0
+    p.entry[at] = i
+  p.at[i] = at
+  p.thing[i] = w.ids[at]
+  if p.owner[at] != w.ids[at]
+    p.owner[at] = w.ids[at]
+    p.spin[at] = 0.0
+    p.asleep[at] = false
+    p.slow[at] = 0.0
+    # No kind is this one, so it counts as new.
+    p.seen[at * 14] = -1.0
+  p.kind[i] = 2
+  if p.kinds[at] == "fixed"
+    p.kind[i] = 0
+  else if p.kinds[at] == "kinematic"
+    p.kind[i] = 1
+  p.map[i] = -1
+  p.part[i] = 0
+  p.x[i] = w.x[at]
+  p.y[i] = w.y[at]
+  p.vx[i] = 0.0
+  p.vy[i] = 0.0
+  p.w[i] = 0.0
+  p.turn[i] = 0.0
+  if p.angle >= 0 and w.has[p.angle][at]
+    p.turn[i] = number_at(p.turned[at])
+  p.cos[i] = cosine(w, p.turn[i])
+  p.sin[i] = sine(w, p.turn[i])
+  p.dx[i] = 0.0
+  p.dy[i] = 0.0
+  p.da[i] = 0.0
+  p.light[i] = 0.0
+  p.easy[i] = 0.0
+  p.ball[i] = false
+  p.senses[i] = false
+  p.carried[i] = false
+  return i
+
+fn take_speed(w: World, p: Physics, i: int, at: int)
+  if p.kind[i] > 0 and w.has[1][at]
+    p.vx[i] = p.speed_x[at]
+    p.vy[i] = p.speed_y[at]
+
+fn take_shape(w: World, p: Physics, at: int, long: number)
+  let i = take_body(w, p, at)
+  take_speed(w, p, i, at)
+  let moves = p.kind[i] == 2
+  let turns = moves and not p.locks[at]
+  if turns
+    p.w[i] = p.spin[at]
+  p.ball[i] = p.shapes[at] == "ball"
+  p.senses[i] = p.sensor[at]
+  p.rough_of[i] = p.grip[at]
+  p.spring_of[i] = p.bounce[at]
+  let area = p.wide[at] * p.high[at]
+  let round = (p.wide[at] * p.wide[at] + p.high[at] * p.high[at]) / 12.0
+  p.half_w[i] = p.wide[at] / 2.0
+  p.half_h[i] = p.high[at] / 2.0
+  if p.ball[i]
+    p.half_w[i] = p.radius[at]
+    p.half_h[i] = p.radius[at]
+    area = 3.1415927 * p.radius[at] * p.radius[at]
+    round = p.radius[at] * p.radius[at] / 2.0
+  if moves
+    p.light[i] = 1.0 / larger_of(area * p.density[at], 0.000001)
+    if turns
+      p.easy[i] = p.light[i] / larger_of(round, 0.000001)
+  find_reach(p, i, long)
+
+# Each solid box of a map is a body of its own. A map can't fall, and it turns around its corner.
+fn take_map(w: World, p: Physics, at: int, long: number)
+  let m = 0
+  while m < length(w.maps) and w.maps[m] != w.ids[at]
+    m += 8
+  if m >= length(w.maps)
+    return
+  let size = number_at(w.maps[m + 6])
+  for b in p.box_from[m // 8]..p.box_from[m // 8 + 1]
+    let i = take_body(w, p, at)
+    if p.kind[i] == 2
+      p.kind[i] = 0
+    take_speed(w, p, i, at)
+    p.map[i] = m
+    p.part[i] = b
+    p.rough_of[i] = 0.5
+    p.spring_of[i] = 0.0
+    p.half_w[i] = number(p.box_w[b]) * size / 2.0
+    p.half_h[i] = number(p.box_h[b]) * size / 2.0
+    let x = number(p.box_c[b]) * size + p.half_w[i]
+    let y = number(p.box_r[b]) * size + p.half_h[i]
+    p.x[i] += x * p.cos[i] - y * p.sin[i]
+    p.y[i] += x * p.sin[i] + y * p.cos[i]
+    find_reach(p, i, long)
+
+# The box around a body, with what it can move in this frame.
+fn find_reach(p: Physics, i: int, long: number)
+  let reach_x = p.half_w[i]
+  let reach_y = p.half_h[i]
+  if not p.ball[i]
+    reach_x = positive(p.cos[i]) * p.half_w[i] + positive(p.sin[i]) * p.half_h[i]
+    reach_y = positive(p.sin[i]) * p.half_w[i] + positive(p.cos[i]) * p.half_h[i]
+  # What falls gets faster in this frame too.
+  let far_x = positive(p.vx[i]) * long + near_enough()
+  let far_y = positive(p.vy[i]) * long + near_enough()
+  if p.kind[i] == 2
+    far_x += positive(p.gravity_x) * long * long
+    far_y += positive(p.gravity_y) * long * long
+  p.low_x[i] = p.x[i] - reach_x - far_x
+  p.high_x[i] = p.x[i] + reach_x + far_x
+  p.low_y[i] = p.y[i] - reach_y - far_y
+  p.high_y[i] = p.y[i] + reach_y + far_y
+
+# Sleep. What lies still for a second on something fixed is left out of the step, with everything that leans on it, until
+# something new touches it or something about it changes. Without it, a large pile costs as much at rest as when it falls.
+
+# Whether something about the body at this place is new since the last frame.
+fn look_at_body(w: World, p: Physics, at: int, all_new: bool)
+  let first = p.entry[at]
+  let marks = p.kind[first] + 4 * bool_int(p.ball[first]) + 8 * bool_int(p.senses[first])
+  if p.one_way >= 0
+    marks += 16 * bool_int(w.has[p.one_way][at])
+  if p.joint >= 0
+    marks += 32 * bool_int(w.has[p.joint][at])
+  let group = 0
+  if p.group >= 0
+    if w.has[p.group][at]
+      group = mix_text(mix_text(1, p.group_name[at]), p.ignores[at])
+  let new = all_new or p.new_boxes and p.map[first] >= 0
+  let k = at * 14
+  let i = first
+  new = is_other(p.seen, k, number(marks)) or new
+  new = is_other(p.seen, k + 1, p.x[i]) or new
+  new = is_other(p.seen, k + 2, p.y[i]) or new
+  new = is_other(p.seen, k + 3, p.vx[i]) or new
+  new = is_other(p.seen, k + 4, p.vy[i]) or new
+  new = is_other(p.seen, k + 5, p.turn[i]) or new
+  new = is_other(p.seen, k + 6, p.half_w[i]) or new
+  new = is_other(p.seen, k + 7, p.half_h[i]) or new
+  new = is_other(p.seen, k + 8, p.light[i]) or new
+  new = is_other(p.seen, k + 9, p.easy[i]) or new
+  new = is_other(p.seen, k + 10, p.rough_of[i]) or new
+  new = is_other(p.seen, k + 11, p.spring_of[i]) or new
+  new = is_other(p.seen, k + 12, number(group)) or new
+  if new and p.asleep[at]
+    p.asleep[at] = false
+    p.slow[at] = 0.0
+  # A map has many bodies, one after the other.
+  while i < p.count
+    p.sleeps[i] = p.asleep[at]
+    p.stirred[i] = new
+    i += 1
+
+# Writes a value down, and says whether another one was there.
+fn is_other(list: [number], at: int, value: number) -> bool
+  if list[at] == value
+    return false
+  list[at] = value
+  return true
+
+# Whether all bodies are there that were there in the last frame, and none moves.
+fn is_all_still(p: Physics) -> bool
+  let same = p.count == p.last_count
+  p.last_count = p.count
+  for i in 0..p.count
+    if p.stirred[i] or p.kind[i] == 2 and not p.sleeps[i]
+      return false
+  return same
+
+# What touched still does, and nothing began or ended.
+fn stay_still(w: World, p: Physics)
+  for n in 0..length(p.fresh)
+    p.fresh[n] = false
+    p.near[n] = true
+  for at in 0..length(p.struck)
+    p.struck[at] = 0.0
+    p.left_by[at] = false
+
+fn mix_text(start: int, words: text) -> int
+  let mixed = start * 31 + 7
+  for i in 0..length(words)
+    mixed = bit_and(mixed * 31 + words[i], 16777215)
+  return mixed
+
+# What sleeps next to something that is gone or new wakes up, and so does what has a joint.
+fn stir_neighbors(w: World, p: Physics)
+  for n in 0..p.old_pairs
+    # Nothing leans on a sensor.
+    if bit_and(p.old_holds[n], 8) != 0
+      continue
+    let i = body_of(w, p, p.old_a[n])
+    let j = body_of(w, p, p.old_b[n])
+    if i >= 0
+      if p.sleeps[i] and (j < 0 or p.stirred[larger_int(j, 0)])
+        wake(p, i)
+    if j >= 0
+      if p.sleeps[j] and (i < 0 or p.stirred[larger_int(i, 0)])
+        wake(p, j)
+  if p.joint < 0
+    return
+  for t in p.ties
+    if t.thing != 0
+      wake(p, t.first)
+      wake(p, t.second)
+
+fn wake(p: Physics, i: int)
+  p.sleeps[i] = false
+  p.asleep[p.at[i]] = false
+  p.slow[p.at[i]] = 0.0
+
+# The first of those that lean on each other, with a shorter way there for the next time.
+fn first_leaning(p: Physics, i: int) -> int
+  let at = i
+  while p.leans[at] != at
+    p.leans[at] = p.leans[p.leans[at]]
+    at = p.leans[at]
+  return at
+
+# Finds what leans on what, and wakes all of those of which one is awake or touches something that moves.
+fn wake_bodies(w: World, p: Physics, long: number)
+  for i in 0..p.count
+    p.leans[i] = i
+    p.one_awake[i] = false
+    p.grounded[i] = false
+    p.calm[i] = 1000.0
+  for n in 0..p.pairs
+    let i = p.first[n]
+    let j = p.second[n]
+    if p.points[n] > 0 and p.kind[i] == 2 and p.kind[j] == 2
+      let a = first_leaning(p, i)
+      let b = first_leaning(p, j)
+      if a < b
+        p.leans[b] = a
+      else
+        p.leans[a] = b
+  for i in 0..p.count
+    if p.kind[i] == 2 and not p.sleeps[i]
+      p.one_awake[first_leaning(p, i)] = true
+  for n in 0..p.pairs
+    if p.points[n] == 0
+      continue
+    let i = p.first[n]
+    let j = p.second[n]
+    if p.kind[i] == 2 and p.kind[j] == 2
+      continue
+    let still = i
+    if p.kind[i] == 2
+      still = j
+    let root = first_leaning(p, i + j - still)
+    p.grounded[root] = true
+    if p.stirred[still]
+      p.one_awake[root] = true
+  for i in 0..p.count
+    if p.sleeps[i]
+      if p.one_awake[first_leaning(p, i)]
+        wake(p, i)
+  for n in 0..p.pairs
+    if p.kept[n]
+      if not is_at_rest(p, p.first[n]) or not is_at_rest(p, p.second[n])
+        meet_again(w, p, n, long)
+
+# Whether this body is where it was in the last frame, and stays there.
+fn is_at_rest(p: Physics, i: int) -> bool
+  return p.sleeps[i] or p.kind[i] < 2 and not p.stirred[i]
+
+# Two that are both at rest touch as they did in the last frame.
+fn keep_sleeping_pairs(w: World, p: Physics)
+  for n in 0..p.old_pairs
+    let i = body_of(w, p, p.old_a[n])
+    let j = body_of(w, p, p.old_b[n])
+    if i < 0 or j < 0
+      continue
+    if not is_at_rest(p, i) or not is_at_rest(p, j)
+      continue
+    # The box of a map is in the key.
+    let part = bit_and(p.old_key[n], 2097151)
+    if p.map[i] >= 0
+      i += part - p.part[i]
+    else if p.map[j] >= 0
+      j += part - p.part[j]
+    room_for_pair(p)
+    let to = p.pairs
+    p.pairs += 1
+    p.kept[to] = true
+    p.first[to] = i
+    p.second[to] = j
+    p.key[to] = p.old_key[n]
+    p.normal_x[to] = p.old_x[n]
+    p.normal_y[to] = p.old_y[n]
+    p.points[to] = p.old_points[n]
+    p.touch[to] = p.old_touch[n]
+    p.sense[to] = bit_and(p.old_holds[n], 8) != 0
+    p.holds[to] = bit_and(p.old_holds[n], 3)
+    p.rough[to] = smaller_of(p.rough_of[i], p.rough_of[j])
+    p.spring[to] = larger_of(p.spring_of[i], p.spring_of[j])
+    for q in 0..2
+      p.corner[to * 2 + q] = p.old_corner[n * 2 + q]
+      p.push[to * 2 + q] = p.old_push[n * 2 + q]
+      p.rub[to * 2 + q] = p.old_rub[n * 2 + q]
+
+# Finds out again where two of them touch, when one woke up.
+fn meet_again(w: World, p: Physics, n: int, long: number)
+  let last = p.pairs
+  add_pair(w, p, p.first[n], p.second[n], long)
+  p.kept[n] = false
+  p.points[n] = 0
+  if p.pairs == last
+    p.touch[n] = false
+    return
+  p.pairs = last
+  move_pair(p, last, n)
+
+fn move_pair(p: Physics, from: int, to: int)
+  p.points[to] = p.points[from]
+  p.holds[to] = p.holds[from]
+  p.touch[to] = p.touch[from]
+  p.sense[to] = p.sense[from]
+  p.kept[to] = p.kept[from]
+  p.normal_x[to] = p.normal_x[from]
+  p.normal_y[to] = p.normal_y[from]
+  p.rough[to] = p.rough[from]
+  p.spring[to] = p.spring[from]
+  for k in 0..2
+    p.corner[to * 2 + k] = p.corner[from * 2 + k]
+    p.ax[to * 2 + k] = p.ax[from * 2 + k]
+    p.ay[to * 2 + k] = p.ay[from * 2 + k]
+    p.bx[to * 2 + k] = p.bx[from * 2 + k]
+    p.by[to * 2 + k] = p.by[from * 2 + k]
+    p.gap[to * 2 + k] = p.gap[from * 2 + k]
+    p.push[to * 2 + k] = p.push[from * 2 + k]
+    p.rub[to * 2 + k] = p.rub[from * 2 + k]
+    p.most[to * 2 + k] = p.most[from * 2 + k]
+
+# After the step. What has a joint swings on.
+fn put_to_sleep(w: World, p: Physics, long: number)
+  for i in 0..p.count
+    if p.kind[i] != 2 or p.sleeps[i]
+      continue
+    let at = p.at[i]
+    p.slow[at] += long
+    if p.vx[i] * p.vx[i] + p.vy[i] * p.vy[i] > 16.0 or positive(p.w[i]) > 0.5 or p.carried[i]
+      p.slow[at] = 0.0
+  if p.joint >= 0
+    for t in p.ties
+      if t.thing != 0
+        p.slow[p.at[t.first]] = 0.0
+        p.slow[p.at[t.second]] = 0.0
+  for i in 0..p.count
+    if p.kind[i] == 2 and not p.sleeps[i]
+      let root = first_leaning(p, i)
+      p.calm[root] = smaller_of(p.calm[root], p.slow[p.at[i]])
+  for i in 0..p.count
+    if p.kind[i] != 2 or p.sleeps[i]
+      continue
+    let root = first_leaning(p, i)
+    if p.grounded[root] and p.calm[root] >= 1.0
+      p.asleep[p.at[i]] = true
+      p.vx[i] = 0.0
+      p.vy[i] = 0.0
+      p.w[i] = 0.0
+
+# Finds the solid boxes of all maps again when a tile has changed. The tiles of a row that touch are one box, and rows with
+# the same boxes are one again, so a floor has no seams that a ball could trip over.
+fn take_boxes(w: World, p: Physics, e: Engine)
+  p.new_boxes = false
+  if p.tilemap < 0
+    return
+  let count = length(w.maps) // 8
+  let same = p.seen_tiles == e.tiles_seen and length(p.seen_solids) == count
+  while length(p.seen_solids) < count
+    push(p.seen_solids, "")
+  while length(p.box_from) < count + 1
+    push(p.box_from, 0)
+  for m in 0..count
+    if p.seen_solids[m] != e.solids[m]
+      p.seen_solids[m] = e.solids[m]
+      same = false
+    # A tile that changed in this frame.
+    if w.maps[m * 8 + 7] != 0
+      same = false
+  if same
+    return
+  p.seen_tiles = e.tiles_seen
+  p.new_boxes = true
+  p.boxes = 0
+  for m in 0..count
+    p.box_from[m] = p.boxes
+    let wide = w.maps[m * 8 + 2]
+    while length(p.open_at) < wide
+      push(p.open_at, -1)
+    for c in 0..wide
+      p.open_at[c] = -1
+    for r in 0..w.maps[m * 8 + 3]
+      let c = 0
+      while c < wide
+        let end = c
+        while end < wide and is_solid_tile(w, p, m * 8, end, r)
+          end += 1
+        if end > c
+          let b = p.open_at[c]
+          let grows = false
+          if b >= 0
+            grows = p.box_w[b] == end - c and p.box_r[b] + p.box_h[b] == r
+          if grows
+            p.box_h[b] += 1
+          else
+            add_box_of(p, c, r, end - c)
+            p.open_at[c] = p.boxes - 1
+        c = end + 1
+    p.box_from[m + 1] = p.boxes
+
+fn add_box_of(p: Physics, c: int, r: int, wide: int)
+  if p.boxes == length(p.box_c)
+    for list in [p.box_c, p.box_r, p.box_w, p.box_h]
+      push(list, 0)
+  p.box_c[p.boxes] = c
+  p.box_r[p.boxes] = r
+  p.box_w[p.boxes] = wide
+  p.box_h[p.boxes] = 1
+  p.boxes += 1
+
+fn is_solid_tile(w: World, p: Physics, m: int, c: int, r: int) -> bool
+  if c < 0 or r < 0 or c >= w.maps[m + 2] or r >= w.maps[m + 3]
+    return false
+  let tile = w.tiles[w.maps[m + 1] + r * w.maps[m + 2] + c]
+  return tile != 0 and has_letter(p.seen_solids[m // 8], w.letters[tile])
+
+# Everything whose boxes meet, from left to right.
+fn find_pairs(w: World, p: Physics, long: number)
+  p.pairs = 0
+  keep_sleeping_pairs(w, p)
+  sort_bodies(p)
+  let order = p.order
+  for n in 0..p.count
+    let i = order[n]
+    let end = p.high_x[i]
+    let m = n + 1
+    while m < p.count
+      let j = order[m]
+      m += 1
+      if p.low_x[j] > end
+        break
+      if p.low_y[j] <= p.high_y[i] and p.high_y[j] >= p.low_y[i] and p.kind[i] + p.kind[j] > 0
+        if is_at_rest(p, i) and is_at_rest(p, j)
+          continue
+        if j < i
+          add_pair(w, p, j, i, long)
+        else
+          add_pair(w, p, i, j, long)
+
+# By their left sides. From one frame to the next few change places, so a simple way is fast. After many new bodies at once,
+# steps over many places come first.
+fn sort_bodies(p: Physics)
+  let order = p.order
+  for n in 0..p.count
+    order[n] = n
+  let step = 1
+  while step < p.count // 3
+    step = step * 3 + 1
+  while step > 0
+    for n in step..p.count
+      let i = order[n]
+      let low = p.low_x[i]
+      let at = n
+      while at >= step and p.low_x[order[at - step]] > low
+        order[at] = order[at - step]
+        at -= step
+      order[at] = i
+    step = step // 3
+
+fn add_pair(w: World, p: Physics, i: int, j: int, long: number)
+  let senses = p.senses[i] or p.senses[j]
+  if not senses and p.kind[i] < 2 and p.kind[j] < 2
+    return
+  if p.group >= 0
+    if ignore_each_other(w, p, p.at[i], p.at[j])
+      return
+  if p.joint >= 0
+    if are_tied(p, i, j)
+      return
+  let margin = near_enough()
+  if senses
+    margin = 0.0
+  meet(p, i, j, margin)
+  # What meets before the frame is over counts too, with the points where that is, so nothing fast goes through a wall.
+  let far_x = 0.0
+  let far_y = 0.0
+  if p.found == 0 and not senses
+    let falls = number(bool_int(p.kind[j] == 2) - bool_int(p.kind[i] == 2)) * long * long
+    far_x = (p.vx[j] - p.vx[i]) * long + p.gravity_x * falls
+    far_y = (p.vy[j] - p.vy[i]) * long + p.gravity_y * falls
+    let part = time_of_hit(p, i, j, far_x, far_y)
+    if part > 1.0
+      return
+    far_x *= part
+    far_y *= part
+    p.x[j] += far_x
+    p.y[j] += far_y
+    meet(p, i, j, margin)
+    for k in 0..p.found
+      p.away[k] -= far_x * p.nx + far_y * p.ny
+  let seam = false
+  if p.found > 0 and not senses and (p.map[i] >= 0 or p.map[j] >= 0)
+    seam = is_seam(w, p, i, j)
+  if p.found > 0 and not seam
+    keep_pair(w, p, i, j, senses, long)
+  p.x[j] -= far_x
+  p.y[j] -= far_y
+
+fn keep_pair(w: World, p: Physics, i: int, j: int, senses: bool, long: number)
+  room_for_pair(p)
+  let n = p.pairs
+  p.pairs += 1
+  p.first[n] = i
+  p.second[n] = j
+  # The box of a map is in it too. One of two bodies at most is a map.
+  p.kept[n] = false
+  p.key[n] = shift_left(row_in(p.thing[i]), 42) + shift_left(row_in(p.thing[j]), 21) + p.part[i] + p.part[j]
+  p.normal_x[n] = p.nx
+  p.normal_y[n] = p.ny
+  p.points[n] = p.found
+  p.touch[n] = senses
+  p.sense[n] = senses
+  p.holds[n] = 0
+  # Of two that touch, the smoother side counts, and the livelier bounce.
+  p.rough[n] = smaller_of(p.rough_of[i], p.rough_of[j])
+  p.spring[n] = larger_of(p.spring_of[i], p.spring_of[j])
+  if p.one_way >= 0 and not senses
+    if passes(w, p, n, long)
+      p.points[n] = 0
+      return
+  if senses
+    # Nothing pushes there.
+    p.points[n] = 0
+    return
+  for k in 0..p.found
+    let q = n * 2 + k
+    p.ax[q] = p.px[k] - p.x[i]
+    p.ay[q] = p.py[k] - p.y[i]
+    p.bx[q] = p.px[k] - p.x[j]
+    p.by[q] = p.py[k] - p.y[j]
+    p.gap[q] = p.away[k]
+    p.corner[q] = p.mark[k]
+    p.push[q] = 0.0
+    p.rub[q] = 0.0
+    p.most[q] = 0.0
+    if p.away[k] <= touch_enough()
+      p.touch[n] = true
+
+# When the second body meets the first while it moves this far from it: 0 is at once, 1 at the end, and more is later or never.
+fn time_of_hit(p: Physics, i: int, j: int, x: number, y: number) -> number
+  if x == 0.0 and y == 0.0
+    return 2.0
+  let off_x = p.x[j] - p.x[i]
+  let off_y = p.y[j] - p.y[i]
+  if p.ball[i] and p.ball[j]
+    return time_to_ball(off_x, off_y, x, y, p.half_w[i] + p.half_w[j])
+  if p.ball[j]
+    return time_to_round_box(p, i, off_x, off_y, x, y, p.half_w[j])
+  if p.ball[i]
+    return time_to_round_box(p, j, -off_x, -off_y, -x, -y, p.half_w[i])
+  # Two boxes meet when they do along each side of both.
+  let along = positive(p.cos[i] * p.cos[j] + p.sin[i] * p.sin[j])
+  let across = positive(p.cos[i] * p.sin[j] - p.sin[i] * p.cos[j])
+  let start = 0.0
+  let end = 2.0
+  for side in 0..4
+    let b = i
+    let other = j
+    if side > 1
+      b = j
+      other = i
+    let ux = p.cos[b]
+    let uy = p.sin[b]
+    let room = p.half_w[b] + p.half_w[other] * along + p.half_h[other] * across
+    if side % 2 == 1
+      ux = -p.sin[b]
+      uy = p.cos[b]
+      room = p.half_h[b] + p.half_w[other] * across + p.half_h[other] * along
+    let at = off_x * ux + off_y * uy
+    let way = x * ux + y * uy
+    if way == 0.0
+      if positive(at) > room
+        return 2.0
+      continue
+    let one = (-room - at) / way
+    let two = (room - at) / way
+    start = larger_of(start, smaller_of(one, two))
+    end = smaller_of(end, larger_of(one, two))
+  if start > end
+    return 2.0
+  return start
+
+fn time_to_ball(off_x: number, off_y: number, x: number, y: number, r: number) -> number
+  let a = x * x + y * y
+  let b = off_x * x + off_y * y
+  let c = off_x * off_x + off_y * off_y - r * r
+  if c <= 0.0
+    return 0.0
+  let part = b * b - a * c
+  if b >= 0.0 or part < 0.0
+    return 2.0
+  return (-b - sqrt(part)) / a
+
+# A ball that meets a box is a point that meets a larger box with round corners.
+fn time_to_round_box(p: Physics, box: int, off_x: number, off_y: number, x: number, y: number, r: number) -> number
+  let c = p.cos[box]
+  let s = p.sin[box]
+  let at_x = off_x * c + off_y * s
+  let at_y = off_y * c - off_x * s
+  let to_x = x * c + y * s
+  let to_y = y * c - x * s
+  let wide = p.half_w[box]
+  let high = p.half_h[box]
+  let first = smaller_of(time_to_box(at_x, at_y, to_x, to_y, wide + r, high), time_to_box(at_x, at_y, to_x, to_y, wide, high + r))
+  for corner in 0..4
+    let cx = wide
+    let cy = high
+    if corner % 2 == 1
+      cx = -wide
+    if corner > 1
+      cy = -high
+    first = smaller_of(first, time_to_ball(at_x - cx, at_y - cy, to_x, to_y, r))
+  return first
+
+fn time_to_box(at_x: number, at_y: number, x: number, y: number, wide: number, high: number) -> number
+  let start = 0.0
+  let end = 2.0
+  for side in 0..2
+    let at = at_x
+    let way = x
+    let room = wide
+    if side == 1
+      at = at_y
+      way = y
+      room = high
+    if way == 0.0
+      if positive(at) > room
+        return 2.0
+      continue
+    let one = (-room - at) / way
+    let two = (room - at) / way
+    start = larger_of(start, smaller_of(one, two))
+    end = smaller_of(end, larger_of(one, two))
+  if start > end
+    return 2.0
+  return start
+
+# Whether one is in a group that the other passes through.
+fn ignore_each_other(w: World, p: Physics, a: int, b: int) -> bool
+  if not (w.has[p.group][a] and w.has[p.group][b])
+    return false
+  return lists_word(p.ignores[a], p.group_name[b]) or lists_word(p.ignores[b], p.group_name[a])
+
+# Whether a list with spaces or commas has this word. Spaces around the word don't count.
+fn lists_word(list: text, word: text) -> bool
+  let from = 0
+  let to = length(word)
+  while from < to and word[from] == 32
+    from += 1
+  while to > from and word[to - 1] == 32
+    to -= 1
+  let i = 0
+  while i < length(list)
+    while i < length(list) and (list[i] == 32 or list[i] == 44)
+      i += 1
+    let start = i
+    while i < length(list) and list[i] != 32 and list[i] != 44
+      i += 1
+    if i > start and i - start == to - from
+      let same = true
+      for k in 0..to - from
+        if list[start + k] != word[from + k]
+          same = false
+      if same
+        return true
+  return false
+
+# Whether a one-way platform lets the other thing of this pair pass. It holds only what came from above, until that leaves.
+fn passes(w: World, p: Physics, n: int, long: number) -> bool
+  let i = p.first[n]
+  let j = p.second[n]
+  let first = w.has[p.one_way][p.at[i]]
+  if not first and not w.has[p.one_way][p.at[j]]
+    return false
+  let old = old_pair(p, p.key[n])
+  if old >= 0
+    if p.old_a[old] == p.thing[i] and p.old_b[old] == p.thing[j]
+      p.holds[n] = bit_and(p.old_holds[old], 3)
+  # From the first to the second is down when the second is the platform.
+  let toward = p.vy[i] - p.vy[j]
+  let above = p.ny > 0.7
+  if first
+    toward = -toward
+    above = p.ny < -0.7
+  let nearest = p.away[0]
+  if p.found > 1
+    nearest = smaller_of(nearest, p.away[1])
+  if p.holds[n] == 0
+    if not above and nearest > touch_enough()
+      return true
+    # Something that lands is at most as deep in the platform as it fell in a frame.
+    p.holds[n] = 2
+    if above and toward > -1.0 and nearest >= -0.5 - larger_of(toward, 0.0) * long
+      p.holds[n] = 1
+  if p.holds[n] == 2
+    # It's out again once nothing overlaps, and then it can land.
+    if above and nearest > 0.0
+      p.holds[n] = 0
+    return true
+  if not above
+    p.holds[n] = 0
+    return true
+  return false
+
+# Whether `meet` found only points on a side of a map's box that another solid tile covers. From outside, that side isn't
+# there. What slides along a wall of several boxes would catch on them.
+fn is_seam(w: World, p: Physics, i: int, j: int) -> bool
+  let box = i
+  let sign = 1.0
+  if p.map[i] < 0
+    box = j
+    sign = -1.0
+  let m = p.map[box]
+  let b = p.part[box]
+  let size = number_at(w.maps[m + 6])
+  let c = p.cos[box]
+  let s = p.sin[box]
+  let out_x = (p.nx * c + p.ny * s) * sign
+  let out_y = (p.ny * c - p.nx * s) * sign
+  let middle_x = number(p.box_c[b]) * size + p.half_w[box]
+  let middle_y = number(p.box_r[b]) * size + p.half_h[box]
+  for k in 0..p.found
+    let x = p.px[k] - p.x[box]
+    let y = p.py[k] - p.y[box]
+    # A little inside, so that a point at the very end of a box is with its last tile.
+    let most_x = p.half_w[box] - size * 0.01
+    let most_y = p.half_h[box] - size * 0.01
+    let at_x = middle_x + smaller_of(larger_of(x * c + y * s, -most_x), most_x)
+    let at_y = middle_y + smaller_of(larger_of(y * c - x * s, -most_y), most_y)
+    let covered = false
+    if positive(out_x) > 0.001
+      covered = is_solid_at(w, p, m, middle_x + side_of(out_x) * (p.half_w[box] + size / 2.0), at_y, size)
+    if not covered and positive(out_y) > 0.001
+      covered = is_solid_at(w, p, m, at_x, middle_y + side_of(out_y) * (p.half_h[box] + size / 2.0), size)
+    if not covered
+      return false
+  return true
+
+fn is_solid_at(w: World, p: Physics, m: int, x: number, y: number, size: number) -> bool
+  return is_solid_tile(w, p, m, int(floor_of(x / size)), int(floor_of(y / size)))
+
+# Where two bodies touch or could, up to `margin` apart: none, one or two points in `px` and `py`.
+fn meet(p: Physics, i: int, j: int, margin: number)
+  while length(p.px) < 2
+    push(p.px, 0.0)
+    push(p.py, 0.0)
+    push(p.away, 0.0)
+    push(p.mark, 0)
+  p.found = 0
+  if p.ball[i] and p.ball[j]
+    let x = p.x[j] - p.x[i]
+    let y = p.y[j] - p.y[i]
+    let far = sqrt(x * x + y * y)
+    let gap = far - p.half_w[i] - p.half_w[j]
+    if gap > margin
+      return
+    p.nx = 0.0
+    p.ny = 1.0
+    if far > 0.0001
+      p.nx = x / far
+      p.ny = y / far
+    let out = p.half_w[i] + gap / 2.0
+    p.px[0] = p.x[i] + p.nx * out
+    p.py[0] = p.y[i] + p.ny * out
+    p.away[0] = gap
+    p.mark[0] = 0
+    p.found = 1
+  else if p.ball[j]
+    ball_on_box(p, i, j, margin)
+  else if p.ball[i]
+    ball_on_box(p, j, i, margin)
+    p.nx = -p.nx
+    p.ny = -p.ny
+  else
+    box_on_box(p, i, j, margin)
+
+# The normal points from the box to the ball.
+fn ball_on_box(p: Physics, box: int, ball: int, margin: number)
+  let c = p.cos[box]
+  let s = p.sin[box]
+  let to_x = p.x[ball] - p.x[box]
+  let to_y = p.y[ball] - p.y[box]
+  let x = to_x * c + to_y * s
+  let y = to_y * c - to_x * s
+  let wide = p.half_w[box]
+  let high = p.half_h[box]
+  let near_x = smaller_of(larger_of(x, -wide), wide)
+  let near_y = smaller_of(larger_of(y, -high), high)
+  let nx = x - near_x
+  let ny = y - near_y
+  let far = sqrt(nx * nx + ny * ny)
+  if far > 0.0001
+    nx = nx / far
+    ny = ny / far
+  else
+    # Its middle is inside of the box, and the nearest side pushes it out.
+    let out_x = wide - positive(x)
+    let out_y = high - positive(y)
+    nx = 0.0
+    ny = 0.0
+    if out_x < out_y
+      nx = side_of(x)
+      near_x = wide * nx
+      far = -out_x
+    else
+      ny = side_of(y)
+      near_y = high * ny
+      far = -out_y
+  let gap = far - p.half_w[ball]
+  if gap > margin
+    return
+  let at_x = near_x + nx * gap / 2.0
+  let at_y = near_y + ny * gap / 2.0
+  p.nx = nx * c - ny * s
+  p.ny = nx * s + ny * c
+  p.px[0] = p.x[box] + at_x * c - at_y * s
+  p.py[0] = p.y[box] + at_x * s + at_y * c
+  p.away[0] = gap
+  p.mark[0] = 0
+  p.found = 1
+
+fn side_of(n: number) -> number
+  if n < 0.0
+    return -1.0
+  return 1.0
+
+fn box_on_box(p: Physics, i: int, j: int, margin: number)
+  let x = p.x[j] - p.x[i]
+  let y = p.y[j] - p.y[i]
+  let along = positive(p.cos[i] * p.cos[j] + p.sin[i] * p.sin[j])
+  let across = positive(p.cos[i] * p.sin[j] - p.sin[i] * p.cos[j])
+  # How far apart they are, seen along each side of both.
+  let best = positive(x * p.cos[i] + y * p.sin[i]) - p.half_w[i] - p.half_w[j] * along - p.half_h[j] * across
+  let side = 0
+  let gap = positive(y * p.cos[i] - x * p.sin[i]) - p.half_h[i] - p.half_w[j] * across - p.half_h[j] * along
+  if gap > best
+    best = gap
+    side = 1
+  # The other box has to be clearly better, or two that lie on each other would take turns.
+  gap = positive(x * p.cos[j] + y * p.sin[j]) - p.half_w[j] - p.half_w[i] * along - p.half_h[i] * across
+  if gap > best + 0.01
+    best = gap
+    side = 2
+  gap = positive(y * p.cos[j] - x * p.sin[j]) - p.half_h[j] - p.half_w[i] * across - p.half_h[i] * along
+  if gap > best + 0.01
+    best = gap
+    side = 3
+  if best > margin
+    return
+  # One side of `a` is the plane, and the points are on a side of `b`.
+  let a = i
+  let b = j
+  if side > 1
+    a = j
+    b = i
+    x = -x
+    y = -y
+  # The normal, which points from `a` to `b`, and the way along that side.
+  let nx = p.cos[a]
+  let ny = p.sin[a]
+  let out = p.half_w[a]
+  let half = p.half_h[a]
+  if side % 2 == 1
+    nx = -p.sin[a]
+    ny = p.cos[a]
+    out = p.half_h[a]
+    half = p.half_w[a]
+  if x * nx + y * ny < 0.0
+    nx = -nx
+    ny = -ny
+  let tx = -ny
+  let ty = nx
+  # The side of `b` that looks back at it most.
+  let back_x = nx * p.cos[b] + ny * p.sin[b]
+  let back_y = ny * p.cos[b] - nx * p.sin[b]
+  let mx = p.cos[b]
+  let my = p.sin[b]
+  let far = p.half_w[b]
+  let half_b = p.half_h[b]
+  let sign = -side_of(back_x)
+  if positive(back_y) > positive(back_x)
+    mx = -p.sin[b]
+    my = p.cos[b]
+    far = p.half_h[b]
+    half_b = p.half_w[b]
+    sign = -side_of(back_y)
+  let middle_x = x + mx * far * sign
+  let middle_y = y + my * far * sign
+  # Both ends of it: how far along the side of `a`, and how far from it.
+  let u0 = (middle_x + my * half_b) * tx + (middle_y - mx * half_b) * ty
+  let d0 = (middle_x + my * half_b) * nx + (middle_y - mx * half_b) * ny - out
+  let u1 = (middle_x - my * half_b) * tx + (middle_y + mx * half_b) * ty
+  let d1 = (middle_x - my * half_b) * nx + (middle_y + mx * half_b) * ny - out
+  if u0 > u1
+    let u = u0
+    let d = d0
+    u0 = u1
+    d0 = d1
+    u1 = u
+    d1 = d
+  # A character that only catches a corner goes past. One on flush tiles sinks a hair into them, so the side of the next
+  # would look like a wall.
+  if (p.kind[i] == 2 and p.easy[i] == 0.0 or p.kind[j] == 2 and p.easy[j] == 0.0) and smaller_of(u1, half) - larger_of(u0, -half) < 0.3
+    return
+  if u1 < -half or u0 > half
+    return
+  let slope = 0.0
+  if u1 - u0 > 0.0001
+    slope = (d1 - d0) / (u1 - u0)
+  if u0 < -half
+    d0 += (-half - u0) * slope
+    u0 = -half
+  if u1 > half
+    d1 += (half - u1) * slope
+    u1 = half
+  p.nx = nx
+  p.ny = ny
+  if side > 1
+    p.nx = -nx
+    p.ny = -ny
+  add_point(p, a, u0, d0, out, nx, ny, side * 2, margin)
+  add_point(p, a, u1, d1, out, nx, ny, side * 2 + 1, margin)
+
+fn add_point(p: Physics, a: int, u: number, d: number, out: number, nx: number, ny: number, mark: int, margin: number)
+  if d > margin
+    return
+  # Halfway between both sides.
+  let up = out + d / 2.0
+  p.px[p.found] = p.x[a] + nx * up - ny * u
+  p.py[p.found] = p.y[a] + ny * up + nx * u
+  p.away[p.found] = d
+  p.mark[p.found] = mark
+  p.found += 1
+
+fn room_to_soften(p: Physics)
+  while length(p.soft) < 6
+    push(p.soft, 0.0)
+  while length(p.tight) < 3
+    push(p.tight, 0.0)
+    push(p.free, number(bool_int(length(p.free) == 1)))
+
+fn solve(w: World, p: Physics, long: number)
+  prepare_pairs(p)
+  let steps = 4
+  let h = long / number(steps)
+  # A spring that swings 30 times a second, twice as often on what never moves, and is damped so much that it never swings.
+  room_to_soften(p)
+  let soft = p.soft
+  soften(soft, 0, smaller_of(30.0, 0.25 / h), h)
+  soften(soft, 3, 2.0 * smaller_of(30.0, 0.25 / h), h)
+  let tight = p.tight
+  soften_by(tight, 0, smaller_of(60.0, 0.25 / h), h, 4.0)
+  let free = p.free
+  let g = sqrt(p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y)
+  let push_out = 30.0 * larger_of(g / 600.0, 1.0)
+  for step in 0..steps
+    for i in 0..p.count
+      if p.kind[i] == 2 and not p.sleeps[i]
+        p.vx[i] += p.gravity_x * h
+        p.vy[i] += p.gravity_y * h
+    pull_ties(w, p, tight, h, true)
+    start_warm(p)
+    push_pairs(p, soft, h, push_out, true)
+    for i in 0..p.count
+      if p.kind[i] > 0 and not p.sleeps[i]
+        p.dx[i] += p.vx[i] * h
+        p.dy[i] += p.vy[i] * h
+        p.da[i] += p.w[i] * h
+    pull_ties(w, p, free, h, false)
+    push_pairs(p, soft, h, push_out, false)
+  bounce_pairs(p)
+
+fn soften(soft: [number], at: int, often: number, h: number)
+  soften_by(soft, at, often, h, 20.0)
+
+fn soften_by(soft: [number], at: int, often: number, h: number, damping: number)
+  let omega = 6.2831855 * often
+  let a = damping + h * omega
+  let b = h * omega * a
+  soft[at] = omega / a
+  soft[at + 1] = b / (1.0 + b)
+  soft[at + 2] = 1.0 / (1.0 + b)
+
+# Finds what pushed at the same points in the last frame, and how heavy each point is.
+fn prepare_pairs(p: Physics)
+  clear_ints(p.busy)
+  for n in 0..p.pairs
+    if p.kept[n]
+      continue
+    let old = old_pair(p, p.key[n])
+    if old >= 0
+      # The same rows can have new things by now.
+      if p.old_a[old] != p.thing[p.first[n]] or p.old_b[old] != p.thing[p.second[n]]
+        old = -1
+    let i = p.first[n]
+    let j = p.second[n]
+    let nx = p.normal_x[n]
+    let ny = p.normal_y[n]
+    if p.points[n] > 0
+      push(p.busy, n)
+    for q in n * 2..n * 2 + p.points[n]
+      if old >= 0
+        for k in old * 2..old * 2 + 2
+          if p.old_corner[k] == p.corner[q]
+            p.push[q] = p.old_push[k]
+            p.rub[q] = p.old_rub[k]
+      let ra = p.ax[q] * ny - p.ay[q] * nx
+      let rb = p.bx[q] * ny - p.by[q] * nx
+      p.mass[q] = 1.0 / larger_of(p.light[i] + p.light[j] + p.easy[i] * ra * ra + p.easy[j] * rb * rb, 0.000000001)
+      # The way along the side is the normal, turned to the right.
+      let sa = p.ax[q] * nx + p.ay[q] * ny
+      let sb = p.bx[q] * nx + p.by[q] * ny
+      p.mass_rub[q] = 1.0 / larger_of(p.light[i] + p.light[j] + p.easy[i] * sa * sa + p.easy[j] * sb * sb, 0.000000001)
+      let vx = p.vx[j] - p.w[j] * p.by[q] - p.vx[i] + p.w[i] * p.ay[q]
+      let vy = p.vy[j] + p.w[j] * p.bx[q] - p.vy[i] - p.w[i] * p.ax[q]
+      p.came[q] = vx * nx + vy * ny
+      # It falls on until they meet, and what it has by then is what it bounces off with.
+      let fall = (p.gravity_x * nx + p.gravity_y * ny) * number(bool_int(p.kind[j] == 2) - bool_int(p.kind[i] == 2))
+      if p.gap[q] > 0.0 and fall < 0.0 and p.came[q] < 0.0
+        p.came[q] = -sqrt(p.came[q] * p.came[q] - 2.0 * fall * p.gap[q])
+
+# Gives both bodies an impulse of `x` and `y` at a point.
+fn give_push(p: Physics, i: int, j: int, q: int, x: number, y: number)
+  p.vx[i] -= x * p.light[i]
+  p.vy[i] -= y * p.light[i]
+  p.w[i] -= (p.ax[q] * y - p.ay[q] * x) * p.easy[i]
+  p.vx[j] += x * p.light[j]
+  p.vy[j] += y * p.light[j]
+  p.w[j] += (p.bx[q] * y - p.by[q] * x) * p.easy[j]
+
+fn start_warm(p: Physics)
+  for n in p.busy
+    let nx = p.normal_x[n]
+    let ny = p.normal_y[n]
+    for q in n * 2..n * 2 + p.points[n]
+      if p.push[q] != 0.0 or p.rub[q] != 0.0
+        give_push(p, p.first[n], p.second[n], q, nx * p.push[q] - ny * p.rub[q], ny * p.push[q] + nx * p.rub[q])
+
+# With `out`, what is inside of something else is pushed out too. Without, only what that added to the speeds goes away again.
+fn push_pairs(p: Physics, soft: [number], h: number, push_out: number, out: bool)
+  for n in p.busy
+    let i = p.first[n]
+    let j = p.second[n]
+    let nx = p.normal_x[n]
+    let ny = p.normal_y[n]
+    let hard = 0
+    if p.light[i] == 0.0 or p.light[j] == 0.0
+      hard = 3
+    for q in n * 2..n * 2 + p.points[n]
+      let ra = p.ax[q] * ny - p.ay[q] * nx
+      let rb = p.bx[q] * ny - p.by[q] * nx
+      let gap = p.gap[q] + (p.dx[j] - p.dx[i]) * nx + (p.dy[j] - p.dy[i]) * ny + p.da[j] * rb - p.da[i] * ra
+      let bias = 0.0
+      let mass = 1.0
+      let less = 0.0
+      if gap > 0.0
+        bias = gap / h
+      else if out
+        bias = larger_of(soft[hard] * gap, -push_out)
+        mass = soft[hard + 1]
+        less = soft[hard + 2]
+      let speed = (p.vx[j] - p.vx[i]) * nx + (p.vy[j] - p.vy[i]) * ny + p.w[j] * rb - p.w[i] * ra
+      let was = p.push[q]
+      let now = larger_of(was - p.mass[q] * mass * (speed + bias) - less * was, 0.0)
+      p.push[q] = now
+      p.most[q] = larger_of(p.most[q], now)
+      give_push(p, i, j, q, nx * (now - was), ny * (now - was))
+    let rough = p.rough[n]
+    if rough == 0.0
+      continue
+    for q in n * 2..n * 2 + p.points[n]
+      let sa = p.ax[q] * nx + p.ay[q] * ny
+      let sb = p.bx[q] * nx + p.by[q] * ny
+      let speed = (p.vy[j] - p.vy[i]) * nx - (p.vx[j] - p.vx[i]) * ny + p.w[j] * sb - p.w[i] * sa
+      let was = p.rub[q]
+      let limit = rough * p.push[q]
+      let now = smaller_of(larger_of(was - p.mass_rub[q] * speed, -limit), limit)
+      p.rub[q] = now
+      give_push(p, i, j, q, -ny * (now - was), nx * (now - was))
+
+# What came fast enough bounces off, after everything else.
+fn bounce_pairs(p: Physics)
+  for n in p.busy
+    if p.spring[n] == 0.0
+      continue
+    let i = p.first[n]
+    let j = p.second[n]
+    let nx = p.normal_x[n]
+    let ny = p.normal_y[n]
+    for q in n * 2..n * 2 + p.points[n]
+      if p.came[q] > -10.0 or p.most[q] == 0.0
+        continue
+      let ra = p.ax[q] * ny - p.ay[q] * nx
+      let rb = p.bx[q] * ny - p.by[q] * nx
+      let speed = (p.vx[j] - p.vx[i]) * nx + (p.vy[j] - p.vy[i]) * ny + p.w[j] * rb - p.w[i] * ra
+      let was = p.push[q]
+      let now = larger_of(was - p.mass[q] * (speed + p.spring[n] * p.came[q]), 0.0)
+      p.push[q] = now
+      p.most[q] = larger_of(p.most[q], now)
+      give_push(p, i, j, q, nx * (now - was), ny * (now - was))
+
+fn give_bodies(w: World, p: Physics)
+  for i in 0..p.count
+    let at = p.at[i]
+    if p.kind[i] == 0 or p.entry[at] != i
+      continue
+    if p.kind[i] == 1
+      w.x[at] += p.dx[i]
+      w.y[at] += p.dy[i]
+    else
+      w.x[at] = p.x[i] + p.dx[i]
+      w.y[at] = p.y[i] + p.dy[i]
+    if p.kind[i] == 2 or w.has[1][at]
+      w.has[1][at] = true
+      p.speed_x[at] = p.vx[i]
+      p.speed_y[at] = p.vy[i]
+    if p.kind[i] == 2 and not p.locks[at]
+      p.spin[at] = p.w[i]
+      let turn = p.turn[i] + p.da[i]
+      if turn > 3.1415927
+        turn -= 6.2831855
+      if turn < -3.1415927
+        turn += 6.2831855
+      if p.angle >= 0
+        w.has[p.angle][at] = true
+        p.turned[at] = bits(turn)
+        p.degrees[at] = turn * 57.29578
+    if p.asleep[at] and not p.sleeps[i]
+      # Where it lies now isn't new in the next frame.
+      p.seen[at * 14 + 1] = w.x[at]
+      p.seen[at * 14 + 2] = w.y[at]
+      p.seen[at * 14 + 3] = 0.0
+      p.seen[at * 14 + 4] = 0.0
+      p.seen[at * 14 + 5] = angle_of(w, p, at)
+  all_moved(w)
+
+# A table that says where a key is in the lists of the last frame. Each place has a pair and one more, or 0.
+fn fill_table(p: Physics)
+  let size = 64
+  while size < p.old_pairs * 2
+    size *= 2
+  if length(p.table) < size
+    while length(p.table) < size
+      push(p.table, 0)
+  size = length(p.table)
+  for n in 0..size
+    p.table[n] = 0
+  for n in 0..p.old_pairs
+    let at = key_place(p.old_key[n], size)
+    while p.table[at] != 0
+      at = bit_and(at + 1, size - 1)
+    p.table[at] = n + 1
+
+fn key_place(key: int, size: int) -> int
+  let mixed = bit_xor(key, shift_right(key, 27)) * 31 + shift_right(key, 32) * 7919
+  return bit_and(bit_xor(mixed, shift_right(mixed, 13)), size - 1)
+
+fn old_pair(p: Physics, key: int) -> int
+  let size = length(p.table)
+  let at = key_place(key, size)
+  while p.table[at] != 0
+    if p.old_key[p.table[at] - 1] == key
+      return p.table[at] - 1
+    at = bit_and(at + 1, size - 1)
+  return -1
+
+# For `touches` in rules: every two things that touch, the lower one first, all in order.
+fn give_touching(w: World, p: Physics)
+  clear_ints(w.touching)
+  if w.over[0] > 0
+    return
+  for n in 0..length(p.now) // 2
+    let a = p.now[n * 2]
+    let b = p.now[n * 2 + 1]
+    if b < a
+      let c = a
+      a = b
+      b = c
+    push(w.touching, a)
+    push(w.touching, b)
+  let list = w.touching
+  let count = length(list) // 2
+  let step = 1
+  while step < count // 3
+    step = step * 3 + 1
+  while step > 0
+    for n in step..count
+      let a = list[n * 2]
+      let b = list[n * 2 + 1]
+      let at = n
+      while at >= step and (list[(at - step) * 2] > a or list[(at - step) * 2] == a and list[(at - step) * 2 + 1] > b)
+        list[at * 2] = list[(at - step) * 2]
+        list[at * 2 + 1] = list[(at - step) * 2 + 1]
+        at -= step
+      list[at * 2] = a
+      list[at * 2 + 1] = b
+    step = step // 3
+
+# What began to touch and what ended, and keeps the pairs for the next frame.
+fn note_touches(w: World, p: Physics)
+  while length(p.still) < p.old_pairs
+    push(p.still, false)
+  for n in 0..p.old_pairs
+    p.still[n] = false
+  p.solid_from = -1
+  clear_ints(p.now)
+  clear_ints(p.after)
+  clear_numbers(p.way_x)
+  clear_numbers(p.way_y)
+  clear_bools(p.near)
+  clear_bools(p.sensed)
+  clear_bools(p.extra)
+  clear_bools(p.fresh)
+  while length(p.first_of) < length(w.x)
+    push(p.first_of, -1)
+    push(p.struck, 0.0)
+    push(p.left_by, false)
+    push(p.on_map, -1)
+    push(p.old_on, -1)
+  for at in 0..length(w.x)
+    p.first_of[at] = -1
+    p.struck[at] = 0.0
+    p.left_by[at] = false
+  turn_over_maps(w, p)
+  for n in 0..p.pairs
+    if not p.kept[n]
+      for q in n * 2..n * 2 + p.points[n]
+        if p.most[q] > 0.0
+          p.touch[n] = true
+    if not p.touch[n]
+      continue
+    let i = p.first[n]
+    let j = p.second[n]
+    let a = p.thing[i]
+    let b = p.thing[j]
+    let old = old_pair(p, p.key[n])
+    let begins = true
+    if old >= 0
+      if p.old_touch[old] and p.old_a[old] == a and p.old_b[old] == b
+        begins = false
+        p.still[old] = true
+    # For a map, all of its boxes count as one. Only a hit on another part of it is news.
+    let least = 0.0
+    let extra = false
+    let strikes = begins
+    if p.map[i] >= 0 or p.map[j] >= 0
+      let whole = note_on_map(p, i, j)
+      extra = p.extra_found
+      begins = p.on_fresh[whole]
+      if not begins
+        least = 2.0
+      if extra
+        begins = false
+    let c = length(p.near)
+    push(p.now, a)
+    push(p.now, b)
+    push(p.way_x, p.normal_x[n])
+    push(p.way_y, p.normal_y[n])
+    push(p.near, p.kept[n] or is_still_near(p, n))
+    push(p.sensed, p.sense[n])
+    push(p.extra, extra)
+    push(p.fresh, begins)
+    push(p.after, p.first_of[p.at[i]])
+    push(p.after, p.first_of[p.at[j]])
+    p.first_of[p.at[i]] = c
+    p.first_of[p.at[j]] = c
+    if strikes
+      let speed = speed_of_hit(p, n)
+      if speed > least
+        p.struck[p.at[i]] = larger_of(p.struck[p.at[i]], speed)
+        p.struck[p.at[j]] = larger_of(p.struck[p.at[j]], speed)
+    if begins
+      push(p.began, a)
+      push(p.began, b)
+      push(p.began, bool_int(p.sense[n]))
+  for n in 0..p.old_pairs
+    # Those with a map come later, all boxes together.
+    if p.old_touch[n] and not p.still[n] and bit_and(p.old_holds[n], 4) == 0
+      end_touch(w, p, p.old_a[n], p.old_b[n])
+  for n in 0..length(p.old_who)
+    if not p.old_still[n]
+      end_touch(w, p, p.old_who[n], p.old_what[n])
+  keep_pairs(p)
+
+fn clear_bools(list: [bool])
+  while length(list) > 0
+    pop(list)
+
+fn end_touch(w: World, p: Physics, a: int, b: int)
+  push(p.ended, a)
+  push(p.ended, b)
+  push(p.ended, 0)
+  if is_here(w, a)
+    p.left_by[slot_in(w, a)] = true
+  if is_here(w, b)
+    p.left_by[slot_in(w, b)] = true
+
+# Makes what touched maps in this frame the old one.
+fn turn_over_maps(w: World, p: Physics)
+  clear_ints(p.old_who)
+  clear_ints(p.old_what)
+  clear_ints(p.old_next)
+  clear_bools(p.old_still)
+  for at in 0..length(w.x)
+    p.old_on[at] = p.on_map[at]
+    p.on_map[at] = -1
+  for n in 0..length(p.on_who)
+    push(p.old_who, p.on_who[n])
+    push(p.old_what, p.on_what[n])
+    push(p.old_next, p.on_next[n])
+    push(p.old_still, false)
+  clear_ints(p.on_who)
+  clear_ints(p.on_what)
+  clear_ints(p.on_next)
+  clear_bools(p.on_fresh)
+
+# Where the thing and the map of this pair are in `on_who`. `extra_found` says whether they were there already.
+fn note_on_map(p: Physics, i: int, j: int) -> int
+  let me = i
+  let map = j
+  if p.map[i] >= 0
+    me = j
+    map = i
+  let who = p.thing[me]
+  let what = p.thing[map]
+  let n = p.on_map[p.at[me]]
+  p.extra_found = true
+  while n >= 0
+    if p.on_what[n] == what
+      return n
+    n = p.on_next[n]
+  p.extra_found = false
+  let fresh = true
+  let old = p.old_on[p.at[me]]
+  while old >= 0
+    if p.old_who[old] == who and p.old_what[old] == what
+      p.old_still[old] = true
+      fresh = false
+    old = p.old_next[old]
+  push(p.on_who, who)
+  push(p.on_what, what)
+  push(p.on_next, p.on_map[p.at[me]])
+  push(p.on_fresh, fresh)
+  p.on_map[p.at[me]] = length(p.on_who) - 1
+  return length(p.on_who) - 1
+
+# For the next frame. A 4 in `old_holds` stands for a map and an 8 for a sensor.
+fn keep_pairs(p: Physics)
+  while length(p.old_key) < p.pairs
+    push(p.old_key, 0)
+    push(p.old_touch, false)
+    push(p.old_a, 0)
+    push(p.old_b, 0)
+    push(p.old_holds, 0)
+    push(p.old_points, 0)
+    push(p.old_x, 0.0)
+    push(p.old_y, 0.0)
+    for k in 0..2
+      push(p.old_corner, 0)
+      push(p.old_push, 0.0)
+      push(p.old_rub, 0.0)
+  p.old_pairs = p.pairs
+  for n in 0..p.pairs
+    p.old_key[n] = p.key[n]
+    p.old_touch[n] = p.touch[n]
+    p.old_a[n] = p.thing[p.first[n]]
+    p.old_b[n] = p.thing[p.second[n]]
+    p.old_holds[n] = p.holds[n] + 4 * bool_int(p.map[p.first[n]] >= 0 or p.map[p.second[n]] >= 0) + 8 * bool_int(p.sense[n])
+    p.old_points[n] = p.points[n]
+    p.old_x[n] = p.normal_x[n]
+    p.old_y[n] = p.normal_y[n]
+    for k in 0..2
+      let q = n * 2 + k
+      p.old_corner[q] = -1
+      if k < p.points[n]
+        p.old_corner[q] = p.corner[q]
+        p.old_push[q] = p.push[q]
+        p.old_rub[q] = p.rub[q]
+
+# Whether two that touched at the start of the frame are still as near after it.
+fn is_still_near(p: Physics, n: int) -> bool
+  let i = p.first[n]
+  let j = p.second[n]
+  let nx = p.normal_x[n]
+  let ny = p.normal_y[n]
+  for q in n * 2..n * 2 + p.points[n]
+    let ra = p.ax[q] * ny - p.ay[q] * nx
+    let rb = p.bx[q] * ny - p.by[q] * nx
+    let gap = p.gap[q] + (p.dx[j] - p.dx[i]) * nx + (p.dy[j] - p.dy[i]) * ny + p.da[j] * rb - p.da[i] * ra
+    if gap <= touch_enough()
+      return true
+  return false
+
+# How fast two things came together before anything pushed them. A sensor has no side, so there it is how fast they go past each
+# other.
+fn speed_of_hit(p: Physics, n: int) -> number
+  let hardest = 0.0
+  if p.sense[n]
+    let i = p.first[n]
+    let j = p.second[n]
+    let x = p.vx[j] - p.vx[i]
+    let y = p.vy[j] - p.vy[i]
+    return sqrt(x * x + y * y)
+  for q in n * 2..n * 2 + p.points[n]
+    hardest = larger_of(hardest, -p.came[q])
+  return hardest
+
+fn bool_int(yes: bool) -> int
+  if yes
+    return 1
+  return 0
+
+# Moves what has a speed and no body, as the engine does with everything in a game without bodies.
+fn move_free(w: World, p: Physics, always: int, long: number)
+  for at in 0..length(w.x)
+    if w.has[0][at] and w.has[1][at]
+      if p.body >= 0
+        if w.has[p.body][at]
+          continue
+      let own = long
+      if always >= 0 and w.has[always][at]
+        own = 1.0 / 60.0
+      w.x[at] += p.speed_x[at] * own
+      w.y[at] += p.speed_y[at] * own
+
+# What a thing touches, in the fields of its `Touches`.
+fn fill_touches(w: World, p: Physics)
+  for at in 0..length(w.x)
+    if not w.has[p.touches][at]
+      continue
+    let me = thing_at(w, at)
+    let was = p.touch_thing[at]
+    p.touch_thing[at] = 0
+    p.touch_count[at] = 0.0
+    p.touch_started[at] = false
+    p.touch_ended[at] = false
+    # Nothing moves apart after the end, so what touched then would go on costing lives until the next round.
+    if w.over[0] > 0
+      continue
+    p.touch_hit[at] = 0.0
+    p.touch_below[at] = false
+    p.touch_above[at] = false
+    p.touch_left[at] = false
+    p.touch_right[at] = false
+    let first = 0
+    let fresh = 0
+    let still = false
+    let n = -1
+    if at < length(p.first_of)
+      n = p.first_of[at]
+      if p.stepped
+        p.touch_hit[at] = p.struck[at]
+        p.touch_ended[at] = p.left_by[at]
+    while n >= 0
+      let other = other_of(p.now[n * 2], p.now[n * 2 + 1], me)
+      let side = 1.0
+      let c = n
+      n = next_contact(p, n, me)
+      if other == 0 or not is_here(w, other)
+        continue
+      if p.now[c * 2] != me
+        side = -1.0
+      if not p.extra[c]
+        p.touch_count[at] += 1.0
+      if first == 0 or comes_before(other, first)
+        first = other
+      if other == was
+        still = true
+      if p.fresh[c] and p.stepped
+        if fresh == 0 or comes_before(other, fresh)
+          fresh = other
+      if p.sensed[c] or not (p.near[c] or p.fresh[c])
+        continue
+      # Something has to be within 45 degrees of a side to count there.
+      if p.way_y[c] * side > 0.7
+        p.touch_below[at] = true
+      if p.way_y[c] * side < -0.7
+        p.touch_above[at] = true
+      if p.way_x[c] * side < -0.7
+        p.touch_left[at] = true
+      if p.way_x[c] * side > 0.7
+        p.touch_right[at] = true
+    p.touch_started[at] = fresh != 0
+    # The newest that is still there, and otherwise the one it was.
+    p.touch_thing[at] = first
+    if still
+      p.touch_thing[at] = was
+    if fresh != 0
+      p.touch_thing[at] = fresh
+
+# The contact of `me` after this one, or -1.
+fn next_contact(p: Physics, n: int, me: int) -> int
+  if p.now[n * 2] == me
+    return p.after[n * 2]
+  return p.after[n * 2 + 1]
+
+# The one of two things that isn't `me`, or 0 when neither is.
+fn other_of(a: int, b: int, me: int) -> int
+  if a == me
+    return b
+  if b == me
+    return a
+  return 0
+
+# Things are in the order of their rows.
+fn comes_before(a: int, b: int) -> bool
+  if row_in(a) == row_in(b)
+    return a < b
+  return row_in(a) < row_in(b)
+
+# The sounds of everything that began to touch something solid, once for each.
+fn hit_sounds(w: World, p: Physics, has: int, sounds: [text], volumes: [number])
+  for at in 0..length(w.x)
+    if not w.has[has][at]
+      continue
+    let me = thing_at(w, at)
+    for n in 0..length(p.began) // 3
+      if p.began[n * 3 + 2] == 0 and other_of(p.began[n * 3], p.began[n * 3 + 1], me) != 0
+        play_sound(w, sounds[at], volumes[at])
+        break
+
+# Rays and eyes.
+
+fn look_around(w: World, p: Physics, e: Engine)
+  for at in 0..length(w.x)
+    let deep = false
+    if length(e.solids3) > 0
+      deep = is_in_space(w, e.solids3[0], at)
+    if p.ray >= 0
+      if deep and w.has[p.ray][at]
+        cast_solid_ray(w, e.solids3[0], p, at)
+      else if w.has[p.ray][at]
+        cast_ray(w, p, at)
+    if p.sight >= 0
+      if deep and w.has[p.sight][at]
+        look_for_solid(w, e.solids3[0], p, at)
+      else if w.has[p.sight][at]
+        look_for(w, p, e, at)
+
+fn angle_of(w: World, p: Physics, at: int) -> number
+  if p.angle >= 0
+    if w.has[p.angle][at]
+      return number_at(p.turned[at])
+  return 0.0
+
+fn cast_ray(w: World, p: Physics, at: int)
+  p.ray_thing[at] = 0
+  p.ray_far[at] = 0.0
+  if not w.has[0][at]
+    return
+  let turn = angle_of(w, p, at)
+  let c = cosine(w, turn)
+  let s = sine(w, turn)
+  let x = p.ray_x[at] * c - p.ray_y[at] * s
+  let y = p.ray_x[at] * s + p.ray_y[at] * c
+  let long = sqrt(x * x + y * y)
+  first_hit(w, p, at, x, y, long)
+  p.ray_thing[at] = p.hit_thing
+  p.ray_far[at] = p.hit_far
+  let part = 0.0
+  if long > 0.0
+    part = p.hit_far / long
+  p.ray_end_x[at] = w.x[at] + x * part
+  p.ray_end_y[at] = w.y[at] + y * part
+
+# The first body on the way from a thing to a place this far from it. Sensors aren't in the way, and neither is what the
+# groups of both let through.
+fn first_hit(w: World, p: Physics, at: int, x: number, y: number, long: number)
+  p.hit_thing = 0
+  p.hit_far = long
+  if not (long > 0.0 and is_usual(long))
+    return
+  let from_x = w.x[at]
+  let from_y = w.y[at]
+  let me = thing_at(w, at)
+  let best = long
+  for i in 0..p.count
+    if p.senses[i] or p.thing[i] == me or not is_here(w, p.thing[i])
+      continue
+    if p.group >= 0
+      if ignore_each_other(w, p, at, p.at[i])
+        continue
+    let far = ray_meets(w, p, i, from_x, from_y, x / long, y / long)
+    if far >= 0.0 and (far < best or far == best and p.hit_thing == 0)
+      best = far
+      p.hit_thing = p.thing[i]
+      p.hit_far = far
+
+# How far a ray goes until it meets a body, or -1 when it doesn't. One that starts inside is there at once.
+fn ray_meets(w: World, p: Physics, i: int, from_x: number, from_y: number, x: number, y: number) -> number
+  let off_x = from_x - p.x[i] - p.dx[i]
+  let off_y = from_y - p.y[i] - p.dy[i]
+  if p.ball[i]
+    let r = p.half_w[i]
+    let along = off_x * x + off_y * y
+    let out = off_x * off_x + off_y * off_y - r * r
+    if out <= 0.0
+      return 0.0
+    let part = along * along - out
+    if along > 0.0 or part < 0.0
+      return -1.0
+    return -along - sqrt(part)
+  let c = p.cos[i]
+  let s = p.sin[i]
+  if p.da[i] != 0.0
+    c = cosine(w, p.turn[i] + p.da[i])
+    s = sine(w, p.turn[i] + p.da[i])
+  let start = 0.0
+  let end = 1.0 / 0.0
+  for side in 0..2
+    let at = off_x * c + off_y * s
+    let way = x * c + y * s
+    let half = p.half_w[i]
+    if side == 1
+      at = off_y * c - off_x * s
+      way = y * c - x * s
+      half = p.half_h[i]
+    if way == 0.0
+      if positive(at) > half
+        return -1.0
+      continue
+    let a = (-half - at) / way
+    let b = (half - at) / way
+    start = larger_of(start, smaller_of(a, b))
+    end = smaller_of(end, larger_of(a, b))
+  if start > end
+    return -1.0
+  return start
+
+fn look_for(w: World, p: Physics, e: Engine, at: int)
+  p.sees[at] = false
+  p.sight_distance[at] = 0.0
+  if p.looks_for[at] == ""
+    return
+  let target = thing_named(w, p.looks_for[at])
+  if target == 0 or target == thing_at(w, at) or not w.has[0][at]
+    return
+  let to = slot_in(w, target)
+  if not w.has[0][to]
+    return
+  let x = w.x[to] - w.x[at]
+  let y = w.y[to] - w.y[at]
+  let far = sqrt(x * x + y * y)
+  if not is_usual(far)
+    return
+  p.sight_distance[at] = far
+  if far > p.sight_far[at]
+    return
+  if p.sight_angle[at] < 360.0 and far > 0.0
+    let turn = angle_of(w, p, at)
+    let facing = p.sight_facing[at] * 0.017453292
+    let ahead_x = cosine(w, facing)
+    let ahead_y = sine(w, facing)
+    let along = (ahead_x * cosine(w, turn) - ahead_y * sine(w, turn)) * x + (ahead_x * sine(w, turn) + ahead_y * cosine(w, turn)) * y
+    if along < cosine(w, larger_of(p.sight_angle[at], 0.0) * 0.017453292 / 2.0) * far
+      return
+  if not is_clear(w, e, w.x[at], w.y[at], w.x[to], w.y[to], 0.0, 0.0)
+    return
+  first_hit(w, p, at, x, y, far)
+  p.sees[at] = p.hit_thing == 0 or p.hit_thing == target
+
+# Characters, which are bodies that fall but don't turn. They ride along on what they stand on, whatever their friction is:
+# `friction=0` keeps a hero from hanging on a wall, and then nothing would hold it on a platform that moves sideways. So for
+# the step it gets the platform's speed on top of its own. Its `Velocity` then says how fast it moves on the platform. When
+# it leaves, it takes the platform's speed along.
+
+fn is_character(p: Physics, i: int) -> bool
+  return p.kind[i] == 2 and p.easy[i] == 0.0 and p.locks[p.at[i]]
+
+# The body of a thing in this frame, or -1.
+fn body_of(w: World, p: Physics, thing: int) -> int
+  if not is_here(w, thing)
+    return -1
+  let i = p.entry[slot_in(w, thing)]
+  if i >= 0
+    if p.thing[i] == thing
+      return i
+  return -1
+
+# How much a contact of `me` points up, from -1 to 1, or 0 when nothing pushes there. The other thing is below at -1.
+fn lift_of(p: Physics, n: int, me: int) -> number
+  if p.sensed[n]
+    return 0.0
+  let g = sqrt(p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y)
+  if g == 0.0
+    return 0.0
+  let up = -(p.way_x[n] * p.gravity_x + p.way_y[n] * p.gravity_y) / g
+  if p.now[n * 2] != me
+    return -up
+  return up
+
+fn first_contact(p: Physics, i: int) -> int
+  if p.at[i] < length(p.first_of)
+    return p.first_of[p.at[i]]
+  return -1
+
+# How fast that moves sideways on which a body stands, in `ground_x` and `ground_y`. The slowest counts, so one that stands
+# on the floor too stays there. `pile` says how many bodies may lie in between.
+fn ground_under(w: World, p: Physics, i: int, pile: int) -> bool
+  let me = p.thing[i]
+  let stands = false
+  let best_x = 0.0
+  let best_y = 0.0
+  let best = 0.0
+  let gg = p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y
+  let n = first_contact(p, i)
+  while n >= 0
+    let other = other_of(p.now[n * 2], p.now[n * 2 + 1], me)
+    let c = n
+    n = next_contact(p, n, me)
+    if other == 0 or lift_of(p, c, me) >= -0.7
+      continue
+    let under = body_of(w, p, other)
+    if under < 0
+      continue
+    let x = 0.0
+    let y = 0.0
+    # Ice carries nobody.
+    if p.rough_of[under] > 0.0 or is_character(p, under)
+      if p.kind[under] == 1
+        x = p.vx[under]
+        y = p.vy[under]
+      else if p.kind[under] == 2 and pile > 0
+        if ground_under(w, p, under, pile - 1)
+          x = p.ground_x
+          y = p.ground_y
+    let along = (x * p.gravity_x + y * p.gravity_y) / gg
+    x -= p.gravity_x * along
+    y -= p.gravity_y * along
+    let fast = x * x + y * y
+    if not stands or fast < best or fast == best and (x < best_x or x == best_x and y < best_y)
+      best = fast
+      best_x = x
+      best_y = y
+    stands = true
+  p.ground_x = best_x
+  p.ground_y = best_y
+  return stands
+
+# Whether a wall is in the way of a body that would move like this, or something else that a wall stops. Carrying it on would
+# press them into each other.
+fn is_blocked(w: World, p: Physics, i: int, x: number, y: number, pile: int) -> bool
+  let fast = sqrt(x * x + y * y)
+  if fast == 0.0
+    return false
+  let me = p.thing[i]
+  let n = first_contact(p, i)
+  while n >= 0
+    let other = other_of(p.now[n * 2], p.now[n * 2 + 1], me)
+    let ahead = (p.way_x[n] * x + p.way_y[n] * y) / fast
+    if p.now[n * 2] != me
+      ahead = -ahead
+    let solid = not p.sensed[n]
+    n = next_contact(p, n, me)
+    if other == 0 or not solid or ahead <= 0.7
+      continue
+    let wall = body_of(w, p, other)
+    if wall < 0
+      continue
+    if p.kind[wall] == 2
+      if pile > 0
+        if is_blocked(w, p, wall, x, y, pile - 1)
+          return true
+    else if p.kind[wall] == 0 or (p.vx[wall] * x + p.vy[wall] * y) / fast < fast * 0.99
+      return true
+  return false
+
+# Before the step. What a character stands on is what the last frame ended with.
+fn start_rides(w: World, p: Physics, long: number)
+  let gg = p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y
+  let platforms = false
+  for i in 0..p.count
+    if p.kind[i] == 1
+      platforms = true
+  for i in 0..p.count
+    if not is_character(p, i)
+      continue
+    p.own_x[i] = p.vx[i]
+    p.own_y[i] = p.vy[i]
+    p.carry_x[i] = 0.0
+    p.carry_y[i] = 0.0
+    if platforms and gg > 0.0
+      if ground_under(w, p, i, 4)
+        p.carried[i] = true
+        let x = p.ground_x
+        let y = p.ground_y
+        if not is_blocked(w, p, i, x, y, 4)
+          p.carry_x[i] = x
+          p.carry_y[i] = y
+    if gg > 0.0
+      p.rises[i] = -(p.vx[i] * p.gravity_x + p.vy[i] * p.gravity_y) / sqrt(gg)
+  # Not before all are known, because one can stand on another.
+  for i in 0..p.count
+    if p.carried[i]
+      p.vx[i] += p.carry_x[i]
+      p.vy[i] += p.carry_y[i]
+      if p.carry_x[i] != 0.0 or p.carry_y[i] != 0.0
+        find_reach(p, i, long)
+
+# Takes the platform's speed off again, from those that still stand.
+fn end_rides(w: World, p: Physics)
+  let platforms = false
+  for i in 0..p.count
+    if p.kind[i] == 1
+      platforms = true
+  if not platforms or p.gravity_x == 0.0 and p.gravity_y == 0.0
+    return
+  for i in 0..p.count
+    if not is_character(p, i)
+      continue
+    # In the air it keeps what it had.
+    if not ground_under(w, p, i, 4)
+      continue
+    let x = p.ground_x
+    let y = p.ground_y
+    if p.carried[i]
+      x = p.carry_x[i]
+      y = p.carry_y[i]
+    let fast = sqrt(x * x + y * y)
+    if fast == 0.0
+      continue
+    x = x / fast
+    y = y / fast
+    let was = p.own_x[i] * x + p.own_y[i] * y
+    let now = p.vx[i] * x + p.vy[i] * y
+    let new = now - smaller_of(larger_of(now, 0.0), fast)
+    if p.carried[i]
+      new = speed_left(was, fast, now - was - fast)
+    p.vx[i] += x * (new - now)
+    p.vy[i] += y * (new - now)
+
+# What is left of a character's own speed along the way of a platform, after the step changed the sum of both by `change`.
+# Friction and walls first take its own speed, then the platform's, and only a push beyond that moves it on the platform.
+fn speed_left(own: number, carry: number, change: number) -> number
+  let out = own
+  let rest = change
+  if own * change < 0.0
+    let taken = smaller_of(larger_of(change, -positive(own)), positive(own))
+    out += taken
+    rest -= taken
+  if rest < 0.0
+    rest += smaller_of(carry, -rest)
+  return out + rest
+
+# A character that came down on something lighter rises no faster than what it stands on. The solver presses a thing that is
+# caught between a heavier one and the floor up again, and that would throw the character back into the air.
+fn end_landings(w: World, p: Physics)
+  let g = sqrt(p.gravity_x * p.gravity_x + p.gravity_y * p.gravity_y)
+  if g == 0.0
+    return
+  let up_x = -p.gravity_x / g
+  let up_y = -p.gravity_y / g
+  for i in 0..p.count
+    if not is_character(p, i)
+      continue
+    let rises = p.vx[i] * up_x + p.vy[i] * up_y
+    if rises <= larger_of(p.rises[i], 0.0) + 2.0
+      continue
+    let me = p.thing[i]
+    let fastest = 0.0
+    let loose = false
+    let lively = p.spring_of[i] > 0.0
+    let n = first_contact(p, i)
+    while n >= 0
+      let other = other_of(p.now[n * 2], p.now[n * 2 + 1], me)
+      let c = n
+      n = next_contact(p, n, me)
+      if other == 0 or lift_of(p, c, me) >= -0.7
+        continue
+      let under = body_of(w, p, other)
+      if under < 0
+        continue
+      if p.spring_of[under] > 0.0
+        lively = true
+      if p.kind[under] == 2
+        loose = true
+      fastest = larger_of(fastest, p.vx[under] * up_x + p.vy[under] * up_y)
+    let most = larger_of(fastest, p.rises[i])
+    if loose and not lively and rises > most + 2.0
+      p.vx[i] += up_x * (most - rises)
+      p.vy[i] += up_y * (most - rises)
+
+# Joints.
+
+# Makes the joint of each thing that has one and whose two bodies are there, and lets go of the others.
+fn tie_bodies(w: World, p: Physics)
+  if p.joint < 0
+    return
+  while length(p.tied) < length(w.x)
+    push(p.tied, -1)
+  for t in p.ties
+    if t.thing == 0
+      continue
+    t.second = body_of(w, p, t.thing)
+    t.first = body_of(w, p, t.other)
+    let there = t.first >= 0 and t.second >= 0
+    if there
+      there = w.has[p.joint][p.at[t.second]]
+    if not there
+      t.thing = 0
+  for at in 0..length(w.x)
+    if not w.has[p.joint][at] or p.entry[at] < 0
+      continue
+    let me = thing_at(w, at)
+    if p.tied[at] >= 0
+      let t = p.ties[p.tied[at]]
+      if t.thing == me
+        continue
+    p.tied[at] = -1
+    let other = body_of(w, p, thing_named(w, p.joint_to[at]))
+    if other >= 0
+      add_tie(w, p, at, other)
+
+fn add_tie(w: World, p: Physics, at: int, other: int)
+  let n = 0
+  while n < length(p.ties) and tie_thing(p, n) != 0
+    n += 1
+  if n == length(p.ties)
+    push(p.ties, Tie())
+  p.tied[at] = n
+  let t = p.ties[n]
+  let me = p.entry[at]
+  t.thing = p.thing[me]
+  t.other = p.thing[other]
+  t.first = other
+  t.second = me
+  t.kind = 0
+  if p.joint_kind[at] == "prismatic"
+    t.kind = 1
+  if p.joint_kind[at] == "fixed"
+    t.kind = 2
+  for_new(t)
+  t.bx = p.joint_x[at]
+  t.by = p.joint_y[at]
+  # Joints that stop turning keep how both bodies are turned.
+  t.turn = p.turn[me] - p.turn[other]
+  # The point on the other body is where this one's is now, unless the scene says it.
+  let unset = -90000000000000000.0
+  if p.joint_tx[at] < unset and p.joint_ty[at] < unset
+    let x = p.x[me] + t.bx * p.cos[me] - t.by * p.sin[me] - w.x[p.at[other]]
+    let y = p.y[me] + t.bx * p.sin[me] + t.by * p.cos[me] - w.y[p.at[other]]
+    t.ax = x * p.cos[other] + y * p.sin[other]
+    t.ay = y * p.cos[other] - x * p.sin[other]
+  else
+    t.ax = 0.0
+    t.ay = 0.0
+    if p.joint_tx[at] > unset
+      t.ax = p.joint_tx[at]
+    if p.joint_ty[at] > unset
+      t.ay = p.joint_ty[at]
+  let far = sqrt(p.joint_ax[at] * p.joint_ax[at] + p.joint_ay[at] * p.joint_ay[at])
+  if far > 0.0
+    t.way_x = p.joint_ax[at] / far
+    t.way_y = p.joint_ay[at] / far
+
+fn tie_thing(p: Physics, n: int) -> int
+  let t = p.ties[n]
+  return t.thing
+
+fn for_new(t: Tie)
+  t.way_x = 1.0
+  t.way_y = 0.0
+  t.push_x = 0.0
+  t.push_y = 0.0
+  t.twist = 0.0
+  t.low = 0.0
+  t.high = 0.0
+
+# Two bodies with a joint overlap there, and pushing them apart would pull on it.
+fn are_tied(p: Physics, i: int, j: int) -> bool
+  for t in p.ties
+    if t.thing != 0 and (t.first == i and t.second == j or t.first == j and t.second == i)
+      return true
+  return false
+
+# One round for all joints, with the forces of the last round first when `start` is set.
+fn pull_ties(w: World, p: Physics, soft: [number], h: number, start: bool)
+  if p.joint < 0
+    return
+  for t in p.ties
+    if t.thing == 0
+      continue
+    if p.light[t.first] + p.light[t.second] == 0.0
+      continue
+    place_tie(w, p, t)
+    if start
+      give_tie(p, t, t.push_x, t.push_y, t.twist)
+      push_limit(p, t, t.low - t.high)
+    let at = p.at[t.second]
+    if p.joint_min[at] < p.joint_max[at] and t.kind < 2
+      pull_limits(p, t, p.joint_min[at], p.joint_max[at], soft, h)
+    if t.kind > 0
+      pull_turn(p, t, soft)
+    if t.kind == 1
+      pull_across(p, t, soft)
+    else
+      pull_point(p, t, soft)
+
+# Where the points of a joint are now, from the middle of each body, and how far the second is from the first.
+fn place_tie(w: World, p: Physics, t: Tie)
+  let a = t.first
+  let b = t.second
+  let c = cosine(w, p.turn[a] + p.da[a])
+  let s = sine(w, p.turn[a] + p.da[a])
+  t.rx = t.ax * c - t.ay * s
+  t.ry = t.ax * s + t.ay * c
+  let at_x = w.x[p.at[a]]
+  let at_y = w.y[p.at[a]]
+  # The box of a map isn't around its corner.
+  t.far_x = p.x[b] + p.dx[b] - at_x - p.dx[a] - t.rx
+  t.far_y = p.y[b] + p.dy[b] - at_y - p.dy[a] - t.ry
+  # The way of one that slides, turned with the first body.
+  if t.kind == 1
+    let at = p.at[b]
+    let far = sqrt(p.joint_ax[at] * p.joint_ax[at] + p.joint_ay[at] * p.joint_ay[at])
+    let x = 1.0
+    let y = 0.0
+    if far > 0.0
+      x = p.joint_ax[at] / far
+      y = p.joint_ay[at] / far
+    t.way_x = x * c - y * s
+    t.way_y = x * s + y * c
+  c = cosine(w, p.turn[b] + p.da[b])
+  s = sine(w, p.turn[b] + p.da[b])
+  t.sx = t.bx * c - t.by * s
+  t.sy = t.bx * s + t.by * c
+  t.far_x += t.sx
+  t.far_y += t.sy
+
+# An impulse at the point, and one that turns. A slide pushes the first body where the second one's point is.
+fn give_tie(p: Physics, t: Tie, x: number, y: number, twist: number)
+  let a = t.first
+  let b = t.second
+  let rx = t.rx
+  let ry = t.ry
+  if t.kind == 1
+    rx += t.far_x
+    ry += t.far_y
+  p.vx[a] -= x * p.light[a]
+  p.vy[a] -= y * p.light[a]
+  p.w[a] -= (rx * y - ry * x + twist) * p.easy[a]
+  p.vx[b] += x * p.light[b]
+  p.vy[b] += y * p.light[b]
+  p.w[b] += (t.sx * y - t.sy * x + twist) * p.easy[b]
+
+# How far the second body is turned from the first.
+fn turn_between(p: Physics, t: Tie) -> number
+  return p.turn[t.second] + p.da[t.second] - p.turn[t.first] - p.da[t.first]
+
+fn half_turn(angle: number) -> number
+  let out = angle
+  while out > 3.1415927
+    out -= 6.2831855
+  while out < -3.1415927
+    out += 6.2831855
+  return out
+
+# Holds the angle between both bodies.
+fn pull_turn(p: Physics, t: Tie, soft: [number])
+  let easy = p.easy[t.first] + p.easy[t.second]
+  if easy == 0.0
+    return
+  let off = half_turn(turn_between(p, t) - t.turn)
+  let speed = p.w[t.second] - p.w[t.first] + soft[0] * off
+  let more = -soft[1] * speed / easy - soft[2] * t.twist
+  t.twist += more
+  p.w[t.first] -= more * p.easy[t.first]
+  p.w[t.second] += more * p.easy[t.second]
+
+# Holds both points together.
+fn pull_point(p: Physics, t: Tie, soft: [number])
+  let a = t.first
+  let b = t.second
+  let light = p.light[a] + p.light[b]
+  let kxx = light + t.ry * t.ry * p.easy[a] + t.sy * t.sy * p.easy[b]
+  let kyy = light + t.rx * t.rx * p.easy[a] + t.sx * t.sx * p.easy[b]
+  let kxy = -(t.rx * t.ry * p.easy[a] + t.sx * t.sy * p.easy[b])
+  let x = p.vx[b] - p.w[b] * t.sy - p.vx[a] + p.w[a] * t.ry + soft[0] * t.far_x
+  let y = p.vy[b] + p.w[b] * t.sx - p.vy[a] - p.w[a] * t.rx + soft[0] * t.far_y
+  let whole = kxx * kyy - kxy * kxy
+  let more_x = -soft[1] * (kyy * x - kxy * y) / whole - soft[2] * t.push_x
+  let more_y = -soft[1] * (kxx * y - kxy * x) / whole - soft[2] * t.push_y
+  t.push_x += more_x
+  t.push_y += more_y
+  give_tie(p, t, more_x, more_y, 0.0)
+
+# How hard it is to move the point of a slide along a way.
+fn slide_mass(p: Physics, t: Tie, x: number, y: number) -> number
+  let a = (t.rx + t.far_x) * y - (t.ry + t.far_y) * x
+  let b = t.sx * y - t.sy * x
+  return 1.0 / larger_of(p.light[t.first] + p.light[t.second] + a * a * p.easy[t.first] + b * b * p.easy[t.second], 0.000000001)
+
+fn slide_speed(p: Physics, t: Tie, x: number, y: number) -> number
+  let a = (t.rx + t.far_x) * y - (t.ry + t.far_y) * x
+  let b = t.sx * y - t.sy * x
+  return (p.vx[t.second] - p.vx[t.first]) * x + (p.vy[t.second] - p.vy[t.first]) * y + p.w[t.second] * b - p.w[t.first] * a
+
+# Holds the point of a slide on its line.
+fn pull_across(p: Physics, t: Tie, soft: [number])
+  let x = -t.way_y
+  let y = t.way_x
+  let was = t.push_x * x + t.push_y * y
+  let speed = slide_speed(p, t, x, y) + soft[0] * (t.far_x * x + t.far_y * y)
+  let more = -soft[1] * slide_mass(p, t, x, y) * speed - soft[2] * was
+  t.push_x = x * (was + more)
+  t.push_y = y * (was + more)
+  give_tie(p, t, x * more, y * more, 0.0)
+
+# Pushes a joint away from the end of its limits, by its angle or along its line.
+fn push_limit(p: Physics, t: Tie, by: number)
+  if t.kind == 1
+    give_tie(p, t, t.way_x * by, t.way_y * by, 0.0)
+  else if t.kind == 0
+    p.w[t.first] -= by * p.easy[t.first]
+    p.w[t.second] += by * p.easy[t.second]
+
+fn pull_limits(p: Physics, t: Tie, low: number, high: number, soft: [number], h: number)
+  let at = 0.0
+  let mass = 0.0
+  let from = low
+  let to = high
+  if t.kind == 1
+    at = t.far_x * t.way_x + t.far_y * t.way_y
+    mass = slide_mass(p, t, t.way_x, t.way_y)
+  else
+    from = low * 0.017453292
+    to = high * 0.017453292
+    # The angle that is nearest to the middle of the limits.
+    at = half_turn(turn_between(p, t) - (from + to) / 2.0) + (from + to) / 2.0
+    if p.easy[t.first] + p.easy[t.second] > 0.0
+      mass = 1.0 / (p.easy[t.first] + p.easy[t.second])
+  t.low = one_limit(p, t, at - from, 1.0, t.low, mass, soft, h)
+  t.high = one_limit(p, t, to - at, -1.0, t.high, mass, soft, h)
+
+fn one_limit(p: Physics, t: Tie, room: number, side: number, was: number, mass: number, soft: [number], h: number) -> number
+  let speed = p.w[t.second] - p.w[t.first]
+  if t.kind == 1
+    speed = slide_speed(p, t, t.way_x, t.way_y)
+  let now = 0.0
+  if room > 0.0
+    now = was - mass * (speed * side + room / h)
+  else
+    now = was - soft[1] * mass * (speed * side + soft[0] * room) - soft[2] * was
+  now = larger_of(now, 0.0)
+  push_limit(p, t, (now - was) * side)
+  return now
+
+# The solver turns the speed of a body on a joint into its new way and drops what doesn't fit, so a pendulum would come to
+# rest. Nothing takes speed from a body that hangs on one joint of something fixed and touches nothing, so it gets back what
+# it lost.
+fn note_swings(p: Physics, start: bool, long: number)
+  if p.joint < 0
+    return
+  for t in p.ties
+    if t.thing == 0
+      continue
+    let i = t.second
+    if p.kind[i] != 2
+      i = t.first
+    if p.kind[t.first] + p.kind[t.second] != 2 or p.kind[i] != 2 or count_ties(p, i) > 1
+      continue
+    if start
+      t.energy = energy_of(p, i, long / 4.0)
+      continue
+    # At the end of its limits it stops, as it should.
+    if t.low != 0.0 or t.high != 0.0 or first_contact(p, i) >= 0
+      continue
+    let now = moving_energy(p, i)
+    if now <= 0.0
+      continue
+    let more = (now + t.energy - energy_of(p, i, long / 4.0)) / now
+    # At the ends of a swing there is no speed to change.
+    if more < 0.81 or more > 1.21
+      continue
+    p.vx[i] *= sqrt(more)
+    p.vy[i] *= sqrt(more)
+    p.w[i] *= sqrt(more)
+
+fn count_ties(p: Physics, i: int) -> int
+  let count = 0
+  for t in p.ties
+    if t.thing != 0 and (t.first == i or t.second == i)
+      count += 1
+  return count
+
+fn moving_energy(p: Physics, i: int) -> number
+  let out = (p.vx[i] * p.vx[i] + p.vy[i] * p.vy[i]) / p.light[i] / 2.0
+  if p.easy[i] > 0.0
+    out += p.w[i] * p.w[i] / p.easy[i] / 2.0
+  return out
+
+# With its height. Its speed is that of half a small step ago.
+fn energy_of(p: Physics, i: int, part: number) -> number
+  let x = p.x[i] + p.dx[i] - p.vx[i] * part / 2.0
+  let y = p.y[i] + p.dy[i] - p.vy[i] * part / 2.0
+  return moving_energy(p, i) - (x * p.gravity_x + y * p.gravity_y) / p.light[i]
+
+# Balls that keep their speed. The game goes through what `start_bounce` finds, for the counters, and then calls `end_bounce`.
+
+fn is_bouncer(w: World, p: Physics, at: int) -> bool
+  return w.has[p.bouncer][at] and w.has[0][at] and w.has[1][at]
+
+fn stop_balls(w: World, p: Physics)
+  for at in 0..length(w.x)
+    if w.has[p.bouncer][at] and w.has[1][at]
+      p.speed_x[at] = 0.0
+      p.speed_y[at] = 0.0
+
+# What the ball in this row began to touch in this frame, in `met`, and where it goes.
+fn start_bounce(w: World, p: Physics, at: int)
+  clear_ints(p.met)
+  let me = thing_at(w, at)
+  for n in 0..length(p.began) // 3
+    let other = other_of(p.began[n * 3], p.began[n * 3 + 1], me)
+    if other != 0 and is_here(w, other)
+      push(p.met, slot_in(w, other))
+  p.to_x = p.speed_x[at]
+  p.to_y = p.speed_y[at]
+
+# Sends the ball off a paddle, by where it hit.
+fn aim_off(w: World, p: Physics, ball: int, at: int)
+  if p.paddle < 0 or p.collider < 0
+    return
+  if not (w.has[p.paddle][at] and w.has[0][at] and w.has[p.collider][at])
+    return
+  let wide = p.wide[at]
+  let high = p.high[at]
+  if p.shapes[at] == "ball"
+    wide = 2.0 * p.radius[at]
+    high = wide
+  let most = p.angles[at] * 0.017453292
+  let side = 1.0
+  if wide >= high
+    let off = smaller_of(larger_of((w.x[ball] - w.x[at]) / (wide / 2.0), -1.0), 1.0)
+    if w.y[ball] < w.y[at]
+      side = -1.0
+    p.to_x = sine(w, off * most)
+    p.to_y = side * cosine(w, off * most)
+  else
+    let off = smaller_of(larger_of((w.y[ball] - w.y[at]) / (high / 2.0), -1.0), 1.0)
+    if w.x[ball] < w.x[at]
+      side = -1.0
+    p.to_x = side * cosine(w, off * most)
+    p.to_y = sine(w, off * most)
+  off_the_wall(w, p, ball)
+  p.speeds[ball] = smaller_of(p.speeds[ball] * p.grow[ball], p.fastest[ball])
+
+# Turns the ball around where a wall is in its way. A paddle can aim it into the wall that it already touches. That touch
+# doesn't begin again, so the wall would only stop it, and it would go up and down there for good.
+fn off_the_wall(w: World, p: Physics, ball: int)
+  if p.collider < 0
+    return
+  if not w.has[p.collider][ball] or p.shapes[ball] != "ball"
+    return
+  let r = p.radius[ball]
+  for at in 0..length(w.x)
+    if not (w.has[p.body][at] and w.has[p.collider][at] and w.has[0][at])
+      continue
+    if p.sensor[at] or p.kinds[at] != "fixed" or p.shapes[at] == "ball"
+      continue
+    let x = w.x[at] - w.x[ball]
+    let y = w.y[at] - w.y[ball]
+    let wide = p.wide[at] / 2.0
+    let high = p.high[at] / 2.0
+    # Within a unit of the wall, and beside it, not past its end.
+    if positive(y) < high and positive(x) < wide + r + 1.0 and x * p.to_x > 0.0
+      p.to_x = -p.to_x
+    if positive(x) < wide and positive(y) < high + r + 1.0 and y * p.to_y > 0.0
+      p.to_y = -p.to_y
+
+fn go_home(w: World, p: Physics, ball: int)
+  w.x[ball] = p.home_x[ball]
+  w.y[ball] = p.home_y[ball]
+
+fn serve_from(w: World, p: Physics, ball: int, at: int)
+  go_home(w, p, ball)
+  p.to_x = p.serve_x[at]
+  p.to_y = p.serve_y[at]
+
+# Gives the ball its speed again, on a way that rises or falls enough.
+fn end_bounce(w: World, p: Physics, ball: int, ended: bool)
+  if ended
+    p.speeds[ball] = 0.0
+    go_home(w, p, ball)
+  let long = sqrt(p.to_x * p.to_x + p.to_y * p.to_y)
+  let least = long * sine(w, smaller_of(larger_of(p.steep[ball], 0.0), 90.0) * 0.017453292)
+  if positive(p.to_y) < least
+    p.to_y = least * side_of(p.to_y)
+    p.to_x = sqrt(larger_of(long * long - least * least, 0.0)) * side_of(p.to_x)
+  p.speed_x[ball] = 0.0
+  p.speed_y[ball] = 0.0
+  if long > 0.0
+    p.speed_x[ball] = p.to_x / long * p.speeds[ball]
+    p.speed_y[ball] = p.to_y / long * p.speeds[ball]
+
+fn drop_gone(w: World, p: Physics)
+  for thing in p.gone
+    destroy_thing(w, 0, thing)
+  clear_ints(p.gone)

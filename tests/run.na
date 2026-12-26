@@ -1,0 +1,288 @@
+# All tests of NoirEngine. Start it in the folder of the repository, with the path of the compiler in the environment variable `NOIRA`:
+#
+#   noira run tests/run.na [docs] [rules] [games] [tool]
+#
+# Without a word it runs all four, and several programs at once. What it builds goes into `build/tests`.
+#
+#   docs    links and pictures in the docs are there, and `docs/noira.md` names every function of rules
+#   rules   what rules do by themselves, in `tests/rules`, and random games
+#   games   the recordings of the sample games and of those in `tests/games` play as they did
+#   tool    `noir` makes, checks, fixes, plays, tests and exports games, and the project manager
+
+# The last line for each seed with 25 random games. Noira 0.2.5, 0.2.22, 0.3.0 and 0.3.8 gave the same with and without their fast loops.
+const known = "seed 1, 25 games, 8 stopped, 63 refused, -1608801943031796957|seed 2, 25 games, 9 stopped, 60 refused, -6594150433262247737|seed 3, 25 games, 4 stopped, 66 refused, -8762026652787926447|seed 4, 25 games, 4 stopped, 73 refused, -3647675911548999064"
+
+# A program that runs. `last` is what its last line has to be, or "" when only the exit code counts.
+record Test name="" running=0 said="" last=""
+
+record Tests noira="" place="" count=0 failed=0 running:[Test]
+
+fn main()
+  let t = Tests(noira=environment("NOIRA"))
+  if t.noira == "" or not exists("tests/run.na")
+    print_error("start this in the folder of NoirEngine, with the path of Noira's compiler in the environment variable NOIRA.")
+    exit(2)
+  let parts = args()
+  if length(parts) == 0
+    parts = ["docs", "rules", "games", "tool"]
+  # A new folder each time, because Windows keeps programs for a while that just ran.
+  t.place = f"build/tests/{clock()}"
+  try create_folder(t.place)
+  if contains(parts, "docs")
+    try test_docs(t)
+  if contains(parts, "rules")
+    try start_rules(t)
+  if contains(parts, "games") or contains(parts, "tool")
+    let noir = try built_noir(t)
+    if contains(parts, "tool")
+      try test_tool(t, noir)
+      try test_projects(t, noir)
+    if contains(parts, "games")
+      try test_games(t, noir)
+  try wait_for_all(t)
+  print(f"{t.count - t.failed} of {t.count} passed")
+  if t.failed > 0
+    exit(1)
+
+fn check(t: Tests, name: text, good: bool, said: text)
+  t.count += 1
+  if good
+    return
+  t.failed += 1
+  print("FAILED " + name + "\n" + said)
+
+fn begin(t: Tests, name: text, program: text, words: [text], folder: text, last: text)
+  let said = f"{t.place}/said-{t.count}-{length(t.running)}.txt"
+  push(t.running, Test(name=copy(name), running=start(program, words, folder, said), said=said, last=copy(last)))
+
+fn wait_for_all(t: Tests) or mistake
+  for test in t.running
+    let code = exit_code(test.running)
+    let said = trim(try read_file(test.said))
+    check(t, test.name, code == 0 and (test.last == "" or ends_with(said, test.last)), said)
+  t.running = []
+
+# Runs a program, and says what it printed. The last line is its exit code.
+fn output(t: Tests, program: text, words: [text]) -> text or mistake
+  let said = f"{t.place}/output.txt"
+  let code = exit_code(start(program, words, "", said))
+  return try read_file(said) + f"exit {code}"
+
+fn build_program(t: Tests, file: text, out: text) or mistake
+  let said = try output(t, t.noira, ["build", file, "--out", out])
+  if not ends_with(said, "exit 0")
+    print_error(said)
+    exit(1)
+
+# The docs.
+
+fn test_docs(t: Tests) or mistake
+  let pages = ["README.md"]
+  for name in try list_folder("docs")
+    if ends_with(name, ".md")
+      push(pages, "docs/" + name)
+  let wrong: [text] = []
+  for page in pages
+    let quiet = false
+    for i, line in lines(try read_file(page))
+      if starts_with(trim(line), "```")
+        quiet = not quiet
+      if quiet
+        continue
+      let plain = without_code(line)
+      for sign in ["](", "src=\"", "href=\""]
+        let parts = split(plain, sign)
+        for k in 1..length(parts)
+          let link = until(until(until(until(until(parts[k], ")"), "\""), "#"), "?"), " ")
+          if link == "" or contains(link, "://") or starts_with(link, "mailto:")
+            continue
+          let place = joined_path(page, link)
+          if not is_there(place)
+            push(wrong, f"{page}:{i + 1}: there is no {place}")
+  check(t, "links in the docs", length(wrong) == 0, join(wrong, "\n"))
+  let docs = try read_file("docs/noira.md")
+  let list = split(try read_file("engine/game_check.na"), "fn game_builtins()")[1]
+  let words = split(split(list, "return out")[0], "\"")
+  let missing: [text] = []
+  let count = 0
+  for i in 0..length(words)
+    if i % 2 == 1
+      count += 1
+      let name = split(words[i], ":")[0]
+      if not contains(docs, "`" + name + "(")
+        push(missing, copy(name))
+  check(t, "functions in docs/noira.md", count > 30 and length(missing) == 0, "missing: " + join(missing, ", "))
+
+fn without_code(line: text) -> text
+  let out = ""
+  for i, part in split(line, "`")
+    if i % 2 == 0
+      out += part
+  return out
+
+fn until(what: text, sign: text) -> text
+  return copy(split(what, sign)[0])
+
+fn joined_path(page: text, link: text) -> text
+  let parts = split(page, "/")
+  pop(parts)
+  for part in split(link, "/")
+    if part == ".." and length(parts) > 0
+      pop(parts)
+    else if part != "" and part != "."
+      push(parts, copy(part))
+  return join(parts, "/")
+
+# With the same capital letters, which matters on GitHub and not on Windows.
+fn is_there(place: text) -> bool
+  if place == ""
+    return true
+  let folder = "."
+  let parts = split(place, "/")
+  let name = pop(parts)
+  if length(parts) > 0
+    folder = join(parts, "/")
+  let names = list_folder(folder) else []
+  return contains(names, name)
+
+# The rules.
+
+fn start_rules(t: Tests) or mistake
+  let place = t.place
+  let files = place + "/files"
+  let made = try output(t, t.noira, ["shared", files])
+  if not ends_with(made, "exit 0")
+    print_error(made)
+    exit(1)
+  for name in try list_folder("engine")
+    if ends_with(name, ".na")
+      try write_file(files + "/" + name, try read_file("engine/" + name))
+  for name in ["games.na", "reader.na"]
+    try write_file(files + "/" + name, try read_file("tests/rules/" + name))
+  try build_program(t, files + "/games.na", place + "/games.exe")
+  try build_program(t, files + "/reader.na", place + "/reader.exe")
+  try build_program(t, "tests/rules/all.na", place + "/all.exe")
+  try build_program(t, "tests/rules/random.na", place + "/random.exe")
+  # They start in `tests/rules`, so they need whole paths.
+  let here = try whole_folder(t) + "/" + place
+  for part in ["mistakes", "fix", "scenes", "playing", "replays", "libraries", "examples", "random_games", "broken", "runtime", "plan"]
+    begin(t, "rules: " + part, here + "/all.exe", [here + "/games.exe", here + "/" + part, part], "tests/rules", "")
+  for i, line in split(known, "|")
+    begin(t, f"rules: random games {i + 1}", here + "/random.exe", [here + "/games.exe", f"{here}/random-{i + 1}", "25", f"{i + 1}"], "tests/rules", line)
+
+fn whole_folder(t: Tests) -> text or mistake
+  if platform() == "windows"
+    return replace(until(try output(t, "cmd", ["/c", "cd"]), "\r"), "\\", "/")
+  return until(try output(t, "pwd", []), "\n")
+
+# The tool.
+
+fn built_noir(t: Tests) -> text or mistake
+  let noir = t.place + "/noir.exe"
+  let said = try output(t, t.noira, ["run", "engine/build.na", "--out", noir])
+  if not ends_with(said, "exit 0")
+    print_error(said)
+    exit(1)
+  return noir
+
+fn test_tool(t: Tests, noir: text) or mistake
+  let game = t.place + "/demo"
+  let said = try output(t, noir, ["new", game])
+  check(t, "noir new", contains(said, "created " + game) and exists(game + "/main.na"), said)
+  said = try output(t, noir, ["new", game])
+  check(t, "noir new doesn't write over a game", contains(said, "already exists") and ends_with(said, "exit 2"), said)
+  said = try output(t, noir, ["new", t.place + "/Demo"])
+  check(t, "noir new with a bad name", contains(said, "can't be a game name"), said)
+  said = try output(t, noir, ["check", game])
+  check(t, "noir check", said == game + ": ok\nexit 0", said)
+  let result = t.place + "/result.json"
+  let replay = game + "/tests/end.replay"
+  try create_folder(game + "/tests")
+  said = try output(t, noir, ["run", "--headless", "--scene", game, "--frames", "600", "--goal", "ball.y < 176", "--record", replay, "--result", result])
+  let written = try read_file(result)
+  check(t, "noir run", contains(said, "\"reached\":true") and contains(written, "\"status\":\"pass\"") and ends_with(said, "exit 0"), said + written)
+  said = try output(t, noir, ["test", game])
+  check(t, "noir test", contains(said, "ok, 600 frames, its goal is reached\n1 of 1 passed\nexit 0"), said)
+  said = try output(t, noir, ["run", "--headless", "--scene", game, "--frames", "10", "--goal", "ball.x > 1000", "--result", result])
+  check(t, "a goal that isn't reached", contains(said, "wasn't reached: it is `") and ends_with(said, "exit 1"), said)
+  for wrong in ["ball.zz == 1|no component has a field `zz`", "count(all Enmy) == 0|there is no component `Enmy`", "ball.x = 1|needs `==`", "ball|doesn't name a field", "over() == 1|has to be `over()` alone", "ball.x == left|needs a number"]
+    let parts = split(wrong, "|")
+    said = try output(t, noir, ["run", "--headless", "--scene", game, "--frames", "1", "--goal", parts[0], "--result", result])
+    check(t, "the goal " + parts[0], contains(said, parts[1]) and ends_with(said, "exit 2"), said)
+  # `click` and `wait`, with their mistakes.
+  let menu = t.place + "/menu"
+  try create_folder(menu)
+  try write_file(menu + "/main.scene", "noir-scene 1\nbind jump W\n[door]\nTimer seconds=0.5\n[score]\nText text=0\nCounter\n[open]\nPosition x=50 y=50\nButton text=OPEN off=true\n[other]\nPosition x=50 y=80\nButton hidden=true\n")
+  try write_file(menu + "/main.na", "on tick\n  if door.done\n    open.off = false\n  if open.pressed\n    add(score, 1)\n  if pressed(\"jump\")\n    add(score, 10)\n")
+  let steps: [text] = []
+  push(steps, "input 9 jump;input 3 jump;wait score.value == 20;wait open.off == false;click 0 open;input 5 jump;wait score.value == 31;input 1 jump|ok, 100 frames")
+  push(steps, "wait score.value == 5|`wait score.value == 5` never ended: it is `0`. The game had 100 frames for it.")
+  push(steps, "wait score.valeu == 5|no component has a field `valeu`.")
+  push(steps, "click 3 open|`click open` on frame 3: the button `open` is turned off.")
+  push(steps, "click 3 other|`click other` on frame 3: the button `other` is hidden.")
+  push(steps, "click 3 score|`click score` on frame 3: `score` has no `Button`.")
+  push(steps, "click 3 exit|`click exit` on frame 3: there is no `exit`.")
+  push(steps, "wait open.off == false;input 90 jump|90 after the `wait`, but `frames 100` ends the game before that.")
+  for i, step in steps
+    let parts = split(step, "|")
+    try write_file(f"{menu}/{i}.replay", "noir-replay 1\nseed 0\nframes 100\n" + replace(parts[0], ";", "\n") + "\n")
+  said = try output(t, noir, ["test", menu])
+  for step in steps
+    let parts = split(step, "|")
+    check(t, "the steps " + parts[0], contains(said, parts[1]), said)
+  try write_file(menu + "/main.na", "on tick\n  door.dnoe = 1\n")
+  said = try output(t, noir, ["check", menu])
+  check(t, "noir check with a mistake", contains(said, "main.na:2:") and ends_with(said, "exit 2"), said)
+  said = try output(t, noir, ["run", "--headless", "--scene", t.place + "/nothing"])
+  check(t, "noir run without a game", contains(said, "there is no main.scene and no main.na") and ends_with(said, "exit 2"), said)
+  said = try output(t, noir, ["export", game, "--out", t.place + "/shipped"])
+  check(t, "noir export", contains(said, "\"event\":\"exported\"") and exists(t.place + "/shipped/demo.exe") and exists(t.place + "/shipped/engine-licenses.txt") and not exists(t.place + "/shipped/main.na"), said)
+  said = try output(t, noir, ["export", game, "--out", game])
+  check(t, "noir export into the game", contains(said, "Nothing was changed.") and ends_with(said, "exit 2"), said)
+  said = try output(t, noir, ["fly"])
+  check(t, "a command that isn't there", contains(said, "`noir fly` is no command.") and ends_with(said, "exit 2"), said)
+
+# The games.
+
+fn test_games(t: Tests, noir: text) or mistake
+  for name in try list_folder("examples")
+    if exists("examples/" + name + "/tests")
+      begin(t, "examples/" + name, noir, ["test", "examples/" + name], "", "")
+    else
+      begin(t, "examples/" + name, noir, ["check", "examples/" + name], "", "")
+    if length(t.running) > 7
+      try wait_for_all(t)
+  for name in try list_folder("tests/games")
+    begin(t, "tests/games/" + name, noir, ["test", "tests/games/" + name], "", "")
+    if length(t.running) > 7
+      try wait_for_all(t)
+
+# The project manager. Its window needs Windows with a screen.
+
+fn test_projects(t: Tests, noir: text) or mistake
+  let folder = t.place + "/projects"
+  try create_folder(folder + "/libraries/noice")
+  for name in try list_folder("libraries/noice")
+    try write_file(folder + "/libraries/noice/" + name, try read_file("libraries/noice/" + name))
+  for name in try list_folder("manager")
+    try write_file(folder + "/" + name, try read_file("manager/" + name))
+  let said = try output(t, t.noira, ["build", folder + "/projects.na", "--for", "windows", "--window", "--out", folder + "/projects.exe"])
+  check(t, "the project manager can be built", ends_with(said, "exit 0"), said)
+  try create_folder(folder + "/list")
+  said = try output(t, t.noira, ["run", folder + "/tests.na", folder + "/list/"])
+  check(t, "the project manager without a window", ends_with(said, "exit 0"), said)
+  said = try output(t, t.noira, ["build", folder + "/check.na", "--for", "windows", "--out", folder + "/check.exe"])
+  check(t, "the test of its window can be built", ends_with(said, "exit 0"), said)
+  if environment("NOIR_WINDOW") == ""
+    return
+  let games = folder + "/games"
+  for game in ["flappy", "swarm"]
+    try create_folder(games + "/" + game)
+    for file in ["/main.scene", "/main.na"]
+      try write_file(games + "/" + game + file, try read_file("examples/" + game + file))
+  try create_folder(games + "/broken")
+  try write_file(games + "/broken/main.scene", "noir-scene 1\n[thing]\nPosition x=oops\n")
+  try create_folder(folder + "/data")
+  let here = try whole_folder(t) + "/"
+  said = try output(t, folder + "/check.exe", [here + folder + "/data/", here + games, here + noir])
+  check(t, "the project manager in its window", ends_with(said, "exit 0"), said)

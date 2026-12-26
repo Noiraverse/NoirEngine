@@ -25,7 +25,7 @@ fn main()
 
   # Without `noir` nothing starts.
   try write_file(data + "projects.txt", "C:/gone/one" + from_bytes([13, 10]) + "c:/GONE/One" + from_bytes([10]) + "C:/gone/two" + from_bytes([10]))
-  let m = new_manager(data, "C:/Users/x", "", "")
+  let m = new_manager(data, "C:/Users/x", "")
   if starts_with(platform(), "linux")
     same(t, "folders with other capitals on Linux", text(length(m.projects)), "3")
     m.chosen = 1
@@ -56,14 +56,14 @@ fn main()
 
   # Search and order.
   try delete_file(data + "projects.txt")
-  let s = new_manager(data, "", "", "")
+  let s = new_manager(data, "", "")
   for name in ["b/Pong", "a/maze", "b/apple", "a/Maze_2"]
     push(s.projects, look_at(s, "C:/" + name))
   s.projects[1].changed = 5
   s.projects[2].changed = 9
   same(t, "by last change, and then as added", order(s), "apple maze Pong Maze_2")
   sort_by(s, true)
-  same(t, "the order is kept", text(new_manager(data, "", "", "").by_name), "true")
+  same(t, "the order is kept", text(new_manager(data, "", "").by_name), "true")
   same(t, "by name", order(s), "apple maze Maze_2 Pong")
   s.search = "MAZE"
   same(t, "a search in names", order(s), "maze Maze_2")

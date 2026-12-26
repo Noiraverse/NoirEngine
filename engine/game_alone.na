@@ -1,0 +1,240 @@
+noira 1
+# Plays a game. It goes into a game, next to `game_runtime.na`.
+#
+# What a game's state looks like as text has to be the same to the last letter as what `World::dump` in `noir_core` gives,
+# because recordings have the hash of that text. Every such game has `write_things(w, g, s)`, which adds all things to it.
+
+fn play_alone(w: World, g: Game, p: Play)
+  p.headless = true
+  open_play(w, g, p)
+  while not p.ended and p.input[0].frames > w.frame
+    before_frame(w, g, p)
+    play_frame(w, g)
+    after_frame(w, g, p)
+    forget_sounds(w)
+  end_play(w, g, p)
+
+# For `game_window.na`: the number that these bits are, and what takes texts out of a list.
+fn as_number(bits_of_it: int) -> number
+  return number_at(bits_of_it)
+
+fn forget_presses(w: World)
+  while length(w.pressed) > 0
+    pop(w.pressed)
+
+fn forget_sounds(w: World)
+  while length(w.sounds) > 0
+    pop(w.sounds)
+  while length(w.volumes) > 0
+    pop(w.volumes)
+
+# The whole state. It is only there until the next one is written into the same `s`.
+fn world_text(w: World, g: Game, s: Scratch) -> text
+  if s.text == 0
+    let first = "room" + " for 16 bytes"
+    s.room = length(first)
+    s.text = address(first)
+  store(s.text, 0)
+  add_line(s, "frame " + text(w.frame))
+  add_line(s, "seed " + unsigned_text(w.seed))
+  # The second number is the step that all of NoirEngine's chance has.
+  add_line(s, "rng " + hash_shown(w.random) + " " + hash_shown(random_step()))
+  write_things(w, g, s)
+  return text_at(s.text)
+
+# FNV-1a with 64 bits.
+fn state_hash(w: World, g: Game, s: Scratch) -> int
+  let whole = world_text(w, g, s)
+  let hash = -3750763034362895 * 1000 - 579
+  for i in 0..length(whole)
+    hash = hash_byte(hash, whole[i])
+  return hash
+
+# How each kind of value is written.
+
+fn unsigned_text(n: int) -> text
+  if n >= 0
+    return text(n)
+  # Half of it fits, and so does what is left of it after a division by 10.
+  let tenth = shift_down(n, 1) // 5
+  return text(tenth) + text(wrapping_add(n, wrapping_mul(tenth, -10)))
+
+fn thing_text(thing: int) -> text
+  if bit_and(thing, 4294967295) == 0
+    return "nothing"
+  return text(row_in(thing)) + "v" + text(shift_down(thing, 32))
+
+fn color_shown(color: int) -> text
+  let out = "[" + text(bit_and(shift_right(color, 24), 255)) + ", " + text(bit_and(shift_right(color, 16), 255))
+  return out + ", " + text(bit_and(shift_right(color, 8), 255)) + ", " + text(bit_and(color, 255)) + "]"
+
+# A number has a dot or an exponent, unless it isn't a usual one.
+fn number_shown(n: number) -> text
+  if n != n
+    return "NaN"
+  if positive(n) == 1.0 / 0.0
+    return text(n)
+  let size = positive(n)
+  if size != 0.0 and (size < 0.0001 or size >= 10000000000000000.0)
+    return with_exponent(text(n))
+  return with_dot(text(n))
+
+fn with_dot(digits: text) -> text
+  for i in 0..length(digits)
+    if digits[i] == 46
+      return digits
+  return digits + ".0"
+
+# `0.000014` becomes `1.4e-5`, and `12000000000000000` becomes `1.2e16`.
+fn with_exponent(digits: text) -> text
+  let sign = ""
+  let out: [int] = []
+  let point = -1
+  let first = -1
+  let place = 0
+  for i in 0..length(digits)
+    let c = digits[i]
+    if c == 45
+      sign = "-"
+      continue
+    if c == 46
+      point = place
+      continue
+    if first < 0 and c != 48
+      first = place
+    if first >= 0
+      push(out, c)
+    place += 1
+  if point < 0
+    point = place
+  while length(out) > 1 and out[length(out) - 1] == 48
+    pop(out)
+  let digit_text = from_bytes(out)
+  let shown = slice(digit_text, 0, 1)
+  if length(digit_text) > 1
+    shown += "." + slice(digit_text, 1, length(digit_text))
+  return sign + shown + "e" + text(point - 1 - first)
+
+# What a `Touches` has as its thing.
+fn touch_shown(thing: int) -> text
+  if thing == 0
+    return "None"
+  return "Some(Entity { index: " + text(row_in(thing)) + ", generation: " + text(shift_right(thing, 32)) + " })"
+
+# How much of a metal something is, or how rough, or nothing when only its file says it.
+fn part_shown(n: number) -> text
+  if n == -1.0
+    return "None"
+  return "Some(" + number_shown(n) + ")"
+
+# The point of a joint that a scene can leave out.
+fn point_shown(x: number, y: number) -> text
+  let unset = -90000000000000000.0
+  if x < unset and y < unset
+    return "None"
+  let shown = "Some(["
+  if x < unset
+    shown += "0.0, "
+  else
+    shown += number_shown(x) + ", "
+  if y < unset
+    return shown + "0.0])"
+  return shown + number_shown(y) + "])"
+
+fn place_shown(x: number, y: number, z: number) -> text
+  return "[" + number_shown(x) + ", " + number_shown(y) + ", " + number_shown(z) + "]"
+
+fn place_or_none(x: number, y: number, z: number) -> text
+  let unset = -90000000000000000.0
+  if x < unset and y < unset and z < unset
+    return "None"
+  let at = [x, y, z]
+  for i in 0..3
+    if at[i] < unset
+      at[i] = 0.0
+  return "Some(" + place_shown(at[0], at[1], at[2]) + ")"
+
+# The 64-bit number of a counter. With a fraction, it is one with 32 bits.
+fn amount_shown(n: int) -> text
+  if not is_whole_count(n)
+    return number_shown(f64_to_number(n))
+  let sign = ""
+  let size = n
+  if n < 0
+    sign = "-"
+    size = opposite_f64(n)
+  if size < shift_left(1076, 52)
+    let whole = f64_to_int(size)
+    return sign + text(whole) + ".0"
+  let digits = large_text(size)
+  if length(digits) > 16
+    return sign + with_exponent(digits)
+  return sign + digits + ".0"
+
+fn opposite_f64(n: int) -> int
+  return bit_and(n, shift_left(1, 63) - 1)
+
+# In quotes, with everything that can't be seen written out.
+fn quoted_shown(what: text) -> text
+  let out = [34]
+  let hidden = 0
+  for i in 0..length(what)
+    let c = what[i]
+    # The other bytes of a letter that was written out as a number.
+    if hidden > 0
+      hidden -= 1
+      continue
+    if c >= 192
+      let code = letter_in(what, i)
+      if is_unseen(code)
+        hidden = letter_size(code) - 1
+        for b in [92, 117, 123]
+          push(out, b)
+        add_hex(out, code)
+        push(out, 125)
+        continue
+    let letter = 0
+    if c == 34 or c == 92
+      letter = c
+    else if c == 10
+      letter = 110
+    else if c == 13
+      letter = 114
+    else if c == 9
+      letter = 116
+    else if c == 0
+      letter = 48
+    if letter != 0
+      push(out, 92)
+      push(out, letter)
+    else if c < 32 or c == 127
+      for b in [92, 117, 123]
+        push(out, b)
+      if c > 15
+        push(out, 48 + c // 16)
+      push(out, hex_digit(c % 16))
+      push(out, 125)
+    else
+      push(out, c)
+  push(out, 34)
+  return from_bytes(out)
+
+# Spaces of odd widths, accents without a letter, and signs that only change the letters next to them. NoirEngine writes some
+# rarer ones as numbers too.
+fn is_unseen(c: int) -> bool
+  let first = [128, 173, 768, 8192, 8232, 8287, 65024, 65279]
+  let last = [160, 173, 879, 8207, 8239, 8303, 65039, 65279]
+  for i in 0..length(first)
+    if c >= first[i] and c <= last[i]
+      return true
+  return false
+
+fn add_hex(out: [int], n: int)
+  if n > 15
+    add_hex(out, n // 16)
+  push(out, hex_digit(n % 16))
+
+fn hex_digit(n: int) -> int
+  if n < 10
+    return 48 + n
+  return 87 + n

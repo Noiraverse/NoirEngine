@@ -1,0 +1,281 @@
+# Turns a game into a program. Each one is kept in the folder for programs of `noir`, under a number that comes from everything
+# in it, so a game that didn't change starts at once.
+#
+# What every game gets is the same each time, so it stays in a few folders for building. Two of them can't be used at the same
+# time by two games, so each has a file that says whether it is free.
+use game_commands
+use game_files
+
+# `window` is whether the game can open one, `player` is for those who only play it, and `system` is which one it is for.
+record Kind window=false player=false system=""
+
+fn give_up(why: text)
+  print_error("error: " + why)
+  exit(2)
+
+fn wrong_words(why: text)
+  print_error("error: " + why + "\n\n" + trim(embed("noir-usage.txt")))
+  exit(2)
+
+fn own_version() -> text
+  return lines(embed("noir-version.txt"))[0]
+
+# A game can be named by its folder, its scene or its rules.
+fn rules_of_game(game: text) -> text
+  if ends_with(game, "main.na")
+    return game
+  if ends_with(game, ".scene")
+    return folder_part(game) + "main.na"
+  if game == "."
+    return "main.na"
+  if ends_with(game, "/") or ends_with(game, "\\")
+    return game + "main.na"
+  return game + "/main.na"
+
+# With the `/` at its end, or "" when there is none.
+fn folder_part(path: text) -> text
+  let i = length(path)
+  while i > 0 and path[i - 1] != 47 and path[i - 1] != 92
+    i -= 1
+  return slice(path, 0, i)
+
+# Reads a game, and ends the program when something is wrong with it.
+fn read_checked(file: text) -> ReadGame or mistake
+  try is_a_game(file)
+  let read = read_alone_game(file)
+  for name in missing_files(file, read)
+    push(read.mistakes, name)
+  if length(read.mistakes) > 0
+    for wrong in read.mistakes
+      print_error(wrong)
+    exit(2)
+  return read
+
+fn is_a_game(file: text) or mistake
+  if not exists(file) and not exists(folder_part(file) + "main.scene")
+    fail "there is no main.scene and no main.na in `" + shown_folder(file) + "`. `noir new NAME` makes a game."
+
+fn shown_folder(file: text) -> text
+  let folder = folder_part(file)
+  if folder == ""
+    return "."
+  return slice(folder, 0, length(folder) - 1)
+
+# Pictures, models and maps that a scene names and that aren't there.
+fn missing_files(file: text, read: ReadGame) -> [text]
+  let out: [text] = []
+  let folder = folder_part(file)
+  if length(read.scenes) == 0
+    note_missing(out, folder, "main.scene", read)
+  for scene in read.scenes
+    note_missing(out, folder, scene.file, read)
+  return out
+
+fn note_missing(out: [text], folder: text, name: text, read: ReadGame)
+  let starts = read.starts
+  for scene in read.scenes
+    if scene.file == name
+      starts = scene.starts
+  for start in starts
+    let entity = start.entity
+    if not entity
+      continue
+    for part in entity.parts
+      if not has(["Image", "Mesh", "Tilemap", "Lod"], part.name)
+        continue
+      for setting in part.fields
+        if (setting.name == "file" or setting.name == "image") and setting.value != "" and not exists(folder + setting.value)
+          push(out, folder + name + f":{entity.line}: `{entity.id}` has the file `{setting.value}`, and there is none.")
+
+# Where the programs are.
+fn kept_folder() -> text or mistake
+  let place = environment("NOIR_KEEP")
+  if place == "" and platform() == "windows"
+    place = environment("LOCALAPPDATA")
+    if place != ""
+      place += "/noir"
+  else if place == ""
+    place = environment("XDG_CACHE_HOME")
+    if place == "" and environment("HOME") != ""
+      place = environment("HOME") + "/.cache"
+    if place != ""
+      place += "/noir"
+  if place == ""
+    fail "there is no folder to keep programs in. The environment variable `NOIR_KEEP` can name one."
+  try create_folder(place)
+  return place
+
+# Builds a game, unless the same one was built before, and says where the program is.
+fn built_game(game: text, kind: Kind) -> text or mistake
+  let file = rules_of_game(game)
+  try is_a_game(file)
+  let system = kind.system
+  if system == ""
+    system = platform()
+  let kept = try kept_folder()
+  let program = f"{kept}/game-" + try number_of_game(folder_part(file), kind, system) + ".exe"
+  if exists(program)
+    return program
+  let read = try read_checked(file)
+  let slot = try free_slot(kept)
+  build_in(slot, read, kind, system, program) else problem
+    leave_slot(slot)
+    fail problem
+  leave_slot(slot)
+  drop_old_programs(kept)
+  return program
+
+# FNV-1a over the names and texts of everything that goes into the program.
+fn number_of_game(folder: text, kind: Kind, system: text) -> text or mistake
+  let number = add_to_hash(-3750763034362895579, embed("noir-version.txt") + system + f"{kind.window} {kind.player}")
+  let files: [text] = []
+  try find_sources(folder, "", files)
+  sort(files)
+  for name in files
+    number = add_to_hash(add_to_hash(number, name + "\n"), try read_file(folder + name))
+  # The folder is in what a mistake of the rules says.
+  number = add_to_hash(number, folder)
+  let out = ""
+  for i in 0..16
+    let digit = bit_and(shift_right(number, 60 - i * 4), 15)
+    out += slice("0123456789abcdef", digit, digit + 1)
+  return out
+
+fn add_to_hash(number: int, what: text) -> int
+  let out = number
+  for i in 0..length(what)
+    out = wrapping_mul(bit_xor(out, what[i]), 1099511628211)
+  return out
+
+# Everything that can have rules, scenes or maps in it. The game reads pictures, models and sounds itself.
+fn find_sources(folder: text, inside: text, out: [text]) or mistake
+  let place = folder + inside
+  if place == ""
+    place = "."
+  for name in try list_folder(place)
+    let path = folder + inside + name
+    if is_folder(path)
+      if not has(["build", "dist", "target", "tests"], name) and not starts_with(name, ".")
+        try find_sources(folder, inside + name + "/", out)
+      continue
+    for ending in [".na", ".scene", ".txt", ".tmx", ".tsx", ".tx", ".csv"]
+      if ends_with(name, ending) and not starts_with(name, "saved.") and name != "bindings.txt"
+        push(out, inside + name)
+
+# Only the last ones are worth keeping.
+fn drop_old_programs(kept: text)
+  let programs: [text] = []
+  let names = list_folder(kept) else []
+  for name in names
+    if starts_with(name, "game-")
+      push(programs, name)
+  while length(programs) > 60
+    let oldest = 0
+    for i in 0..length(programs)
+      if changed_at(kept + "/" + programs[i]) < changed_at(kept + "/" + programs[oldest])
+        oldest = i
+    delete_file(kept + "/" + programs[oldest]) else problem
+      # It plays now.
+      return
+    remove(programs, oldest)
+
+# A folder with everything that is the same for all games, which nobody else uses until `leave_slot`.
+fn free_slot(kept: text) -> text or mistake
+  let root = kept + "/build-" + lines(embed("noir-version.txt"))[1]
+  try create_folder(root)
+  let since = clock()
+  while clock() - since < 60000000
+    for i in 1..9
+      let slot = f"{root}/{i}"
+      if not exists(slot + "/whole")
+        # Another `noir` can do the same right now. Whoever is first gives the folder its name.
+        let part = f"{root}/part-{clock()}"
+        try unpack(part)
+        rename_file(part, slot) else problem
+          continue
+      if took(slot)
+        return slot
+    sleep(5000)
+  fail "other programs have used all folders in `" + root + "` for a minute. Delete it if none of them runs any more."
+
+# Only one of several gets to give a file a new name.
+fn took(slot: text) -> bool
+  rename_file(slot + "/free", slot + "/taken") else problem
+    # One that was stopped never gives it back.
+    let probe = slot + f"/probe-{clock()}"
+    write_file(probe, "") else other
+      return false
+    let now = changed_at(probe)
+    delete_file(probe) else other
+      return false
+    let second = 1000000000
+    if platform() == "windows"
+      second = 10000000
+    let since = changed_at(slot + "/taken")
+    if since < 0 or now - since < 120 * second
+      return false
+    # Someone may have taken it a moment ago and not written into it yet.
+    sleep(100000)
+    if changed_at(slot + "/taken") != since
+      return false
+    rename_file(slot + "/taken", slot + "/free") else other
+      return false
+    return false
+  write_file(slot + "/taken", "") else problem
+    return false
+  return true
+
+fn leave_slot(slot: text)
+  rename_file(slot + "/taken", slot + "/free") else problem
+    return
+
+# Each file in the pack has a line with its name and size in front.
+fn unpack(folder: text) or mistake
+  let pack = embed("noir-pack.bin")
+  try create_folder(folder + "/libraries/noice")
+  let at = 0
+  while at < length(pack)
+    let end = at
+    while pack[end] != 10
+      end += 1
+    let words = split(slice(pack, at, end), " ")
+    let size = try int(words[1])
+    try write_file(folder + "/" + words[0], slice(pack, end + 1, end + 1 + size))
+    at = end + 1 + size
+  if platform() != "windows"
+    if try run("chmod", ["+x", folder + "/noira.exe"]) != 0
+      fail "can't make the compiler in `" + folder + "` a program."
+  try write_file(folder + "/free", "")
+  try write_file(folder + "/whole", "")
+
+fn own_compiler(slot: text) -> text
+  let compiler = environment("NOIRA_COMPILER")
+  if compiler == ""
+    return slot + "/noira.exe"
+  return compiler
+
+fn build_in(slot: text, read: ReadGame, kind: Kind, system: text, program: text) or mistake
+  let source = alone_source(read, kind.window)
+  # The compiler takes them in this order, and another one would give other bytes.
+  let files = ["game.na", "game_runtime.na", "math.na", "game_alone.na", "game_play.na", "game_engine.na", "game_ui.na", "game_physics.na", "game_solids.na", "game_joints.na", "game_walker.na", "game_ground.na", "game_attach.na", "game_sparks.na", "game_values.na"]
+  if has_line(source, "use game_levels")
+    push(files, "game_levels.na")
+  push(files, "game_live.na")
+  if has_line(source, "use game_slots")
+    push(files, "game_slots.na")
+  else
+    push(files, "game_rows.na")
+  try write_file(slot + "/files.txt", join(files, "\n") + "\n")
+  try write_file(slot + "/game.na", source)
+  if kind.window
+    try write_file(slot + "/game_setup.na", setup_source(read))
+  let how = ["build", slot + "/files.txt", "--runtime-functions", "--out", slot + "/new.exe", "--for", system]
+  if kind.player
+    push(how, "--window")
+  let compiler = own_compiler(slot)
+  let said = slot + "/said.txt"
+  if exit_code(start(compiler, how, "", said)) != 0
+    fail "Noira can't build this game. Please report it:\n" + try read_file(said)
+  rename_file(slot + "/new.exe", program) else problem
+    if not exists(program)
+      fail problem

@@ -1,0 +1,180 @@
+# Keeps everything with a `Parent` in its place on that parent, in a game.
+use game_runtime
+use game_engine
+
+# The columns of all things. `part`, `angle` and `place` are the kinds `Parent`, `Angle` and `Transform`, or -1.
+record Parents
+  part=-1
+  of:[text]
+  x:[number]
+  y:[number]
+  z:[number]
+  deg:[number]
+  yaw:[number]
+  pitch:[number]
+  roll:[number]
+  turn:[bool]
+  # The angle of a thing in radians, as bits, and in degrees.
+  angle=-1
+  turned:[int]
+  degrees:[number]
+  place=-1
+  at_x:[number]
+  at_y:[number]
+  at_z:[number]
+  at_yaw:[number]
+  at_pitch:[number]
+  at_roll:[number]
+  size:[number]
+  # The parent of each thing, by the row of its id, and the name that it was found by.
+  found:[int]
+  name:[text]
+  # All children, those first whose parent isn't one. `first` and `next` list the children of each row, in order.
+  order:[int]
+  waiting:[int]
+  first:[int]
+  last:[int]
+  next:[int]
+  is_child:[bool]
+  # Three turns of 9 numbers: that of the parent, that of the child on it, and both.
+  m:[number]
+
+# Puts every child in its place, and takes away those whose parent is gone.
+fn attach_to_parents(w: World, p: Parents)
+  if p.part < 0
+    return
+  empty_list(p.order)
+  empty_list(p.waiting)
+  while length(p.found) < length(w.ids)
+    push(p.found, 0)
+    push(p.name, "")
+    push(p.first, -1)
+    push(p.last, -1)
+    push(p.next, -1)
+    push(p.is_child, false)
+  for row in 0..length(w.ids)
+    p.is_child[row] = false
+    let thing = w.ids[row]
+    if bit_and(thing, 4294967295) == 0
+      continue
+    let at = slot_in(w, thing)
+    if not w.has[p.part][at]
+      continue
+    p.is_child[row] = true
+    p.first[row] = -1
+    p.next[row] = -1
+    push(p.waiting, thing)
+    if p.found[row] == 0 or not is_here(w, p.found[row]) or p.name[row] != p.of[at]
+      p.found[row] = thing_named(w, p.of[at])
+      p.name[row] = p.of[at]
+  for thing in p.waiting
+    let row = row_in(thing)
+    let base = p.found[row]
+    if base == 0 or not p.is_child[row_in(base)]
+      push(p.order, thing)
+      continue
+    let to = row_in(base)
+    if p.first[to] < 0
+      p.first[to] = row
+    else
+      p.next[p.last[to]] = row
+    p.last[to] = row
+  let i = 0
+  while i < length(p.order)
+    let thing = p.order[i]
+    let row = row_in(thing)
+    i += 1
+    let child = p.first[row]
+    while child >= 0
+      push(p.order, w.ids[child])
+      child = p.next[child]
+    let base = p.found[row]
+    # The thing itself can't be gone, but its parent can, even since the start of this.
+    if base == 0 or not is_here(w, base)
+      destroy_thing(w, 0, thing)
+      p.found[row] = 0
+      continue
+    put_on(w, p, slot_in(w, thing), slot_in(w, base))
+
+fn empty_list(list: [int])
+  while length(list) > 0
+    pop(list)
+
+fn put_on(w: World, p: Parents, at: int, base: int)
+  if p.place >= 0
+    if w.has[p.place][base]
+      put_on_solid(w, p, at, base)
+      return
+  if not w.has[0][base]
+    return
+  let angle = 0.0
+  if p.angle >= 0
+    if w.has[p.angle][base]
+      angle = number_at(p.turned[base])
+  let s = sine(w, angle)
+  let c = cosine(w, angle)
+  w.has[0][at] = true
+  let x = w.x[base] + p.x[at] * c - p.y[at] * s
+  w.y[at] = w.y[base] + p.x[at] * s + p.y[at] * c
+  w.x[at] = x
+  if p.angle < 0
+    return
+  let turned = p.deg[at] * 0.017453292
+  if p.turn[at]
+    turned = angle + turned
+  if turned != 0.0 or w.has[p.angle][at]
+    w.has[p.angle][at] = true
+    p.turned[at] = bits(turned)
+    p.degrees[at] = turned * 57.29578
+
+fn put_on_solid(w: World, p: Parents, at: int, base: int)
+  while length(p.m) < 27
+    push(p.m, 0.0)
+  let m = p.m
+  yaw_first(w, m, 0, p.at_yaw[base], p.at_pitch[base], p.at_roll[base])
+  let size = p.size[base]
+  let x = p.x[at] * size
+  let y = p.y[at] * size
+  let z = p.z[at] * size
+  if not w.has[p.place][at]
+    w.has[p.place][at] = true
+    p.size[at] = 1.0
+  p.at_x[at] = p.at_x[base] + (m[0] * x + m[1] * y + m[2] * z)
+  p.at_y[at] = p.at_y[base] + (m[3] * x + m[4] * y + m[5] * z)
+  p.at_z[at] = p.at_z[base] + (m[6] * x + m[7] * y + m[8] * z)
+  p.at_yaw[at] = p.yaw[at]
+  p.at_pitch[at] = p.pitch[at]
+  p.at_roll[at] = p.roll[at]
+  if not p.turn[at]
+    return
+  yaw_first(w, m, 9, p.yaw[at], p.pitch[at], p.roll[at])
+  for r in 0..3
+    for c in 0..3
+      m[18 + r * 3 + c] = m[r * 3] * m[9 + c] + m[r * 3 + 1] * m[12 + c] + m[r * 3 + 2] * m[15 + c]
+  let flat = way_long(m[20], m[26])
+  p.at_pitch[at] = atan2_of(-m[23], flat) * 57.29578
+  # Looking straight up or down, yaw and roll turn about the same axis. Then it's all yaw.
+  if flat < 0.000001
+    p.at_yaw[at] = atan2_of(-m[24], m[18]) * 57.29578
+    p.at_roll[at] = 0.0
+  else
+    p.at_yaw[at] = atan2_of(m[20], m[26]) * 57.29578
+    p.at_roll[at] = atan2_of(m[21], m[22]) * 57.29578
+
+# Yaw about Y, then pitch about X, then roll about Z, into 9 numbers from `to` on.
+fn yaw_first(w: World, m: [number], to: int, yaw: number, pitch: number, roll: number)
+  let sy = sine(w, yaw * 0.017453292)
+  let cy = cosine(w, yaw * 0.017453292)
+  let sp = sine(w, pitch * 0.017453292)
+  let cp = cosine(w, pitch * 0.017453292)
+  let sr = sine(w, roll * 0.017453292)
+  let cr = cosine(w, roll * 0.017453292)
+  m[to] = cy * cr + sy * sp * sr
+  m[to + 1] = sy * sp * cr - cy * sr
+  m[to + 2] = sy * cp
+  m[to + 3] = cp * sr
+  m[to + 4] = cp * cr
+  m[to + 5] = -sp
+  m[to + 6] = cy * sp * sr - sy * cr
+  m[to + 7] = sy * sr + cy * sp * cr
+  m[to + 8] = cy * cp

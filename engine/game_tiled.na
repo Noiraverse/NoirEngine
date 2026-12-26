@@ -1,0 +1,705 @@
+# Reads maps that were drawn with the editor Tiled, for a game. The game itself gets the letters
+# of the tiles, the numbers of their pictures, and a thing for each object.
+#
+# The class of a tile says what it is. One letter is what rules and `solid` see. A longer one, such as `coin`, puts
+# `coin.scene` in the place of the tile, and so does the class of an object.
+use game_lex
+use game_scene
+use lex
+
+# One element of an XML file with what is in it.
+record XmlNode name="" names:[text] values:[text] words="" kids:[XmlNode]
+
+# `problem` is what is wrong with the file, and then the rest doesn't count.
+record TiledMap problem="" tile=0.0 tint=0 letters:[text] numbers:[int] cols=0 rows=0 sheets:[TiledSheet] classes:[int] class_names:[text] things:[Placed]
+
+# A picture with tiles: the number of the first one, how many it has, and how many next to each other.
+record TiledSheet first=0 count=0 cols=1 image="" image_w=1.0 image_h=1.0 tile_w=0.0 tile_h=0.0 margin=0.0 spacing=0.0
+
+# What becomes a thing, by its middle in dots.
+record Placed x=0.0 y=0.0 file="" id=""
+
+fn is_tiled(file: text) -> bool
+  return ends_with(file, ".tmx")
+
+# The files of a game, by their place in its folder. Reading one that isn't there gives an empty text.
+fn read_beside(folder: text, file: text) -> text
+  if not exists(folder + file)
+    return ""
+  return read_file(folder + file) else ""
+
+# Reads one layer of a map. Without a name that's the first one with tiles, and all with objects. `folder` is that of the game.
+fn read_tiled(folder: text, file: text, layer: text) -> TiledMap
+  let out = TiledMap()
+  let source = read_beside(folder, file)
+  if source == ""
+    out.problem = "can't read it. Check `file=`."
+    return out
+  let root = XmlNode()
+  out.problem = read_xml(root, source)
+  if out.problem != ""
+    return out
+  if root.name != "map"
+    out.problem = "it holds a `" + root.name + "` and not a map of Tiled."
+  else if has_key(root, "orientation") and attr_of(root, "orientation") != "orthogonal"
+    out.problem = "only maps with the orientation Orthogonal work."
+  else if attr_of(root, "infinite") == "1"
+    out.problem = "it's an infinite map. In Tiled, turn off Infinite in Map > Map Properties."
+  out.tile = size_in(out, root, "tilewidth")
+  let high = size_in(out, root, "tileheight")
+  if out.problem == "" and (out.tile != high or out.tile < 1.0)
+    out.problem = "its tiles are " + text(out.tile) + " x " + text(high) + ", and they need to be squares."
+  for kid in root.kids
+    if kid.name == "tileset" and out.problem == ""
+      add_set(out, folder, file, kid)
+  if out.problem != ""
+    return out
+  let layers: [XmlNode] = []
+  flat_layers(root, layers)
+  let first = true
+  let found = false
+  let names: [text] = []
+  for l in layers
+    let own = attr_of(l, "name")
+    push(names, own)
+    let used = own == layer
+    if layer == ""
+      used = l.name == "objectgroup" or first
+      first = first and l.name != "layer"
+    if not used or out.problem != ""
+      continue
+    found = true
+    if l.name == "layer"
+      if out.cols > 0
+        out.problem = "another layer has the same name."
+      else if optional_size(out, l, "offsetx") != 0.0 or optional_size(out, l, "offsety") != 0.0
+        out.problem = "it has an offset. Move the `Tilemap` with its `Position`."
+      else
+        out.cols = int(size_in(out, root, "width"))
+        out.rows = int(size_in(out, root, "height"))
+        read_tiles(out, l)
+        read_tint(out, l)
+    else
+      for o in l.kids
+        if o.name == "object" and out.problem == ""
+          read_object(out, o, optional_size(out, l, "offsetx"), optional_size(out, l, "offsety"))
+    if out.problem != ""
+      out.problem = "layer `" + own + "`: " + out.problem
+  if not found and layer != "" and out.problem == ""
+    out.problem = "it has no layer `" + layer + "`. It has `" + join(names, "`, `") + "`."
+  return out
+
+# Takes the layers out, from the lowest to the highest, with those in groups.
+fn flat_layers(node: XmlNode, out: [XmlNode])
+  let kids: [XmlNode] = []
+  while length(node.kids) > 0
+    push(kids, pop(node.kids))
+  while length(kids) > 0
+    let kid = pop(kids)
+    if kid.name == "layer" or kid.name == "objectgroup"
+      push(out, kid)
+    else if kid.name == "group"
+      flat_layers(kid, out)
+
+fn add_set(out: TiledMap, folder: text, file: text, set: XmlNode)
+  let first = int(size_in(out, set, "firstgid"))
+  if not has_key(set, "source")
+    add_sheet(out, file, set, first)
+    return
+  let place = file_beside(file, attr_of(set, "source"))
+  if place == ""
+    out.problem = "`" + attr_of(set, "source") + "` in `" + file + "` leaves the game's folder. Put the file into it, and choose it again in Tiled."
+    return
+  if not ends_with(place, ".tsx")
+    out.problem = "the tileset `" + place + "` needs the format `.tsx`. Save it as one."
+    return
+  let source = read_beside(folder, place)
+  let root = XmlNode()
+  if source == ""
+    out.problem = "can't read it."
+  else
+    out.problem = read_xml(root, source)
+  if out.problem == ""
+    add_sheet(out, place, root, first)
+  if out.problem != ""
+    out.problem = "the tileset `" + place + "`: " + out.problem
+
+fn add_sheet(out: TiledMap, file: text, set: XmlNode, first: int)
+  for kid in set.kids
+    if kid.name == "tile" and class_of(kid) != ""
+      push(out.classes, first + int(size_in(out, kid, "id")))
+      push(out.class_names, class_of(kid))
+  let sheet = TiledSheet(first=first, count=4294967295)
+  sheet.tile_w = size_in(out, set, "tilewidth")
+  sheet.tile_h = size_in(out, set, "tileheight")
+  sheet.margin = max(optional_size(out, set, "margin"), 0.0)
+  sheet.spacing = max(optional_size(out, set, "spacing"), 0.0)
+  for kid in set.kids
+    if kid.name == "image" and sheet.image == "" and out.problem == ""
+      if sheet.tile_w < 1.0 or sheet.tile_h < 1.0
+        out.problem = "its tiles are " + text(sheet.tile_w) + " x " + text(sheet.tile_h) + "."
+        return
+      sheet.image = file_beside(file, attr_of(kid, "source"))
+      if sheet.image == ""
+        out.problem = "its picture `" + attr_of(kid, "source") + "` isn't in the game's folder."
+      sheet.image_w = size_in(out, kid, "width")
+      sheet.image_h = size_in(out, kid, "height")
+      sheet.cols = max(int((sheet.image_w - sheet.margin + sheet.spacing) / (sheet.tile_w + sheet.spacing)), 0)
+      sheet.count = sheet.cols * max(int((sheet.image_h - sheet.margin + sheet.spacing) / (sheet.tile_h + sheet.spacing)), 0)
+      if sheet.count == 0 and out.problem == ""
+        out.problem = "its picture `" + sheet.image + "` is smaller than a tile."
+  # A number belongs to the last tileset that starts at or below it.
+  if length(out.sheets) > 0
+    let before = out.sheets[length(out.sheets) - 1]
+    before.count = min(before.count, max(first - before.first, 0))
+  push(out.sheets, sheet)
+
+fn class_name(map: TiledMap, number_of: int) -> text
+  for i in 0..length(map.classes)
+    if map.classes[i] == number_of
+      return map.class_names[i]
+  return ""
+
+fn sheet_with(map: TiledMap, number_of: int) -> TiledSheet?
+  for sheet in map.sheets
+    if number_of >= sheet.first and number_of - sheet.first < sheet.count
+      return sheet
+  return none
+
+# How many letters a text has, where those that aren't English take several bytes.
+fn letters_in(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    if bit_and(what[i], 192) != 128
+      out += 1
+  return out
+
+fn read_tiles(out: TiledMap, layer: XmlNode)
+  let how = "In Tiled, set Tile Layer Format to CSV in Map > Map Properties."
+  let data = kid_of(layer, "data")
+  if not data
+    out.problem = "it has no tiles in it."
+    return
+  let all_of: [int] = []
+  if attr_of(data, "compression") != ""
+    out.problem = "its tiles are compressed. " + how
+  else if attr_of(data, "encoding") == "csv"
+    let value = 0
+    let open = false
+    for i in 0..length(data.words) + 1
+      let c = 44
+      if i < length(data.words)
+        c = data.words[i]
+      if c >= 48 and c <= 57
+        value = value * 10 + c - 48
+        open = true
+      else if c == 44
+        if open
+          push(all_of, value)
+        value = 0
+        open = false
+      else if c > 32
+        out.problem = "a tile has something else than a number."
+        return
+  else if attr_of(data, "encoding") == "base64"
+    let held = from_base64(data.words)
+    for i in 0..length(held) // 4
+      push(all_of, held[i * 4] + held[i * 4 + 1] * 256 + held[i * 4 + 2] * 65536 + held[i * 4 + 3] * 16777216)
+  else
+    out.problem = "its tiles are in an old format. " + how
+  if out.problem != ""
+    return
+  if length(all_of) == 0 or length(all_of) != out.cols * out.rows
+    out.problem = "it has " + text(length(all_of)) + " tiles, and the map is " + text(out.cols) + " x " + text(out.rows) + "."
+    return
+  for i in 0..length(all_of)
+    let at = bit_and(all_of[i], 268435455)
+    let class = class_name(out, at)
+    if at == 0 or letters_in(class) > 1
+      if at != 0
+        let x = (number(i % out.cols) + 0.5) * out.tile
+        push(out.things, Placed(x=x, y=(number(i // out.cols) + 0.5) * out.tile, file=class + ".scene"))
+      push(out.letters, ".")
+      push(out.numbers, 0)
+      continue
+    let where = "the tile in column " + text(i % out.cols) + ", row " + text(i // out.cols) + " is "
+    let sheet = sheet_with(out, at)
+    if not sheet
+      out.problem = where + "number " + text(at) + ", which no tileset has."
+      return
+    if sheet.image == ""
+      out.problem = where + "from a tileset with a file for each picture. Use one picture with all tiles, or give the tile a class such as `tree`, which puts `tree.scene` there."
+      return
+    if class == ""
+      # It has a picture and no class.
+      class = "?"
+    push(out.letters, class)
+    push(out.numbers, all_of[i])
+
+fn from_base64(words: text) -> [int]
+  let out: [int] = []
+  let bits = 0
+  let held = 0
+  for i in 0..length(words)
+    let c = words[i]
+    let six = -1
+    if c >= 65 and c <= 90
+      six = c - 65
+    else if c >= 97 and c <= 122
+      six = c - 71
+    else if c >= 48 and c <= 57
+      six = c + 4
+    else if c == 43
+      six = 62
+    else if c == 47
+      six = 63
+    if six < 0
+      continue
+    bits = bit_and(bits * 64 + six, 65535)
+    held += 6
+    if held >= 8
+      held -= 8
+      push(out, bit_and(shift_right(bits, held), 255))
+  return out
+
+# The color that the tint of a layer, how solid it is and whether it shows give its pictures.
+fn read_tint(out: TiledMap, layer: XmlNode)
+  let words = attr_of(layer, "tintcolor")
+  if words == ""
+    words = "#ffffff"
+  # Tiled writes how solid it is first.
+  if length(words) == 9
+    words = "#" + slice(words, 3, 9) + slice(words, 1, 3)
+  let color = scene_color(words)
+  if not color
+    out.problem = "`" + words + "` isn't a color."
+    return
+  let solid = 1.0
+  if has_key(layer, "opacity")
+    solid = min(max(size_in(out, layer, "opacity"), 0.0), 1.0)
+  if attr_of(layer, "visible") == "0"
+    solid = 0.0
+  let alpha = int(floor(number(bit_and(color.value, 255)) * solid + 0.5))
+  out.tint = color.value - bit_and(color.value, 255) + alpha
+
+fn read_object(out: TiledMap, o: XmlNode, more_x: number, more_y: number)
+  let x = size_in(out, o, "x")
+  let y = size_in(out, o, "y")
+  let wide = optional_size(out, o, "width")
+  let high = optional_size(out, o, "height")
+  let who = "the object " + attr_of(o, "id") + " at " + text(x) + ", " + text(y)
+  if has_key(o, "template")
+    out.problem = who + " is from a template. Detach it in Tiled."
+    return
+  let class = class_of(o)
+  if class == "" and has_key(o, "gid")
+    class = class_name(out, bit_and(whole_in(attr_of(o, "gid")), 268435455))
+    if letters_in(class) < 2
+      class = ""
+  if class == ""
+    out.problem = who + " has no class. Give it one in Tiled, such as `coin`, which puts `coin.scene` there."
+    return
+  let id = attr_of(o, "name")
+  for i in 0..length(id)
+    if not (id[i] >= 97 and id[i] <= 122 or id[i] >= 48 and id[i] <= 57 or id[i] == 95)
+      out.problem = "the object `" + id + "` needs another name. It becomes the id of the thing, so it may only use a-z, 0-9 and _."
+      return
+  # An object with a picture is placed by its corner at the bottom left, and turned around it.
+  let up = high / 2.0
+  if has_key(o, "gid")
+    up = -up
+  let turn = optional_size(out, o, "rotation") * 0.017453292
+  let there = Placed(file=class + ".scene", id=id)
+  there.x = x + wide / 2.0 * cos(turn) - up * sin(turn) + more_x
+  there.y = y + wide / 2.0 * sin(turn) + up * cos(turn) + more_y
+  push(out.things, there)
+
+fn whole_in(words: text) -> int
+  let out = 0
+  for i in 0..length(words)
+    if words[i] >= 48 and words[i] <= 57 and out < 100000000000
+      out = out * 10 + words[i] - 48
+  return out
+
+# What a tile or an object is. Some versions of Tiled call it the type.
+fn class_of(node: XmlNode) -> text
+  let out = without_spaces(attr_of(node, "class"))
+  if out == ""
+    return without_spaces(attr_of(node, "type"))
+  return out
+
+fn without_spaces(what: text) -> text
+  let from = 0
+  let end = length(what)
+  while from < end and what[from] <= 32
+    from += 1
+  while end > from and what[end - 1] <= 32
+    end -= 1
+  return slice(what, from, end)
+
+# The place of a file that another one names from its own folder. Empty when it isn't in the folder of the game.
+fn file_beside(file: text, name: text) -> text
+  if name == "" or name[0] == 47 or name[0] == 92 or length(name) > 1 and name[1] == 58
+    return ""
+  let folder = 0
+  for i in 0..length(file)
+    if file[i] == 47
+      folder = i + 1
+  let whole = slice(file, 0, folder) + name + "/"
+  let parts: [text] = []
+  let from = 0
+  for i in 0..length(whole)
+    if whole[i] != 47 and whole[i] != 92
+      continue
+    let part = slice(whole, from, i)
+    from = i + 1
+    if part == ".."
+      if length(parts) == 0
+        return ""
+      pop(parts)
+    else if part != "" and part != "."
+      push(parts, part)
+  return join(parts, "/")
+
+# Numbers of an element.
+
+fn size_in(out: TiledMap, node: XmlNode, name: text) -> number
+  if not has_key(node, name)
+    if out.problem == ""
+      out.problem = "`<" + node.name + ">` has no `" + name + "`."
+    return 0.0
+  let bits = bits_of_text(without_spaces(attr_of(node, name)))
+  if bits < 0 or abs(number_of_bits(bits)) >= 10000000.0
+    if out.problem == ""
+      out.problem = "`" + name + "` of `<" + node.name + ">` can't be `" + attr_of(node, name) + "`."
+    return 0.0
+  return number_of_bits(bits)
+
+# The same, or 0 if it isn't there.
+fn optional_size(out: TiledMap, node: XmlNode, name: text) -> number
+  if has_key(node, name)
+    return size_in(out, node, name)
+  return 0.0
+
+fn has_key(node: XmlNode, name: text) -> bool
+  for one in node.names
+    if one == name
+      return true
+  return false
+
+fn attr_of(node: XmlNode, name: text) -> text
+  for i in 0..length(node.names)
+    if node.names[i] == name
+      return node.values[i]
+  return ""
+
+fn kid_of(node: XmlNode, name: text) -> XmlNode?
+  for kid in node.kids
+    if kid.name == name
+      return kid
+  return none
+
+# As much of XML as the files of Tiled use. Puts the outermost element of a file into `out`, and gives back what is wrong.
+fn read_xml(out: XmlNode, source: text) -> text
+  let ended = "it ends in the middle."
+  let open = [XmlNode()]
+  let at = 0
+  while at < length(source)
+    let from = at
+    while at < length(source) and source[at] != 60
+      at += 1
+    let inside = open[length(open) - 1]
+    if at > from
+      inside.words += plain_words(slice(source, from, at))
+    if at >= length(source)
+      break
+    let skipped = ""
+    let start = 0
+    if has_at(source, at, "<!--")
+      skipped = "-->"
+      start = 4
+    else if has_at(source, at, "<![CDATA[")
+      skipped = "]]>"
+      start = 9
+    else if has_at(source, at, "<?")
+      skipped = "?>"
+      start = 2
+    else if has_at(source, at, "<!")
+      skipped = ">"
+      start = 2
+    if skipped != ""
+      let end = at + start
+      while end < length(source) and not has_at(source, end, skipped)
+        end += 1
+      if end >= length(source)
+        return ended
+      if start == 9
+        inside.words += slice(source, at + start, end)
+      at = end + length(skipped)
+      continue
+    # A `>` in quotes doesn't end it.
+    let end = at + 1
+    let quote = 0
+    while end < length(source) and (quote != 0 or source[end] != 62)
+      if quote == source[end]
+        quote = 0
+      else if quote == 0 and (source[end] == 34 or source[end] == 39)
+        quote = source[end]
+      end += 1
+    if end >= length(source)
+      return ended
+    let tag = slice(source, at + 1, end)
+    at = end + 1
+    let closes = tag != "" and tag[0] == 47
+    if closes
+      let name = without_spaces(slice(tag, 1, length(tag)))
+      if length(open) == 1 or inside.name != name
+        return "`</" + name + ">` closes nothing."
+    else
+      if length(open) > 64
+        return "more than 64 elements are inside one another."
+      closes = tag != "" and tag[length(tag) - 1] == 47
+      if closes
+        tag = slice(tag, 0, length(tag) - 1)
+      let node = XmlNode()
+      let wrong = read_tag(node, tag)
+      if wrong != ""
+        return wrong
+      push(open, node)
+    if closes
+      let done = pop(open)
+      push(open[length(open) - 1].kids, done)
+  if length(open) > 1
+    return ended
+  let file = open[0]
+  if length(file.kids) == 0
+    return "it has no XML in it."
+  let root = pop(file.kids)
+  out.name = root.name
+  out.names = take root.names
+  out.values = take root.values
+  out.words = root.words
+  out.kids = take root.kids
+  return ""
+
+fn has_at(source: text, at: int, what: text) -> bool
+  if at + length(what) > length(source)
+    return false
+  for i in 0..length(what)
+    if source[at + i] != what[i]
+      return false
+  return true
+
+fn read_tag(node: XmlNode, tag: text) -> text
+  let at = 0
+  while at < length(tag) and tag[at] > 32
+    at += 1
+  node.name = slice(tag, 0, at)
+  while at < length(tag)
+    let from = at
+    while at < length(tag) and tag[at] != 61
+      at += 1
+    if at >= length(tag)
+      break
+    let name = without_spaces(slice(tag, from, at))
+    at += 1
+    while at < length(tag) and tag[at] <= 32
+      at += 1
+    let start = at + 1
+    if at < length(tag) and (tag[at] == 34 or tag[at] == 39)
+      at = start
+      while at < length(tag) and tag[at] != tag[start - 1]
+        at += 1
+    else
+      at = length(tag)
+    if at >= length(tag)
+      return "`" + name + "` in `<" + node.name + ">` has no value in quotes."
+    push(node.names, name)
+    push(node.values, plain_words(slice(tag, start, at)))
+    at += 1
+  return ""
+
+# A text with `&lt;` and the like as the letters that they stand for.
+fn plain_words(what: text) -> text
+  let out = ""
+  let from = 0
+  let at = 0
+  while at < length(what)
+    if what[at] == 38
+      let end = at
+      while end < length(what) and what[end] != 59 and end - at < 12
+        end += 1
+      if end < length(what) and what[end] == 59
+        let letter = letter_of_code(slice(what, at + 1, end))
+        if letter != ""
+          out += slice(what, from, at) + letter
+          from = end + 1
+          at = end
+    at += 1
+  return out + slice(what, from, length(what))
+
+fn letter_of_code(code: text) -> text
+  if code == "lt"
+    return "<"
+  if code == "gt"
+    return ">"
+  if code == "amp"
+    return "&"
+  if code == "quot"
+    return "\""
+  if code == "apos"
+    return "'"
+  if length(code) < 2 or code[0] != 35
+    return ""
+  let n = 0
+  if code[1] == 120
+    for i in 2..length(code)
+      let digit = hex_digit(code[i])
+      if digit < 0
+        return ""
+      n = n * 16 + digit
+  else
+    n = whole_in(code)
+  if n <= 0 or n > 1114111
+    return ""
+  if n < 128
+    return from_bytes([n])
+  if n < 2048
+    return from_bytes([192 + n // 64, 128 + n % 64])
+  if n < 65536
+    return from_bytes([224 + n // 4096, 128 + n // 64 % 64, 128 + n % 64])
+  return from_bytes([240 + n // 262144, 128 + n // 4096 % 64, 128 + n // 64 % 64, 128 + n % 64])
+
+# What the reader makes of maps in a scene.
+
+# The setting of a part, or nothing.
+fn setting_of(part: Part, name: text) -> text
+  for setting in part.fields
+    if setting.name == name
+      return setting.value
+  return ""
+
+# Gives each `Tilemap` with a map from Tiled the size of its tiles, and adds what its objects put into the scene. `folder` is
+# that of the game, and `inner` that of the scene in it. Gives back what is wrong.
+fn add_tiled(entities: [Entity], folder: text, inner: text) -> Finding?
+  let own = length(entities)
+  for i in 0..own
+    let part = find_part(entities[i], "Tilemap")
+    if not part
+      continue
+    let file = setting_of(part, "file")
+    let layer = setting_of(part, "layer")
+    if not is_tiled(file)
+      if layer != ""
+        return Finding(line=part.line, col=1, message="tilemap `" + file + "`: only a map from Tiled, a `.tmx` file, has a `layer`.")
+      continue
+    let map = read_tiled(folder, file, layer)
+    let solid = setting_of(part, "solid")
+    let legend = setting_of(part, "legend")
+    for j in 0..length(solid)
+      if map.problem == "" and bit_and(solid[j], 192) != 128
+        let end = j + 1
+        while end < length(solid) and bit_and(solid[end], 192) == 128
+          end += 1
+        let letter = slice(solid, j, end)
+        let known = starts_with(legend, letter) or is_part_of(legend, " " + letter)
+        for k in 0..length(map.classes)
+          known = known or map.class_names[k] == letter
+        if not known
+          map.problem = "`solid` names `" + letter + "`, and no tile has that class. In Tiled, open the tileset, choose the tiles and write `" + letter + "` as their class."
+    if map.problem != ""
+      return Finding(line=part.line, col=1, message="tilemap `" + file + "`: " + map.problem)
+    if setting_of(part, "tile") == ""
+      push(part.fields, Setting(name="tile", value=text(map.tile)))
+    let size = number_of_bits(bits_of_text(setting_of(part, "tile"))) / map.tile
+    let x = 0.0
+    let y = 0.0
+    let place = find_part(entities[i], "Position")
+    if place
+      x = size_set(place, "x")
+      y = size_set(place, "y")
+    for thing in map.things
+      if thing.id != "" and find_entity(entities, thing.id)
+        return Finding(line=part.line, col=1, message="tilemap `" + file + "`: an object has the id `" + thing.id + "`, which something else has already. Change its name in Tiled.")
+      let at = Part(name="Position", line=part.line)
+      push(at.fields, Setting(name="x", value=text(x + thing.x * size)))
+      push(at.fields, Setting(name="y", value=text(y + thing.y * size)))
+      let from = Part(name="Prefab", line=part.line)
+      push(from.fields, Setting(name="file", value=inner + thing.file))
+      push(entities, Entity(id=thing.id, line=part.line, parts=[at, from]))
+  return none
+
+fn size_set(part: Part, name: text) -> number
+  let bits = bits_of_text(setting_of(part, name))
+  if bits < 0
+    return 0.0
+  return number_of_bits(bits)
+
+fn is_part_of(whole: text, what: text) -> bool
+  for i in 0..length(whole)
+    if has_at(whole, i, what)
+      return true
+  return false
+
+# The letters of a map from Tiled, as the text of a usual map file.
+fn tiled_letters(folder: text, file: text, layer: text) -> text
+  let map = read_tiled(folder, file, layer)
+  let rows: [text] = []
+  for r in 0..map.rows
+    push(rows, join(slice(map.letters, r * map.cols, (r + 1) * map.cols), ""))
+  if length(rows) == 0
+    return ""
+  return join(rows, "\n") + "\n"
+
+# The code that makes a `SheetMap` of `game_window.na`: which picture each tile has.
+fn sheet_map_code(folder: text, file: text, layer: text) -> text
+  let map = read_tiled(folder, file, layer)
+  let sheets: [text] = []
+  for s in map.sheets
+    if s.image == ""
+      continue
+    let given = "MapSheet(image=" + in_quotes(s.image) + ", first=" + text(s.first) + ", count=" + text(s.count) + ", cols=" + text(s.cols)
+    given += ", image_w=" + text_of_size(s.image_w) + ", image_h=" + text_of_size(s.image_h) + ", tile_w=" + text_of_size(s.tile_w)
+    push(sheets, given + ", tile_h=" + text_of_size(s.tile_h) + ", margin=" + text_of_size(s.margin) + ", spacing=" + text_of_size(s.spacing) + ")")
+  let numbers: [text] = []
+  for n in map.numbers
+    push(numbers, text(n))
+  # A tile that changes gets the first picture with that letter. The lowest number counts.
+  let letters: [text] = []
+  let pictures: [text] = []
+  let best: [int] = []
+  for i in 0..length(map.classes)
+    let sheet = sheet_with(map, map.classes[i])
+    if letters_in(map.class_names[i]) != 1 or not sheet
+      continue
+    if sheet.image == ""
+      continue
+    let word = in_quotes(map.class_names[i])
+    let known = false
+    for j in 0..length(letters)
+      if letters[j] == word
+        known = true
+        best[j] = min(best[j], map.classes[i])
+    if not known
+      push(letters, word)
+      push(best, map.classes[i])
+  for n in best
+    push(pictures, text(n))
+  let out = "SheetMap(tile=" + text_of_size(map.tile) + ", tint=" + text(map.tint) + ", cols=" + text(map.cols)
+  out += ", sheets=[" + join(sheets, ", ") + "], numbers=" + in_quotes(join(numbers, " ")) + ", first=" + in_quotes(join(map.letters, " "))
+  return out + ", letters=[" + join(letters, ", ") + "], pictures=[" + join(pictures, ", ") + "])"
+
+fn text_of_size(n: number) -> text
+  let out = text(n)
+  if is_part_of(out, ".")
+    return out
+  return out + ".0"
+
+fn in_quotes(what: text) -> text
+  let out: [int] = [34]
+  for i in 0..length(what)
+    if what[i] == 34 or what[i] == 92
+      push(out, 92)
+    push(out, what[i])
+  push(out, 34)
+  return from_bytes(out)

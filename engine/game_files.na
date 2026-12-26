@@ -1,0 +1,220 @@
+noira 1
+# Reads a game and every file it uses, and makes one game of them. A line of the second file is 1,000,000 further than it
+# is written, one of the third file 2,000,000, and so on. So a line also tells the file, and everything that compares
+# lines still works.
+use lex
+use parse
+use check
+use load
+use names
+use tree
+use game_lex
+use game_parse
+use game_check
+
+# `paths` has where each file is.
+record GameFiles game:Game mistakes:[Finding] paths:[text]
+
+fn file_step() -> int
+  return 1000000
+
+# A game can be a scene without rules.
+fn rules_text(path: text) -> text
+  if exists(path)
+    return read_file(path)
+  return "# Nothing more.\non tick\n  if frame() < 0\n    quit()\n"
+
+fn load_game(path: text) -> GameFiles
+  return load_any_game(path, false)
+
+# `older` is whether its files can be for an older Noira.
+fn load_any_game(path: text, older: bool) -> GameFiles
+  let program = Program(folder=folder_of(path), homes=[""], fronts=[0])
+  let files = Loaded(program=program, paths=[path])
+  let game = Game()
+  let out = GameFiles(game=game, paths=files.paths)
+  let i = 0
+  # Files that are found on the way are added to the end.
+  while i < length(files.paths)
+    let file = files.paths[i]
+    push(program.files, slice(file, length(program.folder), length(file)))
+    if exists(file) or i == 0 and exists(folder_of(file) + "main.scene")
+      let source = rules_text(file)
+      let parsed = game_parse_from(source, i, program.homes[i] != "", older)
+      let lines = game_lex(source, 0).lines
+      push(game.older, header_of(lines) != "")
+      push(game.only_here, is_only_for_games(lines))
+      for m in parsed.mistakes
+        push(out.mistakes, m)
+      if parsed.game
+        add_file(program, files, parsed.game, game, out.mistakes, i)
+    else
+      push(game.older, false)
+      push(game.only_here, false)
+      for u in program.uses
+        if asked_by(files, u) == file
+          push(out.mistakes, Finding(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
+    i += 1
+  game.files = program.files
+  game.homes = program.homes
+  if length(out.mistakes) == 0
+    let circle = circle_in(program)
+    if circle
+      push(out.mistakes, circle)
+  if length(out.mistakes) == 0 and i > 1
+    for m in settle_game(program, game)
+      push(out.mistakes, m)
+  sorted(out.mistakes)
+  return out
+
+fn asked_by(files: Loaded, u: Use) -> text
+  let file = files.paths[u.file]
+  return folder_of(file) + u.name + ending_of(file)
+
+# Adds what one file has to the whole game.
+fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [Finding], file: int)
+  for u in part.uses
+    # `use noirengine` names the framework itself. Every game has it, so there is no file to find.
+    if u.name != "noirengine"
+      u.file = file
+      push(program.uses, u)
+      find_used(files, program, u)
+      if files.mistake
+        push(mistakes, files.mistake)
+        files.mistake = none
+  for c in part.components
+    push(game.components, c)
+  for e in part.events
+    if file > 0
+      push(mistakes, Finding(line=e.line, col=e.col, message="only the game's first file can have `on " + e.name + "`. Make this a function, and call it from there."))
+    push(game.events, e)
+  let before = length(game.calls)
+  for call in part.calls
+    push(game.calls, call)
+  for f in part.functions
+    f.first += before
+    f.last += before
+    push(game.functions, f)
+
+# Gives the functions of libraries their full names, such as `patrol.turn`, wherever one is called.
+fn settle_game(program: Program, game: Game) -> [Finding]
+  let n = Names(program=program, known=game_builtins())
+  for f in game.functions
+    f.name = full_name(program, f.line // file_step(), f.name)
+    push(program.functions, Function(file=f.line // file_step(), name=f.name))
+  # A game can have its own `clamp`, but a library that says `clamp` means the one of Noira.
+  let theirs: [text] = []
+  for call in game.calls
+    let file = call.line // file_step()
+    call.text = name_of_call(n, file, call.line, call.col, call.text)
+    if program.homes[file] != "" and short_name(call.text) == call.text
+      push(theirs, call.text)
+  # The calls had every mistake, so what comes after this has none that is new.
+  let mistakes = n.mistakes
+  n.mistakes = []
+  let renamed: [text] = []
+  for f in game.functions
+    if is_in(theirs, f.name)
+      push(renamed, f.name)
+      f.name = "main." + f.name
+  for call in game.calls
+    if program.homes[call.line / file_step()] == "" and is_in(renamed, call.text)
+      call.text = "main." + call.text
+  let calls: [Expr] = []
+  for e in game.events
+    calls_in(e.body, calls)
+  for f in game.functions
+    calls_in(f.body, calls)
+  for call in calls
+    call.name = name_of_call(n, call.file, call.line, call.col, call.name)
+    if program.homes[call.file] == "" and is_in(renamed, call.name)
+      call.name = "main." + call.name
+  return mistakes
+
+# Components have no full names, because the scene uses them too. So this is only for calls.
+fn name_of_call(n: Names, file: int, line: int, col: int, name: text) -> text
+  let full = settled_name(n, file, line, col, name, true)
+  # `@` is for programs with a function of their own that has the name of a new one of Noira.
+  if starts_with(full, "@")
+    return name
+  return full
+
+fn calls_in(body: [Stmt], out: [Expr])
+  for s in body
+    for e in s.args
+      calls_in_value(e, out)
+    for arm in s.arms
+      if arm.condition
+        calls_in_value(arm.condition, out)
+      calls_in(arm.body, out)
+    calls_in(s.body, out)
+
+fn calls_in_value(e: Expr, out: [Expr])
+  if e.kind == "call"
+    push(out, e)
+  for arg in e.args
+    calls_in_value(arg, out)
+  for g in e.given
+    if g.value
+      calls_in_value(g.value, out)
+
+# Whether this line is in a library.
+fn in_library(game: Game?, line: int) -> bool
+  return game and line >= file_step() and game.homes[line / file_step()] != ""
+
+# In a library, a name can be the same as the id of something in the scene, and means its own. After the check, such
+# names get another one, so that nothing has to think about that any more.
+fn rename_in_libraries(game: Game, ids: [text])
+  for f in game.functions
+    if in_library(game, f.line)
+      for id in ids
+        let own = id + "_here"
+        while is_in(ids, own) or names_it(f, own)
+          own += "_"
+        for p in f.params
+          if p.text == id
+            p.text = own
+        rename_lines(f.body, id, own)
+
+fn names_it(f: Rule, name: text) -> bool
+  for p in f.params
+    if p.text == name
+      return true
+  return lines_name(f.body, name)
+
+fn lines_name(body: [Stmt], name: text) -> bool
+  for s in body
+    if s.name == name or lines_name(s.body, name)
+      return true
+    for arm in s.arms
+      if lines_name(arm.body, name)
+        return true
+  return false
+
+fn rename_lines(body: [Stmt], from: text, to: text)
+  for s in body
+    if s.name == from
+      s.name = to
+    for e in s.args
+      rename_value(e, from, to)
+    for arm in s.arms
+      if arm.condition
+        rename_value(arm.condition, from, to)
+      rename_lines(arm.body, from, to)
+    rename_lines(s.body, from, to)
+
+fn rename_value(e: Expr, from: text, to: text)
+  if e.kind == "name" and e.name == from
+    e.name = to
+  for arg in e.args
+    rename_value(arg, from, to)
+  for g in e.given
+    if g.value
+      rename_value(g.value, from, to)
+
+# Where a mistake is, with its file.
+fn said_in(paths: [text], m: Finding) -> text
+  return place_in(paths, m.line, m.col) + ": " + m.message
+
+fn place_in(paths: [text], line: int, col: int) -> text
+  return paths[line / file_step()] + ":" + place(line % file_step(), col)

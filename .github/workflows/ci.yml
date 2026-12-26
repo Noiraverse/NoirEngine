@@ -1,15 +1,7 @@
-# Builds and tests NoirEngine on Windows and Linux, then checks that both reach
-# the same state hashes. Macs are paused, because there is no Noira for them.
-# `macos-latest` in the matrix brings them back.
+# Tests NoirEngine on Windows and Linux. The recordings of the games have the hashes of their states in them, so both systems have to
+# reach the same ones. Macs are paused, because there is no Noira for them.
 #
-# A push only gets the quick checks, on Windows. Linux, the exam and the release
-# build take most of the time, so they run for pull requests, once a week and by
-# hand. Run `noir exam` on your own computer before you push, and start this by
-# hand before a release.
-#
-# GPU: the runners have no hardware GPU. Linux uses Mesa's lavapipe (a
-# software Vulkan driver, installed below) and Windows uses WARP, the software
-# adapter built into Direct3D 12. A Mac uses the runner's Metal device.
+# A push only gets the tests on Windows. Linux runs for pull requests, once a week and by hand.
 name: CI
 
 on:
@@ -28,11 +20,6 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-  # The Vulkan loader 1.4.341 of Ubuntu can crash when one test names a buffer while another drops its device.
-  WGPU_DEBUG: 0
-
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -41,6 +28,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["windows-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -53,97 +41,23 @@ jobs:
           git fetch -q --depth 1 origin "$GITHUB_SHA" || git fetch -q --depth 1 origin "$GITHUB_REF"
           git checkout -q FETCH_HEAD
 
-      - name: Rust toolchain
+      # The version and the SHA-256 of both files are in noira.txt.
+      - name: Get Noira's compiler
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Linux packages (sound, gamepad, software Vulkan)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev mesa-vulkan-drivers
-
-      - name: Links and images in the docs
-        if: runner.os == 'Windows'
-        run: python tools/check_links.py
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Clippy without sound and gamepads
-        if: github.event_name != 'push'
-        run: cargo clippy -p noir_cli --no-default-features -- -D warnings
+          version=$(sed -n 's/^noira //p' noira.txt)
+          release=https://github.com/Noiraverse/Noira/releases/download/compiler-v$version
+          mkdir -p build
+          curl -fsSL -o build/noira.exe "$release/noira.exe"
+          curl -fsSL -o build/noira "$release/noira"
+          echo "$(sed -n 's/^  windows //p' noira.txt)  build/noira.exe" | sha256sum -c -
+          echo "$(sed -n 's/^  linux //p' noira.txt)  build/noira" | sha256sum -c -
+          chmod +x build/noira
 
       - name: Tests
-        run: cargo test --workspace -q
-
-      # The tests before this one downloaded the compiler into Noi's folder.
-      - name: Games without the Rust engine
-        run: |
-          case "${{ runner.os }}" in
-            Windows) noira=$(find "$(cygpath "$LOCALAPPDATA")/noi" -name 'noira-*.exe' | head -1) ;;
-            *) noira=$(find "$HOME/.noi" -name 'noira-*' | head -1) ;;
-          esac
-          mkdir -p target/alone
-          NOIRA="$noira" "$noira" run crates/noir_rules/tests/alone/alone.na "$noira" target/alone
-
-      - name: Release build
-        if: github.event_name != 'push'
-        run: cargo build --release -q
-
-      - name: The project manager in a window
-        if: runner.os == 'Windows' && github.event_name != 'push'
         env:
-          NOIR_WINDOW: 1
-        run: cargo test -q -p noir_cli projects
-
-      - name: Exam on this OS
-        if: github.event_name != 'push'
+          # Windows runners can show the window of the project manager.
+          NOIR_WINDOW: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
-          noir=./target/release/noir
-          os=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          for only in core.determinism core.replay physics "platform.$os" games scenes.noira; do
-            echo "== noir exam --only $only"
-            $noir exam --only "$only" --result "exam-$only.json"
-          done
-
-      - name: Record hashes
-        if: github.event_name != 'push'
-        run: |
-          noir=./target/release/noir
-          {
-            echo "sample $($noir run --headless --frames 600 --seed 42 2>/dev/null | grep '^hash' | cut -d' ' -f2)"
-            grep -o '"metric": *"ball pit x 300 frames: [0-9a-f]*"' exam-physics.json | grep -o '[0-9a-f]\{16\}' | sed 's/^/ball_pit /'
-          } > hashes.txt
-          cat hashes.txt
-
-      - uses: actions/upload-artifact@v7
-        if: always() && github.event_name != 'push'
-        with:
-          name: results-${{ matrix.os }}
-          path: |
-            hashes.txt
-            exam-*.json
-
-  cross-os:
-    name: same hashes on every OS
-    if: github.event_name != 'push'
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-      - name: Compare
-        run: |
-          for f in results-*/hashes.txt; do echo "== $f"; cat "$f"; done
-          first=results-windows-latest/hashes.txt
-          test -s "$first"
-          for f in results-*/hashes.txt; do
-            diff -u "$first" "$f"
-          done
-          echo "every OS reaches the same hashes"
+          export NOIRA="$PWD/build/noira"
+          if [ "$RUNNER_OS" = Windows ]; then NOIRA="$(cygpath -m "$PWD")/build/noira.exe"; fi
+          "$NOIRA" run tests/run.na

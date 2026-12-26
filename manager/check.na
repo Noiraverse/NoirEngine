@@ -71,7 +71,7 @@ fn main()
   key(window, 44, 0)
   until_done(window, m, font, ui, input, "new")
   same(t, "Tab to Create, and the space bar", names(m), "maze_2 broken swarm flappy")
-  same(t, "its rules are in Noira", text(m.projects[0].rust) + " " + text(exists(m.projects[0].path + "/main.na")), "false true")
+  same(t, "its rules are in Noira", text(m.projects[0].old) + " " + text(exists(m.projects[0].path + "/main.na")), "false true")
   same(t, "the new game", m.notice + " " + text(m.projects[0].found), "Made maze_2. true")
 
   # The list goes down with the arrows, and then to the buttons.

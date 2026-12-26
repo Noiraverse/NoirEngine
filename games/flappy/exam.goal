@@ -1,3 +1,0 @@
-# Ten pipes passed without a crash.
-Counter Counter { value: 10.0, label: "SCORE ", end_at: -1.0, end_text: "" }
-Text Text { text: "SCORE 10", size: 1.0, color: [255, 255, 255, 255] }

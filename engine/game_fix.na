@@ -1,0 +1,144 @@
+noira 1
+# Brings a game up to date that is for a Noira before 0.2.3. Its files began with `noira 1` or `noira 2`, `/` between ints
+# dropped the part after the dot, and `%` rounded toward 0. A library that programs can use too stays as it is, because
+# `noira fix` does that.
+use lex
+use parse
+use check
+use game_parse
+use game_check
+use game_files
+use game_commands
+
+# One of the game's files. `lines` are those that changed.
+record Mended path="" was:[text] lines:[text] skip=0
+
+fn fix_game(path: text, engine: text, scenes: text)
+  let read = ReadGame()
+  if engine == ""
+    read = read_this_game(path, alone_components(), "NoirEngine", "", true)
+  else
+    read = read_any_game(path, engine, scenes, true)
+  stop_with(read)
+  let game = read.game
+  if not game
+    return
+  let doubts: [text] = []
+  let changed = 0
+  for i in 0..length(game.files)
+    if game.older[i] and (game.homes[i] == "" or game.only_here[i])
+      let m = Mended(path=read.paths[i], was=lines_of_file(read_file(read.paths[i])))
+      m.lines = slice(m.was, 0, length(m.was))
+      for sign in game.divided
+        if sign.line // file_step() == i
+          mend_division(m, sign.line % file_step() - 1, sign.col)
+      # The first line goes, and an empty one after it.
+      let first = 0
+      while without_ends(without_mark_of_file(m.was[first])) == ""  or slice(without_ends(m.was[first]), 0, 1) == "#"
+        first += 1
+      m.skip = 1
+      if first + 1 < length(m.was) and without_ends(m.was[first + 1]) == ""
+        m.skip = 2
+      print(m.path + ": without its first line, `" + without_ends(without_mark_of_file(m.was[first])) + "`")
+      changed += 1
+      let out: [text] = []
+      for at in 0..length(m.lines)
+        if at < first or at >= first + m.skip
+          push(out, m.lines[at])
+        if m.lines[at] != m.was[at]
+          print(m.path + ":" + text(at + 1 - m.skip) + ": " + without_ends(m.lines[at]))
+          changed += 1
+      write_file(m.path, join(out, "\n"))
+      find_doubts(game, i, m, first, doubts)
+  if changed == 1
+    print("1 line changed.")
+  else
+    print(text(changed) + " lines changed.")
+  if length(doubts) > 0
+    print("`//` and `%` round down now, so `-7 // 2` is -4 and `-7 % 3` is 2. They gave -3 and -1. Look at these if the left side can be below 0:")
+    for line in doubts
+      print(line)
+
+fn lines_of_file(source: text) -> [text]
+  let out: [text] = []
+  let start = 0
+  for i in 0..length(source) + 1
+    if i == length(source) or source[i] == 10
+      push(out, slice(source, start, i))
+      start = i + 1
+  return out
+
+# Some editors put three bytes in front of a file.
+fn without_mark_of_file(line: text) -> text
+  if starts_at(line, 0, [239, 187, 191])
+    return slice(line, 3, length(line))
+  return line
+
+# Makes `//` of the `/` at this place, where `col` counts letters from 1.
+fn mend_division(m: Mended, line: int, col: int)
+  let old = m.was[line]
+  let at = place_of_letter(old, col)
+  # The signs of a line come in any order, and those in front of this one may have grown already.
+  let now = m.lines[line]
+  let i = 0
+  for j in 0..at
+    if now[i] != old[j]
+      i += 1
+    i += 1
+  if slice(now, i, i + 2) != "//"
+    m.lines[line] = slice(now, 0, i) + "/" + slice(now, i, length(now))
+
+fn place_of_letter(line: text, col: int) -> int
+  let at = 0
+  let left = col - 1
+  while at < length(line) and (left > 0 or line[at] >= 128 and line[at] < 192)
+    if line[at] < 128 or line[at] >= 192
+      left -= 1
+    at += 1
+  return at
+
+# The lines of a file where the left side of `%` or `//` may be below 0.
+fn find_doubts(game: Game, file: int, m: Mended, first: int, doubts: [text])
+  let lines: [int] = []
+  for e in game.events
+    doubts_in(e.body, lines)
+  for f in game.functions
+    doubts_in(f.body, lines)
+  for sign in game.divided
+    push(lines, sign.line)
+  sort(lines)
+  let last = -1
+  for line in lines
+    if line != last and line // file_step() == file
+      let at = line % file_step()
+      push(doubts, m.path + ":" + text(at - m.skip) + ": " + without_ends(m.lines[at - 1]))
+    last = line
+
+fn doubts_in(body: [Stmt], lines: [int])
+  for s in body
+    for e in s.args
+      doubts_in_value(e, lines)
+    for arm in s.arms
+      if arm.condition
+        doubts_in_value(arm.condition, lines)
+      doubts_in(arm.body, lines)
+    doubts_in(s.body, lines)
+
+fn doubts_in_value(e: Expr, lines: [int])
+  if e.kind == "%" and not is_never_below_0(e)
+    push(lines, e.line)
+  for arg in e.args
+    doubts_in_value(arg, lines)
+  for g in e.given
+    if g.value
+      doubts_in_value(g.value, lines)
+
+# Only what is certain from the line itself.
+fn is_never_below_0(e: Expr) -> bool
+  if e.kind == "number"
+    return true
+  if e.kind == "call"
+    return is_in(["abs", "count", "frame", "length", "sqrt"], e.name)
+  if is_in(["+", "*", "/", "%"], e.kind)
+    return is_never_below_0(e.args[0]) and is_never_below_0(e.args[1])
+  return false

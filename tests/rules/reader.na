@@ -1,0 +1,41 @@
+noira 1
+# Turns rules into a program that plays without what the engine adds: only the things and their fields move, and nothing is drawn.
+# The tests here are older than the engine in Noira, and look at what rules do by themselves.
+#
+#   reader build FILE --out FILE [--for SYSTEM]
+#
+# `NOIRA` in the environment says where the compiler is.
+use load
+use systems
+use game_commands
+
+fn main()
+  let words = args()
+  if length(words) != 4 and length(words) != 6 or words[0] != "build" or words[2] != "--out"
+    print_error("usage: reader build FILE --out FILE [--for SYSTEM]")
+    exit(2)
+  let game = read_game_for(words[1], "", "")
+  stop_with(game)
+  say_skipped(game)
+  let source = source_of(game)
+  let folder = words[3] + ".made"
+  make_folder(folder)
+  # The compiler takes them in this order, and another one would give other bytes.
+  let files = ["game.na", "game_runtime.na", "math.na", "game_live.na"]
+  if has_line(source, "use game_slots")
+    push(files, "game_slots.na")
+  else
+    push(files, "game_rows.na")
+  write_file(folder + "/files.txt", join(files, "\n") + "\n")
+  write_file(folder + "/game.na", source)
+  for name in slice(files, 1, length(files))
+    write_file(folder + "/" + name, read_file(beside(own_path(), "files") + "/" + name))
+  let build = ["build", folder + "/files.txt", "--runtime-functions", "--out", words[3]]
+  if length(words) == 6
+    push(build, words[4])
+    push(build, words[5])
+  let code = run(environment("NOIRA"), build)
+  push(files, "files.txt")
+  for name in files
+    delete_file(folder + "/" + name)
+  exit(code)

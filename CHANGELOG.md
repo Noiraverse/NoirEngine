@@ -2,6 +2,17 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.356
+
+- NoirEngine has no Rust in it any more. The engine, the tool `noir` and the tests are written in Noira, and Noice opens the window and draws. The last version with Rust is v0.0.355, and git keeps it.
+- `noir` is one file of about 7 MB, where it was 24 MB. It has the compiler of Noira inside, so it downloads nothing.
+- `noir run`, `new`, `check`, `test`, `fix`, `export`, `projects` and `licenses` work as before. A game that is exported is one program with its files next to it.
+- When a file of a running game changes, `noir run` builds the game again and starts it from the beginning. Before, the game went on where it was.
+- These are gone for now: exports for the web and Android, `noir mcp`, `noir exam`, games for two over the network, and `--control`, `--profile` and `--debug`.
+- Games with their own code in Rust need v0.0.355 or older. The project manager says so when it finds one.
+- Physics isn't Rapier any more. Things land in slightly other places, so recordings of older versions can end differently. The winning runs of Coins and Beacon were recorded again. All other recordings of the sample games still reach their goals.
+- `noira run tests/run.na` runs all tests, and `noira run engine/build.na` builds `noir`.
+
 ## v0.0.355
 
 - 3D models from .glb and .gltf files work without the Rust engine, with their animations by bones and by shapes, their pictures for color, holes and glass. `examples/slimes` can be won and lost with the recordings from before, and it looks the same. Pictures for bumps, metal and glow don't count there yet.

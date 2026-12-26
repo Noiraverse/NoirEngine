@@ -22,3 +22,4 @@ It measures, five times each:
 `results` has what was measured, one file for each version and computer. Version 0.0.335 is the last one that was measured with the engine in Rust.
 
 - `workstation` is an Intel Core i7-14700K with its own graphics, a UHD 770, under Windows.
+- `playstation` is an AMD Ryzen 7 5700X3D with an NVIDIA GeForce RTX 4070 Ti SUPER, under Windows. A script did the same as `bench.na` there, for fewer games and without the sizes.

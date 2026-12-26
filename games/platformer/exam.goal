@@ -1,3 +1,0 @@
-# The flag reached without a single fall.
-Text Text { text: "YOU MADE IT", size: 1.0, color: [255, 255, 255, 255] }
-Counter Counter { value: 0.0, label: "FALLS ", end_at: -1.0, end_text: "" }

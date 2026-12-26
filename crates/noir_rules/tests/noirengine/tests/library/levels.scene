@@ -1,5 +1,0 @@
-noir-scene 1
-# What the other scenes of `coins.na` have.
-[coin]
-Coin worth=5
-Sprite w=8 h=8

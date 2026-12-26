@@ -1,0 +1,141 @@
+# `noir run` and `noir test`: they build the game and start it. The program of the game does the rest, as `game_play.na` says.
+use noir_build
+
+fn run_game_with(words: [text]) or mistake
+  let scene = "."
+  let given: [text] = []
+  let headless = false
+  let shoots = false
+  let ends = false
+  let result = "noir-result.json"
+  let i = 0
+  while i < length(words)
+    let word = words[i]
+    i += 1
+    if word == "--headless"
+      headless = true
+      continue
+    if word == "--dump"
+      push(given, word)
+      continue
+    for gone in ["--control", "--host", "--join", "--profile", "--debug"]
+      if word == gone
+        give_up("`" + word + "` isn't in this version of NoirEngine. The last one that has it is 0.0.355.")
+    if not has(["--scene", "--frames", "--seed", "--checkpoint-every", "--replay", "--record", "--goal", "--saved", "--screenshot", "--log", "--result"], word)
+      wrong_words("`noir run` doesn't know `" + word + "`.")
+    if i == length(words)
+      wrong_words("`" + word + "` needs something after it.")
+    let value = words[i]
+    i += 1
+    if word == "--scene"
+      scene = value
+      continue
+    if word == "--result"
+      result = value
+    if word == "--screenshot"
+      shoots = true
+    if word == "--frames" or word == "--replay"
+      ends = true
+    push(given, word)
+    push(given, value)
+  let window = not headless or shoots
+  if window and platform() != "windows"
+    give_up("a game only has a window on Windows so far. `--headless` without `--screenshot` plays it here.")
+  let file = rules_of_game(scene)
+  # Whatever comes from this run is new.
+  if exists(result)
+    try delete_file(result)
+  push(given, "--result")
+  push(given, result)
+  if not window
+    push(given, "--headless")
+  else
+    push(given, "--folder")
+    push(given, shown_folder(file))
+    if headless
+      push(given, "--unseen")
+      if not ends
+        push(given, "--frames")
+        push(given, "600")
+  let program = try built_game(file, Kind(window=window))
+  if window and not headless and not ends and not has(given, "--record")
+    try play_and_watch(file, program, given)
+  exit(exit_code(start(program, given, "", "")))
+
+# Plays in a window until the person closes it. When a file of the game changes, the game starts again with it, and a mistake
+# leaves the old one open.
+fn play_and_watch(file: text, first: text, given: [text]) or mistake
+  let program = first
+  let folder = folder_part(file)
+  let playing = start(program, given, "", "")
+  let seen = try state_of_files(folder)
+  while true
+    sleep(100000)
+    if finished(playing)
+      exit(exit_code(playing))
+    let now = try state_of_files(folder)
+    if now == seen
+      continue
+    seen = now
+    let said = f"{try kept_folder()}/said-{clock()}.txt"
+    let code = exit_code(start(own_path(), ["built", file, "--window"], "", said))
+    let answer = trim(try read_file(said))
+    try delete_file(said)
+    if code != 0
+      print_error(answer)
+      continue
+    if answer == program
+      continue
+    program = answer
+    kill(playing)
+    playing = start(program, given, "", "")
+
+# A number that is another one when a file changes.
+fn state_of_files(folder: text) -> int or mistake
+  let files: [text] = []
+  try find_sources(folder, "", files)
+  let out = length(files)
+  for name in files
+    out = wrapping_mul(bit_xor(out, changed_at(folder + name)), 1099511628211)
+  return out
+
+fn test_folder(words: [text]) or mistake
+  let game = "."
+  if length(words) == 1 and not starts_with(words[0], "-")
+    game = words[0]
+  else if length(words) > 0
+    wrong_words("`noir test` takes one game folder.")
+  let file = rules_of_game(game)
+  let folder = folder_part(file)
+  let replays: [text] = []
+  for inside in ["", "tests/"]
+    if inside != "" and not is_folder(folder + inside)
+      continue
+    let place = folder + inside
+    if place == ""
+      place = "."
+    for name in try list_folder(place)
+      if ends_with(name, ".replay")
+        push(replays, folder + inside + name)
+  sort(replays)
+  if length(replays) == 0
+    let shown = shown_folder(file)
+    give_up("there are no replays in `" + shown + "` or its `tests` folder. Record one while you play: `noir run --scene " + shown + " --record " + shown + "/tests/win.replay --goal \"score.Counter.value >= 5\"`.")
+  let program = try built_game(file, Kind())
+  # Some play at the same time, and what they say comes in the order of their names.
+  let kept = try kept_folder()
+  let id = clock()
+  let playing: [int] = []
+  let failed = 0
+  for i in 0..length(replays)
+    while length(playing) < length(replays) and length(playing) < i + 8
+      let next = length(playing)
+      push(playing, start(program, ["--test", "--replay", replays[next]], "", f"{kept}/test-{id}-{next}.txt"))
+    let said = f"{kept}/test-{id}-{i}.txt"
+    if exit_code(playing[i]) != 0
+      failed += 1
+    print(trim(try read_file(said)))
+    try delete_file(said)
+  print(f"{length(replays) - failed} of {length(replays)} passed")
+  if failed > 0
+    exit(1)

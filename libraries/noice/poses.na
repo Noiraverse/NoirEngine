@@ -1,0 +1,340 @@
+# Models that move: what a .gltf file says about it, and how a model comes to look as it does at a moment. The bones are on the
+# graphics card, which moves the corners itself, so only the places of the bones change from frame to frame.
+use noice
+use system
+use json
+use gltf
+use gpu
+use models
+use tools
+use windows
+
+# A node of the file: its place, turn and size in the one that it's in, `parent`, or a `matrix` that never moves. `now_` is
+# the same at the moment, and `world` where it is in the model. `weights` are for the shapes that its mesh can take on.
+record Node
+  parent=-1
+  at:[number]
+  turn:[number]
+  size:[number]
+  weights:[number]
+  matrix:[number]
+  now_at:[number]
+  now_turn:[number]
+  now_size:[number]
+  now_weights:[number]
+  world:[number]
+
+# The nodes that are bones of a mesh, and what brings a corner to each of them. `buffer` has them on the card.
+record Skin nodes:[int] before:[[number]] buffer=0
+
+# Something that a model can do, which takes so many `seconds`.
+record ModelMove name="" seconds=0.0 tracks:[Track]
+
+# How one thing of a node changes: 0 is its place, 1 its turn, 2 its size and 3 its weights. `how` is 0 when it goes evenly from
+# one time to the next, 1 when it jumps, and 2 for a curve, which has three times as many numbers.
+record Track node=0 what=0 how=0 times:[number] values:[number] each=1
+
+# A piece that takes on other shapes. `what` is all that its corners have. The shapes say how far a corner and its normal go.
+record Shaped
+  piece=0
+  node=0
+  places:[number]
+  normals:[number]
+  more:[[number]]
+  more_normals:[[number]]
+  what:bytes
+  corner=44
+  weights:[number]
+
+# The skin of the model for this one of the file. Those that several meshes share are there once.
+fn skin_in(out: Model, json: Json, model: Gltf, which: int, places: [int]) -> int or mistake
+  for i, known in out.skin_numbers
+    if known == which
+      return i
+  let skins = all_in(json, inside_of(json, 0, "skins"))
+  if which >= length(skins)
+    fail "this file names bones that aren't there"
+  let skin = Skin()
+  let before: [number] = []
+  let accessor = int_of(json, inside_of(json, skins[which], "inverseBindMatrices"), -1)
+  if accessor >= 0
+    before = try numbers_at(json, model, accessor, 16)
+  for i, joint in all_in(json, inside_of(json, skins[which], "joints"))
+    let node = int_of(json, joint, -1)
+    if node < 0 or node >= length(places) or places[node] < 0
+      fail "this file names a bone that isn't there"
+    push(skin.nodes, places[node])
+    if length(before) >= i * 16 + 16
+      push(skin.before, slice(before, i * 16, i * 16 + 16))
+    else
+      push(skin.before, unmoved())
+  if length(skin.nodes) == 0
+    fail "this file names bones that aren't there"
+  push(out.skins, skin)
+  push(out.skin_numbers, which)
+  return length(out.skins) - 1
+
+fn unmoved() -> [number]
+  return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+# Where each bone moves what hangs on it.
+fn bones_now(model: Model, skin: Skin) -> [[number]]
+  let out: [[number]] = []
+  for i, node in skin.nodes
+    push(out, both(model.nodes[node].world, skin.before[i]))
+  return out
+
+# All that the file says about moving.
+fn read_moves(json: Json, model: Gltf, out: Model, places: [int]) or mistake
+  for i, each in all_in(json, inside_of(json, 0, "animations"))
+    let move = ModelMove(name=text_of(json, inside_of(json, each, "name")))
+    if move.name == ""
+      move.name = f"ModelMove {i + 1}"
+    let samplers = all_in(json, inside_of(json, each, "samplers"))
+    for channel in all_in(json, inside_of(json, each, "channels"))
+      let target = inside_of(json, channel, "target")
+      let node = int_of(json, inside_of(json, target, "node"), -1)
+      let what = find(["translation", "rotation", "scale", "weights"], text_of(json, inside_of(json, target, "path")))
+      let sampler = int_of(json, inside_of(json, channel, "sampler"), -1)
+      # shortcut: files can also move colors and lights, by a newer way that few programs write.
+      if node < 0 or node >= length(places) or places[node] < 0 or what < 0 or sampler < 0 or sampler >= length(samplers)
+        continue
+      let track = Track(node=places[node], what=what)
+      let how = text_of(json, inside_of(json, samplers[sampler], "interpolation"))
+      if how == "STEP"
+        track.how = 1
+      else if how == "CUBICSPLINE"
+        track.how = 2
+      track.times = try numbers_at(json, model, int_of(json, inside_of(json, samplers[sampler], "input"), -1), 1)
+      track.each = [3, 4, 3, length(out.nodes[track.node].weights)][what]
+      if length(track.times) == 0 or track.each == 0
+        continue
+      track.values = try numbers_at(json, model, int_of(json, inside_of(json, samplers[sampler], "output"), -1), pick_int(what == 3, 1, track.each))
+      let needs = length(track.times) * track.each
+      if track.how == 2
+        needs *= 3
+      if length(track.values) < needs
+        fail "this file has fewer numbers than it says"
+      move.seconds = max(move.seconds, track.times[length(track.times) - 1])
+      push(move.tracks, track)
+    push(out.moves, move)
+
+# All nodes as the file has them.
+fn stand_still(model: Model)
+  for node in model.nodes
+    node.now_at = copy(node.at)
+    node.now_turn = copy(node.turn)
+    node.now_size = copy(node.size)
+    node.now_weights = copy(node.weights)
+
+# Puts all nodes where they are at this moment of a move. It begins again after its end.
+fn put_moment(model: Model, move: ModelMove, seconds: number)
+  stand_still(model)
+  let at = seconds
+  if move.seconds > 0.0 and (at > move.seconds or at < 0.0)
+    at -= floor(at / move.seconds) * move.seconds
+  for track in move.tracks
+    let node = model.nodes[track.node]
+    let value = value_at(track, at)
+    if track.what == 0
+      node.now_at = value
+    else if track.what == 1
+      node.now_turn = value
+    else if track.what == 2
+      node.now_size = value
+    else
+      node.now_weights = value
+
+fn value_at(track: Track, at: number) -> [number]
+  let times = track.times
+  let each = track.each
+  let step = each
+  let from = 0
+  if track.how == 2
+    # Each has the slope before it, the value, and the slope after it.
+    step = each * 3
+    from = each
+  let low = 0
+  let high = length(times) - 1
+  if at <= times[0]
+    return slice(track.values, from, from + each)
+  if at >= times[high]
+    return slice(track.values, high * step + from, high * step + from + each)
+  while high - low > 1
+    let middle = (low + high) // 2
+    if times[middle] <= at
+      low = middle
+    else
+      high = middle
+  let a = low * step + from
+  let b = high * step + from
+  if track.how == 1
+    return slice(track.values, a, a + each)
+  let long = times[high] - times[low]
+  let way = 0.0
+  if long > 0.0
+    way = (at - times[low]) / long
+  if track.how == 2
+    let out: [number] = []
+    let two = way * way
+    let three = two * way
+    for k in 0..each
+      push(out, (2.0 * three - 3.0 * two + 1.0) * track.values[a + k] + (three - 2.0 * two + way) * long * track.values[a + each + k] + (3.0 * two - 2.0 * three) * track.values[b + k] + (three - two) * long * track.values[b - each + k])
+    if track.what == 1
+      return as_long_as_1(out)
+    return out
+  return between_values(slice(track.values, a, a + each), slice(track.values, b, b + each), way, track.what == 1)
+
+# From one value to another. A turn goes the short way around.
+fn between_values(a: [number], b: [number], way: number, turns: bool) -> [number]
+  let out: [number] = []
+  if not turns
+    for i in 0..min(length(a), length(b))
+      push(out, a[i] + (b[i] - a[i]) * way)
+    return out
+  let same = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+  let to = 1.0
+  if same < 0.0
+    to = -1.0
+    same = -same
+  let much = 1.0 - way
+  let more = way
+  if same < 0.9995
+    # At an even speed. With less between them, nobody sees the difference.
+    let angle = angle_of(same)
+    let all = sin(angle)
+    much = sin((1.0 - way) * angle) / all
+    more = sin(way * angle) / all
+  for i in 0..4
+    push(out, a[i] * much + b[i] * more * to)
+  return as_long_as_1(out)
+
+# The angle whose cosine is `c`, from 0 to a quarter of a turn: halved until it is small, where the first parts of the series do.
+fn angle_of(c: number) -> number
+  let cosine = clamp(c, 0.0, 1.0)
+  let times = 1.0
+  for i in 0..5
+    cosine = sqrt((1.0 + cosine) / 2.0)
+    times *= 2.0
+  let s = sqrt(max(1.0 - cosine * cosine, 0.0))
+  return times * (s + s * s * s / 6.0)
+
+fn as_long_as_1(q: [number]) -> [number]
+  let sum = 0.0
+  for n in q
+    sum += n * n
+  let out: [number] = []
+  if sum <= 0.0
+    return [0.0, 0.0, 0.0, 1.0]
+  let by = 1.0 / sqrt(sum)
+  for n in q
+    push(out, n * by)
+  return out
+
+# All nodes some of the way from where they are to where they are at this moment of another move.
+fn go_over(model: Model, to: ModelMove, seconds: number, way: number)
+  let ats: [[number]] = []
+  let turns: [[number]] = []
+  let sizes: [[number]] = []
+  let weights: [[number]] = []
+  for node in model.nodes
+    push(ats, copy(node.now_at))
+    push(turns, copy(node.now_turn))
+    push(sizes, copy(node.now_size))
+    push(weights, copy(node.now_weights))
+  put_moment(model, to, seconds)
+  for i, node in model.nodes
+    node.now_at = between_values(ats[i], node.now_at, way, false)
+    node.now_turn = between_values(turns[i], node.now_turn, way, true)
+    node.now_size = between_values(sizes[i], node.now_size, way, false)
+    node.now_weights = between_values(weights[i], node.now_weights, way, false)
+
+# Works out where everything is, from the places of the nodes. A node always comes after the one that it's in.
+fn find_places(model: Model)
+  for node in model.nodes
+    let here = copy(node.matrix)
+    if length(here) == 0
+      here = placed_by(node.now_at, node.now_turn, node.now_size)
+    if node.parent >= 0
+      here = both(model.nodes[node.parent].world, here)
+    node.world = here
+
+# Puts everything that a mesh is in where its node is now.
+fn move_placed(model: Model)
+  find_places(model)
+  for each in model.placed
+    if each.node >= 0 and each.skin < 0
+      each.matrix = copy(model.nodes[each.node].world)
+      if length(each.inside) > 0
+        each.matrix = both(each.matrix, each.inside)
+      each.mirror = is_mirror(each.matrix)
+
+# Brings the moment to the graphics card.
+fn show_moment(window: Window, model: Model)
+  move_placed(model)
+  if not is_there(window)
+    return
+  new_on_card(window, model.places, places_of(model))
+  for skin in model.skins
+    let what = bytes(length(skin.nodes) * 48)
+    for i, bone in bones_now(model, skin)
+      for row in 0..3
+        for column in 0..4
+          put_number(what, i * 48 + row * 16 + column * 4, bone[column * 4 + row])
+    new_on_card(window, skin.buffer, what)
+  for each in model.shaped
+    let weights = model.nodes[each.node].now_weights
+    if weights != each.weights
+      take_shape(each, weights)
+      new_on_card(window, model.pieces[each.piece].corners, each.what)
+
+# Puts other bytes into a buffer, as many as before. What the card draws already keeps the old ones.
+fn new_on_card(window: Window, buffer: int, what: bytes) -> bool
+  if buffer == 0
+    return false
+  return worked(window, put_in_buffer(vulkan_of(window), buffer, what))
+
+fn take_shape(each: Shaped, weights: [number])
+  let places = copy(each.places)
+  let normals = copy(each.normals)
+  for i, much in weights
+    if much == 0.0 or i >= length(each.more)
+      continue
+    add_to(places, each.more[i], much)
+    add_to(normals, each.more_normals[i], much)
+  for i in 0..length(places) // 3
+    for k in 0..3
+      put_number(each.what, i * each.corner + k * 4, places[i * 3 + k])
+      if length(normals) > 0
+        put_number(each.what, i * each.corner + 12 + k * 4, normals[i * 3 + k])
+  each.weights = copy(weights)
+
+fn end_moves(window: Window, model: Model)
+  for skin in model.skins
+    drop_buffer(window, skin.buffer)
+  model.skins = []
+  model.skin_numbers = []
+  model.shaped = []
+  model.moves = []
+  model.nodes = []
+
+# The number of the move with this name, or that has it in its name, or -1.
+fn move_named(model: Model, name: text) -> int
+  if name == "" and length(model.moves) > 0
+    return 0
+  for i, move in model.moves
+    if move.name == name
+      return i
+  for i, move in model.moves
+    if contains(lower(move.name), lower(name))
+      return i
+  return -1
+
+fn move_or_stop(model: Model, name: text) -> int
+  let out = move_named(model, name)
+  if out < 0 and length(model.moves) > 0
+    let names: [text] = []
+    for move in model.moves
+      push(names, copy(move.name))
+    stop(f"this model has no move \"{name}\". It has {join(names, ", ")}")
+  return out
