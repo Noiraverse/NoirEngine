@@ -1,0 +1,11 @@
+noir-scene 1
+[a]
+Position x=0.00001 y=0.0001234
+Odd t="a\"b\\c é" n=100000000000000000 m=-0 z=-7 k=3 yes=true c=#01020304
+[b]
+Position x=340282350000000000000000000000000000000 y=33333334000000000
+Counter value=9007199254740992 label="x"
+[c]
+Position x=1 y=2
+Counter value=0.1 end_at=16777217
+Odd n=0.000099999 m=9999999000000000

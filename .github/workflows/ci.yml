@@ -83,6 +83,16 @@ jobs:
       - name: Tests
         run: cargo test --workspace -q
 
+      # The tests before this one downloaded the compiler into Noi's folder.
+      - name: Games without the Rust engine
+        run: |
+          case "${{ runner.os }}" in
+            Windows) noira=$(find "$(cygpath "$LOCALAPPDATA")/noi" -name 'noira-*.exe' | head -1) ;;
+            *) noira=$(find "$HOME/.noi" -name 'noira-*' | head -1) ;;
+          esac
+          mkdir -p target/alone
+          "$noira" run crates/noir_rules/tests/alone/alone.na "$noira" target/alone
+
       - name: Release build
         if: github.event_name != 'push'
         run: cargo build --release -q

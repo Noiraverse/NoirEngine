@@ -24,7 +24,7 @@ use game_touch
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false touching=false grids=false notes:[LoopNote] gives:GameType later="" stops=false typed=false alone=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -45,16 +45,20 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
-  return join(written_game(game, components, starts, file).lines, "\n") + "\n"
+  return join(written_game(game, components, starts, file, false).lines, "\n") + "\n"
 
-fn written_game(game: Game, components: [Component], starts: [Start], file: text) -> GameWriter
+# The same for a game that plays without the Rust engine and gives what that one gives.
+fn write_alone(game: Game, components: [Component], starts: [Start], file: text) -> text
+  return join(written_game(game, components, starts, file, true).lines, "\n") + "\n"
+
+fn written_game(game: Game, components: [Component], starts: [Start], file: text, alone: bool) -> GameWriter
   let sized = has_touching(game)
-  let w = GameWriter(game=game, components=components, sized=sized)
+  let w = GameWriter(game=game, components=components, sized=sized, alone=alone, exact=alone)
   write_kept(w, game, starts, file)
   # What rules search for all the time is kept in squares, if the loops allow it.
   for kind in w.searched
     if not w.births and length(components) < 63
-      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind)
+      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind, alone=alone, exact=alone)
       write_kept(other, game, starts, file)
       if not other.blocked and not other.births
         return other
@@ -68,6 +72,8 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   line(w, "# Made by Noira from a game. Change that and build it again; changes here are lost.")
   line(w, "use game_runtime")
   line(w, "use game_live")
+  if w.alone
+    line(w, "use game_alone")
   if w.sorted >= 0
     line(w, "use game_slots")
     find_pools(w, starts)
@@ -77,6 +83,8 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   write_main(w, starts, file)
   write_frame(w, starts)
   write_hash(w)
+  if w.alone
+    write_things(w)
   write_known(w)
   for name in ["start", "tick", "late"]
     write_event(w, name)
@@ -478,7 +486,10 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       line(w, "w.files = " + quoted_list(more))
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
-  line(w, "run_game(w, g)")
+  if w.alone
+    line(w, "play_alone(w, g)")
+  else
+    line(w, "run_game(w, g)")
   for i in 0..length(starts)
     let start = starts[i]
     open_function(w, "start_" + text(i) + "(w: World, g: Game)")
@@ -498,6 +509,31 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       for j in 0..length(fields)
         let list = "g." + column_code(w, part.index, fields[j].name)
         line(w, store_code(list, "row", constant_code(part.values[j]), type_in_field(fields[j])))
+        if is_exact(w, part.index, fields[j].name)
+          let whole = whole_in_scene(start, w.components[part.index].name, fields[j].name)
+          if whole != ""
+            line(w, "g.exact_" + fields[j].name + "[row] = f64_of_int(" + whole + ")")
+          else
+            exact_set(w, fields[j].name, "row", constant_code(part.values[j]))
+
+# The digits of a whole number that a scene gives to a field, or nothing. `StartPart` has it with only 32 bits.
+fn whole_in_scene(start: Start, part: text, field: text) -> text
+  let entity = start.entity
+  if not entity
+    return ""
+  let of = find_part(entity, part)
+  if not of
+    return ""
+  for setting in of.fields
+    if setting.name == field
+      # Up to here, 64 bits have all whole numbers.
+      if length(setting.value) > 15 or setting.value == ""
+        return ""
+      for i in 0..length(setting.value)
+        if setting.value[i] < 48 or setting.value[i] > 57
+          return ""
+      return setting.value
+  return ""
 
 fn write_frame(w: GameWriter, starts: [Start])
   open_function(w, "play_frame(w: World, g: Game)")
@@ -583,6 +619,73 @@ fn write_hash(w: GameWriter)
     w.indent -= 1
   w.indent -= 1
   line(w, "return hash")
+
+# For `game_alone.na`: everything there is, as NoirEngine writes it. The components are in the order of their names, and
+# the name that a scene gives is one of them.
+fn write_things(w: GameWriter)
+  open_function(w, "write_things(w: World, g: Game, s: Scratch)")
+  open_rows(w)
+  open_block(w, "if bit_and(w.ids[" + row_name(w) + "], 4294967295) == 0")
+  line(w, "continue")
+  w.indent -= 1
+  line(w, "let thing = w.ids[" + row_name(w) + "]")
+  line(w, "start_scratch(s)")
+  line(w, "add_line(s, \"entity \" + thing_text(thing))")
+  let names = ["Name"]
+  for c in w.components
+    put_in_order(names, c.name)
+  for name in names
+    if name == "Name"
+      open_block(w, "for i in 0..length(w.named)")
+      open_block(w, "if w.named[i] == thing")
+      line(w, "add_line(s, \"  Name Name(\" + quoted_shown(w.scene[i]) + \")\")")
+      w.indent -= 2
+      continue
+    let i = component_index(w, name)
+    open_block(w, "if w.has[" + text(i) + "][row]")
+    let fields = w.components[i].fields
+    if length(fields) == 0
+      line(w, "add_line(s, " + quoted("  " + name + " " + name) + ")")
+    else
+      line(w, "let shown = " + quoted("  " + name + " " + name + " { "))
+      let between = ""
+      for field in fields
+        let value = shown_code(w, i, field)
+        # Recordings from before texts had a font still have to play.
+        if name == "Text" and field.name == "font"
+          open_block(w, "if g." + column_code(w, i, field.name) + "[row] != \"\"")
+          line(w, "shown += " + quoted(between + field.name + ": ") + " + " + value)
+          w.indent -= 1
+        else
+          line(w, "shown += " + quoted(between + field.name + ": ") + " + " + value)
+        between = ", "
+      line(w, "add_line(s, shown + \" }\")")
+    w.indent -= 1
+  line(w, "drop_scratch(s)")
+
+fn row_name(w: GameWriter) -> text
+  if w.sorted >= 0
+    return "at"
+  return "row"
+
+fn shown_code(w: GameWriter, index: int, field: GameField) -> text
+  if is_exact(w, index, field.name)
+    return "amount_shown(g.exact_" + field.name + "[row])"
+  let type = type_in_field(field)
+  let value = read_code("g." + column_code(w, index, field.name), "row", type)
+  if is_engine_whole(field.type)
+    return "text(int(" + value + "))"
+  if type.kind == "whole"
+    return "text(" + value + ")"
+  if type.kind == "bool"
+    return "bool_text(" + value + ")"
+  if type.kind == "text"
+    return "quoted_shown(" + value + ")"
+  if type.kind == "color"
+    return "color_shown(" + value + ")"
+  if type.kind == "number"
+    return "number_shown(" + value + ")"
+  return "thing_text(" + value + ")"
 
 fn has_ints(w: GameWriter) -> bool
   let game = w.game
@@ -1581,7 +1684,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
 # gets every change with the place in the game, in order.
 fn is_noted(w: GameWriter, index: int) -> bool
   # NoirEngine only takes some names for the actions of a `Move`, which is the seventh of those that Noira knows.
-  return index >= w.usual and index < w.noted or w.exact and index == 6
+  return index >= w.usual and index < w.noted or w.exact and not w.alone and index == 6
 
 fn note_set(w: GameWriter, index: int, name: text, type: GameType?, row: text, value: text, place: text)
   let bits = value

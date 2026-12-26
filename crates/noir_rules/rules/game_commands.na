@@ -144,6 +144,11 @@ fn source_of(game: ReadGame) -> text
     return write_game(game.game, game.components, game.starts, game.file)
   return ""
 
+fn alone_source(game: ReadGame) -> text
+  if game.game
+    return write_alone(game.game, game.components, game.starts, game.file)
+  return ""
+
 fn has_line(source: text, line: text) -> bool
   let end = 10
   for i in 0..smaller(length(source), 300)

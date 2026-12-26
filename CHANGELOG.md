@@ -2,6 +2,11 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.336
+
+- The first part of an engine without Rust: four of the sample games, `asteroids`, `flappy`, `frogger` and `runner`, can be built as programs that are all Noira. They play the recordings of the same games in Rust, and all 38 checkpoints have the same state hash. They have no window or sound yet, and only know the eight components that these games use, so games with physics, tiles or 3D don't build this way.
+- `noir` still plays every game with the Rust engine, as before. The programs come from `noirengine`, with `build GAME --alone --out FILE`, and `crates/noir_rules/tests/alone` checks them on every push.
+
 ## v0.0.335
 
 - `noir projects` no longer uses SDL. Its window comes from [Noice](https://github.com/Noiraverse/Noice) 0.1.0, which opens it through Win32 and draws it with the processor or Vulkan. So nothing is downloaded for it, and there is no `SDL3.dll` beside it. The list of games stays as it was.

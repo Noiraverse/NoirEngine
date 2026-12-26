@@ -1,0 +1,12 @@
+# Values that need care when they are written: very small and large numbers, quotes, and things that come and go.
+component Odd t="" n=1 m=2 z=3 k:whole=4 yes=false c=#ffffff who:Odd
+
+on tick
+  a.who = c
+  if frame() == 20
+    destroy(b)
+  if frame() == 30
+    let i = spawn
+      Position x=random(0, 1) y=3
+      Odd t="new"
+    a.who = i

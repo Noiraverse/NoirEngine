@@ -1,0 +1,41 @@
+# Plays the recordings of the sample games without the Rust engine, and compares every state with the ones that the Rust
+# engine wrote into them. Start it in the folder of the repository:
+#
+#   alone NOIRA FOLDER
+#
+# NOIRA is the compiler. What it builds goes into FOLDER, which has to be there and empty.
+
+fn main()
+  let words = args()
+  if length(words) != 2
+    print_error("usage: alone NOIRA FOLDER")
+    exit(2)
+  let noira = words[0]
+  let files = words[1] + "/files"
+  if try run(noira, ["shared", files]) != 0
+    exit(1)
+  let rules = "crates/noir_rules/rules"
+  for name in try list_folder(rules)
+    try write_file(files + "/" + name, try read_file(rules + "/" + name))
+  # Windows only starts files that end like this.
+  let reader = words[1] + "/reader.exe"
+  if try run(noira, ["build", files + "/main.na", "--out", reader]) != 0
+    exit(1)
+  let failed = 0
+  # The last one has values that no sample game has.
+  for name in ["asteroids", "flappy", "frogger", "runner", "odd"]
+    let rules_of = "examples/" + name
+    let recording = "games/" + name + "/exam.replay"
+    if name == "odd"
+      rules_of = "crates/noir_rules/tests/alone/odd"
+      recording = rules_of + "/odd.replay"
+    let game = words[1] + "/" + name + ".exe"
+    print(name)
+    if try run(reader, ["build", rules_of + "/main.na", "--alone", "--out", game]) != 0
+      failed += 1
+      continue
+    if try run(game, ["--replay", recording]) != 0
+      failed += 1
+  if failed > 0
+    print_error(f"{failed} of the games failed")
+    exit(1)
