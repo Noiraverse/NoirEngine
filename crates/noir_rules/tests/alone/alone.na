@@ -3,7 +3,7 @@
 #
 #   alone NOIRA FOLDER
 #
-# NOIRA is the compiler. What it builds goes into FOLDER, which has to be there and empty.
+# NOIRA is the path of the compiler, which has to be in the environment variable `NOIRA` too. What it builds goes into FOLDER, which has to be there and empty.
 
 fn main()
   let words = args()

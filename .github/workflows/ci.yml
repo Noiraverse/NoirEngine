@@ -91,7 +91,7 @@ jobs:
             *) noira=$(find "$HOME/.noi" -name 'noira-*' | head -1) ;;
           esac
           mkdir -p target/alone
-          "$noira" run crates/noir_rules/tests/alone/alone.na "$noira" target/alone
+          NOIRA="$noira" "$noira" run crates/noir_rules/tests/alone/alone.na "$noira" target/alone
 
       - name: Release build
         if: github.event_name != 'push'

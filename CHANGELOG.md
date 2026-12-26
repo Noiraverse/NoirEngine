@@ -2,6 +2,10 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.337
+
+- The test of games without the Rust engine tells `noirengine` where the compiler is, so it also runs on GitHub.
+
 ## v0.0.336
 
 - The first part of an engine without Rust: four of the sample games, `asteroids`, `flappy`, `frogger` and `runner`, can be built as programs that are all Noira. They play the recordings of the same games in Rust, and all 38 checkpoints have the same state hash. They have no window or sound yet, and only know the eight components that these games use, so games with physics, tiles or 3D don't build this way.
