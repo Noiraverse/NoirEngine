@@ -25,3 +25,19 @@ A game in 3D also says how long the graphics card takes for each step of a frame
 
 - `workstation` is an Intel Core i7-14700K with its own graphics, a UHD 770, under Windows.
 - `playstation` is an AMD Ryzen 7 5700X3D with an NVIDIA GeForce RTX 4070 Ti SUPER, under Windows. A script did the same as `bench.na` there, for fewer games and without the sizes.
+
+The files of the newest runs aren't here yet. These are medians of them, with the engine in Rust (v0.0.335) first:
+
+| | i7-14700K, UHD 770, v0.0.367 | Ryzen 7 5700X3D, RTX 4070 Ti SUPER, v0.0.369 |
+|---|---|---|
+| `noir check pong` | 123 to 15 ms | 184 to 20 ms |
+| `pong`: start to the end of the first frame | 1018 to 61 ms | 462 to 94 ms |
+| `pong`: a frame in a window | 0.253 to 0.007 ms | 0.439 to 0.027 ms |
+| `pong`: memory with a window | 228 to 38 MB | 98.9 to 36.1 MB |
+| `kart`: a frame in a window | 2.98 to 2.72 ms | 0.482 to 0.239 ms |
+| Pile: a frame in a window | 3.35 to 2.16 ms | 1.1 to 0.69 ms |
+| Pile: a frame without a window | 0.279 to 0.31 ms | 0.601 to 0.472 ms |
+| Horde: a frame in a window | 0.467 to 0.337 ms | 0.854 to 0.749 ms |
+| 20,000 squares: a frame in a window | 0.507 to 0.607 ms | 0.484 to 0.381 ms |
+
+v0.0.368 made the pile about a quarter faster, which only the second computer has in its numbers. What is still to measure is in the [roadmap](../../docs/roadmap.md).

@@ -26,8 +26,8 @@ v0.0.355 was the last version with these. The [roadmap](roadmap.md) has the orde
 ## Speed
 
 - After a change in a scene or in the fields of a component, `noir run` starts the game again. Only a change in the rules lets it go on.
-- A hash of the state takes four times as long as with the engine in Rust, 45 ms for 20,000 things. Only recordings and runs without a window have them.
-- In a window, 3D games take up to 45% longer for each frame on an Intel UHD 770. [The numbers](../bench/engine/README.md).
+- A hash of the state takes longer than with the engine in Rust, about 25 ms for 20,000 things on a Ryzen 7 5700X3D. Only recordings and the end of a run have them.
+- On an Intel UHD 770, 20,000 moving squares took 0.61 ms a frame in a window with v0.0.367, and 0.51 ms with the engine in Rust. The slowest 1% of frames took up to 20% longer in `kart`, and in some runs also in `shards` and `range`. v0.0.369 hands less to the graphics card, but nobody has measured it there yet. [The numbers](../bench/engine/README.md).
 
 ## Drawing and sound
 
