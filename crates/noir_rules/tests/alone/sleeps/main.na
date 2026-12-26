@@ -1,0 +1,17 @@
+# Everything that wakes a sleeping pile, one thing for each. The boxes on `floor8` sleep until the end.
+
+on tick
+  if frame() == 240
+    destroy(floor0)
+    floor1.y = 130
+    high2.vx = 90
+    spawn
+      Position x=152 y=20
+      Body
+      Collider shape="ball" r=4
+    floor4.vx = 20
+    floor5.Collider.sensor = true
+    low6.Group.ignores = "floor"
+    destroy(low7)
+    set_tile(floor9, 415, 100, ".")
+    set_tile(floor9, 425, 100, ".")

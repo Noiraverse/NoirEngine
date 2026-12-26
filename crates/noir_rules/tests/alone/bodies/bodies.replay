@@ -3,15 +3,15 @@ seed 1
 frames 600
 checkpoint_every 60
 checkpoint 60 1602c3a003af790f
-checkpoint 120 d1eb2dba07bc51f2
-checkpoint 180 6b3fd51a89632c72
-checkpoint 240 5113d1211d84bd7d
-checkpoint 300 ba3d5e580c5ddfce
-checkpoint 360 c800c8ea4c7352ca
-checkpoint 420 c386c7cfe2507374
-checkpoint 480 390b73d042ad888e
-checkpoint 540 ab46297f118237f0
-checkpoint 600 1c43c65f797b83cc
+checkpoint 120 9490866f747b5cc0
+checkpoint 180 2f4ee31f3e2d0391
+checkpoint 240 3eda785a9efe3cf6
+checkpoint 300 70c87dee49e30072
+checkpoint 360 cc09b3face52b52f
+checkpoint 420 8a2ef37f24384f88
+checkpoint 480 1a94a374f542780a
+checkpoint 540 15a6362e60576693
+checkpoint 600 421fa6b389dcf53d
 input 40 jump
 input 42 jump:up
 input 90 right

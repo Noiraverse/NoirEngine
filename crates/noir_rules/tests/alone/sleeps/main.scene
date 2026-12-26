@@ -1,0 +1,186 @@
+noir-scene 1
+# Two boxes on each of ten floors, which lie still for so long that they sleep. Then something happens to each floor or box.
+view 440 180
+
+[floor0]
+Position x=20 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low0]
+Position x=20 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high0]
+Position x=20 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor1]
+Position x=64 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low1]
+Position x=64 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high1]
+Position x=64 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor2]
+Position x=108 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low2]
+Position x=108 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high2]
+Position x=108 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor3]
+Position x=152 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low3]
+Position x=152 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high3]
+Position x=152 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor4]
+Position x=196 y=100
+Velocity
+Body kind=kinematic
+Collider w=30 h=10
+
+[low4]
+Position x=196 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high4]
+Position x=196 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor5]
+Position x=240 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low5]
+Position x=240 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high5]
+Position x=240 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor6]
+Position x=284 y=100
+Body kind=fixed
+Collider w=30 h=10
+Group name=floor
+
+[low6]
+Position x=284 y=88
+Body
+Collider w=10 h=10
+Group name=box
+Touches
+
+[high6]
+Position x=284 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor7]
+Position x=328 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low7]
+Position x=328 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high7]
+Position x=328 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor8]
+Position x=372 y=100
+Body kind=fixed
+Collider w=30 h=10
+
+[low8]
+Position x=372 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high8]
+Position x=372 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches
+
+[floor9]
+Position x=406 y=95
+Tilemap file=map.txt tile=10 solid="#"
+Body kind=fixed
+
+[low9]
+Position x=416 y=88
+Body
+Collider w=10 h=10
+Touches
+
+[high9]
+Position x=416 y=76
+Velocity
+Body
+Collider w=10 h=10
+Touches

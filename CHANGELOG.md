@@ -2,6 +2,12 @@
 
 Each release of NoirEngine, newest first. Every commit to main is a release, and its message is the entry.
 
+## v0.0.346
+
+- In games without the Rust engine, bodies sleep once everything that they lean on has been slow for a second and lies on something fixed. They wake up when something new touches them, or when what they lie on moves, changes or goes away. 1,000 boxes that fall on a pile and stay there take about 1.3 s for 1,800 frames, instead of 4.1 s. The Rust engine takes 0.4 s.
+- When a rule changes a tile there, what lay on it falls in the same frame, as in the Rust engine. Before, it fell one frame later.
+- Recordings of those games in which a body comes to rest have other states now. The tests have new ones for `climb` and `bodies`, and the new test game `sleeps` wakes piles in nine ways.
+
 ## v0.0.345
 
 - 2D lights work in games without the Rust engine: `Light2d`, `Lighting2d` and `Shadow`. The graphics card draws them. The first picture of `examples/lights` is almost the same as the Rust engine's: 110 of its 230,400 dots differ by more than 3 of 255.
